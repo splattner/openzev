@@ -1,4 +1,5 @@
-import type { AuditEvent, AuditEventFilters, AuditFilterOptions, PaginatedResponse } from '../../types/api'
+import type { AuditEvent, AuditEventFilters, AuditExportEvent, AuditFilterOptions, PaginatedResponse } from '../../types/api'
+import { filenameFromDisposition } from '../downloadBlob'
 import { api } from './client'
 
 function sanitizeFilters(filters?: AuditEventFilters): Record<string, string | number> {
@@ -24,6 +25,18 @@ export async function fetchAuditEvents(filters?: AuditEventFilters): Promise<Pag
     params: sanitizeFilters(filters),
   })
   return data
+}
+
+export async function fetchAuditExport(filters: Omit<AuditEventFilters, 'page'>, signal: AbortSignal) {
+  // Keep JSON errors available to the shared error translator.
+  const { data, headers } = await api.get<AuditExportEvent[]>('/audit/events/export/', {
+    params: sanitizeFilters(filters),
+    signal,
+  })
+  return {
+    events: data,
+    filename: filenameFromDisposition(headers['content-disposition']) ?? 'audit-log.json',
+  }
 }
 
 export async function fetchAuditEvent(eventId: string): Promise<AuditEvent> {

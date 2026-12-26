@@ -1,21 +1,15 @@
 # API Keys
 
+Use an API key to call openZEV from a script without storing your password or
+refreshing a session token. Each key has its own name in the audit log and can
+be revoked independently.
+
 !!! note "Tokens & keys"
-    **Account → Tokens & keys** lists every credential you have: API keys, [analytics tokens](21-analytics-and-grafana.md#analytics-tokens)
-    and [energy data tokens](20-energy-data.md#send-the-data-yourself-push-or-file), with what each one can do, when it
-    was last used and when it expires, and revokes any of them. Use the type tabs
-    to narrow the list. If your selected type has no matches, use **All** or
-    **Clear filter** to show all types.
-
-API keys let you call the OpenZEV API from a script — pull consumption data into
-a spreadsheet, feed a dashboard, or automate a step of your billing run — without
-storing your password anywhere.
-
-You can sign in to the API with your normal credentials, but the access token
-expires after an hour and refreshing it rotates the token, so every script would
-have to implement the refresh dance. An API key does not expire on that
-timescale, can be revoked on its own without touching your password, and shows
-up in the audit log under its own name.
+    **Account → Tokens & keys** lists API keys, [price feed tokens](23-price-feed.md),
+    [analytics tokens](21-analytics-and-grafana.md#analytics-tokens)
+    and [energy data tokens](20-energy-data.md#send-the-data-yourself-push-or-file).
+    Check their permissions, last use and expiry, or revoke a credential here.
+    Select a type to filter the list. **All** or **Clear filter** restores it.
 
 ## Creating a key
 
@@ -23,9 +17,7 @@ up in the audit log under its own name.
 
 1. Open **Account → Tokens & keys**.
 2. Choose **New API key**.
-3. Give it a name describing what will use it — `nightly consumption export`
-   beats `key 1` when you are deciding six months later whether it is still
-   needed.
+3. Name the script or task, for example `nightly consumption export`.
 4. Pick an expiry. The default is one year.
 5. Tick **Read-only key** if the script only reads (see below).
 6. Choose **Create key**.
@@ -36,7 +28,7 @@ The key is shown **once**:
 ozv_3f9a1c04b7e2_kR8vN2pQ...
 ```
 
-Copy it now. OpenZEV stores only a hash, so there is no way to show it again —
+Copy it now. openZEV stores only a hash, so there is no way to show it again —
 if you lose it, revoke the key and create a new one.
 
 ## Using a key
@@ -79,17 +71,35 @@ returns unfiltered results. Filter client-side, or narrow by paging.
 Responses are paginated at 50 items (`count`, `next`, `previous`, `results`);
 follow `next` if you expect more.
 
-The full endpoint list, with request and response shapes, is at `/api/docs/` on
-your installation. The **Authorize** button there accepts an API key, so you can
-try calls from the browser.
-
-An API key is also what an AI assistant uses to read your OpenZEV data — see
+An API key is also what an AI assistant uses to read your openZEV data — see
 [Connecting an AI Assistant](19-ai-assistants.md) if you want to ask Claude,
 Cursor or n8n questions about a ZEV instead of calling the API by hand.
 
 For charts, [Analytics and Grafana](21-analytics-and-grafana.md) describes the read-only
 analytics endpoint and the narrower analytics tokens, which suit a dashboard better than a
 key that carries your whole account.
+
+## Finding endpoints
+
+The OpenAPI schema at `/api/schema/` on your installation lists the endpoints with
+their request and response fields. It is generated from the code and leaves out some
+filters and response bodies. Reading it needs no key. Download it as JSON (without
+`?format=json` you get YAML):
+
+```bash
+curl -fsS -o openzev-schema.json \
+     "https://your-openzev.example.com/api/schema/?format=json"
+
+# List all endpoints
+jq -r '.paths | to_entries[] | .key as $path | .value | keys[]
+       | ascii_upcase + " " + $path' openzev-schema.json
+```
+
+To browse the fields and try calls, import the file into an API client on your computer
+that reads OpenAPI 3.0. Set the client's base URL to your installation, such as
+`https://your-openzev.example.com`: the file does not name a server, and its paths already
+include `/api/v1/`. Do not paste a key into a website that displays schemas, or into
+Swagger UI if your operator has turned it on: third-party scripts there could use it.
 
 ## What a key can and cannot do
 
@@ -99,13 +109,13 @@ grants access you did not already have.
 
 ### Read-only keys
 
-A read-only key is refused on `POST`, `PUT`, `PATCH` and `DELETE` — it returns
-`403` with `This API key is read-only.`
+The REST API rejects `POST`, `PUT`, `PATCH` and `DELETE` with a read-only
+key (`403 This API key is read-only.`). The [MCP endpoint](19-ai-assistants.md)
+accepts `POST` with a read-only key because all its tools only read data.
 
-**Read-only is not the same as harmless.** A read-only key can still read
-everything your account can see: participant names, addresses, email addresses
-and consumption profiles. Treat it as a data-export credential, and give it the
-same care you would give the exported file.
+A read-only key can expose participant names, addresses, email addresses
+and consumption profiles within your account’s scope. Protect it as carefully
+as an export of that data.
 
 ### Endpoints closed to keys
 
@@ -133,19 +143,18 @@ keys; a non-admin key is refused there.
 
 Key-authenticated requests are limited to **600 requests per hour per key**
 (configurable by your administrator via `API_KEY_THROTTLE_RATE`). Exceeding it
-returns `429 Request was throttled.`
+returns HTTP 429 with `"code": "throttled"` and a readable `detail` message.
 
-This general limit is per key. The audit list also has a separate limit of
+This general limit is per key. The audit list and JSON export share a separate limit of
 60 requests per minute per account by default, shared across all that account's
 keys and browser sessions (`AUDIT_LIST_THROTTLE_RATE`).
 Browser sessions are exempt from the general per-key limit; the login, registration,
 refresh, verification and OAuth login/exchange endpoints carry their own
 per-IP limits (see `AUTH_*_THROTTLE_RATE` settings).
 
-Rejected responses normally carry a `Retry-After` header with the seconds to
-wait — but **not always**: once you are well past the limit the header is
-omitted. Retry logic should treat it as optional and fall back to a default
-backoff rather than reading it unconditionally.
+When the server can estimate the wait, the `Retry-After` header and
+`params.wait_seconds` give the same number of seconds. Wait that long
+before retrying. If both are absent, use your script's usual retry delay.
 
 ## Expiry
 
@@ -174,19 +183,12 @@ column is the quickest way to tell whether anything still does.
 
 ### An administrator can revoke your key
 
-Administrators see every key in the system under **Platform → Accounts → API
-keys** (`/admin/accounts/api-keys`),
-with its owner, prefix, scope, last use and expiry — and can revoke any of them.
-This exists for offboarding and for responding to a leak: a key has to be
-killable by someone other than the person who lost it.
-
-What an administrator **cannot** do is create a key in your name. Keys are only
-ever issued to the person signed in, under Account → Profile. A durable
-credential minted in somebody else's name would outlive the admin's session and
-bill every action it took to its supposed owner, so no such path exists.
-
-Every administrator revocation is recorded in the audit log naming both the key
-and the administrator who revoked it.
+Under **Platform → Accounts → Tokens & keys** (`/admin/accounts/tokens`),
+admins can inspect the owner, prefix, scope, last use and expiry of each key
+and revoke it. The audit log records the key and the admin who revoked it.
+Only you can create a key for your account under **Account → Tokens & keys**.
+A key can outlast a sign-in session, and requests made with it are attributed
+to your account.
 
 ### Changing your password does not revoke your keys
 
@@ -199,13 +201,8 @@ out of them.
 
 ## Audit trail
 
-Actions taken with a key are recorded in the audit log with the source
-**API key** and the key's name, so an entry reads as "the nightly export did
-this", not just "you did this". This is what makes the blast radius of a leaked
-key reconstructable.
-
-Revoked keys keep their row in the database — that is what lets an audit entry
-from six months ago still resolve to a name — but they disappear from your list.
+Audit entries identify the source as **API key** and include the key’s name.
+Revocation preserves the record so you can still trace past actions.
 
 ## Troubleshooting
 
@@ -226,4 +223,4 @@ from six months ago still resolve to a name — but they disappear from your lis
   without breaking anything else, and the audit log tells you which script did
   what.
 - **Prefer read-only** whenever the script only reads.
-- **Set an expiry.** A key nobody remembers is a key nobody revokes.
+- **Set an expiry** so unused credentials stop working automatically.

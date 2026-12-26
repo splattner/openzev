@@ -8,14 +8,17 @@
   },
   "scripts": {
     "dev": "vite",
+    "generate:api-types": "openapi-ts",
     "build": "node node_modules/typescript-native/bin/tsc -b && vite build",
     "lint": "eslint .",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
+    "measure:loading": "node scripts/measure-loading.mjs",
     "preview": "vite preview",
     "screenshots": "playwright test --config screenshots.config.ts screenshots/capture.spec.ts",
     "shot": "playwright test --config screenshots.config.ts --project=shot",
     "test:browser": "playwright test --config screenshots.config.ts --project=browser",
+    "test:browser:ci": "playwright test --config browser-ci.config.ts --no-deps --workers=2 --trace=retain-on-failure",
     "test:pdf-helpers": "playwright test --config screenshots.config.ts screenshots/pdf-helpers.spec.ts --project=browser --no-deps",
     "lint:style": "stylelint \"src/**/*.css\""
   },
@@ -27,6 +30,7 @@
     "@mantine/core": "^9.0.0",
     "@mantine/dates": "^9.0.0",
     "@mantine/hooks": "^9.0.0",
+    "@noble/hashes": "2.0.1",
     "@tanstack/react-query": "^5.90.21",
     "@tanstack/react-table": "^9.0.0",
     "@types/leaflet": "^1.9.21",
@@ -46,6 +50,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
+    "@hey-api/openapi-ts": "0.99.0",
     "@playwright/test": "^1.58.2",
     "@types/node": "^26.0.0",
     "@types/react": "^19.2.14",
@@ -61,8 +66,8 @@
     "stylelint": "^18.0.0",
     "typescript": "~6.0.0",
     "typescript-eslint": "^8.56.1",
-    "typescript-native": "npm:typescript@~7.0.2",
-    "vite": "^8.0.0",
+    "typescript-native": "npm:typescript@~7.1.0",
+    "vite": "^8.0.9",
     "vitest": "^5.0.0"
   }
 }

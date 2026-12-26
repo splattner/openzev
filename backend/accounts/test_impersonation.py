@@ -1,15 +1,7 @@
-"""Coverage for admin impersonation.
+"""Exercise admin impersonation and its audit trail using real login cookies.
 
-``accounts/tests.py`` already had four tests here, all driving the endpoint with
-an ``Authorization: Bearer`` header — despite the helper being named
-``_cookie_auth``. That mattered: the whole point of the feature is that the
-admin's own tokens are parked in backup cookies and restored afterwards, and
-``request.COOKIES`` is empty under Bearer auth, so **the backup-and-restore path
-was never executed by any test**. ``stop-impersonation`` had no tests at all.
-
-These tests drive the real cookie flow through ``/auth/token/``, and pin the
-audit events, which are the part most at risk from moving the admin check from
-a hand-written ``if`` to a permission class.
+Bearer authentication would skip the cookies that preserve and restore
+the admin's session.
 """
 
 from datetime import date, timedelta

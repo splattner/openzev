@@ -2,15 +2,9 @@ import { matchPath } from 'react-router-dom'
 import type { MfaStatus } from '../types/api'
 
 /**
- * What the enrolment gate should do for a user (spec
- * 2026-09-two-factor-authentication.md §7.3):
- * - `pass`: render the app.
- * - `grace`: the role requires a factor and there is none, but the deadline is
- *   still ahead — show the interstitial, dismissible for the session.
- * - `hard`: past the deadline (or none was recorded) — not dismissible.
- *
- * Pure so the branches are testable without rendering a router and a query
- * client. `/account` always passes, so the user can reach the enrolment UI.
+ * During grace the prompt can be dismissed for the session. After the deadline, or without one,
+ * enrolment is mandatory. Always allow /account so users can enrol (two-factor authentication
+ * spec §7.3).
  */
 export type MfaGateState = 'pass' | 'grace' | 'hard'
 

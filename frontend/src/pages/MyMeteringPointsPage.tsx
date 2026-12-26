@@ -24,13 +24,8 @@ const SPLIT_MIN_REM = 60
 
 
 /**
- * The participant's own metering points (`/me/metering-points`). Where one has generation behind
- * the meter and the participant holds it personally, the energy data of that meter is set up
- * here: connect a source, see its status, sync, disconnect. The credential belongs to the
- * participant's account and is never shown to a manager (SPEC-2026-supplementary-energy-data §7.1).
- *
- * A manager who is also a participant reaches the page from their own energy data call to action;
- * they see the meters they hold with generation behind them, not the community's.
+ * Set up personal energy sources. History requires generation behind the meter.
+ * Active consumption meters can also supply live data.
  */
 export function MyMeteringPointsPage() {
     const { t } = useTranslation()
@@ -59,8 +54,7 @@ function MyMeteringPointsView() {
     const energyData = useEnergyDataEligibility()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
-    // A participant is only offered their own meters by the list; a manager's list is the whole
-    // community's, so for them the page shows just the meters they hold with generation behind them.
+    // Managers can list the whole community. Use their personal eligibility below instead.
     const pointsQuery = useQuery({
         queryKey: queryKeys.metering.points(selectedZevId || undefined),
         queryFn: () => fetchMeteringPoints(selectedZevId || undefined),
@@ -207,10 +201,9 @@ function MyMeteringPointsView() {
     )
 }
 
-/** A meter of the participant's that has no energy data to set up. */
 function PlainMeteringPoint({ point, showEnergyDataNote }: { point: MeteringPoint; showEnergyDataNote: boolean }) {
     const { t } = useTranslation()
-    // What the meter is is quiet text (UI patterns §10.1); only a meter that is switched off is worth saying.
+    // Show the meter status only when inactive (UI patterns §10.1).
     const facts = [
         point.location_description || t('pages.meteringPoints.noLocation'),
         t(`pages.meteringPoints.meterTypes.${point.meter_type}`),

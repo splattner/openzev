@@ -1,27 +1,15 @@
-"""Retention for personal data that would otherwise be kept forever (SPEC-2026-10-privacy-retention-sweep).
+"""Apply the configured privacy retention windows (privacy retention sweep spec).
 
-Four things are swept, each by its own window in settings, and ``0`` turns a
-step off so an operator opts in to nothing they did not ask for:
+Zero disables the corresponding step. Repeat runs skip already scrubbed rows.
 
-* **Audit network details.** ``AuditEvent.ip_address`` and ``user_agent`` are
-  blanked once an event is older than ``PRIVACY_AUDIT_NETWORK_RETENTION_DAYS``.
-  The event itself — who did what to which record, and when — stays: this
-  scrubs two fields, not the audit history.
-* **Invoice email recipients.** ``EmailLog.recipient`` and ``error_message``
-  (an SMTP error repeats the address) are blanked after
-  ``PRIVACY_EMAIL_LOG_RETENTION_DAYS``. The row is kept, not deleted: the
-  newest log per invoice drives the readiness cockpit's "delivery failed" item,
-  so deleting it would quietly clear that item for a still-open invoice.
-* **Notifications.** Read in-app notifications are deleted
-  ``PRIVACY_NOTIFICATION_READ_RETENTION_DAYS`` after they were read, unread ones
-  ``PRIVACY_NOTIFICATION_UNREAD_RETENTION_DAYS`` after they arrived.
-* **Spent one-time tokens.** Verification, magic-link and onboarding tokens
-  that are consumed, revoked or expired are deleted ``PRIVACY_TOKEN_GRACE_DAYS``
-  after they stopped being usable. A token that can still be used is never
-  selected, whatever the grace.
-
-Every step is idempotent and only touches rows that still hold something, so a
-second run reports zero.
+* Remove IP addresses and user agents from old audit events, preserving
+  the action, actor, target and timestamp.
+* Clear email recipients and SMTP errors, which can repeat the address.
+  Keep the log row because the latest delivery status drives invoice readiness.
+* Expire read notifications from the time they were read and unread ones
+  from arrival, using separate windows.
+* Delete verification, magic-link and onboarding tokens only after they
+  have been unusable for ``PRIVACY_TOKEN_GRACE_DAYS``.
 """
 
 from __future__ import annotations

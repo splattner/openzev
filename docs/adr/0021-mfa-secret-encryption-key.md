@@ -23,7 +23,7 @@ an operator can rotate it and keep existing sessions and signed tokens valid thr
 changeover, and rotating it is the standard response to a suspected leak — the exact incident
 where an operator is most likely to act quickly.
 
-Everything `SECRET_KEY` currently protects in OpenZEV is *ephemeral*: session signatures, CSRF
+Everything `SECRET_KEY` currently protects in openZEV is *ephemeral*: session signatures, CSRF
 tokens, password-reset and magic-link signatures. Rotating it costs users a re-login. A TOTP
 secret is *durable state* with no other copy on the server, so encrypting it under the same key
 would silently change what rotation means.

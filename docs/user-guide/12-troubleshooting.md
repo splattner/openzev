@@ -1,12 +1,10 @@
 # Troubleshooting
 
-Common issues and solutions for OpenZEV.
-
 ## General Issues
 
 ### Application Won't Start
 
-**Problem:** OpenZEV services don't start or crash on startup.
+**Problem:** openZEV services don't start or crash on startup.
 
 **Diagnosis:**
 ```bash
@@ -18,7 +16,7 @@ docker compose logs
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Port already in use | Another app on 8080 (dev stack: 5173, 8001, 5432, 6379) | `lsof -i :8080` and stop the conflicting process, or change the port mapping in the compose file |
-| App exits right after starting, log names `accounts.E0xx` or `SECRET_KEY` | A required production setting in `.env` (`backend/.env` when built from source) is missing or wrong | Fix the named setting — see [Production with Docker Compose](01-getting-started.md#2-configure-env) |
+| App keeps restarting, log names `accounts.E0xx` or `SECRET_KEY` | A required production setting in `.env` (`backend/.env` when built from source) is missing or wrong | Fix the named setting — see [Production with Docker Compose](01-getting-started.md#2-configure-env) |
 | Database connection error | PostgreSQL not running | `docker compose ps` to check db service |
 | "permission denied" | File permissions issue | `docker compose down && docker compose up -d` |
 
@@ -27,18 +25,30 @@ docker compose logs
 **Problem:** http://localhost:8080 doesn't load.
 
 **Checks:**
-1. Is the application container running? `docker compose ps`
+1. Is the application container running and `healthy`? `docker compose ps` — see
+   [Restarts and health](01-getting-started.md#restarts-and-health)
 2. Try restarting: `docker compose restart app`
 3. Check logs: `docker compose logs app`
 4. Port conflict? Is port 8080 in use? `lsof -i :8080`
 
 ### Can't Access API
 
-**Problem:** http://localhost:8080/api/docs/ returns error or no connection.
+**Problem:** Requests to the API return an error or no connection.
 
-Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
+**Diagnosis:** Call an endpoint that needs no sign-in and reads the database:
 
-**Checks:**
+```bash
+curl -i https://your-openzev.example.com/api/v1/auth/privacy-notice/
+```
+
+If the backend and its database work, it returns `200` and one entry per language,
+such as `{"en":"","de":"","fr":"","it":""}`. In production use the public address:
+`localhost` returns `400` unless it is in `ALLOWED_HOSTS`. The demo stack answers at
+`http://localhost:8080`, the development stack (`docker-compose.dev.yml`) at
+`http://localhost:8001`.
+
+**Checks** for any other answer:
+
 1. Backend running? `docker compose ps`
 2. Check logs: `docker compose logs app` (`backend` on the two-container source build)
 3. Database connected? `docker compose logs db`
@@ -46,11 +56,11 @@ Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
 
 ## Authentication & Access
 
-### Can't Login
+### Can’t Sign In {#cant-login}
 
 | Symptom | Likely Cause | Solution |
 | --- | --- | --- |
-| "Invalid credentials" | Wrong username/password | Sign in with the email address, not the username. Check the [demo accounts](01-getting-started.md#demo-accounts); on a new production instance, [create the first admin account](01-getting-started.md#creating-the-first-admin-account) |
+| "Sign-in failed. Check your email address and password." | Incorrect email address or password | Sign in with the email address, not the username. Check the [demo accounts](01-getting-started.md#demo-accounts); on a new production instance, [create the first admin account](01-getting-started.md#creating-the-first-admin-account) |
 | Participant never set a password | The onboarding link was not used, or has expired | For a participant-only account, a manager of the community sends a new onboarding link from the **⋯** menu on the participant's row. If manager/viewer access was added, use the access invitation instead |
 | Participant forgot a chosen password | The current password is unknown | Sign in through an onboarding or invoice sign-in link, complete any two-factor check, then open **Account → Security → Reset password** within 15 minutes. See [password recovery](03-participant-management.md#a-participant-forgot-their-password) |
 | Password recovery expired | More than 15 minutes since completed link sign-in | Sign in through a participant link again and retry. Accounts with independent access must use their normal login |
@@ -59,7 +69,9 @@ Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
 | Signed out on every device without logging out | Your password or email was changed, your two-factor was reset, or someone chose **Sign out everywhere** for your account | Sign in again; if you did not expect it, change your password and check with your administrator |
 | Email-change link says it "does not work" | The link was already used, is older than 24 hours, or your password or address changed after you asked | Request the change again under **My Account → Profile** |
 | Password-reset link says it "does not work" | The link was already used, is older than one hour, or your password or address changed after you asked | Request a new one with **Forgot your password?** on the sign-in page |
-| "429 Too many requests" | Login/registration attempts exceeded the per-IP rate limit | Wait a while (check the `Retry-After` header) before trying again |
+| "Request failed. Try again." | A connection or server problem interrupted the request | Check your connection. If an email link has already been used, return to sign-in or request a new link |
+| "Too many requests" (HTTP 429) | Too many attempts in a short time | Wait for the time shown, or try again later. For a sign-in or confirmation link, reopen the email link after the wait. If people on different networks hit the same limit, ask the operator to [check the proxy settings](#shared-429-errors) |
+| "Registration is temporarily unavailable" | The service that limits registration attempts is temporarily unavailable | Try registering again later |
 
 ### Forgot Password
 
@@ -84,7 +96,7 @@ to activate the account, use the original verification or invitation email.
 
 ### "Unauthorized" / "403 Forbidden" Errors
 
-**Problem:** Accessing feature you shouldn't see (permission issue).
+**Problem:** You cannot open a page or perform an action.
 
 **Cause:** Your access to this community doesn't allow it (for example, you are a viewer).
 
@@ -98,6 +110,31 @@ to activate the account, use the original verification or invitation email.
 **Expected behavior:** you only see the communities you have access to or take part in.
 
 **If you need access:** ask a manager of that ZEV (or an admin) to give you access.
+
+### Shared 429 Errors
+
+People behind the same office router often share a public IP address and
+the same sign-in and registration limits. When present, the `Retry-After`
+header gives the wait in seconds. If people on different networks hit the
+limit together, openZEV may be counting their requests against a proxy's address.
+
+As a platform admin, compare `ip_address` on recent `auth.login` events
+from different networks in the [audit API](14-admin-console.md#audit-logs).
+An invalid address appears as `null`. Check which `X-Forwarded-For` entries
+reach the backend and how many it trusts (`NUM_PROXIES`).
+
+- **Direct connections** use `0` by default. Keep it at `0` if clients can
+  reach the backend directly or you cannot trust the proxy.
+- **Production Compose** uses `1`, the rightmost address. Bundled nginx
+  replaces the header with its peer's address. With a TLS proxy in front,
+  that is the proxy's address. Increasing the count cannot recover a
+  discarded client address.
+
+For custom deployments, count only trusted addresses from the right.
+A positive count also enables trust in `X-Forwarded-Proto`. Restrict
+backend access to trusted proxies and follow the
+[proxy configuration guide](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
+before changing the count. Keep rate limits in place.
 
 ## Data Import & Metering
 
@@ -114,6 +151,12 @@ Quality** shows an **Unassigned readings** warning for such meters. Fix the
 assignment's validity dates — see
 [Metering Points → Assignment Validity](04-metering-points.md#assignment-validity-periods) —
 and regenerate affected draft invoices.
+
+### An archive upload fails
+
+If the file is too large, upload a smaller archive. If the request failed,
+check your connection and try the preview again. If you already started
+the import, check the ZEV list before submitting it again.
 
 ### Import hangs or times out
 
@@ -166,16 +209,9 @@ Many meters show "Missing". Diagnose the gaps with
 
 ### "Cannot send invoice" / Email failed
 
-**Problem:** Invoice marked **Sent** but email delivery failed.
-
-**Fix:**
-1. Check participant email in **Participants** — is it correct?
-2. Open **Billing → Emails** → **View history** — see the error message
-3. Correct email address if wrong
-4. Click **Retry** there to try the same address again; after correcting the
-   address, use **Send Email** (approved) or **More → Resend Email** (sent) on
-   the invoice instead. A paid invoice can't be sent again: download the PDF and
-   send it yourself
+Check the recipient and error in [email history](09-invoice-management.md#email-history).
+Follow the [recovery steps](10-email-configuration.md#email-failed-or-not-received)
+to retry, send to a corrected address or deliver the PDF manually.
 
 ### Invoice appears but participant hasn't received email
 
@@ -240,26 +276,108 @@ longer available*, the worker and the web process are not looking at the same lo
 directory: use a shared volume, or an S3 destination. See
 [Scheduling and keeping backups](18-backups.md#scheduling-and-keeping-backups).
 
-A plain database dump is still useful as an additional safety net, but **it does
-not include the invoice PDFs**, which are files in the media volume
-(`backend_media`), not database rows. Back that volume up as well, or a restore
-leaves every invoice pointing at a document that is not there.
+### Move a Compose database and its media to fresh volumes
+
+Use this procedure to move an existing installation between Compose projects
+on the same Docker host. A SQL dump alone leaves invoice PDFs behind. For a
+backup made in openZEV, use the [instance restore](18-backups.md#restoring-an-instance)
+instead.
+
+These commands assume the stock database, user and named volumes. Run them
+in one shell. **Stop on any error.** Keep the original Compose file, environment,
+PostgreSQL version and mount path available. Carry the original application
+secrets and encryption keys over to the new configuration.
+
+#### 1. Check the source and stop writes
+
+In the original project directory, select the file you used to run it.
+Replace the example project names. Check `docker compose ls -a` and
+`docker volume ls` first. The source volumes must exist and the new project
+name and both target volumes must be unused.
 
 ```bash
-docker compose exec db pg_dump -U openzev openzev > backup_$(date +%Y%m%d).sql
+old=openzev
+new=openzev-migrated
+export COMPOSE_FILE=docker-compose.yml
+docker compose ls -a
+docker volume ls
+docker volume inspect "${old}_postgres_data" "${old}_backend_media"
+docker compose -p "$old" ps -a
 ```
 
-To restore a dump:
+Block incoming traffic and stop any external writers. Stop the stack, then
+start only the original database. Wait for `pg_isready` to report that it is
+accepting connections.
 
 ```bash
-docker compose exec -T db psql -U openzev openzev < backup_YYYYMMDD.sql
+docker compose -p "$old" stop
+docker compose -p "$old" start db
+docker compose -p "$old" exec -T db pg_isready -h 127.0.0.1 -U openzev
 ```
+
+#### 2. Back up both volumes
+
+Check that the community names are the ones you expect before taking the
+dump. Keep the SQL and media archive together in a private directory outside
+the volumes.
+
+```bash
+docker compose -p "$old" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
+umask 077
+backup=$(mktemp -d "$HOME/openzev-move.XXXXXXXX")
+docker compose -p "$old" exec -T db pg_dump -U openzev openzev > "$backup/database.sql"
+docker run --rm -v "${old}_backend_media:/media:ro" postgres:19-alpine \
+  tar -C /media -cf - . > "$backup/media.tar"
+ls -lh "$backup"
+docker compose -p "$old" stop db
+```
+
+#### 3. Restore into the new project
+
+Switch to the directory with the new configuration and set `COMPOSE_FILE`
+to its filename. Start only the database. Create the media volume with the
+project labels so Compose can reuse it before any worker runs.
+
+```bash
+export COMPOSE_FILE=docker-compose.yml
+docker compose -p "$new" up -d db
+docker volume create --label "com.docker.compose.project=$new" \
+  --label com.docker.compose.volume=backend_media "${new}_backend_media"
+docker volume inspect "${new}_postgres_data" "${new}_backend_media"
+docker compose -p "$new" exec -T db pg_isready -h 127.0.0.1 -U openzev
+```
+
+Wait for the database to accept connections. Check that the volumes belong
+to the new project, the database has no tables and the media volume is empty.
+
+```bash
+docker compose -p "$new" exec -T db psql -U openzev -c '\dt'
+docker run --rm -v "${new}_backend_media:/media:ro" postgres:19-alpine ls -A /media
+```
+
+If either contains data, stop and choose a fresh project name. Otherwise
+restore both backups and compare the community list with the original.
+
+```bash
+docker compose -p "$new" exec -T db psql -X -v ON_ERROR_STOP=1 -U openzev openzev < "$backup/database.sql"
+docker run --rm -i -v "${new}_backend_media:/media" postgres:19-alpine \
+  tar -C /media -xf - < "$backup/media.tar"
+docker compose -p "$new" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
+```
+
+#### 4. Check the restored application
+
+Start the new stack with `docker compose -p "$new" up -d`. Sign in, check
+recent invoices and open several PDFs before admitting traffic. Keep using
+the new project name for future Compose commands. Keep the old volumes
+until the migration is verified. If checks fail, stop the new project and
+restart the original with its original file, project name and environment.
 
 ## Email & Async Jobs
 
 ### Email not being sent
 
-Invoices stuck on **Pending** or **Failed** email delivery. See
+Invoices show **Pending**, **Failed** or **Delivery unknown**. See
 [Email Configuration → Handling Email Failures](10-email-configuration.md#handling-email-failures).
 A common cause is the Celery worker not running — check `docker compose logs worker`.
 
@@ -267,7 +385,22 @@ A common cause is the Celery worker not running — check `docker compose logs w
 
 **Problem:** Import or invoice generation never completes.
 
-**Fix:**
+If the worker was killed while it was working (often because the server ran out
+of memory), openZEV notices by itself. Jobs that had started are marked after
+about half an hour, waiting ones after four hours or longer. Nothing is repeated
+automatically:
+
+| You see | Do this |
+| --- | --- |
+| **PDF failed** on an invoice | **Generate PDF** on it, or **Regenerate all PDFs** for the period |
+| **PDF failed** on a credit note | **Generate PDF** next to it on the invoice page |
+| Notification that generating the invoices failed | Open the period and generate the missing invoices again |
+| Email **Failed**, *Interrupted before sending* | **Retry** in **Billing → Emails** |
+| Email **Delivery unknown** | [Ask before you send it again](10-email-configuration.md#delivery-unknown) |
+
+This check needs the scheduler (beat).
+
+**If nothing changes:**
 1. Restart worker service: `docker compose restart worker`
 2. Check Valkey: `docker compose logs valkey`
 3. Check worker and scheduler status under **Platform → Overview → System health**
@@ -300,6 +433,13 @@ docker compose logs -f backend
 ```bash
 docker compose logs > openzev_logs.txt
 ```
+
+Before sharing the file, remove credentials, personal billing data and
+private links. Anyone with a valid
+[participant invoice link](02-zev-setup.md#participant-access-from-the-invoice)
+can open that invoice without signing in.
+[Revoke an exposed link](09-invoice-management.md#revoking-a-link) on the
+affected invoice.
 
 ### System Information
 

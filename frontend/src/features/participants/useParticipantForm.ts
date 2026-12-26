@@ -66,6 +66,13 @@ export const participantFormSchema = z
         message: i18n.t('pages.participants.validation.organisationNameRequired'),
       })
     }
+    if (values.valid_to && values.valid_to < values.valid_from) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['valid_to'],
+        message: i18n.t('pages.participants.validation.dateRange'),
+      })
+    }
     // Empty is valid — it lets the backend default to 1. A non-empty value
     // must be a plain positive decimal: this is a relative weight, never a
     // percentage, per-mille, or Wertquote (§5.2).

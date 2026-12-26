@@ -94,6 +94,20 @@ async function renderDetail(initialEntries: unknown[] = ['/billing/invoices/1'])
 }
 
 describe('InvoiceDetailPage return link', () => {
+    it('offers the stored reference for copying only when the invoice has an amount due', async () => {
+        mockRole('manager')
+        const inv = await fetchInvoice('1')
+        const payment_reference = 'RF18539007547034'
+        for (const amount_due_chf of ['10.00', '0.00']) {
+            vi.mocked(fetchInvoice).mockResolvedValueOnce({ ...inv, payment_reference, amount_due_chf })
+            const container = await renderDetail()
+            const copy = container.querySelector('button[aria-labelledby~="payment-reference-label"]')
+            expect(!!copy).toBe(amount_due_chf === '10.00')
+            expect(container.textContent?.includes('RF18 5390 0754 7034')).toBe(!!copy)
+            container.remove()
+        }
+    })
+
     it.each([false, true])('uses the invoice community write state for correction wording (disabled=%s)', async disabled => {
         mockRole('manager', disabled)
         const inv = await fetchInvoice('1')
@@ -124,6 +138,23 @@ describe('InvoiceDetailPage return link', () => {
             expect(container.querySelector('.pdf-missing .button-primary')).toBeNull()
             container.remove()
         }
+    })
+
+    it('keeps the delivery decision beside the correction on a flagged approved invoice', async () => {
+        mockRole('manager')
+        const inv = await fetchInvoice('1')
+        vi.mocked(fetchInvoice).mockResolvedValueOnce({
+            ...inv, status: 'approved', payments: [], needs_data_review: true, last_email_status: 'unknown',
+            allowed_actions: ['mark_sent', 'send_email'],
+        })
+        const container = await renderDetail()
+        expect(container.textContent).toContain('pages.invoices.dataReview.issuedAction')
+        expect(container.textContent).toContain('pages.invoices.deliveryUnknown')
+        const buttons = [...container.querySelectorAll('button')].map(button => button.textContent)
+        expect(buttons).toContain('pages.invoices.markSent')
+        expect(buttons).toContain('pages.invoices.resendEmail')
+        expect(buttons).not.toContain('pages.invoices.sendEmail')
+        container.remove()
     })
 
     it('keeps correction resolution primary and payment secondary on a flagged sent invoice', async () => {
@@ -266,7 +297,7 @@ describe('InvoiceDetailPage return link', () => {
     it('hides the generate-PDF control from participants', async () => {
         mockRole('participant')
         const container = await renderDetail()
-        // Document-unavailable state renders, but no owner-only action.
+        // No management actions appear for an unavailable document.
         expect(container.textContent).toContain('pdf.noDocument')
         const buttons = Array.from(container.querySelectorAll('button'))
         expect(buttons.some((b) => b.textContent === 'pages.invoiceDetail.generatePdf')).toBe(false)

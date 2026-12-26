@@ -54,6 +54,7 @@ def model_validation_error(exc, *, serializer=None):
                 key: params[key]
                 for key in (
                     "name",
+                    "other",
                     "date",
                     "months",
                     "billing_mode",
@@ -142,7 +143,10 @@ def _error_entries(value, path=()):
     if isinstance(value, dict):
         for key, child in value.items():
             # Root response metadata is not a field error.
-            if not path and key in {"code", "validation_errors"}:
+            if not path and (
+                key == "validation_errors"
+                or (key in {"code", "params"} and isinstance(value.get("code"), str))
+            ):
                 continue
             yield from _error_entries(child, (*path, key))
     elif isinstance(value, (list, tuple)):

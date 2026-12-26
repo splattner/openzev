@@ -8,6 +8,7 @@ export function credentialCounts(credentials: AccessCredential[]): Record<Creden
         all: credentials.length,
         api_key: credentials.filter((c) => c.kind === 'api_key').length,
         analytics: credentials.filter((c) => c.kind === 'analytics').length,
+        price_feed: credentials.filter((c) => c.kind === 'price_feed').length,
         energy_push: credentials.filter((c) => c.kind === 'energy_push').length,
     }
 }
@@ -61,4 +62,13 @@ export function analyticsScopeOptions(
         options.push({ value: `zev:${zev.id}`, kind: 'zev', zev: zev.id, zevName: zev.name })
     }
     return options
+}
+
+/** One price per community. Use the viewing grant if both access paths exist. */
+export function priceFeedOptions(scopes: AnalyticsScopeOption[]): AnalyticsScopeOption[] {
+    const byCommunity = new Map<string, AnalyticsScopeOption>()
+    for (const scope of scopes) {
+        if (scope.kind === 'zev' || !byCommunity.has(scope.zev)) byCommunity.set(scope.zev, scope)
+    }
+    return [...byCommunity.values()]
 }

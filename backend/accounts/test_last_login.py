@@ -1,14 +1,7 @@
-"""``User.last_login`` is stamped at every door that actually mints a new
-session, and left alone by everything that only reissues tokens under an
-existing one. Spec: docs/specs/2026-03-community-and-access.md §5.1a.
+"""Only starting a session updates ``User.last_login`` (access spec §5.1a).
 
-Passkey login, OAuth token exchange, and onboarding/magic-link consume each
-have their own fixtures already and are covered by one added test apiece,
-next to the rest of that door's coverage:
-- ``test_passkeys.py::PasskeyLoginTests::test_successful_login_stamps_last_login``
-- ``test_cookie_oauth.py::test_oauth_token_exchange_stamps_last_login``
-- ``invoices/test_public_invoice_access.py::MagicLinkTests::test_consume_stamps_last_login``
-- ``zev/test_onboarding.py::OnboardingConsumeViewTests::test_stamps_last_login``
+Refresh, credential changes and impersonation must preserve it. Passkey,
+OAuth, onboarding and invoice-link sign-ins use their own test fixtures.
 """
 
 from cryptography.fernet import Fernet

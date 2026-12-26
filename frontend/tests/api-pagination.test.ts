@@ -1,9 +1,10 @@
 import MockAdapter from 'axios-mock-adapter'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { api } from '../src/lib/api/client'
+import { fetchInvoices } from '../src/lib/api/invoices'
 import { fetchAllPages } from '../src/lib/api/pagination'
 
-describe('fetchAllPages', () => {
+describe('paginated API requests', () => {
   let apiMock: MockAdapter
 
   beforeEach(() => {
@@ -12,6 +13,21 @@ describe('fetchAllPages', () => {
 
   afterEach(() => {
     apiMock.restore()
+  })
+
+  it('limits a deep link to one scoped request even if the server ignores invoice_id', async () => {
+    apiMock.onGet('/invoices/invoices/').reply(200, { next: '?page=2', results: [{ id: 'a' }, { id: 'b' }] })
+    expect(await fetchInvoices('z', { invoice_id: 'b' })).toEqual([{ id: 'b' }])
+    expect(apiMock.history.get).toHaveLength(1)
+    expect(apiMock.history.get[0].params).toEqual({ zev_id: 'z', invoice_id: 'b' })
+  })
+
+  it('treats only empty or invalid invoice IDs as unavailable', async () => {
+    expect(await fetchInvoices('z', { invoice_id: '' })).toEqual([])
+    expect(apiMock.history.get).toHaveLength(0)
+    apiMock.onGet().replyOnce(400, { invoice_id: ['Invalid UUID'] }).onGet().reply(400, { zev_id: ['Invalid UUID'] })
+    expect(await fetchInvoices('z', { invoice_id: 'bad' })).toEqual([])
+    await expect(fetchInvoices('z', { invoice_id: 'bad' })).rejects.toThrow()
   })
 
   it('walks every page until next is null', async () => {

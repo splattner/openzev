@@ -1,5 +1,14 @@
 /* ── Participant rows: the invoice rows plus address and validity columns ── */
 
+.participant-row {
+  cursor: pointer;
+}
+
+.participant-row:hover,
+.participant-row:has(+ .participant-history-row) {
+  background: var(--surface);
+}
+
 .participant-name-button {
   padding: 0;
   border: 0;
@@ -79,9 +88,36 @@
   font-size: var(--font-size-13);
 }
 
+/* Let long headings and email addresses wrap before they push the actions off screen. */
+.invoice-rows.participant-rows th {
+  white-space: normal;
+}
+
+.participant-rows .invoice-row-who,
+.participant-row-address {
+  overflow-wrap: anywhere;
+}
+
+@container (56rem < width <= 64rem) {
+  .participant-rows :is(th, td):not(:first-child, :last-child) {
+    padding-inline: var(--space-8);
+  }
+}
+
 /* Cards: who and share, then where and since when, then status and the menu. */
 
 @container (max-width: 56rem) {
+  /* Keep the sheet's inset inside the first row so its tint reaches the edge. */
+  .participant-rows > table:first-child {
+    margin-top: calc(-1 * var(--sheet-pad-block));
+    overflow: clip;
+    border-radius: calc(var(--radius-lg) - 1px);
+  }
+
+  .participant-rows tbody tr:first-child {
+    padding-top: calc(var(--sheet-pad-block) + 0.2rem);
+  }
+
   .invoice-rows.participant-rows tbody tr {
     grid-template:
       'who total' auto
@@ -107,6 +143,14 @@
   .invoice-rows.participant-rows .invoice-actions-cell .invoice-row-actions {
     justify-content: flex-end;
   }
+
+  .invoice-rows.participant-rows tbody tr.participant-history-row {
+    display: block;
+  }
+
+  .invoice-rows.participant-rows tbody tr:has(+ .participant-history-row) {
+    border-bottom: 0;
+  }
 }
 
 /* Phones: the status icons and the buttons each take a full line, so the
@@ -126,3 +170,56 @@
   }
 }
 
+.participant-history {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem 2rem;
+  overflow-wrap: anywhere;
+}
+
+.participant-history h3 {
+  margin: 0 0 0.4rem;
+  font-size: var(--font-size-14);
+}
+
+.participant-history ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.participant-history li + li {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.participant-history p,
+.participant-history-contract .muted {
+  font-size: var(--font-size-13);
+}
+
+.participant-history p {
+  margin: 0.5rem 0 0;
+}
+
+.participant-history-contract {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.participant-history-contract > div {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.participant-history-contract > .notice--retry {
+  flex-basis: 100%;
+}
+
+.participant-history a {
+  color: var(--interactive);
+  text-decoration: underline;
+}

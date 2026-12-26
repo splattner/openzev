@@ -1,11 +1,7 @@
-"""Coverage for TOTP enrolment, the two-step login, and the six other doors.
+"""Cover TOTP enrolment, two-step login and alternative sign-in methods.
 
-See docs/specs/2026-09-two-factor-authentication.md §9. The seventh door
-(OAuth's require_mfa_claim/amr check) has its own fixtures and lives in
-accounts/test_oauth.py's OAuthMfaClaimTests instead of duplicating the
-callback-flow scaffolding here; ``test_oauth_does_not_double_challenge``
-below covers OAuth's *default* (unaffected) behaviour, which only needs the
-token-exchange endpoint, not the full callback.
+``OAuthMfaClaimTests`` in ``test_oauth.py`` exercises provider claims. Here
+the default OAuth exchange must not trigger a second challenge.
 """
 
 import secrets
@@ -466,6 +462,8 @@ class MfaThrottleTests(TestCase):
         challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
         throttled = self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": "000000"})
         self.assertEqual(throttled.status_code, 429)
+        self.assertEqual(throttled.data["code"], "throttled")
+        self.assertEqual(throttled.data["params"], {"wait_seconds": int(throttled["Retry-After"])})
 
         # A DIFFERENT account, same IP (the same test client), is unaffected —
         # this is the property a per-IP budget would not give us.

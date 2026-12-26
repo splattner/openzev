@@ -1,4 +1,5 @@
-import { todayBusinessIso } from '../../lib/dates'
+import { shiftIsoDate, todayBusinessIso } from '../../lib/dates'
+import { isAssignmentCurrent } from '../../lib/meteringPoints'
 import type {
   Building,
   MeteringPoint,
@@ -88,34 +89,6 @@ export function groupMeteringPointsByBuilding(
     .filter((group) => group.points.length > 0 || (!filtersActive && group.building.metering_point_count === 0))
 }
 
-export type AssignmentState = 'current' | 'upcoming' | 'ended'
-
-export function getAssignmentState(assignment: MeteringPointAssignment, todayIso: string): AssignmentState {
-  if (assignment.valid_from > todayIso) return 'upcoming'
-  if (assignment.valid_to && assignment.valid_to < todayIso) return 'ended'
-  return 'current'
-}
-
-/** Whether `assignment` is in force today — i.e. its meter currently has a holder. */
-export function isAssignmentCurrent(assignment: MeteringPointAssignment, todayIso: string): boolean {
-  return getAssignmentState(assignment, todayIso) === 'current'
-}
-
-export function assignmentStateSortOrder(state: AssignmentState): number {
-  if (state === 'current') return 0
-  if (state === 'upcoming') return 1
-  return 2
-}
-
-function addDaysIso(iso: string, days: number): string {
-  const [year, month, day] = iso.split('-').map(Number)
-  const date = new Date(year, month - 1, day + days)
-  const yyyy = date.getFullYear()
-  const mm = String(date.getMonth() + 1).padStart(2, '0')
-  const dd = String(date.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
-}
-
 export type NextAssignmentGuidance = {
   /** Suggested `valid_from` for a new assignment: the day after the latest existing `valid_to`, or today if there is no assignment history. */
   suggestedValidFrom: string
@@ -124,10 +97,7 @@ export type NextAssignmentGuidance = {
 }
 
 /**
- * Guidance for creating the *next* assignment on a meter that may already
- * have assignment history (e.g. a tenant handover). Mirrors the backend's
- * non-overlap rule (`MeteringPointAssignment._validate_no_overlap`): an
- * open-ended assignment blocks any later one, so it must be closed first.
+ * An open-ended assignment blocks a later handover until it is closed.
  */
 export function getNextAssignmentGuidance(assignments: MeteringPointAssignment[], todayIso: string): NextAssignmentGuidance {
   const hasOpenEndedAssignment = assignments.some((assignment) => !assignment.valid_to)
@@ -138,7 +108,7 @@ export function getNextAssignmentGuidance(assignments: MeteringPointAssignment[]
     .at(-1)
 
   return {
-    suggestedValidFrom: latestValidTo ? addDaysIso(latestValidTo, 1) : todayIso,
+    suggestedValidFrom: latestValidTo ? shiftIsoDate(latestValidTo, 1) : todayIso,
     hasOpenEndedAssignment,
   }
 }
@@ -147,19 +117,16 @@ export function getNextAssignmentGuidance(assignments: MeteringPointAssignment[]
 
 const HEALTH_WINDOW_DAYS = 30
 
-/** The rolling window the health check inspects: the last `days` complete days, ending yesterday. Today's readings arrive with the next import, so a window ending today would read every meter as having a one-day gap. */
+/** End the window yesterday. Today's readings arrive with the next import. */
 export function getMeteringPointHealthWindow(todayIso: string, days = HEALTH_WINDOW_DAYS): { from: string; to: string } {
-  return { from: addDaysIso(todayIso, -days), to: addDaysIso(todayIso, -1) }
+  return { from: shiftIsoDate(todayIso, -days), to: shiftIsoDate(todayIso, -1) }
 }
 
 export type MeteringPointHealth = 'green' | 'yellow' | 'red' | 'no_data' | 'unknown'
 
 /**
- * A meter's data-health state: `no_data` when it has never received a
- * reading (distinct from a completeness of 0% within the window, which is
- * `red` — a meter whose imports stopped is a different problem than one
- * that never started), otherwise the data-quality-status severity for the
- * inspection window; `unknown` while that quality result is unavailable.
+ * Distinguish a meter that never reported (no_data) from one that stopped reporting (red at 0%
+ * completeness). Use unknown while the quality result is unavailable.
  */
 export function getMeteringPointHealth(
   point: Pick<MeteringPoint, 'reading_count'>,
@@ -170,13 +137,8 @@ export function getMeteringPointHealth(
 }
 
 /**
- * A meter with recorded readings but no assignment valid *today* — its
- * energy measured today cannot be attributed to a participant. Mirrors the Participants page's "no metering point"
- * warning from the other direction.
- *
- * `false` for an inactive point (excluded from this inventory warning) or one with no
- * readings yet (nothing to attribute) — those are surfaced via
- * `getMeteringPointHealth` instead, not this warning.
+ * Flag active meters that have readings but no assignment today. Meters without readings already
+ * have a separate health warning.
  */
 export function isMeteringPointHolderLess(
   point: Pick<MeteringPoint, 'is_active' | 'reading_count'>,
@@ -220,19 +182,8 @@ export function sortMeteringPoints(points: MeteringPoint[], sort: MeteringPointS
   })
 }
 
-// ── Filters as URL state (#625) ─────────────────────────────────────────────
-//
-// Each `read*` function turns a raw `?param=` value (or a hand-edited/stale
-// one that no longer matches the type) into a valid filter value, falling
-// back to the unfiltered default rather than throwing — a URL is never
-// trusted input. Pairs with the query-param names in `METERING_POINT_FILTER_KEYS`.
-
-export const METERING_POINT_FILTER_KEYS = {
-  search: 'search',
-  view: 'view',
-  type: 'type',
-  building: 'building',
-} as const
+// Invalid or stale URL parameters fall back to the unfiltered view. Keep these readers in sync
+// with METERING_POINT_FILTER_KEYS.
 
 /** Not one of the filters: "Clear filters" leaves the sort as it is. */
 export const METERING_POINT_SORT_KEY = 'sort'

@@ -4,6 +4,7 @@ export const EMAIL_TEMPLATE_KEYS = [
     'participant_onboarding',
     'email_verification',
     'participant_magic_link',
+    'team_invitation',
     'zev_access_invitation',
     'zev_access_granted',
     'document_delivered',

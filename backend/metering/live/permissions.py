@@ -6,13 +6,13 @@ import uuid
 
 from django.http import Http404
 from rest_framework.permissions import BasePermission
-from rest_framework.throttling import SimpleRateThrottle
 
 from accounts.models import ApiKey
+from accounts.throttling import InstrumentedRateThrottle
 from zev import access
 from zev.models import Zev
 
-from ..models import SupplementarySource
+from ..supplementary.authentication import SupplementaryPushThrottle
 from ..supplementary.permissions import live_feature_enabled
 
 
@@ -57,19 +57,13 @@ class LiveEnergyPermission(BasePermission):
         return True
 
 
-class LivePushThrottle(SimpleRateThrottle):
+class LivePushThrottle(SupplementaryPushThrottle):
     """Per push token, on top of the 5-second floor, so one noisy device cannot spend another's budget."""
 
     scope = "live_push"
 
-    def get_cache_key(self, request, view):
-        source = request.auth
-        if not isinstance(source, SupplementarySource):
-            return None
-        return self.cache_format % {"scope": self.scope, "ident": str(source.pk)}
 
-
-class LiveReadThrottle(SimpleRateThrottle):
+class LiveReadThrottle(InstrumentedRateThrottle):
     """Per personal API key, or per user for a browser session, so a sensor and the UI do not share a budget."""
 
     scope = "live_read"

@@ -47,7 +47,7 @@ The reason is retention, not performance. Groupe E drops history after about
 nine months and BKW keeps none at all, so an interval nobody stored on the day is
 gone from every source including the operator. An invoice issued last March has
 to stay re-derivable for as long as the invoice exists, and nothing outside
-OpenZEV can supply those numbers again.
+openZEV can supply those numbers again.
 
 An administrator may explicitly clear one source's points to recover from a
 wrong endpoint or product configuration, or delete a source nothing links to

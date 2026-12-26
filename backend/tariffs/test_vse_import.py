@@ -1,15 +1,14 @@
-"""Importing tariffs from a grid operator's Art. 7b StromVV publication.
+"""Check VSE imports through the prices the billing engine reads.
 
-The stakes here are not "did the JSON parse" but "does the number that ends up
-on every participant's invoice match the one the operator published". So the
-tests lean on a *real* published document (InfraWerke Münsingen's 2027 tariffs,
-fetched from the operator's own website and checked in unchanged) alongside
-synthetic ones for the shapes that document happens not to contain, and the
-mapping is asserted through to what the billing engine actually reads back.
+Use InfraWerke Münsingen's published 2027 tariffs unchanged. Synthetic
+documents cover formats absent from that fixture.
 """
+import io
 import json
 import socket
+import ssl
 import urllib.error
+import urllib.response
 from datetime import date, datetime, time, timezone, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -37,6 +36,8 @@ from tariffs.importers.vse_json import (
 )
 from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory
 from testing.helpers import authenticate, make_user, create_managed_zev
+from testing.openapi import json_request_validator, validate_json_response
+from testing.outbound import dns_answer, mock_http, sent_bytes
 
 
 PREVIEW_URL = "/api/v1/tariffs/imports/vse/preview/"
@@ -115,7 +116,7 @@ class RealDocumentTests(SimpleTestCase):
         ])
 
     def test_a_base_and_energy_entry_becomes_two_tariffs(self):
-        """One published tariff, two OpenZEV tariffs: ``Tariff`` carries a
+        """One published tariff, two openZEV tariffs: ``Tariff`` carries a
         single ``billing_mode``, so a fee and a per-kWh price cannot share one."""
         fee = by_name(self.parsed, "Netznutzung Basis (Grundpreis)")
         energy = by_name(self.parsed, "Netznutzung Basis (Arbeitspreis)")
@@ -129,7 +130,7 @@ class RealDocumentTests(SimpleTestCase):
 
     def test_a_three_window_two_price_tariff_maps_onto_HT_and_NT(self):
         """The document prices day, evening and night separately but with only
-        two distinct prices, so it fits OpenZEV's HT/NT pair — the evening and
+        two distinct prices, so it fits openZEV's HT/NT pair — the evening and
         night windows both become NT rows."""
         candidate = by_name(self.parsed, "Netznutzung Leistung (Arbeitspreis)")
 
@@ -1278,36 +1279,23 @@ class EnginePricingTests(TestCase):
         self.assertEqual(self._price_at(21, 0), Decimal("0.06800"))
 
 
-class FakeResponse:
-    def __init__(self, body: bytes, content_length=None):
-        self.body = body
-        self.headers = {"Content-Length": content_length} if content_length else {}
-
-    def read(self, size=None):
-        return self.body[:size] if size is not None else self.body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
-
-class FakeOpener:
-    def __init__(self, response):
-        self.response = response
-
-    def open(self, request, timeout=None):
-        return self.response
-
-
 def fake_public_dns(*args, **kwargs):
-    return [(2, 1, 6, "", ("93.184.216.34", 443))]
+    return dns_answer("93.184.216.34")
 
 
 def fake_private_dns(*args, **kwargs):
     """An internal name resolving into RFC1918 space — what the guard is for."""
-    return [(2, 1, 6, "", ("10.0.0.5", 80))]
+    return dns_answer("10.0.0.5", port=80)
+
+
+def _fetch_with_body(body: bytes):
+    url = "https://werke.example.ch/tarife.json"
+    with (
+        mock.patch("tariffs.importers.remote.socket.getaddrinfo", fake_public_dns),
+        mock.patch("tariffs.importers.remote.build_pinned_opener") as opener,
+    ):
+        opener.return_value.open.return_value = urllib.response.addinfourl(io.BytesIO(body), {}, url)
+        return fetch_tariff_document(url)
 
 
 class RemoteFetchTests(SimpleTestCase):
@@ -1315,8 +1303,7 @@ class RemoteFetchTests(SimpleTestCase):
     so this is a server-side request to an address a user chose."""
 
     def test_shared_address_space_is_refused_before_downloading(self):
-        dns_answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("100.64.0.1", 443))]
-        with mock.patch("tariffs.importers.remote.socket.getaddrinfo", return_value=dns_answer), \
+        with mock.patch("tariffs.importers.remote.socket.getaddrinfo", return_value=dns_answer("100.64.0.1")), \
                 mock.patch("urllib.request.OpenerDirector.open") as transport:
             with self.assertRaises(TariffFetchError):
                 fetch_tariff_document("https://operator.example/tariffs.json")
@@ -1336,7 +1323,7 @@ class RemoteFetchTests(SimpleTestCase):
     def test_a_url_resolving_into_private_space_is_refused(self):
         """Otherwise an authenticated user could aim the import at an internal
         service and read the answer back through the preview."""
-        with self.assertRaises(TariffFetchError) as caught:
+        with mock_http(dns=[dns_answer("127.0.0.1", port=8000)]), self.assertRaises(TariffFetchError) as caught:
             fetch_tariff_document("http://127.0.0.1:8000/tariffs.json")
 
         self.assertIn("does not resolve to a public address", str(caught.exception))
@@ -1345,7 +1332,7 @@ class RemoteFetchTests(SimpleTestCase):
         """Asserting on the message, not just the exception: without the
         address check this URL still fails, but with a connection error, which
         would make the test pass while the guard was gone."""
-        with self.assertRaises(TariffFetchError) as caught:
+        with mock_http(dns=[dns_answer("::1", port=80)]), self.assertRaises(TariffFetchError) as caught:
             fetch_tariff_document("http://localhost/tariffs.json")
 
         self.assertIn("does not resolve to a public address", str(caught.exception))
@@ -1370,15 +1357,17 @@ class RemoteFetchTests(SimpleTestCase):
     def test_socket_errors_stay_internal_to_the_exception(self):
         """A raw URLError carries TLS and library detail about the deployment,
         none of which helps the user fix their URL."""
-        with mock.patch("tariffs.importers.remote.socket.getaddrinfo", fake_public_dns), \
-             mock.patch("urllib.request.build_opener") as opener:
-            opener.return_value.open.side_effect = urllib.error.URLError(
+        with mock_http(b"", dns=[fake_public_dns()]) as (resolve, sockets, tls):
+            tls.side_effect = ssl.SSLCertVerificationError(
                 "[SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer "
                 "certificate (_ssl.c:1006) /etc/ssl/internal-ca.pem"
             )
             with self.assertRaises(TariffFetchError) as caught:
                 fetch_tariff_document("https://werke.example.ch/tarife.json")
 
+        resolve.assert_called_once()
+        sockets[0].sendall.assert_not_called()
+        self.assertEqual(caught.exception.code, "download_failed")
         self.assertNotIn("_ssl.c", str(caught.exception))
         self.assertNotIn("internal-ca.pem", str(caught.exception))
         self.assertEqual(caught.exception.log_code, "download_failed")
@@ -1395,22 +1384,66 @@ class RemoteFetchTests(SimpleTestCase):
 
         self.assertIn("Only http and https", str(caught.exception))
 
+    def test_each_hop_uses_its_checked_address_and_original_http_and_tls_host(self):
+        with mock_http(
+            b"HTTP/1.1 302 Found\r\nLocation: https://cdn.example:9443/data?year=2027\r\n\r\n",
+            b'HTTP/1.1 200 OK\r\n\r\n{"year": 2027}',
+            dns=[dns_answer("93.184.216.34", port=8080), dns_answer("2606:4700:4700::1111", port=9443)],
+            proxies={"http": "http://proxy.example", "https": "http://proxy.example",
+                     "no": "operator.example,cdn.example"},
+        ) as (resolve, sockets, tls):
+            payload, _ = fetch_tariff_document("http://operator.example:8080/tariffs.json")
+        self.assertEqual(payload, {"year": 2027})
+        self.assertEqual(resolve.call_args_list, [
+            mock.call("operator.example", 8080, type=socket.SOCK_STREAM),
+            mock.call("cdn.example", 9443, type=socket.SOCK_STREAM),
+        ])
+        first, second = sockets
+        first.connect.assert_called_once_with(("93.184.216.34", 8080))
+        second.connect.assert_called_once_with(("2606:4700:4700::1111", 9443, 0, 0))
+        for sock in sockets:
+            sock.settimeout.assert_called_with(20)
+        self.assertIn(b"\r\nHost: operator.example:8080\r\n", sent_bytes(first))
+        self.assertIn(b"\r\nHost: cdn.example:9443\r\n", sent_bytes(second))
+        self.assertTrue(sent_bytes(second).startswith(b"GET /data?year=2027 "))
+        tls.assert_called_once_with(mock.ANY, second, server_hostname="cdn.example")
+        context = tls.call_args.args[0]
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
     def test_a_redirect_into_private_space_is_refused_too(self):
-        """A public URL that 302s to the metadata service would otherwise walk
-        straight past the check on the original URL."""
-        from tariffs.importers.remote import _ValidatingRedirectHandler
+        """Even a relative redirect needs a fresh, entirely public answer."""
+        with mock_http(
+            b"HTTP/1.1 302 Found\r\nLocation: /data\r\n\r\n",
+            dns=[fake_public_dns(), dns_answer("93.184.216.34", "10.0.0.5")],
+        ) as (resolve, sockets, _):
+            with self.assertRaises(TariffFetchError) as caught:
+                fetch_tariff_document("https://operator.example/tariffs.json")
+        self.assertEqual(resolve.call_count, 2)
+        sockets[0].connect.assert_called_once_with(("93.184.216.34", 443))
+        self.assertEqual(caught.exception.code, "public_url")
+        self.assertNotIn("10.0.0.5", str(caught.exception))
 
-        handler = _ValidatingRedirectHandler()
-
-        with self.assertRaises(TariffFetchError):
-            handler.redirect_request(None, None, 302, "Found", {}, "http://169.254.169.254/latest/")
+    def test_proxy_exceptions_do_not_carry_over_to_the_redirect_target(self):
+        for proxy in ("http", "all"):
+            with self.subTest(proxy=proxy), mock_http(
+                b"HTTP/1.1 302 Found\r\nLocation: http://cdn.example/data\r\n\r\n",
+                dns=[fake_public_dns(), dns_answer("93.184.216.34", port=80)],
+                proxies={proxy: "http://user:secret@proxy.example", "no": "operator.example"},
+            ) as (_, sockets, _):
+                with self.assertRaises(TariffFetchError) as caught:
+                    fetch_tariff_document("https://operator.example/tariffs.json")
+                sockets[0].connect.assert_called_once_with(("93.184.216.34", 443))
+                self.assertEqual(caught.exception.code, "download_failed")
+                self.assertEqual(caught.exception.log_code, "proxy_required")
+                self.assertNotIn("proxy", str(caught.exception).lower())
+                self.assertIn("NO_PROXY", str(caught.exception.__cause__))
+                self.assertNotIn("secret", str(caught.exception.__cause__))
 
     def test_an_oversized_document_is_refused_even_without_a_content_length(self):
         oversized = b"x" * (6 * 1024 * 1024)
-        with mock.patch("tariffs.importers.remote.socket.getaddrinfo", fake_public_dns), \
-             mock.patch("urllib.request.build_opener", return_value=FakeOpener(FakeResponse(oversized))):
-            with self.assertRaises(TariffFetchError) as caught:
-                fetch_tariff_document("https://werke.example.ch/tarife.json")
+        with self.assertRaises(TariffFetchError) as caught:
+            _fetch_with_body(oversized)
 
         self.assertIn("larger than", str(caught.exception))
 
@@ -1418,7 +1451,7 @@ class RemoteFetchTests(SimpleTestCase):
         """The status code is what the user needs; the reason phrase comes from
         a server we were merely pointed at."""
         with mock.patch("tariffs.importers.remote.socket.getaddrinfo", fake_public_dns), \
-             mock.patch("urllib.request.build_opener") as opener:
+             mock.patch("tariffs.importers.remote.build_pinned_opener") as opener:
             opener.return_value.open.side_effect = urllib.error.HTTPError(
                 "https://werke.example.ch/tarife.json", 403, "Forbidden by WAF rule 42",
                 {}, None,
@@ -1430,19 +1463,14 @@ class RemoteFetchTests(SimpleTestCase):
         self.assertNotIn("WAF rule 42", str(caught.exception))
 
     def test_a_web_page_instead_of_json_gives_an_actionable_message(self):
-        with mock.patch("tariffs.importers.remote.socket.getaddrinfo", fake_public_dns), \
-             mock.patch("urllib.request.build_opener",
-                        return_value=FakeOpener(FakeResponse(b"<!doctype html><html>"))):
-            with self.assertRaises(TariffFetchError) as caught:
-                fetch_tariff_document("https://werke.example.ch/tarife.json")
+        with self.assertRaises(TariffFetchError) as caught:
+            _fetch_with_body(b"<!doctype html><html>")
 
         self.assertIn("not valid JSON", str(caught.exception))
 
     def test_the_digest_covers_the_bytes_that_were_downloaded(self):
         body = json.dumps(document(entry())).encode()
-        with mock.patch("tariffs.importers.remote.socket.getaddrinfo", fake_public_dns), \
-             mock.patch("urllib.request.build_opener", return_value=FakeOpener(FakeResponse(body))):
-            payload, digest = fetch_tariff_document("https://werke.example.ch/tarife.json")
+        payload, digest = _fetch_with_body(body)
 
         from hashlib import sha256
         self.assertEqual(digest, sha256(body).hexdigest())
@@ -1511,11 +1539,73 @@ class ImportEndpointTests(TestCase):
         response = self._preview()
 
         self.assertEqual(response.status_code, 200)
+        validate_json_response(response)
         body = response.json()
         self.assertEqual(body["dso_name"], "Test Werke")
         self.assertEqual(body["document_digest"], self.digest)
+        self.assertEqual(body["elcom_references"], [])
         self.assertEqual(body["candidates"][0]["status"], CandidateStatus.NEW)
         self.assertEqual(Tariff.objects.count(), 0)
+
+    def test_elcom_benchmark_is_offline_and_preview_only(self):
+        self.document = real_document()
+        # Simulate the missing surcharge with the municipal charge left unticked.
+        self.document["tariffs"][1]["prices"]["energy"][0]["price"] = 0.11150
+        self.zev.grid_operator_elcom_id = 625
+        self.zev.postal_code = "3110"
+        self.zev.save()
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network call")):
+            response = self._preview()
+        validate_json_response(response)
+        body = response.json()
+        self.assertEqual(body["elcom_references"], [{
+            "year": 2027, "category": "H4", "annual_kwh": 4500,
+            "reference_rp_per_kwh": "28.617", "aidfee_rp_per_kwh": "2.300", "charge_rp_per_kwh": "1.500",
+        }])
+        self.assertFalse(Tariff.objects.exists())
+        recommended = [row for row in body["candidates"] if row["recommended"]]
+        self.assertCountEqual([row["category"] for row in recommended], ["energy", "grid_fees", "grid_fees"])
+        self.assertTrue(all(row["unrestricted_rate"] for row in recommended if row["billing_mode"] == "energy"))
+        keys = [row["key"] for row in recommended]
+        with mock.patch("tariffs.views_import.standard_references", side_effect=AssertionError):
+            response = self._apply(keys)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Tariff.objects.count(), 3)
+        grid = Tariff.objects.get(category=TariffCategory.GRID_FEES, billing_mode=BillingMode.ENERGY)
+        self.assertEqual(grid.periods.get().price_chf_per_kwh, Decimal("0.11150"))
+
+    def test_preview_preserves_source_restrictions_even_when_normalized_to_flat(self):
+        for restriction in [{"months": ["Jan"]}, {"weekdays": ["Mo"]}, {"from": "08:00", "to": "18:00"}]:
+            with self.subTest(restriction=restriction):
+                self.document = document(entry())
+                self.document["tariffs"][0]["prices"]["energy"][0].update(restriction)
+                row = self._preview().json()["candidates"][0]
+                self.assertEqual(row["periods"][0]["period_type"], "flat")
+                self.assertFalse(row["unrestricted_rate"])
+
+    def test_missing_vse_number_does_not_change_site_lookup(self):
+        self.zev.grid_operator_elcom_id = 625
+        self.zev.postal_code = "3110"
+        self.zev.save()
+        del self.document["dsoNumber"]
+        self.assertEqual(len(self._preview().json()["elcom_references"]), 1)
+
+    def test_known_other_provider_url_suppresses_comparison_only(self):
+        self.zev.grid_operator_elcom_id = 625
+        self.zev.postal_code = "3110"
+        self.zev.save()
+        other = {"id": 113, "tariff_url": self.URL, "tariff_url_is_direct": True}
+        with mock.patch("tariffs.views_import.load_grid_operators", return_value={"operators": [other]}):
+            body = self._preview().json()
+        self.assertEqual(body["elcom_references"], [])
+        self.assertEqual(self._apply([body["candidates"][0]["key"]]).status_code, 201)
+
+    def test_preview_never_substitutes_a_different_tariff_year(self):
+        self.zev.grid_operator_elcom_id = 625
+        self.zev.postal_code = "3110"
+        self.zev.save()
+        self.document = document(entry(startDate="2025-01-01", endDate="2025-12-31"))
+        self.assertEqual(self._preview().json()["elcom_references"], [])
 
     def test_preview_offers_a_refreshed_fee_as_a_new_version_with_its_mode_intact(self):
         """What the wizard keys off: a conflicting row is rendered
@@ -1590,10 +1680,25 @@ class ImportEndpointTests(TestCase):
         response = self._apply([key])
 
         self.assertEqual(response.status_code, 201)
+        validate_json_response(response)
         self.assertEqual(len(response.json()["created"]), 1)
         self.zev.refresh_from_db()
         self.assertEqual(self.zev.tariff_source_url, self.URL)
         self.assertEqual(Tariff.objects.filter(zev=self.zev).count(), 1)
+
+        repeated = self._apply([key])
+        self.assertEqual(repeated.status_code, 200)
+        validate_json_response(repeated)
+        self.assertEqual(repeated.json()["created"], [])
+
+    def test_apply_requires_at_least_one_selection_in_the_api_and_schema(self):
+        response = self._apply([])
+        self.assertEqual(response.status_code, 400)
+        validate_json_response(response)
+        validator = json_request_validator(APPLY_URL)
+        body = {"zev": str(self.zev.id), "document_digest": self.digest}
+        self.assertFalse(validator.is_valid({**body, "selections": []}))
+        validator.validate({**body, "selections": [{"key": "Selected tariff"}]})
 
     def test_disabled_zev_refuses_apply_before_fetching_or_writing(self):
         from tariffs.views_import import _load
@@ -1641,6 +1746,7 @@ class ImportEndpointTests(TestCase):
         response = self._apply([key], document_digest="b" * 64)
 
         self.assertEqual(response.status_code, 409)
+        validate_json_response(response)
         self.assertEqual(response.json()["validation_errors"][0]["code"], "import_changed")
         self.assertEqual(Tariff.objects.count(), 0)
 

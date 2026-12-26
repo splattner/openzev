@@ -7,16 +7,13 @@ official VSE example::
 
     Beispiel_Messdatenaustauschprozesse_1_4_4_Lastgänge_Einspeisegänge_an_Endverbraucher_Erzeugungseinheit_1p6.xml
 
-Source archive: https://www.strom.ch/de/media/13704/download
-(``sdat_examples.zip``, SDAT-CH 2025). SHA-256 of the copied file::
-
-    02db4e971439d04ec9165162d2aa73202e0088ac8fb29da76fa8e91eb166558a
-
-All other XML in this module is derived (synthesized by ``build_e66`` to
-exercise one rule each) and labelled as such in the test names.
+The VSE download URL now serves the 2026 archive. See the schema README
+for both archive hashes. The 2p0 tests reconstruct the second example in
+memory and verify its bytes against the original before uploading it.
 """
 
 import gzip
+import hashlib
 import os
 import threading
 import tracemalloc
@@ -34,6 +31,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from metering.importers import sdatch_importer
+from metering.importers.sdat_schema import E66_SCHEMAS, _BundleResolver, _E66Schema
 from metering.models import ImportLog, ImportSource, MeterReading, QuarantinedReading, ReadingDirection
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
 from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant, Zev
@@ -262,12 +260,17 @@ class BatchedPersistenceTests(StrictBase):
 
 
 class OfficialCustomerAcceptanceTests(StrictBase):
-    """Full official customer example 1_4_4: 190 billable / 2 held / 192 skipped."""
+    """Run each customer example on fresh state because their IDs coincide."""
+
+    def _customer_xml(self):
+        with open(FIXTURE_1_4_4, "rb") as fh:
+            xml = fh.read()
+        self.assertEqual(hashlib.sha256(xml).hexdigest(),
+                         "02db4e971439d04ec9165162d2aa73202e0088ac8fb29da76fa8e91eb166558a")
+        return xml
 
     def test_full_customer_file_yields_expected_accounting(self):
-        with open(FIXTURE_1_4_4, "rb") as fh:
-            resp = self._upload("1_4_4.xml", fh.read())
-
+        resp = self._upload("1_4_4.xml", self._customer_xml())
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["result_status"], "accepted")
         self.assertEqual(resp.data["rows_total"], 384)
@@ -296,8 +299,7 @@ class OfficialCustomerAcceptanceTests(StrictBase):
     def test_full_customer_file_sums_directions_quality_and_timestamps(self):
         from django.db.models import Sum
 
-        with open(FIXTURE_1_4_4, "rb") as fh:
-            resp = self._upload("1_4_4.xml", fh.read())
+        resp = self._upload("1_4_4.xml", self._customer_xml())
         self.assertEqual(resp.data["result_status"], "accepted")
 
         cons_sum = MeterReading.objects.filter(
@@ -332,8 +334,7 @@ class OfficialCustomerAcceptanceTests(StrictBase):
         self.assertEqual(sum(q.energy_kwh for q in held), Decimal("400.0000"))
 
     def test_full_customer_file_provenance_and_change_signal(self):
-        with open(FIXTURE_1_4_4, "rb") as fh:
-            resp = self._upload("1_4_4.xml", fh.read())
+        resp = self._upload("1_4_4.xml", self._customer_xml())
 
         sample = MeterReading.objects.filter(metering_point=self.cons_mp).first()
         self.assertEqual(sample.source_creation, datetime(2025, 6, 5, 15, 40, 5, tzinfo=timezone.utc))
@@ -360,6 +361,235 @@ class OfficialCustomerAcceptanceTests(StrictBase):
         codes = [issue["code"] for issue in resp.data["issues"]]
         self.assertIn("reactive_excluded", codes)
         self.assertTrue(all({"code", "severity", "message"} <= set(issue) for issue in resp.data["issues"]))
+
+
+class OfficialCustomer2p0AcceptanceTests(OfficialCustomerAcceptanceTests):
+    def _customer_xml(self):
+        xml = super()._customer_xml().replace(b"ValidatedMeteredData_16", b"ValidatedMeteredData")
+        xml = xml.replace(b"ValidatedMeteredData_1p6.xsd", b"ValidatedMeteredData_2p0.xsd")
+        self.assertEqual(hashlib.sha256(xml).hexdigest(),
+                         "3274f0afa85fbad24b72221873c66b4e83b22bdf0e40dfc270f385085814d6f3")
+        return xml
+
+
+class E66EditionTests(StrictBase):
+    """Self-authored 2p0 deliveries through the same API as historical 1p6."""
+
+    ROOT = "ValidatedMeteredData"
+
+    def _modern(self, blocks, **kwargs):
+        return build_e66(blocks, root=self.ROOT, **kwargs)
+
+    def test_unavailable_bundle_fails_closed_without_poisoning_either_cache(self):
+        blocks = [quarter_block(CONS_ID, "2025-06-02T22:00:00Z", 1)]
+        fresh = _E66Schema(E66_SCHEMAS[self.ROOT].entry)
+        with unittest_mock.patch.dict(E66_SCHEMAS, {self.ROOT: fresh}):
+            with unittest_mock.patch.object(_BundleResolver, "resolve", side_effect=OSError("private path")):
+                with self.assertLogs(sdatch_importer.logger, level="ERROR"):
+                    failed = self._import(self._modern(blocks))
+            self.assertRejected(failed, "validation_unavailable")
+            self.assertNotIn("private path", str(failed.data))
+            self.assertFalse(MeterReading.objects.exists())
+            self.assertEqual(self._import(build_e66(blocks)).data["rows_imported"], 1)
+            self.assertEqual(self._import(self._modern(blocks)).data["result_counts"]["duplicate"], 1)
+
+    def test_gzip_mixed_quality_and_directions_ignore_filename_and_schema_hint(self):
+        obs = observation(2, "2.25", "56") + observation(1, "1", "21")
+        blocks = [
+            build_block(CONS_ID, obs, doc="LOAD", end="2025-06-02T22:30:00Z"),
+            quarter_block(PROD_ID, "2025-06-02T22:00:00Z", 2, doc="PV", point="ProductionMeteringPoint"),
+            quarter_block(CONS_ID, "2025-06-02T22:00:00Z", 2, doc="REACTIVE", product=REACTIVE_PRODUCT, unit="K3"),
+        ]
+        xml = self._modern(blocks).replace(b"ValidatedMeteredData_2p0.xsd", b"https://example.invalid/1p6.xsd")
+        resp = self._upload("ValidatedMeteredData_1p6.xml.gz", gzip.compress(xml))
+
+        self.assertEqual(resp.data["result_status"], "accepted", resp.data)
+        self.assertEqual((resp.data["rows_total"], resp.data["rows_imported"], resp.data["rows_skipped"]), (6, 3, 2))
+        self.assertEqual(resp.data["result_counts"]["held"], 1)
+        self.assertEqual(resp.data["issues"][0]["code"], "reactive_excluded")
+        held = QuarantinedReading.objects.get()
+        self.assertEqual((held.timestamp, held.condition, held.source_document_id), (TS0, "21", "LOAD"))
+        estimated = MeterReading.objects.get(direction=ReadingDirection.IN)
+        self.assertEqual((estimated.timestamp, estimated.energy_kwh, estimated.condition),
+                         (TS0 + timedelta(minutes=15), Decimal("2.25"), "56"))
+        self.assertEqual(MeterReading.objects.filter(direction=ReadingDirection.OUT, source_meter_id=PROD_ID).count(), 2)
+
+    def test_c38_without_schema_hint_is_held_then_promoted_by_legacy_replacement(self):
+        block = quarter_block(CONS_ID, "2025-06-02T22:00:00Z", 2)
+        xml = self._modern([block], reason_xml="<rsm:VSENationalCode>C38</rsm:VSENationalCode>")
+        xml = xml.replace(b' xsi:schemaLocation="http://www.strom.ch ValidatedMeteredData_2p0.xsd"', b"")
+        resp = self._import(xml)
+        self.assertEqual(resp.data["result_status"], "held")
+        self.assertEqual(QuarantinedReading.objects.filter(business_reason="C38").count(), 2)
+        self.assertFalse(MeterReading.objects.exists())
+
+        older_schema = build_e66([block], status="5", creation="2025-06-06T12:00:00Z", delivery_id="FINAL")
+        resp = self._import(older_schema.replace(b"1p6.xsd", b"2p0.xsd"))
+        self.assertEqual(resp.data["result_counts"]["promoted"], 2)
+        self.assertEqual(MeterReading.objects.filter(source_delivery_id="FINAL").count(), 2)
+        self.assertFalse(QuarantinedReading.objects.exists())
+
+    def test_replay_and_correction_order_ignore_schema_edition(self):
+        from invoices.models import Invoice, InvoiceStatus
+
+        start = "2026-01-01T00:00:00Z"
+        block = quarter_block(CONS_ID, start, 2, doc="BEFORE")
+        changed = block.replace("BEFORE", "AFTER").replace("Volume>101<", "Volume>501<")
+        original = build_e66([block], creation="2026-01-02T00:00:00Z")
+        first = self._import(original).data
+        self.assertEqual(first["rows_imported"], 2)
+        invoice = Invoice.objects.create(
+            invoice_number="SDAT-EDITIONS", zev=self.zev, participant=self.participant,
+            period_start=self.participant.valid_from, period_end=self.participant.valid_from,
+            status=InvoiceStatus.SENT, total_chf=Decimal("42.00"),
+        )
+        repeat = self._import(self._modern([block], creation="2026-01-02T00:00:00Z")).data
+        self.assertEqual(repeat["result_counts"]["duplicate"], 2)
+        self.assertEqual(repeat["reading_changes"], [])
+        self.assertRejected(self._import(self._modern(
+            [changed], status="5", creation="2026-01-02T00:00:00Z",
+        )), "equal_creation_conflict")
+        later = dict(creation="2026-01-03T00:00:00Z", delivery_id="CORRECTION")
+        skipped = self._import(self._modern([changed], **later)).data
+        self.assertEqual(skipped["result_counts"]["original_existing"], 2)
+        self.assertEqual(MeterReading.objects.filter(import_batch=first["batch_id"]).count(), 2)
+        self.assertFalse(invoice.reading_impacts.exists())
+
+        correction = self._import(self._modern([changed], status="5", **later)).data
+        self.assertEqual(correction["rows_overwritten"], 2)
+        self.assertCountEqual([c["kind"] for c in correction["reading_changes"]], ["value", "metadata"])
+        stale = self._import(build_e66([block], status="5", creation="2026-01-02T12:00:00Z")).data
+        self.assertEqual(stale["result_counts"]["stale"], 2)
+        row = MeterReading.objects.order_by("timestamp").first()
+        self.assertEqual((row.energy_kwh, row.source_delivery_id, row.source_document_id),
+                         (Decimal("501"), "CORRECTION", "AFTER"))
+        self.assertEqual(str(row.import_batch), correction["batch_id"])
+        self.assertEqual(str(invoice.reading_impacts.get().import_log_id), correction["id"])
+        invoice.refresh_from_db()
+        self.assertEqual((invoice.status, invoice.total_chf), (InvoiceStatus.SENT, Decimal("42")))
+
+    def test_swiss_clock_changes_use_the_declared_utc_grid(self):
+        for start, count in (("2027-03-27T23:00:00Z", 92), ("2027-10-30T22:00:00Z", 100)):
+            with self.subTest(start=start):
+                block = quarter_block(CONS_ID, start, count)
+                result = self._import(self._modern([block], creation="2027-11-01T08:00:00Z")).data
+                self.assertEqual(result["rows_imported"], count)
+                rows = MeterReading.objects.filter(import_batch=result["batch_id"]).order_by("timestamp")
+                self.assertEqual(list(rows.values_list("timestamp", flat=True)), [
+                    datetime.fromisoformat(start) + timedelta(minutes=15 * i) for i in range(count)
+                ])
+
+    def _reject_without_readings(self, xml, code):
+        resp = self._import(xml)
+        self.assertRejected(resp, code)
+        self.assertEqual(resp.data["reading_changes"], [])
+        self.assertFalse(MeterReading.objects.exists())
+        self.assertFalse(QuarantinedReading.objects.exists())
+        return resp.data["issues"][0]
+
+    def test_both_editions_reject_missing_blank_and_overlong_ids(self):
+        block = quarter_block(CONS_ID, "2025-06-02T22:00:00Z", 1)
+        for root in E66_SCHEMAS:
+            for parent in ("InstanceDocument", "MeteringData"):
+                for value in (None, "", "   ", "A" * 36):
+                    with self.subTest(root=root, parent=parent, value=value):
+                        doc = etree.fromstring(build_e66([block], root=root))
+                        node = doc.find(f".//{{*}}{parent}/{{*}}DocumentID")
+                        if value is None:
+                            node.getparent().remove(node)
+                        else:
+                            node.text = value
+                        if value is None or (root != self.ROOT and len(value) > 35):
+                            self._reject_without_readings(etree.tostring(doc), "schema_invalid")
+                        else:
+                            issue = self._reject_without_readings(etree.tostring(doc), "invalid_document_id")
+                            self.assertEqual(issue["element"], f"{parent}/DocumentID")
+                            self.assertGreater(issue["xml_line"], 0)
+
+    def test_preserves_35_character_ids_and_trims_outer_spaces(self):
+        for root in E66_SCHEMAS:
+            for length, padding in ((35, ""), (32, " "), (35, " ")):
+                with self.subTest(root=root, length=length, padding=padding):
+                    doc, delivery = "A" * length, "B" * length
+                    block = quarter_block(CONS_ID, "2025-06-02T22:00:00Z", 1, doc=f"{padding}{doc}{padding}")
+                    xml = build_e66([block], root=root, delivery_id=f"{padding}{delivery}{padding}")
+                    if root != self.ROOT and length == 35 and padding:
+                        self._reject_without_readings(xml, "schema_invalid")
+                        continue
+                    self.assertEqual(self._import(xml).data["rows_imported"], 1)
+                    row = MeterReading.objects.get()
+                    self.assertEqual((row.source_document_id, row.source_delivery_id), (doc, delivery))
+                    self.assertEqual(self._import(xml).data["result_counts"]["duplicate"], 1)
+                    row.delete()
+
+    def test_header_policy_reports_incompatible_sender_or_sector(self):
+        blocks = [quarter_block(CONS_ID, "2025-06-02T22:00:00Z", 1)]
+        for root in E66_SCHEMAS:
+            with self.subTest(root=root):
+                issue = self._reject_without_readings(build_e66(blocks, root=root, sector="27"), "invalid_header")
+                self.assertEqual(issue["detail_code"], "unsupported_sector")
+                self.assertEqual(issue["business_sector"], "27")
+                self.assertEqual(issue["element"], "BusinessSectorType")
+        self._reject_without_readings(build_e66(blocks, sender_role="DHO"), "schema_invalid")
+        issue = self._reject_without_readings(self._modern(blocks, sender_role="DHO"), "invalid_header")
+        self.assertEqual(issue["detail_code"], "unsupported_sender_role")
+        self.assertEqual(issue["sender_role"], "DHO")
+        self.assertEqual(issue["element"], "Sender/Role")
+
+    def test_rejects_dtd_and_joins_text_around_comments_and_processing_instructions(self):
+        for root in E66_SCHEMAS:
+            with self.subTest(root=root):
+                block = build_block(CONS_ID, observation(1, "2<!-- note -->.2<?note x?>5"), end="2025-06-02T22:15:00Z")
+                xml = build_e66([block], root=root)
+                dtd = f"<!DOCTYPE rsm:{root}>".encode()
+                self._reject_without_readings(xml.replace(b"?>", b"?>" + dtd, 1), "malformed_xml")
+                self.assertEqual(self._import(xml).data["rows_imported"], 1)
+                row = MeterReading.objects.get()
+                self.assertEqual(row.energy_kwh, Decimal("2.25"))
+                row.delete()
+
+    def test_wrong_envelopes_and_incompatible_profiles_write_nothing(self):
+        start = "2025-06-02T22:00:00Z"
+        blocks = [quarter_block(CONS_ID, start, 1)]
+        xml = self._modern(blocks)
+        band = b'<rsm:Feature listAgencyID="260">E10</rsm:Feature>'
+        c40 = "<rsm:VSENationalCode>C40</rsm:VSENationalCode>"
+        for case, content, code in (
+            ("invented suffix", build_e66(blocks, root="ValidatedMeteredData_20"), "unsupported_schema_version"),
+            ("aggregate", build_e66(blocks, root="AggregatedMeteredData"), "unsupported_root"),
+            ("namespace", self._modern(blocks, namespace="https://www.strom.ch"), "unsupported_root"),
+            ("document type", self._modern(blocks, doctype="E31"), "schema_invalid"),
+            ("LEG", self._modern(blocks, reason_xml=c40), "unsupported_reason"),
+            ("header-only cancellation", self._modern([], status="1"), "cancellation_rejected"),
+            ("cancellation", self._modern(blocks, status="1"), "cancellation_rejected"),
+            ("unknown status", self._modern(blocks, status="7"), "schema_invalid"),
+            ("calendar date", self._modern(blocks, creation="2025-02-29T12:00:00Z"), "invalid_creation"),
+            ("header version", xml.replace(b"HeaderVersion>1.0", b"HeaderVersion>2.0"), "schema_invalid"),
+            ("hourly", self._modern([quarter_block(CONS_ID, start, 1, resolution="60")]), "schema_invalid"),
+            ("power", self._modern([quarter_block(CONS_ID, start, 1, unit="KWT")]), "unsupported_unit"),
+            ("condition", self._modern([build_block(CONS_ID, observation(1, "1", "99"))]), "schema_invalid"),
+            ("1p6 feature", xml.replace(b"</rsm:Observation>", band + b"</rsm:Observation>"), "schema_invalid"),
+            ("truncated", xml[:-20], "malformed_xml"),
+        ):
+            with self.subTest(case=case):
+                self._reject_without_readings(content, code)
+        feature = xml.replace(b"</rsm:Observation>", b"<rsm:Feature/></rsm:Observation>")
+        issue = self._reject_without_readings(feature, "unsupported_feature")
+        self.assertNotIn("feature", issue)
+
+    def test_invalid_later_block_leaves_no_readings(self):
+        first = build_block(CONS_ID, observation(1, "1", "21") + observation(2, "2"),
+                            doc="GOOD", end="2025-06-02T22:30:00Z")
+        second = quarter_block(CONS_ID, "2025-06-02T22:30:00Z", 2, doc="LATE")
+        for invalid, code in (
+            (second.replace("LATE", "A" * 41), "invalid_document_id"),
+            (second.replace(CONS_ID, "CH" + "0" * 31), "unknown_meter"),
+            (second.replace("Sequence>2<", "Sequence>3<"), "invalid_position"),
+            (second.replace("Sequence>2<", "Sequence>1<").replace("Volume>102<", "Volume>101<"), "duplicate_position"),
+            (second.replace("23:00:00", "23:15:00"), "missing_position"),
+        ):
+            with self.subTest(code=code):
+                self._reject_without_readings(self._modern([first, invalid]), code)
 
 
 class StrictUnitTests(StrictBase):
@@ -683,12 +913,13 @@ class StrictHeaderTests(StrictBase):
         self.assertIn("cancellation", resp.data["errors"][0]["error"].lower())
 
     def test_derived_e66_schema_permits_original_and_replace_but_not_cancellation(self):
-        schema = sdatch_importer._load_schema_16()
-        for status in ("9", "5"):
-            with self.subTest(status=status):
-                schema.assertValid(etree.fromstring(self._four_slot(status=status)))
-        with self.assertRaisesRegex(etree.DocumentInvalid, "Status"):
-            schema.assertValid(etree.fromstring(self._four_slot(status="1")))
+        for root in ("ValidatedMeteredData_16", "ValidatedMeteredData"):
+            schema = E66_SCHEMAS[root]
+            for status in ("9", "5"):
+                with self.subTest(root=root, status=status):
+                    schema.assert_valid(etree.fromstring(self._four_slot(root=root, status=status)))
+            with self.subTest(root=root, status="1"), self.assertRaisesRegex(etree.DocumentInvalid, "Status"):
+                schema.assert_valid(etree.fromstring(self._four_slot(root=root, status="1")))
 
     def test_derived_missing_creation_is_rejected(self):
         xml = self._four_slot().replace(b"<rsm:Creation>2025-06-05T15:40:05Z</rsm:Creation>", b"")
@@ -1766,7 +1997,9 @@ class RevisionBoundaryTests(StrictBase):
                     f'<rsm:Feature listAgencyID="260">{feature}</rsm:Feature></rsm:Observation>')
                 blocks = [quarter_block(CONS_ID, "2025-06-02T22:00:00Z", 1, doc="GOOD"),
                           build_block(CONS_ID, obs, doc="BAND", start="2025-06-02T22:15:00Z", end="2025-06-02T22:30:00Z")]
-                self.assertRejected(self._import(build_e66(blocks)), "unsupported_feature")
+                response = self._import(build_e66(blocks))
+                self.assertRejected(response, "unsupported_feature")
+                self.assertEqual(response.data["issues"][0]["feature"], feature)
                 self.assertFalse(MeterReading.objects.exists())
 
     def test_all_schema_supported_reactive_products_are_excluded_in_mixed_files(self):
@@ -1829,8 +2062,11 @@ class RevisionBoundaryTests(StrictBase):
         self.assertIn("original_exists", [issue["code"] for issue in response.data["issues"]])
 
     def test_internal_failures_rollback_and_hide_server_details(self):
-        for target, code in (("_apply_plan", "internal_error"), ("_load_schema_16", "validation_unavailable")):
-            with self.subTest(target=target), unittest_mock.patch.object(sdatch_importer, target, side_effect=RuntimeError("/private/server/path")):
+        for obj, target, code in (
+            (sdatch_importer, "_apply_plan", "internal_error"),
+            (E66_SCHEMAS["ValidatedMeteredData_16"], "assert_valid", "validation_unavailable"),
+        ):
+            with self.subTest(target=target), unittest_mock.patch.object(obj, target, side_effect=RuntimeError("/private/server/path")):
                 with self.assertLogs(sdatch_importer.logger, level="ERROR"):
                     response = self._import(build_e66([quarter_block(CONS_ID, "2025-06-02T22:00:00Z", 1)]))
                 self.assertRejected(response, code)

@@ -6,7 +6,7 @@
 ## Context
 
 [SPEC-2026-supplementary-energy-data](../specs/2026-10-supplementary-energy-data.md) lets a
-participant connect their own Solar Manager account. OpenZEV then holds a credential for a
+participant connect their own Solar Manager account. openZEV then holds a credential for a
 system outside its control: a Solar Manager API key, which the vendor treats as a **refresh
 token**. Per the vendor's API (`POST /v3/auth/refresh`), exchanging it yields a one-hour bearer
 token, and with key rotation enabled each exchange issues a **new** refresh token, valid 30

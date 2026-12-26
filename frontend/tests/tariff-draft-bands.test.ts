@@ -10,6 +10,26 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 const cleanups: Array<() => void> = []
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 
+it('lists drafts by season while keeping errors, edits and removals on the submitted band', async () => {
+    const winter = { ...defaultTariffPeriodFormValues, billing_mode: 'energy' as const, months: '1,2,3,10,11,12', price_chf_per_kwh: '0.3' }
+    const summer = { ...winter, months: '4,5,6,7,8,9', price_chf_per_kwh: '0.2' }
+    const onChange = vi.fn()
+    const { container } = await renderWithProviders(createElement(TariffDraftBands, {
+        bands: [winter, summer], onChange, validity: {}, onEditingChange: vi.fn(),
+        serverErrors: [{ price_chf_per_kwh: ['Winter price'] }, {}],
+    }), cleanups)
+    const rows = container.querySelectorAll('.tariff-period-row')
+    expect(rows[1].textContent).toContain('Winter price')
+    await act(async () => rows[0].querySelector<HTMLButtonElement>('.button-danger')!.click())
+    expect(onChange).toHaveBeenLastCalledWith([winter])
+
+    await act(async () => rows[0].querySelector<HTMLButtonElement>('button:not(.button-danger)')!.click())
+    await act(async () => setInputValue(container.querySelector<HTMLInputElement>('.tariff-draft-band-editor input[type="number"]')!, '0.25'))
+    await act(async () => [...container.querySelectorAll('button')].find(({ textContent }) => textContent === 'pages.tariffs.form.keepBand')!.click())
+    await waitForCondition(() => onChange.mock.calls.length > 1, 'kept band')
+    expect(onChange.mock.lastCall![0]).toMatchObject([winter, { months: summer.months, price_chf_per_kwh: '0.25' }])
+})
+
 it('adds the band the coverage warning offers to the new tariff’s bands, with its days and months', async () => {
     const summer = '4,5,6,7,8,9'
     const band = (extra: Partial<TariffPeriodFormValues>): TariffPeriodFormValues => ({ ...defaultTariffPeriodFormValues, billing_mode: 'energy', price_chf_per_kwh: '0.2', ...extra })

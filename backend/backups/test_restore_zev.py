@@ -21,7 +21,9 @@ from backups.fixtures import PDF_BYTES, build_world
 from backups.models import BackupJobStatus, RestoreJob
 from backups.registry import ZEV_SECTIONS
 from backups.test_archive import build
-from backups.test_restore_instance import lines, plain_value, put_lines, snapshot, tamper
+from backups.test_restore_instance import (
+    before_sdat_reception, create_sdat_mandate, lines, plain_value, put_lines, snapshot, tamper,
+)
 from exports.models import ExportJob
 from invoices.models import ContractIssue, Credit, Invoice, InvoiceStatus
 from metering.models import MeterReading
@@ -84,11 +86,25 @@ class ZevRestoreTestCase(TestCase):
         Zev.objects.filter(pk=self.alpha_id).update(name="Damaged")
         # A credited invoice is protected, so the credit notes go first.
         Credit.objects.filter(zev_id=self.alpha_id).delete()
+        Invoice.objects.filter(zev_id=self.alpha_id, participant__party__first_name="Alice").delete()
         Participant.objects.filter(zev_id=self.alpha_id, party__first_name="Alice").delete()
         MeterReading.objects.filter(metering_point__zev_id=self.alpha_id).delete()
 
 
 class ReplaceInPlaceTests(ZevRestoreTestCase):
+    def test_backup_from_before_sdat_restores_and_invalidates_live_authority(self):
+        raw = tamper(self.raw, before_sdat_reception)
+        mandate = create_sdat_mandate(self.world.alpha)
+        self.damage_alpha()
+        restore_from(raw, self.alpha_id, dry_run=True)
+        mandate.refresh_from_db()
+        self.assertIsNone(mandate.revoked_at)
+        restore_from(raw, self.alpha_id)
+        self.assertEqual(zev_rows(self.alpha_id), self.original_alpha)
+        mandate.refresh_from_db()
+        self.assertIsNotNone(mandate.revoked_at)
+        self.assertIsNone(mandate.route.revoked_at)
+
     def test_a_damaged_community_comes_back_exactly(self):
         self.damage_alpha()
         result = restore_from(self.raw, self.alpha_id)
@@ -553,6 +569,41 @@ class MetadataTests(ZevRestoreTestCase):
 
 class AccessGrantRestoreTests(ZevRestoreTestCase):
     """Grants are a kept section: rolling a community back leaves today's access alone (#761)."""
+
+    def test_live_team_links_require_explicit_handover_before_restore(self):
+        from django.utils import timezone
+        from zev import access
+        from zev.models import Party, Team, TeamMembership, ZevPartyRole
+
+        team = Team.objects.create(name="Live agency")
+        lead = make_user("only_team_manager")
+        TeamMembership.objects.create(team=team, user=lead, role="admin")
+        party = Party.objects.create(zev_id=self.alpha_id, team=team, kind="organisation", organisation_name="Agency")
+        ZevAccessGrant.objects.filter(zev_id=self.alpha_id).delete()
+        ZevPartyRole.objects.filter(zev_id=self.alpha_id, role__in=["issuer", "representative"]).delete()
+        ZevPartyRole.objects.create(zev_id=self.alpha_id, party=party, role="issuer", valid_from=timezone.localdate())
+        self.assertTrue(access.can_manage(lead, self.alpha_id))
+        plan = restore_from(self.raw, self.alpha_id, dry_run=True, force=True).plan
+        self.assertTrue(plan["blocked"])
+        self.assertIn({"kind": "team_link", "detail": "Agency", "overridable": False}, plan["conflicts"])
+        with self.assertRaises(restore_zev.RestoreRefused):
+            restore_from(self.raw, self.alpha_id, force=True)
+        party.refresh_from_db()
+        self.assertEqual(party.team_id, team.pk)
+
+    def test_restore_does_not_reinstate_team_access(self):
+        from zev.models import Party, Team, TeamMembership
+
+        team = Team.objects.create(name="Former agency")
+        TeamMembership.objects.create(team=team, user=make_user("former"), role="admin")
+        party = Party.objects.create(zev_id=self.alpha_id, team=team, kind="organisation", organisation_name="Agency")
+        ZevAccessGrant.objects.create(zev_id=self.alpha_id, team=team, role="manager")
+        raw, _ = build()
+        team.delete()
+        restore_from(raw, self.alpha_id)
+        party.refresh_from_db()
+        self.assertIsNone(party.team_id)
+        self.assertFalse(ZevAccessGrant.objects.filter(zev_id=self.alpha_id, team__isnull=False).exists())
 
     def test_existing_grants_are_left_exactly_as_they_are(self):
         from zev.models import ZevAccessGrant, ZevAccessRole

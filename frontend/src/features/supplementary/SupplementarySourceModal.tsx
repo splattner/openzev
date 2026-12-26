@@ -36,11 +36,6 @@ interface Props {
     onClose: () => void
     /** Called as the dialog closes after a source was created or extended, so the host can open it. */
     onConnected?: (source: SupplementarySource) => void
-    /**
-     * Where the dialog is drawn: a `FormModal` by default, or a host's own dialog whose content this
-     * replaces (a host that is already a dialog must not open a second one over itself).
-     */
-    frame?: (title: string, body: ReactNode) => ReactNode
 }
 
 type FieldErrors = Partial<Record<(typeof FIELD_KEYS)[number], string>>
@@ -70,16 +65,13 @@ function firstMessage(body: Record<string, unknown> | null | undefined, key: str
 }
 
 /**
- * Connect energy data to a metering point in one flow: what (history, live or both), how (Solar
- * Manager, a new push source, or the push source the meter already has) and the consent for exactly
- * what was chosen. One source is created with all chosen capabilities in a single request.
+ * Create one source for the selected capabilities. Participants consent to the selected uses.
+ * Managers confirm setup for community meters and the grid connection.
  *
- * The consent text says what is stored, who can see it and what it is not used for. The API key is
- * write-only: it goes to the server once, never comes back, and is cleared from state on success.
- * A new push source ends on a one-time token screen; an existing one on its endpoints. A ZEV-operated
- * meter or the connection point is confirmed by the manager instead of consented to by a participant.
+ * Clear the write-only API key on success. Show a new push token once. Existing push sources
+ * show only their endpoints.
  */
-export function SupplementarySourceModal({ holder = 'participant', point, zevId, available, initial, sources, onClose: close, onConnected, frame }: Props) {
+export function SupplementarySourceModal({ holder = 'participant', point, zevId, available, initial, sources, onClose: close, onConnected }: Props) {
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
@@ -190,12 +182,11 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
         onError: showErrors,
     })
 
-    const wrap = (title: string, body: ReactNode) =>
-        frame ? frame(title, body) : (
-            <FormModal isOpen size="md" title={title} onClose={onClose}>
-                {body}
-            </FormModal>
-        )
+    const wrap = (title: string, body: ReactNode) => (
+        <FormModal isOpen size="md" title={title} onClose={onClose}>
+            {body}
+        </FormModal>
+    )
 
     if (token) {
         return wrap(
@@ -244,11 +235,11 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
                 <fieldset className="grid-span-full" style={{ border: 0, padding: 0, margin: 0, display: 'grid', gap: '0.5rem' }}>
                     <legend>{t('supplementary.modal.what')}</legend>
                     {offered.map((capability) => (
-                        <label key={capability} style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start' }}>
+                        <label key={capability} className="checkbox-row">
                             <input type="checkbox" name="supplementary-capability" checked={chosen.includes(capability)} onChange={() => toggle(capability)} />
-                            <span>
+                            <span className="checkbox-row-text">
                                 <strong>{t(`supplementary.capability.${capability}`)}</strong>
-                                <small className="muted" style={{ display: 'block' }}>
+                                <small className="muted">
                                     {t(`supplementary.modal.capabilityHint.${capability}`)}
                                 </small>
                             </span>
@@ -314,14 +305,18 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
                     <label>
                         <span>{t('supplementary.modal.smId')}</span>
                         <input type="text" value={externalId} onChange={(event) => setExternalId(event.target.value)} autoComplete="off" maxLength={24} required />
-                        <small className="muted">{t('supplementary.modal.smIdHint')}</small>
-                        {errors.external_id && <small className="field-error">{errors.external_id}</small>}
+                        <span className="field-messages">
+                            <small className="muted">{t('supplementary.modal.smIdHint')}</small>
+                            {errors.external_id && <small className="field-error">{errors.external_id}</small>}
+                        </span>
                     </label>
                     <label>
                         <span>{t('supplementary.modal.apiKey')}</span>
                         <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="new-password" spellCheck={false} required />
-                        <small className="muted">{t('supplementary.modal.apiKeyHint')}</small>
-                        {errors.api_key && <small className="field-error">{errors.api_key}</small>}
+                        <span className="field-messages">
+                            <small className="muted">{t('supplementary.modal.apiKeyHint')}</small>
+                            {errors.api_key && <small className="field-error">{errors.api_key}</small>}
+                        </span>
                     </label>
                 </>
             )}
@@ -347,7 +342,7 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
                         consentKeys.map((key) => <li key={key}>{t(`supplementary.consent.${key}`)}</li>)
                     )}
                 </ul>
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <label className="checkbox-row">
                     <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
                     <span>{t(agreeKey)}</span>
                 </label>

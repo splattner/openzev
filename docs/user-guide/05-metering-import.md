@@ -1,22 +1,14 @@
 # Metering Imports
 
-This guide covers importing metering (consumption and production) readings into OpenZEV.
-
 ## Import Overview
 
-OpenZEV supports two import pathways:
+- **CSV or Excel** — Upload the file and check the column mapping and preview. openZEV writes readings only after you confirm.
+- **SDAT-CH via New Import** — openZEV imports the ebIX XML file immediately. If it skips any data or encounters an error, the import protocol opens automatically.
 
-1. **CSV/Excel Files** — Column-mapped spreadsheets
-2. **SDAT-CH Format** — Swiss standard metering data exchange (ebIX XML)
-
-CSV imports use a **preview-first validation** workflow: you upload, review the
-column mapping and a preview (no data written yet), then confirm the import.
-SDAT-CH has **no preview step**: the file imports directly and an import
-protocol opens automatically when anything was skipped or failed. Every import creates a protocol accessible from the import history.
-
-Switching community or losing write access resets the import wizard and closes delete and overwrite confirmations. An import already started may still complete; its protocol remains available in that community’s history. A deletion already
-started can also finish in its original community; it leaves open dialogs in
-the newly selected community unchanged.
+Every import has a protocol in the import history. Switching communities or losing write
+access resets the wizard and closes delete and overwrite confirmations. An import or
+deletion already underway can finish in the original community without affecting dialogs
+in the new one.
 
 A disabled ZEV is read-only for its managers: CSV preview remains available, but
 CSV/Excel and SDAT-CH imports are rejected until an administrator re-enables
@@ -31,7 +23,7 @@ the ZEV. Administrators may still import into a disabled ZEV.
 The import wizard offers two downloadable samples that match the demo data
 (`CH-DEMO-CONS-0001`, `CH-DEMO-CONS-0002`, `CH-DEMO-PROD-0001`):
 
-- `standard-readings.csv` — one reading per row (`meter_id,timestamp,energy_kwh,direction`)
+- `standard-readings.csv` — 15-minute readings, one per row (`meter_id,timestamp,energy_kwh,direction`)
 - `daily-15min-profile.csv` — one day per row with 96 quarter-hour values; set
   **First interval column** to `00:00` after selecting it
 
@@ -45,9 +37,17 @@ Prepare your data as CSV or Excel. Two row layouts are supported
 
 **Standard — one reading per row**
 
-New standard readings use 15-minute intervals. Overwriting a standard
-reading keeps its interval. For hourly readings, use a daily profile with
-one column per hour.
+Leave **Interval** on **Automatic** under **Options**. Preview checks the whole file
+per meter and direction. Signed readings from a bidirectional meter form one
+series. Rows may be out of order except for the repeated autumn hour.
+
+- If a series has gaps or a single timestamp, check the source and select
+  **15 minutes** or **1 hour**. Missing readings stay missing. Your choice
+  must match the shortest spacing in every series with two or more timestamps.
+  Longer gaps must be whole multiples of that interval.
+- Import different intervals separately. For unsupported spacing such as
+  30 minutes, request a new export. For daily totals, use **Daily profile**
+  with one value per day and **1 day**.
 
 | Column | Required | Format | Example |
 | --- | --- | --- | --- |
@@ -90,13 +90,13 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
    files again replaces the current selection.
 
 3. **Check the detected settings**
-   - OpenZEV reads the first file and fills in the settings for you: delimiter, header row, one value per line or one day per row (with its interval and number of values), the meter ID, date/time and direction columns, and the date format. A note above the settings says what was detected.
-   - Check any settings the wizard could not detect. If **Interval** is blank, select the interval used in the original file.
+   - openZEV reads the first file and fills in the settings for you: delimiter, header row, one value per line or one day per row (with its interval and number of values), the meter ID, date/time and direction columns, and the date format. A note above the settings says what was detected.
+   - Check any settings the wizard could not detect. For daily profiles, select the source interval if **Interval** is blank.
    - Change anything that is wrong; your changes are kept when you go back and forth. **Detect again** discards them and re-reads the file.
    - With several files, the settings come from the first file. Import different intervals separately. Preview checks each file for conflicting clock headings and extra interval columns.
 
    **Configure Mapping** (only needed where the detection is wrong)
-   - Assign columns in your file to OpenZEV fields:
+   - Assign columns in your file to openZEV fields:
      - `Meter ID column` → which column?
      - `Timestamp`/`Date column` → which column?
      - `Energy column` or `First interval column` → which column?
@@ -119,9 +119,11 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
 
 4. **Preview (required for CSV)**
    - Click **Load Preview**. Configuration changes, including toggling overwrite, invalidate the preview — reload before importing. Selecting or removing a file also requires a new preview. With several files, each gets its own preview section; one file with errors blocks the whole import, and a meter missing from any file is listed once.
+   - Check **Interval** for each file against the original export. Automatic detection warns if the latest stored reading uses a different interval. A quarter-hour export missing three of every four readings looks hourly. If the interval is wrong, request a complete export.
    - Check **Metering point exists** per row; missing IDs are listed with copy/download actions and block **Start Import** until the meters exist.
-   - Check **Direction**: where each row's readings will land — *Consumption (in)*, *Feed-in (out)*, or both when a bidirectional meter's row splits by sign. If a whole file shows the wrong direction, the **Direction column** mapping is wrong.
-   - Check **Existing data**: the database already holds that reading (standard rows), or the day already holds readings for that meter/direction (daily rows). Enabling overwrite shows how many existing readings the preview matched. Overwrite updates changed energy values or a changed daily-profile interval. Readings with the same energy and interval keep their original source and batch.
+   - Check **Direction**. Consumption meters accept `in`, production meters accept `out`, and bidirectional meters accept both.
+     A nonzero mismatch rejects the entire row, including all daily intervals, and blocks **Start Import** for all selected files. Check the **Direction column** mapping and meter type, then reload the preview. openZEV skips all-zero rows in the wrong direction.
+   - Check **Existing data**: the database already holds that reading (standard rows), or the day already holds readings for that meter/direction (daily rows). Enabling overwrite shows how many existing readings the preview matched. Overwrite updates changed energy values or intervals in both layouts. Readings with the same energy and interval keep their original source and batch.
    - Review **Errors**: parse failures and empty daily rows. Values above 99999999.9999 kWh are rejected: they cannot be stored. Partially duplicate daily rows show no error — the existing slots are skipped and missing ones are imported (gap-fill).
 
 5. **Review Import Options**
@@ -143,19 +145,25 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
 
 ### Repairing older hourly imports
 
-Some older hourly CSV/Excel imports were saved as quarter-hour readings.
-Re-import the original hourly profile with the same ZEV, meter and interval
-column mapping, and time zone. Set **Interval** to **1 hour** and
-enable **Overwrite existing readings**. A changed SDAT reading becomes a
-CSV correction that future SDAT imports cannot replace.
+Older imports may have saved hourly readings as quarter-hours. After verifying
+the original export, use the same ZEV, row format, column mapping, direction
+and time zone. Select **1 hour**, enable **Overwrite existing readings** and
+reload the preview. Check the matching readings before confirming.
 
-Only matching readings are corrected. Check the full billing period before
-billing again. Mixed intervals block billing, and the timestamps alone
-cannot identify an incorrect interval. The import flags affected invoices for [review](09-invoice-management.md#metering-corrections-on-issued-invoices).
+Overwrite only corrects matching timestamps. For standard files, an unmatched
+reading at another interval on the same Swiss day, meter and direction blocks
+the import. For example, an hourly file cannot remove a stored 00:15 reading.
+Check the original batch and resolve those readings separately.
+
+Check the full billing period for mixed intervals before billing again.
+The import flags affected invoices for [review](09-invoice-management.md#metering-corrections-on-issued-invoices).
+A changed SDAT reading becomes a CSV correction that future SDAT imports cannot replace.
 
 ### Import Protocol
 
-Open **Import Protocol** from the history table to see totals
+Choose **Open protocol** (the eye icon) in the history table. Press **Escape** to close it.
+
+The **Import Protocol** shows totals
 (**Total rows / Imported rows / Skipped rows**), an informational
 **Notes** section (e.g. overwrite counts), and a **Skipped row reasons**
 table (row, meter, reason). Overwrites show a success toast; only true
@@ -180,20 +188,66 @@ with existing days and newly appended days can be imported together.
 Re-importing without overwrite skips existing slots and imports missing
 ones; fully duplicate rows are skipped with a `Duplicate reading` error.
 
+## SDAT inbox
+
+Open **Metering → Import history → SDAT inbox** to check deliveries for the selected
+community. The inbox appears when you have receipts or an available upload route.
+Viewers can check delivery status. Managers and administrators can submit files for
+an enabled community with a configured route.
+
+1. Choose the sender and profile and select the first and last delivery dates, both
+   inclusive. For a late upload, use the receipt reference provided by the operator
+   if an earlier receipt was verified.
+2. Select one XML file for this community only, up to 500 MB before compression and
+   50 MB if compressed with gzip. Choose **Upload for review**.
+3. After an interruption, select the identical file on the incomplete submission and
+   choose **Continue upload**. If all bytes arrived, choose **Submit for review**.
+   To cancel, check the short reference before confirming **Cancel submission**.
+   This deletes the uploaded data and mappings for that submission. Use **Retry review**
+   for a failed check or **Retry processing** for a failed readings job when offered.
+4. If a metering point needs confirmation, verify the source and direction before
+   choosing an existing local point. Choose **Review mapping**, check both full
+   identifiers, then **Confirm mapping**. The choice applies to this delivery only.
+
+The inbox tracks pending readings and refreshes import history when processing finishes.
+Use **Refresh status** to check for new deliveries. **Processed** means that the import
+finished. Choose **Open protocol** to see its result.
+**Rejected — nothing written** means that no readings were
+imported. The protocol explains why. LEG settlement is separate.
+
+If a delivery is rejected or cannot continue, the inbox shows the reason:
+
+- **Waiting for approval** means that the approval of this community for the route is
+  missing or has expired. On an active route, processing retries within an hour of
+  renewal. If the route itself has expired or been revoked, ask the operator to
+  arrange a new delivery for the outstanding readings.
+- **On hold** has one of two causes. If the person who uploaded the file can no longer
+  manage the community, choose **Cancel submission** and upload the file again. If a metering
+  point ID or direction has changed since receipt, check the metering points and choose
+  **Retry processing**. The inbox then asks for any metering point it cannot find.
+- An original deleted after 30 days without a result can be uploaded again.
+- If the inbox is full, complete or cancel open submissions. A community can have
+  four incomplete uploads and 1 GB of stored files at a time.
+- A delivery is too large if it holds more than 100 MB of readings for this community,
+  about 370 metering points for one month of quarter-hours. Ask the sender for shorter periods.
+- Files with exchange metering points need **New Import**.
+
+openZEV deletes the original file once all its readings are imported, and otherwise
+after 30 days.
+
 ## SDAT-CH Format
 
-OpenZEV imports **E66 `ValidatedMeteredData` files for ZEV/vZEV billing**:
+openZEV imports **E66 `ValidatedMeteredData` files for ZEV/vZEV billing**:
 validated active-energy customer/producer deliveries uploaded manually as
-XML (`.xml`) or gzipped XML (`.xml.gz`, `.gz`). That is the supported
-release profile — not all-role SDAT-CH exchange. Automated receipt,
-acknowledgements/error responses, LEG settlement and other market roles
-(supplier, balance-group, grid operator, switching) are deferred.
+XML (`.xml`) or gzipped XML (`.xml.gz`, `.gz`). This section describes the immediate **New Import** workflow. The SDAT inbox
+handles receipt separately. Market acknowledgements and LEG settlement remain
+outside the import wizard.
 
 1. Go to **Metering → Import history** and click **New Import**
 2. Choose the **SDAT-CH (ebIX XML)** format
 3. Upload your SDAT-CH file, or several at once (one import per file)
-4. OpenZEV automatically parses metering point IDs, timestamps (with the
-   offset the file carries) and values (kWh)
+4. openZEV reads the metering point IDs, UTC timestamps
+   (ending in `Z`) and values (kWh)
 5. There is no preview: the import runs immediately, and the import protocol
    opens automatically if any rows were skipped or failed. With several files
    they are imported one after another; if some fail, the others stay
@@ -201,15 +255,27 @@ acknowledgements/error responses, LEG settlement and other market roles
 
 ### Supported profile
 
+openZEV recognises both E66 editions. The
+[VSE exchange dates](https://www.strom.ch/de/media/13631/download) are
+24 March 2026 through 12 April 2027 for **SDAT-CH 2025 (1p6)** and
+from 13 April 2027 for **SDAT-CH 2026 (2p0)**. You can still import
+historical readings and corrections in either format after the changeover.
+
 | Aspect | Supported | Excluded / deferred |
 | --- | --- | --- |
-| Message | E66 `ValidatedMeteredData`, schema `ValidatedMeteredData_16` | E31 aggregates, acknowledgements, error reports, other roots |
+| Message | E66 original (`9`) or replacement (`5`) | Cancellations (`1`), E31 aggregates, acknowledgements, error reports, other roots |
+| Sender and sector | MDR, ASP or DEC sending electricity data (`23`) | Other sender roles or sectors |
 | Business reason | `E88` billing, `C38` information | `C40` community management, queries, switching, master data |
 | Product / unit | Active energy (`8716867000030`) in kWh | Reactive energy, LEG products, other units |
 | Direction | Customer/producer consumption (`IN`) and production (`OUT`) | Grid-interconnection (exchange) points |
 | Resolution | 15-minute intervals | Hourly and other resolutions |
-| Quality | Unflagged and estimated (`56`) values bill; temporary (`21`) values are held | — |
+| Quality | Unflagged and estimated (`56`) E88 values are billable | Temporary (`21`) and all C38 values are held |
 | Transport | Manual file upload (XML, gzip) | Automated exchange, ACK/error messages |
+
+Both editions require a document ID of 1 to 35 characters for the delivery
+and each block. Files with a document type declaration (`DOCTYPE`) are rejected.
+If the protocol reports an invalid ID, sender or sector, ask the grid
+operator for a corrected export.
 
 Unsupported message types, reasons, products and units reject the file;
 reactive-energy, LEG and exchange blocks are reported skips. Automated exchange,
@@ -231,6 +297,8 @@ are intentional skips, reported as notes rather than failures. Separate files
 in a multi-file upload keep independent outcomes.
 
 ### Corrections
+
+Changing the schema version alone has no effect on existing readings.
 
 A replacement delivery (`Status 5`) with a newer `Creation` overwrites the
 billable values it names; an identical repeat is idempotent and changes
@@ -297,7 +365,7 @@ decompression.
 
 ## Timestamp Handling
 
-OpenZEV stores every reading as an exact moment in time and does all
+openZEV stores every reading as an exact moment in time and does all
 calendar work — days, billing periods, tariff hours, charts — in **Swiss
 time**. What matters on import is how a timestamp in your file is read:
 
@@ -386,7 +454,7 @@ CH12346-load,2026-01-15 01:00:00,0.630
 
 1. Upload file
 2. Map columns (meter_id, timestamp, energy_kwh)
-3. Check the detected timestamp format and the preview (2 meters, one row per reading)
+3. Select **1 hour** because the solar readings have a gap. Check the timestamp format and preview (2 meters, one row per reading).
 4. Import
 
 ### Scenario 2: Utility SDAT-CH Export
@@ -394,7 +462,7 @@ CH12346-load,2026-01-15 01:00:00,0.630
 Utility provides file: `20260315_metering.xml` (or `.xml.gz`)
 
 1. Click **New Import** and choose **SDAT-CH (ebIX XML)** (select the target ZEV first)
-2. OpenZEV auto-parses metadata
+2. openZEV auto-parses metadata
 3. The import runs without a preview; check the protocol for skipped rows
 
 ## Handling Import Errors
@@ -420,11 +488,9 @@ import as `1.29.0`, feed-in as `2.29.0` — with the same metering point ID and
 positive values in both. Imported without a **Direction column**, the second
 file looks like a duplicate of the first and every row is skipped.
 
-Map the OBIS column as the **Direction column** (in these exports it is the
-second column, index `1`) and both files import onto the same metering point,
-one as consumption and one as feed-in. The preview's **Direction** column
-confirms it before you commit. Note that the field is *empty* by default —
-nothing is pre-filled for you.
+For a bidirectional meter, map the OBIS column as the **Direction column**
+(in these exports it is the second column, index `1`). Check that the preview
+shows consumption for one file and feed-in for the other.
 
 Do **not** use **Overwrite existing readings** to force the second file
 through: it replaces the first file's readings with the second file's values
@@ -472,23 +538,23 @@ If you find errors in imported data:
 
 ## Deleting imports
 
-Use the **Delete import** trash icon on an eligible row to delete a single import.
-Single and bulk deletion remove eligible import logs plus all readings still
-linked to their batches, including held SDAT-CH values, then refresh metering
-data. **Imports that replaced billable or held values cannot be deleted**,
-because their previous values cannot be restored.
-Protected imports have no delete action; their protocol explains why.
-If a bulk selection includes a protected import, the entire deletion is rejected
-and nothing is removed. The bulk dialog lists the blocking protected imports
-(filename and creation time) and disables confirmation while any is included.
-To correct an overwrite import, upload corrected values
-with overwrite enabled; for SDAT-CH, request a newer correction delivery from
-your provider. Managers cannot delete imports from a disabled community.
-Period bulk-delete matches imports created from
-00:00 Swiss time on the first day up to midnight after the last day — the
-visible-count preview counts exactly the same imports. Deleting billable
-readings flags the affected invoices for review instead of changing them —
-see [Invoice Management](09-invoice-management.md#metering-corrections-on-issued-invoices).
+Select **Delete import** on a row to remove its log and all readings still linked to
+the batch, including held SDAT-CH values. Bulk deletion removes the same data for
+each selected import. Both refresh the metering data and flag affected invoices for
+[review](09-invoice-management.md#metering-corrections-on-issued-invoices).
+
+**Imports that replaced billable or held values cannot be deleted.** openZEV cannot
+restore the previous values. The protocol explains why the delete action is unavailable.
+To correct the readings, import the corrected values with overwrite enabled or request
+a newer SDAT-CH correction from your provider.
+
+- One protected import blocks the entire bulk deletion. The dialog lists up to
+  five blocking files with their creation times and counts the rest. Choose a
+  date range that excludes all protected imports. Table filters do not narrow
+  the deletion range.
+- The preview and deletion both use the import creation date in Swiss time, including
+  the first and last days selected.
+- Managers cannot delete imports from a disabled community.
 
 ## Data Quality Checks
 
@@ -502,7 +568,7 @@ See [Metering Analysis](06-metering-analysis.md) for details.
 
 ## Generating Sample Data (CLI)
 
-For development, testing, or demo purposes, OpenZEV includes a management command to generate realistic metering data with proper daily patterns.
+Use the management command below to generate sample readings with daily consumption patterns.
 
 ### Usage
 

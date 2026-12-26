@@ -46,6 +46,14 @@ class TestActivity:
         assert not is_active_during(tariff, date(2025, 1, 1), date(2025, 12, 31))
         assert not is_active_during(tariff, date(2026, 7, 1), date(2026, 7, 31))
 
+    def test_a_reversed_date_range_has_no_active_tariff(self):
+        tariff = _tariff(valid_to=date(2026, 6, 30))
+        assert not is_active_during(tariff, date(2026, 2, 10), date(2026, 2, 5))
+
+    def test_a_tariff_with_reversed_dates_is_never_active(self):
+        tariff = _tariff(valid_to=date(2025, 12, 31))
+        assert not is_active_during(tariff, date(2025, 12, 1), date(2026, 1, 31))
+
 
 @pytest.mark.django_db
 class TestVatRate:
@@ -75,8 +83,14 @@ class TestInputVat:
         assert bears_input_vat(_tariff(category=TariffCategory.ENERGY, energy_type=EnergyType.GRID))
         for category in (TariffCategory.GRID_FEES, TariffCategory.LEVIES, TariffCategory.METERING):
             assert bears_input_vat(_tariff(category=category, energy_type=EnergyType.LOCAL)), category
+            assert not bears_input_vat(_tariff(category=category, energy_type=EnergyType.FEED_IN)), category
         assert not bears_input_vat(_tariff(category=TariffCategory.ENERGY, energy_type=EnergyType.LOCAL))
         assert not bears_input_vat(_tariff(category=TariffCategory.ENERGY, energy_type=EnergyType.FEED_IN))
+
+    @pytest.mark.parametrize("mode", [BillingMode.MONTHLY_FEE, BillingMode.SHARED_MONTHLY_FEE])
+    def test_metering_fees_ignore_a_stale_feed_in_type(self, mode):
+        fee = _tariff(category=TariffCategory.METERING, energy_type=EnergyType.FEED_IN, billing_mode=mode)
+        assert with_input_vat(fee, D("10"), D("0.081")) == D("10.81")
 
     def test_only_a_bearing_tariff_is_grossed(self):
         grid = _tariff(category=TariffCategory.GRID_FEES, energy_type=EnergyType.GRID)
@@ -89,8 +103,11 @@ class TestInputVat:
                        billing_mode=BillingMode.PERCENTAGE_OF_ENERGY)
         local = _tariff(category=TariffCategory.ENERGY, energy_type=EnergyType.LOCAL,
                         billing_mode=BillingMode.PERCENTAGE_OF_ENERGY)
+        feed_in = _tariff(category=TariffCategory.LEVIES, energy_type=EnergyType.FEED_IN,
+                          billing_mode=BillingMode.PERCENTAGE_OF_ENERGY)
         assert percentage_base(levy, D("0.30"), D("0.3243")) == D("0.30")
         assert percentage_base(local, D("0.30"), D("0.3243")) == D("0.3243")
+        assert percentage_base(feed_in, D("0.30"), D("0.3243")) == D("0.3243")
 
 
 class TestPriceAt:

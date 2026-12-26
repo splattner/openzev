@@ -5,7 +5,7 @@ import i18n from 'i18next'
 import { en } from '../src/i18n/locales/en'
 import { VseTariffImportModal } from '../src/features/tariffs/VseTariffImportModal'
 import { ZevImportModal } from '../src/features/zev/ZevImportModal'
-import type { VseTariffImportResult, ZevArchiveImportResult } from '../src/types/api'
+import type { VseTariffImportPreview, VseTariffImportResult, ZevArchiveImportResult } from '../src/types/api'
 
 const mutations: Array<{ onSuccess: (result: unknown) => void }> = []
 vi.mock('@tanstack/react-query', () => ({
@@ -62,6 +62,25 @@ it('retains apply-time warnings under the created VSE tariff', () => {
   }))
   expect(row.textContent).toContain(translations.t('importDiagnostics.source_disabled', { name: 'Integrated' }))
   expect(row.textContent).not.toContain('RAW')
+})
+
+it('previews the bands of an imported tariff by season, whatever order the document lists them in', () => {
+  act(() => root.render(createElement(VseTariffImportModal, { isOpen: true, onClose: vi.fn(), zevId: 'zev', initialUrl: '' })))
+  const band = (months: string, price_chf_per_kwh: string) => ({ period_type: 'high' as const, price_chf_per_kwh, time_from: null, time_to: null, weekdays: '', months })
+  const preview: VseTariffImportPreview = {
+    dso_name: 'Grid operator', dso_number: null, source_url: '', document_digest: '', elcom_references: [], errors: [],
+    candidates: [{
+      key: 'grid', name: 'Grid', category: 'energy', billing_mode: 'energy', billing_mode_options: ['energy'], energy_type: 'grid',
+      fixed_price_chf: null, valid_from: '2027-01-01', valid_to: '2027-12-31', notes: '',
+      periods: [band('1,2,3,10,11,12', '0.30000'), band('4,5,6,7,8,9', '0.20000')],
+      source_tariff_name: 'Grid', source_tariff_type: '', source_customer_type: '', source_voltage_level: null,
+      standard_basegroup: true, unrestricted_rate: false, dynamic_url: '', series_name: 'Grid', status: 'new', detail: '',
+      detail_diagnostic: null, warnings: [], warning_diagnostics: [], recommended: true, effective_valid_to: null,
+    }],
+  }
+  act(() => mutations[0].onSuccess(preview))
+  const rates = [...container.querySelectorAll('.vse-import-rate')].map((rate) => rate.textContent)
+  expect(rates).toEqual([expect.stringContaining('Apr–Sep'), expect.stringContaining('Oct–Mar')])
 })
 
 it('keeps transfer warnings visible until the operator closes the result', () => {

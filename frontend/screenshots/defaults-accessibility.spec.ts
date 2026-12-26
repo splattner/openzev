@@ -34,18 +34,18 @@ test('the skip link is the first tab stop and moves to the main content', async 
 test('navigation focuses the new page title and names the browser tab', async ({ page }) => {
   await mockApi(page, { role: 'manager', populated: true })
   await page.goto('/tariffs')
-  await expect(page).toHaveTitle('Tariffs · Review ZEV – OpenZEV')
+  await expect(page).toHaveTitle('Tariff components · Tariffs · Review ZEV – openZEV')
   const participants = page.locator('aside').getByRole('link', { name: 'Participants' })
   await participants.focus()
   await page.keyboard.press('Enter')
   await expectHeadingFocused(page, 'Participants')
-  await expect(page).toHaveTitle('Participants · Review ZEV – OpenZEV')
+  await expect(page).toHaveTitle('Participants · Review ZEV – openZEV')
 
   // A page whose module is still loading receives focus once it arrives.
   let release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })
   let intercepted = false
-  await page.route('**/src/pages/ReportsPage.tsx*', async route => {
+  await page.route(/\/ReportsPage(?:\.tsx|-[\w-]+\.js)(?:\?.*)?$/, async route => {
     intercepted = true
     await held
     await route.continue()
@@ -85,8 +85,14 @@ test('drawer navigation at 400px closes the drawer and focuses the page title', 
   await expect(page.locator('aside')).not.toHaveClass(/mobile-open/)
   await expectHeadingFocused(page, 'Participants')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  const menu = page.getByRole('button', { name: 'Menu' })
+  await menu.click()
+  await expect(page.locator('aside')).toHaveClass(/mobile-open/)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeFocused()
+
   // Skipping from an open drawer closes it and unlocks scrolling.
-  await page.getByRole('button', { name: 'Menu' }).click()
+  await menu.click()
   await expect(page.locator('aside')).toHaveClass(/mobile-open/)
   const skip = page.getByRole('link', { name: 'Skip to main content' })
   await skip.focus()
@@ -118,7 +124,9 @@ test('metering opens a participant\'s only meter', async ({ page }) => {
   const chart = page.waitForRequest(request => request.url().includes('/chart-data/'))
   await page.goto('/metering/chart')
   expect(new URL((await chart).url()).searchParams.get('metering_point')).toBe('mp42')
-  await expect(meterSelect(page)).toHaveValue('mp42')
+  await expect(page.getByRole('term')).toHaveText('Metering point')
+  await expect(page.getByRole('definition')).toHaveText('MP-42 · Consumption')
+  await expect(meterSelect(page)).toHaveCount(0)
   await expect(page.locator('main .eyebrow')).toHaveText('Review ZEV')
 })
 
@@ -159,7 +167,7 @@ test('the chart names the selected community for a participant with several memb
   })
   await page.goto('/metering/chart')
   await expect(page.locator('main .eyebrow')).toHaveText('Second ZEV')
-  await expect(page).toHaveTitle('Metering Data · Second ZEV – OpenZEV')
+  await expect(page).toHaveTitle('Metering Data · Second ZEV – openZEV')
   // Loading the page directly leaves focus alone.
   await expect(page.locator('main h1')).not.toBeFocused()
 })

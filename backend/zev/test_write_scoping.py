@@ -1,14 +1,8 @@
-"""Tenant isolation on writes: a ZEV owner may only write into their own ZEV.
+"""Check destination access on creation and reassignment (#424).
 
-Scoping the queryset protects what a caller can *see*. It does not protect what
-they can *write*: DRF consults ``has_object_permission`` on detail routes but
-never on create, so before #424 a payload naming another community's ZEV was
-accepted on every ZEV-scoped endpoint — and an owner could also move one of
-their own objects into someone else's community with a PATCH.
-
-The failure mode is "returns 201 when it should not", which an assertion on a
-successful create can never catch, so each case asserts the rejection *and*
-that nothing landed in the victim's ZEV.
+DRF skips object permissions on create. A scoped queryset also cannot
+prevent moving an accessible row into a different ZEV. Verify rejection
+and the absence of changes in the destination.
 """
 
 from datetime import date
@@ -238,14 +232,10 @@ ZEVS = "/api/v1/zev/zevs/"
 
 
 class ZevDeleteMethodNotAllowedTests(_TwoCommunities):
-    """``ZevViewSet`` has no DELETE at all (``http_method_names`` excludes
-    it) — a bare ``instance.delete()`` collides with ``Invoice.zev``'s
-    ``on_delete=PROTECT`` the moment a ZEV has any invoice (see
-    ``zev/purge.py``), and it would skip the disable-first safety step the
-    lifecycle is built around. The only supported path to permanently
-    remove a ZEV is disable, then purge — this used to be an admin-only
-    DELETE instead, which is why these cases assert 405 for every role,
-    not just non-admins.
+    """DELETE must return 405 even for admins.
+
+    Permanent removal requires disabling the ZEV and purging protected rows
+    in dependency order.
     """
 
     def test_owner_gets_method_not_allowed(self):

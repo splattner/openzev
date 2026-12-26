@@ -1,4 +1,5 @@
-import { SortableHeader, useTableSorting } from '../../components/tableSorting'
+import { faDownload } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -9,14 +10,17 @@ import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, CHART_LOCAL } from '../.
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
 import { formatMonthName } from '../../lib/dates'
 import { formatChfAmount, formatKwh, formatPercent, formatPercentFigure } from '../../lib/numbers'
-import { behindMeterHintKey, grossRate } from '../../lib/supplementary'
+import { behindMeterHintKey } from '../../lib/supplementary'
 import { EmptyState } from '../../components/EmptyState'
+import { IconActionButton } from '../../components/IconActionButton'
 import { Notice } from '../../components/Notice'
 import { StatCard } from '../../components/StatCard'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { BehindMeterBadge } from '../../components/BehindMeterBadge'
 import { NetMeteredRate } from '../../components/dashboard/NetMeteredRate'
+import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import type { AnnualReport, AnnualReportBalance } from '../../types/api'
+import { downloadMonthlyEnergy, downloadParticipantSavings, downloadProducerUplift, participantSelfSufficiency } from './annualReport'
 
 const percentOrDash = (value: number | null | undefined) => (value == null ? '—' : formatPercent(value))
 // A year's energy reads in whole kWh; decimals are noise at this scale.
@@ -64,6 +68,7 @@ export function AnnualReportSection({ zevId, year }: AnnualReportSectionProps) {
         )
     }
 
+    const cardProps = { report, canDownload: reportQuery.isSuccess }
     return (
         <>
             {reportQuery.isError && (
@@ -72,9 +77,9 @@ export function AnnualReportSection({ zevId, year }: AnnualReportSectionProps) {
                 </Notice>
             )}
             <AnnualReportKpis report={report} />
-            <AnnualTrendCard report={report} />
-            <ParticipantSavingsCard report={report} canImport={canWriteSelectedCommunity} />
-            <ProducerUpliftCard report={report} />
+            <AnnualTrendCard {...cardProps} />
+            <ParticipantSavingsCard {...cardProps} canImport={canWriteSelectedCommunity} />
+            <ProducerUpliftCard {...cardProps} />
         </>
     )
 }
@@ -130,7 +135,26 @@ function AnnualReportKpis({ report }: { report: AnnualReport }) {
     )
 }
 
-function AnnualTrendCard({ report }: { report: AnnualReport }) {
+type ReportCardProps = { report: AnnualReport; canDownload: boolean }
+
+function ReportCardHeader({ section, onDownload }: {
+    section: 'trend' | 'participants' | 'uplift'
+    onDownload?: () => void
+}) {
+    const { t } = useTranslation()
+    return (
+        <div className="card-header">
+            <h3 className="flex-1">{t(`pages.reports.annualReport.${section}.title`)}</h3>
+            {onDownload && (
+                <IconActionButton label={t(`pages.reports.annualReport.downloadCsv.${section}`)} onClick={onDownload}>
+                    <FontAwesomeIcon icon={faDownload} fixedWidth />
+                </IconActionButton>
+            )}
+        </div>
+    )
+}
+
+function AnnualTrendCard({ report, canDownload }: ReportCardProps) {
     const { t } = useTranslation()
     const hasPrevious = report.previous_totals !== null
     const data = report.months.map((m) => ({
@@ -142,7 +166,7 @@ function AnnualTrendCard({ report }: { report: AnnualReport }) {
     const previous = String(report.year - 1)
     return (
         <section className="card">
-            <h3 className="mt-0">{t('pages.reports.annualReport.trend.title')}</h3>
+            <ReportCardHeader section="trend" onDownload={canDownload ? () => downloadMonthlyEnergy(report) : undefined} />
             <p className="muted">{t('pages.reports.annualReport.trend.description')}</p>
             <ResponsiveContainer width="100%" height={300}>
                 <LineChart data={data} margin={{ top: 4, right: 16, bottom: 4, left: 0 }}>
@@ -196,20 +220,25 @@ function AnnualTrendCard({ report }: { report: AnnualReport }) {
     )
 }
 
-function ParticipantSavingsCard({ report, canImport }: { report: AnnualReport; canImport: boolean }) {
+function ParticipantSavingsCard({ report, canDownload, canImport }: ReportCardProps & { canImport: boolean }) {
     const { t } = useTranslation()
     const savingsSort = useTableSorting(report.participants, {
         participant: row => row.participant_name,
         consumption: row => row.consumed_kwh,
         fromZev: row => row.from_zev_kwh,
-        selfSufficiency: row => row.has_behind_meter_generation ? grossRate(row.gross_energy) : row.self_sufficiency_rate,
+        selfSufficiency: participantSelfSufficiency,
         localCost: row => row.savings ? Number(row.savings.local_chf) : null,
         gridCost: row => row.savings ? Number(row.savings.hypothetical_chf) : null,
         savings: row => row.savings ? Number(row.savings.saved_chf) : null,
     })
     return (
         <section className="card">
-            <h3 className="mt-0">{t('pages.reports.annualReport.participants.title')}</h3>
+            <ReportCardHeader
+                section="participants"
+                onDownload={canDownload && savingsSort.rows.length > 0
+                    ? () => downloadParticipantSavings(report, savingsSort.rows)
+                    : undefined}
+            />
             <p className="muted">{t('pages.reports.annualReport.participants.description')}</p>
             {report.participants.length === 0 ? (
                 <EmptyState
@@ -281,7 +310,7 @@ function ParticipantSavingsCard({ report, canImport }: { report: AnnualReport; c
  * (spec 2026-09-annual-zev-report). A producer whose comparison is unknown
  * keeps a row of dashes, so a missing figure is never mistaken for zero.
  */
-function ProducerUpliftCard({ report }: { report: AnnualReport }) {
+function ProducerUpliftCard({ report, canDownload }: ReportCardProps) {
     const { t } = useTranslation()
     const producers = report.participants.filter((row) => row.uplift !== null || row.produced_kwh > 0)
     const upliftSort = useTableSorting(producers, {
@@ -294,7 +323,10 @@ function ProducerUpliftCard({ report }: { report: AnnualReport }) {
     if (producers.length === 0) return null
     return (
         <section className="card">
-            <h3 className="mt-0">{t('pages.reports.annualReport.uplift.title')}</h3>
+            <ReportCardHeader
+                section="uplift"
+                onDownload={canDownload ? () => downloadProducerUplift(report, upliftSort.rows) : undefined}
+            />
             <p className="muted">{t('pages.reports.annualReport.uplift.description')}</p>
             <div className="table-scroll">
                 <table className="participant-table participant-table--static">

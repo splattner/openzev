@@ -113,7 +113,7 @@ class CsvLimitTests(TestCase):
 
         resp = upload_csv(
             self.client, "vc.csv", b"meter_id,timestamp,energy_kwh\nCH-LIMIT-1,2026-01-01T00:00:00Z,1.0\n",
-            values_count="1440", zev_id=str(self.zev.id))
+            values_count="1440", standard_interval_minutes=15, zev_id=str(self.zev.id))
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(MeterReading.objects.count(), 1)
@@ -145,8 +145,8 @@ class CsvLimitTests(TestCase):
         rows = b"CH-LIMIT-1,2026-01-01T00:00:00Z,1.0\n" + b"".join(
             f"NOPE-{i},2026-01-01T00:00:00Z,1.0\n".encode() for i in range(60)
         )
-        upload_csv(self.client, "ov.csv", header + rows, zev_id=str(self.zev.id))
-        resp = upload_csv(self.client, "ov.csv", header + rows.replace(b"CH-LIMIT-1,2026-01-01T00:00:00Z,1.0", b"CH-LIMIT-1,2026-01-01T00:00:00Z,2.0"), overwrite_existing="true", zev_id=str(self.zev.id))
+        upload_csv(self.client, "ov.csv", header + rows, standard_interval_minutes=15, zev_id=str(self.zev.id))
+        resp = upload_csv(self.client, "ov.csv", header + rows.replace(b"CH-LIMIT-1,2026-01-01T00:00:00Z,1.0", b"CH-LIMIT-1,2026-01-01T00:00:00Z,2.0"), overwrite_existing="true", standard_interval_minutes=15, zev_id=str(self.zev.id))
 
         self.assertEqual(resp.status_code, 201)
         errors = resp.data["errors"]

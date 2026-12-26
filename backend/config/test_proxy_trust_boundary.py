@@ -71,6 +71,7 @@ class ProxyTrustBoundaryTests(SimpleTestCase):
 
         self.assertEqual(values["backend"]["numProxies"], 0)
         self.assertNotIn("NUM_PROXIES", worker)
+        self.assertNotIn("NUM_PROXIES", read("charts/openzev/templates/_helpers.tpl"))
         self.assertIn("NUM_PROXIES", backend)
 
     def test_helm_schema_rejects_invalid_num_proxies(self):

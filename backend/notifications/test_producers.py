@@ -1,6 +1,6 @@
 """The events the application raises, at the places where they happen."""
 
-from datetime import datetime, timezone as dt_timezone
+from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
 from unittest import mock
 
@@ -153,6 +153,16 @@ class MeteringDataEventTests(TestCase):
             producers.notify_metering_data(self.log)
         self.assertEqual(Notification.objects.count(), 0)
 
+    def test_reversed_assignment_inside_the_import_span_notifies_nobody(self):
+        MeteringPointAssignment.objects.filter(pk=self.c.assignment.pk).update(
+            valid_from=date(2026, 3, 3), valid_to=date(2026, 3, 1),
+        )
+        self.readings(self.c.metering_point, datetime(2026, 3, 1, 10, tzinfo=dt_timezone.utc),
+                      datetime(2026, 3, 3, 10, tzinfo=dt_timezone.utc))
+        with self.captureOnCommitCallbacks(execute=True):
+            producers.notify_metering_data(self.log)
+        self.assertFalse(Notification.objects.exists())
+
     def test_an_import_without_readings_notifies_nobody(self):
         with self.captureOnCommitCallbacks(execute=True):
             producers.notify_metering_data(self.log)
@@ -212,7 +222,7 @@ class ImportUploadWiringTests(TestCase):
         upload = SimpleUploadedFile("data.csv", csv.encode(), content_type="text/csv")
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
-                "/api/v1/metering/import/csv/", {"file": upload, "zev_id": str(self.c.zev.pk)}, format="multipart"
+                "/api/v1/metering/import/csv/", {"file": upload, "zev_id": str(self.c.zev.pk), "standard_interval_minutes": 15}, format="multipart"
             )
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(

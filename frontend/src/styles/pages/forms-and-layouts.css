@@ -1,5 +1,3 @@
-/* Responsive form grids — inline 2-col grids that collapse on mobile */
-
 .form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

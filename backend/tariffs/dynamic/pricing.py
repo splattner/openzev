@@ -1,7 +1,6 @@
 """Bounded duration-weighted display summaries, separate from exact invoice pricing."""
 
 from dataclasses import dataclass
-from bisect import bisect_left, bisect_right
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -9,7 +8,7 @@ from allocation.validity import civil_date, period_end_exclusive_dt, period_wind
 from django.db.models import Q
 
 from tariffs.pricing import (
-    DynamicSeries, civil_quarter, is_statutory_premium, quarter_bounds, quarter_premium,
+    DynamicSeries, OverlappingPriceIntervals, civil_quarter, is_statutory_premium, quarter_bounds, quarter_premium,
 )
 
 from .adapters import DynamicApiVersion
@@ -178,26 +177,6 @@ def _quarter_label(day: date) -> str:
     return f"{day.year}-Q{(day.month - 1) // 3 + 1}"
 
 
-def _reference_series(windows: dict) -> dict:
-    """One series per RMP source, holding the reference prices of its windows' quarters."""
-    quarters = {
-        (tariff.rmp_source_id, *civil_quarter(start))
-        for tariff, _reference_from, _reference_to, start, _end in filter(None, windows.values())
-        if is_statutory_premium(tariff)
-    }
-    points = {source_id: [] for source_id, _start, _end in quarters}
-    if quarters:
-        predicate = Q()
-        for source_id, start, end in quarters:
-            predicate |= Q(source_id=source_id, valid_from__lt=end, valid_to__gt=start)
-        for source_id, valid_from, valid_to, price in (
-            DynamicPricePoint.objects.filter(predicate).order_by("valid_from")
-            .values_list("source_id", "valid_from", "valid_to", "price_chf_per_kwh")
-        ):
-            points[source_id].append((valid_from, valid_to, price))
-    return {source_id: DynamicSeries(rows) for source_id, rows in points.items()}
-
-
 def summarize_dynamic_tariff(
     tariff, *, as_of: date, days: int = DYNAMIC_DISPLAY_DAYS
 ) -> DynamicPriceSummary:
@@ -214,11 +193,36 @@ def summarize_dynamic_tariff(
 
 
 def summarize_requests(requests: dict, *, days: int = DYNAMIC_DISPLAY_DAYS) -> dict:
-    """Batch key → (tariff, reference date) requests over disjoint source windows.
+    """Batch key → (tariff, reference date) requests over disjoint source windows."""
+    summaries, _ = summarize_with_points(requests, {}, days=days)
+    return summaries
 
-    Both start and end bisections require non-overlapping stored intervals.
-    Migration 0014 checks legacy rows; store_points maintains this invariant.
-    """
+
+def load_display_series(spans):
+    """Fetch each source once for its requested windows. Withhold ambiguous prices."""
+    rows_by_source = {}
+    for source_id, ranges in spans.items():
+        merged = []
+        for start, end in sorted(ranges):
+            if merged and start <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+            else:
+                merged.append((start, end))
+        predicate = Q()
+        for start, end in merged:
+            predicate |= Q(valid_from__lt=end, valid_to__gt=start)
+        rows = list(DynamicPricePoint.objects.filter(predicate, source_id=source_id)
+                    .order_by("valid_from").values_list("valid_from", "valid_to", "price_chf_per_kwh"))
+        try:
+            rows_by_source[source_id] = DynamicSeries(rows)
+        except OverlappingPriceIntervals:
+            # Never use an ambiguous restored series for a representative price.
+            rows_by_source[source_id] = DynamicSeries([])
+    return rows_by_source
+
+
+def summarize_with_points(requests, exact_windows, *, days=DYNAMIC_DISPLAY_DAYS):
+    """Read each source once for both representative summaries and exact fixed-share days."""
     if days < 1:
         raise ValueError("days must be at least 1.")
     source_ids = {
@@ -243,39 +247,26 @@ def summarize_requests(requests: dict, *, days: int = DYNAMIC_DISPLAY_DAYS) -> d
             else _summary_window(tariff, as_of=anchor, days=days)
         )
         windows[key] = (tariff, *window) if window else None
-    spans: dict = {}
+    spans = {source: list(ranges) for source, ranges in exact_windows.items()}
     for value in windows.values():
         if value is None:
             continue
         tariff, _rf, _rt, start, end = value
         spans.setdefault(tariff.dynamic_source_id, []).append((start, end))
-    rows_by_source = {}
-    for source_id, ranges in spans.items():
-        merged = []
-        for start, end in sorted(ranges):
-            if merged and start <= merged[-1][1]:
-                merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
-            else:
-                merged.append((start, end))
-        predicate = Q()
-        for start, end in merged:
-            predicate |= Q(valid_from__lt=end, valid_to__gt=start)
-        rows = list(DynamicPricePoint.objects.filter(predicate, source_id=source_id)
-                    .order_by("valid_from").values_list("valid_from", "valid_to", "price_chf_per_kwh"))
-        rows_by_source[source_id] = (rows, [row[0] for row in rows], [row[1] for row in rows])
-    reference_series = _reference_series(windows)
+        if is_statutory_premium(tariff):
+            spans.setdefault(tariff.rmp_source_id, []).append(civil_quarter(start))
+    rows_by_source = load_display_series(spans)
     summaries = {}
     for key, window in windows.items():
         if window is None:
             summaries[key] = DynamicPriceSummary("unavailable", None, None, None)
             continue
         tariff, reference_from, reference_to, start, end = window
-        source_rows, starts, ends = rows_by_source[tariff.dynamic_source_id]
-        rows = source_rows[bisect_right(ends, start):bisect_left(starts, end)]
+        rows = rows_by_source[tariff.dynamic_source_id].overlapping(start, end)
         floor, premium, quarter = tariff.minimum_price_chf_per_kwh, None, None
         if is_statutory_premium(tariff):
             floor, quarter = None, _quarter_label(reference_from)
-            premium = quarter_premium(tariff, start, reference_series[tariff.rmp_source_id])
+            premium = quarter_premium(tariff, start, rows_by_source[tariff.rmp_source_id])
             if premium is None:
                 # Never a zero premium: billing refuses a quarter without its reference price.
                 summaries[key] = DynamicPriceSummary(
@@ -286,4 +277,4 @@ def summarize_requests(requests: dict, *, days: int = DYNAMIC_DISPLAY_DAYS) -> d
             rows, start=start, end=end, reference_from=reference_from,
             reference_to=reference_to, floor=floor, premium=premium, quarter=quarter,
         )
-    return summaries
+    return summaries, rows_by_source

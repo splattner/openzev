@@ -109,9 +109,9 @@ test('public registration retains a pending request across dismissal', async ({ 
   await close.last().click()
   await expect(opener).toBeFocused()
   await failing.abort('internetdisconnected')
-  await expect(page.locator('.toast-error')).toHaveText('Network Error')
+  await expect(page.locator('.toast-error')).toHaveText('Request failed. Try again.')
   await opener.click()
-  await expect(dialog.getByRole('alert')).toHaveText('Network Error')
+  await expect(dialog.getByRole('alert')).toHaveText('Request failed. Try again.')
   await expect(email).toHaveValue(address)
   await expect(email).toBeEditable()
 

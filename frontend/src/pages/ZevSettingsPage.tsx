@@ -33,6 +33,7 @@ import {
 } from '../lib/zevForm'
 import { setZevUnsavedDraftGuard } from '../lib/zevUnsavedGuard'
 import { useToast } from '../lib/toast'
+import { useWriteScope } from '../lib/useWriteScope'
 import { AuditLogsPage } from './AdminAuditLogsPage'
 import { NotFoundPage } from './NotFoundPage'
 import type { Zev, ZevInput } from '../types/api'
@@ -42,11 +43,6 @@ import { usePageNavigation } from '../lib/usePageNavigation'
 import { AliasNavigate } from '../components/RouteAliases'
 import { ZevEnergySources } from '../features/supplementary/ZevEnergySources'
 import { useEnergyDataEligibility } from '../lib/supplementary'
-
-/**
- * ZEV settings hub (nav-regroup phase 3, spec §5): one draft feeds the three
- * editing tabs and a single sticky save bar persists the whole form (one PATCH).
- */
 
 const TABS: ZevSettingsTab[] = ['general', 'people', 'billing', 'documents', 'energy', 'audit', 'export']
 const TAB_LABEL_KEYS: Record<ZevSettingsTab, string> = {
@@ -60,7 +56,8 @@ const TAB_LABEL_KEYS: Record<ZevSettingsTab, string> = {
 }
 // Tabs merged into People & access (#761); old links keep working.
 const MERGED_INTO_PEOPLE = new Set(['parties', 'access'])
-// Tabs that save on their own: the sticky bar saves the draft without submitting a form there.
+// General, billing and documents share one draft. On other tabs the sticky bar
+// saves that draft directly because the form is not mounted.
 const OUTSIDE_THE_FORM = new Set<ZevSettingsTab>(['people', 'energy', 'audit', 'export'])
 
 type ZevDraft = {
@@ -110,10 +107,10 @@ export function ZevSettingsTabRoute() {
 function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
     const { t } = useTranslation()
     const scopeNote = useScopeNote()
-    const { navigateTab, updateParams } = usePageNavigation()
+    const { navigateTab, updateParams, searchParams } = usePageNavigation()
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
-    const { user } = useAuth()
+    const { user, isCurrentSession } = useAuth()
     const { settings } = useAppSettings()
     const { selectedZev, selectedZevId } = useManagedZev()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
@@ -132,10 +129,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
     const isAdmin = user?.role === 'admin'
     const isDisabled = Boolean(selectedZev?.disabled_at)
     const { canWriteSelectedCommunity } = useCommunityAccess()
-    // A manager keeps read access to a disabled ZEV but loses write access
-    // (backend: BaseZevScopedPermission.has_object_permission) — an admin
-    // can still edit. A viewer never writes (#761). Mirrored here across every
-    // control; the backend enforces it regardless.
+    // Match the API's disabled-community rule across all controls. Only admins can edit a disabled ZEV.
     const readOnly = !canWriteSelectedCommunity
 
     const selectedZevIdRef = useRef(selectedZevId)
@@ -293,25 +287,38 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
         focusDraftField(field)
     }, [tab, controlsReadOnly, draftIsSelected, fieldErrors])
 
-    const disableMutation = useMutation({
-        mutationFn: () => disableZev(selectedZevId),
-        onSuccess: () => {
-            pushToast(t('pages.zevSettings.lifecycle.disableSuccess'), 'success')
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
-        },
-        onError: (mutationError) =>
-            pushToast(formatApiError(mutationError, t('pages.zevSettings.lifecycle.disableFailed')), 'error'),
-    })
+    const { scope, isCurrent, assertWritable } = useWriteScope({
+        selectedZevId,
+        accountId: user?.id,
+        canWrite: canWriteSelectedCommunity,
+        scopeKey: isDisabled ? 'enable' : 'disable',
+    }, t('common.error'))
+    const lifecycle = { scope, isCurrentSession }
 
-    const enableMutation = useMutation({
-        mutationFn: () => enableZev(selectedZevId),
-        onSuccess: () => {
-            pushToast(t('pages.zevSettings.lifecycle.enableSuccess'), 'success')
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
-        },
-        onError: (mutationError) =>
-            pushToast(formatApiError(mutationError, t('pages.zevSettings.lifecycle.enableFailed')), 'error'),
-    })
+    function lifecycleOptions(change: (id: string) => Promise<Zev>, success: string, failure: string) {
+        return {
+            mutationFn: (submitted: typeof lifecycle) => {
+                assertWritable(submitted.scope)
+                if (!submitted.isCurrentSession()) throw new Error(t('common.error'))
+                return change(submitted.scope.selectedZevId)
+            },
+            onSuccess: (_saved: Zev, submitted: typeof lifecycle) => {
+                if (!submitted.isCurrentSession()) return
+                // Refreshing the list revokes a manager's write scope after disabling.
+                if (isCurrent(submitted.scope)) pushToast(success, 'success')
+                void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
+            },
+            onError: (error: unknown, submitted: typeof lifecycle) => {
+                if (submitted.isCurrentSession() && isCurrent(submitted.scope)) {
+                    pushToast(formatApiError(error, failure), 'error')
+                }
+            },
+        }
+    }
+    const disableMutation = useMutation(lifecycleOptions(disableZev,
+        t('pages.zevSettings.lifecycle.disableSuccess'), t('pages.zevSettings.lifecycle.disableFailed')))
+    const enableMutation = useMutation(lifecycleOptions(enableZev,
+        t('pages.zevSettings.lifecycle.enableSuccess'), t('pages.zevSettings.lifecycle.enableFailed')))
 
     /** Validate the whole draft, jump to the first invalid field, else save. */
     function attemptSave() {
@@ -352,7 +359,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
 
     function handleTabChange(value: string | null) {
         // The source open beside the energy data list belongs to that tab.
-        updateParams((params) => { params.delete('source') }, { pathname: `/zev-settings/${value ?? 'general'}` })
+        updateParams((params) => { params.delete('source'); params.delete('team') }, { pathname: `/zev-settings/${value ?? 'general'}` })
     }
 
     function updateForm(patch: Partial<ZevInput>) {
@@ -396,7 +403,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                             className="button button-secondary button-compact"
                             type="button"
                             disabled={enableMutation.isPending}
-                            onClick={() => enableMutation.mutate()}
+                            onClick={() => enableMutation.mutate(lifecycle)}
                         >
                             <FontAwesomeIcon icon={faPlay} fixedWidth />
                             {t('pages.zevSettings.lifecycle.enableAction')}
@@ -500,6 +507,9 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                             key={`${user?.id}:${selectedZevId}:${canWriteSelectedCommunity}`}
                             zevId={selectedZevId}
                             canManage={canWriteSelectedCommunity}
+                            communityName={selectedZev?.name}
+                            sharedTeam={tab === 'people' ? searchParams.get('team') : null}
+                            clearSharedTeam={() => updateParams(params => params.delete('team'))}
                         />
                     </DraftNavigationContext.Provider>
                 </AppTabs.Panel>
@@ -510,9 +520,6 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                 </AppTabs.Panel>
 
                 <AppTabs.Panel value="audit">
-                    {/* Owner-scoped audit log as a tab of its ZEV (spec §5): the
-                        component locks scope to 'owner' — the platform log never
-                        merges here. */}
                     <AuditLogsPage scope="owner" embedded />
                 </AppTabs.Panel>
 
@@ -561,7 +568,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                                         message: `${t('pages.zevSettings.lifecycle.disableQuestion', { name: selectedZev.name })} ${disableConsequences}`,
                                         confirmText: t('pages.zevSettings.lifecycle.disableConfirm'),
                                         isDangerous: true,
-                                        onConfirm: () => disableMutation.mutate(),
+                                        onConfirm: () => disableMutation.mutate(lifecycle),
                                     })}
                                 >
                                     <FontAwesomeIcon icon={faBan} fixedWidth />

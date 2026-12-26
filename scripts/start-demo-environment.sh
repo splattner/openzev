@@ -41,7 +41,7 @@ elif grep -Eqi '^[[:space:]]*(export[[:space:]]+)?DEBUG[[:space:]]*=[[:space:]]*
     echo "development defaults — back up and remove backend/.env, or set DEBUG=True." >&2
     exit 1
 fi
-echo "Starting OpenZEV demo stack..."
+echo "Starting openZEV demo stack..."
 (cd "$ROOT_DIR" && sh -lc "$COMPOSE_CMD_RESOLVED up -d --build")
 
 echo "Waiting for database migrations to finish..."
@@ -60,6 +60,6 @@ echo "Seeding demo data..."
 (cd "$ROOT_DIR" && sh -lc "$COMPOSE_CMD_RESOLVED exec -T backend python manage.py seed_demo")
 
 echo
-echo "OpenZEV demo environment is ready."
+echo "openZEV demo environment is ready."
 echo "Frontend: http://localhost:8080"
 echo "Backend API: http://localhost:8080/api/v1"

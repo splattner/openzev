@@ -1,7 +1,5 @@
 """Who an event is addressed to (SPEC-2026-11-notification-center §4.2)."""
 
-from django.db.models import Q
-
 from allocation.validity import active_on
 from zev import access
 from zev.models import MeteringPointAssignment, ZevAccessGrant, ZevAccessRole
@@ -13,7 +11,12 @@ def manager_accounts(zev) -> list:
     grants = active_on(
         ZevAccessGrant.objects.filter(zev_id=zev.pk, role=ZevAccessRole.MANAGER).select_related("user"), day
     )
-    accounts = {grant.user_id: grant.user for grant in grants}
+    accounts = {}
+    for grant in grants.select_related("team").prefetch_related("team__memberships__user"):
+        if grant.team_id:
+            accounts.update({m.user_id: m.user for m in grant.team.memberships.all()})
+        else:
+            accounts[grant.user_id] = grant.user
     for account, _row in access.role_managers(zev, day):
         accounts.setdefault(account.pk, account)
     return list(accounts.values())
@@ -31,10 +34,9 @@ def metering_point_recipients(metering_point_id, first_day, last_day) -> list[tu
     rows = (
         MeteringPointAssignment.objects.filter(
             metering_point_id=metering_point_id,
-            valid_from__lte=last_day,
             participant__user__isnull=False,
         )
-        .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=first_day))
+        .active_during(first_day, last_day)
         .filter(access.live_participant_q("participant__"))
         .select_related("participant__user")
     )

@@ -1,4 +1,6 @@
 import type {
+  AnalysisScope,
+  AnalysisSeries,
   ChartDataPoint,
   CsvDetectResult,
   DataQualityStatusResponse,
@@ -11,6 +13,10 @@ import type {
   MeteringDashboardSummary,
   RawMeteringDailyRow,
   RawMeteringReading,
+  SavingsEstimate,
+  SavingsOptions,
+  SavingsParams,
+  SavingsRange,
 } from '../../types/api'
 import { api } from './client'
 import { fetchAllPages } from './pagination'
@@ -48,47 +54,12 @@ export async function bulkDeleteImportLogs(payload: {
   return data
 }
 
-export type UploadMeteringFilePayload = {
+export type UploadMeteringFilePayload = PreviewCsvImportPayload & {
   source: 'csv' | 'sdatch'
-  zevId: string
-  file: File
-  columnMap?: {
-    meter_id?: string
-    timestamp?: string
-    energy_kwh?: string
-    direction?: string
-    energy_start?: string
-  }
-  hasHeader?: boolean
-  delimiter?: string
-  formatProfile?: 'standard' | 'daily_15min'
-  timestampFormat?: string
-  timestampTimezone?: ImportTimestampTimezone
-  intervalMinutes?: number
-  valuesCount?: number
-  overwriteExisting?: boolean
 }
 
 export async function uploadMeteringFile(payload: UploadMeteringFilePayload): Promise<ImportLog> {
-  const formData = new FormData()
-  formData.append('zev_id', payload.zevId)
-  formData.append('file', payload.file)
-  if (payload.columnMap && payload.source === 'csv') {
-    if (payload.columnMap.meter_id) formData.append('col_meter_id', payload.columnMap.meter_id)
-    if (payload.columnMap.timestamp) formData.append('col_timestamp', payload.columnMap.timestamp)
-    if (payload.columnMap.energy_kwh) formData.append('col_energy_kwh', payload.columnMap.energy_kwh)
-    if (payload.columnMap.direction) formData.append('col_direction', payload.columnMap.direction)
-    if (payload.columnMap.energy_start) formData.append('col_energy_start', payload.columnMap.energy_start)
-    formData.append('has_header', String(payload.hasHeader ?? true))
-    formData.append('delimiter', payload.delimiter ?? ',')
-    formData.append('format_profile', payload.formatProfile ?? 'standard')
-    if (payload.timestampFormat) formData.append('timestamp_format', payload.timestampFormat)
-    if (payload.timestampTimezone) formData.append('timestamp_timezone', payload.timestampTimezone)
-    if (payload.intervalMinutes != null) formData.append('interval_minutes', String(payload.intervalMinutes))
-    if (payload.valuesCount != null) formData.append('values_count', String(payload.valuesCount))
-    formData.append('overwrite_existing', String(payload.overwriteExisting ?? false))
-  }
-
+  const formData = meteringFileForm(payload, payload.source)
   const { data } = await api.post<ImportLog>(
     `/metering/import/${payload.source}/`,
     formData,
@@ -117,10 +88,13 @@ export type PreviewCsvImportPayload = {
   overwriteExisting?: boolean
 }
 
-export async function previewCsvImport(payload: PreviewCsvImportPayload): Promise<ImportPreviewResult> {
+function meteringFileForm(payload: PreviewCsvImportPayload, source: UploadMeteringFilePayload['source']) {
   const formData = new FormData()
   formData.append('file', payload.file)
   formData.append('zev_id', payload.zevId)
+  if (source === 'sdatch') return formData
+
+  const profile = payload.formatProfile ?? 'standard'
   formData.append('overwrite_existing', String(payload.overwriteExisting ?? false))
   if (payload.columnMap) {
     if (payload.columnMap.meter_id) formData.append('col_meter_id', payload.columnMap.meter_id)
@@ -131,12 +105,18 @@ export async function previewCsvImport(payload: PreviewCsvImportPayload): Promis
   }
   formData.append('has_header', String(payload.hasHeader ?? true))
   formData.append('delimiter', payload.delimiter ?? ',')
-  formData.append('format_profile', payload.formatProfile ?? 'standard')
+  formData.append('format_profile', profile)
   if (payload.timestampFormat) formData.append('timestamp_format', payload.timestampFormat)
   if (payload.timestampTimezone) formData.append('timestamp_timezone', payload.timestampTimezone)
-  if (payload.intervalMinutes != null) formData.append('interval_minutes', String(payload.intervalMinutes))
+  if (payload.intervalMinutes != null) {
+    formData.append(profile === 'standard' ? 'standard_interval_minutes' : 'interval_minutes', String(payload.intervalMinutes))
+  }
   if (payload.valuesCount != null) formData.append('values_count', String(payload.valuesCount))
+  return formData
+}
 
+export async function previewCsvImport(payload: PreviewCsvImportPayload): Promise<ImportPreviewResult> {
+  const formData = meteringFileForm(payload, 'csv')
   const { data } = await api.post<ImportPreviewResult>('/metering/import/preview-csv/', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })
@@ -222,6 +202,25 @@ export async function fetchRawMeteringData(params: {
   return data
 }
 
+export async function fetchRawReadingsCsv(params: {
+  meteringPoint: string
+  dateFrom: string
+  dateTo: string
+  signal: AbortSignal
+}): Promise<Blob> {
+  const { data } = await api.get<Blob>('/metering/readings/raw-data-csv/', {
+    params: {
+      metering_point: params.meteringPoint,
+      date_from: params.dateFrom,
+      date_to: params.dateTo,
+    },
+    headers: { Accept: 'text/csv' },
+    responseType: 'blob',
+    signal: params.signal,
+  })
+  return data
+}
+
 /** Individual readings for a single day, fetched lazily when a day row is expanded. */
 export async function fetchRawMeteringDay(params: {
   meteringPoint: string
@@ -262,6 +261,17 @@ export async function fetchHeldMeteringReadings(params: {
   return data
 }
 
+export async function fetchSavingsOptions(params: SavingsRange, signal: AbortSignal): Promise<SavingsOptions> {
+  const { data } = await api.get<SavingsOptions>('/metering/readings/savings-options/', { params, signal })
+  return data
+}
+
+export async function fetchSavings({ managed, ...params }: SavingsParams, signal: AbortSignal): Promise<SavingsEstimate> {
+  const path = managed ? '/metering/readings/managed-savings/' : '/metering/readings/savings/'
+  const { data } = await api.get<SavingsEstimate>(path, { params, signal })
+  return data
+}
+
 export async function fetchMeteringDashboardSummary(params?: {
   dateFrom?: string
   dateTo?: string
@@ -277,6 +287,18 @@ export async function fetchMeteringDashboardSummary(params?: {
       zev_id: params?.zevId,
       participant_id: params?.participantId,
     },
+  })
+  return data
+}
+
+export async function fetchAnalysisSeries(
+  zev: string, scope: AnalysisScope, period: { from: string; to: string },
+  granularity: 'hour' | 'day', signal: AbortSignal, participant?: string,
+) {
+  const direction = scope === 'zev' && granularity === 'hour' ? undefined : 'in'
+  const { data } = await api.get<AnalysisSeries>('/analytics/series/', {
+    params: { zev, ...period, group_by: scope, participant, direction, granularity },
+    signal,
   })
   return data
 }

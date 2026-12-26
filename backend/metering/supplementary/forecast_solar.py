@@ -67,7 +67,7 @@ class ForecastSolarClient:
         )
         request = urllib.request.Request(
             f"{self.base_url}/{path}",
-            headers={"Accept": "application/json", "User-Agent": "OpenZEV/1.0 (+https://github.com/splattner/openzev)"},
+            headers={"Accept": "application/json", "User-Agent": "openZEV/1.0 (+https://github.com/splattner/openzev)"},
         )
         opener = urllib.request.build_opener(_NoRedirect)
         try:

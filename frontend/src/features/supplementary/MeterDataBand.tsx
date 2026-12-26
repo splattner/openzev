@@ -2,9 +2,8 @@ import { useTranslation } from 'react-i18next'
 import { MeteringDataLink } from './MeteringDataLink'
 
 /**
- * What the grid operator's meter has recorded for a metering point: the readings billing is based on. Kept
- * apart from the energy data of the participant's own system, which is only shown and never billed, so the
- * link to the readings is not taken for a link to those sources' data.
+ * Link to the grid operator's meter readings used for billing. Personal device data is displayed
+ * separately.
  */
 export function MeterDataBand({ meteringPointId }: { meteringPointId: string }) {
     const { t } = useTranslation()

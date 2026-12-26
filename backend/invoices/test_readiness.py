@@ -42,6 +42,7 @@ from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
 from tariffs.models import (
     BillingMode, EnergyType, FeedInPricingMode, FeedInRole, PeriodType, Tariff, TariffCategory, TariffPeriod,
 )
+from testing import factories
 from testing.helpers import authenticate as auth
 from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType
 
@@ -54,19 +55,19 @@ ZURICH = ZoneInfo("Europe/Zurich")
 
 
 def _fill_readings(mp, start: date, end: date):
-    day = start
-    while day <= end:
-        # Delete-then-insert keeps the unique constraint (point, timestamp,
-        # direction) intact when a test fills overlapping windows twice.
-        MeterReading.objects.filter(metering_point=mp, timestamp__date=day).delete()  # ADR 0007: fine in tests
-        MeterReading.objects.create(
+    # Replace overlapping days before inserting the new readings.
+    MeterReading.objects.filter(metering_point=mp, timestamp__date__range=(start, end)).delete()  # ADR 0007: tests
+    first = datetime(start.year, start.month, start.day, tzinfo=timezone.utc)
+    MeterReading.objects.bulk_create([
+        MeterReading(
             metering_point=mp,
-            timestamp=datetime(day.year, day.month, day.day, 0, 0, tzinfo=timezone.utc),
+            timestamp=first + timedelta(days=offset),
             energy_kwh=Decimal("1.0000"),
             direction=ReadingDirection.IN,
-            resolution=ReadingResolution.FIFTEEN_MIN,
+            resolution=ReadingResolution.DAILY,
         )
-        day += timedelta(days=1)
+        for offset in range((end - start).days + 1)
+    ])
 
 
 def _energy_tariff(zev, valid_from=date(2026, 1, 1), valid_to=None, price="0.20000"):
@@ -174,6 +175,13 @@ class CockpitPeriodResolutionTests(ReadinessTestCase):
         # FROZEN_TODAY is 2026-09-15: September is still running, so the
         # most recent ended monthly period is exactly August 2026.
         self.assertEqual((start, end), (date(2026, 8, 1), date(2026, 8, 31)))
+
+    def test_reversed_membership_does_not_open_a_period(self):
+        self.zev.participants.filter(pk=self.participant.pk).update(
+            valid_from=date(2026, 8, 16), valid_to=date(2026, 8, 14),
+        )
+
+        self.assertIsNone(self._cockpit(FROZEN_TODAY))
 
     def test_fully_sent_period_is_skipped_in_favour_of_older_pending(self):
         from invoices.test_helpers import make_invoice
@@ -327,12 +335,14 @@ class ReadinessComputationTests(ReadinessTestCase):
             ("Starts on last day", end, None),
             ("Left before", start - timedelta(days=2), start - timedelta(days=1)),
             ("Joins after", end + timedelta(days=1), None),
+            ("Reversed", end, start),
         ):
             self.zev.participants.create(first_name=name, last_name="Member", valid_from=valid_from, valid_to=valid_to)
 
         batch = {p.full_name for p in self.zev.participants.for_billing_period(start, end)}
         self.assertEqual(batch, {self.participant.full_name, "Ends on first day Member", "Starts on last day Member"})
         period, = compute_readiness_many(self.zev, [start])
+        self.assertEqual(period, compute_readiness(self.zev, start, end))
         generated = self._steps_by_key(period)["generated"]
         self.assertEqual(generated["total"], len(batch))
         self.assertCountEqual(generated["detail_data"]["missing_participants"], batch)
@@ -370,7 +380,6 @@ class ReadinessComputationTests(ReadinessTestCase):
     def test_unassigned_readings_flag_assignment_gaps(self):
         start, end = self._cockpit(FROZEN_TODAY)
         _fill_readings(self.mp, start, end)
-        # Add a second, unassigned meter with readings.
         orphan = MeteringPoint.objects.create(
             zev=self.zev, meter_id="CH-RD-ORPHAN", meter_type=MeteringPointType.CONSUMPTION
         )
@@ -609,6 +618,28 @@ class ReadinessComputationTests(ReadinessTestCase):
         self.assertEqual(sent["failed"], 1)
         failed = [i for i in compute_attention(self.zev, FROZEN_TODAY) if i["type"] == "email_failed"]
         self.assertEqual(len(failed), 1)
+
+    def test_unknown_delivery_is_not_counted_as_waiting_to_be_sent(self):
+        """The email may have arrived: the step stays open, but the invoice
+        must not be offered as one that still has to be sent."""
+        from invoices.test_helpers import make_invoice
+
+        inv = make_invoice(self.zev, self.participant, InvoiceStatus.APPROVED)
+        inv.period_start = date(2026, 8, 1)
+        inv.period_end = date(2026, 8, 31)
+        inv.save()
+        log = EmailLog.objects.create(
+            invoice=inv, recipient="ready@example.com", subject="Invoice", status=EmailLog.Status.UNKNOWN,
+        )
+        sent = self._steps_by_key(compute_readiness(self.zev, inv.period_start, inv.period_end))["sent"]
+        self.assertEqual((sent["status"], sent["count"], sent["unconfirmed"]), ("todo", 0, 1))
+        self.assertIn("/billing/invoices", sent["link"])
+
+        log.status = EmailLog.Status.FAILED
+        log.save()
+        sent = self._steps_by_key(compute_readiness(self.zev, inv.period_start, inv.period_end))["sent"]
+        self.assertEqual((sent["count"], sent["failed"]), (1, 1))
+        self.assertNotIn("unconfirmed", sent)
 
     # -- metering eligibility and count semantics -------------------------
 
@@ -985,11 +1016,7 @@ class ReadinessEndpointTests(ReadinessTestCase):
         self.assertIs(response.data["awaiting_first_period"], True)
 
     def test_setup_block_reports_real_settings_completeness(self):
-        """settings_complete is real (phase 3): the blank-able IBAN drives it.
-
-        No factory sets bank_iban, so a default ZEV reports False — and a ZEV
-        with an IBAN reports True. Pinned here because phase 2 hard-coded True.
-        """
+        """The default ZEV fixture has no IBAN, so its settings start incomplete."""
         empty = make_zev(self.other_owner, "No IBAN ZEV")
         auth(self.client, self.other_owner)
         response = self.client.get("/api/v1/invoices/invoices/readiness/", {"zev_id": str(empty.id)})
@@ -1058,6 +1085,28 @@ class AttentionTests(ReadinessTestCase):
             f"/billing/invoices?period_start={inv.period_start.isoformat()}"
             f"&period_end={inv.period_end.isoformat()}",
         )
+
+    def test_unknown_delivery_is_listed_until_somebody_decides(self):
+        from invoices.test_helpers import make_invoice
+
+        invoice = make_invoice(self.zev, self.participant, InvoiceStatus.APPROVED)
+        log = EmailLog.objects.create(
+            invoice=invoice, recipient="ready@example.com", subject="Invoice", status=EmailLog.Status.UNKNOWN,
+        )
+
+        def listed():
+            return [item for item in compute_attention(self.zev, FROZEN_TODAY) if item["type"].startswith("email_")]
+
+        item, = listed()
+        self.assertEqual((item["type"], item["id"]), ("email_unconfirmed", f"email_unconfirmed:{invoice.id}"))
+        self.assertNotIn("recipient", item)
+
+        type(invoice).objects.filter(pk=invoice.pk).update(status=InvoiceStatus.SENT)
+        self.assertEqual(listed(), [])
+
+        type(invoice).objects.filter(pk=invoice.pk).update(status=InvoiceStatus.APPROVED)
+        EmailLog.objects.create(invoice=invoice, recipient=log.recipient, subject="Invoice")
+        self.assertEqual(listed(), [])
 
     def test_attention_ids_never_collide(self):
         """The same invoice as both an overdue and an unresolved email item,
@@ -1132,7 +1181,7 @@ class AttentionTests(ReadinessTestCase):
         self.assertIn("items", response.data)
         for item in response.data["items"]:
             self.assertIn(item["type"], (
-                "email_failed", "invoice_overdue", "participant_validity",
+                "email_failed", "email_unconfirmed", "invoice_overdue", "participant_validity",
             ))
             self.assertIn("link", item)
             self.assertIn("id", item)
@@ -1424,6 +1473,28 @@ class PremiumTariffPricingCoverageTests(ReadinessTestCase):
         )
 
         self.assertEqual(self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))["status"], "ok")
+
+    def test_preexisting_percentage_overlap_flags_only_the_conflicting_day(self):
+        _store_series(self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 4, 1, tzinfo=ZURICH))
+        factories.flat_tariff(self.zev, energy_type=EnergyType.GRID)
+        percentage = factories.percentage_tariff(
+            self.zev, valid_from=date(2026, 1, 31), valid_to=date(2026, 1, 31),
+        )
+        # Reproduce a saved configuration from before the overlap guard.
+        Tariff.objects.filter(pk=percentage.pk).update(energy_type=EnergyType.FEED_IN)
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+        self.assertEqual((step["status"], step["count"]), ("warn", 1))
+        self.assertEqual(step["detail_data"]["premium_overlap"], {
+            "tariff_name": "Statutory feed-in", "other_name": percentage.name, "overlap_from": "2026-01-31",
+        })
+
+    def test_static_base_outside_energy_still_conflicts_with_a_premium(self):
+        _store_series(self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 4, 1, tzinfo=ZURICH))
+        other = factories.flat_tariff(self.zev, category=TariffCategory.LEVIES)
+        Tariff.objects.filter(pk=other.pk).update(energy_type=EnergyType.FEED_IN)
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+        self.assertEqual((step["status"], step["count"]), ("warn", 31))
+        self.assertEqual(step["detail_data"]["premium_overlap"]["other_name"], other.name)
 
     def test_a_missing_quarterly_reference_leaves_the_period_uncovered(self):
         # The market price alone covers January; the engine would refuse
@@ -1794,6 +1865,57 @@ class TariffPercentageCoverageTests(ReadinessTestCase):
             for s in compute_readiness(self.zev, period_start, period_end)["steps"]
             if s["key"] == "tariffs"
         )
+
+    def _assert_january_coverage(self, status, count):
+        start = date(2026, 1, 1)
+        step = self._tariffs_step(start, date(2026, 1, 31))
+        self.assertEqual((step["status"], step["count"]), (status, count))
+        bulk = compute_readiness_many(self.zev, [start])[0]
+        self.assertEqual(self._steps_by_key(bulk)["tariffs"], step)
+        return step
+
+    def test_an_expired_grid_fee_alone_does_not_provide_coverage(self):
+        self.tariff.delete()
+        factories.flat_tariff(
+            self.zev, energy_type=EnergyType.GRID, category=TariffCategory.GRID_FEES,
+            valid_from=date(2025, 1, 1), valid_to=date(2025, 12, 31),
+        )
+        self._assert_january_coverage("warn", 31)
+
+    def test_percentage_levy_also_needs_a_priced_grid_base(self):
+        factories.percentage_tariff(self.zev, energy_type=EnergyType.LOCAL, category=TariffCategory.LEVIES)
+        self._assert_january_coverage("warn", 31)
+        factories.flat_tariff(self.zev, energy_type=EnergyType.GRID, category=TariffCategory.GRID_FEES)
+        self._assert_january_coverage("ok", 0)
+
+    def test_fixed_feed_in_cannot_hide_a_missing_percentage_grid_base(self):
+        factories.flat_tariff(self.zev, energy_type=EnergyType.FEED_IN, price="0.02")
+        factories.percentage_tariff(self.zev, energy_type=EnergyType.FEED_IN, category=TariffCategory.LEVIES)
+        self._assert_january_coverage("warn", 31)
+        factories.flat_tariff(self.zev, energy_type=EnergyType.GRID, category=TariffCategory.GRID_FEES)
+        self._assert_january_coverage("ok", 0)
+
+    def test_percentage_feed_in_requires_bands_and_grid_coverage(self):
+        percentage = factories.percentage_tariff(
+            self.zev, energy_type=EnergyType.FEED_IN, category=TariffCategory.ENERGY,
+        )
+        _, source = _dynamic_tariff(self.zev)
+        self._assert_january_coverage("warn", 31)
+        _store_series(source, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 2, 1, tzinfo=ZURICH))
+        self._assert_january_coverage("ok", 0)
+        percentage.periods.all().delete()
+        factories.flat_tariff(self.zev, energy_type=EnergyType.FEED_IN)
+        step = self._assert_january_coverage("warn", 31)
+        self.assertEqual(step["detail_data"]["missing_feed_in_bands"], percentage.name)
+
+    def test_percentage_feed_in_cannot_hide_a_direct_feed_in_gap(self):
+        self._grid_direct()
+        factories.percentage_tariff(self.zev, energy_type=EnergyType.FEED_IN, category=TariffCategory.ENERGY)
+        _, source = _dynamic_tariff(
+            self.zev, energy_type=EnergyType.FEED_IN, tariff_type="feed_in", label="Dynamic export",
+        )
+        _store_series(source, datetime(2026, 1, 2, tzinfo=ZURICH), datetime(2026, 2, 1, tzinfo=ZURICH))
+        self._assert_january_coverage("warn", 1)
 
     def test_expired_percentage_tariff_leaves_its_energy_type_uncovered(self):
         self.tariff.energy_type = EnergyType.GRID

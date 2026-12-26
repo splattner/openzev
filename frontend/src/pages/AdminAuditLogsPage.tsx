@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 import { useQuery } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faRotate } from '@fortawesome/free-solid-svg-icons'
+import { faDownload, faRotate } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../components/Badge'
 import { fetchAuditEvents, fetchAuditFilterOptions } from '../lib/api/audit'
@@ -14,6 +14,7 @@ import { useManagedZev } from '../lib/managedZev'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 import { CivilDateInput } from '../components/CivilDateInput'
 import { AuditEventPane } from '../features/audit/AuditEventPane'
+import { useAuditExport } from '../features/audit/useAuditExport'
 import type { AuditActionCategory, AuditEventFilters, AuditEventStatus } from '../types/api'
 import { auditActionLabel, auditActorLabel, auditTargetLabel } from '../features/audit/auditEventText'
 import { Disclosure } from '../components/Disclosure'
@@ -146,40 +147,40 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
         })
     }, [isAdminView, searchParams, updateParams])
 
-    const apiFilters: AuditEventFilters = {
-        page: filters.page,
+    const { actorUser } = localFilters
+    const exportFilters: Omit<AuditEventFilters, 'page'> = {
         action_category: (filters.actionCategory || undefined) as AuditActionCategory | undefined,
         action_type: filters.actionType || undefined,
         target_type: filters.targetType || undefined,
         target_id: filters.targetId || undefined,
         status: (filters.status || undefined) as AuditEventStatus | undefined,
         zev: isAdminView ? filters.zev || undefined : selectedZevId || undefined,
-        actor_user: filters.actorUser ? Number(filters.actorUser) : undefined,
+        actor_user: actorUser ? Number(actorUser) : undefined,
         date_from: filters.dateFrom || undefined,
         date_to: filters.dateTo || undefined,
         q: canReadAudit ? filters.search || undefined : undefined,
     }
 
+    const apiFilters = { ...exportFilters, page: filters.page }
     const canFetchAudit = canReadAudit && !contextChanged
     const eventsQuery = useQuery({
         queryKey: queryKeys.admin.auditEvents(apiFilters),
         queryFn: () => fetchAuditEvents(apiFilters),
         enabled: canFetchAudit,
-        retry: (failureCount, error) => {
-            const status = isAxiosError(error) ? error.response?.status : undefined
-            return (status === undefined || status >= 500) && failureCount < 3
-        },
         refetchOnWindowFocus: false,
     })
+
+    // An out-of-range page returns 404 if the result set shrank since the last read.
+    if (filters.page > 1 && isAxiosError(eventsQuery.error) && eventsQuery.error.response?.status === 404) {
+        setFilters(previous => ({ ...previous, page: 1 }))
+    }
 
     function refreshEvents() {
         if (canFetchAudit) void eventsQuery.refetch()
     }
 
-    // The ZEV/actor filter options come from the audit API itself, so they are
-    // derived from the same visibility-scoped queryset as the events: owners
-    // only see their own community (including owners/admins who actually acted
-    // there), admins see everything, and no unrelated user accounts leak.
+    // Use the audit API's filters so the list of communities and actors reveals only what the
+    // caller can see in the event log.
     const optionsQuery = useQuery({
         queryKey: queryKeys.admin.auditFilterOptions(),
         queryFn: fetchAuditFilterOptions,
@@ -199,13 +200,14 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
     // (a brand-new account) would otherwise show as an unlabelled selection.
     const actorOptions = useMemo(() => {
         const options = optionsQuery.data?.actors ?? []
-        if (filters.actorUser && linkedActorUsername && !options.some((actor) => String(actor.id) === filters.actorUser)) {
-            return [...options, { id: Number(filters.actorUser), username: linkedActorUsername }]
+        if (actorUser && linkedActorUsername && !options.some((actor) => String(actor.id) === actorUser)) {
+            return [...options, { id: Number(actorUser), username: linkedActorUsername }]
         }
         return options
-    }, [optionsQuery.data, filters.actorUser, linkedActorUsername])
+    }, [optionsQuery.data, actorUser, linkedActorUsername])
 
     const events = eventsQuery.data?.results ?? []
+    const hasMatches = (eventsQuery.data?.count ?? 0) > 0
 
     // The log and the event pane sit side by side when both fit; otherwise the
     // pane replaces the log until it is closed (rule E).
@@ -295,8 +297,9 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
         return () => window.clearTimeout(timer)
     }, [canReadAudit, searchTooLong, searchDraft, localFilters.search])
 
+    const textFiltersApplied = Object.entries(textFilters).every(([key, value]) => value === urlTextFilters[key as keyof typeof textFilters])
     function commitTextFilters() {
-        if (Object.entries(textFilters).every(([key, value]) => value === urlTextFilters[key as keyof typeof textFilters])) return
+        if (textFiltersApplied) return
         updateParams(params => {
             for (const [key, value] of Object.entries(textFilters)) {
                 const param = LINK_FILTER_PARAMS[key as keyof typeof textFilters]
@@ -306,11 +309,16 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
         })
     }
 
+    const draftsApplied = textFiltersApplied && !searchTooLong && searchDraft.trim() === filters.search
+    const cancellationKey = JSON.stringify({ account: user?.id, scope, canFetchAudit, exportFilters })
+    const canDownload = canFetchAudit && draftsApplied && eventsQuery.isSuccess && hasMatches
+    const auditExport = useAuditExport(exportFilters, cancellationKey, canDownload)
+
     const scopeDescription = isAdminView ? t('pages.auditLogs.platformDescription') : undefined
     const hasUrlTextFilters = Object.values(urlTextFilters).some(Boolean)
     const [technicalOpen, setTechnicalOpen] = useState(false)
     const filtersActive = Boolean(
-        filters.actionCategory || filters.status || filters.actorUser || filters.dateFrom || filters.dateTo
+        filters.actionCategory || filters.status || actorUser || filters.dateFrom || filters.dateTo
         || filters.search || searchDraft.trim() || (isAdminView && filters.zev) || hasUrlTextFilters,
     )
 
@@ -349,6 +357,17 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                             title={t('pages.auditLogs.actions.refresh')}
                         >
                             <FontAwesomeIcon icon={faRotate} fixedWidth />
+                        </button>
+                        <button
+                            type="button"
+                            className="button button-secondary"
+                            disabled={auditExport.disabled}
+                            aria-busy={auditExport.busy}
+                            aria-describedby="audit-export-hint"
+                            onClick={auditExport.download}
+                        >
+                            <FontAwesomeIcon icon={faDownload} fixedWidth />
+                            {t(auditExport.busy ? 'pages.auditLogs.actions.downloading' : 'pages.auditLogs.actions.download')}
                         </button>
                     </>
                 )}>
@@ -394,7 +413,7 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                         )}
                         <select
                             aria-label={t('pages.auditLogs.filters.actor')}
-                            value={filters.actorUser}
+                            value={actorUser}
                             onChange={(event) => updateFilter('actorUser', event.target.value)}
                         >
                             <option value="">{t('pages.auditLogs.filters.allActors')}</option>
@@ -433,6 +452,8 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                     </div>
                 </Toolbar>
                 {searchTooLong && <p id="audit-search-hint" className="text-error">{t('pages.auditLogs.filters.searchTooLong')}</p>}
+                <p id="audit-export-hint" className="muted m-0">{t('pages.auditLogs.exportHint')}</p>
+                {draftsApplied && auditExport.error && <Notice tone="error">{auditExport.error}</Notice>}
 
                 {isAdminView && (
                     <Disclosure
@@ -442,7 +463,7 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                     >
                         <div className="form-grid">
                             <label>
-                                {t('pages.auditLogs.filters.actionType')}
+                                <span>{t('pages.auditLogs.filters.actionType')}</span>
                                 <input
                                     value={textFilters.actionType}
                                     onChange={(event) => setTextFilters(previous => ({ ...previous, actionType: event.target.value }))}
@@ -452,7 +473,7 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                                 />
                             </label>
                             <label>
-                                {t('pages.auditLogs.filters.targetType')}
+                                <span>{t('pages.auditLogs.filters.targetType')}</span>
                                 <input
                                     value={textFilters.targetType}
                                     onChange={(event) => setTextFilters(previous => ({ ...previous, targetType: event.target.value }))}
@@ -462,7 +483,7 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                                 />
                             </label>
                             <label>
-                                {t('pages.auditLogs.filters.targetId')}
+                                <span>{t('pages.auditLogs.filters.targetId')}</span>
                                 <input
                                     value={textFilters.targetId}
                                     onChange={(event) => setTextFilters(previous => ({ ...previous, targetId: event.target.value }))}
@@ -490,7 +511,7 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                             </Notice>
                         </section>
                     )}
-                    {!eventsQuery.isLoading && !eventsQuery.isError && events.length === 0 && (
+                    {!eventsQuery.isLoading && !eventsQuery.isError && !hasMatches && (
                         <EmptyState
                             titleKey="pages.auditLogs.emptyTitle"
                             descriptionKey={filtersActive ? 'pages.auditLogs.empty' : 'pages.auditLogs.emptyNone'}
@@ -498,7 +519,7 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                         />
                     )}
 
-                    {events.length > 0 && (
+                    {hasMatches && (
                         <section className="table-card audit-rows">
                             <table>
                                 <thead>

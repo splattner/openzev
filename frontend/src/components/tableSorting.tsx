@@ -63,11 +63,25 @@ export function SortableHeader({ direction, onSort, primary = true, children, ..
     )
 }
 
+type SortableRow = { getValue: <TValue>(columnId: string) => TValue }
+
+/** The default sort of every table column: numbers by value, text in the app language's order (`Group 2` before `Group 10`). */
+export function useColumnSort() {
+    const { i18n } = useTranslation()
+    return useMemo(() => {
+        const collator = new Intl.Collator(i18n?.language, { numeric: true })
+        return (left: SortableRow, right: SortableRow, id: string) => {
+            const a = left.getValue<SortValue>(id)
+            const b = right.getValue<SortValue>(id)
+            return typeof a === 'number' && typeof b === 'number' ? a - b : collator.compare(String(a ?? ''), String(b ?? ''))
+        }
+    }, [i18n?.language])
+}
+
 /** Sorting for tables whose selectable rows, detail rows or card layouts need their own markup. */
 export function useTableSorting<T extends Record<string, any>, K extends string>(data: readonly T[], accessors: Record<K, (row: T) => SortValue>) {
     const [sorting, setSorting] = useState<SortingState>([])
-    const { i18n } = useTranslation()
-    const collator = useMemo(() => new Intl.Collator(i18n?.language, { numeric: true }), [i18n?.language])
+    const sortFn = useColumnSort()
     // Lookup-backed accessors can change while the original rows stay the same.
     const rows = [...data]
     const table = useTable({
@@ -80,14 +94,7 @@ export function useTableSorting<T extends Record<string, any>, K extends string>
                 return typeof value === 'number' && !Number.isFinite(value) ? undefined : value ?? undefined
             },
         })),
-        defaultColumn: {
-            sortUndefined: 'last',
-            sortFn: (left, right, id) => {
-                const a = left.getValue<SortValue>(id)
-                const b = right.getValue<SortValue>(id)
-                return typeof a === 'number' && typeof b === 'number' ? a - b : collator.compare(String(a ?? ''), String(b ?? ''))
-            },
-        },
+        defaultColumn: { sortUndefined: 'last', sortFn },
         state: { sorting },
         onSortingChange: setSorting,
         enableMultiSort: false,

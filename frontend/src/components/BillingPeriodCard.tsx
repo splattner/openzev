@@ -6,7 +6,7 @@ import { billingPeriodName } from '../lib/billingPeriod'
 import { appLocale } from '../lib/dates'
 import { Disclosure } from './Disclosure'
 import { groupInvoiceAlerts, isOpenStep, primaryPeriodStep, type PeriodCardEntry } from '../features/overview/periodCards'
-import { attentionText, stepDetailText } from '../features/overview/readinessPresentation'
+import { attentionText, stepBreakdown, stepDetailText, type StepBreakdown } from '../features/overview/readinessPresentation'
 import type { ReadinessStep } from '../types/api'
 
 function stepSeverityClass(step: ReadinessStep): string {
@@ -18,6 +18,25 @@ function stepSeverityClass(step: ReadinessStep): string {
         ? 'overview-period-issue' : 'overview-period-caution'
 }
 
+function BreakdownList({ rows, more }: StepBreakdown) {
+    return (
+        <>
+            {rows.length > 0 && (
+                <ul className="overview-step-breakdown" role="list">
+                    {rows.map((row, index) => (
+                        <li key={index} className={row.days ? 'overview-meter' : undefined}>
+                            <span>{row.label}</span>
+                            {row.days && <span>{row.days}</span>}
+                            {row.dates?.map(date => <span className="muted" key={date}>{date}</span>)}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {more && <span className="muted">{more}</span>}
+        </>
+    )
+}
+
 export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
     const { t } = useTranslation()
     const headingId = useId()
@@ -27,14 +46,13 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
     const format = (date: string) => formatShortDate(date, settings)
     const primary = primaryPeriodStep(entry)
     const overdue = alerts.filter((item) => item.type === 'invoice_overdue').length
-    const failed = Math.max(
-        alerts.filter((item) => item.type === 'email_failed').length,
-        period.ended === false ? 0 : readiness?.steps.find((step) => step.key === 'sent')?.failed ?? 0,
-    )
+    const sentStep = period.ended === false ? undefined : readiness?.steps.find((step) => step.key === 'sent')
+    const failed = Math.max(alerts.filter((item) => item.type === 'email_failed').length, sentStep?.failed ?? 0)
+    const unconfirmed = Math.max(alerts.filter((item) => item.type === 'email_unconfirmed').length, sentStep?.unconfirmed ?? 0)
     const warnings = period.ended === false ? [] : (readiness?.steps ?? []).filter(
         (step) => step.status === 'warn' && step !== primary,
     )
-    const emphasizeAction = Boolean(primary?.link) && !overdue && !failed
+    const emphasizeAction = Boolean(primary?.link) && !overdue && !failed && !unconfirmed
         && warnings.length === 0 && primary?.status !== 'warn'
     const invoicesUrl = `/billing/invoices?period_start=${period.start}&period_end=${period.end}`
     const destination = primary?.link || alerts[0]?.link || invoicesUrl
@@ -43,6 +61,8 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
             const issues = primary.detail_data?.price_issues
             if (issues?.includes('premium_reading_resolution')) return t('pages.invoices.messages.importReadings')
             if (issues?.length) return t('pages.invoices.emptyState.tariffsAction')
+            // Nothing is waiting to be sent: a person has to settle the unknown deliveries first.
+            if (primary.key === 'sent' && primary.count === 0 && unconfirmed) return t('pages.overview.cards.reviewDelivery')
             if (primary.key === 'approved' || primary.key === 'charges') return t('pages.overview.cards.reviewInvoices')
             return t(`pages.dashboard.cockpit.nextActionLabels.${readiness.next_action}`)
         }
@@ -50,14 +70,23 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
         if (alerts.length) return t('pages.overview.cards.reviewDelivery')
         return t('pages.billingPeriods.openInvoices')
     }
-    const detail = primary ? stepDetailText(primary, t) : null
-    const detailSteps = period.ended === false ? [] : (readiness?.steps ?? []).filter(
-        (step) => step !== primary && !warnings.includes(step),
-    )
-
-    const pendingSteps = detailSteps.filter(isOpenStep)
+    const detail = primary ? stepDetailText(primary, t, format) : null
+    const steps = period.ended === false ? [] : (readiness?.steps ?? [])
+    const pendingSteps = steps.filter(isOpenStep).flatMap(step => {
+        const breakdown = stepBreakdown(step, t, format)
+        // Steps in the summary keep their action there.
+        const inSummary = step === primary || warnings.includes(step)
+        if (inSummary && !breakdown) return []
+        return [{
+            step,
+            title: inSummary ? breakdown?.title : t(`pages.dashboard.cockpit.stepLabels.${step.key}`),
+            link: inSummary ? null : step.link,
+            description: inSummary ? null : stepDetailText(step, t, format) || t(`pages.dashboard.cockpit.statusLabels.${step.status}`),
+            breakdown,
+        }]
+    })
     // Hide completed charges when this period has none.
-    const completedSteps = detailSteps.filter(
+    const completedSteps = steps.filter(
         (step) => !isOpenStep(step) && !(step.key === 'charges' && step.count === 0),
     )
 
@@ -69,15 +98,16 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
             </header>
             <div className="overview-period-work">
                 {detail && primary && !(primary.key === 'paid' && overdue) ? <p className={`overview-period-lead ${stepSeverityClass(primary)}`}>{detail}</p> : null}
-                {!detail && primary && readiness && !(primary.key === 'sent' && failed) ? (
+                {!detail && primary && readiness && !(primary.key === 'sent' && (failed || unconfirmed)) ? (
                     <p className="overview-period-lead">{t(`pages.dashboard.cockpit.nextActionLabels.${readiness.next_action}`)}</p>
                 ) : null}
                 {overdue > 0 && <p className="overview-period-lead overview-period-caution">{t('pages.overview.cards.overdue', { count: overdue })}</p>}
                 {failed > 0 && <p className="overview-period-lead overview-period-issue">{t('pages.overview.cards.failed', { count: failed })}</p>}
+                {unconfirmed > 0 && <p className="overview-period-lead overview-period-caution">{t('pages.overview.cards.unconfirmed', { count: unconfirmed })}</p>}
                 {warnings.map((step) => (
                     <p key={step.key} className={`overview-period-warning ${stepSeverityClass(step)}`}>
-                        {step.link ? <Link to={step.link}>{stepDetailText(step, t) || t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}</Link>
-                            : stepDetailText(step, t) || t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}
+                        {step.link ? <Link to={step.link}>{stepDetailText(step, t, format) || t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}</Link>
+                            : stepDetailText(step, t, format) || t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}
                     </p>
                 ))}
             </div>
@@ -87,16 +117,15 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
             <footer>
                 {(pendingSteps.length > 0 || alerts.length > 0 || (primary?.key === 'paid' && overdue > 0)) && (
                     <Disclosure className="overview-period-details" summary={t('pages.overview.cards.details')}>
-                        <ul className="overview-period-pending">
+                        <ul className="overview-period-pending" role="list">
                             {primary?.key === 'paid' && overdue > 0 && detail && <li>{detail}</li>}
-                            {pendingSteps.map((step) => (
+                            {pendingSteps.map(({ step, title, link, description, breakdown }) => (
                                 <li key={step.key}>
-                                    {step.link ? (
-                                        <Link className="overview-step-link" to={step.link} aria-describedby={rangeId}>
-                                            {t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}
-                                        </Link>
-                                    ) : <strong>{t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}</strong>}
-                                    <span className={stepSeverityClass(step) || 'muted'}>{stepDetailText(step, t) || t(`pages.dashboard.cockpit.statusLabels.${step.status}`)}</span>
+                                    {link ? (
+                                        <Link className="overview-step-link" to={link} aria-describedby={rangeId}>{title}</Link>
+                                    ) : <strong className={description ? undefined : stepSeverityClass(step)}>{title}</strong>}
+                                    {description && <span className={stepSeverityClass(step) || 'muted'}>{description}</span>}
+                                    {breakdown && <BreakdownList {...breakdown} />}
                                 </li>
                             ))}
                             {groupInvoiceAlerts(alerts).map((group) => (
@@ -110,7 +139,7 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
                 )}
                 {completedSteps.length > 0 && (
                     <Disclosure className="overview-period-details overview-period-verified" summary={t('pages.overview.cards.verified')}>
-                        <ul>
+                        <ul role="list">
                             {completedSteps.map((step) => (
                                 <li key={step.key}>
                                     <span aria-hidden="true" className="overview-step-check">✓</span>

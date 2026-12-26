@@ -1,6 +1,6 @@
 # Feature Specifications
 
-This directory contains feature and change specifications used for spec-driven development in OpenZEV.
+This directory contains feature and change specifications used for spec-driven development in openZEV.
 
 The process is inspired by GitHub Spec Kit and adapted to this repository.
 
@@ -83,6 +83,7 @@ work.
 | Frontend CRUD / management-page cleanup, action hierarchy, section-vs-tab decisions, icon usage, responsive CRUD layouts | `2026-04-frontend-management-page-design.md` |
 | Which container a task opens in, the detail pane, component reuse, forms, labels, counts and the twelve usability rules (§10.3) | `2026-10-ui-patterns-and-component-catalog.md` (Accepted; implementation and existing-screen audit roll out in phases under ADR 0040; pilot: the tariff split view spec) |
 | How accounts are created and how people sign in (invitation, OAuth/OIDC, first credentials) | `2026-10-account-creation-and-sign-in.md` |
+| Coded REST API error responses and client-side localization | `2026-12-api-error-codes.md` |
 
 ## Conventions
 
@@ -113,6 +114,7 @@ when the capability changes; do not treat them as baselines.
 
 | Capability | Spec |
 |---|---|
+| Automatic SDAT reception | [Reception](2026-12-sdat-reception.md), [transport](2026-12-sdat-transport.md), [source and decision note](2026-12-sdat-reception-sources.md) |
 | Shared metering points with allocation weights | `2026-08-shared-metering-points.md` |
 | Grid-operator tariff import (VSE/AES) | `2026-09-vse-tariff-import.md` |
 | Tariff overview PDF | `2026-09-tariff-overview-pdf.md` |
@@ -129,6 +131,7 @@ when the capability changes; do not treat them as baselines.
 | Swiss civil time for billing, analytics and import | `2026-09-swiss-civil-time.md` |
 | Metering points with generation behind the meter | `2026-09-behind-the-meter-generation.md` |
 | Per-ZEV access grants | `2026-10-zev-access-grants.md` |
+| Team access and organisation links | [2026-12-access-teams.md](2026-12-access-teams.md) |
 | ZEV parties and dated roles | `2026-10-zev-parties.md` |
 | Buildings and sites | `2026-10-buildings-and-sites.md` |
 | Supplementary energy data | `2026-10-supplementary-energy-data.md` |
@@ -139,19 +142,21 @@ when the capability changes; do not treat them as baselines.
 | Feasibility prefill aggregation | `2026-10-feasibility-prefill-aggregation.md` |
 | Live energy data and production forecast | `2026-10-live-energy-data.md` |
 | Analytics dataset API and analytics tokens | `2026-10-analytics-dataset-api.md` |
+| Analysis tab, consumption comparisons and ZEV feed-in | [2026-12-analysis-page.md](2026-12-analysis-page.md) |
 | Tokens and keys | `2026-10-tokens-and-keys.md` |
 | Tariff split view (detail-pane pilot) | `2026-10-tariff-split-view.md` |
 | Phase 9 usability audit, findings by screen and verification limits | [Usability audit](2026-12-usability-audit.md) |
+| Fixed producer share for local energy | [2026-12-fixed-share-local.md](2026-12-fixed-share-local.md) |
+| Read-only electricity price feed | [2026-12-price-feed.md](2026-12-price-feed.md) |
 | Combined tariff progression | `2026-11-tariff-progression.md` |
 | Notification center | `2026-11-notification-center.md` |
 | Participant document inbox | `2026-11-participant-document-inbox.md` |
+| Participant savings estimates | [2026-12-participant-savings.md](2026-12-participant-savings.md) |
 | Participant data ZIP | [2026-12-participant-data-export.md](2026-12-participant-data-export.md) |
 | Feasibility participant allocation | `2026-12-feasibility-participant-allocation.md` |
 | Feasibility operating break-even | `2026-12-feasibility-operating-break-even.md` |
-
-## In progress
-
-- [Operational logging and the metrics boundary](2026-09-observability-logging-and-metrics.md) (In Progress) — phase 1 covers structured logs. The private metrics exporter is a separate follow-up.
+| Participant retention and anonymisation | `2026-12-participant-retention.md` |
+| Operational logging and Prometheus metrics | [2026-09-observability-logging-and-metrics.md](2026-09-observability-logging-and-metrics.md) |
 
 ## Drafts
 

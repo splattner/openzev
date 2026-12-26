@@ -12,9 +12,10 @@ from audit.constants import SENSITIVE_KEYS
 from .log_context import account_id, code_name, correlation_key, current_context, uuid_string
 
 ECS_VERSION = "9.6.0"
+HTTP_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE")
 ERROR_CODES = frozenset({
     "invalid_url", "public_url", "host_unresolved", "http_status", "download_failed",
-    "timeout", "document_size", "import_json", "invalid_response", "price_conflict",
+    "timeout", "proxy_required", "document_size", "import_json", "invalid_response", "price_conflict",
     "destination_unavailable", "encryption_failed", "invalid_archive", "restore_blocked", "restore_requires_review",
     "database_rejected", "unexpected", "restore_failed", "import_url",
 })
@@ -25,10 +26,18 @@ class Event(StrEnum):
     ACCESS = "HTTP request"
     WORKER_READY = "Worker ready"
     BEAT_READY = "Scheduler ready"
+    METRICS_READY = "Metrics server ready"
+    METRICS_DATABASE_FAILED = "Database metrics unavailable"
+    METRICS_BROKER_FAILED = "Broker metrics unavailable"
+    METRICS_RECORD_FAILED = "Could not record workload metric"
+    METRICS_FAILED = "Metrics request failed"
     TASK_SUCCEEDED = "Task succeeded"
     TASK_FAILED = "Task failed"
     TASK_RETRY = "Task retry"
     TASK_DIAGNOSTIC = "Task diagnostic"
+    ALERT_RECIPIENT_INVALID = "JOB_FAILURE_ALERT_EMAIL must contain one valid email address"
+    ALERT_QUEUE_FAILED = "Could not queue job failure alert"
+    ALERT_DELIVERY_FAILED = "Could not deliver job failure alert"
     REQUEST_REJECTED = "Request rejected"
     REQUEST_FAILED = "Request failed"
     INVOICE_GENERATED = "Generated invoice"
@@ -47,6 +56,8 @@ class Event(StrEnum):
     TEMPLATE_FALLBACK = "Invoice email template failed, using defaults"
     EMAIL_FAILED = "Invoice email failed"
     EMAIL_SENT = "Sent invoice email"
+    EMAIL_SUPERSEDED = "Skipped invoice email attempt that is no longer open"
+    EMAIL_UNCONFIRMED = "Invoice email delivery is unknown"
     DELIVERY_FAILED = "Invoice sent but recording delivery failed"
     PDF_SUPERSEDED = "Invoice PDF generation superseded"
     PDF_QUEUE_FAILED = "Could not queue PDF generation"
@@ -61,6 +72,7 @@ class Event(StrEnum):
     CREDIT_FAILED = "Credit note PDF generation failed"
     INVOICES_GENERATED = "Finished bulk invoice generation"
     PDFS_GENERATED = "Finished bulk PDF generation"
+    RUN_SUPERSEDED = "Skipped invoice generation run that is no longer open"
     EXPORT_COMPLETED = "Export completed"
     EXPORT_FAILED = "Export failed"
     EXPORT_STORAGE_FAILED = "Could not store export"
@@ -87,7 +99,11 @@ class Event(StrEnum):
     SOURCE_MISSING = "Skipped missing dynamic tariff source"
     SOURCE_BUSY = "Skipped busy dynamic tariff source"
     FETCH_FAILED = "Tariff fetch failed"
+    OAUTH_EXCHANGE_FAILED = "OAuth provider request failed"
     FETCH_PARTIAL = "Some tariff windows could not be fetched"
+    SDAT_PICKUP_FAILED = "SDAT pickup failed"
+    SDAT_FAILED = "SDAT processing attempt failed"
+    SDAT_REVIEW = "SDAT receipt requires operator review"
     LOOKUP_FAILED = "Geocoding lookup failed"
     LOOKUP_INVALID = "Invalid geocoding response"
     CACHE_FAILED = "Geocoding cache read failed"
@@ -119,6 +135,10 @@ def _event_fields(record):
     code = record.__dict__.get("error_code")
     if type(code) is str and code in ERROR_CODES:
         fields["error_code"] = code
+    # Sensitive failures can report a class without attaching an exception or traceback.
+    exception_class = record.__dict__.get("exception_class")
+    if type(exception_class) is type and issubclass(exception_class, Exception):
+        fields["exception_type"] = code_name(exception_class.__name__) or "Exception"
     return {key: value for key, value in fields.items() if key not in SENSITIVE_KEYS}
 
 
@@ -131,7 +151,7 @@ def _access_fields(record):
     if value := code_name(getattr(record, "view", None)):
         fields["view"] = value
     method = getattr(record, "method", None)
-    if type(method) is str and method in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"):
+    if type(method) is str and method in HTTP_METHODS:
         fields["method"] = method
     for key in ("status", "duration_ns"):
         value = record.__dict__.get(key)

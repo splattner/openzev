@@ -60,7 +60,7 @@ not the model: new code reads `participant.party`.
 - `landowner` — a member of the community in the EnG sense. Any number.
 
 A change of issuer ends the previous role the day before the new one starts, so history is
-kept. ~~Holding a role grants nothing in OpenZEV: access stays on grants (ADR 0027)~~ —
+kept. ~~Holding a role grants nothing in openZEV: access stays on grants (ADR 0027)~~ —
 superseded by decision 8 for the issuer and the representative. A party without a login is
 still the normal case.
 

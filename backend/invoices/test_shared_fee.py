@@ -1,13 +1,7 @@
-"""Tests for the shared (community-split) fixed fee billing modes.
+"""Check monthly and yearly shared fees at the counter and invoice levels.
 
-``SHARED_MONTHLY_FEE`` and ``SHARED_YEARLY_FEE`` differ from every other fixed
-fee in one respect: ``fixed_price_chf`` is what the *community* pays, not what
-each participant pays. The engine divides it between the participants active in
-each billed month.
-
-The month-by-month part is the whole point and is where the behaviour is easy
-to get wrong, so it is pinned from both ends — the counter on its own, and the
-resulting invoice lines.
+The fixed price applies to the whole community. Split each month's share
+among that month's active participants.
 """
 
 from datetime import date
@@ -73,6 +67,16 @@ def test_a_stable_membership_gives_every_month_the_same_denominator():
     assert _count_active_participants_by_month(zev, tariff, JAN, MAR_END) == {
         JAN: 3, FEB: 3, MAR: 3,
     }
+
+
+def test_reversed_preloaded_membership_does_not_dilute_the_shared_fee():
+    zev = factories.ZevFactory()
+    windows = [
+        (JAN, None, Decimal("1")),
+        (date(2026, 1, 16), date(2026, 1, 14), Decimal("1")),
+    ]
+    counts = _count_active_participants_by_month(zev, shared_tariff(zev), JAN, JAN_END, windows=windows)
+    assert counts == {JAN: 1}
 
 
 def test_a_joiner_only_changes_the_months_from_which_they_are_active():

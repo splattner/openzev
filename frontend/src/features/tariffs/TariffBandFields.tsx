@@ -47,30 +47,38 @@ export function TariffBandFields({ form, serverErrors }: TariffBandFieldsProps) 
           <option value="low">{t('pages.tariffs.periodTypes.low')}</option>
           <option value="band">{t('pages.tariffs.periodTypes.band')}</option>
         </select>
-        <small className="muted">{t('pages.tariffs.form.periodTypeHint')}</small>
-        {serverError('period_type')}
+        <span className="field-messages">
+          <small className="muted">{t('pages.tariffs.form.periodTypeHint')}</small>
+          {serverError('period_type')}
+        </span>
       </label>
       {periodType === 'band' && (
         <label>
           <span>{t('pages.tariffs.form.bandLabel')}</span>
           <input {...form.register('label')} placeholder={t('pages.tariffs.form.bandLabelPlaceholder')} />
-          <small className="muted">{t('pages.tariffs.form.bandLabelHint')}</small>
-          {serverError('label')}
+          <span className="field-messages">
+            <small className="muted">{t('pages.tariffs.form.bandLabelHint')}</small>
+            {serverError('label')}
+          </span>
         </label>
       )}
       {isPercentage ? (
         <label>
           <span>{t('pages.tariffs.form.percentage')}</span>
           <input type="number" step="0.01" min="0" {...form.register('percentage')} required />
-          {fieldError('percentage')}
-          {serverError('percentage')}
+          <span className="field-messages">
+            {fieldError('percentage')}
+            {serverError('percentage')}
+          </span>
         </label>
       ) : (
         <label>
           <span>{t('pages.tariffs.form.pricePerKwh')}</span>
           <input type="number" step="0.00001" {...form.register('price_chf_per_kwh')} required />
-          {fieldError('price_chf_per_kwh')}
-          {serverError('price_chf_per_kwh')}
+          <span className="field-messages">
+            {fieldError('price_chf_per_kwh')}
+            {serverError('price_chf_per_kwh')}
+          </span>
         </label>
       )}
       <label>
@@ -81,9 +89,11 @@ export function TariffBandFields({ form, serverErrors }: TariffBandFieldsProps) 
       <label>
         <span>{t('pages.tariffs.form.timeTo')}</span>
         <Controller control={form.control} name="time_to" render={({ field }) => <CivilTimeInput value={field.value} onChange={field.onChange} />} />
-        {periodType !== 'flat' && <small className="muted">{t('pages.tariffs.form.timeWindowHint')}</small>}
-        {(errors.time_from || errors.time_to) && <small className="field-error" role="alert">{t('pages.tariffs.form.errorTimeWindow')}</small>}
-        {serverError('time_to')}
+        <span className="field-messages">
+          {periodType !== 'flat' && <small className="muted">{t('pages.tariffs.form.timeWindowHint')}</small>}
+          {(errors.time_from || errors.time_to) && <small className="field-error" role="alert">{t('pages.tariffs.form.errorTimeWindow')}</small>}
+          {serverError('time_to')}
+        </span>
       </label>
       <RecurrenceChips
         label={t('pages.tariffs.form.weekdays')}

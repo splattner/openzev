@@ -12,7 +12,7 @@ deleting it. That leaves two gaps:
 - **A paid invoice that turns out wrong can't be corrected.** `cancel_invoice` refuses paid
   invoices, and nothing records what the participant actually paid. `mark_invoice_paid` only
   changes the status.
-- **Regeneration deletes invoices that have already left OpenZEV.** `Zev.next_invoice_number()`
+- **Regeneration deletes invoices that have already left openZEV.** `Zev.next_invoice_number()`
   hands out a number when the draft is generated, and `_discard_replaceable_invoices` deletes a
   cancelled invoice together with its number. An approved invoice's PDF can be downloaded and handed
   over before anyone clicks "mark sent", so `sent_at` doesn't show whether a document went out

@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { averagePrice, buildRateLines, dynamicPriceLabel, formatBandPrices, formatBandSchedule, kwhPriceLabel, lowestTariffRate, tariffRateUnit, type RateLineTranslate } from '../src/features/tariffs/rateLines'
+import { deltaSummary } from '../src/features/tariffs/priceDelta'
+import { averagePrice, buildRateLines, dynamicPriceLabel, formatBandPrices, formatBandSchedule, kwhPriceLabel, lowestTariffRate, nextChange, tariffRateUnit, type RateLineTranslate } from '../src/features/tariffs/rateLines'
 import type { TariffSeries, TariffVersion } from '../src/types/api'
 
 vi.mock('react-i18next', () => ({
@@ -112,6 +113,70 @@ function period(id: string, overrides: Record<string, unknown> = {}) {
 const formatDate = (isoDate: string) => isoDate.split('-').reverse().join('.')
 
 describe('buildRateLines', () => {
+    it('keeps prices and changes together by season', () => {
+        const summer = '4,5,6,7,8,9'
+        const winter = '1,2,3,10,11,12'
+        const high = { period_type: 'high', time_from: '06:00', time_to: '21:00' }
+        const low = { period_type: 'low', time_from: '21:00', time_to: '00:00' }
+        const next = energyVersion([
+            period('night', { period_type: 'band', time_from: '00:00', time_to: '06:00', price_chf_per_kwh: '0.08' }),
+            period('wh', { ...high, months: winter, price_chf_per_kwh: '0.36' }),
+            period('sh', { ...high, months: summer, price_chf_per_kwh: '0.22' }),
+            period('sl', { ...low, months: summer, price_chf_per_kwh: '0.10' }),
+            period('wl', { ...low, months: winter, price_chf_per_kwh: '0.18' }),
+        ])
+        const [night, winterHigh, summerHigh, summerLow, winterLow] = next.periods
+        const previous = energyVersion([
+            night, { ...summerHigh, price_chf_per_kwh: '0.20' }, { ...winterHigh, price_chf_per_kwh: '0.30' },
+            { ...winterLow, price_chf_per_kwh: '0.20' }, summerLow,
+        ])
+        const grid = energySeries({ versions: [next] })
+        const lines = buildRateLines(grid, next, t, DAY_NAMES, MONTH_NAMES, formatDate)
+        const previousLines = buildRateLines(grid, previous, t, DAY_NAMES, MONTH_NAMES, formatDate)
+        expect(nextChange(previousLines, lines).kind).toBe('prices')
+        expect.soft(lines.map(line => line.price)).toEqual(['0.080', '0.220', '0.100', '0.360', '0.180'])
+        expect.soft(formatBandPrices(next.periods, t)).toBe('CHF 0.080 / 0.220 / 0.100 / 0.360 / 0.180/kWh')
+        expect.soft(deltaSummary(grid, previous, next, String)).toBe('±0 / +10 % / ±0 / +20 % / −10 %')
+        expect(next.periods).toEqual([night, winterHigh, summerHigh, summerLow, winterLow])
+    })
+
+    it.each([
+        ['weekdays', { weekdays: '0,1,2,3,4' }, { weekdays: '5,6' }],
+        ['overlapping seasons', { months: '4,5' }, { months: '4,5,6' }],
+    ])('recognises the same schedule whatever order bands differing only in %s arrive in', (_, first, second) => {
+        const bands = (low: string) => [first, second].flatMap((only, index) => [
+            period(`h${index}`, { ...only, period_type: 'high', time_from: '07:00', time_to: '20:00', price_chf_per_kwh: '0.30' }),
+            period(`l${index}`, { ...only, period_type: 'low', price_chf_per_kwh: low }),
+        ])
+        const lines = (periods: TariffVersion['periods']) => buildRateLines(energySeries(), energyVersion(periods), t, DAY_NAMES, MONTH_NAMES, formatDate)
+        expect(nextChange(lines(bands('0.20')), lines(bands('0.21').reverse()))).toMatchObject({ kind: 'prices' })
+    })
+
+    it('keeps overlapping seasons that start together apart', () => {
+        const seasons = ['4,5,6', '4,5'].flatMap(months => [
+            period(`h${months}`, { period_type: 'high', months }), period(`l${months}`, { period_type: 'low', months }),
+        ])
+        const lines = buildRateLines(energySeries(), energyVersion(seasons), t, DAY_NAMES, MONTH_NAMES, formatDate)
+        expect(lines.map(line => line.applies)).toEqual([
+            'High (HT) Apr–May, all other hours', 'Low (NT) Apr–May, all other hours',
+            'High (HT) Apr–Jun, all other hours', 'Low (NT) Apr–Jun, all other hours',
+        ])
+    })
+
+    it('orders a season by band type, then window start and end', () => {
+        const version = energyVersion([
+            period('late', { period_type: 'band', time_from: '18:00', time_to: '20:00' }),
+            period('long', { period_type: 'band', time_from: '06:00', time_to: '11:00', weekdays: '5,6' }),
+            period('short', { period_type: 'band', time_from: '06:00', time_to: '09:00', weekdays: '0,1,2,3,4' }),
+            period('low', { period_type: 'low' }),
+            period('high', { period_type: 'high', time_from: '11:00', time_to: '18:00' }),
+        ])
+        const lines = buildRateLines(energySeries(), version, t, DAY_NAMES, MONTH_NAMES, formatDate)
+        expect(lines.map(line => line.applies)).toEqual([
+            'High (HT) 11:00–18:00', 'Low (NT) all other hours', '06:00–09:00 Mon–Fri', '06:00–11:00 Sat–Sun', '18:00–20:00',
+        ])
+    })
+
     it.each(['energy', 'percentage_of_energy'] as const)('names a non-flat band without a window as all other hours (%s)', (billing_mode) => {
         const series = energySeries({ billing_mode })
         const high = period('ht', { period_type: 'high', price_chf_per_kwh: '0.295', percentage: '80', time_from: '07:00', time_to: '21:00', weekdays: '0,1,2,3,4' })
@@ -468,7 +533,7 @@ describe('stored per-kWh price labels', () => {
             .toEqual(['CHF 0.295/kWh', 'CHF 0.29455/kWh', 'CHF 0.000/kWh', '—'])
     })
     it('joins band prices under one unit and names a version without bands', () => {
-        const bands = ['0.08000', '', '0.08455'].map(price_chf_per_kwh => ({ price_chf_per_kwh }))
+        const bands = ['0.08000', '', '0.08455'].map(price_chf_per_kwh => period('flat', { price_chf_per_kwh }))
         expect(formatBandPrices(bands, t)).toBe('CHF 0.080 / — / 0.08455/kWh')
         expect(formatBandPrices([], t)).toBe('No price bands yet.')
     })

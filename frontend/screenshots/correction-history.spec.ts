@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
-import { mockApi } from './page-anatomy-fixtures'
+import { expect, test, type Page } from '@playwright/test'
+import { apiErrors, mockApi } from './page-anatomy-fixtures'
 import type { ImportLog, SdatReadingChange } from '../src/types/api'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
@@ -26,14 +26,20 @@ const changes: SdatReadingChange[] = Array.from({ length: 51 }, (_, index) => ({
   source_document_id: `DOC-${'x'.repeat(31)}`,
 }))
 
+test.afterEach(({ page }) => expect(apiErrors.get(page) ?? []).toEqual([]))
+
+async function historyPage(page: Page, width: number) {
+  await mockApi(page, { role: 'viewer', populated: true })
+  await page.route('**/metering/live/enabled/', route => route.fulfill({ json: { enabled: false } }))
+  await page.setViewportSize({ width, height: 900 })
+  await page.route('**/metering/import-logs/', route => route.fulfill({ json: {
+    count: 1, next: null, previous: null, results: [log],
+  } }))
+}
+
 for (const width of [1440, 400]) {
   test(`correction deep link, bounded history and keyboard scrolling at ${width}px`, async ({ page }, testInfo) => {
-    const errors = await mockApi(page, { role: 'viewer', populated: true })
-    await page.route('**/metering/live/enabled/', route => route.fulfill({ json: { enabled: false } }))
-    await page.setViewportSize({ width, height: 900 })
-    await page.route('**/metering/import-logs/', route => route.fulfill({ json: {
-      count: 1, next: null, previous: null, results: [log],
-    } }))
+    await historyPage(page, width)
     let detailReads = 0
     await page.route('**/metering/import-logs/correction-42/', route => {
       detailReads += 1
@@ -67,6 +73,18 @@ for (const width of [1440, 400]) {
     expect(new URL(page.url()).searchParams.has('change_to')).toBe(false)
     expect(new URL(page.url()).searchParams.get('keep')).toBe('yes')
     expect(new URL(page.url()).hash).toBe('')
-    expect(errors).toEqual([])
+  })
+
+  test(`closing a protocol returns focus to its history button at ${width}px`, async ({ page }) => {
+    await historyPage(page, width)
+    await page.route('**/metering/import-logs/correction-42/', route => route.fulfill({ json: log }))
+    await page.goto('/metering/imports')
+    const opener = page.getByRole('button', { name: 'Open protocol' })
+    await opener.press('Enter')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(opener).toBeFocused()
+    await expect(page.locator('.action-tooltip')).toHaveText('Open protocol')
+    await expect(opener).toHaveAccessibleDescription('')
   })
 }

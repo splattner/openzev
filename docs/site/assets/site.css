@@ -1,6 +1,32 @@
+/* Latin faces used across all four languages. Licences are alongside the fonts. */
+@font-face {
+  font-family: Archivo;
+  font-weight: 500 800;
+  font-display: swap;
+  src: url(fonts/archivo-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url(fonts/inter-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/ibm-plex-mono-latin-400.woff2) format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 500;
+  font-display: swap;
+  src: url(fonts/ibm-plex-mono-latin-500.woff2) format("woff2");
+}
+
 /* ── Tokens ────────────────────────────────────────────────────────────────
    Brand values are the product's own, from frontend/src/styles/tokens.css;
-   sun/sky/lime are the logo's accent colours.                              */
+   sun/sky/lime are the brand accent colours.                              */
 :root {
   --ozv-ink:    #091a14;
   --ozv-deep:   #0d2b1d;
@@ -266,7 +292,7 @@ section { padding-block: clamp(56px, 8vw, 104px); }
   background: rgba(255,255,255,.04);
   border: 1px solid rgba(158,195,172,.2);
   border-radius: var(--radius);
-  padding: 24px 22px 26px;
+  padding: 20px 16px 16px;
   display: flex; flex-direction: column;
   min-width: 0;
 }
@@ -278,10 +304,10 @@ pre {
   background: rgba(0,0,0,.34);
   border: 1px solid rgba(158,195,172,.15);
   border-radius: 10px;
-  padding: 14px 16px;
+  padding: 14px 8px;
   overflow-x: auto;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: .8rem;
+  font-size: .75rem;
   line-height: 1.75;
   color: #dcecdf;
 }

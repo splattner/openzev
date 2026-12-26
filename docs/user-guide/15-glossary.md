@@ -1,17 +1,15 @@
 # Glossary
 
-Key terms and concepts used throughout OpenZEV.
-
 ## A
 
 **Active Participant**
-A participant whose **Valid To** date is in the future (or blank), meaning they are currently a member of the ZEV. See [Managing Participants](03-participant-management.md).
+A participant whose **Valid From** date has arrived and whose **Valid To** date is today, later or blank. See [Managing Participants](03-participant-management.md).
 
 **Admin**
 System administrator role with unrestricted access to all ZEVs, settings, and user accounts. See [Roles and Permissions](11-roles-and-permissions.md).
 
 **Allocation**
-Distribution of community energy production among participants proportional to their consumption at each timestamp. See [How Energy Allocation Works](08-billing-allocation-explained.md).
+Sharing locally consumed energy in proportion to each participant’s consumption in the same interval. See [How Energy Allocation Works](08-billing-allocation-explained.md).
 
 **Allocation Mode**
 Setting on a metering point assignment deciding who pays for that meter: `Personal` (the assigned participant alone, the default) or `Community` (split across every participant by allocation weight). See [Metering Points](04-metering-points.md#shared-common-area-metering-points).
@@ -20,7 +18,7 @@ Setting on a metering point assignment deciding who pays for that meter: `Person
 A plain relative number per participant deciding how much of a shared cost they carry — not a percentage and not a Wertquote. Defaults to `1`, which splits shared costs equally. See [Managing Participants](03-participant-management.md#allocation-weight).
 
 **Allgemeinstrom**
-German for common-area electricity: stairwell lighting, lift, laundry, shared heat pump. In OpenZEV, billed by marking the meter's assignment as `Community`. See [Metering Points](04-metering-points.md#shared-common-area-metering-points).
+German for common-area electricity: stairwell lighting, lift, laundry, shared heat pump. In openZEV, billed by marking the meter's assignment as `Community`. See [Metering Points](04-metering-points.md#shared-common-area-metering-points).
 
 ## B
 
@@ -31,6 +29,9 @@ Frequency at which invoices are generated: monthly, quarterly, semi-annual, or a
 A metering point that measures both consumption and production (feed-in). Common for homes with their own solar panels on one meter.
 
 ## C
+
+**Charge**
+A one-off cost such as postage or a repair. It appears under *Other charges* on the relevant invoices and survives regeneration. See [One-off Charges](07-tariff-configuration.md#one-off-charges).
 
 **Community**
 See **ZEV**.
@@ -45,12 +46,12 @@ The marker on an invoice line item showing that the amount is this participant's
 Energy drawn from the grid or ZEV production. Measured by consumption (or bidirectional) meters.
 
 **Coverage**
-Percentage of days in a period with at least one reading for a metering point. Coverage is day-level: 100% means every day has a reading, not that every interval is present. See [Metering Analysis](06-metering-analysis.md).
+Percentage of complete days for a metering point, rounded down. The expected reading count depends on the stored interval and the length of the Swiss calendar day. See [How Gaps Are Detected](06-metering-analysis.md#how-gaps-are-detected).
 
 ## D
 
 **Data Quality**
-Assessment of metering data completeness and health. Green (complete), yellow (partial), red (missing). See [Metering Analysis](06-metering-analysis.md).
+Assessment of metering data completeness and health. Green (complete), yellow (some gaps), red (major gaps). See [Metering Analysis](06-metering-analysis.md).
 
 **Draft Invoice**
 Invoice in initial state, not yet approved. Cannot be edited, but can be regenerated or deleted. See [Invoice Management](09-invoice-management.md).
@@ -58,10 +59,10 @@ Invoice in initial state, not yet approved. Cannot be edited, but can be regener
 ## E
 
 **Energy Tariff**
-Price per kWh charged for energy consumed (local, grid, or feed-in). See [Tariff Configuration](07-tariff-configuration.md).
+Price per kWh charged for local or grid consumption or credited for production. See [Tariff Configuration](07-tariff-configuration.md).
 
 **Export / ExportedEnergy**
-Energy produced by a participant and fed back to the community/grid. Also called **Feed-In**.
+The part of production that the community does not use in the same interval and sends to the grid.
 
 ## F
 
@@ -70,9 +71,6 @@ Energy produced by a participant (e.g., from solar panels) that is fed back to t
 
 **Feed-In Tariff**
 Price per kWh credited for participant production fed back.
-
-**Charge**
-A one-off cost (postage, a repair) recorded once in the **Charges** section of a billing period and billed to the people who bear it as an *Other charges* line. It survives invoice regeneration. See [One-off Charges](07-tariff-configuration.md#one-off-charges).
 
 **Fixed Fee**
 Flat monthly or yearly charge (not energy-based). Examples: community admin fee, meter maintenance fee. Charged to each participant, per metering point, or divided between participants — see **Shared Fee** and [Tariff Configuration](07-tariff-configuration.md).
@@ -83,7 +81,7 @@ Constant price per kWh throughout the day/period. Contrast with HT/NT (time-of-u
 ## G
 
 **Gap**
-A calendar day in a period with no reading at all for a metering point. Identified in [Data Quality](06-metering-analysis.md) analysis.
+One or more consecutive days with no readings (missing) or incomplete readings (partial). [Data Quality](06-metering-analysis.md#how-gaps-are-detected) lists each kind separately.
 
 **Grid Energy**
 Energy consumed from the external grid (not available from ZEV production). Typically more expensive than local energy. See [Billing](08-billing-allocation-explained.md).
@@ -99,10 +97,10 @@ Higher price per kWh during peak hours (e.g., 06:00–22:00). Used in time-of-us
 ## I
 
 **Issuer** (*Rechnungssteller*)
-The party a ZEV's invoices, contracts and annual statements are from: its name and address head every document, and it is the payee of the QR bill. The role is dated — an earlier document keeps naming the issuer of its own date — and its account manages the ZEV in OpenZEV. See [People & access](02-zev-setup.md#people-and-access-tab).
+The party a ZEV's invoices, contracts and annual statements are from: its name and address head every document, and it is the payee of the QR bill. The role is dated — an earlier document keeps naming the issuer of its own date — and its account manages the ZEV in openZEV. See [People & access](02-zev-setup.md#people-and-access-tab).
 
 **Import**
-Process of uploading metering data (CSV, Excel, SDAT-CH) into OpenZEV. See [Metering Imports](05-metering-import.md).
+Process of uploading metering data (CSV, Excel, SDAT-CH) into openZEV. See [Metering Imports](05-metering-import.md).
 
 **Invoice**
 Bill generated for a participant covering a billing period. Contains energy charges and fixed fees. See [Invoice Management](09-invoice-management.md).
@@ -113,7 +111,7 @@ Time range covered by an invoice (e.g., January 1–31, Q1 Jan–Mar, etc.).
 ## L
 
 **Landowner** (*Grundeigentümer*)
-Owner of a plot or building in the community. A ZEV can have several, as a vZEV usually does. Being a landowner gives no access to OpenZEV by itself. See [People & access](02-zev-setup.md#people-and-access-tab).
+Owner of a plot or building in the community. A ZEV can have several, as a vZEV usually does. Being a landowner gives no access to openZEV by itself. See [People & access](02-zev-setup.md#people-and-access-tab).
 
 **Local Energy**
 Energy consumed by a participant that is supplied from the ZEV's own production (not the external grid). Typically cheaper than grid energy. See [Billing](08-billing-allocation-explained.md).
@@ -127,7 +125,7 @@ Price per kWh charged for local energy consumed.
 ## M
 
 **Manager**
-Access level on one community: may change everything in it, including who else has access. The issuer and the representative are managers through their role; anyone else becomes one through access given under People & access. See [Roles and Permissions](11-roles-and-permissions.md).
+A person who manages a ZEV’s settings, billing and access. The issuer and representative have this access while they hold their roles. Other managers receive it under **People & access**. See [Roles and Permissions](11-roles-and-permissions.md).
 
 **Metering Point**
 Point where an energy flow is measured, assigned to a participant for a validity period. Measures consumption, production, or both. Its ID matches imported readings using the identifier supplied by the data source, which may be a device serial number. The point and its physical device are distinct. The German UI calls this a **Messpunkt**. See [Metering Points](04-metering-points.md).
@@ -163,7 +161,7 @@ See **Metering Point**, type *Production*.
 ## R
 
 **Representative** (*Vertretung*)
-Who represents the community toward the grid operator, for example a property management company. The role is dated, and its account manages the ZEV in OpenZEV. See [People & access](02-zev-setup.md#people-and-access-tab).
+Who represents the community toward the grid operator, for example a property management company. The role is dated, and its account manages the ZEV in openZEV. See [People & access](02-zev-setup.md#people-and-access-tab).
 
 **Reading**
 Single-point measurement of energy consumption or production at a specific timestamp. Unit: kWh.
@@ -174,16 +172,24 @@ Aggregation level of a metering chart: hourly, daily, or monthly. Readings thems
 ## S
 
 **SDAT-CH**
-Swiss standard for metering data exchange. OpenZEV imports E66 `ValidatedMeteredData` files for ZEV/vZEV billing (manual XML/gzip upload) — not all-role SDAT-CH exchange. See [Metering Imports](05-metering-import.md).
+Swiss standard for metering data exchange. openZEV imports E66 `ValidatedMeteredData` files for ZEV/vZEV billing (manual XML/gzip upload) — not all-role SDAT-CH exchange. See [Metering Imports](05-metering-import.md).
 
 **Self-Consumption / Self-Sufficiency**
-The fraction of local energy vs. total consumption. Example: 60 kWh local ÷ 100 kWh total = 60% self-consumption. Not shown for a participant who personally holds a metering point with **Generation Behind the Meter** — see below.
+**Self-consumption** measures how much production is used locally.
+**Self-sufficiency** (autarky) measures how much consumption is covered by that production.
+If the community uses 60 of the 80 kWh it produces and consumes 100 kWh in total,
+its self-consumption rate is 75% and its self-sufficiency rate is 60%.
 
 **Surplus Metering / Net Metering** (*Überschussmessung*)
-What a bidirectional meter records when generation (e.g. PV) sits behind it, rather than in front of it: only the **surplus** fed in once the household's own use is covered, and the residual **grid draw**. The household's own direct use of its own generation never reaches the meter, which is why a producer's raw self-sufficiency figure looks misleadingly low. Different from **gross production metering**, which needs a separate production meter. See [Metering Points → Generation behind the meter](04-metering-points.md#generation-behind-the-meter).
+When generation sits behind a bidirectional meter, the meter records only
+surplus feed-in and the remaining grid draw. The electricity used directly in
+the building never crosses the meter. Gross production metering uses a
+separate meter to record all generation. With surplus metering, openZEV hides the
+meter-based self-sufficiency rate. [Your own energy data](20-energy-data.md)
+can supply the missing figures. See [Generation behind the meter](04-metering-points.md#generation-behind-the-meter).
 
 **Sent Invoice**
-Invoice delivered to participant (email sent). Status: `Sent`. See [Invoice Management](09-invoice-management.md).
+An invoice sent by email or marked as sent after delivery by another method. See [Invoice Management](09-invoice-management.md).
 
 **Shared Fee**
 A fixed fee where the configured amount is what the **whole community** pays, divided between the participants active in each billed month — rather than what each participant pays. Used for jointly carried costs such as a caretaker contract or insurance.
@@ -208,10 +214,10 @@ time unless the import says *UTC*. See [Metering Imports](05-metering-import.md#
 ## V
 
 **VAT**
-Value Added Tax. In Switzerland, 8.1% (standard rate since 2024). How OpenZEV applies it depends on the ZEV's VAT treatment. See [ZEV Setup → VAT Configuration](02-zev-setup.md#vat-configuration).
+Value Added Tax. In Switzerland, 8.1% (standard rate since 2024). How openZEV applies it depends on the ZEV's VAT treatment. See [ZEV Setup → VAT Configuration](02-zev-setup.md#vat-configuration).
 
 **Viewer**
-Access level on one community: sees everything in it and changes nothing. See [Roles and Permissions](11-roles-and-permissions.md).
+A person with read-only access to the community’s management data. See [Roles and Permissions](11-roles-and-permissions.md).
 
 **Validity Period**
 Date range during which a participant or a participant-meter assignment is active. Defined by **Valid From** and **Valid To** dates.
@@ -219,7 +225,7 @@ Date range during which a participant or a participant-meter assignment is activ
 ## W
 
 **Wertquote**
-The legal value quota of a property share under Art. 712e ZGB. OpenZEV does **not** model it: the allocation weight is a plain relative number a community sets for itself. You may enter value quotas as weights, but that is a community decision, not a legal mapping the system enforces.
+The legal value quota of a property share under Art. 712e ZGB. openZEV does **not** model it: the allocation weight is a plain relative number a community sets for itself. You may enter value quotas as weights, but that is a community decision, not a legal mapping the system enforces.
 
 ## Z
 
@@ -235,14 +241,9 @@ Data isolation boundary for a ZEV. Managers and viewers reach only the ZEVs they
 
 ### Billing Model
 
-OpenZEV uses a **timestamp-level allocation model**:
-1. At each moment, determine how much local energy is available
-2. Allocate proportionally to consumption
-3. Remaining consumption is billed at grid rate
-4. Sum over billing period
-5. Apply tariffs and fixed fees
-
-See [How Energy Allocation Works](08-billing-allocation-explained.md) for full explanation.
+For each interval, openZEV splits consumption between local and grid energy,
+then applies the tariffs in effect at that time. It totals the charges over
+the billing period and adds any fixed fees. See [How Energy Allocation and Billing Work](08-billing-allocation-explained.md).
 
 ### Data Privacy
 
@@ -252,8 +253,7 @@ managers and viewers only the communities they have access to, and admins everyt
 
 ### Audit Trail
 
-A record of who did what, when, and what changed. Visible to admins and — for
-their own communities — to managers. See [Roles and Permissions](11-roles-and-permissions.md).
+A record of actions, dates and changes. Admins see all events. Managers and viewers see events for their communities. See [Roles and Permissions](11-roles-and-permissions.md).
 
 ## Feature Matrix by Role
 

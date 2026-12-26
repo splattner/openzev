@@ -15,6 +15,7 @@ from inbox.models import DeliveredDocument, DocumentKind
 from inbox.test_helpers import PDF, deliver_operator_document
 from invoices.test_helpers import make_participant, make_zev
 from testing.helpers import authenticate, make_user
+from testing.openapi import validate_json_response
 from zev.models import Participant
 
 DOCS = "/api/v1/inbox/documents/"
@@ -86,12 +87,15 @@ class UploadTests(TestCase):
         self.assertEqual(self.post().json()["delivered"], 3)
 
     def test_upload_selected_delivers_only_to_the_chosen(self):
-        response = self.post(audience="selected", participant_ids=[str(self.ben.pk)])
+        make_participant(self.zev, first="Unselected", last="C")
+        selected = [self.anna.pk, self.ben.pk]
+        # The multipart encoder repeats participant_ids, as the browser does with FormData.append.
+        response = self.post(audience="selected", participant_ids=[str(pk) for pk in selected])
 
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(
-            list(DeliveredDocument.objects.values_list("participant_id", flat=True)), [self.ben.pk]
-        )
+        self.assertEqual(response.status_code, 201, response.content)
+        validate_json_response(response)
+        self.assertEqual(response.json()["delivered"], 2)
+        self.assertCountEqual(DeliveredDocument.objects.values_list("participant_id", flat=True), selected)
 
     def test_upload_selected_rejects_participant_of_other_zev(self):
         other_zev = make_zev(self.owner, "Other")

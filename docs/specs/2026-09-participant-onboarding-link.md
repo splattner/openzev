@@ -169,7 +169,8 @@ login follows its participant record (`sync_participant_user_fields`).
 ### No link signs in an account with its own login
 
 `requires_independent_login(user)` is true for an admin, `may_create_zev`,
-`independent_login_required`, any grant row, or any issuer/representative role
+`independent_login_required`, any grant row, any current team membership,
+or any issuer/representative role
 linked through a party or participation, including ended and future rows.
 `link_account_for` raises `LinkRefused` before issuing a link for these accounts.
 An unlinked managing party instead raises `login_setup_required`: it needs an
@@ -294,7 +295,14 @@ the writes. It locks old and new links, then rechecks them under the participant
 a change raises `ValidationError`; callers can refresh and retry.
 Lookup reloads both related objects. With `for_save=True`, links outside `update_fields`
 are refreshed, while unchanged cached objects are preserved. Empty saves do nothing;
-unrelated partial saves skip link locking. `Participant.clean()` is advisory.
+partial saves limited to notes, dates and allocation weight without pending
+party edits use an update conditional on `anonymized_at IS NULL`. They skip
+link locking and invalidate the access cache directly. `Participant.clean()`
+is advisory.
+[Anonymisation](2026-12-participant-retention.md) revokes the participant's
+onboarding tokens and unlinks the account. Both minting and resolution exclude
+anonymised participants. Other memberships' links remain independent.
+
 Full saves refuse to recreate deleted participants. Link-writing saves enforce promotion
 checks under the locks. Participant updates repeat the immutable-party and protected-account
 admin checks after locking. Grant creation locks an existing account before its duplicate-grant
@@ -434,10 +442,10 @@ alongside `onboarding_url`, which the Participants page shows under the link
 
 ## 6. Frontend
 
-- `ParticipantOnboardingPage` (`/join/:prefix?s=`) mirrors `MagicSignInPage`'s
-  shape but is not one-shot: visiting it again after a successful sign-in is
-  not an error, so there is no "link already used" state, only "link is
-  invalid or revoked."
+- `ParticipantOnboardingPage` (`/join/:prefix?s=`) accepts reusable invitations.
+  Only a missing or rejected link shows the invalid-link message. As on
+  `MagicSignInPage`, [rate limits and temporary failures](2026-12-api-error-codes.md)
+  show a retry message and a link back to sign-in. The page never retries automatically.
 - All states show the [localized notice](2026-03-admin-governance-and-settings.md#94-adminsystemsettingspage) inline. Sign-in starts on mount even if the notice fails. Direct success replaces the secret in the URL with an `onboardingComplete: true` history marker and shows **Open my account**. Reopening that marked history entry redirects to the protected `/` route. MFA success goes directly to `/`. Both paths replace the invitation entry so Back cannot replay it.
 - Participants page: the single "Send Invitation" action is replaced by three
   — send, copy, and revoke (shown only for `sent` or `active` links). The
@@ -563,8 +571,8 @@ checks HTTP 400, preserved links and no success audit.
 for independent accounts in `test_onboarding_link_leaves_roles_alone_and_keeps_privileged_logins`.
 
 `OnboardingConstraintUpgradeTests.test_upgrade_revokes_older_duplicates_then_constrains`
-checks the real constraint upgrade and restores the full migration graph in
-cleanup. It then creates an invoice with the current models to catch leaked
+checks the real constraint upgrade on a disposable database copy. It then
+creates an invoice on the worker database with the current models to catch leaked
 historical schemas (including the invoice VAT-base column) regardless of test order.
 
 Frontend: `tests/participant-onboarding.test.ts` for the three API client
@@ -649,8 +657,8 @@ a scope change drops an open revoke confirmation without a request.
 with its reason and copy available without an email address, and revoke marked
 `danger`.
 
-`LoginProtectionUpgradeTests` (4 tests) migrates real pre-0024 rows forward and
-restores the full migration graph in cleanup:
+`LoginProtectionUpgradeTests` (4 tests) migrates real pre-0024 rows forward
+on a fresh database copy for each test.
 
 - `test_upgrade_backfills_independent_accounts_only`: admin, superuser, self-setup,
   manager/viewer grants, and issuer/representative roles through both account-link

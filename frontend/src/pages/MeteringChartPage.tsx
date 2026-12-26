@@ -27,7 +27,7 @@ import { usePageNavigation } from '../lib/usePageNavigation'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { formatBusinessIsoDate } from '../lib/dates'
 import { formatKwh } from '../lib/numbers'
-import { formatMeteringBucketDetail, meteringPointOptionLabel, outReadingLabelKey } from '../lib/meteringLabels'
+import { formatMeteringBucketDetail, meteringGapDays, meteringPointOptionLabel, outReadingLabelKey } from '../lib/meteringLabels'
 import type { ChartDataPoint, DataQualitySeverity, MeteringPoint, MeteringPointDataQuality } from '../types/api'
 import { CHART_LOCAL, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../lib/chartTokens'
 import { selectedCommunityName } from '../lib/membership'
@@ -76,24 +76,16 @@ export function filterAndRankQualityRows(
 }
 
 /**
- * The period encoded in the URL, or `null` if either date is missing/invalid
- * or the range is reversed. `period_start`/`period_end` is the canonical
- * shared billing form; `from`/`to` remains a read-only compatibility alias
- * for metering links created before the navigation regroup. If either
- * canonical key is present, that pair wins rather than mixing formats.
+ * Prefer period_start and period_end whenever either is present. Only fall back to the legacy
+ * from/to pair if both are absent. Reject incomplete, invalid or reversed ranges.
  */
 export function readPeriodFromSearchParams(searchParams: URLSearchParams): { from: string; to: string } | null {
     return readBillingPeriodParams(searchParams, true)
 }
 
 /**
- * The civil-day range a metering point actually has readings for, or `null`
- * if it has none yet. Used to turn the "no readings for this period" dead
- * end into a jump to a period that does have data (#642).
- *
- * `first_reading_at`/`last_reading_at` are instants; their civil dates are
- * read in the business timezone, the same days the backend buckets by
- * (ADR 0026).
+ * Use the business timezone for both reading timestamps when offering a jump to a period with
+ * data. A meter with no readings has no range (#642).
  */
 export function meteringPointDataRange(
     mp: Pick<MeteringPoint, 'first_reading_at' | 'last_reading_at'> | undefined,
@@ -460,7 +452,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                 if (mp.gaps.length === 0) {
                     return <span style={{ color: 'var(--success-600)' }}>{t('meteringDataQuality.noGaps')}</span>
                 }
-                const days = t('meteringDataQuality.gapDays', { count: totalGapDays(mp) })
+                const days = meteringGapDays(t, mp.total_days - mp.days_with_data, mp.partial_days)
                 return (
                     <button
                         type="button"
@@ -723,6 +715,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                         <div className="stat-grid">
                                             <StatCard
                                                 label={t('meteringDataQuality.severityGreen')}
+                                                hint={t('meteringDataQuality.severityGreenHint')}
                                                 value={severityCounts.green}
                                                 tone="success"
                                                 onPress={() => toggleSeverity('green')}
@@ -730,6 +723,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                             />
                                             <StatCard
                                                 label={t('meteringDataQuality.severityYellow')}
+                                                hint={t('meteringDataQuality.severityYellowHint')}
                                                 value={severityCounts.yellow}
                                                 tone="warning"
                                                 onPress={() => toggleSeverity('yellow')}
@@ -737,6 +731,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                             />
                                             <StatCard
                                                 label={t('meteringDataQuality.severityRed')}
+                                                hint={t('meteringDataQuality.severityRedHint')}
                                                 value={severityCounts.red}
                                                 tone="danger"
                                                 onPress={() => toggleSeverity('red')}

@@ -8,7 +8,7 @@ import { fetchImportLog } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatMeteringTimestamp } from '../../lib/meteringLabels'
 import type { ImportLog, SdatReadingChange } from '../../types/api'
-import { DAILY_PROFILE_INTERVALS } from './importUtils'
+import { READING_INTERVALS } from './importUtils'
 
 // Client-side pagination bounds rendering, not storage or transfer.
 const CHANGE_PAGE_SIZE = 50
@@ -64,7 +64,7 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
     const visibleChanges = sorting.rows.slice(currentPage * CHANGE_PAGE_SIZE, (currentPage + 1) * CHANGE_PAGE_SIZE)
     const metadataOnly = changes.length > 0 && changes.every((change) => change.kind === 'metadata')
     const resolutionLabel = (resolution: string) => {
-        const option = DAILY_PROFILE_INTERVALS.find((entry) => entry.resolution === resolution)
+        const option = READING_INTERVALS.find((entry) => entry.resolution === resolution)
         return option ? t(option.label) : resolution || '—'
     }
 

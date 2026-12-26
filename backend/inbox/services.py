@@ -15,10 +15,12 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
 from config.http import sanitize_filename
+from zev.models import Participant
 
 from .models import REPORT_KINDS, DeliveredDocument, DocumentKind, inbox_upload_to
 
@@ -106,6 +108,16 @@ def _existing(*, kind, participant, invoice, contract_issue, period, document_nu
     return None
 
 
+def lock_recipients(zev_id, participant_ids):
+    """Recheck an operator's audience under the locks used for anonymisation."""
+    ids = set(participant_ids)
+    current = Participant.objects.select_for_update().filter(
+        pk__in=ids, zev_id=zev_id, anonymized_at__isnull=True,
+    ).order_by("pk").values_list("pk", flat=True)
+    if set(current) != ids:
+        raise ValidationError({"participant_ids": ["A recipient was removed or anonymised. Refresh the audience."]})
+
+
 def deliver(
     *,
     participant,
@@ -178,6 +190,10 @@ def deliver(
 
     try:
         with transaction.atomic():
+            # Invoice and credit producers record independent accounting
+            # events. Manager deliveries must stop before superseding a row.
+            if kind not in (DocumentKind.INVOICE, DocumentKind.CREDIT_NOTE):
+                lock_recipients(participant.zev_id, [participant.pk])
             previous = _current_report(participant, kind, period)
             if previous is not None:
                 # Flag first: the one-current-report constraint would otherwise refuse the insert.
@@ -224,10 +240,13 @@ def _current_report(participant, kind, period):
     return queryset.first()
 
 
+@transaction.atomic
 def supersede(old: DeliveredDocument, new: DeliveredDocument, *, user=None) -> DeliveredDocument:
     """Mark ``old`` as replaced by ``new`` (a corrected invoice). Nothing is deleted."""
     if old.pk == new.pk:
         raise ValueError("A document cannot supersede itself.")
+    lock_recipients(old.zev_id, [old.participant_id])
+    old.refresh_from_db(fields=["superseded_at", "superseded_by"])
     if old.superseded_at is not None:
         return old
     old.superseded_at = timezone.now()

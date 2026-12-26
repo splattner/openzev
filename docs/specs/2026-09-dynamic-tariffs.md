@@ -90,7 +90,7 @@ selected **by unit**, never by position.
 
 ### 3.3 Tariff types
 
-| v1 `tariff_type` | Meaning | OpenZEV `energy_type` |
+| v1 `tariff_type` | Meaning | openZEV `energy_type` |
 |---|---|---|
 | `electricity` | Supply to end consumers | `grid` — bought through the connection, not from the roof |
 | `grid` | Grid usage, incl. Art. 35 EnG surcharge, reserve, socialised transmission costs | `grid` |
@@ -99,7 +99,7 @@ selected **by unit**, never by position.
 | `feed_in` | Compensation for export (positive = paid to the customer) | `feed_in` |
 
 v2 additionally defines `metering`, `national_fees`, `dso`, `dso_complete`,
-`integrated_complete`, and `refund`. OpenZEV offers any returned type carrying
+`integrated_complete`, and `refund`. openZEV offers any returned type carrying
 an `energy` value in `CHF/kWh`, except `refund`; consumption-oriented types map to
 `grid`. Storage refunds require storage-qualified metering and are excluded from
 billable discovery, tariff linking, and import. Only `feed_in` prices ordinary exports. Components containing only base,
@@ -123,7 +123,7 @@ API version (sources: `SGrSpecifications/DynamicTariff/OpenAPI/`
 so `dso` never contains `electricity`.)
 
 Billing one of these beside a community's existing tariff for a type it
-already contains charges the same money twice. OpenZEV does not block the
+already contains charges the same money twice. openZEV does not block the
 combination — a community's tariffs are configured independently and nothing
 enumerates "what else prices this ZEV" — but §10 warns at both configuration
 points (picking the component, and linking a tariff to it) naming exactly
@@ -335,6 +335,9 @@ transaction (such as import) rolls the whole operation back.
 
 `BilledPriceChanged` identifies protected replacements;
 `PriceIntervalConflict` identifies ambiguous/incomplete interval replacements.
+Across fetch windows, `refresh_source` preserves `BilledPriceChanged` only
+when every failure protects a billed price. Other refusals raise
+`PriceSeriesConflict` and can trigger an [operator alert](2026-09-observability-logging-and-metrics.md#61-critical-job-alerts).
 Refusals mark the source failed and are not retried by Celery. See the
 [user-guide recovery procedure](../user-guide/07-tariff-configuration.md#recovering-a-refused-price-series).
 Migration 0014 refuses invalid or overlapping existing intervals and names the
@@ -419,20 +422,24 @@ to the resolver. All of the resolver's price lookups read from `price_at`:
 |---|---|
 | `TariffResolver.rates`, energy tariffs | Direct consumption and local-sale credits at a reading |
 | `TariffResolver.rates`, percentage base | Sum the grid tariff rates for the same reading interval when the percentage band charges a non-zero rate |
+| `TariffResolver.price_at`, [fixed share](2026-12-fixed-share-local.md) | Resolve direct grid, one feed-in base and any enabled feed-in add-ons for every local trade, including when there is no export or grid purchase. Preflight uses the same rates and whole-reading checks. |
 | `TariffResolver.feed_in_rates(required=True)` | Export compensation and any local-sale comparison for the same reading |
 | `TariffResolver.feed_in_rates(required=False)` | Informational feed-in value for local-only sales |
 
 A failed optional lookup leaves the comparison unknown. An export requires
 every active dynamic feed-in tariff to cover the reading, even when some
-of the energy was sold locally.
+of the energy was sold locally. Batch preflight checks the grid base for
+non-zero percentage exports even when no electricity was drawn from the grid.
 
 `DynamicSeries` loads only intervals overlapping the invoice period, once per
 source per participant transaction. It rejects overlapping intervals before
 lookup, including rows restored outside the normal price-write path. Adjacent
 intervals that share an endpoint are valid. Before pricing, `generate_invoice` locks
-all applicable dynamic source rows in primary-key order. Storage, clearing, and
-deletion use the same row locks; the cache lease remains fetch/maintenance
-coordination only. Frozen evidence is written before the invoice commits.
+all applicable dynamic source rows in primary-key order. On PostgreSQL it takes
+`FOR NO KEY UPDATE` so a new tariff can reference a source during billing.
+Storage, clearing and deletion take `FOR UPDATE` on the same rows and wait
+for the invoice transaction to finish. The cache lease coordinates fetches
+and maintenance. Frozen evidence is written before the invoice commits.
 `InvoiceGenerationContext` retains shared allocation denominators across the
 batch but clears its price cache after acquiring each invoice's source locks.
 
@@ -462,12 +469,14 @@ applicable tariff compatible with its readings. Statutory premium billing
 has its own quarter-hour and reference-price requirements.
 
 The single-invoice and bulk APIs return HTTP 409 with `code`, `error`,
-`tariff_id`, `tariff_name` and `source_id`. For a resolution or agreement
+`tariff_id`, `tariff_name` and, for a linked source, `source_id`. For a resolution or agreement
 failure, `source_id` identifies the tariff’s primary price series. The
 error code determines which input needs attention.
 
 | Code | Extra fields | Resolution |
 |---|---|---|
+| `missing_feed_in_grid_base` | `missing_at` (export timestamp) | Add a priced grid tariff covering the export |
+| `premium_base_overlap` | `other_name`, `overlap_from` (first shared day in the period) | Adjust the validity dates of the two named base tariffs |
 | `dynamic_price_gap` | `missing_at` (first uncovered instant in the reading) | Refresh the source or wait for the missing data |
 | `premium_reading_resolution` | No timestamp | Import 15-minute consumption and production readings for the community |
 | `premium_settlement_required` | No timestamp | Check the payment and allocation agreements and confirm them on the tariff |
@@ -502,6 +511,9 @@ under source locks. Invalid dynamic configurations, including legacy refund
 links, use `code=invalid_dynamic_tariff`.
 
 ### 9.3 Readiness coverage
+
+Fixed share adds [its own codes](2026-12-fixed-share-local.md#errors) to
+`price_issues`. Failures of its dynamic inputs keep the codes above.
 
 `backend/invoices/readiness.py`. The predicate that decides whether a tariff
 is "priced" on a given day now branches on `tariff.dynamic_source_id`:
@@ -561,18 +573,9 @@ number of readings. The existing continuous-interval test demonstrates coverage
 across a DST date; parser fixtures separately verify offset normalization.
 Generation and bulk preflight additionally check interval-by-interval price compatibility.
 
-`_load_energy_tariffs` still restricts a **static** tariff to
-`category=TariffCategory.ENERGY` — a static grid-fee or levy tariff is priced
-by the engine but not coverage-checked by readiness, a pre-existing limitation
-this work did not extend the scope of. A **dynamic** tariff is included
-regardless of category: #530's own mapping table files a dynamic *grid*
-series under `grid_fees`, not `energy`, and `TariffResolver` (the engine's one
-resolution funnel, §9.1) buckets purely on `billing_mode`/`energy_type` with
-no category filter, so that is the common case, not the exception. Excluding
-it here would let readiness report "ok" for a period the engine then refuses
-to generate — a gap in a dynamic series is `DynamicPriceGapError`, not a
-silent zero, so readiness reporting "ok" ahead of that would be worse than
-the pre-existing static gap it deliberately leaves alone.
+Readiness loads direct and percentage tariffs across categories. See
+[percentage bands §5.3](2026-09-percentage-tariff-bands.md)
+for grid dependencies.
 
 ### 9.4 Printed documents (tariff overview PDF, participation contract)
 
@@ -608,7 +611,10 @@ An empty grid base yields `"0"` in the API. A missing dynamic price yields null.
 
 List and series read price points at most once per source across all reference
 dates. Overlapping windows are merged and gaps between disjoint windows are
-excluded from the query.
+excluded from the query. The same batch includes fixed-share reference days
+and any quarterly reference prices. A fixed-share mean always requires
+complete coverage of the stated day, even when the underlying feed-in
+summary uses the last published quarter.
 
 Invoices still use exact interval prices. A month's dynamic readings accumulate
 into one line, whose derived `unit_price_chf` is the consumption-weighted
@@ -727,8 +733,9 @@ the two never disagree. It does not create price bands for a dynamic candidate.
 - **`GET /tariffs/dynamic-sources/`** (`DynamicTariffSourceViewSet`, paginated):
   every configured source, for the tariff form and admin console. It includes
   fetch state/coverage plus annotated `point_count`, `linked_tariff_count`,
-  `linked_zev_count`, and `supports_backfill`. `HasZevAccess`, **not
-  ZEV-scoped** — a source is global (ADR 0018).
+  `linked_zev_count`, and `supports_backfill`. `HasZevAccess` gates the global
+  list (ADR 0018). Each source counts tariff versions referencing it through
+  either `dynamic_source` or `rmp_source`, and distinct ZEVs across those links.
 - **`POST /tariffs/dynamic-sources/discover/`**: owner/admin wizard endpoint.
   It fetches through the SSRF-safe client, auto-detects v1.0.5/v2.0.0 unless a
   fallback version was supplied, returns the billable component/product pairs,
@@ -759,9 +766,10 @@ the two never disagree. It does not create price bands for a dynamic candidate.
   the resulting capabilities.
 - **`GET /tariffs/dynamic-sources/{id}/prices/?date_from=&date_to=`**: imported
   point history, aggregate min/max/average/count/negative-count, and interval
-  gaps. Defaults to seven days and permits at most 31 inclusive days. Admins
-  may read any source; an owner may read it only when one of their ZEV's tariffs
-  links to it.
+  gaps. Dates are inclusive. The default is seven days and the limit is 31 days,
+  except for `bfe_rmp`, where both are 7,320 days. Admins may read any source.
+  Other callers need a tariff in a ZEV they can view that links the source
+  through `dynamic_source` or `rmp_source`. Otherwise the API returns 403.
 - **`POST /tariffs/dynamic-sources/{id}/fetch/`**: admin-only queueing of a
   normal refresh or `backfill=true`, returning a task/correlation id and writing
   a queued audit event which pairs with the Celery outcome.
@@ -777,8 +785,10 @@ the two never disagree. It does not create price bands for a dynamic candidate.
   refuse with 409 when any non-cancelled invoice retains source evidence.
   Otherwise delete points, reset coverage/fetch state, and audit the count.
 - **`DELETE /tariffs/dynamic-sources/{id}/`**: admin only; same confirmation
-  and locks. Tariff and invoice-evidence PROTECT relations refuse deletion
-  with 409, including sources whose tariffs have since moved or disappeared.
+  and locks. A link through either tariff field returns 409 `source_in_use`
+  with `tariff_count` and `community_count` matching the usage counts. Tariff
+  and invoice-evidence PROTECT relations return 409 `source_protected` for
+  concurrent links or retained evidence, even after a tariff is deleted.
   Return 204 and audit the source label and deleted point count on success.
 
 Destructive actions require exact source-label confirmation; an optional reason
@@ -1028,10 +1038,10 @@ accepts version 1 static archives and legacy adapter-based dynamic descriptors.
 | `tariffs/test_dynamic_fetch.py` | Coded failure persistence through aggregation, deduplication, success/reset cleanup, and private-detail exclusion; chunking, UTC storage, upsert idempotency, same-price clipped overlap extension, half-open invoice evidence, partial conflict writes, resulting-set overlap checks, recovery cursors including old failed/unattempted windows, coverage gaps, windows, failure recording, tasks, source identity |
 | `tariffs/test_dynamic_tariff_link.py` | `Tariff.clean()` rules, capability validation, static→dynamic series versioning, PROTECT retention, no dynamic price bands |
 | `zev/test_transfer.py::DynamicTariffTransferTests` | Natural-key match, recreation on a fresh instance, static tariffs unaffected, premium tariffs and evidence round-tripping both sources with an HKN add-on keeping its role, a premium tariff with a monthly reference rejected, format 11 tariffs defaulting to floor pricing, format 12 tariffs defaulting to the base role |
-| `invoices/test_dynamic_evidence.py` | Frozen provenance after tariff mutation/deletion; legacy-refund refusal; migration backfill, interval-overlap, and exact-URL capability preflights; PostgreSQL barriers verify concurrent clear/overwrite waits for committed evidence or proceeds after rollback; equivalent billed-resolution no-op; price-use-timestamp bulk preflight including static-only resolution checks without price requirements, unused tariff types, non-zero percentage bases, and zero-percentage exclusion; UTC permissions; bounded migration batches |
+| `invoices/test_dynamic_evidence.py` | Frozen provenance after tariff mutation/deletion, legacy-refund refusal, migration backfill, interval-overlap and exact-URL capability preflights, equivalent billed-resolution no-op, UTC permissions and bounded migration batches. Bulk preflight tests cover static-only resolution checks without price requirements, unused tariff types, non-zero percentage bases and zero-percentage exclusion. PostgreSQL tests cover maintenance after commit or rollback and concurrent tariff versioning in another ZEV. |
 | `invoices/test_dynamic_pricing.py` | `DynamicSeries` bisection, `TariffResolver.price_at` (static and dynamic), the gap refusal, end-to-end `generate_invoice` (consumption, negative prices, percentage base, feed-in); statutory feed-in premium billing: the feed-in premium spec §10 example, reference and market-price coverage, coarse readings in the community totals, floor and spot-only modes, billed reference revision, local-sale value, an HKN add-on crediting beside the premium |
 | `invoices/test_dynamic_reading_coverage.py` | Single and bulk pricing of hourly CSV and Excel uploads, rate changes, missing tails, interior gaps, positive grid remainders, missing export prices, zero quantities and weights, assignment gaps, valid hourly and quarter-hour coverage, contractual floor equivalence in personal and community feed-in, dynamic grid percentage bases, informational feed-in comparison, cache isolation by resolution, Swiss DST daily intervals and tariff boundaries, misaligned daily starts and unrecognised resolutions refused by the pool check before pricing. |
-| `tariffs/test_feed_in_premium_api.py` | Statutory premium configuration: field errors through the tariff API, feed-in-only mode, the market-price source gate, writing and correcting the reference source, billed reference-source and delete guards, version and duplicate copies in both modes; `feed_in_role` written, limited to feed-in energy, refused on a premium tariff and kept by copies; the base-overlap guard from both sides, add-ons exempt, stacking unchanged without a premium tariff; fresh settlement confirmation, changed-reference minima and switching static or dynamic copies to premium |
+| `tariffs/test_feed_in_premium_api.py` | Statutory premium configuration: field errors through the tariff API, feed-in-only mode, the market-price source gate, writing and correcting the reference source, billed reference-source and delete guards, version and duplicate copies in both modes; `feed_in_role` written, limited to feed-in energy, refused on a premium tariff and kept by copies; the base-overlap guard from both sides, add-ons exempt, stacking unchanged without a premium tariff; fresh settlement confirmation, closing an unconfirmed predecessor, changed-reference minima and switching static or dynamic copies to premium |
 | `tariffs/test_tariff_save_concurrency.py` | PostgreSQL tariff and band writes ([billing spec §3.1](2026-03-tariffs-and-billing-engine.md)) |
 | `invoices/test_readiness.py::DynamicTariffPricingCoverageTests` | Full/partial/no coverage, type-masking, a priced static tariff not masking an unpriced dynamic one of its type, percentage-tariff coupling, DST, static→dynamic series versioning, and coverage checked regardless of category (a dynamic tariff filed under `grid_fees`) |
 | `invoices/test_readiness.py::PremiumTariffPricingCoverageTests` | A premium tariff needs both sources: covered with both, uncovered without a quarterly reference or with only a monthly point, only the unpublished quarter uncovered across a quarter boundary, market-price gaps still counted, neither gap masked by a priced HKN add-on, bulk readiness matching single periods across a quarter boundary, open-quarter gaps, settlement confirmation and coarse community readings alongside a missing reference |
@@ -1040,7 +1050,7 @@ accepts version 1 static archives and legacy adapter-based dynamic descriptors.
 | `tariffs/test_dynamic_components.py` | Per-version aggregate composition, recursive v2 expansion, `dso` excludes electricity, `integrated` certain/possible split, plain/unknown types empty |
 | `tariffs/test_vse_import.py` | Dynamic grid candidate is importable, no-URL and storage-refund blocks, the missing-product warning, version-aware aggregate warnings (preview names certain + possible-extra, apply upgrades to the probed version's exact list), `is_free` correctness, source get-or-create + probe + version-aware reuse after probing, real probe-point initialization with successful status/timestamps, unreachable-URL error, post-commit initial-backfill enqueueing only after a successful new-source tariff write, auto-detection of the probed API version (not hardcoded v1.0.5), and a new source's dropped-unit warnings reaching the apply result |
 | `tariffs/test_dynamic_source_api.py` | Authenticated role access, global list and picker fields |
-| `tariffs/test_dynamic_source_management_api.py` | Discovery (components carry the versioned expansion), served `aggregated_tariff_types` on the source list, probed creation/reuse (and the probe's dropped-unit warnings reaching the response and audit metadata), API-version validation, admin editing, scoped history/stats/limits, queue audit, permissions, guarded clear (label only, mistyped label refused), guarded delete (unused source removed with its points and audited, still-linked source refused with 409, mistyped/absent label refused, owner refused, refused while the fetch lock is held), and capability re-checking (corrects a wrongly-detected `supports_range`, reports dropped units, admin-only, refused while the fetch lock is held, a fetch failure leaves identity untouched) |
+| `tariffs/test_dynamic_source_management_api.py` | Discovery (components carry the versioned expansion), served `aggregated_tariff_types` on the source list, probed creation/reuse (and the probe's dropped-unit warnings reaching the response and audit metadata), API-version validation, admin editing, scoped history, stats and inclusive BFE date limits, queue audit, permissions, guarded clear (label only, mistyped label refused), guarded delete (unused source removed with its points and audited, direct and quarterly reference links refused with 409 even during deletion, mistyped/absent label refused, owner refused, refused while the fetch lock is held), and capability re-checking (corrects a wrongly-detected `supports_range`, reports dropped units, admin-only, refused while the fetch lock is held, a fetch failure leaves identity untouched) |
 | `tariffs/test_dynamic_source_link_api.py` | List, series and detail return identical percentage bases for historical and scheduled versions, including unavailable coverage and an empty grid base. Also covers linking through the ordinary tariff API, validation, version copying and billed-source evidence guards. |
 
 CI runs the whole suite on both SQLite and PostgreSQL. The evidence/rollback

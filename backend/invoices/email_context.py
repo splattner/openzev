@@ -42,7 +42,6 @@ def build_onboarding_email_context(
     link_url: object,
     expiry_date: object,
 ) -> dict[str, object]:
-    """Return the variables available to the onboarding email."""
     return {
         "participant_name": participant_name,
         "inviter_name": inviter_name,
@@ -53,7 +52,6 @@ def build_onboarding_email_context(
 
 
 def build_verification_email_context(*, verify_url: object) -> dict[str, object]:
-    """Return the variables available to the account-verification email."""
     return {"verify_url": verify_url}
 
 
@@ -64,7 +62,6 @@ def build_magic_link_email_context(
     link_url: object,
     valid_minutes: object,
 ) -> dict[str, object]:
-    """Return the variables available to the participant magic-link email."""
     return {
         "participant_name": participant_name,
         "zev_name": zev_name,
@@ -102,7 +99,6 @@ def build_document_email_context(
     title: object,
     inbox_url: object,
 ) -> dict[str, object]:
-    """Return the variables available to the document-delivered email."""
     return {
         "participant_name": participant_name,
         "zev_name": zev_name,

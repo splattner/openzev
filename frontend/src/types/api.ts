@@ -1,3 +1,5 @@
+import type * as OpenApi from './generated/openapi/types.gen'
+
 /** Platform role: an administrator, or not. Access to a community comes from `memberships` (#761). */
 export type UserRole = 'admin' | 'user'
 
@@ -14,13 +16,12 @@ export interface User {
     last_name: string
     role: UserRole
     must_change_password: boolean
-    /** Account-level default community (ZEV id), always present; null = first managed by name. */
+    /** A null preference falls back to the first selectable community by name. */
     preferred_zev: string | null
     /** From /auth/me: whether this account has a usable password. */
     has_usable_password?: boolean
     can_change_email?: boolean
     password_recovery_expires_at?: string | null
-    /** Present when this session is an impersonation session. */
     impersonated_by?: User
     /** From /auth/me: every community the account relates to (#761). */
     memberships?: Membership[]
@@ -28,12 +29,60 @@ export interface User {
     may_create_zev?: boolean
 }
 
-/** Per-ZEV access an account holds through a grant (#761). */
+/** Community access can come from a grant or an active managing role. */
 export type ZevAccessRole = 'manager' | 'viewer'
 
-/** One manager or viewer grant on a ZEV, as the access API returns it (#761).
- * Entries with `source: 'role'` are not grants: the account manages the ZEV
- * because its party is issuer or representative (read-only, ends with the role). */
+export interface AccessAccount {
+    id: number
+    email: string
+    first_name: string
+    last_name: string
+    pending_invitation: boolean
+}
+
+export type TeamRole = 'admin' | 'member'
+
+export interface TeamAccessOffer {
+    id: string
+    team: string
+    role: ZevAccessRole
+    valid_from: string | null
+    valid_to: string | null
+    expires_on: string
+    organisation: string | null
+    organisation_name: string
+    replaces: string | null
+}
+
+export interface TeamCommunity {
+    zev: string
+    name: string
+    is_disabled: boolean
+    offer: (TeamAccessOffer & { requester: string }) | null
+    grant: Pick<ZevAccessGrant, 'role' | 'valid_from' | 'valid_to'> | null
+    links: { name: string; roles: ('issuer' | 'representative')[] }[]
+}
+
+export interface TeamMember {
+    active: boolean
+    id: string
+    role: TeamRole
+    user: AccessAccount
+}
+
+export interface Team {
+    id: string
+    name: string
+    can_edit: boolean
+    membership_id?: string
+    members?: TeamMember[]
+    communities?: TeamCommunity[]
+}
+
+/**
+ * The access API includes read-only entries for management through an issuer or representative
+ * role. These entries expire with the role.
+ */
 export interface ZevAccessGrant {
     id: string
     zev: string
@@ -43,19 +92,20 @@ export interface ZevAccessGrant {
     is_active: boolean
     granted_by: { id: number; full_name: string } | null
     created_at: string
-    user: { id: number; email: string; first_name: string; last_name: string; pending_invitation: boolean }
+    user: AccessAccount | null
+    team?: { id: string; name: string; members?: AccessAccount[] } | null
     source?: 'grant' | 'role'
     /** For `source: 'role'`: the role that gives the access, and whose it is. */
     party_role?: { role: 'issuer' | 'representative'; party: string; party_display_name: string }
 }
 
-/** POST /zev/zevs/{id}/access/ answers with the grant and whether its email went out. */
-export interface ZevAccessGrantCreated extends ZevAccessGrant {
-    email_sent: boolean
-}
+/** A team offer has no grant or roster until accepted. */
+export type ZevAccessGrantCreated = (ZevAccessGrant & { email_sent?: boolean }) | { offer: TeamAccessOffer }
 
-/** Give access to an email address or to a party of the ZEV (one of the two). */
+/** Give access to exactly one email address, ZEV party or team. */
 export interface ZevAccessGrantInput {
+    team?: string
+    organisation?: string
     email?: string
     /** A party without a login is invited at its own email address and linked to the new account. */
     party?: string
@@ -72,7 +122,10 @@ export interface MembershipParticipant {
     live: boolean
 }
 
-/** One community an account relates to: its grant there and its participant rows (/auth/me and the admin accounts list). */
+/**
+ * Effective community access, managing roles and linked participations from /auth/me or the
+ * admin account list.
+ */
 export interface Membership {
     zev: string
     zev_name: string
@@ -80,6 +133,8 @@ export interface Membership {
     /** The community's billing interval, for views that read no ZEV record. */
     zev_billing_interval: 'monthly' | 'quarterly' | 'semi_annual' | 'annual'
     access: ZevAccessRole | null
+    direct_access?: ZevAccessRole
+    via_teams?: { team: string; name: string; role: ZevAccessRole; party_role: 'issuer' | 'representative' | null }[]
     /** Roles that make the account a manager here today (issuer, representative). */
     roles?: Array<'issuer' | 'representative'>
     participants: MembershipParticipant[]
@@ -163,9 +218,7 @@ export interface AppSettingsInput extends PrivacySettings {
     analytics_min_participants_for_aggregate?: number | null
 }
 
-/** Admin-only platform health snapshot (nav-regroup phase 3):
- * every probe is best-effort — "unknown" means the probe could not run
- * (e.g. no broker in this environment), not that the system is broken. */
+/** An unknown probe result means the check could not run. It does not establish an outage. */
 export type SystemHealthStatus = 'ok' | 'degraded' | 'unknown'
 
 export interface SystemHealth {
@@ -268,12 +321,14 @@ export interface Zev {
     grid_operator_elcom_id?: number | null
     tariff_source_url?: string
     grid_connection_point?: string
-    billing_interval: string
+    billing_interval: ZevInput['billing_interval']
     invoice_prefix?: string
     credit_note_prefix?: string
     invoice_language?: 'de' | 'fr' | 'it' | 'en'
     payment_term_days?: number
     bank_iban?: string
+    scor_enabled?: boolean
+    qr_creditor_number?: string
     bank_name?: string
     vat_mode?: 'not_registered' | 'registered' | 'inclusive'
     vat_number?: string
@@ -307,6 +362,8 @@ export interface ZevInput {
     invoice_language?: 'de' | 'fr' | 'it' | 'en'
     payment_term_days?: number
     bank_iban?: string
+    scor_enabled?: boolean
+    qr_creditor_number?: string
     bank_name?: string
     vat_mode?: 'not_registered' | 'registered' | 'inclusive'
     vat_number?: string
@@ -322,7 +379,10 @@ export interface ZevInput {
 }
 
 export interface ZevOwnerInput {
-    /** Id of an existing account to make the owner; its name and email are then used as they are and `username`, `first_name`, `last_name` and `email` are ignored. */
+    /**
+     * For an existing account, the wizard uses the stored name and email and ignores the
+     * submitted identity fields.
+     */
     account?: number
     username?: string
     title?: 'mr' | 'mrs' | 'ms' | 'dr' | 'prof' | ''
@@ -473,24 +533,14 @@ export interface ApiKeyWithSecret extends ApiKey {
     key: string
 }
 
-/** A key as the admin console sees it: same fields, plus its owner. */
-export interface AdminApiKey extends ApiKey {
-    user: number
-    username: string
-    user_email: string
-    user_role: string
-    revoked_at: string | null
-    is_revoked: boolean
-}
-
 export interface ApiKeyInput {
     name: string
     read_only: boolean
     expires_at?: string | null
 }
 
-/** The three bearer credentials OpenZEV issues (SPEC-2026-tokens-and-keys). */
-export type CredentialKind = 'api_key' | 'analytics' | 'energy_push'
+/** Bearer credentials openZEV issues (SPEC-2026-tokens-and-keys). */
+export type CredentialKind = 'api_key' | 'analytics' | 'price_feed' | 'energy_push'
 
 /** What a credential can do: an API key acts as its owner, the others are narrower. */
 export type CredentialAccess = 'read_write' | 'read_only' | 'read' | 'write_readings'
@@ -526,7 +576,7 @@ export interface AccessCredential {
 
 export interface MyCredentialsResponse {
     credentials: AccessCredential[]
-    can_create: { api_key: boolean; analytics: boolean }
+    can_create: { api_key: boolean; analytics: boolean; price_feed: boolean }
 }
 
 /** A row as the admin console sees it: plus its owner and, for revoked ones, when. */
@@ -536,7 +586,8 @@ export interface AdminAccessCredential extends AccessCredential {
     revoked_at: string | null
 }
 
-export interface AnalyticsTokenInput {
+/** Both scoped read tokens have the same creation fields. */
+export interface ScopedTokenInput {
     name: string
     zev: string
     participant?: string | null
@@ -544,7 +595,7 @@ export interface AnalyticsTokenInput {
 }
 
 /** The one response that carries the secret. It is never retrievable again. */
-export interface AnalyticsTokenWithSecret {
+export interface ScopedTokenWithSecret {
     id: string
     name: string
     zev: string
@@ -582,7 +633,7 @@ export interface ZevWizardResult {
     owner: {
         id: number
         username: string
-        /** `null` when an existing account was made the owner: nothing was created, so there is nothing to hand over. */
+        /** Only a newly created account receives a temporary password. */
         temporary_password: string | null
         existing_account: boolean
     }
@@ -618,6 +669,8 @@ export interface PartyRoleWindow {
 
 /** GET /zev/parties/ — a person or organisation of a ZEV (#761, ADR 0028). */
 export interface Party {
+    team?: string | null
+    team_name?: string | null
     id: string
     zev: string
     kind: PartyKind
@@ -713,8 +766,24 @@ export interface PvPlaneInput {
     azimuth_deg: number
 }
 
+export interface ParticipantAnonymization {
+    id: string
+    anonymized_at: string
+    shared_party_preserved: boolean
+    account_unlinked: boolean
+    onboarding_links_revoked: number
+    invoice_links_revoked: number
+    participant_exports_revoked: number
+    sources_disconnected: number
+    retained: string
+}
+
 export interface Participant {
     id: string
+    anonymized_at?: string | null
+    deletion_blocker?: 'accounting_history' | 'participant_history' | 'already_anonymized' | null
+    anonymization_blocker?: 'not_ended' | 'open_assignments' | 'open_invoices' | 'open_credits' | 'unbilled_periods' | 'unbilled_charges' | 'unverified_charges' | 'managing_role' | 'already_anonymized' | null
+    has_issued_contract?: boolean
     zev: string
     user: number | null
     account_username?: string | null
@@ -747,6 +816,19 @@ export interface Participant {
     /** The party's roles active today or later. */
     roles?: PartyRoleWindow[]
     allocation_weight: string
+}
+
+export interface ParticipantHistory {
+    assignments: Array<Pick<MeteringPointAssignment, 'id' | 'valid_from' | 'allocation_mode'> & {
+        meter_id: string
+        location_description: string
+        valid_to: string | null
+    }>
+    contracts: Array<{
+        version: number
+        document_number: string
+        rendered_on: string
+    }>
 }
 
 export interface ParticipantOnboardingLinkResult {
@@ -945,6 +1027,7 @@ export interface SupplementarySource {
     /** `null` for a ZEV-held source. */
     participant: string | null
     participant_name: string | null
+    participant_anonymized_at?: string | null
     provides_history: boolean
     provides_live: boolean
     provides_forecast: boolean
@@ -1082,6 +1165,7 @@ export interface MeteringPointInput {
 
 export interface MeteringPointAssignment {
     id: string
+    participant_anonymized_at?: string | null
     metering_point: string
     participant: string
     valid_from: string
@@ -1102,6 +1186,7 @@ export interface MeteringPointAssignmentInput {
 export type DataQualitySeverity = 'green' | 'yellow' | 'red'
 
 export interface MeteringPointGap {
+    kind: 'missing' | 'partial'
     start_date: string
     end_date: string
     duration_days: number
@@ -1114,7 +1199,9 @@ export interface MeteringPointDataQuality {
     has_period_assignment: boolean
     severity: DataQualitySeverity
     data_completeness: number
+    /** Includes partial days. Only complete days count towards data_completeness. */
     days_with_data: number
+    partial_days: number
     total_days: number
     gaps: MeteringPointGap[]
     unassigned_days: number
@@ -1128,85 +1215,11 @@ export interface DataQualityStatusResponse {
     metering_points: MeteringPointDataQuality[]
 }
 
-export type TariffBillingMode = 'energy' | 'percentage_of_energy' | 'monthly_fee' | 'yearly_fee' | 'per_metering_point_monthly_fee' | 'per_metering_point_yearly_fee' | 'shared_monthly_fee' | 'shared_yearly_fee'
-
-export interface DynamicPriceSummary {
-    status: 'complete' | 'partial' | 'unavailable'
-    /** Includes the quarter's premium for a statutory premium tariff. */
-    average_chf_per_kwh: string | null
-    reference_from: string | null
-    reference_to: string | null
-    /** Statutory premium tariffs only: the Zurich quarter the window lies in, `"2027-Q1"`. */
-    quarter?: string | null
-    /** Statutory premium tariffs only: that quarter's premium, whenever there is an average. */
-    premium_chf_per_kwh?: string | null
-}
-
-export interface Tariff {
-    id: string
-    zev: string
-    name: string
-    category: 'energy' | 'grid_fees' | 'levies' | 'metering'
-    billing_mode: TariffBillingMode
-    energy_type?: 'local' | 'grid' | 'feed_in' | null
-    fixed_price_chf?: string | null
-    split_key: 'equal' | 'weight'
-    valid_from: string
-    valid_to?: string | null
-    notes?: string
-    /** Written by the Art. 7b importer; blank for tariffs entered by hand. */
-    source_component?: 'base' | 'energy' | ''
-    source_series_name?: string
-    /** Set when this tariff is priced from a fetched series instead of bands. */
-    dynamic_source?: string | null
-    /** Floor or statutory minimum for a dynamic feed-in tariff. */
-    minimum_price_chf_per_kwh?: string | null
-    feed_in_pricing_mode?: 'floor' | 'statutory_premium'
-    rmp_source?: string | null
-    /** Feed-in energy only: `add_on` (e.g. HKN) credits beside the base remuneration. */
-    feed_in_role?: FeedInRole
-    feed_in_settlement_confirmed?: boolean
-    /** Bounded, duration-weighted display summary for the fetched series. */
-    dynamic_price_summary?: DynamicPriceSummary | null
-    /** Shared document/display grid base at today clamped to this version's validity. */
-    percentage_base_summary?: {
-        price_chf_per_kwh: string | null
-        dynamic_status: 'complete' | 'partial' | 'unavailable' | null
-        reference_date: string
-    } | null
-}
-
-export interface TariffInput {
-    zev: string
-    name: string
-    category: 'energy' | 'grid_fees' | 'levies' | 'metering'
-    billing_mode: TariffBillingMode
-    energy_type?: 'local' | 'grid' | 'feed_in' | null
-    fixed_price_chf?: string | null
-    /**
-     * Create-only, percentage-of-energy mode only: creates one flat band in
-     * the same request. Ignored (and rejected) on update — bands are managed
-     * from the tariff's own drawer once it exists.
-     */
-    initial_percentage?: string | null
-    /**
-     * Create-only, static `energy` tariff only: the tariff's bands, written
-     * with it in one transaction (all or nothing). A 400 names the failing
-     * band by its index: `{ initial_periods: [{}, { price_chf_per_kwh: [...] }] }`.
-     * Sent for a percentage, fee or dynamic tariff, or on update, it is rejected.
-     */
-    initial_periods?: InitialTariffPeriodInput[]
-    split_key?: 'equal' | 'weight'
-    valid_from: string
-    valid_to?: string | null
-    notes?: string
-    dynamic_source?: string | null
-    minimum_price_chf_per_kwh?: string | null
-    feed_in_pricing_mode?: 'floor' | 'statutory_premium'
-    rmp_source?: string | null
-    feed_in_role?: FeedInRole
-    feed_in_settlement_confirmed?: boolean
-}
+export type Tariff = OpenApi.Tariff
+export type TariffBillingMode = Tariff['billing_mode']
+export type DynamicPriceSummary = OpenApi.DynamicPriceSummary
+export type TariffInput = OpenApi.TariffsTariffsCreateData['body']
+export type TariffUpdateInput = NonNullable<OpenApi.TariffsTariffsPartialUpdateData['body']>
 
 /**
  * The VSE tariff types a dynamic price source can be fetched as. `integrated`
@@ -1220,10 +1233,16 @@ export type DynamicTariffType =
 export type DynamicApiVersion = 'v1_0_5' | 'v2_0_0' | 'bfe_rmp' | 'bfe_market_price'
 
 /** Whether a feed-in tariff pays the base remuneration or adds to it. */
-export type FeedInRole = 'base' | 'add_on'
+export type FeedInRole = Tariff['feed_in_role']
 
 /** The technology column a BFE reference-market-price source reads. */
 export type BfeRmpTechnology = 'pv' | 'wasserkraft' | 'windenergie' | 'biomasse'
+
+export interface ApiErrorResponse {
+    code: string
+    detail: string
+    params?: Record<string, unknown>
+}
 
 export interface ApiDiagnostic {
     code: string
@@ -1313,63 +1332,16 @@ export interface DynamicSourceFetchResult {
     queued_at: string
 }
 
-/**
- * `flat` prices every hour; `high`/`low` are the HT/NT pair a Swiss tariff
- * traditionally has and that the contract PDF and price chart name; `band` is
- * a tariff with three or more prices, whose bands the standard does not name.
- */
-export type TariffPeriodType = 'flat' | 'high' | 'low' | 'band'
-
-export interface TariffPeriod {
-    id: string
-    tariff: string
-    period_type: TariffPeriodType
-    /** Name for a `band`; blank falls back to its time window. */
-    label?: string
-    /** Required on a band of an energy tariff; null on a percentage tariff. */
-    price_chf_per_kwh: string | null
-    /** Required on a band of a percentage-of-energy tariff; null otherwise. */
-    percentage?: string | null
-    time_from?: string | null
-    time_to?: string | null
-    weekdays?: string
-    /** Comma-separated month numbers 1-12; blank means every month. */
-    months?: string
-}
-
-/** One version of a tariff, as returned nested inside a series. */
-export interface TariffVersion extends Tariff {
-    periods: TariffPeriod[]
-}
-
-/** An uncovered stretch between two versions. Both bounds inclusive. */
-export interface TariffGap {
-    start: string
-    end: string
-}
-
-/**
- * Every tariff in a ZEV sharing a name, treated as versions of one tariff. The
- * identity fields are invariant across versions, so they live on the series.
- */
-export interface TariffSeries {
-    zev: string
-    name: string
-    category: Tariff['category']
-    billing_mode: TariffBillingMode
-    energy_type?: Tariff['energy_type']
-    version_count: number
-    /** `null` when today falls in a gap, or the tariff has been retired. */
-    active_version_id: string | null
-    gaps: TariffGap[]
-    /** Newest first. */
-    versions: TariffVersion[]
-}
+export type TariffPeriod = OpenApi.TariffPeriod
+export type TariffPeriodType = TariffPeriod['period_type']
+export type TariffSeries = OpenApi.TariffSeries
+export type TariffVersion = TariffSeries['versions'][number]
+export type TariffGap = TariffSeries['gaps'][number]
 
 /** How the ZEV treats VAT; it decides whether a progression has a gross value. */
 export type TariffProgressionVatMode = 'not_registered' | 'registered' | 'inclusive'
 export type TariffProgressionEnergyType = 'grid' | 'local' | 'feed_in'
-export type TariffProgressionIncompleteReason = 'dynamic_partial' | 'dynamic_no_data' | 'dynamic_base' | 'no_bands'
+export type TariffProgressionIncompleteReason = 'dynamic_partial' | 'dynamic_no_data' | 'dynamic_base' | 'no_bands' | 'fixed_share_unavailable'
 
 /** When a line applies: months, weekdays (0 = Monday) and windows (`from > to` wraps midnight). */
 export interface TariffProgressionRule {
@@ -1381,7 +1353,7 @@ export interface TariffProgressionRule {
 export interface TariffProgressionComponent {
     tariff_id: string
     name: string
-    billing_mode: 'energy' | 'percentage_of_energy'
+    billing_mode: 'energy' | 'percentage_of_energy' | 'fixed_share'
     /** Null for a dynamic tariff, which has no bands. */
     band_period_id: string | null
     net: string
@@ -1456,6 +1428,10 @@ export interface TariffProgression {
  * the source version's, which is what a pure validity shift wants.
  */
 export interface TariffVersionInput {
+    producer_share_percent?: string
+    include_feed_in_add_ons?: boolean
+    local_zero_floor?: boolean
+    grid_price_cap_percent?: string | null
     valid_from: string
     /** Set the BFE market price when switching a feed-in tariff to the premium. */
     dynamic_source?: string
@@ -1469,21 +1445,9 @@ export interface TariffVersionInput {
     periods?: Array<Omit<TariffPeriodInput, 'tariff'>>
 }
 
-export interface TariffPeriodInput extends InitialTariffPeriodInput {
-    tariff: string
-}
-
-/** A band sent along with a new tariff: a `TariffPeriodInput` without the tariff it will belong to. */
-export interface InitialTariffPeriodInput {
-    period_type: TariffPeriodType
-    label?: string
-    price_chf_per_kwh?: string | null
-    percentage?: string | null
-    time_from?: string | null
-    time_to?: string | null
-    weekdays?: string
-    months?: string
-}
+export type TariffPeriodInput = OpenApi.TariffsPeriodsCreateData['body']
+export type TariffPeriodUpdateInput = NonNullable<OpenApi.TariffsPeriodsPartialUpdateData['body']>
+export type InitialTariffPeriodInput = NonNullable<TariffInput['initial_periods']>[number]
 
 export interface GridOperator {
     id: number
@@ -1541,8 +1505,34 @@ export interface InvoiceReadingImpact {
 export type InvoiceAction =
     | 'approve' | 'mark_sent' | 'send_email' | 'mark_paid' | 'record_payment' | 'correct' | 'adjust' | 'delete'
 
+export interface InvoicePaymentError {
+    code: 'payment_address' | 'invalid_payment_reference' | 'invalid_payment_data' | 'regenerate_invoice'
+    role?: 'creditor' | 'debtor'
+    field?: 'name' | 'street' | 'postal_code' | 'city'
+    limit?: number | null
+}
+
+/** Answer of `POST invoices/send-all/`. */
+export interface SendAllResult {
+    queued: number
+    /** Invoices whose participant has no email address. */
+    skipped: number
+    /** Invoices left out because an earlier email is being sent or may have arrived. */
+    unconfirmed: number
+    /** The queued invoices. */
+    invoice_ids: string[]
+}
+
+export interface BatchApprovalResult {
+    approved: number
+    blocked?: ({ invoice_number: string; reason: string } & Partial<InvoicePaymentError>)[]
+}
+
+export type InvoiceListFilters = { status?: string; invoice_id?: string }
+
 export interface Invoice {
     id: string
+    participant_anonymized_at?: string | null
     /** Server modification time, including payment changes, at microsecond precision. */
     updated_at?: string
     invoice_number: string
@@ -1553,6 +1543,9 @@ export interface Invoice {
     period_start: string
     period_end: string
     due_date?: string | null
+    payment_iban?: string
+    payment_reference?: string
+    reference_type?: 'NON' | 'QRR' | 'SCOR'
     subtotal_chf?: string
     vat_rate?: string
     vat_base_chf?: string | null
@@ -1600,14 +1593,12 @@ export interface Invoice {
      */
     pdf_status?: InvoicePdfStatus
     /** Status of the newest email attempt; present on list and detail. */
-    last_email_status?: 'pending' | 'sent' | 'failed' | null
+    last_email_status?: EmailLog['status'] | null
     items?: InvoiceItem[]
     email_logs?: EmailLog[]
     /** Detail reads only; never carries the secret (see InvoiceAccessLink). */
     access_link?: InvoiceAccessLink | null
-    /** Id of the newest email attempt (list serializer annotation).
-     * The retry endpoint is log-scoped, so the email-delivery tab needs the
-     * log id to offer an inline retry off the list payload. */
+    /** ID of the same attempt as last_email_status, used for retries. */
     last_email_log_id?: string | null
     /** True while an open reading correction taints this invoice (list and detail). */
     needs_data_review?: boolean
@@ -1687,8 +1678,8 @@ export interface Credit {
     pdf_status: InvoicePdfStatus
     created_by_name: string | null
     created_at: string
-    /** `refund` while the caller may pay out what remains. */
-    allowed_actions: 'refund'[]
+    /** `generate_pdf` while there is no document and none on its way, `refund` while the caller may pay out what remains. */
+    allowed_actions: ('generate_pdf' | 'refund')[]
 }
 
 /** Answer of `POST invoices/{id}/correct/`. */
@@ -1757,6 +1748,7 @@ export interface InvoicePeriodParticipantRow {
     missing_meter_details?: Array<{
         meter_id: string
         missing_days: number
+        partial_days: number
     }>
 }
 
@@ -1785,19 +1777,23 @@ export interface InvoiceItem {
 }
 
 export interface EmailLog {
+    payment_error?: InvoicePaymentError | null
     id: string
     invoice: string
     recipient: string
     subject: string
-    status: 'pending' | 'sent' | 'failed'
+    /** `unknown`: the job died while it was sending, so the email may have arrived. */
+    status: 'pending' | 'sent' | 'failed' | 'unknown'
     error_message?: string
+    /** A failure the UI words itself; empty when `error_message` says it. */
+    error_code?: '' | 'interrupted' | 'replaced'
+    /** When the attempt went to the mail server; null while it only waits. */
+    send_started_at?: string | null
     sent_at?: string | null
     created_at: string
 }
 
-// ---------------------------------------------------------------------------
-// Readiness / attention (nav-regroup phase 2)
-// ---------------------------------------------------------------------------
+// Readiness and attention
 
 export type ReadinessStepKey =
     | 'metering'
@@ -1828,13 +1824,23 @@ export type ReadinessNextAction =
 export interface ReadinessStepMeterGap {
     meter_id: string
     missing_days: number
+    partial_days: number
     from: string
     to: string
 }
 
 export interface ReadinessStepDetailData {
-    /** metering warn: days missing across the affected points. */
+    /** Drafts with invalid payment addresses. */
+    missing_payment_addresses?: number
+    /** null means the period has no assigned issuer; omitted when the issuer address is complete. */
+    missing_issuer_address?: string | null
+    missing_recipient_addresses?: string[]
+    more_recipient_addresses?: number
+    /** Drafts requiring new payment details. */
+    drafts_to_regenerate?: number
+    /** Metering warnings sum missing and partial days separately across affected points. */
     missing_days?: number
+    partial_days?: number
     /** metering warn: affected meters (first three). */
     meters?: ReadinessStepMeterGap[]
     /** metering warn: how many further meters were cut off. */
@@ -1846,7 +1852,10 @@ export interface ReadinessStepDetailData {
     ranges?: Array<{ from: string; to: string }>
     more_ranges?: number
     price_issues?: Array<'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
+        | 'fixed_share_feed_in_missing' | 'fixed_share_add_on_missing' | 'fixed_share_grid_missing' | 'fixed_share_local_overlap' | 'fixed_share_feed_in_overlap'
         | 'premium_reading_resolution' | 'premium_settlement_required'>
+    premium_overlap?: { tariff_name: string; other_name: string; overlap_from: string }
+    missing_feed_in_bands?: string
     /** generated todo. */
     missing?: number
     missing_participants?: string[]
@@ -1907,6 +1916,8 @@ export interface ReadinessStep {
     total?: number
     /** Unresolved (not retried-to-success) email failures for the period. */
     failed?: number | null
+    /** Approved invoices whose email may have arrived; not part of `count`. */
+    unconfirmed?: number | null
     /** English API fallback — never rendered by the UI. */
     detail?: string | null
     /** Structured fields the UI localizes from (spec §7). */
@@ -1974,13 +1985,10 @@ export interface ReadinessPeriod {
     setup?: ReadinessSetupBlock | null
 }
 
-/**
- * Cross-period attention items only (nav-regroup phase 2, spec §7): the types
- * the readiness cockpit cannot show as steps. Overview groups them by period
- * or into community notices; tariff/metering/assignment gaps and setup state are readiness
- * concerns and are not emitted here.
+/** Cross-period notices for Overview. Metering, tariff and assignment gaps
+ * appear in the readiness steps instead.
  */
-export type AttentionItemType = 'email_failed' | 'invoice_overdue' | 'participant_validity'
+export type AttentionItemType = 'email_failed' | 'email_unconfirmed' | 'invoice_overdue' | 'participant_validity'
 
 export interface AttentionItem {
     /** UUID for concrete records; type-prefixed for aggregate items. */
@@ -2042,6 +2050,11 @@ export interface AuditEvent {
     metadata_json: Record<string, unknown>
 }
 
+export type AuditExportEvent = Pick<AuditEvent,
+    'id' | 'created_at' | 'actor_user' | 'actor_role_snapshot' | 'zev'
+    | 'action_category' | 'action_type' | 'target_type' | 'status' | 'source'
+>
+
 export interface AuditEventFilters {
     page?: number
     actor_user?: number
@@ -2081,6 +2094,15 @@ export interface PaginatedResponse<T> {
 /** Zone offset-less import timestamps are read in (ADR 0026). */
 export type ImportTimestampTimezone = 'Europe/Zurich' | 'UTC'
 
+export interface ImportError {
+    row: number | null
+    error: string
+    code?: string
+    meter_id?: string | null
+    direction?: 'in' | 'out'
+    day?: string
+}
+
 export interface ImportLog {
     id: string
     batch_id?: string
@@ -2094,7 +2116,7 @@ export interface ImportLog {
     rows_overwritten: number
     rows_skipped: number
     source: string
-    errors?: Array<{ row: number | null; error: string; meter_id?: string | null }>
+    errors?: ImportError[]
     warnings?: Array<{ row?: number | null; warning: string }>
     /** '' for batches imported before ADR 0026 (offset-less values read as UTC). */
     timestamp_timezone?: ImportTimestampTimezone | ''
@@ -2166,10 +2188,10 @@ export interface SdatDelivery {
     creation: string
     status: string
     reason: string
-    sender_id: string
-    sender_role: string
-    receiver_id: string
-    receiver_role: string
+    sender_id?: string
+    sender_role?: string
+    receiver_id?: string
+    receiver_role?: string
 }
 
 export interface ImportDeletionResult {
@@ -2223,6 +2245,8 @@ export interface CsvDetectResult {
 }
 
 export interface ImportPreviewResult {
+    interval_warning?: { meter_id: string; direction: 'in' | 'out' }
+    interval_minutes: number | null
     rows_total: number
     preview_rows: ImportPreviewRow[]
     summary: {
@@ -2233,7 +2257,7 @@ export interface ImportPreviewResult {
         readings_existing: number
     }
     missing_meter_ids: string[]
-    errors: Array<{ row: number | null; error: string }>
+    errors: ImportError[]
     timestamp_timezone: ImportTimestampTimezone
     /** Zero-energy rows at a time that does not exist in Swiss time (DST start); skipped, not errors. */
     rows_skipped_dst_gap: number
@@ -2311,6 +2335,7 @@ export interface DashboardStats {
         sent: number
         failed: number
         pending: number
+        unknown: number
     }
     recent_invoices: Array<{
         invoice_number: string
@@ -2389,7 +2414,7 @@ export interface ZevOwnerDashboardSummary {
         total_produced_kwh: number
         from_zev_kwh: number
         from_grid_kwh: number
-        /** Personally holds a metering point with generation behind it for at least one reading in the window: no self-sufficiency rate is shown for this participant. */
+        /** A personal assignment covers an eligible reading on a flagged meter in this window. */
         has_behind_meter_generation: boolean
         /** The participant's own-system figures for the window; null without a source or while the feature is off. */
         gross_energy?: GrossEnergy | null
@@ -2398,7 +2423,7 @@ export interface ZevOwnerDashboardSummary {
     selected_gross_energy: GrossEnergy | null
     /** The signed-in manager's own figures as a participant of this ZEV (with a timeline), whoever is selected. */
     own_gross_energy: GrossEnergy | null
-    /** Any metering point with readings in this window is flagged (has generation behind it). */
+    /** A flagged meter had an eligible reading in this window. */
     zev_has_behind_meter_generation: boolean
 }
 
@@ -2434,11 +2459,81 @@ export interface ParticipantDashboardSummary {
     current_participant_id: string | null
     /** The signed-in participant's own-system figures, with a timeline; null without a source or while the feature is off. */
     gross_energy: GrossEnergy | null
-    /** The current participant is net-metered (personally holds a flagged meter) in this window. */
+    /** A personal assignment covers an eligible reading on a flagged meter in this window. */
     has_behind_meter_generation: boolean
-    /** Any metering point with readings in this window is flagged. */
+    /** A flagged meter had an eligible reading in this window. */
     zev_has_behind_meter_generation: boolean
 }
+
+export type SavingsRange = { zev_id: string; date_from: string; date_to: string }
+
+export type SavingsReference = {
+    source: string
+    annual_kwh: number
+    prices: { year: number; chf_per_kwh: string }[]
+}
+
+export type SavingsParticipant = {
+    id: string
+    name: string
+    valid_from: string
+    meters: { meter_id: string; location: string }[]
+}
+
+export type SavingsOptions = {
+    participants: SavingsParticipant[]
+    references: SavingsReference[]
+}
+
+export type SavingsParams = SavingsRange & {
+    participant_id: string
+    extra_local_pct: number
+    managed?: boolean
+} & ({ grid_chf_per_kwh: string; reference?: never } | { reference: string; grid_chf_per_kwh?: never })
+
+export type SavingsScenario = {
+    total_chf: number
+    grid_kwh: number
+    local_kwh: number
+    delta_chf: number
+    delta_grid_kwh: number
+}
+
+export type SavingsScenarios = {
+    baseline: SavingsScenario
+    without_zev: SavingsScenario
+    more_local: SavingsScenario | null
+}
+
+export type SolarSavings = {
+    self_kwh: number
+    value_chf: number
+}
+
+export type SavingsMonth = {
+    month: string
+    incomplete: boolean
+    scenarios: SavingsScenarios | null
+    solar: null | (SolarSavings & { start: string; end: string; reason: null; coverage_pct: number }) | {
+        reason: 'low_coverage' | 'no_data'
+        start: string | null
+        end: string | null
+        coverage_pct: number | null
+        self_kwh: null
+        value_chf: null
+    }
+}
+
+export type SavingsEstimate = {
+    reference?: SavingsReference
+    unavailable: null
+    behind_meter: boolean
+    includes_shared: boolean
+    minimum_pct: number
+    totals: SavingsScenarios
+    solar: SolarSavings | null
+    months: SavingsMonth[]
+} | { unavailable: 'tariff' | 'allocation' | 'no_readings'; missing_month?: string }
 
 export type MeteringDashboardSummary = ZevOwnerDashboardSummary | ParticipantDashboardSummary
 
@@ -2492,7 +2587,7 @@ export interface AnnualReportParticipant {
     from_zev_kwh: number
     from_grid_kwh: number
     self_sufficiency_rate: number | null
-    /** Personally holds a metering point with generation behind it for at least one reading in the year: `self_sufficiency_rate` is null. */
+    /** A personal assignment covers an eligible reading on a flagged meter this year. */
     has_behind_meter_generation: boolean
     /** The participant's own-system figures for the year (no timeline); null without a source or while the feature is off. */
     gross_energy: GrossEnergy | null
@@ -2505,7 +2600,7 @@ export interface AnnualReport {
     zev_id: string
     year: number
     has_data: boolean
-    /** Any metering point with generation behind it had readings in the year. */
+    /** A flagged meter had an eligible reading in the year. */
     has_behind_meter_generation: boolean
     totals: AnnualReportBalance
     previous_totals: AnnualReportBalance | null
@@ -2514,6 +2609,30 @@ export interface AnnualReport {
     participants: AnnualReportParticipant[]
     savings_total_chf: string | null
     uplift_total_chf: string | null
+}
+
+/** Analytics uses consumption plus recorded exports for the community view. */
+export type AnalysisScope = 'zev' | 'participant'
+
+export type AnalysisRow = {
+    bucket_start: string
+    participant_id: string | null
+    total_kwh: number
+} & (
+    | { direction: 'in'; local_kwh: number; grid_kwh: number }
+    | { direction: 'out'; feed_in_kwh: number }
+)
+
+export interface AnalysisSeries {
+    meta: {
+        zev: string
+        scope: AnalysisScope
+        group_by: AnalysisScope
+        from: string
+        to: string
+        granularity: 'hour' | 'day'
+    }
+    results: AnalysisRow[]
 }
 
 export interface HourlyProfileEntry {
@@ -2619,89 +2738,16 @@ export interface FeasibilityPrefill {
     internal_energy_price_chf_per_kwh: string | null
 }
 
-/**
- * VSE/AES tariff import (Art. 7b StromVV).
- *
- * A candidate is a tariff the import *would* create — it carries the status it
- * would have against this ZEV's existing tariffs, plus everything that could
- * not be represented, so the user decides before anything is written.
- */
-export interface VseTariffPeriodPreview {
-    period_type: TariffPeriodType
-    label: string
-    price_chf_per_kwh: string
-    time_from: string | null
-    time_to: string | null
-    weekdays: string
-    months: string
-}
-
-export type VseTariffCandidateStatus = 'new' | 'new_version' | 'duplicate' | 'conflict' | 'unsupported'
-
-export interface VseTariffCandidate {
-    key: string
-    name: string
-    category: 'energy' | 'grid_fees' | 'levies' | 'metering'
-    billing_mode: string
-    /** Modes the user may pick instead; empty when there is nothing to choose. */
-    billing_mode_options: string[]
-    energy_type: string | null
-    fixed_price_chf: string | null
-    valid_from: string
-    valid_to: string | null
-    notes: string
-    periods: VseTariffPeriodPreview[]
-    source_tariff_name: string
-    source_tariff_type: string
-    source_customer_type: string
-    source_voltage_level: number | null
-    standard_basegroup: boolean
-    /** Set only for a dynamic-tariff candidate: the URL its price would be
-     *  fetched from. Blank for every static candidate. */
-    dynamic_url: string
-    /** Name the created tariff takes; differs from `name` when the series was
-     *  matched on provenance and has been renamed since. */
-    series_name: string
-    status: VseTariffCandidateStatus
-    detail: string
-    detail_diagnostic?: ApiDiagnostic | null
-    warnings: string[]
-    warning_diagnostics?: Array<ApiDiagnostic | null>
-    recommended: boolean
-    effective_valid_to: string | null
-}
-
-export interface VseTariffImportPreview {
-    dso_name: string
-    dso_number: number | null
-    source_url: string
-    document_digest: string
-    candidates: VseTariffCandidate[]
-    errors: Array<{ tariff: string; error: string; error_diagnostic?: ApiDiagnostic | null }>
-}
-
-/** One ticked preview row, with the user's answer to how it should be billed. */
-export interface VseTariffImportSelection {
-    key: string
-    billing_mode?: string
-    dynamic_tariff_name?: string
-}
-
-export interface VseTariffImportResult {
-    created: Array<{
-        name: string
-        category: string
-        billing_mode: string
-        valid_from: string
-        valid_to: string | null
-        /** Whether this tariff was linked to a dynamic price source. */
-        dynamic: boolean
-        dynamic_source_warnings: string[]
-        dynamic_source_warning_diagnostics?: Array<ApiDiagnostic | null>
-    }>
-    skipped: Array<{ name: string; reason: string; reason_diagnostic?: ApiDiagnostic | null }>
-    errors: Array<{ name: string; error: string; error_diagnostic?: ApiDiagnostic | null }>
-}
+// VSE/AES tariff import (Art. 7b StromVV).
+export type VseTariffImportPreviewInput = OpenApi.TariffsImportsVsePreviewCreateData['body']
+export type VseTariffImportApplyInput = OpenApi.TariffsImportsVseApplyCreateData['body']
+export type VseTariffImportPreview = OpenApi.TariffsImportsVsePreviewCreateResponse
+export type VseTariffImportResult = OpenApi.TariffsImportsVseApplyCreateResponse
+export type VseTariffImportSelection = VseTariffImportApplyInput['selections'][number]
+export type ElcomReference = VseTariffImportPreview['elcom_references'][number]
+export type VseTariffCandidate = VseTariffImportPreview['candidates'][number]
+export type VseTariffCandidateStatus = VseTariffCandidate['status']
+export type VseTariffPeriodPreview = VseTariffCandidate['periods'][number]
 
 export type TransferSectionName = 'zev' | 'participants' | 'metering_points' | 'tariffs' | 'charges' | 'readings' | 'supplementary_data' | 'invoices' | 'invoice_pdfs' | 'delivered_documents'
 
@@ -2960,6 +3006,7 @@ export type RestoreConflictKind =
     | 'referenced_row_missing'
     | 'export_in_progress'
     | 'restore_in_progress'
+    | 'team_link'
     | 'login_setup_required'
 
 export interface RestoreConflict {
@@ -3102,26 +3149,13 @@ export type NotificationType =
     | 'invoices.generated'
     | 'invoices.generation_failed'
 
-export type NotificationAudience = 'manager' | 'participant'
-
-export type NotificationTargetType = 'invoice' | 'document' | 'metering_point' | 'import_log' | 'period' | ''
-
-/** Ids, dates and counts only; the server never puts amounts or names in a payload. */
-export type NotificationPayload = Record<string, string | number | null>
-
-export interface Notification {
-    id: string
-    /** A `NotificationType`, or a newer server's type this build does not know. */
-    type: string
-    audience: NotificationAudience
-    zev: string
-    zev_name: string
-    payload: NotificationPayload
-    target_type: NotificationTargetType | string
-    target_id: string
-    created_at: string
-    read_at: string | null
-}
+export type NotificationListParams = NonNullable<OpenApi.NotificationsListData['query']>
+export type NotificationList = OpenApi.NotificationsListResponse
+export type Notification = OpenApi.Notification
+export type NotificationAudience = Notification['audience']
+export type NotificationPayload = Notification['payload']
+export type NotificationUnreadCount = OpenApi.NotificationsUnreadCountRetrieveResponse
+export type NotificationsReadAll = OpenApi.NotificationsReadAllCreateResponse
 
 /** Additive diagnostics on tariff API errors; legacy field/message trees remain present. */
 export interface TariffValidationError {
@@ -3139,67 +3173,40 @@ export interface TariffErrorResponse {
 
 // ── Participant document inbox (SPEC-2026-11-participant-document-inbox) ──
 
-export type DocumentKind =
-    | 'invoice' | 'contract' | 'annual_statement'
-    | 'financial_summary' | 'tariff_overview' | 'credit_note' | 'operator'
+export type DeliveredDocument = OpenApi.DeliveredDocument
+export type DocumentKind = DeliveredDocument['kind']
+export type InvoiceFigures = OpenApi.InvoiceFigures
+export type CreditFigures = OpenApi.CreditFigures
+export type DeliveryResult = OpenApi.DeliveryResult
 
-export interface DeliveredDocument {
+export interface SdatIntake {
     id: string
-    zev: string | null
-    zev_name: string
-    participant: string | null
-    /** The caller's own name for a participant; the addressee for a manager. */
-    participant_name: string | null
-    kind: DocumentKind
-    title: string
-    document_number: string
-    period_start: string | null
-    period_end: string | null
-    file_name: string
-    size_bytes: number | null
+    state: 'receiving' | 'queued' | 'inspecting' | 'needs_mapping' | 'stored' | 'failed' | 'duplicate' | 'rejected' | 'cancelled' | 'expired'
+    error: string
+    offset: number
+    length: number
+    processing: boolean
+    chunk_limit: number
+    received_at: string | null
+    consumer_error: string
+    consumed_at: string | null
+    result_id: string | null
+    upload_sha256: string | null
+    proposals: { id: string; source: string; direction: 'consumption' | 'production' }[]
+    actions: ('chunks' | 'complete' | 'resume' | 'cancel' | 'map')[]
+}
+
+export interface SdatInbox {
+    routes: { id: string; process: string; document_type: string; profile: string; sender: string }[]
+    items: SdatIntake[]
+}
+
+export interface SdatReservation {
+    zev_id: string
+    route_id: string
+    period_start: string
+    period_end: string
+    receipt_ref?: string
+    length: number
     sha256: string
-    delivered_at: string
-    delivered_by_name: string | null
-    superseded_at: string | null
-    superseded_by: string | null
-    withdrawn_at: string | null
-    batch_id: string | null
-    invoice: string | null
-    /** The source invoice's raw status, so a cancelled invoice reads as cancelled. */
-    invoice_status: string | null
-    /** Read live from the invoice (the file is a copy): what it comes to and where it stands. */
-    invoice_figures: InvoiceFigures | null
-    /** Read live from the credit note, found by its number; `null` for any other kind. */
-    credit_figures: CreditFigures | null
-    contract_issue: string | null
-}
-
-export interface InvoiceFigures {
-    status: string
-    due_date: string | null
-    total_chf: string
-    credit_applied_chf: string
-    amount_due_chf: string
-    paid_chf: string
-    outstanding_chf: string
-    /** Open reading corrections that may have outdated the invoice; their evidence is for managers. */
-    open_data_impact_count: number
-}
-
-export interface CreditFigures {
-    amount_chf: string
-    remaining_chf: string
-    status: CreditStatus
-    source_invoice_number: string | null
-    applied_to: { invoice_number: string; amount_chf: string }[]
-}
-
-export interface DeliveryResult {
-    batch_id: string
-    delivered: number
-    without_account: number
-    /** Emails queued, and recipients skipped for want of an address; 0 unless `notify` was set. */
-    emailed: number
-    without_email: number
-    documents: DeliveredDocument[]
 }

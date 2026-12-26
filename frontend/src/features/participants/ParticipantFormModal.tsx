@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { CivilDateInput } from '../../components/CivilDateInput'
@@ -46,6 +46,7 @@ export function ParticipantFormModal({
     defaultValues: defaultParticipantFormValues,
   })
   const validToRef = useRef<HTMLButtonElement | null>(null)
+  const validToErrorId = useId()
   const isCreate = !initialParticipant
   // "Same person as …": a new participation of an existing party (ADR 0028).
   const partiesQuery = useQuery({
@@ -219,8 +220,10 @@ export function ParticipantFormModal({
           <Controller
             control={form.control}
             name="valid_from"
+            rules={{ deps: 'valid_to' }}
             render={({ field }) => (
               <CivilDateInput
+                ariaLabel={t('pages.participants.form.validFrom')}
                 value={field.value || null}
                 onChange={(iso) => field.onChange(iso ?? '')}
                 clearable={false}
@@ -233,11 +236,18 @@ export function ParticipantFormModal({
           <Controller
             control={form.control}
             name="valid_to"
-            render={({ field }) => (
+            render={({ field, fieldState }) => (
               <CivilDateInput
+                ariaLabel={t('pages.participants.form.validTo')}
                 value={field.value || null}
                 onChange={(iso) => field.onChange(iso ?? '')}
-                inputRef={validToRef}
+                inputRef={(input) => {
+                  validToRef.current = input
+                  field.ref(input)
+                }}
+                error={fieldState.error?.message}
+                errorId={validToErrorId}
+                announceError={false}
               />
             )}
           />
@@ -254,7 +264,7 @@ export function ParticipantFormModal({
           <textarea {...form.register('notes')} rows={3} />
         </label>
 
-        {Object.keys(form.formState.errors).length > 0 && (
+        {Object.keys(form.formState.errors).some((key) => key !== 'valid_to') && (
           <div className="error-banner grid-span-full">
             {form.formState.errors.organisation_name?.message
               || form.formState.errors.first_name?.message

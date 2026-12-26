@@ -1,22 +1,15 @@
-"""Coverage for the async export job flow (ADR 0017).
+"""Test export endpoints, worker claims, expiry and ZIP names (ADR 0017).
 
-The whole-ZEV annual-statement ZIP moved here from ``invoices/test_reports.py``
-when generation became a Celery job: this module covers the job endpoints
-(create/list/status/download), the executor's claim and failure semantics,
-expiry and the periodic sweep, and the ZIP builder's naming rules that used to
-live in the reports view tests. Single-document report tests stay in
-``invoices/test_reports.py``.
-
-The executor resolves renderers through each type's ``ExportDefinition`` in
-``EXPORT_DEFINITIONS``, so tests stub the definition's ``renderer`` callable
-(patching the registry mapping itself would not affect the lookup).
+Stub the renderer on the registered ``ExportDefinition``. Single-document
+report tests live in ``invoices/test_reports.py``.
 """
 
 import io
 import uuid
 import zipfile
 from contextlib import ExitStack
-from datetime import timedelta
+from dataclasses import replace
+from datetime import date, timedelta
 from unittest import mock
 
 import pytest
@@ -30,7 +23,7 @@ from accounts.models import UserRole
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
 from testing.helpers import authenticate as auth, make_user
 from zev import access
-from zev.models import ZevAccessGrant
+from zev.models import Participant, PartyKind, ZevAccessGrant
 
 from . import exporters
 from . import tasks as tasks_module
@@ -167,6 +160,19 @@ class ExportJobCreateTests(ExportJobApiTestCase):
         self.assertEqual(failed.status, AuditEventStatus.FAILED)
         self.assertEqual(failed.metadata_json.get("error"), "enqueue failed")
 
+    def test_deferred_enqueue_failure_marks_and_audits_the_job(self):
+        with mock.patch.object(run_export_job, "delay", side_effect=RuntimeError("broker down")) as delay:
+            with self.captureOnCommitCallbacks(execute=True):
+                resp = self._create_job()
+                self.assertEqual(resp.status_code, 202)
+                delay.assert_not_called()
+
+        job = ExportJob.objects.get(pk=resp.data["job"]["id"])
+        delay.assert_called_once_with(str(job.pk))
+        self.assertEqual(job.status, ExportJobStatus.FAILED)
+        failed = AuditEvent.objects.get(action_type="annual_statement_export.failed", target_id=str(job.pk))
+        self.assertEqual(failed.metadata_json["error"], "enqueue failed")
+
     def test_creation_records_a_queued_audit_event(self):
         resp = self._create_job()
         job = ExportJob.objects.get(pk=resp.data["job"]["id"])
@@ -176,6 +182,17 @@ class ExportJobCreateTests(ExportJobApiTestCase):
         self.assertEqual(event.actor_user, self.owner)
         self.assertEqual(event.zev, self.zev)
         self.assertEqual(event.metadata_json.get("year"), 2026)
+
+    def test_a_failing_audit_text_leaves_no_job_behind(self):
+        """A queued job that never reaches a worker would block every retry."""
+        from .exporters import EXPORT_DEFINITIONS
+
+        broken = replace(EXPORT_DEFINITIONS["annual_statements"], created_summary_for=mock.Mock(side_effect=KeyError("year")))
+        with mock.patch.dict(EXPORT_DEFINITIONS, {"annual_statements": broken}):
+            with self.assertRaises(KeyError):
+                self._create_job()
+
+        self.assertFalse(ExportJob.objects.exists())
 
     def test_creation_audit_uses_the_export_types_own_display_and_summary(self):
         """The generic create path must not assume annual statements or a
@@ -791,6 +808,40 @@ class AnnualStatementExportBuilderTests(ExportJobApiTestCase):
             manifest = archive.read("omitted.txt").decode()
             self.assertIn(str(failed_pk), manifest)
             self.assertIn(f"{participants[1].last_name}, {participants[1].first_name}", manifest)
+
+    def test_organisations_go_by_their_own_name(self):
+        company = Participant.objects.create(
+            zev=self.zev, kind=PartyKind.ORGANISATION, organisation_name="Soleil SA",
+            first_name="Rita", last_name="Kontakt", valid_from=date(2026, 1, 1),
+        )
+        bytes_, _, _ = self._build()
+        with zipfile.ZipFile(io.BytesIO(bytes_)) as archive:
+            self.assertIn("annual-statement-2026-Soleil_SA.pdf", archive.namelist())
+
+        def _generate(participant, *args, **kwargs):
+            if participant.pk == company.pk:
+                raise ValueError("render failed")
+            return b"PDF"
+
+        bytes_, _, _ = self._build(generate=_generate)
+        with zipfile.ZipFile(io.BytesIO(bytes_)) as archive:
+            self.assertIn(f"- {company.pk} (Soleil SA)", archive.read("omitted.txt").decode())
+
+    def test_names_that_differ_only_in_case_do_not_overwrite_each_other(self):
+        """Windows and macOS unpack both to the same file."""
+        companies = [
+            Participant.objects.create(
+                zev=self.zev, kind=PartyKind.ORGANISATION, organisation_name=name, valid_from=date(2026, 1, 1),
+            )
+            for name in ("Soleil SA", "SOLEIL SA")
+        ]
+        bytes_, _, _ = self._build()
+        with zipfile.ZipFile(io.BytesIO(bytes_)) as archive:
+            names = archive.namelist()
+
+        self.assertIn(f"annual-statement-2026-Soleil_SA-{companies[0].pk}.pdf", names)
+        self.assertIn(f"annual-statement-2026-SOLEIL_SA-{companies[1].pk}.pdf", names)
+        self.assertEqual(len({name.casefold() for name in names}), len(names))
 
     def test_soft_time_limit_aborts_the_batch_instead_of_omitting_participants(self):
         """A soft time limit inside one participant's render must abort the

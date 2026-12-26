@@ -7,7 +7,7 @@
 - Owners: Sebastian Plattner
 - Created: 2026-09-02
 - Target Release: 1.8.0
-- Related Issues: [#507](https://github.com/splattner/openzev/issues/507)
+- Related Issues: [#507](https://github.com/splattner/openzev/issues/507), [#692](https://github.com/splattner/openzev/issues/692)
 - Related ADRs: —
 - Impacted Areas: backend | frontend | docs
 
@@ -56,7 +56,7 @@ the same series.
   `docs/specs/2026-09-dynamic-tariffs.md`.
 - Any scheduled or automatic refresh. The import is manual, previewed and
   user-confirmed.
-- Publishing tariffs *as* a VNB. OpenZEV is a consumer of this standard.
+- Publishing tariffs *as* a VNB. openZEV is a consumer of this standard.
 
 ## 3. Actors, permissions, and ZEV scope
 
@@ -96,7 +96,7 @@ Migration: `zev/migrations/0021_zev_tariff_source_url.py`.
 
 ### 4.2 Candidate (in-memory only)
 
-`tariffs.importers.vse_json.Candidate` — one OpenZEV tariff the import *would*
+`tariffs.importers.vse_json.Candidate` — one openZEV tariff the import *would*
 create. Never persisted; it carries the status, warnings and provenance that
 only exist while the user is deciding.
 
@@ -107,6 +107,7 @@ only exist while the user is deciding.
 | `fixed_price_chf` | `Decimal \| None` | Fee candidates only |
 | `valid_from`, `valid_to` | `date` | From the document's `startDate` / `endDate` |
 | `periods` | `list[ProposedPeriod]` | Energy candidates only |
+| `unrestricted_rate` | `bool` | One source band covering every month, weekday and hour before flat-price normalization. Defaults to false. Preview only. |
 | `source_component` | `str` | `base` or `energy` — which published price this candidate came from. Persisted on the created `Tariff` |
 | `source_series_name` | `str` | The operator's own name for the component's series, before the suffix. Persisted alongside `source_component` |
 | `source_tariff_name`, `source_tariff_type`, `source_customer_type`, `source_voltage_level`, `standard_basegroup` | | Provenance, shown in the preview only |
@@ -120,7 +121,7 @@ only exist while the user is deciding.
 
 ### 5.1 Tariff type → category
 
-| Standard `tariffType` | OpenZEV | Note |
+| Standard `tariffType` | openZEV | Note |
 |---|---|---|
 | `electricity` | `category=energy`, `energy_type=grid` | The DSO's supply is *grid* energy from the ZEV's point of view — the community buys it through its connection, not from its own roof |
 | `grid` | `category=grid_fees` | |
@@ -130,11 +131,11 @@ only exist while the user is deciding.
 
 ### 5.2 Prices → billing modes
 
-One standard entry becomes **two** OpenZEV tariffs when it carries both a base
+One standard entry becomes **two** openZEV tariffs when it carries both a base
 and an energy price, because `Tariff` has a single `billing_mode` and
 `SERIES_FIELDS` forbids two same-named tariffs from disagreeing on it.
 
-| Standard | OpenZEV | Name |
+| Standard | openZEV | Name |
 |---|---|---|
 | `prices.base` (`CHF/M`) | `fixed_price_chf` + a monthly fee mode the user picks (below) | `"<tariffName> (Grundpreis)"` |
 | `prices.energy[]` (`CHF/kWh`) | `billing_mode=energy` + `TariffPeriod` rows | `"<tariffName> (Arbeitspreis)"` |
@@ -250,7 +251,7 @@ Other band handling:
 `price_chf_per_kwh` is `Decimal(8,5)` and `fixed_price_chf` is `Decimal(10,2)`.
 Published prices like `0.0802` fit; anything longer is rounded `ROUND_HALF_UP`
 **and the candidate says so**. Prices are net of VAT on both sides, so
-OpenZEV's own VAT handling applies unchanged.
+openZEV's own VAT handling applies unchanged.
 
 ## 6. Constructs that are reported, not imported
 
@@ -267,7 +268,7 @@ silently dropped.
 | Negative price | The standard requires prices ≥ 0 | — |
 
 Non-blocking, reported as warnings on the candidate: a non-zero
-`prices.power` (CHF/kW — OpenZEV has no demand billing mode; tracked in #529,
+`prices.power` (CHF/kW — openZEV has no demand billing mode; tracked in #529,
 which also notes that demand *is* derivable from the 15-minute readings already
 stored), a non-zero `prices.reactivePower`, and a non-zero
 `prices.refundStorage`. Components published as `0.00` — of which real
@@ -278,7 +279,7 @@ zero is never pre-selected.
 is imported, not blocked.** Dynamic headers use the v1/v2 dynamic-protocol
 vocabulary rather than this document's smaller static category table, so
 feed-in and aggregate dynamic components reach discovery. Storage refunds are
-blocked because OpenZEV cannot identify storage-qualified energy. It
+blocked because openZEV cannot identify storage-qualified energy. It
 creates a tariff linked to a `DynamicTariffSource`, which is then fetched on
 the same schedule as any other dynamic source. See
 `docs/specs/2026-09-dynamic-tariffs.md` §10 for the full mapping, the
@@ -431,7 +432,8 @@ a ZEV with neither gets a 400 saying so.
 **Preview response** — `VseTariffImportPreviewSerializer`: `dso_name`,
 `dso_number`, `source_url`, `document_digest`, `candidates[]`
 (`VseTariffCandidateSerializer`, including `status`, `detail`, `warnings`,
-`recommended`, `effective_valid_to`), `errors[]` (`{tariff, error}`).
+`recommended`, `effective_valid_to`), `errors[]` (`{tariff, error}` plus the
+optional diagnostic), `elcom_references[]` (`ElcomReferenceSerializer`, §9.1).
 
 **Apply request** — `VseTariffImportApplyRequestSerializer`:
 
@@ -466,6 +468,26 @@ so the result confirms what was chosen), `skipped[]` (`{name, reason}`),
 **Errors:** `TariffFetchError` and `TariffDocumentError` become 400 with the
 message in `detail` — a bad URL is a user-correctable mistake, not a 500.
 
+### 9.1 ElCom comparison
+
+`standard_references` matches the saved ElCom operator ID and trimmed connection
+postcode offline. Preview sends references only for years covered by the document.
+Unknown or ambiguous sites, unavailable data and direct URLs registered only to
+other operators give no comparison. VSE operator numbers use a different ID system.
+Apply never reads these references.
+
+The [ElCom cube](https://energy.ld.admin.ch/elcom/electricityprice)
+([source attribution required](https://ld.admin.ch/vocabulary/TermsOfUse/Provide-the-Source))
+supplies the H4 standard product (4,500 kWh/year). Each reference carries
+`year`, `category`, `annual_kwh` and three-decimal Rp./kWh strings excluding VAT. The fields are
+`reference_rp_per_kwh` (total less metering), `aidfee_rp_per_kwh` (federal
+surcharge) and `charge_rp_per_kwh` (regional charges).
+
+Refresh the 2026–2027 snapshot with `python manage.py fetch_elcom_references 2026 2027`,
+adding new tariff years as published. The command resolves a single municipality
+across all categories before selecting H4, rejects conflicting observations
+and checks coverage before atomic replacement. Removing years requires `--drop-years`.
+
 ## 10. Fetch safety
 
 `tariffs/importers/remote.py`. The URL is necessarily user-supplied, so the
@@ -474,15 +496,16 @@ fetch is a server-side request to an attacker-influenceable address.
 | Guard | Value |
 |---|---|
 | Schemes | `http`, `https` only. Several operators still publish over plain http; the document is public either way |
-| Address | Shared `config.net.check_public_host` resolves the host and checks every address. Anything not `is_global`, or multicast (some multicast scopes count as global), is refused. This includes shared `100.64.0.0/10` space. Empty DNS answers and malformed hosts/ports (including over-long DNS labels) fail closed. `_check_public_host` wraps these failures in `TariffFetchError` for API `400` handling. |
-| Redirects | `_ValidatingRedirectHandler` re-runs the address check on **every hop**, max 5. A public URL that 302s to `169.254.169.254` would otherwise walk straight past the first check |
+| Address | `config.net.resolve_destination` resolves the host and port once for TCP. Every address must be global and non-multicast. Shared `100.64.0.0/10` space, empty answers and malformed hosts/ports (including over-long DNS labels) fail closed. `_check_public_host` maps these failures to `TariffFetchError` for API `400` handling. |
+| Connection | Each request carries its own `ResolvedHost`. The pinned opener tries only those socket addresses, in order, retaining the URL authority for HTTP Host and the hostname for TLS and certificate verification. Explicit ports are preserved. |
+| Redirects | `_ValidatingRedirectHandler` attaches a fresh checked destination on every hop, including same-host redirects. Its `max_redirections` is 5. |
+| Outbound proxies | Each hop follows the [direct connection policy](2026-09-production-hardening.md#outbound-http-for-tariffs-and-oauth). A refusal returns `download_failed` to the caller. |
 | Size | 5 MB, checked against `Content-Length` *and* against what actually arrived (`read(MAX + 1)`) |
-| Timeout | 20 s |
+| Timeout | 20 s shared across TCP attempts per hop, then 20 s for TLS and each socket read |
 
-Resolution here and connection later leaves a small TOCTOU window; closing it
-fully means connecting to a pinned address with a `Host` header, which urllib
-does not make easy. The deployment's egress rules are the second layer, and
-this is noted in the module docstring.
+The same transport covers dynamic price downloads and BFE CSV through
+`_download`. See [ADR 0055](../adr/0055-connect-to-checked-outbound-addresses.md)
+for the proxy decision and deployment impact.
 
 The digest returned is `sha256` of the exact bytes received.
 
@@ -495,6 +518,7 @@ of both. A timeout retains the API's `download_failed` code.
 |---|---|
 | Private address or disallowed scheme | `public_url` |
 | DNS failure | `host_unresolved` |
+| Forward proxy required | `proxy_required` |
 | Transport failure | `timeout` or `download_failed` |
 | Operator returned an HTTP error | `http_status` |
 | Invalid JSON | `import_json` |
@@ -547,6 +571,7 @@ Three steps in one `FormModal` (`size="xl"`):
    imported. The filter resets to "All years" on every new preview. Column sorting
    stays within categories and retains candidate keys, ticks and edited billing modes.
    Price uses the lowest raw numeric band/fixed rate; unavailable prices stay last.
+   Bands follow the [tariff page's order](2026-03-tariffs-and-billing-engine.md#32-tariffperiod-price-bands-within-a-tariff).
 3. **Result** — created, skipped and failed, then Close. Created tariffs
    retain their apply-time dynamic-source warnings under the corresponding row.
 
@@ -568,6 +593,22 @@ A row whose `series_name` differs from its `name` shows
 `import.addedToSeries` under the name — the column states what the document
 proposes, so the row has to say which existing series it would actually join.
 
+**Comparison.** For each visible year, `VseComparison` recalculates the selected
+energy, grid usage and regional charges. Count only selectable rows, excluding
+metering and feed-in. Require a full year through `effective_valid_to` (otherwise
+`valid_to`), at least one unrestricted static rate and no competing energy or
+grid rates. Sum in thousandths of a Rappen and add monthly fees once per
+connection as `round(monthly Rp. × 12 × 1000 / annual_kwh)`.
+
+Partial selections get a neutral comparison. Warnings require positive standard
+energy and grid rates, their applicable base fees and no mapping warnings on
+those components. Exclude regional charges from both sides of this check since
+they are normally unticked. The [VSE grid price](https://tariffconverter.strom.ch/ch-electricity-tariffs-openapi.yml)
+includes the federal surcharge. Flag a positive shortfall within ±0.100 Rp./kWh
+of the year's positive `aidfee`. A CHF/Rp. warning takes precedence when
+scaling either or both working prices by 100 or 1/100 brings a discrepancy
+within that tolerance. Neither warning changes selection, submission or billing.
+
 ### 12.3 ZEV settings
 
 **File:** `frontend/src/components/ZevGeneralSettingsFields.tsx` — a
@@ -576,72 +617,19 @@ hint. Also carried by `lib/zevForm.ts` (default `''` and the mapper).
 
 ### TypeScript types
 
-**File:** `frontend/src/types/api.ts`
+The [OpenAPI snapshot](../../backend/openapi.yaml) defines the preview and apply
+payloads ([ADR 0056](../adr/0056-generate-api-contract-from-drf.md)).
+`VseTariffImportPreviewInput` and `VseTariffImportApplyInput` describe the two
+JSON requests. The corresponding responses are `VseTariffImportPreview` and
+`VseTariffImportResult`. The candidate, status, period preview, and selection
+types come from those same response and request definitions.
 
-```typescript
-interface VseTariffPeriodPreview {
-    period_type: 'flat' | 'high' | 'low'
-    price_chf_per_kwh: string
-    time_from: string | null
-    time_to: string | null
-    weekdays: string
-}
+The generated preview period includes `months` and has no label. Import
+diagnostics are present in the responses. A diagnostic is `null` when the
+message has no code for the UI. The apply request needs at least one selection.
+It returns 201 when it creates tariffs and 200 when it creates none.
 
-type VseTariffCandidateStatus = 'new' | 'new_version' | 'duplicate' | 'conflict' | 'unsupported'
-
-interface VseTariffCandidate {
-    key: string
-    name: string
-    category: 'energy' | 'grid_fees' | 'levies' | 'metering'
-    billing_mode: string
-    billing_mode_options: string[]
-    energy_type: string | null
-    fixed_price_chf: string | null
-    valid_from: string
-    valid_to: string | null
-    notes: string
-    periods: VseTariffPeriodPreview[]
-    source_tariff_name: string
-    source_tariff_type: string
-    source_customer_type: string
-    source_voltage_level: number | null
-    standard_basegroup: boolean
-    /** Where the row lands; differs from `name` for a renamed series (§8). */
-    series_name: string
-    status: VseTariffCandidateStatus
-    detail: string
-    warnings: string[]
-    recommended: boolean
-    effective_valid_to: string | null
-}
-
-interface VseTariffImportPreview {
-    dso_name: string
-    dso_number: number | null
-    source_url: string
-    document_digest: string
-    candidates: VseTariffCandidate[]
-    errors: Array<{ tariff: string; error: string }>
-}
-
-interface VseTariffImportSelection {
-    key: string
-    billing_mode?: string
-    dynamic_tariff_name?: string
-}
-
-interface VseTariffImportResult {
-    created: Array<{
-        name: string; category: string; billing_mode: string
-        valid_from: string; valid_to: string | null
-        dynamic: boolean; dynamic_source_warnings: string[]
-    }>
-    skipped: Array<{ name: string; reason: string }>
-    errors: Array<{ name: string; error: string }>
-}
-```
-
-`Zev` and `ZevInput` gain `tariff_source_url?: string`.
+`Zev` and `ZevInput` expose `tariff_source_url?: string`.
 
 ### API client functions
 
@@ -729,18 +717,21 @@ candidate is refused rather than ignored.
 `tariffs.pricing.price_at` — daytime at HT, night and evening at NT,
 and the boundaries at 06:59/07:00 and 20:59/21:00.
 
-**`RemoteFetchTests`** (14) cover shared and private addresses, localhost,
-malformed URLs and DNS labels, unsupported schemes, private redirects,
-oversized responses, invalid JSON, raw-byte digesting, timeout classification
-and omission of DNS results, TLS details and HTTP reason phrases.
+**`RemoteFetchTests`** (16) cover private and shared addresses, localhost,
+malformed URLs, long DNS labels and non-HTTP schemes. Mock sockets verify the
+checked IPv4 and IPv6 destinations, ports, timeout, HTTP Host and TLS
+hostname across a redirect. A relative redirect with a mixed DNS answer is
+refused, as is a redirected host outside the proxy exception. The remaining
+cases cover the size cap without `Content-Length`, invalid JSON, the digest,
+timeout classification and redaction of resolved addresses, TLS details
+and HTTP reason phrases.
 
-**`ImportEndpointTests`** (17): auth; participants forbidden; an owner refused
-another owner's ZEV; preview writes nothing; the stored URL as fallback; a ZEV
-with no URL told what is missing; a fetch failure as a 400 not a 500; apply
-creates only what was ticked and remembers the URL; the audit event and its
-metadata; a changed document refused with 409 and no write; `remember_url:
-false` honoured; input validation; the preview publishes the billing modes it
-may offer, and a mode picked there reaches the created tariff.
+**`ImportEndpointTests`** (23) check authentication, refusal of participants
+and other ZEVs' owners, read-only preview, stored and missing URLs, fetch
+failure (400), series matching, billing mode selection, selective creation,
+`remember_url: false` and audit metadata. They check preview and apply responses
+against the snapshot, including a repeat apply and a changed document (409,
+no write). Both DRF and the snapshot reject an empty selection.
 
 - `test_disabled_zev_refuses_apply_before_fetching_or_writing`: no fetch, tariff, or URL change on refusal.
 - `test_disabled_zev_keeps_preview_and_admin_apply`: manager preview and admin apply remain available.
@@ -748,6 +739,9 @@ may offer, and a mode picked there reaches the created tariff.
 Each of these was checked to fail with the production code reverted (duplicate
 detection, wrap-around splitting, the address checks, the billing-mode
 allowlist, and the message/log split were each disabled in turn).
+
+The ElCom endpoint and lookup tests cover offline matching, source restrictions,
+year and operator mismatches, fixture integrity and unchanged apply prices.
 
 ### Frontend — `frontend/tests/vse-tariff-import.test.ts`
 
@@ -760,6 +754,10 @@ call shapes — including that apply sends only selections and a digest.
 
 - `npm run test:unit`, `npm run build`, `tsc --noEmit`, `eslint`, `stylelint`
 - Locale parity is enforced by the existing `tests/locale-parity.test.ts`
+
+Comparison tests cover eligibility, regional charges, base fees, levy tolerance
+and both unit directions. The tariff browser test checks selection changes,
+phone layout and the unmodified apply request.
 
 ### Acceptance criteria
 

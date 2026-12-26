@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Menu } from '@mantine/core'
 import { IconSvg } from './IconSvg'
 import { useTranslation } from 'react-i18next'
-import { useOptionalManagedZev } from '../lib/managedZev'
+import { useOptionalManagedZev, type CommunityEntry } from '../lib/managedZev'
 import { hasUnsavedZevSettingsDraft } from '../lib/zevUnsavedGuard'
 import { ConfirmDialog, useConfirmDialog } from './ConfirmDialog'
 
@@ -15,9 +15,20 @@ import { ConfirmDialog, useConfirmDialog } from './ConfirmDialog'
 export function CommunitySwitcher({ name }: { name: ReactNode }) {
     const managedZev = useOptionalManagedZev()
     if (!managedZev || (managedZev.entries ?? []).length < 2) {
-        return <>{name}</>
+        const entry = managedZev?.entries?.[0]
+        return <>{name}{entry?.viaTeams && <Sources entry={entry} compact />}</>
     }
     return <CommunityMenu name={name} managedZev={managedZev} />
+}
+
+function Sources({ entry, compact }: { entry: CommunityEntry; compact?: boolean }) {
+    const { t } = useTranslation()
+    if (!entry.viaTeams) return null
+    const labels = entry.viaTeams.map(source => compact
+        ? t('teams.viaName', { name: source.name })
+        : t('teams.via', { name: source.name, role: t(`pages.zevSettings.access.level.${source.role}`) }))
+    if (entry.direct) labels.unshift(compact ? t('teams.direct') : t('teams.directLevel', { role: t(`pages.zevSettings.access.level.${entry.direct}`) }))
+    return <>{compact && ' · '}{[...new Set(labels)].join(' · ')}</>
 }
 
 function CommunityMenu({ name, managedZev }: {
@@ -87,7 +98,7 @@ function CommunityMenu({ name, managedZev }: {
                             >
                                 <span className="community-menu-name">{entry.name}</span>
                                 {entry.relation !== 'admin' && (
-                                    <small className="community-menu-relation">{t(`nav.relation.${entry.relation}`)}</small>
+                                    <small className="community-menu-relation">{entry.viaTeams ? <Sources entry={entry} /> : t(`nav.relation.${entry.relation}`)}</small>
                                 )}
                             </Menu.Item>
                         )

@@ -18,7 +18,7 @@
 
 A participant whose PV system sits **behind** their grid meter has a metering point that
 records only the surplus fed in (`out`) and the residual grid draw (`in`). Their real
-production and consumption never reach OpenZEV, so every statistic about them is misleading.
+production and consumption never reach openZEV, so every statistic about them is misleading.
 [SPEC-2026-behind-the-meter-generation](2026-09-behind-the-meter-generation.md) (1.21.0) stopped
 the platform from *showing* a wrong self-sufficiency rate for such participants (they see `—`
 and a note). It did not supply the right one. Its out-of-scope list names this feature.
@@ -26,7 +26,7 @@ and a note). It did not supply the right one. Its out-of-scope list names this f
 Many such participants already own a system that measures the missing numbers: Solar Manager,
 Home Assistant, an inverter portal. One real day from a Solar Manager installation (2026-07-01):
 
-| Quantity | Value | Visible in OpenZEV today |
+| Quantity | Value | Visible in openZEV today |
 |---|---|---|
 | Gross production | 48.2 kWh | no |
 | Gross consumption | 12.5 kWh | no |
@@ -602,8 +602,19 @@ Result stored in `SupplementarySource.reconciliation` (the on-demand view adds `
   credential was encrypted under a key this instance lacks. Those sources come back as they were
   and become `reconnect_required` at their first sync, when decryption fails.
 - **Key rotation:** `manage.py rotate_integration_key`, idempotent, one transaction.
-- **Deletion cascades:** deleting a participant, a metering point or a ZEV removes their
-  sources and readings (`CASCADE`); the ZEV purge (`zev/purge.py`) needs no change beyond the models being covered by the backup registry.
+- **Retention.** A source prevents deletion through the participant API.
+  [Anonymisation](2026-12-participant-retention.md) disconnects participant-held
+  sources and clears credentials, labels, external IDs, last errors and the
+  creator link if it points at the unlinked account. A disabled Solar Manager
+  source belonging to an anonymised participant can have a blank installation
+  ID, including during archive import. The source and its readings remain.
+  PATCH, disconnect and push-token actions lock the source before reading
+  its holder and refuse archived memberships (400). Creation rechecks the
+  holder under lock before saving. The nullable read-only
+  `participant_anonymized_at` hides reconnection and token actions, leaving
+  authorised data deletion and source removal available. Ordinary meter
+  deletion refuses connected sources and archived assignments. Community
+  purge still removes its sources and readings.
 
 ## 7. Frontend
 
@@ -712,6 +723,12 @@ meter themselves is pointed to "My metering points", where the credential is the
 state without actions.
 
 ### 7.3 Statistics surfaces
+
+- [Participant savings](2026-12-participant-savings.md) uses `gross_energy`
+  for the caller's own linked participation only. Apply §4.4 per month to
+  withhold the value of self-use when history is thin. The official draw,
+  allocation and ZEV comparison are independent of the connected source.
+  Managed savings never loads the source, coverage or generation flag.
 
 - **The own-system card moved** to "My energy system" (`/my-energy`, SPEC-2026-live-energy-data §7.1):
   `components/dashboard/GrossEnergyCard.tsx` (production, consumption, import, export, self-consumption,
@@ -853,7 +870,7 @@ participant row and `MeteringPoint` gain `gross_energy: GrossEnergy | null` /
 | Two workers refresh concurrently and invalidate each other | Medium | `select_for_update` plus per-source lease |
 | A rate shown from partial data reads as a real figure | Medium | Coverage threshold, `covered_from/to` shown, rates `null` below it |
 | Vendor changes or removes the API (v1 already deprecated) | Medium | One provider module, fixed v3 contract, `error` state surfaces failures, tests against a fixture shaped like the real response |
-| Privacy: household profile retained after the tenant leaves | High | Consent bound to the holder; daily orphan job disconnects at assignment end; purge and delete actions; participant delete cascades |
+| Privacy: household profile retained after the tenant leaves | High | Consent bound to the holder; daily orphan job disconnects at assignment end; purge and delete actions; anonymisation disconnects sources |
 | Credential leaked via logs, audit, errors, backups | High | Write-only field; redacted audit metadata; safe error text; dedicated key, ciphertext only in backups (ADR 0031) |
 | Push endpoint abused or token leaked | Medium | Hashed token, per-token throttle, one source per token, rotate action, strict validation, 2000-row cap |
 | Unit mistakes in a push client (Wh sent as kWh) | Medium | Reconciliation deviation shows it; user-guide recipe states units; values are rejected only if non-numeric/negative |
@@ -865,7 +882,7 @@ participant row and `MeteringPoint` gain `gross_energy: GrossEnergy | null` /
 All counts are targets for the implementing PRs and are updated to the real numbers when
 each lands.
 
-### Backend — foundation (PR 1: 59 tests)
+### Backend — foundation (63 tests including follow-ups)
 
 **`metering/test_supplementary_models.py`: `SupplementaryModelTests`** (15):
 
@@ -902,10 +919,11 @@ assignment, a later holder does not inherit the earlier holder's data, community
 excluded, back-to-back assignments merge, a gap stays a gap, a disconnected source still counts,
 several flagged meters summed, timeline buckets, no timeline unless asked.
 
-**`metering/test_supplementary_isolation.py`** (4): `SupplementaryIsolationTests` (2: no billing
-module mentions supplementary data; the scanned file list covers the known modules) and
-`InvoiceInvariantTests` (2: identical invoice amounts and items with and without supplementary
-data, and ingest never touches `MeterReading`).
+**`metering/test_supplementary_isolation.py`** (8). `SupplementaryIsolationTests`
+(5) covers the billing file list, supplementary and live import boundaries,
+and isolation of billing and quality checks from savings. `InvoiceInvariantTests`
+(3) covers identical invoice amounts and items with and without supplementary
+data, write-free savings replay and unchanged meter readings on ingest.
 
 **`backups/test_supplementary_backup.py`** (8): `SupplementaryArchiveTests` (3: the
 `supplementary` section holds the source before its readings, the credential travels as
@@ -913,10 +931,10 @@ ciphertext and the key never does, the manifest records key fingerprints only) a
 `IntegrationKeyWarningTests` (5). `backups/fixtures.build_world` now includes a flagged meter
 with a source and two readings, so every existing backup and restore round trip covers them.
 
-### Backend — sources, push and CSV (71 tests)
+### Backend — sources, push and CSV (74 tests)
 
-**`metering/test_supplementary_api.py`** (42): `FeatureFlagTests` (1: everything is `404` while
-the flag is off), `CreatePushSourceTests` (13: holder creates and gets the token once; consent
+**`metering/test_supplementary_api.py`** (43): `FeatureFlagTests` (1: everything is `404` while
+the flag is off), `CreatePushSourceTests` (14: holder creates and gets the token once; an organisation is named by its own name; consent
 required; unflagged meter refused; one source per meter; a manager gets `403`; a participant who
 does not hold it gets `400`; a community holder `403`; a stranger cannot even name the meter; an
 admin creates on behalf of the holder and must name one who holds it; a push source takes no id or
@@ -934,18 +952,19 @@ rejects a backwards range; delete cascades; rotate is owner-only; a disabled ZEV
 replacing the key verifies it, resets the status and is audited; a new Solar Manager id needs the
 key again) and `ClearingTheFlagTests` (1).
 
-**`metering/test_supplementary_ingest.py`** (29): `PushIngestTests` (12: stored and coverage
+**`metering/test_supplementary_ingest.py`** (31): `PushIngestTests` (12: stored and coverage
 advanced; redelivery updates; coverage never shrinks; four-decimal rounding; offsets to UTC;
 eleven kinds of bad row rejected individually with their reasons; row limit; empty or malformed
 body; tenancy clipping with the dropped count; community holders drop everything; `MeterReading`
-untouched; no per-push audit), `PushAuthenticationTests` (9: no token `401`; wrong secret, prefix
-and garbage are one message; rotation takes effect at once; disabled `403`; disconnected `401`; a
+untouched; no per-push audit), `PushAuthenticationTests` (11: no token `401`; wrong secret, prefix
+and garbage are one message; rotation takes effect at once; first use is recorded once per window; disabled `403`; a disabled ZEV
+accepts nothing; disconnected `401`; a
 user session and a push token each cannot use the other's endpoints; flag off `404`; per-token
 throttle) and `CsvImportTests` (8: valid and audited; semicolons, BOM and decimal commas;
 `dry_run`; all-or-nothing; missing columns, empty and too many rows; not UTF-8; owner or admin
 only; disabled source).
 
-### Backend — Solar Manager, sync and reconciliation (PR 3: 122 tests)
+### Backend — Solar Manager, sync and reconciliation (131 tests)
 
 All against a local stand-in for the vendor (`StubSolarManager` in `supplementary/testing.py`: a
 real HTTP server that rotates refresh tokens, includes the boundary interval, and can be told to
@@ -978,19 +997,20 @@ rotated key stored; `MeterReading` untouched), `SyncFailureTests` (10: a rejecte
 key is `reconnect_required` and not retried; transient failure sets `error` and retries; `429`
 waits at least its `Retry-After`; a concurrent disconnect is never overwritten and stops the run, keeping the days already stored,
 23- and 25-hour days included),
-`SyncSkipTests` (8: flag off, disabled, `reconnect_required`, push, deleted, busy lease, no
-tenancy, community mode), `FanOutTests` (4), `OrphanTests` (5: tenancy ended, current, future end,
+`SyncSkipTests` (9: flag off, disabled source, disabled ZEV, `reconnect_required`, push, deleted,
+busy lease, no tenancy, community mode), `FanOutTests` (4), `OrphanTests` (5: tenancy ended, current, future end,
 community mode, flag off), `SyncAuditTests` (5: no token in the audit; failure outcome; a broken
 audit write or reconciliation does not fail a sync; the result is stored), `ActionTests` (11:
 `test` and `sync` roles, cooldown, refusals for push, disconnected and `reconnect_required`;
 `reconciliation` visibility; flag off) and `QueueOnWriteTests` (5: backfill after create, none for
 push, new key, re-enable, broker outage).
 
-**`metering/test_supplementary_reconcile.py`** (17): `ReconcileTests` (15: matching series are ok;
-deviation above and below the tolerance, and the tolerance as a setting; a shift of +1 and of -2
-intervals is detected; fewer than two comparable days, no official data and no source data are
-`insufficient`; a half-empty day is skipped; the newest days win; the lookback; the per-day view;
-nothing is modified; zero totals) and `StoreTests` (2).
+**`metering/test_supplementary_reconcile.py`** (18). The 16 `ReconcileTests` cover matching series,
+deviations above and below the configured tolerance, and shifts of +1 and −2 intervals. Later writes
+replace overlapping shifted readings. Fewer than two comparable days, missing official data and
+missing source data yield `insufficient`. The remaining checks cover half-empty days, selection of
+the newest days, the lookback limit, per-day totals, unchanged readings and zero totals.
+`StoreTests` (2) verify the saved result and its API representation.
 
 **`accounts/test_system_health.py`** (+4): the `supplementary` probe is `unknown` with the flag
 off, `degraded` without a key, reports counts and the oldest success, and flags a source that has
@@ -1050,7 +1070,7 @@ CI runs `npm run lint`, `npm run lint:style`, `node ../scripts/check-frontend-he
   button with its tone; the panel shows status and comparison but no credential field; a manager
   can switch off, delete data and remove behind confirmations; a viewer has no actions; the
   participant table's rate cell with a rate, without one, withheld, and for a non-net-metered row.
-- **`tests/account-tabs.test.ts`**: three tabs only; a link to the former `energy-data` tab lands on
+- In `tests/account-tabs.test.ts`, a link to the former `energy-data` tab lands on
   Profile (Security for a forced password change).
 - **`tests/my-metering-points-page.test.ts`** (12), added with §14: the energy data card on the
   held flagged meter and plain cards for the rest; the note on a flagged meter the participant does

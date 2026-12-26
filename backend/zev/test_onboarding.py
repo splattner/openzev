@@ -1009,22 +1009,16 @@ class OnboardingConstraintUpgradeTests(TransactionTestCase):
         from django.core.management import call_command
         from django.db import connection
         from django.db.migrations.executor import MigrationExecutor
+        from testing.migrations import migration_database
 
-        def migrate(target):
+        with migration_database():
+            owner = make_user("owner_mig_0029", UserRole.USER)
+            targets = [("zev", "0028_onboarding_token_expires_at")]
             executor = MigrationExecutor(connection)
-            executor.loader.build_graph()
-            # Latest first: a plan mixing directions across apps is refused.
-            executor.migrate(executor.loader.graph.leaf_nodes())
-            executor.loader.build_graph()
-            executor.migrate([target])
-            return executor.loader.project_state([target]).apps
-
-        # The rows are written with the models as they were at 0028, not
-        # today's (a participant had its own name columns then).
-        owner = make_user("owner_mig_0029", UserRole.USER)
-        old_apps = migrate(("zev", "0028_onboarding_token_expires_at"))
-        try:
+            executor.migrate(targets)
+            old_apps = executor.loader.project_state(targets).apps
             OldZev = old_apps.get_model("zev", "Zev")
+            # At 0028 participants still had their own name columns.
             OldParticipant = old_apps.get_model("zev", "Participant")
             OldToken = old_apps.get_model("zev", "ParticipantOnboardingToken")
             zev = OldZev.objects.create(name="Mig ZEV", owner_id=owner.pk, zev_type="vzev", invoice_prefix="M")
@@ -1053,9 +1047,7 @@ class OnboardingConstraintUpgradeTests(TransactionTestCase):
             self.assertIsNotNone(ParticipantOnboardingToken.objects.get(pk=old.pk).revoked_at)
             # The upgrade carried the participant's name onto its party.
             self.assertEqual(Participant.objects.get(pk=participant.pk).full_name, "Mig Rate")
-        finally:
-            call_command("migrate", verbosity=0, interactive=False)
 
-        # Following tests need the live invoice schema, too.
+        # Verify the worker schema after discarding the copy.
         from testing.factories import InvoiceFactory
         InvoiceFactory()

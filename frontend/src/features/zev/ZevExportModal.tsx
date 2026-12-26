@@ -20,11 +20,7 @@ type ZevExportModalProps = {
   onClose: () => void
 }
 
-// Structure-only by default: the archive's point is the community's setup.
-// Readings and invoices are the bulk of a zip (and readings alone can stream
-// for minutes), so opting into the data sections should be deliberate. Derived
-// from the section list so a section added to the backend still ends up in the
-// default selection unless it is explicitly a data section.
+// Start with the local structure sections. Loading the server's list must not reset the selection.
 const DATA_SECTIONS: TransferSectionName[] = ['readings', 'supplementary_data', 'invoices', 'invoice_pdfs', 'delivered_documents']
 const INITIAL_SELECTION: TransferSectionName[] = DEFAULT_SECTIONS.map(
   (section) => section.name,

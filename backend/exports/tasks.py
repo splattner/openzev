@@ -1,9 +1,6 @@
-"""Celery tasks for the export job lifecycle.
+"""Run export jobs and sweep expired files and stalled jobs.
 
-``run_export_job`` executes one claimed job; ``sweep_export_jobs`` deletes
-expired artifacts and recovers jobs a killed worker left ``running``. Sweeping
-runs on the beat schedule and opportunistically at the start of every job run,
-so deployments without a beat process still clean up while jobs execute.
+Each job also triggers a sweep so cleanup continues without Celery Beat.
 """
 
 import logging
@@ -14,15 +11,16 @@ from celery import shared_task
 from django.conf import settings
 from django.core.files import File
 from django.core.files.base import ContentFile
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone as djtimezone
 
 from audit.models import AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
+from config.job_alerts import mark_job_failed
 from config.logging import Event
 from .exporters import EXPORT_DEFINITIONS, ExportNotPossibleError, render_export
 from .models import ExportJob, ExportJobStatus, ExportType
-from .scope import still_authorized
+from .scope import lock_export_participant, still_authorized
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +30,8 @@ _STALE_RUNNING_MESSAGE = (
 )
 _ACCESS_LOST = "This participant export is no longer available."
 
-# ── Time budgets ────────────────────────────────────────────────────────────
-# These decorate the Celery task, so they must be import-time constants: a
-# soft limit at EXPORT_RUNNER_TIMEOUT_S and a hard limit a grace above it.
-# The sweep cutoffs sit above both so it never fails a job still within its
-# own limits (a lost ``queued`` job gets far longer than any backlog).
+# Celery reads these limits when the task is defined. Keep sweep cutoffs
+# above the hard limit and allow a longer wait for queued jobs.
 _RUNNER_SOFT_LIMIT_S = int(getattr(settings, "EXPORT_RUNNER_TIMEOUT_S", 1800))
 _RUNNER_HARD_GRACE_S = 900
 _RUNNER_HARD_LIMIT_S = _RUNNER_SOFT_LIMIT_S + _RUNNER_HARD_GRACE_S
@@ -134,25 +129,28 @@ def execute_export_job(job_id: str) -> dict | None:
         failure_event = Event.EXPORT_PUBLISH_FAILED
         # A grant can disappear during rendering. A sweep can also win
         # before publication, so only a running job can claim the file.
-        completed_at = djtimezone.now()
-        if personal and not still_authorized(job):
-            raise ExportNotPossibleError(_ACCESS_LOST, code="access_lost")
-        published = ExportJob.objects.filter(
-            pk=job.pk, status=ExportJobStatus.RUNNING,
-        ).update(
-            status=ExportJobStatus.COMPLETED,
-            completed_at=completed_at,
-            file_expires_at=completed_at + timedelta(
-                hours=int(getattr(settings, "EXPORT_RETENTION_HOURS", 24))
-            ),
-            result_file=stored_name,
-            generated_count=result.generated_count,
-            omitted_count=result.omitted_count,
-            redacted_count=result.redacted_count,
-            error_code="",
-            omitted_participant_ids=result.omitted_ids,
-            error_message="",
-        )
+        with transaction.atomic():
+            if personal and (
+                not lock_export_participant(job.zev_id, job.participant_id) or not still_authorized(job)
+            ):
+                raise ExportNotPossibleError(_ACCESS_LOST, code="access_lost")
+            completed_at = djtimezone.now()
+            published = ExportJob.objects.filter(
+                pk=job.pk, status=ExportJobStatus.RUNNING,
+            ).update(
+                status=ExportJobStatus.COMPLETED,
+                completed_at=completed_at,
+                file_expires_at=completed_at + timedelta(
+                    hours=int(getattr(settings, "EXPORT_RETENTION_HOURS", 24))
+                ),
+                result_file=stored_name,
+                generated_count=result.generated_count,
+                omitted_count=result.omitted_count,
+                redacted_count=result.redacted_count,
+                error_code="",
+                omitted_participant_ids=result.omitted_ids,
+                error_message="",
+            )
     except SoftTimeLimitExceeded:
         _delete_orphaned_file(job, stored_name)
         logger.exception(Event.EXPORT_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
@@ -226,17 +224,22 @@ def run_export_job(self, job_id: str):
     return execute_export_job(job_id)
 
 
-def sweep_export_jobs_impl() -> dict:
-    """Delete expired artifacts and fail jobs that can no longer finish.
+def revoke_participant_exports(participant, now):
+    """Revoke every requester's personal ZIP while the membership is locked."""
+    jobs = ExportJob.objects.filter(export_type=ExportType.PARTICIPANT_DATA, participant=participant)
+    stopped = jobs.filter(status__in=[ExportJobStatus.QUEUED, ExportJobStatus.RUNNING]).update(
+        status=ExportJobStatus.FAILED, error_code="access_lost", error_message=_ACCESS_LOST,
+    )
+    expired = jobs.filter(status=ExportJobStatus.COMPLETED, file_expires_at__gt=now).update(file_expires_at=now)
+    # The audit or last-manager check may still roll back. Keep the filename
+    # until deletion succeeds so the regular sweep can retry a storage failure.
+    transaction.on_commit(lambda: delete_expired_files(jobs, now), robust=True)
+    return stopped + expired
 
-    Returns ``{"files_deleted": n, "stale_failed": n}``. ``running`` and
-    ``queued`` jobs qualify by the cutoff constants above; each is failed and
-    audited like a real failure, unless a worker claimed it after the SELECT
-    (the per-job UPDATE re-checks the cutoffs).
-    """
-    now = djtimezone.now()
 
-    expired_jobs = ExportJob.objects.filter(
+def delete_expired_files(jobs, now) -> int:
+    """Delete expired files in scope, leaving failed deletions for the next sweep."""
+    expired_jobs = jobs.filter(
         models.Q(file_expires_at__lte=now)
         | models.Q(export_type=ExportType.PARTICIPANT_DATA, file_expires_at__isnull=True),
         status=ExportJobStatus.COMPLETED,
@@ -248,10 +251,19 @@ def sweep_export_jobs_impl() -> dict:
             job.result_file.delete(save=False)
         except Exception:  # noqa: BLE001
             logger.exception(Event.EXPORT_CLEANUP_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
+            mark_job_failed(job="exports.tasks.sweep_export_jobs")
             continue
         # Guarded update: only clear a name that still points at this file.
         ExportJob.objects.filter(pk=job.pk, result_file=file_name).update(result_file="")
         files_deleted += 1
+    return files_deleted
+
+
+def sweep_export_jobs_impl() -> dict:
+    """Delete expired artifacts and fail jobs that can no longer finish."""
+    now = djtimezone.now()
+
+    files_deleted = delete_expired_files(ExportJob.objects.all(), now)
 
     stale_running_cutoff = now - timedelta(
         seconds=_RUNNER_HARD_LIMIT_S + _SWEEP_RUNNING_GRACE_S,
@@ -293,6 +305,8 @@ def sweep_export_jobs_impl() -> dict:
         )
         stale_failed += 1
 
+    if stale_failed:
+        mark_job_failed(job="exports.tasks.sweep_export_jobs")
     return {"files_deleted": files_deleted, "stale_failed": stale_failed}
 
 

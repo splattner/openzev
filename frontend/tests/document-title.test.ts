@@ -41,19 +41,19 @@ async function render(element: ReturnType<typeof createElement>) {
 
 afterEach(() => {
     mounted.splice(0).forEach((unmount) => unmount())
-    document.title = 'OpenZEV'
+    document.title = 'openZEV'
 })
 
 describe('document title', () => {
     it('names the page and its scope from the page header', async () => {
         await render(createElement(PageHeader, { eyebrow: 'Muster ZEV', title: 'Billing' }))
-        expect(document.title).toBe('Billing · Muster ZEV – OpenZEV')
+        expect(document.title).toBe('Billing · Muster ZEV – openZEV')
     })
 
     it('shows a scope note beside the community but keeps it out of the title', async () => {
         await render(createElement(PageHeader, { eyebrow: 'Muster ZEV', scopeNote: 'Viewer (read only)', title: 'Billing' }))
         expect(document.querySelector('.eyebrow')?.textContent).toBe('Muster ZEV · Viewer (read only)')
-        expect(document.title).toBe('Billing · Muster ZEV – OpenZEV')
+        expect(document.title).toBe('Billing · Muster ZEV – openZEV')
     })
 
     it('describes the focusable title by its scope line, note included', async () => {
@@ -65,26 +65,26 @@ describe('document title', () => {
 
     it('omits the scope when the header has none, and follows title changes', async () => {
         const view = await render(createElement(PageHeader, { title: 'Account' }))
-        expect(document.title).toBe('Account – OpenZEV')
+        expect(document.title).toBe('Account – openZEV')
         await view.rerender(createElement(PageHeader, { title: 'Accounts', eyebrow: 'Platform administration' }))
-        expect(document.title).toBe('Accounts · Platform administration – OpenZEV')
+        expect(document.title).toBe('Accounts · Platform administration – openZEV')
     })
 
     it('keeps the previous title until a page names itself', async () => {
-        document.title = 'Billing – OpenZEV'
+        document.title = 'Billing – openZEV'
         const view = await render(createElement(TitleOnly))
-        expect(document.title).toBe('Billing – OpenZEV')
+        expect(document.title).toBe('Billing – openZEV')
         await view.rerender(createElement(TitleOnly, { page: 'Sign in' }))
-        expect(document.title).toBe('Sign in – OpenZEV')
+        expect(document.title).toBe('Sign in – openZEV')
         mounted.splice(0).forEach((unmount) => unmount())
-        expect(document.title).toBe('Sign in – OpenZEV')
+        expect(document.title).toBe('Sign in – openZEV')
     })
 
     it('can say more than the heading, so a tab of a hub names itself', async () => {
         await render(createElement(PageHeader, {
             eyebrow: 'Muster ZEV', title: 'Settings', documentTitle: 'Billing & payment · Settings',
         }))
-        expect(document.title).toBe('Billing & payment · Settings · Muster ZEV – OpenZEV')
+        expect(document.title).toBe('Billing & payment · Settings · Muster ZEV – openZEV')
         expect(document.querySelector('h1')?.textContent).toBe('Settings')
     })
 })

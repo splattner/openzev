@@ -38,20 +38,25 @@ class ReconcileTestCase(SupplementaryApiTestCase):
         """Fill a civil day in the meter and/or the source; ``source_shift`` offsets the source's timestamps."""
         start = self.day_start(days_ago)
         slots = int((period_start_dt(self.today - timedelta(days=days_ago - 1)) - start) / QUARTER)
+        readings, supplementary = [], []
         for i in range(int(slots * share)):
             stamp = start + QUARTER * i
             export, imported = profile(i), import_profile(i)
             if meter:
-                MeterReading.objects.create(metering_point=self.point, timestamp=stamp, energy_kwh=export, direction="out")
-                MeterReading.objects.create(metering_point=self.point, timestamp=stamp, energy_kwh=imported, direction="in")
+                readings.append(MeterReading(metering_point=self.point, timestamp=stamp, energy_kwh=export, direction="out"))
+                readings.append(MeterReading(metering_point=self.point, timestamp=stamp, energy_kwh=imported, direction="in"))
             if source:
-                SupplementaryReading.objects.update_or_create(
+                supplementary.append(SupplementaryReading(
                     metering_point=self.point, timestamp=stamp + QUARTER * source_shift,
-                    defaults=dict(
-                        source=self.source, consumption_kwh=2, production_kwh=3,
-                        export_kwh=export * source_factor, import_kwh=imported * source_factor,
-                    ),
-                )
+                    source=self.source, consumption_kwh=2, production_kwh=3,
+                    export_kwh=export * source_factor, import_kwh=imported * source_factor,
+                ))
+        MeterReading.objects.bulk_create(readings)
+        # Shifted days can overlap. The last write wins.
+        SupplementaryReading.objects.bulk_create(
+            supplementary, update_conflicts=True, unique_fields=["metering_point", "timestamp"],
+            update_fields=["source", "consumption_kwh", "production_kwh", "export_kwh", "import_kwh", "updated_at"],
+        )
 
     def run_it(self, **kwargs):
         return reconcile.reconcile(self.source, **kwargs)
@@ -99,6 +104,20 @@ class ReconcileTests(ReconcileTestCase):
         result = self.run_it()
         self.assertEqual(result["best_shift_intervals"], -2)
         self.assertEqual(result["state"], "warn")
+
+    def test_a_later_day_overwrites_overlapping_shifted_readings(self):
+        self.add_day(3, source_shift=2)
+        stamp = self.day_start(2) + QUARTER
+        original = SupplementaryReading.objects.get(timestamp=stamp)
+
+        self.add_day(2, source_factor=Decimal("2"))
+
+        row = SupplementaryReading.objects.get(timestamp=stamp)
+        self.assertEqual(row.pk, original.pk)
+        self.assertEqual(row.created_at, original.created_at)
+        self.assertEqual(row.export_kwh, profile(1) * 2)
+        self.assertEqual(row.import_kwh, import_profile(1) * 2)
+        self.assertEqual(SupplementaryReading.objects.count(), (self.day_start(1) - self.day_start(3)) // QUARTER - 2)
 
     def test_fewer_than_two_comparable_days_is_insufficient(self):
         self.add_day(2)
@@ -154,16 +173,19 @@ class ReconcileTests(ReconcileTestCase):
         self.assertEqual(list(SupplementaryReading.objects.order_by("timestamp").values_list("export_kwh", flat=True)), supplementary)
 
     def test_a_tiny_meter_total_does_not_divide_by_zero(self):
-        for days_ago in (2, 3):
-            start = self.day_start(days_ago)
-            for i in range(96):
-                stamp = start + QUARTER * i
-                for direction in ("out", "in"):
-                    MeterReading.objects.create(metering_point=self.point, timestamp=stamp, energy_kwh=0, direction=direction)
-                SupplementaryReading.objects.create(
-                    source=self.source, metering_point=self.point, timestamp=stamp,
-                    consumption_kwh=0, production_kwh=0, export_kwh=0, import_kwh=0,
-                )
+        starts = [self.day_start(day) for day in (2, 3)]
+        stamps = [start + QUARTER * i for start in starts for i in range(96)]
+        MeterReading.objects.bulk_create([
+            MeterReading(metering_point=self.point, timestamp=stamp, energy_kwh=0, direction=direction)
+            for stamp in stamps for direction in ("out", "in")
+        ])
+        SupplementaryReading.objects.bulk_create([
+            SupplementaryReading(
+                source=self.source, metering_point=self.point, timestamp=stamp,
+                consumption_kwh=0, production_kwh=0, export_kwh=0, import_kwh=0,
+            )
+            for stamp in stamps
+        ])
         result = self.run_it()
         self.assertEqual(result["state"], "ok")
         self.assertEqual(result["export_deviation_pct"], 0.0)

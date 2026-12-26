@@ -102,6 +102,16 @@ instants. It already depends only on the stdlib and Django; it adds
 | `wall_clock` | `(ts: datetime) -> datetime` | `ts.astimezone(business_tz())`; naive `ts` returned unchanged (callers that work on synthetic naive datetimes, see §4.2) |
 | `day_length` | `(day: date) -> timedelta` | `period_end_exclusive_dt(day) - period_start_dt(day)`: 23 h, 24 h or 25 h |
 
+`DateWindow(start, end=None)` includes both civil dates. An absent end is
+open-ended. Reversed windows are empty. Convert timestamps with `civil_date`
+before testing membership. Iterating `days()` requires a finite end.
+
+Participant and assignment querysets preserve the related manager's ZEV or
+meter filter. Use `active_on(day)` for one date and `active_during(start, end)`
+for overlap. An explicit `None` end includes future windows. Reversed bounds
+on either side match nothing, including dates from an outer query in a
+participant export.
+
 `invoices.engine._utc_date` is removed; all its call sites use `civil_date`.
 `tariffs.dynamic.services.local_civil_day_window` is removed; its callers use
 `period_window`, which now computes the same thing.
@@ -245,7 +255,8 @@ All timestamp interpretation goes through one class, **`TimestampReader(timestam
 | `day_window(raw_day)` | A `DayWindow(day, start, end)`: the row's civil date and its `[local midnight, next local midnight)` as UTC. ISO dates parse as ISO, other text day-first (`07.01.2026`) — unchanged |
 
 The autumn rule keeps per-file state. Import and preview resolve standard
-rows in file order within each meter and direction.
+rows in file order per meter and direction. A bidirectional meter's
+sign-derived readings form one source series across both signs.
 `_parse_datetime_utc` serves the transfer-archive importer, whose timestamps
 always carry an offset.
 
@@ -258,7 +269,7 @@ shared by prefetch, preview and import; callers pass the meter id as `series_key
    in `timestamp_timezone`. With `UTC` this is the pre-ADR-0026 behaviour
    exactly.
 3. **Autumn DST** (a wall-clock time whose `fold=0` and `fold=1` offsets differ,
-   02:00–02:59 on the last Sunday of October): per `(series_key, direction)` in
+   02:00–02:59 on the last Sunday of October): per source series in
    file order, the first occurrence is `fold=0` (CEST), later ones `fold=1`
    (CET). A third occurrence lands on the second's instant and reports the
    usual intra-file duplicate error. A file that lists the hour once gets
@@ -311,10 +322,9 @@ Rules 3–4 only arise when `timestamp_timezone = Europe/Zurich`.
      slots are blank or zero. Excess columns with readings report a
      day-length error. Ordinary days with 100 configured columns can therefore
      leave the last four empty.
-3. The existing-data prefetch (`_prefetch_daily_existing(..., reader)`) collects
-   the rows' `DayWindow`s and merges adjacent ones (`_contiguous_day_ranges`,
-   which now takes windows and merges `start <= previous end`), then runs one
-   `_fetch_existing_daily_set` range query per block. The preview's per-row
+3. `_prefetch_daily_existing(..., reader)` uses `merge_intervals` to combine
+   adjacent or overlapping day windows and queries existing readings once
+   per block. The preview's per-row
    `existing_data` flag checks `window.start <= ts < window.end`, and the
    preview row's `timestamp` is `window.day`.
 
@@ -403,7 +413,9 @@ record `timestamp_timezone="Europe/Zurich"`. `seed_demo`'s UTC-midnight
   `period_start_dt`. Two passes: the offset read at UTC midnight can differ
   from the one at local midnight on a DST day, so the second pass reads the
   offset at the first estimate.
-- New helper `nextIsoDate(isoDate: string): string` — the following civil date.
+- New helper `nextIsoDate(isoDate: string): string` — the following civil date;
+  `shiftIsoDate(isoDate: string, days: number): string` moves a date by any
+  number of days.
 - `formatDateTime`, `formatShortDate` and the other instant formatters in
   `lib/appSettings.tsx` read components from `zonedParts` instead of local
   getters. Date-only strings (`YYYY-MM-DD`) keep the existing no-timezone path
@@ -630,6 +642,8 @@ Tests that encoded UTC days or hours now express the same intent in Swiss time:
 - `invoices/test_pdf.py`: `test_hourly_profile_buckets_by_stored_hour_not_localtime`
   → `test_hourly_profile_buckets_by_swiss_hour`;
   `test_period_window_uses_utc_not_local_tz` → `test_period_window_uses_swiss_civil_days`.
+- `allocation/test_validity.py` covers endpoints, empty windows, leap days and finite iteration.
+- `zev/test_validity_queries.py` covers related managers, date bounds and outer-query expressions.
 - `allocation/tests.py`: shared `TS` is Zurich-aware;
   `test_matching_uses_the_utc_civil_date_of_the_timestamp` →
   `test_matching_uses_the_swiss_civil_date_of_the_timestamp`.

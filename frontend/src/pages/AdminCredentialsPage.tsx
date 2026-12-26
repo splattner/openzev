@@ -38,7 +38,7 @@ function credentialState(credential: AdminAccessCredential): CredentialState {
 
 /**
  * Tokens & keys across every account (SPEC-2026-tokens-and-keys §7.4): API keys,
- * analytics tokens and energy data push tokens, with owner, type and scope.
+ * analytics, price feed and energy data push tokens, with owner, type and scope.
  * Read and revoke only — an admin never mints a credential in somebody else's
  * name. `embedded` drops the page header (mounted inside the Accounts hub;
  * /admin/api-keys stays as a deep-link alias).
@@ -159,6 +159,7 @@ export function AdminCredentialsPage({ embedded = false }: { embedded?: boolean 
                                 <option value="">{t('pages.adminCredentials.filterAllKinds')}</option>
                                 <option value="api_key">{t('account.tokens.kind.api_key')}</option>
                                 <option value="analytics">{t('account.tokens.kind.analytics')}</option>
+                                <option value="price_feed">{t('account.tokens.kind.price_feed')}</option>
                                 <option value="energy_push">{t('account.tokens.kind.energy_push')}</option>
                             </select>
                         </label>
@@ -195,65 +196,67 @@ export function AdminCredentialsPage({ embedded = false }: { embedded?: boolean 
             ) : credentials.length === 0 ? (
                 <EmptyState titleKey="pages.adminCredentials.emptyTitle" descriptionKey="pages.adminCredentials.emptyDescription" />
             ) : (
-                <section className="card table-scroll">
-                    <table className="data-table">
-                        <thead>
-                            <tr>
-                                <SortableHeader {...sorting.header('colName')}>{t('pages.adminCredentials.colName')}</SortableHeader>
-                                <SortableHeader {...sorting.header('colType')}>{t('pages.adminCredentials.colType')}</SortableHeader>
-                                <SortableHeader {...sorting.header('colOwner')}>{t('pages.adminCredentials.colOwner')}</SortableHeader>
-                                <SortableHeader {...sorting.header('colPrefix')}>{t('pages.adminCredentials.colPrefix')}</SortableHeader>
-                                <SortableHeader {...sorting.header('colScope')}>{t('pages.adminCredentials.colScope')}</SortableHeader>
-                                <SortableHeader {...sorting.header('colStatus')}>{t('pages.adminCredentials.colStatus')}</SortableHeader>
-                                <SortableHeader {...sorting.header('colLastUsed')}>{t('pages.adminCredentials.colLastUsed')}</SortableHeader>
-                                <SortableHeader {...sorting.header('colExpires')}>{t('pages.adminCredentials.colExpires')}</SortableHeader>
-                                <th />
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {sorting.rows.map((credential) => {
-                                const state = credentialState(credential)
-                                return (
-                                    <tr key={`${credential.kind}:${credential.id}`}>
-                                        <td>{credential.name}</td>
-                                        <td style={{ whiteSpace: 'nowrap' }}>
-                                            {t(`account.tokens.kind.${credential.kind}`)}
-                                            <small className="muted" style={{ display: 'block' }}>
-                                                {t(`account.tokens.access.${credential.access}`)}
-                                            </small>
-                                        </td>
-                                        <td>{ownerText(credential)}</td>
-                                        <td><code>{credential.prefix}</code></td>
-                                        <td>{scopeText(credential) ?? '—'}</td>
-                                        <td><Badge status={state} domain="credential">{t(STATE_LABEL_KEYS[state])}</Badge></td>
-                                        <td>
-                                            {credential.last_used_at
-                                                ? formatDateTime(credential.last_used_at, settings)
-                                                : t('pages.adminCredentials.neverUsed')}
-                                        </td>
-                                        <td>
-                                            {credential.expires_at
-                                                ? formatDateTime(credential.expires_at, settings)
-                                                : t('pages.adminCredentials.noExpiry')}
-                                        </td>
-                                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                            {credential.status !== 'revoked' && (
-                                                <button
-                                                    type="button"
-                                                    className="button button-danger button-compact"
-                                                    disabled={revokeMutation.isPending}
-                                                    aria-label={t('account.tokens.revokeNamed', { name: credential.name })}
-                                                    onClick={() => handleRevoke(credential)}
-                                                >
-                                                    {t('pages.adminCredentials.revoke')}
-                                                </button>
-                                            )}
-                                        </td>
-                                    </tr>
-                                )
-                            })}
-                        </tbody>
-                    </table>
+                <section className="table-card">
+                    <div className="table-scroll">
+                        <table className="data-table">
+                            <thead>
+                                <tr>
+                                    <SortableHeader {...sorting.header('colName')}>{t('pages.adminCredentials.colName')}</SortableHeader>
+                                    <SortableHeader {...sorting.header('colType')}>{t('pages.adminCredentials.colType')}</SortableHeader>
+                                    <SortableHeader {...sorting.header('colOwner')}>{t('pages.adminCredentials.colOwner')}</SortableHeader>
+                                    <SortableHeader {...sorting.header('colPrefix')}>{t('pages.adminCredentials.colPrefix')}</SortableHeader>
+                                    <SortableHeader {...sorting.header('colScope')}>{t('pages.adminCredentials.colScope')}</SortableHeader>
+                                    <SortableHeader {...sorting.header('colStatus')}>{t('pages.adminCredentials.colStatus')}</SortableHeader>
+                                    <SortableHeader {...sorting.header('colLastUsed')}>{t('pages.adminCredentials.colLastUsed')}</SortableHeader>
+                                    <SortableHeader {...sorting.header('colExpires')}>{t('pages.adminCredentials.colExpires')}</SortableHeader>
+                                    <th />
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {sorting.rows.map((credential) => {
+                                    const state = credentialState(credential)
+                                    return (
+                                        <tr key={`${credential.kind}:${credential.id}`}>
+                                            <td>{credential.name}</td>
+                                            <td style={{ whiteSpace: 'nowrap' }}>
+                                                {t(`account.tokens.kind.${credential.kind}`)}
+                                                <small className="muted" style={{ display: 'block' }}>
+                                                    {t(`account.tokens.access.${credential.access}`)}
+                                                </small>
+                                            </td>
+                                            <td>{ownerText(credential)}</td>
+                                            <td><code>{credential.prefix}</code></td>
+                                            <td>{scopeText(credential) ?? '—'}</td>
+                                            <td><Badge status={state} domain="credential">{t(STATE_LABEL_KEYS[state])}</Badge></td>
+                                            <td>
+                                                {credential.last_used_at
+                                                    ? formatDateTime(credential.last_used_at, settings)
+                                                    : t('pages.adminCredentials.neverUsed')}
+                                            </td>
+                                            <td>
+                                                {credential.expires_at
+                                                    ? formatDateTime(credential.expires_at, settings)
+                                                    : t('pages.adminCredentials.noExpiry')}
+                                            </td>
+                                            <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                                {credential.status !== 'revoked' && (
+                                                    <button
+                                                        type="button"
+                                                        className="button button-danger button-compact"
+                                                        disabled={revokeMutation.isPending}
+                                                        aria-label={t('account.tokens.revokeNamed', { name: credential.name })}
+                                                        onClick={() => handleRevoke(credential)}
+                                                    >
+                                                        {t('pages.adminCredentials.revoke')}
+                                                    </button>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    )
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
                 </section>
             )}
 

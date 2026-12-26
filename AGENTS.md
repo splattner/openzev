@@ -60,6 +60,7 @@ From `frontend/`:
 
 - Prefer small, targeted changes.
 - Preserve existing style and naming.
+- Write the product name as **openZEV** everywhere, also at the start of a sentence. Identifiers and paths stay `openzev`.
 - Do not reformat unrelated code.
 - Update TypeScript types when backend response shapes change.
 - When changing API behavior, update backend tests and frontend consumers together.
@@ -97,6 +98,7 @@ For larger or risky changes, consult or create specs and ADRs:
 - **Reference specs** document reusable cross-cutting patterns that should guide future work even when no baseline feature spec changes directly:
   - `2026-04-frontend-management-page-design.md` — reference spec for frontend CRUD / management-page cleanup, action hierarchy, page grouping, icons, i18n discipline, and responsive layouts
   - `2026-10-account-creation-and-sign-in.md` — how accounts are created and how people sign in (invitation, OAuth/OIDC, first credentials)
+  - `2026-12-api-error-codes.md` — coded REST errors, retry delays and client translations
   - `2026-10-ui-patterns-and-component-catalog.md` — accepted reference for which container to use (dialog, detail pane, page, disclosure), the component catalogue, form/action/label standards, the twelve usability rules (§10.3) and the rollout phases; consult before adding or changing UI (ADR 0040; acceptance does not imply full rollout; baseline specs still describe shipped behaviour until each phase lands). Its pilot, `2026-10-tariff-split-view.md`, and `2026-10-audience-specific-invoice-labels.md` have shipped
 
 - **Completed feature specs** describe shipped capabilities with their own implementation spec. See [docs/specs/README.md](docs/specs/README.md) for the current list. Update the linked spec when the capability changes; they are not baselines.
@@ -123,7 +125,8 @@ After relevant changes, run what CI runs for the side you touched:
 
 - Backend: `ruff check .`, `python manage.py check`, `python -m pytest -q`
 - Frontend: `npm run lint`, `npm run lint:style`, `node ../scripts/check-frontend-hex.mjs`, `npm run test:unit`, `npm run build`
-- The tariff browser specs mock the API and run in CI ("Tariff browser tests"). Locally, against the Vite dev server: `SCREENSHOT_BASE_URL=http://localhost:5173 npm run test:browser -- --no-deps screenshots/tariff-*.spec.ts`.
+- CI discovers `frontend/screenshots/*.spec.ts` by default. Mock the API. List seeded exceptions and source-module tests in `frontend/browser-ci.config.ts`. Run `npm run build`, then `npm run test:browser:ci`.
+  For one spec against your own Vite server, use `SCREENSHOT_BASE_URL=http://localhost:5173 npm run test:browser -- --no-deps --workers=2 screenshots/tariff-tabs.spec.ts`.
 - For user-facing frontend changes, check the running dev stack at desktop and ~400px widths, capture screenshots and check the console. Keep review captures out of Git. For `npm run shot`, set `SHOT_DIR` to a temporary directory to avoid writing into the release notes.
 - For a UI/UX review of a feature (spec conformance plus whether each role can see and do what it needs, from screenshots), use the [ui-review skill](.claude/skills/ui-review/SKILL.md).
 - Before handing off a change, check the final diff against the relevant questions in [REVIEW.md](REVIEW.md). Report the evidence and any gaps. A routine change needs only a short self-check.

@@ -58,12 +58,9 @@ export function PeriodCharges({ zevId, periodStart, periodEnd, periodLocked }: P
     })
     const participantsQuery = useQuery({
         queryKey: queryKeys.zev.participants(zevId),
-        queryFn: fetchParticipants,
+        queryFn: () => fetchParticipants(zevId),
     })
-    const participants = useMemo(
-        () => (participantsQuery.data ?? []).filter((participant) => participant.zev === zevId),
-        [participantsQuery.data, zevId],
-    )
+    const participants = useMemo(() => participantsQuery.data ?? [], [participantsQuery.data])
     const participantNames = useMemo(
         () => participantLabels(participants, (day) => formatShortDate(day, settings), t),
         [participants, settings, t],
@@ -87,6 +84,7 @@ export function PeriodCharges({ zevId, periodStart, periodEnd, periodLocked }: P
 
     const invalidate = () => {
         void queryClient.invalidateQueries({ queryKey: queryKeys.charges.lists() })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(zevId) })
         // A charge changes what the period's readiness reports (stale drafts).
         void queryClient.invalidateQueries({ queryKey: ['invoices'] })
     }

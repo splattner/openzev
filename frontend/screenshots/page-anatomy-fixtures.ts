@@ -51,6 +51,16 @@ export type ApiState = {
 const meterIds = (zevId: string, count = 1) =>
   Array.from({ length: count }, (_, index) => `mp${zevId}${index === 0 ? '' : `-${index + 1}`}`)
 
+// Restore the native visibility state so closing the page doesn't trigger another refetch.
+export async function refetchOnFocus(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    window.dispatchEvent(new Event('visibilitychange'))
+    Reflect.deleteProperty(document, 'visibilityState')
+    window.dispatchEvent(new Event('visibilitychange'))
+  })
+}
+
 export async function mockApi(page: Page, state: ApiState = {}) {
   const errors: string[] = []
   apiErrors.set(page, errors)
@@ -154,6 +164,7 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     if (path.endsWith('/auth/app-settings/')) return route.fulfill({ json: {
       date_format_short: 'dd.MM.yyyy', date_format_long: 'd MMMM yyyy', date_time_format: 'dd.MM.yyyy HH:mm',
       mfa_required: false, mfa_grace_period_days: 14,
+      map_tile_url: '', map_tile_attribution: '',
     } })
     if (state.endpoint && path.endsWith(state.endpoint)) {
       if (state.pending && (!state.pendingScope || state.pendingScope === scope)) {
@@ -173,6 +184,9 @@ export async function mockApi(page: Page, state: ApiState = {}) {
       const results = zevs().map(zev => ({ ...zev, updated_at: '2026-01-01T00:00:00Z', billing_interval: state.interval ?? 'monthly', zev_type: 'zev', start_date: state.communityStart ?? '2026-01-01' }))
       return route.fulfill({ json: { count: results.length, next: null, previous: null, results } })
     }
+    if (selectedId && path.endsWith(`/zev/zevs/${selectedId}/team-offers/`) && ['admin', 'manager'].includes(selectedRelation)) {
+      return route.fulfill({ json: [] })
+    }
     if (path.endsWith('/dashboard-summary/')) return route.fulfill({ json: {
       summary_kind: state.role === 'participant' ? 'participant' : 'zev', bucket: 'day',
       totals: state.role === 'participant'
@@ -187,10 +201,12 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     if (path.endsWith('/data-quality-status/')) return route.fulfill({ json: {
       date_from: dateFrom, date_to: dateTo, metering_points: state.qualityEmpty ? [] : (() => {
         const qualityScope = scope ?? selectedId ?? '42'
+        const days = (Date.parse(dateTo) - Date.parse(dateFrom)) / 86_400_000 + 1
         return [{
           id: `mp${qualityScope}`, meter_id: `MP-${qualityScope}`, participant_name: 'Review',
-          severity: 'red', data_completeness: 0, days_with_data: 0, total_days: 31,
-          gaps: [], unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false,
+          has_period_assignment: true, severity: 'red', data_completeness: 0, days_with_data: 0, partial_days: 0, total_days: days,
+          gaps: [{ kind: 'missing', start_date: dateFrom, end_date: dateTo, duration_days: days }],
+          unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false,
         }]
       })(),
     } })
@@ -200,8 +216,12 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     if (path.endsWith('/hourly-profile/')) return route.fulfill({ json: { hourly_profile: null } })
     if (path.endsWith('/chart-data/')) return route.fulfill({ json: [] })
     if (path.endsWith('/raw-data/')) return route.fulfill({ json: [] })
+    if (path.endsWith('/metering/held-readings/')) return route.fulfill({ json: {
+      count: 0, page_size: 50, next: null, previous: null, results: [],
+    } })
     if (path.endsWith('/notifications/unread-count/')) return route.fulfill({ json: { count: 0 } })
     if (path.endsWith('/metering/live/enabled/')) return route.fulfill({ json: { enabled: false } })
+    if (path.endsWith('/metering/sdat-intakes/')) return route.fulfill({ json: { routes: [], items: [] } })
     if (path.endsWith('/annual-report/')) return route.fulfill({ json: { has_data: false, year: Number(params.get('year')) } })
     if (path.endsWith('/invoices/invoices/email-template/invoice_email/')) return route.fulfill({ json: {
       template_key: 'invoice_email', subject: 'Invoice {{ invoice_number }}', body: 'Dear participant', is_customized: false, fields: [],
@@ -221,6 +241,7 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     }
     if (path.endsWith('/invoices/invoices/1/')) return route.fulfill({ json: invoice })
     if (path.endsWith('/invoices/invoices/period-overview/')) return route.fulfill({ json: {
+      zev_id: scope, period_start: params.get('period_start'), period_end: params.get('period_end'),
       rows: state.periodRows ?? (state.populated ? [{ participant_id: invoice.participant, participant_name: invoice.participant_name,
         invoice, generation_eligibility: null, metering_data_complete: true,
         metering_points_total: 1, metering_points_with_data: 1, missing_meter_ids: [],

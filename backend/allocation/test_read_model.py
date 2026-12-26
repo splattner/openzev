@@ -1,12 +1,4 @@
-"""Tests for the allocation read-model (ADR 0013 follow-up).
-
-``read_model`` composes ``split`` and ``windows`` into the fetch/resolve/split
-iteration every consumer shares. These tests pin that the per-timestamp
-community totals are *physical* (they include a never-assigned meter) and that
-each (metering point, timestamp) group is resolved to the holder active at its
-timestamp — including a mid-period transfer and an assignment gap — and split
-against those totals.
-"""
+"""Allocation across transfers and gaps, including unassigned meters in ZEV totals (ADR 0013)."""
 
 from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
@@ -259,6 +251,16 @@ class ReadModelTests(TestCase):
         alice = readings[(self.consumption_mp.id, _ts(date(2026, 1, 5)))]
         self.assertEqual(alice.split, split_consumption(D(4), D(100), D(0)))
 
+    def test_metering_point_ids_limit_the_readings_but_not_the_totals(self):
+        readings = list(iter_allocated_readings(
+            self.zev, START_DT, END_DT, kind=CONSUMPTION, windows=self.windows,
+            metering_point_ids={self.orphan_mp.id},
+        ))
+
+        self.assertEqual([r.metering_point_id for r in readings], [self.orphan_mp.id])
+        self.assertEqual(readings[0].zev_consumption_kwh, D(9))
+        self.assertEqual(readings[0].split, split_consumption(D(5), D(9), D(6)))
+
     def test_invalid_kind_raises(self):
         with self.assertRaises(ValueError):
             list(iter_allocated_readings(
@@ -410,16 +412,22 @@ class EligibleParticipantSharesTests(TestCase):
         self.assertEqual(shares[date(2026, 1, 16)], {alice.id: Decimal("0.5"), bob.id: Decimal("0.5")})
 
     def test_date_with_no_eligible_participant_is_absent(self):
-        self._participant("Alice Muster", date(2026, 1, 10), date(2026, 1, 20))
+        alice = self._participant("Alice Muster", date(2026, 1, 10), date(2026, 1, 20))
 
         shares = eligible_participant_shares(self.zev, PERIOD_START, PERIOD_END)
 
-        self.assertIn(date(2026, 1, 10), shares)
-        self.assertNotIn(date(2026, 1, 1), shares)
-        self.assertNotIn(date(2026, 1, 31), shares)
+        self.assertEqual(shares[date(2026, 1, 10)], {alice.pk: Decimal("1")})
+        self.assertEqual(shares[date(2026, 1, 20)], {alice.pk: Decimal("1")})
+        self.assertNotIn(date(2026, 1, 9), shares)
+        self.assertNotIn(date(2026, 1, 21), shares)
 
     def test_a_zev_with_no_participants_returns_empty(self):
         self.assertEqual(eligible_participant_shares(self.zev, PERIOD_START, PERIOD_END), {})
+
+    def test_an_empty_preloaded_list_skips_the_participant_query(self):
+        self._participant("Alice Muster", PERIOD_START)
+        with self.assertNumQueries(0):
+            self.assertEqual(eligible_participant_shares(self.zev, PERIOD_START, PERIOD_END, windows=[]), {})
 
     def test_preloaded_windows_avoid_a_participant_query(self):
         alice = self._participant("Alice Muster", PERIOD_START, weight="3")

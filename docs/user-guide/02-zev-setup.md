@@ -1,7 +1,5 @@
 # ZEV Setup and Configuration
 
-This guide covers creating and configuring a ZEV energy community in OpenZEV.
-
 ## What is a ZEV?
 
 A ZEV or vZEV is a self-consumption community under Swiss energy law:
@@ -9,7 +7,7 @@ A ZEV or vZEV is a self-consumption community under Swiss energy law:
 - Energy is allocated fairly using a timestamp-level allocation model
 - Billing is transparent and community-auditable
 
-OpenZEV supports operating one or many ZEVs, each with independent:
+openZEV supports operating one or many ZEVs, each with independent:
 - Participants
 - Metering points
 - Tariffs
@@ -34,7 +32,7 @@ New users can register themselves and create their ZEV without admin involvement
 3. Select **Request verification link**.
 
 The dialog shows the same confirmation for a successful request. A pending
-registration can receive a fresh verification link. OpenZEV normally sends at
+registration can receive a fresh verification link. openZEV normally sends at
 most one link per address every 15 minutes. Established accounts receive no
 registration email.
 
@@ -43,9 +41,9 @@ can turn it off under **Platform → Settings → Functions**).
 
 **Step 2: Verify your email**
 
-1. Open the verification email ("Verify your OpenZEV account")
+1. Open the verification email ("Verify your openZEV account")
 2. Click the verification link (valid for 24 hours)
-3. OpenZEV takes you to **Set your password**. If it reports an incomplete
+3. openZEV takes you to **Set your password**. If it reports an incomplete
    link, open the original link directly from the email.
 
 **Step 3: Set your password (Step 1 of 2)**
@@ -122,12 +120,12 @@ In **Grid Connection**, each field's guidance appears directly beneath it.
 
 | Setting | Purpose | Required |
 | --- | --- | --- |
-| **Postal Code** | Postal code of the grid connection. Used only to suggest a grid operator and its tariff document URL from the official ElCom register — see below | No |
+| **Postal Code** | The grid connection postcode helps suggest a grid operator and tariff URL. It also helps [compare imported rates with ElCom](07-tariff-configuration.md#comparing-your-selection-with-elcom) | No |
 | **Grid Operator** | VNB name (Verteilnetzbetreiber) | No |
 | **Tariff document URL** | Where this operator publishes its machine-readable tariffs (Art. 7b StromVV). Used by the [tariff import](07-tariff-configuration.md#importing-tariffs-from-your-grid-operator); the field's guidance ends in a link to it (not shown to read-only roles) | No |
 | **Grid Connection Point** | Verknüpfungspunkt / EAN identifier | No |
 
-> **Tip:** Enter a **Postal Code** and OpenZEV suggests the grid operator that
+> **Tip:** Enter a **Postal Code** and openZEV suggests the grid operator that
 > serves it, sourced from ElCom's official register. Click the suggestion to
 > fill in **Grid Operator**. If that operator has a registered tariff
 > document URL, a second suggestion offers to fill in **Tariff document
@@ -139,10 +137,11 @@ In **Grid Connection**, each field's guidance appears directly beneath it.
 ### People & access tab { #people-and-access-tab }
 
 **People & access** shows, on one page, who the community deals with and what
-each of them may do in OpenZEV — on the same row: whether a person manages
+each of them may do in openZEV — on the same row: whether a person manages
 the community, can only read, or has no access, and the buttons to change it.
-It has two parts: **Roles** and **Other people**. Viewers see the tab but
-change nothing.
+Look under **Roles**, **Teams** and **Other people**. Viewers can read
+the tab. Only managers and platform admins can inspect team rosters here
+or change access.
 
 ![People & access tab](screenshots/06d-zev-people.png)
 
@@ -189,21 +188,24 @@ always name whoever held a role on their own date:
 
 #### Access on each row
 
-Every person on the tab shows its access to OpenZEV on its own row:
+Every person on the tab shows its access to openZEV on its own row:
 
 - **Issuer and representative** — the login that manages, for as long as the
   role lasts; that access changes with the role. A holder
   without a login says so, and **Invite** sends it an invitation to set one up
   (as manager).
-- **Landowners and other people** — **Manages in OpenZEV** (through a role),
-  **Manage** or **Read only** with the login, or **No access to OpenZEV**.
+- **Landowners and other people** — **Manages in openZEV** (through a role),
+  **Manager** or **Read only** with the login, or **No access to openZEV**.
   Without access, press **Give access** (or **Invite**, when the person has no
   login yet — the invitation goes to the email address on the person): a dialog
-  opens with the person selected and asks for the level (**Manage** or **Read only**)
+  opens with the person selected and asks for the level (**Manager** or **Read only**)
   and, optionally, an end date. With access, the **⋯** menu on the row has
   **Make manager** / **Make viewer** (making a manager a viewer asks for
   confirmation), **Resend invitation** for an invitation that has not been
   accepted, and **Remove access**, after a confirmation.
+
+Changing the level keeps any scheduled start and end dates. To bring a
+future start forward, choose **Start today** from the **⋯** menu and confirm.
 
 **Invitation pending** marks a login that has not been set up yet. A ZEV
 keeps at least one manager — by access or through a role — unless an admin
@@ -214,6 +216,29 @@ participant, deleting that participant, or deleting the account. Give someone
 else manager access first. Before removing your own manager access, make sure
 another manager can sign in. If you invited them, wait until they accept.
 Every change is recorded in the ZEV's audit log.
+
+#### Team access
+
+1. Open the [team link](11-roles-and-permissions.md#teams) and check the
+   selected community. Or choose **Give access → Team** under **Other people**
+   and select the team or paste the link.
+2. Choose **Read only** or **Manager** and a duration. For a managing agency,
+   choose **Follow an organisation’s role** and select the organisation.
+   Members then manage the community whenever that organisation is issuer
+   or representative, including future terms.
+3. Choose **Send offer**. Ask the team admin to accept under **Account →
+   Teams** by the date shown. No email is sent. You can **Withdraw offer**
+   while it’s pending.
+
+Acceptance applies the offer to **all current and future members**. Expand
+the member count to see who has access. Trust the team admins to decide
+who can see residents’ personal data.
+
+Changing a grant’s level keeps its planned dates. Promotion or an earlier
+team start needs a new acceptance. **Make viewer** and **Remove access**
+apply immediately. **Unlink team** ends only the organisation link and keeps
+its roles. If several sources overlap, **End team access** removes them
+together. Personal grants and access through other teams remain.
 
 #### Other people
 
@@ -227,7 +252,7 @@ and has no access can be removed with the **Delete** trash icon on its row. In a
 **Give access** in the header opens the same dialog. To add someone, pick a
 **party of the community** or enter an **email address**, choose **Manage** or
 **Read only** and, if the access should end, a last day. Someone with an
-OpenZEV login gets access straight away and a notice by email; anyone else
+openZEV login gets access straight away and a notice by email; anyone else
 gets an invitation email to set up their account — a party at its own email
 address, after which the new login belongs to that party.
 
@@ -256,8 +281,19 @@ The tab has three sections.
 | **Bank name** | Internal reference for the payment account (never printed) | No |
 | **Bank IBAN** | Account participants pay into; without it invoices carry no payment details or QR payment slip. An invalid IBAN is flagged next to the field and keeps you from saving | No |
 
-The QR-Rechnung creditor address is the address of the invoice issuer, taken
-from their record on the People & access tab; the section links there.
+With an ordinary Swiss or Liechtenstein IBAN, **Add a payment reference to new invoices**
+prints an RF reference on the QR payment slip to help match payments.
+The setting starts enabled for new ZEVs. Existing ZEVs keep their preference.
+
+A QR-IBAN always uses a QR reference (QRR). If your bank gives you a six-digit
+prefix, enter it with any leading zeros.
+
+After changing the issuer or bank account, check **Overview** for drafts
+that need regeneration before approval.
+
+A structured reference requires both addresses before approval. Edit the
+issuer’s address under **People & access** and the recipient’s in their
+participant record.
 
 #### VAT and rounding
 
@@ -309,16 +345,17 @@ Choose how often invoices are generated:
 
 - **VAT-registered** — enter your **VAT Number** (UID format), and ask an admin
   to configure VAT rates ([Platform → Settings → VAT](14-admin-console.md#vat-settings)).
-  OpenZEV applies the active rate to what the ZEV supplies to the participant.
+  openZEV applies the active rate to what the ZEV supplies to the participant.
   See the [billing examples](08-billing-allocation-explained.md#rounding-and-vat).
 
 - **Not registered — fold VAT into prices** — for the common case of a small
   ZEV that is *not* registered but whose grid operator invoices it **with VAT
   it cannot reclaim**. Enter tariff prices net, exactly as the operator
   publishes them (this is also what the [tariff import](07-tariff-configuration.md#importing-tariffs-from-your-grid-operator)
-  writes). At invoice time OpenZEV grosses up grid energy, grid fees, levies
-  and metering by the active VAT rate. Your own local (solar) energy and the
-  feed-in credit are left untouched. No VAT line appears — a non-registered
+  writes). At invoice time openZEV grosses up grid energy, grid fees, levies
+  and metering by the active VAT rate. Your own local (solar) energy and
+  feed-in prices stay unchanged. In any tariff category, a negative feed-in
+  price charges the producer at the net rate. No VAT line appears — a non-registered
   issuer must not show one — but the amounts billed are gross, so you recover
   what the operator charged you. The folded-in VAT is recorded per invoice for
   your bookkeeping.
@@ -383,22 +420,34 @@ is still a draft) if you want it in the new shape.
 
 ### Participant Access from the Invoice
 
-Off by default, and **no upgrade turns it on for you**.
+Enable **Participant QR code on the invoice** under **Settings → Billing &
+payment** to add a second QR code to newly generated invoices. The setting
+is off by default. Existing PDFs stay unchanged.
 
-Tick **Participant QR code on the invoice** under **Settings → Billing & payment** and every invoice you generate from then on carries a second QR code on its insights page. Scanning it opens that one invoice — the total, whether it is paid, the line items, the consumption figures and the same three charts the insights page prints — with no account and no password.
+**Before issuing real links**, ask the operator to try a dummy invoice link.
+The page, invoice details, charts and PDF carry the secret in the URL.
+The sign-in link request sends it in the request body. Check that proxies,
+application logs and monitoring tools omit or mask the secret, even on
+failed requests. Anyone who finds a valid link in a log can use it.
 
-The setting changes invoices **generated from now on**. Invoices already generated keep whatever they were printed with.
+The access code appears on the insights page, separate from the payment QR
+code. Fee-only invoices without consumption and invoices for anonymized
+participants have no access code.
 
-What the QR deliberately cannot do: reach any other invoice, name any other participant beyond what the energy-flow diagram already prints on the same sheet, or change anything.
+**Anyone with a copy of the code can open that invoice without signing in.**
+They can see the amount, payment status, line items, consumption and charts,
+and download the PDF if available.
+They cannot change the invoice or open other invoices. The link has no
+expiry date. Disabling the community or switching off participant invoice
+access blocks the link while that setting is off. To stop a shared code
+from working again when you re-enable access,
+[revoke the link](09-invoice-management.md#participant-access-links).
 
-Two things to know before turning it on:
-
-- **The link never expires.** It is printed on a document that sits in a folder for years, and a link that dies underneath it is a support ticket rather than a security control. Revoking is the control — see [Invoice Management → Participant access links](09-invoice-management.md#participant-access-links).
-- **Anyone holding the invoice can open it.** That is the design: the page shows nothing the printed page does not already show. But it does mean a photographed or mis-delivered invoice is readable by whoever has it, until you revoke the link.
-
-The QR sits on the insights page and never on a sheet carrying the QR-Rechnung, so the two codes cannot be confused; it is smaller and captioned "this is not a payment code" in all four languages. An invoice with no consumption gets no QR, because there would be nothing to show.
-
-From the page, **Send me a sign-in link** emails a one-time link to the address you have on file for that participant, which opens the ordinary participant portal. The requester never gets to say where it goes — the invoice identifies them — and nobody sets a password at any point.
+**Send me a sign-in link** requests a one-time link for the participant.
+openZEV sends it only to the address on file and only if the account can
+use participant links. The page gives the same response either way. If
+two-factor authentication is enabled, the participant must complete it
+before opening the portal.
 
 ### Email Templates
 

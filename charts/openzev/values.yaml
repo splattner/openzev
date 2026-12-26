@@ -20,8 +20,7 @@ x-securityContext: &defaultSecurityContext
     drop: [ALL]
   readOnlyRootFilesystem: false # nginx and PDF rendering need writable runtime paths.
 
-# Public frontend base URL used by backend-generated links/redirects
-# (verification emails and OAuth callback redirects).
+# Public base URL for verification links and OAuth redirects.
 frontendUrl: "http://localhost:5173"
 
 secretKey:
@@ -65,11 +64,9 @@ integrationEncryptionKeys:
     name: ""
     key: INTEGRATION_ENCRYPTION_KEYS
 
-# Passkeys (WebAuthn) relying-party identity. It must match what the browser
-# sees: rpId is the bare domain users open OpenZEV on (no scheme, no port),
-# origin the full origin the frontend is served from. Leave empty for local
-# development (the backend defaults to localhost); set both in production or
-# every passkey ceremony fails with an opaque browser error.
+# For passkeys, set rpId to the public domain without scheme or port.
+# Set origin to the full frontend origin. Mismatches can block passkey registration
+# and sign-in. Empty values use localhost for development.
 webauthn:
   rpId: ""
   rpName: ""
@@ -114,7 +111,52 @@ backend:
   # Trusted forwarded-address count; also gates HTTPS detection. See the README.
   numProxies: 0
 
+# One instance-wide exporter. Keep this unauthenticated port off all ingress.
+metrics:
+  enabled: false
+  port: 9100
+  portName: metrics
+  path: /metrics
+  workloads:
+    enabled: false
+    storageMiB: 64
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+    # NetworkPolicy peers that need the backend HTTP port, e.g. the ingress controller.
+    backendIngressFrom: []
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraEnv: {} # LOG_LEVEL and LOG_FORMAT only
+  podSecurityContext: *defaultPodSecurityContext
+  securityContext: *defaultSecurityContext
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+  networkPolicy:
+    enabled: null # Choose true or false explicitly when enabling metrics.
+    monitoringNamespace: monitoring
+    podLabels: {} # Empty permits all pods in that namespace.
+
 worker:
+  # Optional worker-only mounts. Select endpoints with extraEnv.SDAT_TRANSPORTS.
+  sdat:
+    credentialsSecret: ""
+    gatewayClaim: ""
   replicaCount: 1
   image:
     repository: ghcr.io/splattner/openzev-backend
@@ -141,8 +183,7 @@ worker:
   affinity: {}
   extraEnv: {}
 
-# Exactly one Beat scheduler must run for a release. Multiple replicas would
-# enqueue every periodic task more than once at each tick.
+# Multiple Beat schedulers would enqueue each periodic task more than once.
 beat:
   enabled: true
   replicaCount: 1
@@ -156,8 +197,6 @@ beat:
     - config
     - --quiet
     - beat
-    - --scheduler
-    - django_celery_beat.schedulers:DatabaseScheduler
   podAnnotations: {}
   podSecurityContext: *defaultPodSecurityContext
   securityContext: *defaultSecurityContext

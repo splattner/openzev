@@ -1,4 +1,11 @@
-import type { ShortDateFormat } from '../../types/api'
+import { formatShortDate } from '../../lib/appSettings'
+import type { AppSettings, ShortDateFormat } from '../../types/api'
+
+/** A one-day version or gap needs only one date. */
+export function validityRange(from: string, to: string, settings: AppSettings): string {
+    const start = formatShortDate(from, settings)
+    return from === to ? start : `${start} – ${formatShortDate(to, settings)}`
+}
 
 export type DatePart = { text: string, strong: boolean }
 

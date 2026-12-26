@@ -1,5 +1,5 @@
 import { isAxiosError } from 'axios'
-import { formatApiError, splitIndexedErrors } from '../../lib/api/errors'
+import { isErrorMetadata, splitIndexedErrors, translateApiError } from '../../lib/api/errors'
 import { formatShortDate } from '../../lib/appSettings'
 import type { AppSettings, DynamicTariffSource, TariffValidationError } from '../../types/api'
 import { MONTH_KEYS } from './recurrence'
@@ -26,6 +26,12 @@ export const tariffErrorKeys: Record<string, string> = {
   premium_settlement_required: 'premiumSettlementRequired',
   premium_quarterly_source: 'premiumQuarterlySource',
   rmp_source_mode: 'rmpSourceMode',
+  fixed_share_local_only: 'fixedShareLocalOnly',
+  fixed_share_price: 'fixedSharePrice',
+  fixed_share_only: 'fixedShareOnly',
+  producer_share_required: 'producerShareRequired',
+  fixed_share_local_overlap: 'fixedShareLocalOverlap',
+  fixed_share_feed_in_overlap: 'fixedShareFeedInOverlap',
   premium_base_overlap: 'premiumBaseOverlap',
   premium_add_on: 'premiumAddOn',
   add_on_feed_in_only: 'addOnFeedInOnly',
@@ -111,6 +117,9 @@ const fieldKeys: Record<string, string> = {
   energy_type: 'pages.tariffs.form.energyType', dynamic_source: 'pages.tariffs.form.dynamicSource',
   minimum_price_chf_per_kwh: 'pages.tariffs.form.minimumPrice',
   feed_in_pricing_mode: 'pages.tariffs.form.feedInPricingMode', rmp_source: 'pages.tariffs.form.rmpSource',
+  include_feed_in_add_ons: 'pages.tariffs.form.includeAddOns',
+  producer_share_percent: 'pages.tariffs.form.producerShare', local_zero_floor: 'pages.tariffs.form.localFloor',
+  grid_price_cap_percent: 'pages.tariffs.form.priceCap',
   feed_in_role: 'pages.tariffs.form.feedInRole',
   feed_in_settlement_confirmed: 'pages.tariffs.form.settlementConfirmation',
   price_chf_per_kwh: 'pages.tariffs.form.pricePerKwh', percentage: 'pages.tariffs.form.percentage',
@@ -126,6 +135,7 @@ const fieldKeys: Record<string, string> = {
 }
 
 const parameterKeys: Record<string, string[]> = {
+  fixed_share_local_overlap: ['name', 'date'], fixed_share_feed_in_overlap: ['name', 'other', 'date'],
   duplicate_date: ['name', 'date'], premium_base_overlap: ['name', 'date'], name_exists: ['name'], overlap: ['name'], series_identity: ['name'],
   source_in_use: ['tariff_count', 'community_count'],
   confirmation_mismatch: ['name'], host_unresolved: ['host'], http_status: ['status'], document_size: ['size'],
@@ -256,12 +266,15 @@ export function formatDynamicFetchError(source: Pick<DynamicTariffSource, 'last_
 }
 
 export function formatTariffError(error: unknown, fallback: string, t: Translate, settings?: AppSettings): string {
-  if (!isAxiosError(error) || error.response?.data == null) return formatApiError(error, fallback)
-  return formatTariffErrorData(error.response.data, fallback, t, settings)
+  if (!isAxiosError(error)) return fallback
+  return formatTariffErrorData(error.response?.data, fallback, t, settings)
 }
 
 export function formatTariffErrorData(data: unknown, fallback: string, t: Translate, settings?: AppSettings): string {
-  if (data !== null && typeof data === 'object' && 'validation_errors' in data) {
+  if (data === null || typeof data !== 'object') return fallback
+  const translated = translateApiError(data, t)
+  if (translated) return translated
+  if ('validation_errors' in data) {
     const entries = codedErrors(data.validation_errors)
     if (entries?.length) {
       return [...new Set(entries.map(entry => formatCodedError(entry, t, settings)))].filter(Boolean).join(' ') || fallback
@@ -275,7 +288,7 @@ export function formatTariffErrorData(data: unknown, fallback: string, t: Transl
           ? t('pages.tariffs.bandEntry.band', { number: index + 1 }) : context))
     } else if (value !== null && typeof value === 'object') {
       for (const [key, entry] of Object.entries(value)) {
-        if (key === 'validation_errors' || (value === data && key === 'code')) continue
+        if (key === 'validation_errors' || (value === data && isErrorMetadata(value, key))) continue
         collect(entry, ['detail', 'error', 'non_field_errors', '__all__'].includes(key) ? '' : key, context)
       }
     } else if (typeof value === 'string' && value.trim()) {

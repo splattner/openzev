@@ -15,7 +15,7 @@
 
 ## 1. Problem and outcome
 
-A community (ZEV) must be movable between OpenZEV instances as one self-contained
+A community (ZEV) must be movable between openZEV instances as one self-contained
 archive: its settings, participants, metering points and assignments, tariffs,
 meter readings, and billing history. The previous tariff-only JSON transfer is
 replaced — an export with only the Tariffs section selected does what it used to
@@ -38,7 +38,7 @@ copy, not an in-place restore (see `docs/user-guide/17-zev-transfer.md`).
   validated by the ZIP container itself).
 - In-place restore; audit events / import logs do not travel.
 - Account references (participant `user` link; formerly `Zev.owner`) and access grants
-  (`ZevAccessGrant`, #761) — never exported.
+  (`ZevAccessGrant`, #761), teams, memberships and `Party.team` — never exported.
 - Email/PDF templates from the admin console (instance-wide, not ZEV data).
 
 ## 3. Actors, permissions, and ZEV scope
@@ -117,7 +117,38 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 14`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}`.
+`FORMAT_VERSION = 18`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}`.
+
+Version 18 adds `grid_price_cap_percent` to `TARIFF_FIELDS`. Older tariffs have no cap.
+
+Version 17 adds `producer_share_percent`, `include_feed_in_add_ons` and
+`local_zero_floor` to `TARIFF_FIELDS`.
+Older tariffs default to null and false. Import applies the tariff model’s
+[fixed-share rules](2026-12-fixed-share-local.md). Version 17 also carries the
+nullable `is_local_sale` flag in `INVOICE_ITEM_FIELDS`. It stays null for
+older invoice items.
+
+Version 16 carries the ZEV’s `qr_creditor_number` and `scor_enabled`. It requires
+`reference_type`, `payment_reference` and `payment_iban` on every invoice record.
+A duplicate structured reference on the same account rejects the import.
+Draft issuer IDs are remapped to the imported parties so that the approval
+guard can identify the original creditor. Issued copies remain frozen.
+The conflicting archive row carries the translated diagnostic code
+`duplicate_payment_reference` under `__all__` with empty parameters.
+When an archive omits the ZEV’s SCOR preference, the import leaves SCOR disabled.
+Earlier invoice records without reference fields default to NON and empty
+payment reference and account fields.
+
+Version 15 adds the nullable `anonymized_at` timestamp to participant rows.
+Older archives without it import as ordinary memberships. Older readers must
+reject version 15 to avoid making a placeholder linkable to an account that
+could then read retained documents. The original documents still travel in
+their selected sections. Version 15 also preserves `Charge.billing_revision`
+and nullable `InvoiceItem.charge_revision` UUIDs unchanged, independently of
+remapped row IDs. A charge missing a selected bearer gets a fresh revision.
+Older charges receive fresh UUIDs and older items remain unattributed.
+Import times cannot establish charge settlement.
+
 Version 14 adds the boolean `feed_in_settlement_confirmed` to `TARIFF_FIELDS`.
 The declaration belongs to the transferred tariff version. Without it the model
 defaults to false. Floor tariffs still import and clear any confirmation.
@@ -127,7 +158,8 @@ To recover billing history separately, import participants and invoices without
 tariffs. The destination must already have the BFE market-price source (§6).
 `DynamicTariffTransferTests` covers invoice recovery with both evidence rows
 even when market refresh is disabled, the format 13 ordinary tariff import and
-premium refusal, and the format 14 round trip.
+premium refusal, the format 14 import with confirmed tariffs and no participant
+markers, and the current format round trip.
 
 Version 13 adds `feed_in_role` (`base` or `add_on`) to `TARIFF_FIELDS`; older
 archives import every tariff as `base`. Tariff validation, including the
@@ -208,7 +240,7 @@ names its party by archive `party_id` instead of carrying its name, contact and
 address. `PARTY_FIELDS = (kind, title, first_name, last_name, organisation_name,
 name_addition, email, phone, address_line1, address_line2, postal_code, city,
 notes)`; `PARTY_ROLE_FIELDS = (role, valid_from, valid_to)`; `PARTICIPANT_FIELDS =
-(valid_from, valid_to, notes, allocation_weight)`. Importing versions 1–4 reads
+(anonymized_at, valid_from, valid_to, notes, allocation_weight)`. Importing versions 1–4 reads
 `LEGACY_PARTICIPANT_FIELDS` (the party fields flat on each participant, `kind`,
 `organisation_name`, `name_addition` optional) and gives every participant a
 party of its own and no roles. The manifest counts `parties` and `party_roles`
@@ -493,6 +525,8 @@ way readings require.
   (500).
 - A non-object entry inside a point's `assignments` (e.g. `[null]` or a string)
   raises `ArchiveError` rather than crashing on `raw.get(...)`.
+- A participant whose `valid_to` precedes `valid_from` fails model validation.
+  The importer reports the `valid_to` error under `participants` and rolls back the import.
 - Duplicate participant source ids are rejected (reported per entry) instead of
   silently rewiring every assignment and invoice to the last match.
 - For a [flat/timed overlap](2026-03-tariffs-and-billing-engine.md#32c-tariffs-with-more-than-two-bands),
@@ -590,6 +624,10 @@ The route/history policy is described in `2026-03-community-and-access.md` §9.2
 ### `frontend/src/features/zev/ZevImportModal.tsx`
 
 - Opened from `/admin/zevs` (Platform → Overview → ZEVs).
+- When inspection or import is [rate limited](2026-12-api-error-codes.md),
+  the dialog shows a localized retry message with the delay when available.
+  A 413 asks for a smaller file. Connection and server failures show a request
+  failure even when inspection could not read the archive.
 - Uploads the zip, calls `inspect-archive` first, shows per-section row counts
   and a name field, then submits `import-archive` with the chosen sections;
   per-entry errors are listed from the response body. Section, entry label and error
@@ -698,7 +736,7 @@ at 50 but the total is not; non-object assignment refused, not a crash;
 duplicate invoice numbers reported, not a crash; manifest missing counts
 refused; manifest with a non-integer count refused; manifest missing a count
 for a declared section refused; manifest with a non-object
-`source_zev` refused; duplicate participant source ids rejected.
+`source_zev` refused. Duplicate participant source ids and reversed membership dates reject the archive.
 
 **`BuildingTransferTests`** (format 6, `test_transfer.py`): buildings, the points' buildings and a
 landowner's building survive a round trip; a format-5 rewrite applies the participant-address rule;
@@ -761,8 +799,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests`: `FORMAT_VERSION == 14`; `SUPPORTED_FORMAT_VERSIONS ==
-{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}`; `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that exports use version 18, that imports support
+versions 1 through 18, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not

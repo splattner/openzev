@@ -6,21 +6,23 @@ using WeasyPrint.
 from datetime import date
 from decimal import Decimal
 
-from django.template.loader import render_to_string
-from django.template import Template, Context
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from accounts.models import AppSettings, VatRate
 from .band_labels import band_description
-from .contract_translations import CONTRACT_TRANSLATIONS
+from .contract_translations import CONTRACT_TRANSLATIONS, promise_grid_limit
 from .dates import format_date_value
 from .document_parties import issuer_context
+from .pdf import _render_template
 from .pdf_render import render_pdf
-from .tariff_pricing import percentage_band_rows
+from .tariff_pricing import fixed_share_row, percentage_band_rows
 
-from tariffs.display_pricing import display_grid_base_summary
-from tariffs.models import BillingMode, EnergyType, PeriodType
-from zev.models import MeteringPointType
+from tariffs.display_pricing import build_tariff_display_summaries, display_grid_base_summary
+from tariffs.pricing import is_active
+from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, PeriodType
+from zev.access import lock_zevs
+from zev.models import MeteringPointType, Participant
 
 CONTRACT_TEMPLATE_NAME = "contracts/participant_contract_pdf.html"
 
@@ -29,11 +31,11 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
     """Return a list of display rows for all active local energy tariffs of the ZEV.
 
     Each row: {"name", "rate_rp", "rate_description", "pct", "unit",
-    "valid_from", "valid_to", "validity", "notes", "rate_note"}. For percentage-of-energy
-    tariffs the effective price is computed from the active GRID energy tariffs
-    and the calculation formula is included; unit is empty when no grid base
-    price exists (a bare percentage for no static base, or a dash for unavailable
-    dynamic prices). rate_note describes the dynamic summary's coverage. validity is the
+    "valid_from", "valid_to", "validity", "notes", "rate_note"}, plus "fixed_share" and "cap"
+    for a fixed producer share. For percentage-of-energy tariffs the effective price is
+    computed from the active GRID energy tariffs and the calculation formula is included;
+    unit is empty when no grid base price exists (a bare percentage for no static base, or a
+    dash for unavailable dynamic prices). rate_note describes the dynamic summary's coverage. validity is the
     formatted validity span (open-ended tariffs render via tr["tariff_valid_open"]);
     notes forwards Tariff.notes so a configured reference product can be
     printed in clause 5. Tariffs are filtered against ``as_of`` so a re-download
@@ -44,24 +46,13 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
     # Fetch all tariffs once and partition in Python. The grid base price for
     # percentage tariffs is shared by every local tariff, so it is computed a
     # single time instead of once per percentage row.
-    tariffs = list(zev.tariffs.prefetch_related("periods").all())
+    tariffs = list(zev.tariffs.select_related("dynamic_source", "rmp_source").prefetch_related("periods"))
 
-    def _active(t, *, local):
-        if t.valid_from > as_of or (t.valid_to is not None and t.valid_to < as_of):
-            return False
-        return t.energy_type == (EnergyType.LOCAL if local else EnergyType.GRID)
-
-    local_tariffs = [
-        t for t in tariffs
-        if _active(t, local=True)
-        and t.billing_mode in (BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY)
-    ]
-    grid_tariffs = [
-        t for t in tariffs
-        if _active(t, local=False) and t.billing_mode == BillingMode.ENERGY
-    ]
-
-    grid_base = display_grid_base_summary(grid_tariffs, as_of=as_of)
+    active = [t for t in tariffs if is_active(t, as_of)]
+    local_tariffs = [t for t in active if t.energy_type == EnergyType.LOCAL and t.billing_mode in ENERGY_BILLING_MODES]
+    grid_tariffs = [t for t in active if t.is_grid_component()]
+    summaries = build_tariff_display_summaries(active, as_of=as_of)
+    grid_base = display_grid_base_summary(grid_tariffs, as_of=as_of, dynamic_summaries=summaries.dynamic_prices)
     grid_sum_chf = grid_base.price_chf_per_kwh
 
     rp_unit = tr.get("tariff_rp_unit", "Rp./kWh")
@@ -84,6 +75,14 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
             "notes": tariff.notes,
         }
 
+        if tariff.billing_mode == BillingMode.FIXED_SHARE:
+            label, note, amount = fixed_share_row(tariff, summaries.fixed_shares[tariff.pk], date_pattern)
+            rows.append({
+                **base_row, "rate_rp": amount or tr["tariff_none"], "rate_description": label,
+                "pct": None, "unit": rp_unit if amount else "", "rate_note": note, "fixed_share": True,
+                "cap": tariff.grid_price_cap_percent,
+            })
+            continue
         if tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
             note_key = {
                 "complete": "tariff_dynamic_average_note",
@@ -235,14 +234,25 @@ def _build_contract_context(participant, document_id: str | None = None,
     tariff_rule = None
     tariff_pct_line = None
     tariff_reference_product = None
+    can_exceed_grid = False
     if first_tariff_row:
-        if first_tariff_row["pct"]:
+        if first_tariff_row.get("fixed_share"):
+            tariff_rule = f'{first_tariff_row["rate_description"]}. {tr["fixed_share_vat"][zev.vat_mode]}'
+            if (cap := first_tariff_row["cap"]) is None:
+                can_exceed_grid = True
+                tr["info_tariff_text"] = tr["fixed_share_info"]
+            else:
+                tr["info_tariff_text"] = tr["fixed_share_info_capped"].format(cap=f"{cap:.2f}")
+            tariff_pct_line = first_tariff_row["rate_note"]
+        elif first_tariff_row["pct"]:
             pct = first_tariff_row["pct"]
             tariff_rule = tr["clause_tariff_rule_pct"].format(pct=pct)
             tariff_pct_line = tr["tariff_pct_of"].format(pct=pct)
         else:
             tariff_rule = tr["clause_tariff_rule_flat"]
         tariff_reference_product = first_tariff_row["notes"] or None
+    if not can_exceed_grid:
+        promise_grid_limit(tr)
 
     # Effective participation start: earliest metering-point assignment start,
     # falling back to the participant's own validity start.
@@ -289,12 +299,7 @@ def _render_contract_html(participant, document_id: str | None = None,
                           as_of: date | None = None) -> str:
     """Render the contract HTML for a participant (DB override wins)."""
     context = _build_contract_context(participant, document_id=document_id, as_of=as_of)
-    # Import here to avoid circular imports at module load time
-    from .models import PdfTemplate
-    record = PdfTemplate.objects.filter(template_name=CONTRACT_TEMPLATE_NAME).first()
-    if record:
-        return Template(record.content).render(Context(context))
-    return render_to_string(CONTRACT_TEMPLATE_NAME, context)
+    return _render_template(CONTRACT_TEMPLATE_NAME, context)
 
 
 def generate_contract_pdf(participant, document_id: str | None = None) -> bytes:
@@ -304,40 +309,6 @@ def generate_contract_pdf(participant, document_id: str | None = None) -> bytes:
     go through :func:`issue_contract_pdf`, which freezes a versioned snapshot.
     """
     return render_pdf(_render_contract_html(participant, document_id=document_id))
-
-
-def _record_number_gap(participant, skipped_number, reused_issue, issued_by):
-    """Audit a document number that was minted but never used.
-
-    Happens when two concurrent issuances race for identical content: both
-    mint a number under the Zev lock, but the second reuses the snapshot the
-    first committed, leaving a gap in the per-ZEV sequence (e.g. ``0001``
-    then ``0003``). The gap is accepted — never papered over by reusing
-    numbers — but recorded so the sequence stays explainable.
-    """
-    from audit.models import AuditActionCategory, AuditEventSource
-    from audit.services import record_audit_event
-
-    record_audit_event(
-        action_category=AuditActionCategory.PARTICIPANT,
-        action_type="contract.number_gap",
-        target_type="zev.Participant",
-        target_id=str(participant.pk),
-        target_display=participant.full_name,
-        summary=(
-            f"Contract number {skipped_number} minted but unused "
-            f"(identical snapshot v{reused_issue.version} reused); accepted sequence gap."
-        ),
-        user=issued_by,
-        zev=participant.zev,
-        source=AuditEventSource.SYSTEM,
-        metadata={
-            "zev_id": str(participant.zev_id),
-            "skipped_document_number": skipped_number,
-            "reused_version": reused_issue.version,
-            "reused_document_number": reused_issue.document_number,
-        },
-    )
 
 
 def issue_contract_pdf(participant, issued_by=None) -> tuple:
@@ -372,36 +343,19 @@ def issue_contract_pdf(participant, issued_by=None) -> tuple:
         )
         return sha256(html.encode("utf-8")).hexdigest() == issue.context_hash
 
-    latest = ContractIssue.objects.filter(participant=participant).order_by("-version").first()
-    if latest and _matches_issue(latest):
-        return latest, False
-
-    # Number minting and issue creation share one transaction. The number is
-    # minted under a row lock (see Zev.next_contract_number), which serializes
-    # concurrent issuances for the same ZEV. ``latest`` is re-read and
-    # re-compared under that lock — before minting and again after it — so a
-    # competing issuance that committed while we waited is either reused
-    # (identical content mints no redundant version) or taken into account for
-    # the next version. A lost race can never collide on ``(participant,
-    # version)``. If rendering or creation fails, the counter bump rolls back
-    # with it.
     with transaction.atomic():
+        # Take the numbering lock before rendering. Participant removal takes
+        # this same ZEV lock, so even a stale request sees the final recipient,
+        # and an issuance that committed while we waited is the latest below.
+        lock_zevs(zev)
+        participant = Participant.objects.filter(pk=participant.pk, zev=zev, anonymized_at__isnull=True).first()
+        if participant is None:
+            raise ValidationError("A removed or anonymised participant cannot receive a new contract.")
         latest = ContractIssue.objects.filter(participant=participant).order_by("-version").first()
         if latest and _matches_issue(latest):
             return latest, False
         year = issue_date.year
         document_number = zev.next_contract_number(year=year)
-        # Re-read after minting: the Zev row lock serializes issuances, so any
-        # competing issue that committed while we waited is visible now. A
-        # competitor that landed the identical document is reused (no redundant
-        # version; the unused counter bump is an accepted number gap, written
-        # to the audit stream so the sequence is explainable); a competitor
-        # with different content is taken into account for the version
-        # derivation below.
-        latest = ContractIssue.objects.filter(participant=participant).order_by("-version").first()
-        if latest and _matches_issue(latest):
-            _record_number_gap(participant, document_number, latest, issued_by)
-            return latest, False
         html = _render_contract_html(participant, document_id=document_number, as_of=issue_date)
         digest = sha256(html.encode("utf-8")).hexdigest()
 

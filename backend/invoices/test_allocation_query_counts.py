@@ -1,17 +1,8 @@
-"""Per-consumer query-count guards for the shared allocation service (ADR 0013).
+"""Guard against per-reading or per-participant queries (ADR 0013).
 
-The allocation pattern is "single fetch, then resolve in Python": each
-consumer runs one ``AssignmentWindows`` query and resolves holders in Python.
-The actual invariant — one fetch, not one per reading or per participant — is
-pinned exactly in ``test_assignment_windows_resolved_in_a_single_fetch``.
-
-The whole-consumer counts that follow assert *upper bounds*: they catch a
-future change silently adding queries (N+1) to the billing path while leaving
-room to *remove* a query (an improvement) without churning this file.
-
-Bounds cover SQLite and PostgreSQL on the shared multi-meter reconciliation
-fixture; generation also takes ZEV key-share and billing-input advisory locks
-on PostgreSQL.
+Require exactly one assignment-window fetch. Use upper bounds elsewhere
+so a query reduction needs no test change. PostgreSQL invoice generation
+also acquires ZEV and billing-input locks.
 """
 from datetime import date
 from decimal import Decimal

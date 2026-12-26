@@ -20,8 +20,9 @@ class WorkerWarmupTests(SimpleTestCase):
 
     def test_wsgi_import_loads_views_and_stays_fork_safe(self):
         """A fresh interpreter, as gunicorn's master: importing the WSGI module
-        loads the URLconf and its views, but leaves no database connection open and
-        starts no thread, which forked workers would otherwise share."""
+        loads the URLconf, its views and the SDAT schemas, but leaves no database
+        connection open and starts no thread, which forked workers would otherwise
+        share."""
         env = os.environ.copy()
         env.update(
             DJANGO_SETTINGS_MODULE="config.settings",
@@ -35,9 +36,11 @@ class WorkerWarmupTests(SimpleTestCase):
                 "-c",
                 "import json, sys, threading, config.wsgi; "
                 "from django.conf import settings; from django.db import connections; "
+                "from metering.importers.sdat_schema import E66_SCHEMAS; "
                 "print(json.dumps({"
                 "'urlconf': settings.ROOT_URLCONF in sys.modules, "
                 "'views': 'invoices.views' in sys.modules, "
+                "'schemas': [s._schema is not None for s in E66_SCHEMAS.values()], "
                 "'db': [c.alias for c in connections.all() if c.connection is not None], "
                 "'threads': threading.active_count()}))",
             ],
@@ -51,5 +54,5 @@ class WorkerWarmupTests(SimpleTestCase):
 
         self.assertEqual(
             json.loads(result.stdout.strip().splitlines()[-1]),
-            {"urlconf": True, "views": True, "db": [], "threads": 1},
+            {"urlconf": True, "views": True, "schemas": [True, True], "db": [], "threads": 1},
         )

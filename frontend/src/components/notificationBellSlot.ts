@@ -1,4 +1,4 @@
 import { createContext, type RefCallback } from 'react'
 
-// A page with a scope line can offer an in-flow home for the shell's desktop bell.
+// Pages can place the desktop bell beside the community name.
 export const NotificationBellSlot = createContext<RefCallback<HTMLDivElement> | null>(null)

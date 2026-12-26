@@ -7,28 +7,31 @@ be unit-tested independently of DRF.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from django.db import connection
-from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Window
+from django.db.models import Exists, F, OuterRef, Q, Subquery, Window
 from django.db.models.functions import RowNumber, TruncDate
 from django.utils.timezone import localdate
 
 from allocation.read_model import community_allocation_readings
 from allocation.validity import business_tz, civil_date, is_active_during, period_start_dt, period_window
-from metering.models import MeterReading, ReadingResolution
+from metering.coverage import ReadingDays, reading_days
+from metering.models import ReadingResolution
 from tariffs.dynamic.fetch import coverage_gaps
 from tariffs.dynamic.models import DynamicTariffSource
-from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory
-from tariffs.pricing import DynamicSeries, is_active, quarter_bounds, quarterly_reference_price
+from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, Tariff, TariffCategory
+from tariffs.pricing import DynamicSeries, fixed_share_inputs, is_active, is_statutory_premium, quarter_bounds, quarterly_reference_price
 from zev.models import PARTY_NAME_FIELDS, MeteringPoint, MeteringPointAssignment, Participant
 from zev.iban import is_valid_iban
+from zev.parties import issuers_on
 
 from .charges import CHARGE_SORT_ORDER, bearers_among, split_charge
+from .document_parties import draft_needs_regeneration
+from .payment_reference import payment_address_error
 from .models import Charge, EmailLog, Invoice, InvoiceItem, InvoiceReadingImpact, InvoiceStatus
 from .overlap import InvoiceOverlap, covering_invoice, load_overlaps, replacement_blockers, spans_cover
 
@@ -105,7 +108,7 @@ def _history_anchor(zev) -> date:
 
 def _billing_participant_ids(participants: Iterable[Participant], start: date, end: date) -> set[UUID]:
     """In-memory equivalent of participants.for_billing_period for the preloaded history."""
-    return {p.id for p in participants if is_active_during(p, start, end)}
+    return {p.id for p in participants if p.anonymized_at is None and is_active_during(p, start, end)}
 
 
 def resolve_cockpit_period(zev, today: date | None = None) -> tuple[date, date] | None:
@@ -122,7 +125,7 @@ def resolve_cockpit_period(zev, today: date | None = None) -> tuple[date, date] 
 
     participants = list(
         zev.participants.for_billing_period(anchor, today)
-        .select_related(None).only("id", "zev_id", "valid_from", "valid_to").order_by()
+        .select_related(None).only("id", "zev_id", "valid_from", "valid_to", "anonymized_at").order_by()
     )
 
     # Invoices cover only their exact (start, end) — a January invoice must
@@ -178,6 +181,7 @@ class StepResult:
     count: int
     total: int | None = None
     failed: int | None = None
+    unconfirmed: int | None = None
     detail: str | None = None
     link: str | None = None
     # Structured fields the UI localizes from; `detail` is the English fallback.
@@ -185,24 +189,11 @@ class StepResult:
 
 
 def _load_energy_tariffs(zev) -> list[Tariff]:
-    """Energy-mode and percentage tariffs with their price bands.
-
-    A dynamic tariff is included regardless of ``category``: #530's own
-    mapping table files a dynamic *grid* series under ``grid_fees`` rather
-    than ``energy``, and the engine's ``TariffResolver`` prices it there too
-    — it buckets purely on ``billing_mode``/``energy_type`` with no category
-    filter (``engine.py`` builds it from every tariff of the ZEV). Excluding
-    those tariffs here would let readiness report "ok" for a period the
-    engine then refuses to generate, because a gap in a dynamic series is a
-    hard error (``DynamicPriceGapError``), not a silent zero. A static
-    tariff keeps the existing ``category=ENERGY`` restriction — that is a
-    separate, pre-existing limitation this fix does not touch.
-    """
+    """Load direct and percentage tariffs in every category, as the resolver does."""
     return list(
         Tariff.objects.filter(
-            Q(category=TariffCategory.ENERGY) | Q(dynamic_source_id__isnull=False),
             zev=zev,
-            billing_mode__in=[BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY],
+            billing_mode__in=ENERGY_BILLING_MODES,
         ).prefetch_related("periods")
     )
 
@@ -292,8 +283,8 @@ def _uncovered_tariff_days(
     dynamic_uncovered: dict | None = None,
     reference_missing: dict | None = None,
     coarse_days: set[date] | None = None,
-) -> tuple[list[date], set[str]]:
-    """Days the billing engine cannot price end-to-end and the dynamic pricing issues found.
+) -> tuple[list[date], set[str], dict]:
+    """Days the billing engine cannot price end-to-end and the pricing and configuration issues found.
 
     Every configured energy type — direct or percentage — must be priced every
     day: a priced tariff of one type must not mask a missing one of another.
@@ -305,60 +296,75 @@ def _uncovered_tariff_days(
     """
     dynamic_uncovered = dynamic_uncovered or {}
     reference_missing = reference_missing or {}
-    needed_types = {t.energy_type for t in energy_tariffs} | {
-        t.energy_type for t in pct_tariffs
+    tariffs = [*energy_tariffs, *pct_tariffs]
+    # Static charges outside Energy can supply a grid base or conflict with a
+    # premium without requiring that energy type throughout unrelated periods.
+    needed_types = {
+        t.energy_type for t in energy_tariffs if t.category == TariffCategory.ENERGY or t.dynamic_source_id
     }
-    if not needed_types:
-        return [], set()
+    needed_types.update(t.energy_type for t in pct_tariffs)
+    problems = {}
     issues: set[str] = set()
     missing_tariff = False
     coarse_days = coarse_days or set()
     today = localdate(timezone=business_tz())
     # Once per call, not per day: ``periods.all()`` clones a queryset each time.
-    banded = {t.pk for t in (*energy_tariffs, *pct_tariffs) if len(t.periods.all()) > 0}
+    banded = {t.pk for t in tariffs if len(t.periods.all()) > 0}
+    bases = [t for t in tariffs if t.is_feed_in_base()]
     uncovered: list[date] = []
     day = start
     while day <= end:
-        priced: set = set()
+        covered: set = set()
         unpriced_dynamic: set = set()
+        invalid = False
         for t in energy_tariffs:
             if not is_active(t, day):
                 continue
+            if t.billing_mode == BillingMode.FIXED_SHARE:
+                _, problem = fixed_share_inputs(t, [a for a in tariffs if is_active(a, day)], banded)
+                if problem:
+                    issues.add(problem)
+                    invalid = True
+                covered.add(EnergyType.LOCAL)
+                continue
+            if is_statutory_premium(t):
+                other = next((b for b in bases if b.pk != t.pk and is_active(b, day)), None)
+                if other:
+                    problems.setdefault("premium_overlap", {
+                        "tariff_name": t.name, "other_name": other.name, "overlap_from": day.isoformat(),
+                    })
+                    invalid = True
             if t.dynamic_source_id:
                 gaps = _dynamic_price_issues(t, day, dynamic_uncovered, reference_missing, coarse_days, today)
                 if gaps:
                     issues.update(gaps)
                     unpriced_dynamic.add(t.energy_type)
-                else:
-                    priced.add(t.energy_type)
-            elif t.pk in banded:
-                priced.add(t.energy_type)
-        covered = priced - unpriced_dynamic
-        pct_active = [
-            t
-            for t in pct_tariffs
-            if is_active(t, day) and t.pk in banded
-        ]
-        # A percentage tariff prices its own type through the grid rate: when
-        # the grid is priced it covers its type, otherwise the grid itself
-        # becomes an additional missing type for that day.
-        day_needed = needed_types
-        if pct_active and EnergyType.GRID in covered:
-            covered = covered | {t.energy_type for t in pct_active}
-        elif pct_active:
-            day_needed = needed_types | {EnergyType.GRID}
-        if unpriced_dynamic or day_needed - covered:
+                    invalid = True
+                    continue
+            elif t.pk not in banded:
+                continue
+            covered.add(t.energy_type)
+        pct_types = set()
+        for t in pct_tariffs:
+            if not is_active(t, day):
+                continue
+            if t.pk in banded:
+                pct_types.add(t.energy_type)
+            elif t.energy_type == EnergyType.FEED_IN:
+                problems.setdefault("missing_feed_in_bands", t.name)
+                invalid = True
+        missing_base = bool(pct_types) and EnergyType.GRID not in covered
+        missing_types = needed_types - (covered | pct_types)
+        if not covered or invalid or missing_base or missing_types:
             uncovered.append(day)
-            # Distinguish a missing tariff from a missing series. A percentage
-            # tariff depends on its grid base, already included in day_needed.
-            configured = priced | unpriced_dynamic | {t.energy_type for t in pct_active}
-            if day_needed - configured:
+            # A dynamic series gap is distinct from an absent tariff.
+            if missing_types - unpriced_dynamic or (missing_base and EnergyType.GRID not in unpriced_dynamic):
                 missing_tariff = True
         day += timedelta(days=1)
     if issues and missing_tariff:
         # Keep the original warning for periods with only configuration gaps.
         issues.add("tariff_missing")
-    return uncovered, issues
+    return uncovered, issues, problems
 
 
 def _tariffs_step_from_list(
@@ -381,7 +387,7 @@ def _tariffs_step_from_list(
             link=tariffs_link,
         )
 
-    uncovered_days, issues = _uncovered_tariff_days(
+    uncovered_days, issues, problems = _uncovered_tariff_days(
         energy, pct, period_start, period_end, dynamic_uncovered, reference_missing, coarse_days,
     )
     if not uncovered_days:
@@ -398,9 +404,13 @@ def _tariffs_step_from_list(
 
     visible = ranges[:4]
     extra = max(0, len(ranges) - len(visible))
-    detail = ("Incomplete tariff pricing: " if issues else "No energy tariff covers: ") + ", ".join(
+    detail = ("Incomplete tariff pricing: " if issues or problems else "No energy tariff covers: ") + ", ".join(
         _fmt_range_str(r["from"], r["to"]) for r in visible
     ) + ("…" if extra else "")
+    if overlap := problems.get("premium_overlap"):
+        detail += f'. Change the overlapping dates of "{overlap["tariff_name"]}" and "{overlap["other_name"]}".'
+    elif name := problems.get("missing_feed_in_bands"):
+        detail += f'. Add percentage bands to "{name}".'
     return StepResult(
         "tariffs",
         "warn",
@@ -408,7 +418,7 @@ def _tariffs_step_from_list(
         total=(period_end - period_start).days + 1,
         detail=detail,
         detail_data={
-            "ranges": visible, "more_ranges": extra,
+            "ranges": visible, "more_ranges": extra, **problems,
             **({"price_issues": sorted(issues)} if issues else {}),
         },
         link="/metering/imports" if "premium_reading_resolution" in issues else tariffs_link,
@@ -463,6 +473,8 @@ def step_to_dict(step: StepResult) -> dict:
         data["total"] = step.total
     if step.failed is not None:
         data["failed"] = step.failed
+    if step.unconfirmed is not None:
+        data["unconfirmed"] = step.unconfirmed
     if step.detail is not None:
         data["detail"] = step.detail
     if step.detail_data:
@@ -472,54 +484,13 @@ def step_to_dict(step: StepResult) -> dict:
     return data
 
 
-def reading_days(mp_ids, first: date, last: date) -> dict[UUID, set[date]]:
-    """Civil days from ``first`` to ``last`` with at least one reading, per metering point.
-
-    On PostgreSQL this is one index probe per point and day (``LIMIT 1`` on the
-    ``(point, timestamp, direction)`` index). Elsewhere the portable aggregate
-    (``TruncDate``, never ``timestamp__date``, ADR 0026) gives the same days.
-    """
-    if not mp_ids:
-        return {}
-    if connection.vendor == "postgresql":
-        with connection.cursor() as cursor:
-            cursor.execute(
-                f"""
-                SELECT r.mp, array_agg(g.day::date)
-                FROM unnest(%(mps)s::uuid[]) AS r(mp)
-                CROSS JOIN generate_series(%(first)s::date, %(last)s::date, interval '1 day') AS g(day)
-                CROSS JOIN LATERAL (
-                    SELECT 1 FROM {MeterReading._meta.db_table} m
-                    WHERE m.metering_point_id = r.mp
-                      AND m.timestamp >= g.day::date::timestamp AT TIME ZONE %(tz)s
-                      AND m.timestamp < (g.day::date + 1)::timestamp AT TIME ZONE %(tz)s
-                    LIMIT 1
-                ) AS hit
-                GROUP BY r.mp
-                """,
-                {"mps": [str(mp) for mp in mp_ids], "first": first, "last": last, "tz": business_tz().key},
-            )
-            return {mp_id: set(mp_days) for mp_id, mp_days in cursor.fetchall()}
-    start_dt, end_dt = period_window(first, last)
-    days: dict[UUID, set[date]] = {}
-    for mp_id, day in (
-        MeterReading.objects.filter(metering_point_id__in=mp_ids, timestamp__gte=start_dt, timestamp__lt=end_dt)
-        .annotate(day=TruncDate("timestamp", tzinfo=business_tz()))
-        .values_list("metering_point_id", "day")
-        .distinct()
-        .order_by()
-    ):
-        days.setdefault(mp_id, set()).add(day)
-    return days
-
-
 @dataclass
 class BulkData:
     meter_id_by_mp: dict[UUID, str]
     participants: dict[UUID, Participant]
     assignments: list[tuple[UUID, UUID, date, date | None]]  # (pid, mp, vf, vt)
-    readings: dict[UUID, set[date]]  # meter -> days with a reading
-    reading_counts: dict[UUID, dict[date, int]]  # meter -> {day: reading count}, meters with unassigned readings
+    readings: dict[UUID, ReadingDays]
+    unassigned: dict[UUID, dict[date, int]]  # meter -> day -> rows without a holder
     energy: list[Tariff]
     pct: list[Tariff]
     dynamic_uncovered: dict  # dynamic source id -> {uncovered day, ...}, span-wide
@@ -529,17 +500,17 @@ class BulkData:
     impacts: list[tuple]  # open reading impacts: (invoice id, pid, ps, pe, status, number, name, delivery id, created)
     coarse_days: set[date] = field(default_factory=set)
     charges: list[Charge] = field(default_factory=list)  # dated in the span, participants prefetched
-    # Draft invoices in the span: (invoice id, participant id, period start, period end, created_at)
-    drafts: list[tuple] = field(default_factory=list)
+    drafts: list[Invoice] = field(default_factory=list)
     # What each draft already bills as one-off charges: invoice id -> (lines, total)
     draft_charge_lines: dict = field(default_factory=dict)
+    draft_payment_address_issues: dict[UUID, dict] = field(default_factory=dict)
+    drafts_to_regenerate: set[UUID] = field(default_factory=set)
 
 
-def _newest_email_logs_qs(zev):
-    """The newest email log per invoice (statuses of live invoices only)."""
+def newest_email_attempts(logs):
+    """Latest attempt on each live invoice in the caller's scope."""
     return (
-        EmailLog.objects.filter(invoice__zev=zev)
-        .exclude(invoice__status__in=[InvoiceStatus.PAID, InvoiceStatus.CANCELLED])
+        logs.exclude(invoice__status__in=[InvoiceStatus.PAID, InvoiceStatus.CANCELLED])
         .annotate(
             _attempt_rank=Window(
                 expression=RowNumber(),
@@ -551,6 +522,29 @@ def _newest_email_logs_qs(zev):
     )
 
 
+def _draft_payment_issues(zev, drafts: list[Invoice]) -> tuple[dict[UUID, dict], set[UUID]]:
+    issuer_by_end = issuers_on(zev, {draft.period_end for draft in drafts})
+    regenerate = set()
+    issues = {}
+    for invoice in drafts:
+        issuer = issuer_by_end[invoice.period_end]
+        if draft_needs_regeneration(
+            invoice, zev.bank_iban, str(issuer.pk) if issuer else "", issuer.display_name if issuer else zev.name,
+        ):
+            regenerate.add(invoice.pk)
+        if invoice.reference_type == "NON":
+            continue
+        recipient = invoice.participant.party
+        missing = {}
+        if not _has_payment_address(issuer):
+            missing["issuer"] = issuer.display_name if issuer else None
+        if not _has_payment_address(recipient):
+            missing["recipient"] = recipient.display_name or invoice.invoice_number
+        if missing:
+            issues[invoice.pk] = missing
+    return issues, regenerate
+
+
 def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
     meter_id_by_mp = dict(
         MeteringPoint.objects.filter(zev=zev).values_list("id", "meter_id")
@@ -559,7 +553,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
     participants = {
         p.id: p
         for p in Participant.objects.filter(zev=zev).only(
-            "id", "valid_from", "valid_to", "allocation_weight", "party",
+            "id", "valid_from", "valid_to", "allocation_weight", "party", "anonymized_at",
             *(f"party__{name}" for name in PARTY_NAME_FIELDS),
         )
     }
@@ -568,31 +562,16 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         .values_list("participant_id", "metering_point_id", "valid_from", "valid_to")
     )
     readings = reading_days(mp_ids, span_start, span_end)
-    # Readings are counted only on meters with a reading no assignment covers (``_bulk_assignments``).
-    unheld_days = dict(readings)
+    unassigned = {mp_id: days.counts for mp_id, days in readings.items()}
     for _pid, mp_id, vf, vt in assignments:
-        unheld_days[mp_id] = {day for day in unheld_days.get(mp_id, ()) if day < vf or (vt is not None and day > vt)}
-    unheld = [mp_id for mp_id, days in unheld_days.items() if days]
+        if unassigned.get(mp_id):
+            unassigned[mp_id] = {
+                day: count for day, count in unassigned[mp_id].items()
+                if day < vf or (vt is not None and day > vt)
+            }
     start_dt, end_dt = period_window(span_start, span_end)
-    reading_counts: dict[UUID, dict[date, int]] = {}
-    if unheld:
-        # The database buckets the days (never ``timestamp__date``, ADR 0026),
-        # so only one row per meter and day reaches Python, not one per reading.
-        reading_rows = (
-            MeterReading.objects.filter(
-                metering_point_id__in=unheld,
-                timestamp__gte=start_dt,
-                timestamp__lt=end_dt,
-            )
-            .annotate(day=TruncDate("timestamp", tzinfo=business_tz()))
-            .values_list("metering_point_id", "day")
-            .annotate(count=Count("id"))
-            .order_by()
-        )
-        for mp_id, day, count in reading_rows:
-            reading_counts.setdefault(mp_id, {})[day] = count
     tariffs = _load_energy_tariffs(zev)
-    energy = [t for t in tariffs if t.billing_mode == BillingMode.ENERGY]
+    energy = [t for t in tariffs if t.billing_mode != BillingMode.PERCENTAGE_OF_ENERGY]
     pct = [t for t in tariffs if t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY]
     dynamic_source_ids = {t.dynamic_source_id for t in tariffs if t.dynamic_source_id}
     dynamic_uncovered = _dynamic_uncovered_days_by_source(dynamic_source_ids, span_start, span_end)
@@ -618,7 +597,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         span_start, span_end,
     )
     latest_email_status: dict[UUID, str] = {}
-    for invoice_id, status in _newest_email_logs_qs(zev).values_list(
+    for invoice_id, status in newest_email_attempts(EmailLog.objects.filter(invoice__zev=zev)).values_list(
         "invoice_id", "status"
     ):
         latest_email_status.setdefault(invoice_id, status)
@@ -626,12 +605,12 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         Invoice.objects.filter(
             zev=zev, status=InvoiceStatus.DRAFT,
             period_start__lte=span_end, period_end__gte=span_start,
-        ).values_list("id", "participant_id", "period_start", "period_end", "created_at")
+        ).select_related("participant__party").defer("recipient", "notes")
     )
     # A draft carries the charges dated in its own period, which may reach past
     # the span, so the charges are read over the drafts' reach too.
-    charge_start = min([span_start, *(draft[2] for draft in drafts)])
-    charge_end = max([span_end, *(draft[3] for draft in drafts)])
+    charge_start = min([span_start, *(draft.period_start for draft in drafts)])
+    charge_end = max([span_end, *(draft.period_end for draft in drafts)])
     charges = list(
         Charge.objects.filter(zev=zev, charge_date__gte=charge_start, charge_date__lte=charge_end)
         .prefetch_related("participants")
@@ -640,7 +619,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
     draft_charge_lines: dict = {}
     if drafts:
         for invoice_id, total in InvoiceItem.objects.filter(
-            invoice_id__in=[draft[0] for draft in drafts], sort_order=CHARGE_SORT_ORDER,
+            invoice_id__in=[draft.pk for draft in drafts], sort_order=CHARGE_SORT_ORDER,
         ).values_list("invoice_id", "total_chf"):
             lines, running = draft_charge_lines.get(invoice_id, (0, Decimal("0")))
             draft_charge_lines[invoice_id] = (lines + 1, running + total)
@@ -665,12 +644,13 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         .select_related("invoice__participant__party")
         .order_by("-created_at", "id")
     ]
+    address_issues, regenerate = _draft_payment_issues(zev, [draft for draft in drafts if draft.amount_due_chf > 0])
     return BulkData(
         meter_id_by_mp=meter_id_by_mp,
         participants=participants,
         assignments=assignments,
         readings=readings,
-        reading_counts=reading_counts,
+        unassigned=unassigned,
         energy=energy,
         pct=pct,
         dynamic_uncovered=dynamic_uncovered,
@@ -681,6 +661,8 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         charges=charges,
         drafts=drafts,
         draft_charge_lines=draft_charge_lines,
+        draft_payment_address_issues=address_issues,
+        drafts_to_regenerate=regenerate,
         impacts=impacts,
     )
 
@@ -688,13 +670,21 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
 @dataclass(frozen=True)
 class MeterGap:
     missing_days: int
+    partial_days: int
     first: date
     last: date
 
 
+def _count_days(days: Collection[date], start: date, end: date) -> int:
+    # A long overview can be sparse. A short period can share years of bulk data.
+    if len(days) <= (end - start).days + 1:
+        return sum(start <= day <= end for day in days)
+    return sum(date.fromordinal(n) in days for n in range(start.toordinal(), end.toordinal() + 1))
+
+
 def meter_coverage(
     assignments: Iterable[tuple[UUID, date, date | None]],
-    readings: dict[UUID, set[date]],
+    readings: dict[UUID, ReadingDays],
     period_start: date,
     period_end: date,
 ) -> dict[UUID, MeterGap | None]:
@@ -713,8 +703,8 @@ def meter_coverage(
     one_day = timedelta(days=1)
     coverage: dict[UUID, MeterGap | None] = {}
     for mp_id, windows in windows_by_mp.items():
-        covered = readings.get(mp_id, set())
-        missing_days = 0
+        days = readings.get(mp_id, ReadingDays())
+        missing_days = partial_days = 0
         first = last = through = None
         for start, end in sorted(windows):
             if through is not None:
@@ -723,25 +713,28 @@ def meter_coverage(
                 start = max(start, through + one_day)
             through = end
 
-            # Scan the smaller side: a long overview may have few readings,
-            # while bulk readiness can hold years of readings for a short period.
-            required = (end - start).days + 1
-            if len(covered) <= required:
-                present = sum(start <= day <= end for day in covered)
-            else:
-                present = sum(date.fromordinal(n) in covered for n in range(start.toordinal(), end.toordinal() + 1))
-            if present == required:
+            missing = (end - start).days + 1 - _count_days(days.counts, start, end)
+            partial = _count_days(days.partial, start, end)
+            if not missing and not partial:
                 continue
-            missing_days += required - present
+            missing_days += missing
+            partial_days += partial
             if first is None:
-                while start in covered:
+                while start in days.counts and start not in days.partial:
                     start += one_day
                 first = start
-            while end in covered:
+            while end in days.counts and end not in days.partial:
                 end -= one_day
             last = end
-        coverage[mp_id] = MeterGap(missing_days, first, last) if missing_days else None
+        coverage[mp_id] = MeterGap(missing_days, partial_days, first, last) if first is not None else None
     return coverage
+
+
+def _gap_days_text(missing: int, partial: int) -> str:
+    return ", ".join(
+        f"{count} {kind} day{'s' if count != 1 else ''}"
+        for count, kind in ((missing, "missing"), (partial, "partial")) if count
+    )
 
 
 def _bulk_metering(data: BulkData, period_start: date, period_end: date, billable: set[UUID]) -> StepResult:
@@ -753,18 +746,20 @@ def _bulk_metering(data: BulkData, period_start: date, period_end: date, billabl
         return StepResult("metering", "ok", 0)
 
     meter_gaps: list[dict] = []
-    missing_days_total = 0
+    missing_days_total = partial_days_total = 0
     for mp_id, gap in sorted(coverage.items()):
         if gap:
             meter_gaps.append(
                 {
                     "meter_id": data.meter_id_by_mp.get(mp_id, str(mp_id)),
                     "missing_days": gap.missing_days,
+                    "partial_days": gap.partial_days,
                     "from": gap.first.isoformat(),
                     "to": gap.last.isoformat(),
                 }
             )
             missing_days_total += gap.missing_days
+            partial_days_total += gap.partial_days
 
     total_points = len(coverage)
     if not meter_gaps:
@@ -772,7 +767,7 @@ def _bulk_metering(data: BulkData, period_start: date, period_end: date, billabl
     visible = meter_gaps[:3]
     extra = max(0, len(meter_gaps) - len(visible))
     detail_meters = ", ".join(
-        f"{g['meter_id']}: {g['missing_days']} day(s) missing" for g in visible
+        f"{g['meter_id']}: {_gap_days_text(g['missing_days'], g['partial_days'])}" for g in visible
     ) + (", …" if extra else "")
     return StepResult(
         "metering",
@@ -780,12 +775,12 @@ def _bulk_metering(data: BulkData, period_start: date, period_end: date, billabl
         len(meter_gaps),
         total=total_points,
         detail=(
-            f"{len(meter_gaps)} point(s) with gaps totalling "
-            f"{missing_days_total} day(s)"
-            + (f"; {detail_meters}" if detail_meters else "")
+            f"{_gap_days_text(missing_days_total, partial_days_total)} "
+            f"across {len(meter_gaps)} metering point(s) ({detail_meters})"
         ),
         detail_data={
             "missing_days": missing_days_total,
+            "partial_days": partial_days_total,
             "meters": visible,
             "more_meters": extra,
         },
@@ -794,17 +789,11 @@ def _bulk_metering(data: BulkData, period_start: date, period_end: date, billabl
 
 
 def _bulk_assignments(data: BulkData, period_start: date, period_end: date) -> StepResult:
-    windows_by_mp: dict[UUID, list[tuple[date, date | None]]] = {}
-    for _pid, mp_id, vf, vt in data.assignments:
-        windows_by_mp.setdefault(mp_id, []).append((vf, vt))
     unassigned_days: set[date] = set()
     unassigned_readings = 0
-    for mp_id, days in data.reading_counts.items():
+    for days in data.unassigned.values():
         for day, count in days.items():
-            if day < period_start or day > period_end:
-                continue
-            windows = windows_by_mp.get(mp_id, ())
-            if not any(vf <= day and (vt is None or vt >= day) for vf, vt in windows):
+            if period_start <= day <= period_end:
                 unassigned_readings += count
                 unassigned_days.add(day)
     if unassigned_readings == 0:
@@ -848,31 +837,55 @@ def _bulk_invoice_steps(data: BulkData, period_start: date, period_end: date) ->
     link = f"/billing/invoices?period_start={period_start.isoformat()}&period_end={period_end.isoformat()}"
 
     if draft:
+        issues = [data.draft_payment_address_issues[row.id] for row in invoice_map.values()
+                  if row.id in data.draft_payment_address_issues]
+        detail_data = {}
+        detail = f"{draft} draft invoice(s) awaiting approval"
+        if issues:
+            detail_data["missing_payment_addresses"] = len(issues)
+            # All invoices in this step have the same period-end issuer.
+            if "issuer" in issues[0]:
+                detail_data["missing_issuer_address"] = issues[0]["issuer"]
+            names = sorted(issue["recipient"] for issue in issues if "recipient" in issue)
+            detail_data["missing_recipient_addresses"] = names[:3]
+            if len(names) > 3:
+                detail_data["more_recipient_addresses"] = len(names) - 3
+            detail += f"; {len(issues)} need an address correction for the QR payment slip"
+        regenerate = sum(row.id in data.drafts_to_regenerate for row in invoice_map.values())
+        if regenerate:
+            detail_data["drafts_to_regenerate"] = regenerate
+            detail += f"; {regenerate} need regeneration for the current payment details"
         approved_step = StepResult(
             "approved", "todo", draft, total=pool_size,
-            detail=f"{draft} draft invoice(s) awaiting approval", link=link,
+            detail=detail, link=link,
+            detail_data=detail_data,
         )
     else:
         approved_step = StepResult("approved", "done", 0, total=pool_size)
 
-    awaiting_send = approved
+    # An interrupted send may have arrived, so it is not counted as waiting to be sent.
+    unconfirmed = sum(
+        invoice.status == InvoiceStatus.APPROVED
+        and data.latest_email_status.get(invoice.id) == EmailLog.Status.UNKNOWN
+        for invoice in invoice_map.values()
+    )
+    awaiting_send = approved - unconfirmed
     if not pool_size:
         sent_step = StepResult("sent", "done", 0, total=0)
-    elif awaiting_send or failed_emails:
-        detail = (
-            (f"{awaiting_send} approved invoice(s) not sent" if awaiting_send else "")
-            + (
-                f"; {len(failed_emails)} failed email delivery"
-                + ("s" if len(failed_emails) != 1 else "")
-                if failed_emails
-                else ""
-            )
-        )
+    elif awaiting_send or failed_emails or unconfirmed:
+        detail = [
+            text for count, text in (
+                (awaiting_send, f"{awaiting_send} approved invoice(s) not sent"),
+                (len(failed_emails), f"{len(failed_emails)} failed email(s)"),
+                (unconfirmed, f"{unconfirmed} email(s) with unknown delivery"),
+            ) if count
+        ]
         sent_step = StepResult(
             "sent", "todo", awaiting_send, total=pool_size,
             failed=len(failed_emails) or None,
-            detail=detail or None,
-            link=link if (awaiting_send or failed_emails) else None,
+            unconfirmed=unconfirmed or None,
+            detail="; ".join(detail),
+            link=link,
         )
     elif draft:
         sent_step = StepResult("sent", "todo", 0, total=pool_size)
@@ -916,17 +929,17 @@ def _bulk_charges(data: BulkData, period_start: date, period_end: date) -> StepR
     charges = [c for c in data.charges if period_start <= c.charge_date <= period_end]
     unbilled = [c.description for c in charges if not shares_by_charge[c.pk]]
     stale = 0
-    for invoice_id, participant_id, draft_start, draft_end, created_at in data.drafts:
-        if draft_start > period_end or draft_end < period_start:
+    for draft in data.drafts:
+        if draft.period_start > period_end or draft.period_end < period_start:
             continue
         due = [
             c for c in data.charges
-            if draft_start <= c.charge_date <= draft_end and participant_id in shares_by_charge[c.pk]
+            if draft.period_start <= c.charge_date <= draft.period_end and draft.participant_id in shares_by_charge[c.pk]
         ]
-        expected = (len(due), sum((shares_by_charge[c.pk][participant_id] for c in due), Decimal("0")))
+        expected = (len(due), sum((shares_by_charge[c.pk][draft.participant_id] for c in due), Decimal("0")))
         if (
-            data.draft_charge_lines.get(invoice_id, (0, Decimal("0"))) != expected
-            or any(created_at < c.updated_at for c in due)
+            data.draft_charge_lines.get(draft.pk, (0, Decimal("0"))) != expected
+            or any(draft.created_at < c.updated_at for c in due)
         ):
             stale += 1
     link = f"/billing/invoices?period_start={period_start.isoformat()}&period_end={period_end.isoformat()}"
@@ -1227,8 +1240,8 @@ def compute_period_list(zev, today: date | None = None) -> list[dict]:
 
 # First-run setup block
 
-# What the QR bill needs of its creditor; without them the slip is left off.
-ISSUER_ADDRESS_FIELDS = ("address_line1", "postal_code", "city")
+def _has_payment_address(party) -> bool:
+    return party is not None and not payment_address_error(party.qr_name, party.address_line1, party.postal_code, party.city)
 
 
 def _issuer_missing(zev, today: date) -> str | None:
@@ -1240,7 +1253,7 @@ def _issuer_missing(zev, today: date) -> str | None:
     party = issuer_on(zev, today)
     if party is None:
         return "issuer"
-    if any(not (getattr(party, name) or "").strip() for name in ISSUER_ADDRESS_FIELDS):
+    if not _has_payment_address(party):
         return "address"
     return None
 
@@ -1307,7 +1320,8 @@ def compute_attention(zev, today: date | None = None) -> list[dict]:
     """ZEV-level cross-period operator attention with stable type-prefixed ids.
 
     Only items the readiness cockpit cannot show live here: unresolved failed
-    emails (per-recipient), overdue invoices and participant-validity endings.
+    emails (per-recipient), emails whose delivery is unknown, overdue invoices
+    and participant-validity endings.
     Period-scoped gaps (tariff/metering/assignment coverage) and setup state
     are cockpit-step concerns and must not be duplicated here.
     """
@@ -1338,7 +1352,7 @@ def compute_attention(zev, today: date | None = None) -> list[dict]:
         # One row per failed invoice (its newest attempt), newest by attempt
         # time — the 20-item cap applies after sorting by recency.
         unresolved = list(
-            _newest_email_logs_qs(zev)
+            newest_email_attempts(EmailLog.objects.filter(invoice__zev=zev))
             .filter(invoice_id__in=failed_invoice_ids)
             .select_related("invoice")
             .order_by("-created_at", "-id")[:20]
@@ -1359,7 +1373,30 @@ def compute_attention(zev, today: date | None = None) -> list[dict]:
             }
         )
 
-    # 2. Overdue sent invoices, most overdue first.
+    # 2. An interrupted send that may have arrived. "Mark as sent" and a new
+    #    send both settle it, so only approved invoices are listed.
+    unconfirmed = (
+        Invoice.objects.filter(zev=zev, status=InvoiceStatus.APPROVED)
+        .annotate(_latest_status=Subquery(
+            EmailLog.objects.filter(invoice=OuterRef("pk")).order_by("-created_at", "-id").values("status")[:1]
+        ))
+        .filter(_latest_status=EmailLog.Status.UNKNOWN)
+        .order_by("-period_end", "invoice_number")[:20]
+    )
+    for inv in unconfirmed:
+        items.append(
+            {
+                "type": "email_unconfirmed",
+                "id": f"email_unconfirmed:{inv.id}",
+                "invoice_id": str(inv.id),
+                "invoice_number": inv.invoice_number,
+                "period": _invoice_period(inv, _interval),
+                "link": _invoice_period_link(inv),
+                "label": f"{inv.invoice_number} — email delivery unknown",
+            }
+        )
+
+    # 3. Overdue sent invoices, most overdue first.
     overdue = Invoice.objects.filter(
         zev=zev,
         status=InvoiceStatus.SENT,
@@ -1379,7 +1416,7 @@ def compute_attention(zev, today: date | None = None) -> list[dict]:
             }
         )
 
-    # 3. Participant ending (or ended) while still holding assignments,
+    # 4. Participant ending (or ended) while still holding assignments,
     #    including finite ones running on past the participant's valid_to.
     #    One Exists annotation answers the assignment question for everyone.
     holds_assignments = Exists(

@@ -1,50 +1,28 @@
-"""
-Invoice lifecycle state machine.
-
-Centralizes the allowed status transitions for invoices so the rules are
-defined and tested in one place. Both the HTTP views and the Celery email
-task delegate to these functions instead of mutating ``Invoice.status``
-inline.
-
-State machine::
+"""Invoice transitions shared by HTTP views and the Celery email task.
 
     draft ──approve──▶ approved ──mark_sent──▶ sent ──mark_paid──▶ paid
       │                   │                      │  ◀─delete_payment─┘
       └───────cancel──────┴──────────cancel──────┘
 
-    cancelled is terminal. A draft or cancelled invoice that was never
-    approved may be replaced by the engine; one that was approved is kept for
-    good (``approved_at``, ADR 0037).
+Cancellation is terminal. The engine can replace drafts and cancelled invoices
+only if they were never approved (``approved_at``, ADR 0037).
 
-Payments (#388): ``record_payment`` books money received against a sent
-invoice and moves it to ``paid`` once the amount due is covered;
-``mark_invoice_paid`` books the outstanding amount in one go. An invoice with
-payments is never cancelled or deleted directly.
+Payments and credits (#388)
+---------------------------
+A sent invoice becomes paid when payments cover the balance. Removing a
+mistaken payment can reopen it. An invoice with recorded payments cannot
+be cancelled or deleted directly. A full correction cancels it and credits
+the money received. A partial credit leaves its status unchanged.
 
-Corrections (#388): ``correct_invoice`` is the one way out of ``paid`` and the
-only cancellation of an invoice that received money. It issues a ``Credit``
-(credit note): a full reversal credits what was received and cancels the
-invoice; a partial credit leaves the invoice as it is.
+The engine applies open credits after VAT. Cancellation and full reversal
+release those credits for reuse. A refund pays out the remaining credit.
 
-Credit application (#388, phase 3): the engine sets open credit notes against
-a new invoice (``apply_open_credits``), after VAT. Cancelling an invoice, or
-reversing it with ``correct_invoice``, releases its applications; the credit is
-then free for the next invoice. ``refund_credit`` pays what remains out.
-
-Concurrency (#572): every transition below checks and writes the row's
-*current* database state inside one locked transaction (``SELECT ... FOR
-UPDATE``), never the possibly-stale status of whatever ``Invoice`` instance
-the caller happened to load. Two overlapping calls therefore serialize on
-the row lock instead of racing — the second sees the first one's committed
-result rather than the value it was loaded with. On PostgreSQL that lock is
-real (see ``test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock``
-in ``test_workflow.py``); on SQLite, where ``SELECT ... FOR UPDATE`` is a
-no-op, correctness still holds for the sequential case because each call
-re-reads the row rather than trusting the caller's instance — SQLite has no
-real concurrent writers to race against in the first place (single-writer
-file locking). ``record_email_delivery`` uses the same locked read, and the
-lock is acquired *after* the slow part (SMTP delivery) has already
-completed in the caller, not held across it.
+Concurrency (#572)
+------------------
+Transitions re-read the invoice inside the transaction because the caller's
+instance may be stale. PostgreSQL serializes competing transitions with
+SELECT FOR UPDATE. SQLite ignores that clause, so only PostgreSQL exercises
+the row-lock guarantee. Email delivery takes the lock after SMTP completes.
 """
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -56,8 +34,10 @@ from django.utils import timezone
 from inbox import producers as inbox_producers
 from notifications import producers as notification_producers
 from zev import access
+from zev.locks import lock_participant_links
 from zev.models import VatMode
 
+from .job_recovery import pending_pdf
 from .models import (
     Credit, CreditApplication, CreditKind, Invoice, InvoicePdfStatus, InvoiceStatus, Payment,
 )
@@ -79,6 +59,14 @@ class InvoiceWorkflowError(Exception):
     def __init__(self, message: str) -> None:
         super().__init__(message)
         self.user_message: str = message
+
+
+class InvoicePaymentError(InvoiceWorkflowError):
+    """Payment data that must be corrected before issuing an invoice."""
+
+    def __init__(self, message: str, code: str = "invalid_payment_data", **params):
+        super().__init__(message)
+        self.details = {"code": code, **params}
 
 
 def _lock_and_transition(
@@ -145,10 +133,11 @@ def approve_invoice(invoice: Invoice) -> dict:
     Freeze a fresh party copy and clear the PDF reference in one transaction.
     """
     from .document_parties import build_copy
-    from .pdf import delete_stored_pdf
+    from .pdf import delete_stored_pdf, validate_issued_payment
 
     def approval_fields(locked):
         fields = build_copy(locked)
+        validate_issued_payment(locked, **fields)
         if locked.pdf_file:
             storage = locked.pdf_file.storage
             stored_name = locked.pdf_file.name
@@ -474,6 +463,9 @@ def correct_invoice(
     """
     reason = (reason or "").strip()
     with transaction.atomic():
+        # Credit numbering locks the ZEV after the invoice. Anonymisation takes
+        # those rows in reverse order, under the exclusive participant-link lock.
+        lock_participant_links(invoice.zev_id, shared=True)
         locked = Invoice.objects.select_for_update(of=("self",)).select_related("zev", "participant__party").get(pk=invoice.pk)
         received = paid_chf(locked.pk)
         if locked.status not in (InvoiceStatus.SENT, InvoiceStatus.PAID):
@@ -526,7 +518,7 @@ def correct_invoice(
                 zev=locked.zev, participant=locked.participant, kind=kind, source_invoice=locked,
                 reason=reason, amount_chf=amount + rounding, rounding_chf=rounding,
                 issuer=locked.issuer, recipient=locked.recipient,
-                pdf_status=InvoicePdfStatus.PENDING, created_by=user,
+                **pending_pdf(), created_by=user,
                 **_credit_vat_split(
                     locked, amount, credited_amount=credited["credited_amount"], credited_vat=credited["credited_vat"],
                     credited_embedded_vat=credited["credited_embedded_vat"],
@@ -713,7 +705,7 @@ def allowed_actions(invoice: Invoice, user) -> list[str]:
         actions.append("approve")
     if status == InvoiceStatus.APPROVED:
         actions.append("mark_sent")
-    if status in EMAILABLE_STATUSES:
+    if status in EMAILABLE_STATUSES and not invoice.participant.anonymized_at:
         actions.append("send_email")
     if status == InvoiceStatus.SENT:
         actions.append("mark_paid")
@@ -731,6 +723,14 @@ def allowed_actions(invoice: Invoice, user) -> list[str]:
 
 
 def credit_allowed_actions(credit: Credit, user) -> list[str]:
-    """``["refund"]`` while something remains of the credit and ``user`` may
-    write to its ZEV (:func:`refund_credit` and the refund view's guards)."""
-    return ["refund"] if _may_write(user, credit.zev) and credit.remaining() > 0 else []
+    """For a user who may write to the credit's ZEV: ``generate_pdf`` while there
+    is no document and none on its way, ``refund`` while something remains
+    (:func:`refund_credit`)."""
+    if not _may_write(user, credit.zev):
+        return []
+    actions = []
+    if not credit.pdf_file and credit.pdf_status != InvoicePdfStatus.PENDING:
+        actions.append("generate_pdf")
+    if credit.remaining() > 0:
+        actions.append("refund")
+    return actions

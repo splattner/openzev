@@ -1,4 +1,5 @@
-import type { CsvDetectResult, ImportPreviewResult, ImportTimestampTimezone } from '../../types/api'
+import type { TFunction } from 'i18next'
+import type { CsvDetectResult, ImportError, ImportPreviewResult, ImportTimestampTimezone } from '../../types/api'
 
 export type CsvColumnMap = {
     meter_id: string
@@ -42,11 +43,26 @@ const dailyHeaderlessColumnMap: CsvColumnMap = {
 
 export type CsvFormatProfile = 'standard' | 'daily_15min'
 
-export const DAILY_PROFILE_INTERVALS = [
+export const READING_INTERVALS = [
     { minutes: 15, resolution: '15min', label: 'pages.imports.wizard.intervalQuarterHour' },
     { minutes: 60, resolution: 'hourly', label: 'pages.imports.wizard.intervalHourly' },
     { minutes: 1440, resolution: 'daily', label: 'pages.imports.wizard.intervalDaily' },
 ] as const
+
+export function intervalsFor(profile: CsvFormatProfile) {
+    return profile === 'standard' ? READING_INTERVALS.filter(({ resolution }) => resolution !== 'daily') : READING_INTERVALS
+}
+
+export function intervalRejection(errors?: ImportError[]) {
+    return errors?.find((error) => error.row === null && error.code?.startsWith('standard_interval_'))
+}
+
+export function importErrorText(error: ImportError, t: TFunction, { showMeter = true } = {}) {
+    if (!error.code?.startsWith('standard_interval_')) return error.error
+    const direction = error.direction && t(error.direction === 'out' ? 'pages.imports.preview.directionOut' : 'pages.imports.preview.directionIn')
+    const message = t(`pages.imports.intervalErrors.${error.code}`, { defaultValue: error.error })
+    return [showMeter && error.meter_id, direction, error.day, message].filter(Boolean).join(' · ')
+}
 
 export type DetectionState =
     | { status: 'idle' }
@@ -80,7 +96,7 @@ export function settingsFromDetection(result: CsvDetectResult): {
         formatProfile: settings.format_profile,
         timestampFormat: settings.timestamp_format,
         timestampTimezone: settings.timestamp_timezone,
-        intervalMinutes: settings.interval_minutes === null ? '' : String(settings.interval_minutes),
+        intervalMinutes: standard || settings.interval_minutes === null ? '' : String(settings.interval_minutes),
         valuesCount: String(settings.values_count),
         columnMap: {
             meter_id: mapped.meter_id ?? fallback.meter_id,
@@ -135,6 +151,17 @@ export type FilePreview = {
     error: string | null
 }
 
+export function hasMixedIntervals(previews: FilePreview[]) {
+    return new Set(previews.map(({ preview }) => preview?.interval_minutes).filter((minutes) => minutes != null)).size > 1
+}
+
+export function countPreviewIssues(previews: FilePreview[]) {
+    return previews.reduce(
+        (sum, entry) => sum + (entry.error !== null ? 1 : entry.preview?.errors.length ?? 0),
+        hasMixedIntervals(previews) ? 1 : 0,
+    )
+}
+
 /**
  * Meters missing across all previewed files. The backend lists at most a
  * capped number of ids per file, so ids are unioned (a meter missing from
@@ -173,15 +200,9 @@ function normalizePositiveInt(raw: string): string {
 }
 
 /**
- * Client-side preflight for the backend `_check_timestamp_format` full-date rule:
- * an explicit format must capture year, month, and day, otherwise the server
- * rejects it (e.g. year-less `%d.%m` would silently land data in 1900).
- * Empty means auto-detect and is always valid.
- *
- * `%j` (day of year) implies month+day when combined with a year, so
- * `%Y-%j` — accepted by the backend probe — is valid here too. Week-based
- * Week formats require a matching year and weekday. The server probe remains
- * authoritative for directive support and locale-specific parsing.
+ * Check explicit timestamp formats for a complete date before upload. A missing year can
+ * otherwise default to 1900. Allow auto-detection, day-of-year formats and complete week dates.
+ * The backend probe decides which directives and locales work.
  */
 export function isValidTimestampFormat(format: string): boolean {
     if (format === '') return true

@@ -2,11 +2,13 @@ import uuid
 from functools import partial
 from datetime import date as date_type, datetime, timedelta, timezone as dt_timezone
 
+from allocation.read_model import CONSUMPTION_METER_TYPES, METER_DIRECTION_Q, PRODUCTION_METER_TYPES
 from allocation.validity import business_tz, period_end_exclusive_dt, period_start_dt, period_window
 from django.db import connection, transaction
 from django.db.models import Case, Count, DateTimeField, Exists, F, Func, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.functions import TruncDate, TruncDay, TruncHour, TruncMonth
-from django.utils.dateparse import parse_date
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, viewsets, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -16,11 +18,16 @@ from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.response import Response
 from accounts.permissions import HasZevAccess
 from accounts.throttling import ApiKeyRateThrottle, ImportThrottle
-from config.query_params import parse_optional_uuid
+from config.query_params import parse_optional_date, parse_optional_uuid
 from zev.models import Zev, Participant, MeteringPoint, MeteringPointAssignment
 from notifications import producers as notification_producers
 
 from .models import MeterReading, ImportLog, QuarantinedReading
+from .savings import (
+    SavingsEstimateSerializer, SavingsOptionsSerializer, SavingsParams, SavingsRange,
+    savings_options, simulate_savings,
+)
+from .readings_csv import ReadingsCsvNegotiation, ReadingsCsvParams, readings_csv_response
 from .deletion import (
     OVERWRITE_PROTECTED,
     QUARANTINE_REPLACE_PROTECTED,
@@ -55,19 +62,6 @@ def _validated_uuid(raw, field_name):
     """Validate the ID and keep its original value for comparisons and audit metadata."""
     parse_optional_uuid(raw, field_name)
     return raw or None
-
-
-def _validated_date(raw, field_name):
-    """Parse a YYYY-MM-DD query param, or raise a 400 if it's present but malformed."""
-    if not raw:
-        return None
-    try:
-        parsed = parse_date(raw)
-    except (TypeError, ValueError):
-        parsed = None
-    if parsed is None:
-        raise ValidationError({field_name: ["Must be a valid date (YYYY-MM-DD)."]})
-    return parsed
 
 
 def _resolve_import_target_zev(request, *, for_write):
@@ -135,12 +129,18 @@ def _bucket_trunc(bucket):
     return partial(trunc_cls, tzinfo=business_tz())
 
 
-def _zev_readings(**zev_filter):
+def _zev_readings(*, match_direction=False, **zev_filter):
     """Readings of the metering points matching ``zev_filter``, named by id: a join
     on ``metering_point__zev_id`` makes the planner read the table once per meter."""
-    return MeterReading.objects.filter(
-        metering_point_id__in=list(MeteringPoint.objects.filter(**zev_filter).values_list("id", flat=True))
-    )
+    meters = MeteringPoint.objects.filter(**zev_filter)
+    if match_direction:
+        # Keep the community chart's single readings query free of joins.
+        points = list(meters.values_list("id", "meter_type"))
+        return MeterReading.objects.filter(
+            Q(direction="in", metering_point_id__in=[pk for pk, kind in points if kind in CONSUMPTION_METER_TYPES])
+            | Q(direction="out", metering_point_id__in=[pk for pk, kind in points if kind in PRODUCTION_METER_TYPES])
+        )
+    return MeterReading.objects.filter(metering_point_id__in=list(meters.values_list("id", flat=True)))
 
 
 def _civil_day_bin(date_from, date_to):
@@ -164,16 +164,11 @@ def _civil_day_bin(date_from, date_to):
 
 
 def _resolve_dashboard_scope(user, zev_id):
-    """Whose dashboard to show: ``("zev", zev_id, None)``, ``("participant", zev_ids, None)``
-    or ``(None, None, error_response)``.
+    """Return (scope, ZEV ID or IDs, error response).
 
-    A ZEV the caller can view gets the community view. A ZEV the caller is a
-    current participant of gets their participant view of that ZEV. Otherwise
-    an account that manages or views something must name a ZEV it can see
-    (403 for another one; 400 when it can see several and named none), and an
-    account that only participates gets its participant view across all its
-    current memberships, ``zev_id`` notwithstanding — what each kind of account
-    got before per-ZEV grants (#761, pinned in zev/test_access_regression.py).
+    Community access takes precedence over participation in the same ZEV.
+    A participant-only account falls back to all current memberships if the
+    requested ZEV is unknown. A manager or viewer gets a 403 in that case.
     """
     viewable = access.viewable_zev_ids(user)
     manages = user.is_admin or bool(viewable)
@@ -217,8 +212,6 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
             participant__user=user,
             valid_from__lte=reading_day,
         ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=reading_day))
-        # Only while the participant record is current (#761), like every
-        # other participant-reachable resource.
         assignments = assignments.filter(access.live_participant_q("participant__"))
         return Q(Exists(assignments)) & self._not_disabled_q()
 
@@ -249,20 +242,22 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         if not mp_id and not zev_id:
             return Response({"error": "metering_point or zev_id query parameter is required."}, status=400)
 
-        date_from = _validated_date(request.query_params.get("date_from"), "date_from")
-        date_to = _validated_date(request.query_params.get("date_to"), "date_to")
+        date_from = parse_optional_date(request.query_params.get("date_from"), "date_from")
+        date_to = parse_optional_date(request.query_params.get("date_to"), "date_to")
         bucket = request.query_params.get("bucket", "day")
 
         trunc_fn = _bucket_trunc(bucket)
 
         if zev_id and access.can_view(request.user, zev_id):
             # Every reading of a ZEV the caller can view is in scope: name its meters.
-            qs = _zev_readings(zev_id=zev_id)
+            qs = _zev_readings(zev_id=zev_id, match_direction=not mp_id)
         else:
             # get_queryset() -> scope_queryset() already narrows by ?zev_id= (and
             # validates it), so a bare zev_id here — no metering_point — leaves
             # every metering point in that ZEV in qs, which is the aggregate.
             qs = self.get_queryset()
+            if not mp_id:
+                qs = qs.filter(METER_DIRECTION_Q)
         if mp_id:
             qs = qs.filter(metering_point_id=mp_id)
         # Independent optional bounds: a lone date_from/date_to still filters.
@@ -323,7 +318,7 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         qs = self.get_queryset().filter(metering_point_id=mp_id)
 
         # ── Detail mode: one day's individual readings ─────────────────────────
-        detail_date = _validated_date(request.query_params.get("date"), "date")
+        detail_date = parse_optional_date(request.query_params.get("date"), "date")
         if detail_date:
             day = detail_date
             day_start, day_end = period_window(day, day)
@@ -343,8 +338,8 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
             ])
 
         # ── Summary mode: one aggregated row per civil day ─────────────────────
-        date_from = _validated_date(request.query_params.get("date_from"), "date_from")
-        date_to = _validated_date(request.query_params.get("date_to"), "date_to")
+        date_from = parse_optional_date(request.query_params.get("date_from"), "date_from")
+        date_to = parse_optional_date(request.query_params.get("date_to"), "date_to")
         if date_from:
             qs = qs.filter(timestamp__gte=period_start_dt(date_from))
         if date_to:
@@ -371,12 +366,50 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
 
         return Response(sorted(day_map.values(), key=lambda row: row["date"]))
 
+    @extend_schema(
+        parameters=[ReadingsCsvParams],
+        responses={(200, "text/csv"): OpenApiTypes.BINARY, (400, "application/json"): OpenApiTypes.OBJECT},
+    )
+    @action(
+        detail=False, methods=["get"], url_path="raw-data-csv", permission_classes=[IsAuthenticated],
+        content_negotiation_class=ReadingsCsvNegotiation,
+    )
+    def raw_data_csv(self, request):
+        """Download one meter's readings for up to 3,660 Swiss calendar days, both dates inclusive."""
+        return readings_csv_response(self.get_queryset(), request.query_params)
+
+    @extend_schema(parameters=[SavingsRange], responses=SavingsOptionsSerializer)
+    @action(detail=False, methods=["get"], url_path="savings-options", permission_classes=[IsAuthenticated])
+    def savings_options(self, request):
+        """Reference prices and the caller's selectable participations with consumption meter labels."""
+        params = SavingsRange(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        return Response(savings_options(request.user, **params.validated_data), headers={"Cache-Control": "no-store"})
+
+    @extend_schema(parameters=[SavingsParams], responses=SavingsEstimateSerializer)
+    @action(detail=False, methods=["get"], url_path="managed-savings", permission_classes=[IsAuthenticated])
+    def managed_savings(self, request):
+        """Compare official purchases without consulting personal energy data."""
+        return self._estimate(request, managed=True)
+
+    @extend_schema(parameters=[SavingsParams], responses=SavingsEstimateSerializer)
+    @action(detail=False, methods=["get"], url_path="savings", permission_classes=[IsAuthenticated])
+    def savings(self, request):
+        """Estimate energy purchases for one current participation."""
+        return self._estimate(request, managed=False)
+
+    def _estimate(self, request, *, managed):
+        params = SavingsParams(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        result = simulate_savings(request.user, managed=managed, **params.validated_data)
+        return Response(result, headers={"Cache-Control": "no-store"})
+
     @action(detail=False, methods=["get"], url_path="dashboard-summary", permission_classes=[IsAuthenticated])
     def dashboard_summary(self, request):
-        """Role-based metering dashboard summary for ZEV owners and participants."""
+        """Summarise metering for a community or the caller’s own participations."""
         user = request.user
-        date_from = _validated_date(request.query_params.get("date_from"), "date_from")
-        date_to = _validated_date(request.query_params.get("date_to"), "date_to")
+        date_from = parse_optional_date(request.query_params.get("date_from"), "date_from")
+        date_to = parse_optional_date(request.query_params.get("date_to"), "date_to")
         bucket = request.query_params.get("bucket", "day")
         zev_id = _validated_uuid(request.query_params.get("zev_id"), "zev_id")
         selected_participant_id = _validated_uuid(request.query_params.get("participant_id"), "participant_id")
@@ -434,8 +467,8 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         Query params:
           date_from      – YYYY-MM-DD (required)
           date_to        – YYYY-MM-DD (required)
-          zev_id         – UUID (optional, required for admin/owner)
-          participant_id – UUID (optional, for admin/owner to view a specific participant)
+          zev_id         – UUID, required for community access unless exactly one ZEV is visible
+          participant_id – UUID, required for a profile in community view and ignored in participant view
         """
         user = request.user
         date_from = request.query_params.get("date_from")
@@ -443,8 +476,8 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         if not date_from or not date_to:
             return Response({"error": "date_from and date_to are required."}, status=400)
 
-        ps = _validated_date(date_from, "date_from")
-        pe = _validated_date(date_to, "date_to")
+        ps = parse_optional_date(date_from, "date_from")
+        pe = parse_optional_date(date_to, "date_to")
         start_dt, end_dt = period_window(ps, pe)
 
         zev_id = _validated_uuid(request.query_params.get("zev_id"), "zev_id")
@@ -491,10 +524,10 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         Returns array of metering points with gaps and data completeness.
         """
         today = date_type.today()
-        date_from = _validated_date(request.query_params.get("date_from"), "date_from") or today - timedelta(days=30)
+        date_from = parse_optional_date(request.query_params.get("date_from"), "date_from") or today - timedelta(days=30)
         # Today's readings arrive with the next import, so the default window
         # ends yesterday rather than flagging every meter with a one-day gap.
-        date_to = _validated_date(request.query_params.get("date_to"), "date_to") or max(today - timedelta(days=1), date_from)
+        date_to = parse_optional_date(request.query_params.get("date_to"), "date_to") or max(today - timedelta(days=1), date_from)
 
         # Scoped from ``MeteringPoint`` directly (mirroring
         # ``MeteringPointViewSet``'s own role scoping) rather than from
@@ -572,8 +605,8 @@ class QuarantinedReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelVi
         if import_batch:
             qs = qs.filter(import_batch=import_batch)
 
-        date_from = _validated_date(self.request.query_params.get("date_from"), "date_from")
-        date_to = _validated_date(self.request.query_params.get("date_to"), "date_to")
+        date_from = parse_optional_date(self.request.query_params.get("date_from"), "date_from")
+        date_to = parse_optional_date(self.request.query_params.get("date_to"), "date_to")
         if date_from:
             qs = qs.filter(timestamp__gte=period_start_dt(date_from))
         if date_to:
@@ -727,8 +760,8 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
             queryset = queryset.filter(zev_id=zev_id)
 
         if mode == "period":
-            date_from = _validated_date(request.data.get("date_from"), "date_from")
-            date_to = _validated_date(request.data.get("date_to"), "date_to")
+            date_from = parse_optional_date(request.data.get("date_from"), "date_from")
+            date_to = parse_optional_date(request.data.get("date_to"), "date_to")
             if not date_from or not date_to:
                 return Response({"error": "date_from and date_to are required for period deletion."}, status=status.HTTP_400_BAD_REQUEST)
             if date_to < date_from:
@@ -751,9 +784,8 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
             "date_to": str(request.data.get("date_to") or ""),
             "timezone": str(business_tz()),
         }
-        # One event per affected ZEV, so each owner sees the deletion in their
-        # own scoped audit log. Log counts follow their original ZEV; reading
-        # counts and samples follow their current ZEV. No-op deletes stay unscoped.
+        # Audit each affected ZEV separately. Logs belong to their original ZEV,
+        # readings and samples to their current one. No-op deletes stay unscoped.
         for zev, counts in (by_zev or {None: {"deleted_logs": 0, "deleted_readings": 0}}).items():
             record_audit_event(
                 request=request,
@@ -847,6 +879,7 @@ class ImportView(viewsets.ViewSet):
                 delimiter=delimiter,
                 format_profile=format_profile,
                 interval_minutes=interval_minutes,
+                standard_interval_minutes=request.data.get("standard_interval_minutes"),
                 values_count=values_count,
                 overwrite_existing=request.data.get("overwrite_existing", False),
                 timestamp_timezone=timestamp_timezone,
@@ -884,8 +917,7 @@ class ImportView(viewsets.ViewSet):
                 "filename": file.name,
                 "zev_id": str(zev.id),
                 "format_profile": format_profile if format_profile in FORMAT_PROFILES else "invalid",
-                # The preview succeeded, so both values are int-coercible.
-                "interval_minutes": int(interval_minutes),
+                "interval_minutes": payload["interval_minutes"],
                 "values_count": int(values_count),
                 "timestamp_timezone": payload["timestamp_timezone"],
             },
@@ -946,6 +978,7 @@ class ImportView(viewsets.ViewSet):
                     delimiter=delimiter,
                     format_profile=format_profile,
                     interval_minutes=interval_minutes,
+                    standard_interval_minutes=request.data.get("standard_interval_minutes"),
                     values_count=values_count,
                     overwrite_existing=overwrite_existing,
                     timestamp_timezone=timestamp_timezone,

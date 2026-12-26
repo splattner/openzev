@@ -11,7 +11,7 @@ import pytest
 from allocation.errors import AllocationError
 from allocation.validity import period_end_exclusive_dt, period_start_dt
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
-from metering.testing import upload_csv
+from metering.testing import preview_csv, upload_csv
 from tariffs.models import EnergyType, TariffCategory
 from testing import factories
 from zev.models import AllocationMode, MeteringPointType
@@ -70,6 +70,28 @@ def _hourly_consumption_profile(meter_id, extension):
     buffer = BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
+
+
+def test_standard_hourly_import_cannot_bill_only_the_first_quarter(owner_client, participant):
+    meter = factories.assignment_for(participant).metering_point
+    data = ("meter_id,timestamp,energy_kwh\n" + "".join(
+        f"{meter.meter_id},{DAY} {hour:02d}:00,4\n" for hour in range(24)
+    )).encode()
+    preview = preview_csv(owner_client, "hourly.csv", data, zev_id=participant.zev_id)
+    upload = upload_csv(owner_client, "hourly.csv", data, zev_id=participant.zev_id)
+    assert preview.data["errors"] == upload.data["errors"] == []
+    assert upload.data["rows_imported"] == 24
+
+    source = make_source()
+    dynamic_tariff(participant.zev, source)
+    for quarter in range(96):
+        store(source, period_start_dt(DAY) + timedelta(minutes=15 * quarter), "0.50" if quarter % 4 else "0.10")
+
+    with pytest.raises(DynamicReadingPriceChangeError):
+        generate_invoice(participant, DAY, DAY)
+    assert not participant.invoices.exists()
+    assert preview.data["interval_minutes"] == 60
+    assert set(meter.readings.values_list("resolution", flat=True)) == {ReadingResolution.HOURLY}
 
 
 @pytest.mark.parametrize("extension", ["csv", "xlsx"])

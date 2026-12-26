@@ -17,14 +17,13 @@ export type BillingTab = 'invoices' | 'emails'
 export function BillingHubPage({ tab }: { tab: BillingTab }) {
     const { t } = useTranslation()
     const scopeNote = useScopeNote()
-    const { navigateTab } = usePageNavigation()
+    const { updateParams } = usePageNavigation()
     const { selectedZev } = useManagedZev()
 
-    // Tab switches navigate to the tab's route, preserving the query (e.g.
-    // period_start/period_end deep links); replace keeps same-hub tab
-    // switches out of back-button history.
     function handleTabChange(value: string | null) {
-        navigateTab(`/billing/${value === 'emails' ? 'emails' : 'invoices'}`)
+        updateParams(params => params.delete('invoice_id'), {
+            pathname: value === 'emails' ? '/billing/emails' : '/billing/invoices',
+        })
     }
 
     return (

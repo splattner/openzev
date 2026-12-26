@@ -1,19 +1,24 @@
 """Invoice provenance and source-row locks shared by billing and maintenance."""
 
-from allocation.validity import period_window
+from allocation.validity import merge_intervals, period_window
 from .models import DynamicTariffSource
 
 
+def _ordered_sources(source_ids):
+    return DynamicTariffSource.objects.filter(pk__in=source_ids).order_by("pk")
+
+
 def lock_sources(source_ids):
-    """Lock in a total order; the caller holds an atomic transaction."""
-    return fetch_sources(source_ids, lock=True)
+    """Lock for maintenance or archive import inside the caller's transaction."""
+    return list(_ordered_sources(source_ids).select_for_update())
 
 
 def fetch_sources(source_ids, *, lock: bool = True):
-    """Fetch dynamic tariff sources in total order, locking rows only when requested."""
-    qs = DynamicTariffSource.objects.filter(pk__in=source_ids).order_by("pk")
+    """Load sources for an invoice, skipping the lock for previews."""
+    qs = _ordered_sources(source_ids)
     if lock:
-        qs = qs.select_for_update()
+        # Allow tariff foreign-key checks while excluding price maintenance.
+        qs = qs.select_for_update(no_key=True)
     return list(qs)
 
 
@@ -46,10 +51,4 @@ def billed_ranges(source):
     rows = (source.invoice_evidence.exclude(invoice__status=InvoiceStatus.CANCELLED)
             .order_by("evidence_from", "evidence_to")
             .values_list("evidence_from", "evidence_to").distinct())
-    ranges = []
-    for start, end in rows:
-        if ranges and start <= ranges[-1][1]:
-            ranges[-1] = (ranges[-1][0], max(ranges[-1][1], end))
-        else:
-            ranges.append((start, end))
-    return ranges
+    return merge_intervals(rows)

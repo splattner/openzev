@@ -1,6 +1,6 @@
 import type { Invoice } from '../../types/api'
 
-/** What was received in cash for the invoice and not yet credited, in CHF (never negative). */
+/** Payments less previous credits, rounded to cents and bounded below by zero. */
 export function creditableChf(invoice: Pick<Invoice, 'paid_chf' | 'credits'>): number {
     const credited = (invoice.credits ?? []).reduce((sum, credit) => sum + Number(credit.amount_chf), 0)
     return Math.max(0, Math.round((Number(invoice.paid_chf ?? 0) - credited) * 100) / 100)

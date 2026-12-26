@@ -1,13 +1,17 @@
 import { z } from 'zod'
 import { todayBusinessIso } from '../../lib/dates'
-import type { InitialTariffPeriodInput, Tariff, TariffInput, TariffPeriod, TariffPeriodInput } from '../../types/api'
+import type { InitialTariffPeriodInput, Tariff, TariffBillingMode, TariffInput, TariffPeriod, TariffPeriodInput, TariffPeriodType } from '../../types/api'
 
 export type TariffFormValues = {
   name: string
-  category: TariffInput['category']
-  billing_mode: TariffInput['billing_mode']
-  energy_type: NonNullable<TariffInput['energy_type']>
+  category: Tariff['category']
+  billing_mode: TariffBillingMode
+  energy_type: Exclude<Tariff['energy_type'], '' | null>
   fixed_price_chf: string
+  producer_share_percent: string
+  include_feed_in_add_ons: boolean
+  local_zero_floor: boolean
+  grid_price_cap_percent: string
   /** Create-only: the percentage of the one flat band a new tariff starts with. */
   initial_percentage: string
   /**
@@ -15,7 +19,7 @@ export type TariffFormValues = {
    * the form and written with the tariff. Their `tariff` is blank.
    */
   initial_periods: TariffPeriodFormValues[]
-  split_key: NonNullable<TariffInput['split_key']>
+  split_key: Tariff['split_key']
   valid_from: string
   valid_to: string
   notes: string
@@ -37,8 +41,8 @@ export type TariffFormValues = {
 export type TariffPeriodFormValues = {
   tariff: string
   /** The selected tariff's billing mode: decides `price_chf_per_kwh` vs `percentage` below. */
-  billing_mode: TariffInput['billing_mode']
-  period_type: TariffPeriodInput['period_type']
+  billing_mode: TariffBillingMode
+  period_type: TariffPeriodType
   label: string
   price_chf_per_kwh: string
   percentage: string
@@ -61,9 +65,14 @@ export const tariffFormSchema = z
       'shared_monthly_fee',
       'shared_yearly_fee',
       'percentage_of_energy',
+      'fixed_share',
     ]),
     energy_type: z.enum(['local', 'grid', 'feed_in']),
     fixed_price_chf: z.string(),
+    producer_share_percent: z.string(),
+    include_feed_in_add_ons: z.boolean(),
+    local_zero_floor: z.boolean(),
+    grid_price_cap_percent: z.string(),
     initial_percentage: z.string(),
     // Each draft was checked by the band editor when it was kept.
     initial_periods: z.array(z.custom<TariffPeriodFormValues>()),
@@ -80,8 +89,14 @@ export const tariffFormSchema = z
     is_new: z.boolean(),
   })
   .superRefine((values, ctx) => {
-    const isEnergyBased = values.billing_mode === 'energy' || values.billing_mode === 'percentage_of_energy'
+    const isEnergyBased = values.billing_mode === 'energy' || values.billing_mode === 'percentage_of_energy' || values.billing_mode === 'fixed_share'
 
+    if (values.billing_mode === 'fixed_share' && !validProducerShare(values.producer_share_percent)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['producer_share_percent'] })
+    }
+    if (values.billing_mode === 'fixed_share' && !validPriceCap(values.grid_price_cap_percent)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['grid_price_cap_percent'] })
+    }
     const minimum = values.minimum_price_chf_per_kwh.trim()
     const premium = isStatutoryPremium(values)
     if ((minimum && !Number.isFinite(Number(minimum))) || (premium && Number(minimum) <= 0)) {
@@ -142,6 +157,15 @@ export const tariffFormSchema = z
     }
   })
 
+export function validProducerShare(value: string) {
+  return /^(?:[0-9]{1,3}(?:\.[0-9]{1,2})?|\.[0-9]{1,2})$/.test(value) && Number(value) <= 100
+}
+
+/** Empty means no cap. */
+export function validPriceCap(value: string) {
+  return !value || (validProducerShare(value) && Number(value) > 0)
+}
+
 function isFeedInEnergy(values: Pick<TariffFormValues, 'billing_mode' | 'energy_type'>): boolean {
   return values.billing_mode === 'energy' && values.energy_type === 'feed_in'
 }
@@ -162,6 +186,7 @@ const billingModeSchema = z.enum([
   'shared_monthly_fee',
   'shared_yearly_fee',
   'percentage_of_energy',
+  'fixed_share',
 ])
 
 const bandShape = {
@@ -221,6 +246,10 @@ export const defaultTariffFormValues: TariffFormValues = {
   billing_mode: 'energy',
   energy_type: 'local',
   fixed_price_chf: '',
+  producer_share_percent: '50',
+  include_feed_in_add_ons: false,
+  local_zero_floor: false,
+  grid_price_cap_percent: '',
   initial_percentage: '',
   initial_periods: [],
   split_key: 'equal',
@@ -255,6 +284,10 @@ export function mapTariffToFormValues(tariff: Tariff): TariffFormValues {
     category: tariff.category,
     billing_mode: tariff.billing_mode,
     energy_type: tariff.energy_type || 'local',
+    producer_share_percent: tariff.producer_share_percent ?? '50',
+    include_feed_in_add_ons: tariff.include_feed_in_add_ons ?? false,
+    local_zero_floor: tariff.local_zero_floor ?? false,
+    grid_price_cap_percent: tariff.grid_price_cap_percent ?? '',
     fixed_price_chf: tariff.fixed_price_chf ? String(tariff.fixed_price_chf) : '',
     // Write-only and create-only: an existing tariff never carries it back,
     // and editing one never sends it (bands are managed from the drawer).
@@ -277,7 +310,7 @@ export function mapTariffToFormValues(tariff: Tariff): TariffFormValues {
 }
 
 export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: string): TariffInput {
-  const isEnergyBased = values.billing_mode === 'energy' || values.billing_mode === 'percentage_of_energy'
+  const isEnergyBased = values.billing_mode === 'energy' || values.billing_mode === 'percentage_of_energy' || values.billing_mode === 'fixed_share'
   const isShared = values.billing_mode === 'shared_monthly_fee' || values.billing_mode === 'shared_yearly_fee'
   const premium = isStatutoryPremium(values)
 
@@ -286,12 +319,18 @@ export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: stri
     name: values.name.trim(),
     category: values.category,
     billing_mode: values.billing_mode,
-    energy_type: isEnergyBased ? values.energy_type : null,
+    energy_type: values.billing_mode === 'fixed_share' ? 'local' : isEnergyBased ? values.energy_type : null,
+    ...(values.billing_mode === 'fixed_share' ? {
+      producer_share_percent: values.producer_share_percent,
+      include_feed_in_add_ons: values.include_feed_in_add_ons,
+      local_zero_floor: values.local_zero_floor,
+      grid_price_cap_percent: values.grid_price_cap_percent || null,
+    } : {}),
     fixed_price_chf: isEnergyBased ? null : (values.fixed_price_chf || null),
     // Create-only (§5.5): sending it on update is rejected by the API, so it
     // is only ever included while creating a new percentage tariff.
     ...(values.is_new && values.billing_mode === 'percentage_of_energy'
-      ? { initial_percentage: values.initial_percentage || null }
+      ? { initial_percentage: values.initial_percentage }
       : {}),
     // Create-only, static energy tariff only (the API rejects it anywhere
     // else). Bands drafted before switching to another mode or to a fetched
@@ -325,7 +364,7 @@ export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: stri
 
 export function mapTariffPeriodToFormValues(
   period: TariffPeriod,
-  billingMode: TariffInput['billing_mode'],
+  billingMode: TariffBillingMode,
 ): TariffPeriodFormValues {
   return {
     tariff: period.tariff,

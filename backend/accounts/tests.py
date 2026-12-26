@@ -154,17 +154,30 @@ class PasswordLoginAuditTests(TestCase):
 
 		resp = client.post(
 			"/api/v1/auth/token/",
-			{"username": user.username, "password": "wrong-password"},
+			{"email": user.email, "password": "wrong-password"},
+			HTTP_ACCEPT_LANGUAGE="de-CH",
 		)
 
 		self.assertEqual(resp.status_code, 401)
+		self.assertEqual(resp.data["code"], "invalid_credentials")
+		self.assertTrue(resp.data["detail"].strip())
+		self.assertEqual(resp["WWW-Authenticate"], 'Bearer realm="api"')
 		event = AuditEvent.objects.get(action_type="auth.login_failed")
 		self.assertEqual(event.action_category, AuditActionCategory.AUTH)
 		self.assertEqual(event.status, AuditEventStatus.FAILED)
-		self.assertEqual(event.target_display, user.username)
+		self.assertEqual(event.target_display, user.email)
 		# No account is attributed as actor — this is exactly the caller,
 		# authenticated or not, that failed to prove who it is.
 		self.assertIsNone(event.actor_user_id)
+
+		unknown = "unknown@example.com"
+		with mock.patch.object(User, "set_password", autospec=True, side_effect=User.set_password) as hash_password:
+			rejected = client.post("/api/v1/auth/token/", {"email": unknown, "password": "wrong-password"})
+		hash_password.assert_called_once_with(mock.ANY, "wrong-password")
+		self.assertEqual(rejected.status_code, resp.status_code)
+		self.assertEqual(rejected.json(), resp.json())
+		self.assertEqual(rejected["WWW-Authenticate"], resp["WWW-Authenticate"])
+		self.assertTrue(AuditEvent.objects.filter(action_type="auth.login_failed", target_display=unknown).exists())
 
 	def test_an_unknown_username_is_audited_with_the_attempted_identifier(self):
 		client = APIClient()
@@ -175,8 +188,21 @@ class PasswordLoginAuditTests(TestCase):
 		)
 
 		self.assertEqual(resp.status_code, 401)
+		self.assertEqual(resp.data["code"], "invalid_credentials")
 		event = AuditEvent.objects.get(action_type="auth.login_failed")
 		self.assertEqual(event.target_display, "nobody-like-this")
+
+	def test_missing_password_and_malformed_email_keep_field_errors(self):
+		client = APIClient()
+		for payload, field, error_code in [
+			({"email": "someone@example.com"}, "password", "required"),
+			({"email": "malformed", "password": "wrong-password"}, "email", "invalid"),
+		]:
+			with self.subTest(field=field):
+				response = client.post("/api/v1/auth/token/", payload)
+				self.assertEqual(response.status_code, 400)
+				self.assertEqual(set(response.data), {field})
+				self.assertEqual([error.code for error in response.data[field]], [error_code])
 
 	def test_an_inactive_account_login_is_audited_as_a_failure(self):
 		"""Django's ModelBackend rejects inactive users the same way as a
@@ -196,6 +222,7 @@ class PasswordLoginAuditTests(TestCase):
 		)
 
 		self.assertEqual(resp.status_code, 401)
+		self.assertEqual(resp.data["code"], "invalid_credentials")
 		event = AuditEvent.objects.get(action_type="auth.login_failed")
 		self.assertEqual(event.target_display, user.username)
 
@@ -497,6 +524,10 @@ class RegistrationTests(TestCase):
 			):
 				response = self.post_register("outage@example.com")
 				self.assertEqual(response.status_code, 503)
+				self.assertEqual(response.json(), {
+					"code": "registration_unavailable",
+					"detail": "Registration is temporarily unavailable. Try again later.",
+				})
 		self.assertFalse(User.objects.exists())
 		self.assertFalse(EmailVerificationToken.objects.exists())
 

@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import {
     type BillingInterval,
+    type BillingRange as PeriodRange,
     adjacentBillingPeriod,
     billingPeriodName,
     billingPeriodsOfYear,
@@ -26,8 +27,6 @@ import { quickRangeToDates, type QuickRangePreset } from '../lib/dateRangePreset
 import { Badge } from './Badge'
 import { IssueText } from './IssueText'
 
-type PeriodRange = { from: string; to: string }
-
 type PeriodSelectorProps = {
     interval: BillingInterval
     from: string
@@ -37,6 +36,11 @@ type PeriodSelectorProps = {
     title?: string
     /** When false, only whole billing periods are offered — no calendar. */
     allowCustomRange?: boolean
+    /** Anchor the menu to the same business date as the calling page. */
+    currentPeriod?: PeriodRange
+    /** Replace billing shortcuts for views with a smaller reporting window. */
+    shortcuts?: Array<{ id: string; label: string; range: PeriodRange }>
+    stepRange?: (direction: -1 | 1) => PeriodRange
     /** Community start (aligned floor): the previous button stops here. */
     minFrom?: string
     /** Named period with accessible stepping chevrons. */
@@ -55,6 +59,28 @@ const QUICK_PRESETS: Array<{ preset: Exclude<QuickRangePreset, 'custom'>; labelK
 /** How many past billing periods to offer when the calendar is disabled. */
 const PAST_BILLING_PERIODS = 5
 
+// Mantine focuses the range start with preventScroll. Keep keyboard focus
+// visible on entry and resize without scrolling the page.
+function keepPickerFocusVisible(picker: HTMLDivElement | null) {
+    if (!picker) return
+    const reveal = () => {
+        const control = picker.querySelector(':focus-visible')
+        if (!control) return
+        const top = picker.getBoundingClientRect().top + picker.clientTop
+        const rect = control.getBoundingClientRect()
+        if (rect.top < top || rect.bottom > top + picker.clientHeight) {
+            picker.scrollTop += rect.top - top - (picker.clientHeight - rect.height) / 2
+        }
+    }
+    picker.addEventListener('focusin', reveal)
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal)
+    resize?.observe(picker)
+    return () => {
+        picker.removeEventListener('focusin', reveal)
+        resize?.disconnect()
+    }
+}
+
 export function PeriodSelector({
     interval,
     from,
@@ -62,6 +88,9 @@ export function PeriodSelector({
     onChange,
     title,
     allowCustomRange = true,
+    currentPeriod,
+    shortcuts,
+    stepRange,
     minFrom,
     compact = false,
 }: PeriodSelectorProps) {
@@ -76,24 +105,25 @@ export function PeriodSelector({
     const locale = i18n.resolvedLanguage || i18n.language
 
     // Prev stops at the community's earliest billable period — never a pre-start range.
-    // A custom range cannot step; a whole-period selector steps from any
+    // Custom ranges step only when a view supplies a shift. Whole-period selectors step from any
     // range to the nearest whole period, so a range carried over from another
     // community's interval never strands the chevrons.
     const aligned = isBillingAlignedPeriod(from, to, interval)
-    const canStep = !!from && (aligned || !allowCustomRange)
-    const step = (direction: -1 | 1) => allowCustomRange
+    const canStep = !!from && (aligned || !allowCustomRange || !!stepRange)
+    const step = (direction: -1 | 1) => (stepRange && !aligned) ? stepRange(direction) : allowCustomRange
         ? shiftBillingPeriod(from, interval, direction)
         : adjacentBillingPeriod(from, interval, direction)
     const previous = canStep ? step(-1) : null
     const canGoPrevious = !!previous && (!minFrom || previous.from >= minFrom)
 
     const presets = useMemo<Array<{ id: string; label: string; hint?: string; range: PeriodRange }>>(() => {
-        const current = getCurrentBillingPeriod(interval)
+        if (shortcuts && allowCustomRange) return shortcuts
+        const current = currentPeriod ?? getCurrentBillingPeriod(interval)
 
         if (!allowCustomRange) {
             // Invoices bill whole periods, so offer recent ones instead of a
             // calendar — none predating the community's first period.
-            return recentBillingPeriods(interval, PAST_BILLING_PERIODS, minFrom).map((range, index) => {
+            return recentBillingPeriods(interval, PAST_BILLING_PERIODS, minFrom, current).map((range, index) => {
                 const dates = `${formatShortDate(range.from, settings)} → ${formatShortDate(range.to, settings)}`
                 const currentHint = index === 0 ? t('common.periodSelector.currentPeriod') : undefined
                 return {
@@ -113,9 +143,10 @@ export function PeriodSelector({
                 range: quickRangeToDates(preset),
             })),
         ]
-    }, [interval, allowCustomRange, minFrom, t, settings, compact, locale])
+    }, [interval, allowCustomRange, currentPeriod, shortcuts, minFrom, t, settings, compact, locale])
 
     // A compact trigger names whole periods; anything else keeps its dates.
+    const shortcut = allowCustomRange && shortcuts?.find(({ range }) => range.from === from && range.to === to)
     const named = compact && aligned
     const year = from.slice(0, 4)
     const sizingNames = useMemo(() => named
@@ -143,7 +174,9 @@ export function PeriodSelector({
             <span className="period-selector-range">
                 {from && to ? formatRange({ from, to }) : '—'}
             </span>
-            {aligned ? (
+            {shortcut ? (
+                <Badge tone="info">{shortcut.label}</Badge>
+            ) : aligned ? (
                 <span className="muted period-selector-interval">
                     <span className="period-selector-interval-label">{t('pages.invoices.billingInterval')}{' '}</span>
                     {t(`pages.zevs.billingIntervals.${interval}`)}
@@ -188,6 +221,8 @@ export function PeriodSelector({
                 opened={opened}
                 onChange={setOpened}
                 position="bottom"
+                preventPositionChangeWhenVisible={false}
+                middlewares={{ flip: { padding: 5 }, size: { padding: 5 } }}
                 withinPortal
                 trapFocus
                 returnFocus
@@ -210,7 +245,7 @@ export function PeriodSelector({
                     </button>
                 </Popover.Target>
 
-                <Popover.Dropdown className="period-selector-dropdown">
+                <Popover.Dropdown className="period-selector-dropdown" ref={keepPickerFocusVisible}>
                     <div className="period-selector-presets">
                         {presets.map((preset) => {
                             const active = preset.range.from === from && preset.range.to === to
@@ -231,6 +266,7 @@ export function PeriodSelector({
                     {allowCustomRange && (
                         <DatePicker
                             type="range"
+                            allowSingleDateInRange={!!shortcuts}
                             value={draft}
                             onChange={([nextFrom, nextTo]) => {
                                 setDraft([nextFrom, nextTo])

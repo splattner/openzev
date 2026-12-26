@@ -21,14 +21,21 @@ from allocation.errors import AllocationError
 from zev.models import Zev, Participant
 from zev import access
 from zev.scoping import ZevScopedQuerySetMixin, assert_zev_not_disabled
-from .models import Credit, CreditApplication, CreditStatus, Invoice, InvoicePdfStatus, InvoiceReadingImpact, InvoiceStatus, EmailLog, Payment
+from .job_recovery import pending_pdf, queued_deadline
+from .models import (
+    Credit, CreditApplication, CreditStatus, EmailLog, Invoice, InvoiceGenerationRun, InvoicePdfStatus,
+    InvoiceReadingImpact, InvoiceStatus, Payment,
+)
 from .serializers import (
     CorrectInvoiceSerializer, CreditSerializer, InvoiceCalculationSerializer, InvoiceListSerializer, InvoiceSerializer, GenerateInvoiceSerializer,
     GenerateZevInvoicesSerializer, MarkPaidSerializer, PaymentSerializer,
     RecordPaymentSerializer, RefundCreditSerializer,
 )
-from . import access_tokens
-from .engine import DynamicTariffError, InvoiceNotReplaceableError, generate_invoice, preflight_invoice_generation
+from . import access_tokens, email_attempts
+from .engine import (
+    DynamicTariffError, InvoiceNotReplaceableError, InvoiceParticipantUnavailable, generate_invoice,
+    preflight_invoice_generation,
+)
 from .pdf import InvoicePdfSupersededError, save_invoice_pdf
 from .replacement import replace_invoice
 from .tasks import (
@@ -42,6 +49,7 @@ from .period_overview import compute_period_overview
 from .workflow import (
     EMAIL_RETRY_STATUSES,
     EMAILABLE_STATUSES,
+    InvoicePaymentError,
     InvoiceWorkflowError,
     approve_invoice,
     cancel_invoice,
@@ -100,19 +108,10 @@ def _is_uuid(value) -> bool:
 
 
 def _deny_if_zev_disabled(request, invoice: Invoice, *, action_type: str, denied_verb: str):
-    """Block a write to an *existing* invoice under a disabled ZEV, admin
-    exempt — audited denial, or ``None`` to let the caller proceed.
+    """Audit and deny non-admin writes to existing invoices in disabled ZEVs.
 
-    Invoice's write actions are all custom (``generate``/``generate-all`` got
-    their own check in ZEV lifecycle phase 2's invoice-generation follow-up;
-    ``HasZevAccess`` has no ``has_object_permission`` the way
-    ``BaseZevScopedPermission`` gives ``Participant``/``MeteringPoint`` — see
-    ``2026-03-community-and-access.md`` §4.3), so unlike those two models this
-    needs its own check at every remaining write site rather than one
-    inherited from a shared mixin. Deliberately not applied to
-    ``revoke_access`` (reducing exposure is fine on a disabled ZEV) or
-    ``download_pdf``/``download_pdfs`` (reads — the owner keeps read access
-    everywhere, same as every other disabled-ZEV rule).
+    Custom actions must call this check explicitly. Generation checks the ZEV
+    directly. Downloads are reads, and revoking a link only reduces access.
     """
     if request.user.is_admin or invoice.zev.disabled_at is None:
         return None
@@ -143,10 +142,19 @@ def _deny_unless_status(request, invoice: Invoice, allowed, message: str, *, act
     return Response({"error": message}, status=status.HTTP_400_BAD_REQUEST)
 
 
+def _deny_email(request, invoice, allowed, message, *, action_type, denied_verb):
+    if invoice.participant.anonymized_at:
+        return Response({"error": "An archived participant cannot be emailed."}, status=status.HTTP_400_BAD_REQUEST)
+    denial = _deny_if_zev_disabled(request, invoice, action_type=action_type, denied_verb=denied_verb)
+    if denial is not None:
+        return denial
+    return _deny_unless_status(request, invoice, allowed, message, action_type=action_type, denied_verb=denied_verb)
+
+
 def _queue_generated_invoice_pdf(request, invoice):
     """PDF failures leave a committed invoice usable and recoverable."""
     try:
-        Invoice.objects.filter(pk=invoice.pk).update(pdf_status=InvoicePdfStatus.PENDING)
+        Invoice.objects.filter(pk=invoice.pk).update(**pending_pdf())
         generate_invoice_pdf_task.delay(str(invoice.pk))
     except Exception as exc:
         logger.exception(Event.PDF_QUEUE_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
@@ -161,6 +169,15 @@ def _queue_generated_invoice_pdf(request, invoice):
         Invoice.objects.filter(pk=invoice.pk).update(pdf_status=InvoicePdfStatus.FAILED)
 
 
+def _queue_invoice_email(attempt):
+    """Queue the job for an attempt that is already on record, so that a lost job cannot vanish."""
+    try:
+        send_invoice_email_task.delay(str(attempt.invoice_id), attempt.recipient, str(attempt.pk))
+    except Exception:
+        email_attempts.fail_unsent(attempt.pk, "The email could not be queued.")
+        raise
+
+
 class InvoiceViewSet(
     ZevScopedQuerySetMixin,
     mixins.ListModelMixin,
@@ -168,41 +185,30 @@ class InvoiceViewSet(
     mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
-    """Invoices are mutated only through the dedicated workflow actions below
-    (generate/approve/mark-sent/mark-paid/cancel etc.), each of which is
-    permission-checked and audit-logged. Generic create/update/partial_update
-    are intentionally not exposed — they would let any caller with read access
-    to an invoice overwrite status, totals, or participant/zev directly,
-    bypassing those workflow guards and leaving no audit trail.
+    """Manage invoices through audited workflow actions.
+
+    Generic create and update routes would bypass the permission and state
+    checks on each transition.
     """
 
     serializer_class = InvoiceSerializer
     permission_classes = [IsAuthenticated]
     zev_lookup = "zev"
-    # No participant path: the live invoices are for managers and admins. A
-    # participant reads what was delivered to them from the document inbox
-    # (``inbox/documents/``, ADR 0045), which also keeps the invoices they were
-    # sent after leaving the ZEV (#761). The list is empty for them and every
-    # detail route is a 404.
+    # Participants read delivered copies in the inbox, even after leaving
+    # the ZEV. Live invoices require community read access (ADR 0045).
     participant_path = None
     # A ZIP of the period's PDFs is a POST that only reads.
     viewer_allowed_actions = frozenset({"download_pdfs"})
 
     def get_serializer_class(self):
-        # The list is the one unbounded read here — the admin invoice view has
-        # no ZEV filter, so it walks every invoice in the instance — and none
-        # of its consumers touch the nested items or email logs. Detail reads
-        # and the workflow actions keep the full serializer.
+        # The admin list can span all ZEVs. Omit nested items and email logs.
         if getattr(self, "action", None) == "list":
             return InvoiceListSerializer
         return super().get_serializer_class()
 
     def get_queryset(self):
-        # Managers and admins only: a participant reaches no row (see participant_path).
         queryset = Invoice.objects.select_related("participant__party", "zev")
-        # Prefetching what the list serializer does not render would keep the
-        # database cost the payload change just removed. getattr because schema
-        # generation instantiates the view without an action.
+        # Skip unused relations on lists. Schema generation may omit action.
         if getattr(self, "action", None) != "list":
             queryset = queryset.prefetch_related(
                 # Credits carry their ZEV for their own allowed_actions (one joined query).
@@ -217,14 +223,6 @@ class InvoiceViewSet(
                 ),
             )
         else:
-            # last_email_status/log_id ride a subquery annotation inside the
-            # invoice SELECT, no per-row N+1. Both use the same deterministic
-            # ordering, including the id tie-break for simultaneous attempts.
-            latest_log = (
-                EmailLog.objects.filter(invoice=OuterRef("pk"))
-                .order_by("-created_at", "-id")
-                .values("status", "id")[:1]
-            )
             paid = (
                 Payment.objects.filter(invoice=OuterRef("pk"))
                 .order_by()
@@ -249,8 +247,7 @@ class InvoiceViewSet(
                 .values("total")
             )
             queryset = queryset.annotate(
-                last_email_status=Subquery(latest_log.values("status")[:1]),
-                last_email_log_id=Subquery(latest_log.values("id")[:1]),
+                **EmailLog.latest_invoice_annotations(),
                 paid_sum=Subquery(paid[:1]),
                 open_data_impact_count=Subquery(open_impacts),
                 credited_sum=Subquery(credited[:1]),
@@ -261,9 +258,7 @@ class InvoiceViewSet(
         return self.scope_queryset(queryset)
 
     def filter_queryset(self, queryset):
-        # ?status= is a list-view filter, not scoping: it only narrows this
-        # queryset, never widens it, and must not 404 detail routes like
-        # retrieve/pdf/approve that reuse get_queryset via get_object().
+        # List filters narrow the scoped queryset and must not affect detail actions.
         queryset = super().filter_queryset(queryset)
         if self.action != "list":
             return queryset
@@ -288,30 +283,16 @@ class InvoiceViewSet(
                         }
                     )
                 queryset = queryset.filter(status__in=statuses)
-        queryset = self._filter_by_participant_id(queryset)
-        queryset = self._filter_by_period_overlap(queryset)
-        return queryset
-
-    def _filter_by_participant_id(self, queryset):
-        """``?participant_id=`` — narrow-only, added for the MCP ``find_invoices``
-        and ``explain_invoice`` tools (SPEC-2026-mcp-server §6.3/§6.4), which need
-        to locate a participant's invoices without walking every invoice of a
-        ZEV. Like ``?status=``, this only narrows what the caller could already
-        see — it never widens the role/ZEV scoping ``get_queryset`` applies.
-        """
+        invoice_id = parse_optional_uuid(self.request.query_params.get("invoice_id"), "invoice_id")
+        if invoice_id is not None:
+            queryset = queryset.filter(pk=invoice_id)
         participant_id = parse_optional_uuid(self.request.query_params.get("participant_id"), "participant_id")
-        if participant_id is None:
-            return queryset
-        return queryset.filter(participant_id=participant_id)
+        if participant_id is not None:
+            queryset = queryset.filter(participant_id=participant_id)
+        return self._filter_by_period_overlap(queryset)
 
     def _filter_by_period_overlap(self, queryset):
-        """``?period_from=``/``?period_to=`` — narrow-only, added for the same
-        MCP tools as ``_filter_by_participant_id``. Selects invoices whose
-        billing period overlaps the given range; either bound may be given
-        alone. Both must be ``YYYY-MM-DD`` or a 400 is raised, matching the
-        strict date parsing used elsewhere in this app
-        (``invoices/views_readiness.py::_parse_period``).
-        """
+        """Include invoices overlapping the requested range, allowing either bound alone."""
         raw_from = self.request.query_params.get("period_from")
         raw_to = self.request.query_params.get("period_to")
         if not raw_from and not raw_to:
@@ -401,11 +382,7 @@ class InvoiceViewSet(
         if not access.can_manage(request.user, participant.zev):
             return Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
 
-        # A new invoice is a create, the same class of write assert_within_scope
-        # blocks for every other ZEV-scoped model — but this action bypasses
-        # that mixin entirely (a direct Participant lookup, not a ModelViewSet
-        # create), so the same rule needs its own check here (ZEV lifecycle
-        # phase 2 follow-up).
+        # Direct lookup bypasses the scoping mixin's create check.
         if not request.user.is_admin and participant.zev.disabled_at is not None:
             return Response(
                 {"error": "This ZEV is disabled. Ask an admin to re-enable it first."},
@@ -418,6 +395,8 @@ class InvoiceViewSet(
                 s.validated_data["period_start"],
                 s.validated_data["period_end"],
             )
+        except InvoiceParticipantUnavailable as exc:
+            return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
         except ValueError as exc:
             _record_invoice_event(
                 request=request,
@@ -434,9 +413,7 @@ class InvoiceViewSet(
                 },
             )
             if isinstance(exc, AllocationError):
-                # Misconfigured assignment data or inconsistent totals — not a
-                # duplicate invoice. Report the actual allocation failure
-                # instead of the 409 below (ADR 0013 follow-up).
+                # Allocation errors are bad input (400). Reserve 409 for conflicts.
                 return Response(
                     {"error": f"Allocation error during invoice generation: {exc}"},
                     status=status.HTTP_400_BAD_REQUEST,
@@ -506,7 +483,14 @@ class InvoiceViewSet(
 
         participant_count = zev.participants.for_billing_period(period_start, period_end).count()
 
-        generate_zev_invoices_task.delay(str(zev.id), str(period_start), str(period_end))
+        run = InvoiceGenerationRun.objects.create(
+            zev=zev, period_start=period_start, period_end=period_end, alive_until=queued_deadline(),
+        )
+        try:
+            generate_zev_invoices_task.delay(str(zev.id), str(period_start), str(period_end), str(run.pk))
+        except Exception:
+            run.delete()
+            raise
         _record_invoice_event(
             request=request,
             action_type="invoice.generate_all",
@@ -635,6 +619,8 @@ class InvoiceViewSet(
                 invoice=invoice,
                 metadata={"error": str(exc)},
             )
+            if isinstance(exc, InvoicePaymentError):
+                return Response({"error": exc.user_message, **exc.details}, status=status.HTTP_400_BAD_REQUEST)
             return Response(
                 {"error": "Could not generate the PDF."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -652,10 +638,7 @@ class InvoiceViewSet(
     def send_email(self, request, pk=None):
         """Queue an invoice PDF email to the participant."""
         invoice = self.get_object()
-        denial = _deny_if_zev_disabled(request, invoice, action_type="invoice.send_email", denied_verb="email send")
-        if denial is not None:
-            return denial
-        denial = _deny_unless_status(
+        denial = _deny_email(
             request, invoice, EMAILABLE_STATUSES, "Only approved or sent invoices can be emailed.",
             action_type="invoice.send_email", denied_verb="email send",
         )
@@ -671,7 +654,7 @@ class InvoiceViewSet(
                 invoice=invoice,
             )
             return Response({"error": "No email address available."}, status=status.HTTP_400_BAD_REQUEST)
-        send_invoice_email_task.delay(str(invoice.pk), recipient)
+        _queue_invoice_email(email_attempts.replace(invoice, recipient))
         _record_invoice_event(
             request=request,
             action_type="invoice.send_email",
@@ -685,17 +668,10 @@ class InvoiceViewSet(
     @action(detail=True, methods=["post"], url_path="revoke-access",
             permission_classes=[IsAuthenticated, HasZevAccess])
     def revoke_access(self, request, pk=None):
-        """Kill the access link printed on this invoice.
+        """Revoke only this invoice's printed QR link.
 
-        The printed token never expires — it is on a document that sits in a
-        folder for years — so this is the only way a leaked or mis-sent invoice
-        stops granting access. It is deliberately per-invoice: revoking one
-        link must not touch any other, which is the same property the token
-        itself is built around (``access_tokens`` module docstring).
-
-        The next PDF render mints a fresh token, so revoking does not lock the
-        participant out permanently; it invalidates the paper already out
-        there and nothing else.
+        The link never expires. Rendering the PDF again issues a new token
+        without restoring access through earlier copies.
         """
         invoice = self.get_object()
         token = invoice.access_tokens.filter(revoked_at__isnull=True).first()
@@ -749,7 +725,8 @@ class InvoiceViewSet(
                 status=AuditEventStatus.DENIED,
                 invoice=invoice,
             )
-            return Response({"error": exc.user_message}, status=status.HTTP_400_BAD_REQUEST)
+            details = exc.details if isinstance(exc, InvoicePaymentError) else {}
+            return Response({"error": exc.user_message, **details}, status=status.HTTP_400_BAD_REQUEST)
         _record_invoice_event(
             request=request,
             action_type=action_type,
@@ -926,7 +903,7 @@ class InvoiceViewSet(
             calculation = generate_invoice(
                 invoice.participant, invoice.period_start, invoice.period_end, preview=True,
             )
-        except DynamicTariffError as exc:
+        except (DynamicTariffError, InvoiceParticipantUnavailable) as exc:
             return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
         except (ValueError, AllocationError) as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -942,6 +919,8 @@ class InvoiceViewSet(
             return denial
         try:
             replacement, before = replace_invoice(original)
+        except InvoiceParticipantUnavailable as exc:
+            return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
         except DynamicTariffError as exc:
             _record_invoice_event(
                 request=request, action_type="invoice.replace", invoice=original,
@@ -974,19 +953,19 @@ class InvoiceViewSet(
     @action(detail=True, methods=["post"], url_path=r"retry-email/(?P<email_log_id>[^/.]+)",
             permission_classes=[IsAuthenticated, HasZevAccess])
     def retry_email(self, request, pk=None, email_log_id=None):
-        """Retry sending a failed invoice email."""
+        """Retry the latest failed attempt at its original address."""
         invoice = self.get_object()
-        denial = _deny_if_zev_disabled(request, invoice, action_type="invoice.retry_email", denied_verb="email retry")
-        if denial is not None:
-            return denial
-        denial = _deny_unless_status(
+        denial = _deny_email(
             request, invoice, EMAIL_RETRY_STATUSES, "Draft and cancelled invoices cannot be emailed.",
             action_type="invoice.retry_email", denied_verb="email retry",
         )
         if denial is not None:
             return denial
         try:
-            email_log = EmailLog.objects.get(pk=email_log_id, invoice=invoice)
+            latest = EmailLog.newest_first(invoice.pk).values("id")[:1]
+            email_log = EmailLog.objects.annotate(latest_id=Subquery(latest)).get(
+                pk=parse_optional_uuid(email_log_id, "email_log_id"), invoice=invoice,
+            )
         except EmailLog.DoesNotExist:
             _record_invoice_event(
                 request=request,
@@ -998,16 +977,24 @@ class InvoiceViewSet(
             )
             return Response({"error": "Email log not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        if email_log.status == "sent":
+        if email_log.status != EmailLog.Status.FAILED or email_log.pk != email_log.latest_id:
+            reason = (
+                "Email already sent." if email_log.status == EmailLog.Status.SENT
+                else "Only the latest failed attempt can be retried."
+            )
             _record_invoice_event(
                 request=request,
                 action_type="invoice.retry_email",
-                summary=f"Denied email retry for {_invoice_target_display(invoice)}: email already sent.",
+                summary=f"Denied email retry for {_invoice_target_display(invoice)}: {reason}",
                 status=AuditEventStatus.DENIED,
                 invoice=invoice,
                 metadata={"email_log_id": str(email_log.id), "recipient": email_log.recipient},
             )
-            return Response({"error": "Email already sent."}, status=status.HTTP_400_BAD_REQUEST)
+            if email_log.pk != email_log.latest_id:
+                raise email_attempts.EmailAttemptOutdated
+            if email_log.status == EmailLog.Status.PENDING and email_log.send_started_at:
+                raise email_attempts.EmailInProgress
+            return Response({"error": reason}, status=status.HTTP_400_BAD_REQUEST)
 
         # The privacy sweep blanks the recipient of old logs; there is nobody to retry to.
         if not email_log.recipient:
@@ -1016,8 +1003,7 @@ class InvoiceViewSet(
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Queue retry
-        send_invoice_email_task.delay(str(invoice.pk), email_log.recipient)
+        _queue_invoice_email(email_attempts.replace_failed(email_log))
         _record_invoice_event(
             request=request,
             action_type="invoice.retry_email",
@@ -1031,13 +1017,10 @@ class InvoiceViewSet(
     # ── Batch operations ────────────────────────────────────────────────
 
     def _get_period_invoices(self, request, *, require_active=True):
-        """Helper: resolve ZEV and period invoices from request data, with permission check.
+        """Resolve the ZEV and period invoices and check access.
 
-        ``require_active=False`` is for the one read-only caller
-        (download-pdfs): the owner keeps read access to a disabled ZEV's
-        invoices, same as everywhere else (ZEV lifecycle phase 2) — only the
-        write actions built on this (approve-all, send-all,
-        generate-pdfs-all) need the disabled ZEV blocked.
+        PDF downloads pass ``require_active=False`` so viewers can download
+        documents and disabled communities remain readable.
         """
         s = GenerateZevInvoicesSerializer(data=request.data)
         s.is_valid(raise_exception=True)
@@ -1074,10 +1057,14 @@ class InvoiceViewSet(
             return error
 
         count = 0
-        drafts = invoices.filter(status=InvoiceStatus.DRAFT).select_related(None).prefetch_related(None).only("pk")
+        blocked = []
+        drafts = invoices.filter(status=InvoiceStatus.DRAFT).select_related(None).prefetch_related(None).only("pk", "invoice_number")
         for draft in drafts:
             try:
                 approve_invoice(draft)
+            except InvoicePaymentError as exc:
+                blocked.append({"invoice_number": draft.invoice_number, "reason": exc.user_message, **exc.details})
+                continue
             except (Invoice.DoesNotExist, InvoiceWorkflowError):
                 # A draft changed or deleted concurrently does not count.
                 continue
@@ -1089,39 +1076,51 @@ class InvoiceViewSet(
             target_type="zev.Zev",
             target_id=str(_zev.id),
             target_display=_zev.name,
-            metadata={"approved": count},
+            metadata={"approved": count, "blocked": len(blocked)},
         )
-        return Response({"approved": count})
+        return Response({"approved": count, **({"blocked": blocked} if blocked else {})})
 
     @action(detail=False, methods=["post"], url_path="send-all",
             permission_classes=[IsAuthenticated, HasZevAccess])
     def send_all(self, request):
-        """Queue emails for all approved invoices in a ZEV period."""
+        """Queue emails for all approved invoices in a ZEV period, except those that may have arrived."""
         _zev, invoices, error = self._get_period_invoices(request)
         if error:
             return error
 
-        approved = list(invoices.filter(status=InvoiceStatus.APPROVED))
-        queued = 0
+        approved = invoices.filter(
+            status=InvoiceStatus.APPROVED, participant__anonymized_at__isnull=True,
+        ).prefetch_related(None)
+        queued = []
         skipped = 0
+        unconfirmed = 0
         for invoice in approved:
             recipient = invoice.participant.email
             if not recipient:
                 skipped += 1
                 continue
-            send_invoice_email_task.delay(str(invoice.pk), recipient)
-            queued += 1
+            attempt = email_attempts.replace_unless_delivered(invoice, recipient)
+            if attempt is None:
+                unconfirmed += 1
+                continue
+            _queue_invoice_email(attempt)
+            queued.append(str(invoice.pk))
         _record_invoice_event(
             request=request,
             action_type="invoice.send_all",
-            summary=f"Queued {queued} invoice emails in batch; skipped {skipped}.",
+            summary=(
+                f"Queued {len(queued)} invoice emails in batch; skipped {skipped} without an address"
+                f" and {unconfirmed} that may have arrived already."
+            ),
             status=AuditEventStatus.QUEUED,
             target_type="zev.Zev",
             target_id=str(_zev.id),
             target_display=_zev.name,
-            metadata={"queued": queued, "skipped": skipped},
+            metadata={"queued": len(queued), "skipped": skipped, "unconfirmed": unconfirmed},
         )
-        return Response({"queued": queued, "skipped": skipped})
+        return Response({
+            "queued": len(queued), "skipped": skipped, "unconfirmed": unconfirmed, "invoice_ids": queued,
+        })
 
     @action(detail=False, methods=["post"], url_path="generate-pdfs-all",
             permission_classes=[IsAuthenticated, HasZevAccess])
@@ -1134,9 +1133,7 @@ class InvoiceViewSet(
         invoice_count = invoices.count()
         # Marked before the task is queued: the worker may start rendering the
         # moment it is, and it must not find rows it is about to overwrite.
-        Invoice.objects.filter(pk__in=invoices.values("pk")).update(
-            pdf_status=InvoicePdfStatus.PENDING,
-        )
+        Invoice.objects.filter(pk__in=invoices.values("pk")).update(**pending_pdf())
         generate_zev_pdfs_task.delay(
             str(_zev.id),
             str(request.data["period_start"]),
@@ -1248,7 +1245,7 @@ class CreditViewSet(ZevScopedQuerySetMixin, mixins.ListModelMixin, mixins.Retrie
                 {"error": "This ZEV is disabled. Ask an admin to re-enable it first."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        Credit.objects.filter(pk=credit.pk).update(pdf_status=InvoicePdfStatus.PENDING)
+        Credit.objects.filter(pk=credit.pk).update(**pending_pdf())
         try:
             generate_credit_pdf_task.delay(str(credit.pk))
         except Exception:

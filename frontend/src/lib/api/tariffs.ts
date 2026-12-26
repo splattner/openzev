@@ -9,13 +9,16 @@ import type {
   TariffInput,
   TariffPeriod,
   TariffPeriodInput,
+  TariffPeriodUpdateInput,
   TariffProgression,
   TariffProgressionEnergyType,
   TariffSeries,
+  TariffUpdateInput,
   TariffVersionInput,
+  VseTariffImportApplyInput,
   VseTariffImportPreview,
+  VseTariffImportPreviewInput,
   VseTariffImportResult,
-  VseTariffImportSelection,
 } from '../../types/api'
 import { api } from './client'
 import { fetchAllPages } from './pagination'
@@ -78,7 +81,7 @@ export async function createTariff(payload: TariffInput): Promise<Tariff> {
   return data
 }
 
-export async function updateTariff(id: string, payload: Partial<TariffInput>): Promise<Tariff> {
+export async function updateTariff(id: string, payload: TariffUpdateInput): Promise<Tariff> {
   const { data } = await api.patch<Tariff>(`/tariffs/tariffs/${id}/`, payload)
   return data
 }
@@ -92,7 +95,7 @@ export async function createTariffPeriod(payload: TariffPeriodInput): Promise<Ta
   return data
 }
 
-export async function updateTariffPeriod(id: string, payload: Partial<TariffPeriodInput>): Promise<TariffPeriod> {
+export async function updateTariffPeriod(id: string, payload: TariffPeriodUpdateInput): Promise<TariffPeriod> {
   const { data } = await api.patch<TariffPeriod>(`/tariffs/periods/${id}/`, payload)
   return data
 }
@@ -159,11 +162,8 @@ export async function queueDynamicSourceFetch(id: string, backfill = false): Pro
 }
 
 /**
- * Re-probe this source's own endpoint to correct discovered capabilities
- * (notably `supports_backfill`) without touching its identity. The initial
- * probe can under-detect range support on a transient blip; identity fields
- * cannot be edited afterwards, so without this a wrongly-negative detection
- * had no way back except deleting and recreating the source.
+ * Refresh capabilities such as supports_backfill without changing the source identity. A
+ * transient failure can cause the first probe to miss range support.
  */
 export async function recheckDynamicTariffSource(
   id: string,
@@ -201,10 +201,7 @@ export async function deleteDynamicTariffSource(id: string, confirmation: string
  * it would do — nothing is written. Omitting `url` uses the address stored on
  * the ZEV.
  */
-export async function previewVseTariffImport(payload: {
-  zev: string
-  url?: string
-}): Promise<VseTariffImportPreview> {
+export async function previewVseTariffImport(payload: VseTariffImportPreviewInput): Promise<VseTariffImportPreview> {
   const { data } = await api.post<VseTariffImportPreview>('/tariffs/imports/vse/preview/', payload)
   return data
 }
@@ -215,13 +212,7 @@ export async function previewVseTariffImport(payload: {
  * document and refuses the write if `document_digest` no longer matches what
  * the preview showed.
  */
-export async function applyVseTariffImport(payload: {
-  zev: string
-  url?: string
-  selections: VseTariffImportSelection[]
-  document_digest: string
-  remember_url?: boolean
-}): Promise<VseTariffImportResult> {
+export async function applyVseTariffImport(payload: VseTariffImportApplyInput): Promise<VseTariffImportResult> {
   const { data } = await api.post<VseTariffImportResult>('/tariffs/imports/vse/apply/', payload)
   return data
 }

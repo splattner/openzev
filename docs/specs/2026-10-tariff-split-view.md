@@ -68,19 +68,17 @@ completion must not select or reopen anything (`useWriteScope`, reference spec Â
 
 ## 4. Overview
 
-**Files to start from:** `TariffsPage.tsx`, `TariffCategorySections.tsx/.css`,
-`TariffDetailDrawer.tsx/.css`, `TariffToolbar.tsx`, the tariff form dialogs,
-`useTariffCrud.ts`, `useTariffVersions.ts`. The route stays `/tariffs`; the
-`queryKeys.tariffs.series(selectedZevId || undefined)` query and
-`fetchTariffSeries` contract are unchanged.
+`TariffsPage` renders `TariffOverview` followed by `TariffTimeline` beside
+`TariffDetailPane`. All three use the same `fetchTariffSeries` result, keyed by
+`queryKeys.tariffs.series(selectedZevId || undefined)`.
 
 - Show the tariffs in force (the first group carries no visible heading, only an accessible one), then **Upcoming**, with **Ended tariffs** (formerly History) collapsed by default,
   keeping the energy / grid fees / levies / metering category order inside each.
   This replaces the `FilterTabs` Valid / Upcoming / All view (`TariffListView`).
-- A series with current and future versions can appear in both sections. Each
-  row shows the relevant version; in Upcoming, the nearest upcoming version
-  first. History gives access to past versions even when the series has a
-  current one.
+- Each series appears once in the list. A current row links to the nearest
+  scheduled change. **Upcoming** shows the nearest scheduled version when
+  none is in force. **Ended tariffs** shows the most recently ended version
+  when none is current or scheduled. The pane gives access to older versions.
 - In the pane, current information comes first, then future changes, then past
   versions. An explicitly selected past or future version stays selected and is
   clearly identified. Full history and technical source detail are on demand;
@@ -115,6 +113,33 @@ completion must not select or reopen anything (`useWriteScope`, reference spec Â
 - The **Tariffs** page uses routed tabs: **Tariff components** (`/tariffs`)
   contains this list and pane; **Price progression** (`/tariffs/progression`)
   shows the read-only combined prices (SPEC-2026-tariff-progression Â§8.1).
+
+### 4.1 Validity by billing period
+
+When the community has tariffs, show the comparison directly below the
+list and its legend. Give each series its own row so one levy cannot hide
+a gap in another.
+
+- Start with the community's whole billing period containing today in Zurich.
+  Use the same date for recent periods. Stepping or selecting a period leaves
+  the list and PDF unchanged. Opening and closing a version preserves the
+  period. Reset to the current period when the account, community, write
+  access or billing interval changes.
+- Clip version dates (including open ends) and server-reported gaps to the
+  period, including both endpoints. Show intersecting series in response order
+  or an empty message with the selector. Hatch and date only interior gaps.
+  Leave time before introduction and after retirement blank.
+- Align all bars by civil day. Separate adjacent versions even in forced
+  colours. Stack names above the bars on narrow screens. When a short segment
+  needs more room, scroll the tracks together without widening the page.
+- The name opens a single full-period version and includes the period in its
+  accessible name. Otherwise each dated button opens that exact version.
+  A whole-period gap links to the latest preceding version.
+- Viewers and writers use the guarded pane. Every activation focuses its title.
+  Browsing history preserves the opener. Closing returns focus there, or to
+  the comparison heading if the button disappeared.
+- Compare dates only. Price bands and fetched prices stay in the pane.
+  Billing and readiness are unchanged.
 
 ## 5. The pane
 
@@ -177,8 +202,8 @@ completion must not select or reopen anything (`useWriteScope`, reference spec Â
   form's Time from / Time to use `CivilTimeInput` (`components/CivilTimeInput.tsx`,
   a Mantine `TimePicker`, always 24-hour, value `HH:mm`) rather than a native
   `<input type="time">`, which follows the browser's 12/24-hour setting; and the
-  pane forms' grid cells start at the top (`.tariff-pane-form .form-grid`) so
-  inputs in a row line up whether or not their neighbour has a hint.
+  pane forms share the [form grid layout](2026-04-frontend-management-page-design.md)
+  so inputs stay aligned when labels wrap or one field has a hint or error.
 - **Save** returns to viewing on the saved tariff or version. **Cancel** returns
   to the original viewing context, asking before discarding changed values.
   Cancelling creation restores the previous selection, or the list if there was
@@ -187,9 +212,17 @@ completion must not select or reopen anything (`useWriteScope`, reference spec Â
   navigation and selecting another tariff or version. Staying keeps the draft
   and the original selection. Confirmations use the modal manager; the pane
   itself stays non-modal.
-- **Schedule price change** is the prominent task-oriented action for future
-  prices; ordinary edits remain separate. Show the effective date and the
-  resulting prices before submission, without a redundant confirmation step.
+- The list tooltip and pane warning explain that a gap can omit charges or
+  credits for this tariff while other tariffs may still apply. Everyone sees
+  the gap dates. Only writers see guidance and **Edit previous version** for
+  each gap, which opens the version immediately preceding its actual start.
+- **Schedule price change** starts on today's Zurich date. Preview the effective
+  date and resulting prices. Use the chosen date to identify the predecessor,
+  even when copying another version's prices. Show its new end date for an
+  overlap, the remaining gap dates for an earlier end, or a warning for an
+  existing start date. An adjacent version needs no warning. Each price is
+  labelled as its band is in the list, with hours, weekdays and season
+  (`formatBandApplies`).
 - After a create or a scheduled change, select the resulting tariff or version.
   Rename keeps the selection and updates the name-derived series key in the URL.
   No billing or versioning semantics change.
@@ -201,6 +234,19 @@ completion must not select or reopen anything (`useWriteScope`, reference spec Â
   reason to keep the overlay for everything.
 
 ## 7. Forms, saving and errors
+
+[Fixed producer share](2026-12-fixed-share-local.md) appears under Energy.
+The creation form sets local automatically and suggests 50%. Correction,
+scheduling and duplication use the same share, add-on and floor controls.
+The add-on checkbox defaults to off and covers all active feed-in supplements.
+Forms submit only changed pricing fields so omitted settings follow
+the locked source. Native range and precision errors use the same translated
+message as form validation. In inclusive mode, when there is a fixed-share
+series, the page explains that its daily mean uses input VAT on grid costs.
+Version cards show the share, add-ons and floor when enabled, and the representative
+dayâ€™s price or its unavailability. History and price changes track the
+configured share in percent and percentage points. For ordinary feed-in
+energy, the role selector remains available without a premium source.
 
 Reference spec Â§8 applies: validate on submit then on correction, field errors by
 the field, a persistent `Notice` for non-field failures, visible pending state
@@ -221,9 +267,10 @@ boundary.
 | Scenario | Required observation |
 |---|---|
 | Overview hierarchy | In force, then Upcoming, collapsed Ended tariffs; correct price and version in each; no gratuitous counts |
+| Validity comparison | One-day gaps beside short versions on a phone, visible forced-colour dividers, exact selection and focus return, viewer access, cancelled switches and Zurich period boundaries |
 | Historical / disabled | Grey but readable history; a separate explicit reason for true disablement |
 | Wide layout | List fully visible, reflows by container width, scrolls independently of the pane |
-| Narrow layout | One usable pane, X returns to the list, no horizontal overflow, no detached price, unit or schedule |
+| Narrow layout | One usable pane, X returns to the list, no horizontal page overflow, no detached price, unit or schedule |
 | Comprehension | Short labels only where needed; touch- and focus-accessible explanations; long translations wrap |
 | Selection | Direct links and reload show the intended series and version; Back, Forward and X keep the list state |
 | Editing | Prefilled fields in the same pane; Save and Cancel return to viewing, the table stays available; a layout change keeps the draft |
@@ -269,7 +316,7 @@ Values and decisions the pilot produced (reference spec Â§13, open question 3).
 | Dialog sizes | Not confirmed here: the pilot removed three tariff dialogs (create/edit, version, band) rather than sizing them. The provisional `FormModal` sizes stay provisional until phase 4. |
 | Table treatment | `.table-card.invoice-rows.tariff-list` uses the shared sheet styles with tariff-specific cards at list widths up to 56rem. Only the category heading remains visible in cards; other semantic column headers are visually clipped and all sorting controls are omitted. Full headings and controls return above 56rem. |
 | Pane navigation | Opening from the list pushes one entry marked `state.tariffPane`; X takes it back with `navigate(-1)`. A direct link has no such entry, so X removes the parameters in place. Switching tariff or version replaces the entry and keeps the marker. A link to a tariff that no longer exists clears the parameters. A renamed tariff is found by the version in the URL, which the page then rewrites to the new name. |
-| Escape | In the pane, Escape cancels an open form (guarded) and otherwise closes the pane. An event already handled by a menu or picker (`defaultPrevented`) is left alone. X always closes the pane. |
+| Escape | Escape closes an open calendar first, then cancels an edit subject to the discard prompt, then closes the pane. An action label does not consume Escape. X cancels an open edit with the same guard and otherwise closes the pane. |
 | Dirty guard | `useDraftGuard`: pane actions (`run`), the router blocker for Back/Forward and links, `beforeunload` for reload. A save in flight counts as unsaved and the prompt says it may still complete. Scope, permission and account changes clear the selection and every draft; the community switcher asks first, through `zevUnsavedGuard`, when a form holds a draft or a save is in flight (SPEC-2026-03 community and access). Phase 2 moved the pane-independent part into `components/useDraftGuard.ts` (`useDraftConfirm`, `useRouterDraftBlock`), which `FormModal` also uses; `useDraftGuard` stays the pane's combination of both. Delete is not a way around it: the open form replaces the version cards, so no delete control exists while a form holds a draft or a save is in flight, and a save let go by a discard cannot reopen a form or move the selection (session counter, below). Import is not guarded because it cannot touch the draft: its dialog opens over the form, the refetch behind it does not reseed the form, and Save still writes to the tariff the form was opened on. `tariffs-page-guard.test.ts` pins these with the real page. |
 | Saving | Each form is a `<form>` seeded once on mount; a refetch behind it does not overwrite the draft. While saving the fields are in a disabled `fieldset` (`display: contents`), the form is `aria-busy` and the button says "Savingâ€¦". A failure stays in the form as a `Notice` (the toast is no longer used for it); validation problems show next to the field in the user's language. A completion applies only to its scope **and** editing session (`session` counter in `useTariffCrud` / `useTariffVersions`); the result is selected only after the series refetch has landed (`invalidateTariffQueries` now resolves when it has). |
 | After a save | Create and duplicate select the new tariff (a history step when no tariff was open), schedule price change and rename keep the pane on the saved version, an edit stays on its version; focus moves to the pane title. Cancel returns focus to the control that opened the form (`data-action-key`). |
@@ -303,14 +350,16 @@ browser; `tariff-presentation.spec.ts` asserts, against mocked data:
   it is not in the accessibility tree, and X brings it back and clears the URL;
 - the pane is not modal: nothing is `inert`, `<body>` is not scroll-locked,
   there is no `aria-modal`, and Tab leaves the pane;
+- a band action has no repeated accessible description. Hover temporarily
+  replaces the focused label. F2 hides it in place. A long band name and its
+  label fit at 400 px.
+- Escape closes an open calendar and returns focus to the date field.
 - Escape on an untouched form and Cancel return to viewing with focus back on
   the control that opened the form; on a dirty form Escape asks, Keep editing
   keeps the draft, Discard returns to viewing, and a further Escape closes the
   pane.
 
-CI (`.github/workflows/tariff-browser.yml`) runs every
-`screenshots/tariff-*.spec.ts` against a production preview with the API
-mocked, so a new tariff spec must mock it too.
+Browser CI runs the tariff specs against the production preview with the API mocked.
 
 The category-header regression in `tariff-presentation.spec.ts` checks English,
 German and French at a narrow card width and immediately either side of the

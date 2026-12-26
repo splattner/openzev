@@ -121,7 +121,7 @@ describe('shared invoice presentation', () => {
             participant_kind: 'person', participant_name_addition: '', participant_valid_from: '2026-01-01',
             participant_valid_to: null, party_id: 'party-1', metering_point_labels: [],
             metering_points_total: 2, metering_points_with_data: 1, missing_meter_ids: ['CH-1'],
-            missing_meter_details: [{ meter_id: 'CH-1', missing_days: 2 }],
+            missing_meter_details: [{ meter_id: 'CH-1', missing_days: 2, partial_days: 0 }],
             generation_eligibility: null, invoice: { ...invoice, last_email_status: 'failed', email_logs: [{ status: 'sent' } as never] },
         }
         const { container } = await mount(createElement(InvoicePeriodRowsTable, {
@@ -133,7 +133,7 @@ describe('shared invoice presentation', () => {
         }))
         expect(container.querySelectorAll('tbody tr')).toHaveLength(3)
         expect(container.textContent).toContain('pages.invoices.issues.metering')
-        expect(container.textContent).toContain('pages.invoices.metering.missingDays')
+        expect(container.textContent).toContain('meteringDataQuality.missingDays')
         expect(container.textContent).toContain('pages.invoices.notCreated')
         expect(container.textContent).toContain('pages.invoices.covered.label')
         // The delivery annotation wins over an older log entry.

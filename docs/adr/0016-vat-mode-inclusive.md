@@ -5,7 +5,7 @@
 
 ## Context
 
-OpenZEV's VAT handling was a single implicit switch: if `Zev.vat_number` was
+openZEV's VAT handling was a single implicit switch: if `Zev.vat_number` was
 set, the billing engine added VAT on top of the subtotal; if not, VAT was 0%
 and tariff prices were billed verbatim.
 

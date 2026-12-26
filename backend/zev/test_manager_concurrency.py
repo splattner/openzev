@@ -630,3 +630,71 @@ def test_waiting_invitation_resend_rechecks_authority(manager_world, monkeypatch
     assert token.consumed_at is None
     assert recipient.email_verification_tokens.count() == 1
     assert not sent
+
+
+def test_team_deletion_waits_for_direct_grant_removal(manager_world):
+    from .models import Team, TeamMembership
+
+    zev, admin, first, second = manager_world
+    team = Team.objects.create(name="Managers", created_by=admin)
+    TeamMembership.objects.create(team=team, user=second, role="admin")
+    ZevAccessGrant.objects.create(team=team, zev=zev, role="manager")
+    remove = prepare_removal(zev, first, "grant_delete")
+    deleted, refused = contend(
+        lambda: perform_request(admin, remove),
+        lambda: perform_request(admin, ("delete", f"/api/v1/zev/teams/{team.pk}/", {})),
+    )
+    assert deleted.status_code == 204
+    assert refused.status_code == 400
+    assert access.can_manage(second, zev)
+
+
+@pytest.mark.parametrize("source", ["grant", "link"])
+def test_roster_removal_retries_after_new_relationship(manager_world, source):
+    from .models import Team, TeamMembership
+
+    zev, admin, first, second = manager_world
+    team = Team.objects.create(name="Agency")
+    TeamMembership.objects.create(team=team, user=first, role="admin")
+    member = TeamMembership.objects.create(team=team, user=second)
+    terms = {"team": str(team.pk), "role": "manager"}
+    if source == "link":
+        party = Party.objects.create(zev=zev, kind="organisation", organisation_name="Agency")
+        assign_role(zev, party, "representative", timezone.localdate())
+        terms["organisation"] = str(party.pk)
+    offer = perform_request(admin, ("post", f"/api/v1/zev/zevs/{zev.pk}/access/", terms))
+    action = ("post", f"/api/v1/zev/teams/{team.pk}/offers/{offer.data['offer']['id']}/", {})
+    removal = ("delete", f"/api/v1/zev/teams/{team.pk}/members/{member.pk}/", {})
+    added, refused = contend(lambda: perform_request(first, action), lambda: perform_request(first, removal))
+    assert added.status_code == 204
+    assert AuditEvent.objects.filter(action_type="team.accept", zev=zev, actor_user=first).count() == 1
+    assert refused.status_code == 409
+    assert team.memberships.filter(pk=member.pk).exists()
+    assert access.can_manage(second, zev)
+    assert not AuditEvent.objects.filter(action_type="team.remove").exists()
+    assert perform_request(first, removal).status_code == 204
+    assert not access.can_view(second, zev)
+    assert access.can_manage(first, zev)
+    assert AuditEvent.objects.filter(action_type="team.remove", zev=zev, actor_user=first).count() == 1
+
+
+def test_waiting_roster_change_rechecks_team_authority(manager_world):
+    from .models import Team, TeamMembership
+
+    _, admin, first, second = manager_world
+    team = Team.objects.create(name="Agency")
+    lead = TeamMembership.objects.create(team=team, user=first, role="admin")
+    TeamMembership.objects.create(team=team, user=second, role="admin")
+    staff = make_user("waiting_staff")
+    url = f"/api/v1/zev/teams/{team.pk}/members/"
+    demoted, refused = contend(
+        lambda: perform_request(admin, ("patch", f"{url}{lead.pk}/", {"role": "member"})),
+        lambda: perform_request(first, ("post", url, {"email": staff.email})),
+    )
+    assert demoted.status_code == 200
+    assert refused.status_code == 403
+    lead.refresh_from_db()
+    assert lead.role == "member"
+    assert not team.memberships.filter(user=staff).exists()
+    assert AuditEvent.objects.filter(action_type="team.change_role", actor_user=admin).count() == 1
+    assert not AuditEvent.objects.filter(action_type="team.add").exists()

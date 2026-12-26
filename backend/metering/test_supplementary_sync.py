@@ -480,7 +480,7 @@ class SyncAuditTests(SyncTestCase):
         self.assertEqual(event.metadata_json["outcome"], "reconnect_required")
 
     def test_a_broken_audit_write_does_not_fail_a_good_sync(self):
-        with mock.patch.object(tasks, "record_audit_event", side_effect=RuntimeError("db down")):
+        with mock.patch("audit.services.record_audit_event", side_effect=RuntimeError("db down")):
             result = self.run_sync()
         self.assertGreater(result["accepted"], 0)
 
@@ -488,11 +488,11 @@ class SyncAuditTests(SyncTestCase):
         from metering.models import MeterReading
 
         self.run_sync()
-        for reading in self.stored():
-            for direction, value in (("out", reading.export_kwh), ("in", reading.import_kwh)):
-                MeterReading.objects.create(
-                    metering_point=self.point, timestamp=reading.timestamp, energy_kwh=value, direction=direction
-                )
+        MeterReading.objects.bulk_create([
+            MeterReading(metering_point=self.point, timestamp=reading.timestamp, energy_kwh=value, direction=direction)
+            for reading in self.stored()
+            for direction, value in (("out", reading.export_kwh), ("in", reading.import_kwh))
+        ])
         self.run_sync()
         self.source.refresh_from_db()
         self.assertIn(self.source.reconciliation["state"], ("ok", "warn", "insufficient"))

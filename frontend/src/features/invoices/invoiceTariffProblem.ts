@@ -9,11 +9,18 @@ const actions = {
 } as const
 
 const problems = {
+    fixed_share_grid_missing: { key: 'fixedShareProblem', issue: 'fixed_share_grid_missing', timestamp: 'missing_at', action: 'tariffs' },
+    fixed_share_add_on_missing: { key: 'fixedShareProblem', issue: 'fixed_share_add_on_missing', timestamp: 'missing_at', action: 'tariffs' },
+    fixed_share_feed_in_missing: { key: 'fixedShareProblem', issue: 'fixed_share_feed_in_missing', timestamp: 'missing_at', action: 'tariffs' },
+    fixed_share_feed_in_overlap: { key: 'fixedShareProblem', issue: 'fixed_share_feed_in_overlap', timestamp: 'missing_at', action: 'tariffs' },
+    fixed_share_local_overlap: { key: 'fixedShareProblem', issue: 'fixed_share_local_overlap', timestamp: 'missing_at', action: 'tariffs' },
     dynamic_price_gap: { key: 'dynamicPriceGap', timestamp: 'missing_at', action: 'tariffs' },
     premium_reading_resolution: { key: 'premiumReadingResolution', action: 'imports' },
     premium_settlement_required: { key: 'premiumSettlementRequired', action: 'tariffs' },
     quarterly_rmp_missing: { key: 'quarterlyRmpMissing', timestamp: 'missing_at', action: 'tariffs' },
     dynamic_price_overlap: { key: 'dynamicPriceOverlap', timestamp: 'overlap_at', action: 'tariffs' },
+    missing_feed_in_grid_base: { key: 'missingFeedInGridBase', timestamp: 'missing_at', action: 'tariffs' },
+    premium_base_overlap: { key: 'premiumBaseOverlap', timestamp: 'overlap_from', action: 'tariffs' },
     invalid_dynamic_tariff: { key: 'invalidDynamicTariff', action: 'tariffs' },
     dynamic_reading_price_change: { key: 'dynamicReadingPriceChange', timestamp: 'reading_at', changedAt: 'price_changed_at', action: 'imports' },
     'dynamic_reading_interval_invalid:daily_start': { key: 'dynamicReadingDailyStart', timestamp: 'reading_at', action: 'imports' },
@@ -23,7 +30,10 @@ const problems = {
 
 export type InvoiceTariffProblem = {
     key: (typeof problems)[keyof typeof problems]['key']
+    /** Shares its wording with the readiness step. */
+    issue?: string
     tariff: string
+    other?: string
     timestamp?: string
     changedAt?: string
     action?: keyof typeof actions
@@ -39,11 +49,14 @@ export function invoiceTariffProblem(error: unknown): InvoiceTariffProblem | nul
     const problem = problems[code as keyof typeof problems]
     const timestamp = 'timestamp' in problem ? payload[problem.timestamp] : undefined
     const changedAt = 'changedAt' in problem ? payload[problem.changedAt] : undefined
+    if (code === 'premium_base_overlap' && typeof payload.other_name !== 'string') return null
     if ('timestamp' in problem && typeof timestamp !== 'string') return null
     if ('changedAt' in problem && typeof changedAt !== 'string') return null
     return {
         key: problem.key,
+        issue: 'issue' in problem ? problem.issue : undefined,
         tariff: payload.tariff_name,
+        other: typeof payload.other_name === 'string' ? payload.other_name : undefined,
         timestamp: typeof timestamp === 'string' ? timestamp : undefined,
         changedAt: typeof changedAt === 'string' ? changedAt : undefined,
         action: 'action' in problem ? problem.action : undefined,
@@ -54,6 +67,8 @@ export function formatInvoiceTariffProblem(problem: InvoiceTariffProblem, t: TFu
     return {
         message: t(`pages.invoices.messages.${problem.key}`, {
             tariff: problem.tariff,
+            problem: problem.issue ? t(`pages.dashboard.cockpit.stepDetails.priceIssues.${problem.issue}`) : undefined,
+            other: problem.other,
             timestamp: problem.timestamp ? formatDateTime(problem.timestamp, settings) : undefined,
             changed: problem.changedAt ? formatDateTime(problem.changedAt, settings) : undefined,
         }),

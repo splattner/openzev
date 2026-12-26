@@ -127,7 +127,7 @@ class NotificationHookTests(TestCase):
 
     def test_enabling_an_authenticator_sends_a_notice_to_the_account(self):
         self.assertEqual(self._enrol_totp().status_code, 200)
-        self.assertEqual(_subjects(), ["An authenticator app was added to your OpenZEV account"])
+        self.assertEqual(_subjects(), ["An authenticator app was added to your openZEV account"])
         self.assertEqual(mail.outbox[0].to, ["nt_user@example.com"])
         self.assertIn("From: 127.0.0.1", mail.outbox[0].body)
 
@@ -139,7 +139,7 @@ class NotificationHookTests(TestCase):
         self._enrol_totp()
         mail.outbox.clear()
         self.assertEqual(self.client.delete(TOTP_DEVICE_URL).status_code, 204)
-        self.assertEqual(_subjects(), ["The authenticator app was removed from your OpenZEV account"])
+        self.assertEqual(_subjects(), ["The authenticator app was removed from your openZEV account"])
 
     def test_discarding_an_unconfirmed_enrolment_sends_nothing(self):
         self.client.post(TOTP_DEVICE_URL)
@@ -150,18 +150,18 @@ class NotificationHookTests(TestCase):
         self._enrol_totp()
         mail.outbox.clear()
         self.assertEqual(self.client.post(RECOVERY_CODES_URL).status_code, 200)
-        self.assertEqual(_subjects(), ["New recovery codes were generated for your OpenZEV account"])
+        self.assertEqual(_subjects(), ["New recovery codes were generated for your openZEV account"])
 
     def test_adding_and_removing_a_passkey_name_it_in_the_notice(self):
         response = register_passkey(self.client, SoftAuthenticator(), name="Work laptop")
         self.assertEqual(response.status_code, 201, response.content)
-        self.assertEqual(_subjects(), ["A passkey was added to your OpenZEV account"])
+        self.assertEqual(_subjects(), ["A passkey was added to your openZEV account"])
         self.assertIn('"Work laptop"', mail.outbox[0].body)
 
         mail.outbox.clear()
         passkey_id = response.data["passkey"]["id"]
         self.assertEqual(self.client.delete(f"{PASSKEYS_URL}{passkey_id}/").status_code, 204)
-        self.assertEqual(_subjects(), ["A passkey was removed from your OpenZEV account"])
+        self.assertEqual(_subjects(), ["A passkey was removed from your openZEV account"])
         self.assertIn('"Work laptop"', mail.outbox[0].body)
 
     def test_changing_the_password_sends_a_notice(self):
@@ -170,7 +170,7 @@ class NotificationHookTests(TestCase):
                 CHANGE_PASSWORD, {"old_password": "pass1234", "new_password": "Uniquely-Long-9164!"}, format="json"
             )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(_subjects(), ["Your OpenZEV password was changed"])
+        self.assertEqual(_subjects(), ["Your openZEV password was changed"])
 
     def test_a_failed_password_change_sends_nothing(self):
         self.client.post(CHANGE_PASSWORD, {"old_password": "wrong", "new_password": "Uniquely-Long-9164!"}, format="json")
@@ -194,7 +194,7 @@ class AdminActionNotificationTests(TestCase):
     def test_an_mfa_reset_tells_the_account_not_the_admin(self):
         self._give_target_a_totp()
         self.assertEqual(self.client.delete(f"/api/v1/auth/users/{self.target.pk}/mfa/").status_code, 200)
-        self.assertEqual(_subjects(), ["Two-factor authentication was reset on your OpenZEV account"])
+        self.assertEqual(_subjects(), ["Two-factor authentication was reset on your openZEV account"])
         self.assertEqual(mail.outbox[0].to, ["nt_target@example.com"])
         self.assertIn("contact your administrator", mail.outbox[0].body)
 
@@ -204,7 +204,7 @@ class AdminActionNotificationTests(TestCase):
 
     def test_an_admin_signing_an_account_out_tells_it(self):
         self.assertEqual(self.client.post(f"/api/v1/auth/users/{self.target.pk}/revoke-sessions/").status_code, 200)
-        self.assertEqual(_subjects(), ["You were signed out of OpenZEV everywhere"])
+        self.assertEqual(_subjects(), ["You were signed out of openZEV everywhere"])
         self.assertEqual(mail.outbox[0].to, ["nt_target@example.com"])
 
     def test_signing_yourself_out_of_other_devices_sends_nothing(self):

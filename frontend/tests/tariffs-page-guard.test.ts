@@ -22,7 +22,7 @@ const scope = vi.hoisted(() => {
     }
 })
 vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof import('react-i18next')>(),
-    useTranslation: () => ({ t: (key: string) => key }) }))
+    useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: 1, role: 'admin' } }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
 vi.mock('../src/lib/managedZev', async () => {
@@ -30,7 +30,7 @@ vi.mock('../src/lib/managedZev', async () => {
     return {
         useManagedZev: () => {
             const zevId = useSyncExternalStore(scope.subscribe, () => scope.zevId)
-            return { selectedZevId: zevId, selectedZev: { id: zevId, name: 'Z', vat_mode: 'exclusive' } }
+            return { selectedZevId: zevId, selectedZev: { id: zevId, name: 'Z', vat_mode: 'exclusive', billing_interval: 'monthly' } }
         },
     }
 })
@@ -143,6 +143,26 @@ it('keeps focus in the list on unrelated search parameter changes', async () => 
     row.focus()
     await act(async () => { await router.navigate('/tariffs?energy=local', { replace: true }) })
     expect(document.activeElement).toBe(row)
+})
+
+it.each(['idle', 'Tab', 'moved'])('returns focus after closing the pane with subsequent input: %s', async (input) => {
+    const opener = q<HTMLButtonElement>('[data-row-key="z:Grid:grid"] .tariff-select')!
+    const other = q<HTMLButtonElement>('[data-row-key="z:Levy:levy"] .tariff-select')!
+    await click(opener)
+    vi.useFakeTimers()
+    try {
+        await act(async () => { await router.navigate(-1) })
+        expect(q('.detail-pane')).toBeNull()
+        if (input === 'Tab') {
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+            expect(document.activeElement).toBe(opener)
+        }
+        if (input === 'moved') other.focus()
+        await act(async () => { vi.advanceTimersByTime(200) })
+        expect(document.activeElement).toBe(input === 'moved' ? other : opener)
+    } finally {
+        vi.useRealTimers()
+    }
 })
 
 it('returns focus to the labelled list when the open series disappears', async () => {

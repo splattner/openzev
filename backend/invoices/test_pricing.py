@@ -7,7 +7,8 @@ from uuid import UUID
 import pytest
 
 from .pricing import (
-    BillableReading, ChargeAmount, EnergyRate, FixedFee, ItemAccumulator, PercentageRate, TariffTreatment, price_invoice,
+    BillableReading, ChargeAmount, EnergyRate, FeedInRates, FixedFee, ItemAccumulator, PercentageRate,
+    TariffTreatment, price_invoice,
 )
 
 DAY = date(2026, 1, 1)
@@ -34,7 +35,10 @@ class ResolvedPrices:
         self.lookups.append(("feed_in", ts, reading_resolution, required))
         if required and self.export_error is not None:
             raise self.export_error
-        return self.feed_in
+        if self.feed_in is None:
+            return None
+        benchmark = sum(rate.price for rate in self.feed_in) if self.feed_in else None
+        return FeedInRates(self.feed_in, (), benchmark)
 
 
 @pytest.mark.parametrize(

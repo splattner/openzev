@@ -1,22 +1,11 @@
-"""
-Parser and mapper for the VSE/AES machine-readable tariff standard.
+"""Map a decoded VSE/AES tariff document to openZEV candidates.
 
-Since 2025 every Swiss grid operator must publish its grid-usage, energy,
-metering and public-authority tariffs machine-readably by 31 August (Art. 7b
-StromVV). The shape is defined in NNMV-CH 2025 Annex 10 and published as an
-OpenAPI 3.0.3 document; the OpenAPI definition is the normative one — the
-annex's example has already drifted from it — so this module validates
-against the OpenAPI shape but parses defensively, accepting the drifted
-spellings too (see ``_parse_iso_or_swiss_date`` and ``_price_of``).
+The OpenAPI schema is normative. Also accept variant spellings in the
+NNMV-CH 2025 Annex 10 example (see ``_parse_iso_or_swiss_date`` and ``_price_of``).
+``tariffs.importers.remote`` fetches documents and ``tariffs.importers.planner``
+compares the candidates with stored tariffs.
 
-The module is pure: it turns a decoded JSON payload into ``Candidate``
-objects describing the OpenZEV tariffs that *would* be created. Nothing here
-touches the database or the network — planning against existing tariffs lives
-in ``tariffs.importers.planner``, fetching in ``tariffs.importers.remote`` —
-so the mapping, which is the part that silently changes what participants are
-billed, can be tested on its own.
-
-Reference: https://tariffconverter.strom.ch/ch-electricity-tariffs-openapi.yml
+https://tariffconverter.strom.ch/ch-electricity-tariffs-openapi.yml
 """
 from __future__ import annotations
 
@@ -39,7 +28,7 @@ from tariffs.dynamic.components import certain_components, possible_extra_compon
 from tariffs.periods import ALL_MONTHS, format_number_list
 
 #: A standard entry carrying both a base fee and a per-kWh price becomes *two*
-#: OpenZEV tariffs, because ``Tariff`` has a single ``billing_mode``. The
+#: openZEV tariffs, because ``Tariff`` has a single ``billing_mode``. The
 #: suffix is applied even when only one component is present, so that a
 #: document which grows a base price next year still appends to the same
 #: series instead of forking it under a bare name. These strings end up as
@@ -138,7 +127,7 @@ class ProposedPeriod:
 
 @dataclass
 class Candidate:
-    """One OpenZEV tariff the import would create, with everything a reviewer
+    """One openZEV tariff the import would create, with everything a reviewer
     needs to judge it before it starts pricing invoices."""
 
     #: Stable across a preview/apply round-trip because it is built from the
@@ -167,6 +156,7 @@ class Candidate:
     source_customer_type: str = ""
     source_voltage_level: int | None = None
     standard_basegroup: bool = False
+    unrestricted_rate: bool = False
 
     #: Set only for a dynamic-tariff candidate: the URL and VSE tariff type
     #: named in ``prices.dynamic``. The planner uses these to get-or-create the
@@ -333,7 +323,7 @@ def _month_numbers(raw, label: str) -> list[int]:
 
 
 class _Unsupported(Exception):
-    """This entry parses fine but OpenZEV cannot represent it."""
+    """This entry parses fine but openZEV cannot represent it."""
 
 
 @dataclass
@@ -413,7 +403,7 @@ def _weekday_field(weekdays: list[int]) -> str:
     return "" if len(weekdays) == 7 else ",".join(str(number) for number in weekdays)
 
 
-def _map_energy_bands(entries: list, label: str, warnings: list[str]) -> list[ProposedPeriod]:
+def _map_energy_bands(entries: list, label: str, warnings: list[str]) -> tuple[list[ProposedPeriod], bool]:
     """``prices.energy`` → the ``TariffPeriod`` rows that reproduce it.
 
     Bands are grouped by the months they apply in, and the flat/HT/NT question
@@ -454,7 +444,13 @@ def _map_energy_bands(entries: list, label: str, warnings: list[str]) -> list[Pr
     periods: list[ProposedPeriod] = []
     for months, season_bands in seasons.items():
         periods.extend(_map_one_season(months, season_bands, warnings, seasonal=len(seasons) > 1))
-    return periods
+    # Mapping one price to FLAT drops time restrictions. Preserve whether the
+    # source itself was unrestricted for the advisory H4 comparison.
+    unrestricted = (
+        len(bands) == 1 and bands[0].months == ALL_MONTHS and len(bands[0].weekdays) == 7
+        and bands[0].start == 0 and bands[0].end == END_OF_DAY_MINUTES
+    )
+    return periods, unrestricted
 
 
 def _reject_overlapping_seasons(month_sets: list[frozenset[int]]) -> None:
@@ -572,6 +568,7 @@ def _candidate(
     energy_type: str | None = None,
     fixed_price_chf: Decimal | None = None,
     periods: list[ProposedPeriod] | None = None,
+    unrestricted_rate: bool = False,
     blocked_reason: str | None = None,
     source_component: str = "",
     source_series_name: str = "",
@@ -593,6 +590,7 @@ def _candidate(
         valid_to=header["end_date"],
         notes=header["notes"],
         periods=periods or [],
+        unrestricted_rate=unrestricted_rate,
         source_component=source_component,
         source_series_name=source_series_name[:MAX_TARIFF_NAME_LENGTH],
         source_tariff_name=header["tariff_name"],
@@ -651,7 +649,7 @@ def _energy_candidate(entries, *, series_name: str, category: str, header: dict,
         "source_series_name": series_name,
     }
     try:
-        periods = _map_energy_bands(list(entries), label, warnings)
+        periods, unrestricted = _map_energy_bands(list(entries), label, warnings)
     except (ValueError, _Unsupported) as exc:
         return _candidate(
             name=name, category=category, header=header, warnings=warnings,
@@ -661,6 +659,7 @@ def _energy_candidate(entries, *, series_name: str, category: str, header: dict,
     return _candidate(
         name=name, category=category, header=header, warnings=warnings,
         billing_mode=BillingMode.ENERGY, energy_type=EnergyType.GRID, periods=periods,
+        unrestricted_rate=unrestricted,
         **provenance,
     )
 
@@ -685,7 +684,7 @@ def _dropped_component_warnings(prices: dict) -> list[str]:
     if _has_money(prices.get("power")):
         warnings.append(
             UiNotice(
-                "A power/demand charge (CHF/kW) was published but is not imported: OpenZEV "
+                "A power/demand charge (CHF/kW) was published but is not imported: openZEV "
                 "does not bill demand, and no demand data is metered.",
                 "demand_omitted",
             )
@@ -922,7 +921,7 @@ def _tax_candidates(tax, *, label: str, header: dict, base_key: str, energy_key:
 
 
 def parse_document(payload) -> ParsedDocument:
-    """Map a decoded VSE/AES tariff document onto proposed OpenZEV tariffs.
+    """Map a decoded VSE/AES tariff document onto proposed openZEV tariffs.
 
     Raises ``TariffDocumentError`` only when the document as a whole is
     unusable. A single unreadable entry is reported in ``errors`` and the rest

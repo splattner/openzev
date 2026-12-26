@@ -11,12 +11,11 @@ import { useWriteScope } from '../../lib/useWriteScope'
 import type { Invoice } from '../../types/api'
 import { isAllowed, isPartlyPaid } from './invoiceStatus'
 import { RecordPaymentModal } from './RecordPaymentModal'
-import { useInvoicePayment } from './useInvoicePayment'
+import { useInvoicePayment } from './useInvoiceWrite'
 
 /**
- * What was received for an invoice (#388): the payments, the amount still
- * owed and, for managers, recording or removing a payment. Payments are
- * booked against a sent invoice; it turns paid once they cover the total.
+ * Record payments on sent invoices. Removing a payment can reopen a paid
+ * invoice. Credit notes prevent payment removal (#388).
  */
 export function InvoicePaymentsCard({
     invoice,
@@ -27,8 +26,7 @@ export function InvoicePaymentsCard({
     invoice: Invoice
     canManage: boolean
     accountId?: number
-    /** Called with the server's invoice after updating the detail cache. */
-    onChanged: (invoice: Invoice) => void
+    onChanged: () => void
 }) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()

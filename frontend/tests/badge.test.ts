@@ -8,6 +8,7 @@ describe('statusTreatment', () => {
     it('keeps a word that differs by workflow apart', () => {
         expect(statusTreatment('sent', 'invoice')).toEqual({ tone: 'tag' })
         expect(statusTreatment('sent', 'email')).toEqual({ tone: 'success' })
+        expect(statusTreatment('unknown', 'email')).toEqual({ tone: 'warning', quiet: true })
         expect(statusTreatment('queued', 'backup')).toEqual({ tone: 'neutral' })
         expect(statusTreatment('queued', 'audit')).toEqual({ tone: 'info' })
         expect(statusTreatment('current', 'assignment')).toEqual({ tone: 'success' })

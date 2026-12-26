@@ -278,6 +278,90 @@ describe('raw metering reading quality', () => {
         expect(container.textContent).toContain('Information-only delivery (C38)')
     })
 
+    const daysWithOutliers = Array.from({ length: 32 }, (_, i) => ({
+        date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
+        in_kwh: i === 31 ? 85 : 10.8572, out_kwh: i === 31 ? 1 : 20, readings_count: 48,
+    }))
+
+    it('lists a day once across pages and opens both comparisons only on request', async () => {
+        api.fetchRawMeteringData.mockResolvedValue(daysWithOutliers)
+        api.fetchRawMeteringDay.mockResolvedValue([])
+        const container = await renderTable('2026-01-01', { canReadHeld: false, props: { hasOut: true } })
+        const summary = container.querySelector('.raw-metering-unusual')!
+        expect(summary.textContent).toContain('1 unusual day')
+        expect(summary.querySelectorAll('button')).toHaveLength(1)
+        const jump = summary.querySelector('button')!
+        expect(jump.textContent).toContain('2026-02-01')
+        expect(jump.textContent).toContain('High consumption · Low feed-in')
+        expect(container.querySelector('.raw-metering-outlier')).toBeNull()
+        expect(api.fetchRawMeteringDay).not.toHaveBeenCalled()
+
+        await act(async () => jump.click())
+        const row = container.querySelector<HTMLTableRowElement>('.raw-metering-day.is-open')!
+        expect(row.cells[0].textContent).toContain('2026-02-01')
+        expect(document.activeElement).toBe(row.querySelector('button'))
+        expect(row.cells[1].querySelector('.raw-metering-outlier')?.textContent).toBe('High')
+        expect(row.cells[2].querySelector('.raw-metering-outlier')?.textContent).toBe('Low')
+        expect(row.textContent).not.toContain('median')
+        expect(row.nextElementSibling?.textContent).toContain('Consumption median 10.86 kWh')
+        expect(row.nextElementSibling?.textContent).toContain('Feed-in median 20 kWh')
+        await act(async () => jump.click())
+        expect(row.querySelector('button')?.getAttribute('aria-expanded')).toBe('true')
+        expect(api.fetchRawMeteringDay).toHaveBeenCalledExactlyOnceWith({ meteringPoint: 'mp1', date: '2026-02-01' })
+    })
+
+    it('returns to page one on sort and finds the flagged day in the new order', async () => {
+        api.fetchRawMeteringData.mockResolvedValue(daysWithOutliers)
+        api.fetchRawMeteringDay.mockResolvedValue([])
+        const container = await renderTable('2026-01-01', { canReadHeld: false })
+        const next = () => act(() => container.querySelector<HTMLButtonElement>('[aria-label="Next page"]')!.click())
+        next()
+        const date = container.querySelector('thead th')!
+        act(() => date.querySelector('button')!.click())
+        expect(container.querySelectorAll('.raw-metering-day')).toHaveLength(31)
+        if (date.getAttribute('aria-sort') === 'ascending') act(() => date.querySelector('button')!.click())
+        next()
+        expect(container.querySelector('.raw-metering-outlier')).toBeNull()
+        expect(api.fetchRawMeteringDay).not.toHaveBeenCalled()
+        await act(async () => container.querySelector<HTMLButtonElement>('.raw-metering-unusual button')!.click())
+        expect(container.querySelector('.raw-metering-day.is-open')?.textContent).toContain('2026-02-01')
+        expect(container.querySelectorAll('.raw-metering-day')).toHaveLength(31)
+        expect(api.fetchRawMeteringData).toHaveBeenCalledOnce()
+    })
+
+    it('collapses long lists and only describes visible directions using the meter label', async () => {
+        api.fetchRawMeteringData.mockResolvedValue(daysWithOutliers.map((day, i) => ({
+            ...day, in_kwh: 10, out_kwh: i < 4 ? 85 : 20,
+        })))
+        api.fetchRawMeteringDay.mockResolvedValue([])
+        const container = await renderTable('2026-01-01', { canReadHeld: false })
+        expect(container.querySelector('.raw-metering-unusual')).toBeNull()
+        await rerenderTable({ hasOut: true, meterType: 'production' })
+        const list = container.querySelector<HTMLDetailsElement>('details.raw-metering-unusual')!
+        expect(list.open).toBe(false)
+        expect(list.querySelector('summary')?.textContent).toBe('4 unusual days')
+        act(() => {
+            list.open = true
+            list.dispatchEvent(new Event('toggle'))
+        })
+        expect(list.querySelectorAll('button')).toHaveLength(4)
+        expect(list.textContent).toContain('High production')
+        expect(api.fetchRawMeteringDay).not.toHaveBeenCalled()
+        await act(async () => list.querySelector('button')!.click())
+        expect(container.querySelector('.raw-metering-medians')?.textContent).toBe('Production median 20 kWh')
+    })
+
+    it('clears the comparison on a short period but still shows a negative total warning', async () => {
+        api.fetchRawMeteringData.mockResolvedValue(daysWithOutliers)
+        const container = await renderTable('2026-01-01', { canReadHeld: false })
+        expect(container.textContent).toContain('14 similar days')
+        api.fetchRawMeteringData.mockResolvedValue([{ ...daysWithOutliers[31], in_kwh: -1 }])
+        await rerenderTable({ dateFrom: '2026-02-01' })
+        await waitForCondition(() => container.textContent.includes('Negative value'), 'the short period')
+        expect(container.querySelector('.raw-metering-outlier')).toBeNull()
+        expect(container.querySelector('.raw-metering-unusual')).toBeNull()
+    })
+
     it('jumps to a partial final page of raw days without reloading the period', async () => {
         api.fetchRawMeteringData.mockResolvedValue(Array.from({ length: 63 }, (_, index) => ({
             date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),

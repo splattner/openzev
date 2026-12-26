@@ -20,14 +20,7 @@ type ConfirmOptions = {
     onConfirm: () => Promise<void> | void
 }
 
-/**
- * Linking an existing account to a participant, and unlinking it again —
- * admin-only server-side, so the accounts query only runs for admins.
- *
- * This lives with the participants, not on the accounts page: a membership is
- * a fact about one community's participant, and the community is where it gets
- * managed (the accounts page only lists where each account ended up).
- */
+/** Only admins can link or unlink participant accounts, so only they need the account list. */
 export function useParticipantAccountLinking({
     isAdmin,
     confirm,

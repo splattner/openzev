@@ -1,3 +1,9 @@
+export function filenameFromDisposition(header: unknown): string | null {
+  if (typeof header !== 'string') return null
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header)
+  return match ? decodeURIComponent(match[1]) : null
+}
+
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

@@ -10,9 +10,8 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 from accounts.models import AppSettings
-from tariffs.display_pricing import GridBaseSummary, display_grid_base_summary
-from tariffs.dynamic.pricing import summarize_dynamic_tariff
-from tariffs.models import BillingMode, EnergyType, SplitKey, TariffCategory
+from tariffs.display_pricing import GridBaseSummary, build_tariff_display_summaries, display_grid_base_summary
+from tariffs.models import BillingMode, SplitKey, TariffCategory
 from tariffs.pricing import is_active, is_statutory_premium
 from zev.models import VatMode
 
@@ -21,7 +20,7 @@ from .dates import format_date_value
 from .pdf_render import render_pdf
 from .pdf_translations import INVOICE_TRANSLATIONS
 from .tariff_overview_translations import TARIFF_OVERVIEW_TRANSLATIONS
-from .tariff_pricing import grid_base_is_multiband, percentage_band_rows
+from .tariff_pricing import fixed_share_row, grid_base_is_multiband, percentage_band_rows
 
 TARIFF_OVERVIEW_TEMPLATE = "invoices/tariff_overview_pdf.html"
 
@@ -72,7 +71,7 @@ def _quarter_display(quarter: str, tr: dict) -> str:
 
 
 def _select_tariffs(zev, as_of: date, scope: str) -> list:
-    tariffs = list(zev.tariffs.prefetch_related("periods").all())
+    tariffs = list(zev.tariffs.select_related("dynamic_source", "rmp_source").prefetch_related("periods"))
     if scope == "all":
         return tariffs
     return [t for t in tariffs if is_active(t, as_of)]
@@ -87,11 +86,10 @@ def _validity_display(tariff, tr: dict, date_pattern: str) -> str:
 
 
 def _price_rows_for_energy_tariff(
-    tariff, tr: dict, band_tr: dict, as_of: date, date_pattern: str
+    tariff, tr: dict, band_tr: dict, summary, date_pattern: str
 ) -> list[dict]:
     if tariff.dynamic_source_id:
         # Always show one row, including an explicit unavailable state.
-        summary = summarize_dynamic_tariff(tariff, as_of=as_of)
         premium = is_statutory_premium(tariff)
         dates = ""
         if summary.reference_from and summary.reference_to:
@@ -240,18 +238,24 @@ def _label_is_redundant(tariff, price_row: dict, band_tr: dict) -> bool:
 
 def _build_tariff_row(
     tariff, tr: dict, band_tr: dict, date_pattern: str, as_of: date,
-    grid_base: GridBaseSummary, multiband_base: bool,
+    grid_base: GridBaseSummary, multiband_base: bool, summaries,
 ) -> dict | None:
     is_current = is_active(tariff, as_of)
     grid_base_note = ""
     if tariff.billing_mode == BillingMode.ENERGY:
         price_rows = _price_rows_for_energy_tariff(
-            tariff, tr, band_tr, as_of, date_pattern
+            tariff, tr, band_tr, summaries.dynamic_prices.get(tariff.pk), date_pattern
         )
         if not price_rows:
             # A tariff with no bands has nothing to print — skip it rather
             # than emit a header with an empty table underneath.
             return None
+    elif tariff.billing_mode == BillingMode.FIXED_SHARE:
+        label, note, amount = fixed_share_row(tariff, summaries.fixed_shares[tariff.pk], date_pattern)
+        price_rows = [{
+            "label": label, "recurrence": note, "amount": amount or tr["tariff_none"],
+            "unit": tr["unit_rp"] if amount else "", "footnote": None,
+        }]
     elif tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
         if not is_current:
             note_key = "illustrative_grid_price" if grid_base.has_effective_price else "grid_reference_date"
@@ -290,7 +294,7 @@ def _build_tariff_row(
     }
 
 
-def _grid_base(tariffs: list, as_of: date) -> tuple[GridBaseSummary, bool]:
+def _grid_base(tariffs: list, as_of: date, summaries) -> tuple[GridBaseSummary, bool]:
     """The display base for percentage-of-energy tariffs, and whether it
     approximates a static multi-band grid tariff (see ``tariff_pricing``).
 
@@ -311,12 +315,10 @@ def _grid_base(tariffs: list, as_of: date) -> tuple[GridBaseSummary, bool]:
     """
     grid_tariffs = [
         t for t in tariffs
-        if t.energy_type == EnergyType.GRID
-        and t.billing_mode == BillingMode.ENERGY
-        and is_active(t, as_of)
+        if t.is_grid_component() and is_active(t, as_of)
     ]
     return (
-        display_grid_base_summary(grid_tariffs, as_of=as_of),
+        display_grid_base_summary(grid_tariffs, as_of=as_of, dynamic_summaries=summaries),
         grid_base_is_multiband(grid_tariffs),
     )
 
@@ -350,7 +352,10 @@ def _build_template_context(zev, as_of: date, scope: str) -> dict:
 
     date_pattern = AppSettings.load().date_format_short
     tariffs = _select_tariffs(zev, as_of, scope)
-    grid_base, multiband_base = _grid_base(tariffs, as_of)
+    summaries = build_tariff_display_summaries(tariffs, as_of=as_of)
+    grid_base, multiband_base = _grid_base(tariffs, as_of, summaries.dynamic_prices)
+    if summaries.fixed_shares:
+        tr["vat_note_inclusive"] = tr["fixed_share_vat"]
 
     ordered = sorted(
         tariffs,
@@ -366,7 +371,7 @@ def _build_template_context(zev, as_of: date, scope: str) -> dict:
         rows = [
             row for row in (
                 _build_tariff_row(
-                    t, tr, band_tr, date_pattern, as_of, grid_base, multiband_base,
+                    t, tr, band_tr, date_pattern, as_of, grid_base, multiband_base, summaries,
                 )
                 for t in ordered
                 if t.category == category

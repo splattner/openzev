@@ -71,7 +71,6 @@ export function ActionMenu({ label, items, icon, iconOnly = false, compact = tru
     if (single && opened) setOpened(false)
     const tooltip = onlyIcon ? (single ? iconLabel : label) : undefined
 
-    // Capture on the trigger so an open menu takes precedence over its tooltip.
     return (
         <Menu
             opened={!single && opened}
@@ -83,7 +82,7 @@ export function ActionMenu({ label, items, icon, iconOnly = false, compact = tru
             middlewares={{ shift: { padding: 5 }, size: { padding: 5 } }}
             transitionProps={{ transition: 'pop-top-right' }}
         >
-            <ActionTooltip label={tooltip} disabled={disabled}>
+            <ActionTooltip label={tooltip} disabled={disabled || opened}>
                 <Menu.Target>
                     <ActionTrigger
                         direct={!!single}

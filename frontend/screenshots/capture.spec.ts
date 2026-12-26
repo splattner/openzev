@@ -16,7 +16,7 @@ import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { BFE_RMP_URLS } from '../src/features/tariffs/dynamicSources'
-import type { DynamicTariffSource, MeteringPoint, TariffSeries } from '../src/types/api'
+import type { DynamicTariffSource, MeteringPoint, TariffSeries, ZevAccessGrant } from '../src/types/api'
 import {
   assertPdfLoaded,
   collectBrowserErrors,
@@ -73,6 +73,31 @@ async function screenshotAbovePdf(page: Page, name: string, lastCard: string) {
   await quantizePng(file)
 }
 
+// Read-only guide fixture. Show the same agency on both screens without granting demo logins any rights.
+async function showTeam(page: Page) {
+  const zev = await resolveDemoZevId(page)
+  const id = '32ceb51a-3c36-49bc-9470-4e0c02c9942a'
+  const name = 'Verwaltung Sonnenhof'
+  const grant = { role: 'viewer', valid_from: '2026-01-01', valid_to: null }
+  const members = ['lea', 'nils'].map((person, index) => ({
+    id: String(index), role: index ? 'member' : 'admin', active: true,
+    user: { id: 9900 + index, first_name: '', last_name: '', email: `${person}@verwaltung.example`, pending_invitation: false },
+  }))
+  await page.route('**/api/v1/zev/teams/', route => route.fulfill({ json: [{
+    id, name, can_edit: true, members,
+    communities: [{ offer: null, zev, name: DEMO_ZEV_NAME, is_disabled: false, grant, links: [] }],
+  }] }))
+  await page.route(`**/api/v1/zev/zevs/${zev}/team-offers/`, route => route.fulfill({ json: [] }))
+  await page.route(url => url.pathname === `/api/v1/zev/zevs/${zev}/access/`, async route => {
+    const response = await route.fetch()
+    const grants = await response.json() as ZevAccessGrant[]
+    await route.fulfill({ response, json: [...grants.filter(row => !row.team), {
+      ...grant, zev, id: 'demo-grant', user: null, source: 'grant', is_active: true,
+      team: { id, name, members: members.map(member => member.user) },
+    }] })
+  })
+}
+
 const DEMO_DYNAMIC_TARIFF = 'Netznutzung dynamisch'
 const SEED_HINT = 'run `manage.py seed_demo` with its default end date before capturing screenshots'
 
@@ -92,15 +117,8 @@ async function requireDemoDynamicSource(page: Page): Promise<DynamicTariffSource
   return source
 }
 
-// ---------------------------------------------------------------------------
-// Screenshot tests — one test per page / state
-//
-// Every test starts from the authenticated storage state the `setup` project
-// saved (see screenshots.config.ts), so tests must not log in themselves.
-//
-// No test may change data another capture shows; shared fixtures belong in
+// Captures share the setup login and must leave each other's data intact. Put shared fixtures in
 // capture.setup.ts.
-// ---------------------------------------------------------------------------
 
 // Keep this outside the authenticated suite: its beforeEach pins the demo ZEV.
 test.describe('Unauthenticated Screenshots', () => {
@@ -121,7 +139,6 @@ test.describe('User Guide Screenshots', () => {
     expect(await pinDemoZev(page), MISSING_DEMO_ZEV).toBe(true)
   })
 
-  // 02 — Manager Overview
   test('02-dashboard', async ({ page }) => {
     await navigateTo(page, '/')
     await page.waitForSelector('#billing-periods', { timeout: 15_000 })
@@ -140,7 +157,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02d-dashboard-completed-checks')
   })
 
-  // 02c — Manager Energy balance (the former dashboard statistics surface)
   test('02c-energy-balance', async ({ page }) => {
     await navigateTo(page, '/dashboard')
     await page.waitForSelector('.period-selector', { timeout: 10_000 })
@@ -152,10 +168,22 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02c-energy-balance')
   })
 
-  // 02b — Participant Dashboard (via impersonation)
-  test('02b-participant-dashboard', async ({ page }) => {
+  test('02e-analysis', async ({ page }) => {
+    await navigateTo(page, '/dashboard?tab=analysis')
+    await expect(page.locator('.analysis-summary')).toBeVisible()
+    await expect(page.getByRole('grid')).toBeVisible()
+    await screenshotFull(page, '02e-analysis')
+  })
+
+  async function openParticipantDashboard(page: Page, route: string) {
     await impersonateDemoParticipant(page)
-    await navigateTo(page, '/')
+    await navigateTo(page, route)
+    // Chromium hides the scrollbar but leaves its gutter beside the impersonation banner.
+    await page.addStyleTag({ content: 'html { scrollbar-width: none; }' })
+  }
+
+  test('02b-participant-dashboard', async ({ page }) => {
+    await openParticipantDashboard(page, '/')
     await page.waitForSelector('.card, .stat-card', { timeout: 10_000 })
     await Promise.all([
       page.waitForResponse(response => response.url().includes('/dashboard-summary/') && response.ok()),
@@ -165,10 +193,56 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02b-participant-dashboard')
   })
 
-  // 03 — Participants
+  async function chooseSavingsPrice(page: Page, preferH4 = false) {
+    await page.locator('[name=extra_local_pct]').waitFor()
+    const picker = page.getByRole('combobox', { name: 'Preis ohne ZEV', exact: true })
+    if (await picker.count()) {
+      await picker.click()
+      const h4 = page.getByRole('option', { name: /H4 ·/ })
+      if (preferH4 && await h4.count()) {
+        await h4.click()
+        return
+      }
+      await page.getByRole('option', { name: 'Eigener Preis' }).click()
+    }
+    await page.getByRole('spinbutton', { name: /Netzpreis ohne ZEV/ }).fill('0.32')
+  }
+
+  test('02f-participant-savings', async ({ page }) => {
+    const errors = collectBrowserErrors(page)
+    await openParticipantDashboard(page, '/dashboard?tab=savings')
+    await chooseSavingsPrice(page)
+    await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
+    const costs = page.getByRole('table', { name: 'Geschätzte Stromkosten in CHF' })
+    await expect(costs.locator('tbody tr')).toHaveCount(3)
+    await expect(costs.getByRole('columnheader', { name: 'Zusätzlich gespart' })).toBeVisible()
+    await expect(page.getByText('Mit 20 Prozentpunkten mehr lokalem Strom', { exact: true })).toBeVisible()
+    await screenshotFull(page, '02f-participant-savings')
+    expect(errors).toEqual([])
+  })
+
+  test('02g-managed-savings', async ({ page }) => {
+    const errors = collectBrowserErrors(page)
+    await navigateTo(page, '/dashboard?tab=savings')
+    const participant = page.locator('select[name=participant_id]')
+    const ben = participant.locator('option').filter({ hasText: /Ben Consumer/ })
+    await expect(ben).toHaveCount(2)
+    const flat = ben.filter({ hasText: /Wohnung 2|Apartment 2/ })
+    await participant.selectOption({ label: await flat.innerText() })
+    await chooseSavingsPrice(page, true)
+    await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
+    await expect(page.getByRole('table', { name: 'Geschätzte Stromkosten in CHF' })).toBeVisible()
+    await expect(page.getByText('Wert des PV-Eigenverbrauchs')).toHaveCount(0)
+    await page.addStyleTag({ content: 'html { scrollbar-width: none; }' })
+    await screenshotFull(page, '02g-managed-savings')
+    expect(errors).toEqual([])
+  })
+
   test('03-participants', async ({ page }) => {
     await navigateTo(page, '/participants')
-    await page.waitForSelector('table, .card', { timeout: 10_000 })
+    await page.getByRole('button', { name: /Anna Consumer.*Zuweisungen und Verträge anzeigen/ }).click()
+    await expect(page.getByRole('heading', { name: 'Ausgestellte Verträge' })).toBeVisible()
+    await page.getByRole('heading', { name: 'Teilnehmer', exact: true }).click()
     await screenshotFull(page, '03-participants')
   })
 
@@ -220,13 +294,11 @@ test.describe('User Guide Screenshots', () => {
     await screenshotViewport(page, '03c-participant-organisation')
   })
 
-  // 04 — Metering Points
   test('04-metering-points', async ({ page }) => {
     await navigateTo(page, '/metering-points')
     await page.waitForSelector('table, .card', { timeout: 10_000 })
-    const point = page.locator('.metering-point-card').filter({ hasText: 'CH-DEMO-CONS-0001' }).first()
-    await point.locator('.metering-point-expand').click()
-    await expect(page.locator('.metering-assignment-actions .button-icon').first()).toHaveAccessibleName(/Anna Consumer/)
+    await expect(page.locator('.metering-history-link').first()).toBeVisible()
+    await expect(page.locator('.metering-point-quality .issue-text').first()).toBeVisible()
     await screenshotFull(page, '04-metering-points')
   })
 
@@ -261,13 +333,11 @@ test.describe('User Guide Screenshots', () => {
     })
     await assignBtn.click()
 
-    // Wait for modal overlay to appear
     await page.waitForSelector('div[style*="z-index: 1000"]', { timeout: 5_000 })
     await page.waitForTimeout(500)
     await screenshotViewport(page, '04b-metering-points-assign')
   })
 
-  // 05 — Metering Data / Charts (with a metering point selected)
   test('05-metering-data', async ({ page }) => {
     await navigateTo(page, '/metering/chart')
     await page.waitForSelector('.card', { timeout: 10_000 })
@@ -309,15 +379,12 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '05-metering-data')
   })
 
-  // 06 — ZEV Settings
   test('06-zev-settings', async ({ page }) => {
     await navigateTo(page, '/zev-settings')
     await page.waitForSelector('form, .card', { timeout: 10_000 })
     await screenshotFull(page, '06-zev-settings')
   })
 
-  // Phase 3 surfaces have their own guide captures so tab placement and
-  // selected-community/platform context stay visible in the documentation.
   for (const [name, route] of [
     ['06b-zev-billing-settings', '/zev-settings/billing'],
     ['06d-zev-people', '/zev-settings/people'],
@@ -325,7 +392,12 @@ test.describe('User Guide Screenshots', () => {
     ['10b-admin-health', '/admin/health'],
   ]) {
     test(name, async ({ page }) => {
+      if (name === '06d-zev-people') await showTeam(page)
       await navigateTo(page, route)
+      if (name === '06d-zev-people') {
+        await page.locator('.team-card').getByText('2 Mitglieder', { exact: true }).click()
+        await expect(page.getByText('lea@verwaltung.example')).toBeVisible()
+      }
       await expect(page.locator('[role="tab"][aria-selected="true"]')).toBeVisible()
       await screenshotFull(page, name)
     })
@@ -339,7 +411,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '06c-zev-documents-settings')
   })
 
-  // 07 — Tariffs
   test('07-tariffs', async ({ page }) => {
     await navigateTo(page, '/tariffs')
     await page.waitForSelector('.tariff-table, .empty-state', { timeout: 10_000 })
@@ -410,7 +481,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '07f-tariff-create-bands')
   })
 
-  // 07d — Dynamic source and fetched prices.
   test('07d-tariff-dynamic-source', async ({ page }) => {
     await requireDemoDynamicSource(page)
     await navigateTo(page, '/tariffs')
@@ -469,7 +539,6 @@ test.describe('User Guide Screenshots', () => {
   // The fetched-price history modal that once had its own shot is gone: the same
   // content renders inline in the pane 07d already captures.
 
-  // 08 — Invoices (period overview)
   test('08-invoices', async ({ page }) => {
     await navigateTo(page, '/billing/invoices')
     await page.waitForSelector('.period-selector', { timeout: 10_000 })
@@ -478,7 +547,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '08-invoices')
   })
 
-  // 08b — Invoice Detail page
   test('08b-invoice-detail', async ({ page }) => {
     const headers = { Authorization: `Bearer ${await getAdminToken(page)}` }
     const invoice = await findDemoInvoice(page.request, headers)
@@ -603,7 +671,6 @@ test.describe('User Guide Screenshots', () => {
     await quantizePng(path.join(SCREENSHOT_DIR, '08j-period-charges.png'))
   })
 
-  // 08k — what the community delivered, for the manager (the inbox's outbox page).
   test('08k-delivered-documents', async ({ page }) => {
     await navigateTo(page, '/documents')
     await page.waitForSelector('tbody tr', { timeout: 10_000 })
@@ -611,7 +678,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '08k-delivered-documents')
   })
 
-  // 08l — the participant's document inbox (via impersonation).
   test('08l-my-documents', async ({ page }) => {
     await impersonateDemoParticipant(page, { requireSentInvoice: true })
     await navigateTo(page, '/me/documents')
@@ -620,7 +686,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '08l-my-documents')
   })
 
-  // 09 — Imports
   test('09-imports', async ({ page }) => {
     await navigateTo(page, '/metering/imports')
     await expect(page.getByRole('button', { name: /^(Neuer Import|New Import)$/i })).toHaveCount(1)
@@ -647,28 +712,24 @@ test.describe('User Guide Screenshots', () => {
     await screenshotViewport(page, '09b-import-protocol')
   })
 
-  // 10 — Admin Dashboard
   test('10-admin-dashboard', async ({ page }) => {
     await navigateTo(page, '/admin')
     await page.waitForSelector('.card', { timeout: 10_000 })
     await screenshotFull(page, '10-admin-dashboard')
   })
 
-  // 11 — Admin Accounts
   test('11-admin-accounts', async ({ page }) => {
     await navigateTo(page, '/admin/accounts/users')
     await page.waitForSelector('table, .card', { timeout: 10_000 })
     await screenshotFull(page, '11-admin-accounts')
   })
 
-  // 12 — Admin Regional Settings
   test('12-admin-regional-settings', async ({ page }) => {
     await navigateTo(page, '/admin/system-settings?tab=regional')
     await page.waitForSelector('form, .card', { timeout: 10_000 })
     await screenshotFull(page, '12-admin-regional-settings')
   })
 
-  // 13 — Admin VAT Settings (4th tab of System Settings)
   test('13-admin-vat-settings', async ({ page }) => {
     await navigateTo(page, '/admin/system-settings?tab=vat')
     await page.waitForURL('**/admin/system-settings?tab=vat', { timeout: 10_000 })
@@ -676,7 +737,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '13-admin-vat-settings')
   })
 
-  // 14 — Admin PDF Templates
   test('14-admin-pdf-templates', async ({ page }) => {
     await navigateTo(page, '/admin/pdf-templates')
     await page.waitForSelector('.card, textarea', { timeout: 10_000 })
@@ -686,7 +746,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '14-admin-pdf-templates')
   })
 
-  // 14b — Admin Email Templates
   test('14b-admin-email-templates', async ({ page }) => {
     await navigateTo(page, '/admin/email-templates')
     await page.waitForSelector('.card, textarea', { timeout: 10_000 })
@@ -731,7 +790,13 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '16c-account-api-keys')
   })
 
-  // 17 — Admin Invoices
+  test('16d-account-teams', async ({ page }) => {
+    await showTeam(page)
+    await navigateTo(page, '/account?tab=teams')
+    await page.locator('.team-card:visible').first().waitFor({ timeout: 10_000 })
+    await screenshotFull(page, '16d-account-teams')
+  })
+
   test('17-admin-invoices', async ({ page }) => {
     await navigateTo(page, '/admin/invoices')
     await page.waitForSelector('.data-table, .card', { timeout: 10_000 })
@@ -756,7 +821,7 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '17b-admin-dynamic-sources')
   })
 
-  // 23 — Reports (owner view on the demo ZEV)
+  // 23 — Reports for the demo ZEV
   test('23-reports', async ({ page }) => {
     await navigateTo(page, '/reports')
     // Demo readings belong to this year; the product defaults to the previous year.

@@ -1,0 +1,196 @@
+{{- $metrics := .Values.metrics }}
+{{- if $metrics.enabled }}
+{{- $base := include "openzev.fullname" . }}
+{{- $name := printf "%s-metrics" ($base | trunc 55 | trimSuffix "-") }}
+{{- $selector := dict "app.kubernetes.io/instance" .Release.Name "app.kubernetes.io/component" "metrics" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openzev.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- toYaml $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "openzev.labels" . | nindent 8 }}
+        app.kubernetes.io/component: metrics
+      {{- with $metrics.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with $metrics.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: metrics
+          image: "{{ .Values.backend.image.repository }}:{{ include "openzev.imageTag" (dict "tag" .Values.backend.image.tag "context" .) }}"
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          command: ["python", "manage.py", "run_metrics_server"]
+          ports:
+            - name: {{ $metrics.portName | quote }}
+              containerPort: {{ $metrics.port }}
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: {{ $metrics.portName | quote }}
+          livenessProbe:
+            tcpSocket:
+              port: {{ $metrics.portName | quote }}
+          env:
+            - name: METRICS_ENABLED
+              value: "true"
+            - name: METRICS_PORT
+              value: {{ $metrics.port | quote }}
+            - name: METRICS_PATH
+              value: {{ $metrics.path | quote }}
+            {{- include "openzev.connectionEnv" . | nindent 12 }}
+            {{- if hasKey .Values.worker.extraEnv "EXPORT_RUNNER_TIMEOUT_S" }}
+            - name: EXPORT_RUNNER_TIMEOUT_S
+              value: {{ .Values.worker.extraEnv.EXPORT_RUNNER_TIMEOUT_S | quote }}
+            {{- end }}
+            {{- range $key, $value := $metrics.extraEnv }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- with $metrics.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $metrics.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $metrics.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $metrics.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $metrics.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- $targets := list (dict "name" $name "selector" $selector) }}
+{{- if $metrics.workloads.enabled }}
+{{- $workloads := dict "app.kubernetes.io/instance" .Release.Name "openzev.ch/workload-metrics" "true" }}
+{{- /* Reserve 18 characters for the Service suffix and distinguish long release names. */}}
+{{- if gt (len $base) 45 }}
+{{- $base = printf "%s-%s" ($base | trunc 36 | trimSuffix "-") ($base | sha256sum | trunc 8) }}
+{{- end }}
+{{- $targets = append $targets (dict "name" (printf "%s-metrics-workloads" $base) "selector" $workloads "workloads" true) }}
+{{- end }}
+{{- range $target := $targets }}
+{{- $name := $target.name }}
+{{- $selector := $target.selector }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openzev.labels" $ | nindent 4 }}
+    {{- if $target.workloads }}
+    openzev.ch/workload-metrics: "true"
+    {{- else }}
+    app.kubernetes.io/component: metrics
+    {{- end }}
+spec:
+  type: ClusterIP
+  {{- if $target.workloads }}
+  clusterIP: None
+  {{- end }}
+  selector:
+    {{- toYaml $selector | nindent 4 }}
+  ports:
+    - name: {{ $metrics.portName | quote }}
+      port: {{ $metrics.port }}
+      targetPort: {{ $metrics.portName | quote }}
+      protocol: TCP
+{{- if $metrics.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openzev.labels" $ | nindent 4 }}
+    {{- with $metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- toYaml $selector | nindent 6 }}
+  {{- if $target.workloads }}
+  podTargetLabels: ["app.kubernetes.io/component"]
+  {{- end }}
+  endpoints:
+    - port: {{ $metrics.portName | quote }}
+      path: {{ $metrics.path | quote }}
+      interval: {{ $metrics.serviceMonitor.interval | quote }}
+{{- end }}
+{{- if $metrics.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openzev.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $selector | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $metrics.networkPolicy.monitoringNamespace | quote }}
+          {{- with $metrics.networkPolicy.podLabels }}
+          podSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+          {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $metrics.portName | quote }}
+{{- end }}
+{{- end }}
+{{- if and $metrics.workloads.enabled $metrics.networkPolicy.enabled }}
+---
+# Only the backend serves application traffic. The scrape rules above apply to all writers.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "openzev.fullname" . }}-backend-http
+  labels:
+    {{- include "openzev.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: backend
+      openzev.ch/workload-metrics: "true"
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- toYaml $metrics.workloads.backendIngressFrom | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: http
+{{- end }}
+{{- end }}

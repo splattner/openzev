@@ -1,6 +1,4 @@
-"""Account-security endpoints: changing the sign-in address and signing sessions
-out. Spec: docs/specs/2026-03-community-and-access.md §5.6a and §5.6b; ADR 0022.
-"""
+"""Email changes, password resets and session revocation (ADR 0022)."""
 
 import hashlib
 import logging
@@ -184,13 +182,9 @@ PASSWORD_RESET_REQUEST_DETAIL = "If that address belongs to an account with a pa
 
 
 class PasswordResetRequestView(APIView):
-    """POST /password-reset/ — ``{email}``.
+    """Return the same 202 for every valid address, even if delivery fails.
 
-    Always the same 202 and body, whether or not the address has an account that
-    can be reset (see ``password_reset.can_reset``), a mail was sent, or sending
-    failed: the answer must not tell a stranger which addresses are registered.
-    The per-address cooldown is taken before the account is looked up, so it
-    behaves the same for every address too. Mints no session.
+    Reserve the mail slot before lookup to avoid revealing registered addresses.
     """
 
     permission_classes = [AllowAny]

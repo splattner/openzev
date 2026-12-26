@@ -4,6 +4,7 @@ import {
   downloadParticipantContractPdf,
   fetchMeteringPointAssignments,
   fetchMeteringPoints,
+  fetchParticipants,
   updateMeteringPoint,
   updateMeteringPointStatus,
 } from '../src/lib/api/zev'
@@ -21,13 +22,22 @@ describe('zev api module', () => {
     vi.restoreAllMocks()
   })
 
-  it('fetches metering point assignments without filter by default', async () => {
+  it('fetches the participants of one community', async () => {
+    apiMock.onGet('/zev/participants/').reply((config) => {
+      expect(config.params).toEqual({ zev_id: 'zev-1' })
+      return [200, { count: 1, next: null, previous: null, results: [{ id: 'p-1' }] }]
+    })
+
+    expect(await fetchParticipants('zev-1')).toEqual([{ id: 'p-1' }])
+  })
+
+  it('fetches the metering point assignments of one community', async () => {
     apiMock.onGet('/zev/metering-point-assignments/').reply((config) => {
-      expect(config.params).toEqual({})
+      expect(config.params).toEqual({ zev_id: 'zev-1' })
       return [200, { count: 0, next: null, previous: null, results: [] }]
     })
 
-    const result = await fetchMeteringPointAssignments()
+    const result = await fetchMeteringPointAssignments({ zev_id: 'zev-1' })
     expect(result).toEqual([])
   })
 
@@ -37,7 +47,7 @@ describe('zev api module', () => {
       return [200, { count: 1, next: null, previous: null, results: [{ id: 'a-1' }] }]
     })
 
-    const result = await fetchMeteringPointAssignments('mp-1')
+    const result = await fetchMeteringPointAssignments({ metering_point: 'mp-1' })
     expect(result).toEqual([{ id: 'a-1' }])
   })
 

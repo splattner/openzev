@@ -29,9 +29,8 @@ SERIES_KEY_FIELDS = ("zev_id", "name")
 class Gap(NamedTuple):
     """An uncovered stretch between two versions of a series.
 
-    Gaps are a billing hazard rather than a modelling curiosity: the engine
-    prices energy only against tariffs active on the day, so a day inside a gap
-    yields consumed kWh with no line item and no charge at all.
+    Energy consumed during a gap can lose this series' charge or credit.
+    Other tariffs may still apply to the same consumption.
     """
 
     start: date

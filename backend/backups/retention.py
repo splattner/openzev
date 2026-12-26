@@ -1,23 +1,11 @@
-"""Retention, expiry and stalled-job recovery (SPEC-2026-09-backup-and-restore §6.4).
+"""Expire backup files and recover stalled jobs (backup and restore spec §6.4).
 
-Deleting a backup is the one irreversible thing this app does on its own
-initiative, so the rules are narrow and each one is written to fail towards
-keeping a file:
+At each destination, keep the newest ``retention_count`` completed backups
+per scope and ZEV. Zero keeps all. Pre-restore safety backups expire by
+date under ``BACKUP_SAFETY_RETENTION_DAYS`` and do not count toward that limit.
 
-* **Retention is opt-in.** ``BackupDestination.retention_count`` is ``0`` (keep
-  everything) until an administrator sets it.
-* **The newest is never deleted.** Retention keeps the newest ``N >= 1`` of each
-  kind — the whole instance, or one community — per destination, and it runs
-  *after* a backup has completed, never before, so a destination set to keep one
-  backup cannot be left with none while its replacement is still being written.
-* **Only a safety backup expires by date**, and only when
-  ``BACKUP_SAFETY_RETENTION_DAYS`` says so.
-* **Nothing in use is deleted.** A backup that a queued or running restore is
-  reading, or that a verification is reading, is skipped.
-* **A failure is contained.** One unreachable destination is logged and counted;
-  the others are still swept.
-
-The row outlives its file, so the history stays readable.
+Skip files in use by a restore or verification. Keep job history after
+deleting files and continue the sweep if a destination is unreachable.
 """
 
 from __future__ import annotations
@@ -32,6 +20,7 @@ from django.utils import timezone
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 
+from config.job_alerts import mark_job_failed
 from config.logging import Event
 from .models import (
     BackupDestination,
@@ -161,10 +150,12 @@ def _fail_stalled(now, report) -> None:
                     logger.warning(Event.JOB_STALLED, extra={"job_id": job.pk})
     dead_claims = BackupJob.objects.filter(verify_started_at__lt=running_cutoff)
     if not report["dry_run"]:
-        dead_claims.update(
+        failed_checks = dead_claims.update(
             verify_started_at=None, verification_ok=False, verified_at=now,
             verification_message="The check did not finish: the worker stopped before it could report.",
         )
+        if failed_checks or report["stalled"]:
+            mark_job_failed(job="backups.tasks.sweep_backup_artifacts")
 
 
 def sweep(*, steps=STEPS, dry_run: bool = False, source: str = AuditEventSource.CELERY) -> dict:
@@ -199,6 +190,8 @@ def sweep(*, steps=STEPS, dry_run: bool = False, source: str = AuditEventSource.
                 report["errors"] += 1
                 logger.exception(Event.BACKUP_SWEEP_FAILED, extra={"job_id": job.pk})
 
+    if report["errors"]:
+        mark_job_failed(job="backups.tasks.sweep_backup_artifacts")
     if "stalled" in steps:
         _fail_stalled(now, report)
     return report

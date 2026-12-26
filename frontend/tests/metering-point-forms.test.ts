@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { assignmentStateSortOrder, getAssignmentState, isAssignmentCurrent } from '../src/lib/meteringPoints'
 import {
-  assignmentStateSortOrder,
   defaultAssignmentForm,
   defaultMeteringPointForm,
-  getAssignmentState,
   getMeteringPointHealth,
   getMeteringPointHealthWindow,
   getNextAssignmentGuidance,
-  isAssignmentCurrent,
   isMeteringPointHolderLess,
   meteringPointNeedsAttention,
   readMeteringPointTypeFilter,

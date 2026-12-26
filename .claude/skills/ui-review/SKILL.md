@@ -1,6 +1,6 @@
 ---
 name: ui-review
-description: Review an OpenZEV screen, issue, PR or stack for UI conformance and usability. Use for UI, UX and design reviews or questions about how a feature feels in the running app.
+description: Review an openZEV screen, issue, PR or stack for UI conformance and usability. Use for UI, UX and design reviews or questions about how a feature feels in the running app.
 ---
 
 # UI/UX review

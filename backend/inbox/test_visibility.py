@@ -13,6 +13,7 @@ from inbox.models import DeliveredDocument, DocumentKind
 from inbox.test_helpers import PDF, deliver_operator_document
 from invoices.test_helpers import make_invoice, make_participant, make_zev
 from testing.helpers import authenticate as auth, make_user
+from testing.openapi import openapi_snapshot, validate_json_response
 from zev.models import ZevAccessGrant, ZevAccessRole
 
 DOCS = "/api/v1/inbox/documents/"
@@ -112,7 +113,14 @@ class InboxVisibilityTests(TestCase):
 
     def test_manager_outbox_covers_the_zev_and_filters(self):
         auth(self.client, self.owner)
-        self.assertEqual(ids(self.client.get(DOCS)), {str(self.mine.pk), str(self.theirs.pk)})
+        response = self.client.get(DOCS)
+        self.assertEqual(ids(response), {str(self.mine.pk), str(self.theirs.pk)})
+        page = response.json()
+        schema = openapi_snapshot()["components"]["schemas"]["PaginatedDeliveredDocumentList"]
+        self.assertTrue({"next", "previous"} <= set(schema["required"]))
+        validate_json_response(response)
+        self.assertIsNone(page["next"])
+        self.assertIsNone(page["previous"])
         self.assertEqual(
             ids(self.client.get(DOCS, {"participant_id": str(self.neighbour.pk)})), {str(self.theirs.pk)}
         )
@@ -167,6 +175,10 @@ class InboxVisibilityTests(TestCase):
         self.assertIn("attachment", response["Content-Disposition"])
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
         self.assertEqual(response["Cache-Control"], "private, no-store")
+        operation = openapi_snapshot()["paths"][DOCS + "{id}/file/"]["get"]
+        documented = operation["responses"]["200"]
+        self.assertEqual(set(documented["content"]), {response["Content-Type"]})
+        self.assertEqual(set(documented["headers"]), {"Content-Disposition", "X-Content-Type-Options", "Cache-Control"})
 
     def test_contract_download_serves_the_issue_bytes(self):
         from inbox.test_helpers import make_contract_issue

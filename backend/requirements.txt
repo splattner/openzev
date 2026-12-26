@@ -1,9 +1,10 @@
 amqp==5.4.2
 asgiref==3.14.0
 attrs==26.1.0
+bcrypt==5.1.0
 billiard==4.3.2
-boto3==1.45.2  # direct: S3-compatible backup destinations (SPEC-2026-09-backup-and-restore)
-botocore==1.45.2
+boto3==1.45.8  # direct: S3-compatible backup destinations (SPEC-2026-09-backup-and-restore)
+botocore==1.45.8
 brotli==1.2.1
 cbor2==6.3.0
 celery==5.7.0
@@ -15,7 +16,7 @@ click-repl==0.4.1
 cron-descriptor==1.4.5
 cryptography==51.0.1  # direct: Fernet encryption of the TOTP secret at rest (ADR 0021)
 cssselect2==0.10.1
-dj-database-url==3.1.2
+dj-database-url==3.2.0
 Django==6.0.11
 django-celery-beat==2.9.0
 django-cors-headers==4.9.0
@@ -28,6 +29,7 @@ et_xmlfile==2.0.0
 fonttools==4.69.1
 gunicorn==27.0.1
 inflection==0.6.1
+invoke==3.0.3
 iso3166==3.0.0
 jmespath==1.1.0
 jsonschema==4.26.0
@@ -36,17 +38,20 @@ kombu==5.7.0
 lxml==6.2.1
 openpyxl==3.1.5
 packaging==26.4
+paramiko==5.1.0  # direct: SDAT reception over SFTP
 pillow==13.0.0
+prometheus-client==0.27.0  # direct: private metrics exporter
 prompt_toolkit==3.0.53
 psycopg2-binary==2.9.13
 pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycparser==3.12
 pydyf==0.13.0
+PyNaCl==1.6.2
 pyOpenSSL==26.5.1
 pyotp==2.12.5  # direct: TOTP secret generation and code verification
-pypdf==7.4.0
-Pygments==2.21.0  # optional: DRF browsable API and Celery CLI highlighting
+pypdf==7.4.2
+Pygments==2.21.1  # optional: DRF browsable API and Celery CLI highlighting
 PyJWT==2.15.1
 pyphen==0.19.0
 python-crontab==3.4.0
@@ -58,7 +63,7 @@ qrcode==8.3.1
 redis==8.2.1
 referencing==0.37.0
 rpds-py==2026.9.1
-s3transfer==0.19.4
+s3transfer==0.19.5
 six==1.17.0
 sqlparse==0.6.1
 svgwrite==1.4.3
@@ -71,6 +76,6 @@ urllib3==2.8.1
 vine==5.1.0
 wcwidth==0.9.6
 weasyprint==70.0
-webauthn==3.0.1  # direct: WebAuthn/passkey registration and authentication ceremonies
+webauthn==3.1.0  # direct: WebAuthn/passkey registration and authentication ceremonies
 webencodings==0.6.1
 zopfli==0.4.3

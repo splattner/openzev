@@ -7,7 +7,7 @@
 
 The Participants management page needs a small map showing each participant's building. Participant addresses (`address_line1`, `address_line2`, `postal_code`, `city`) are free-text and optional; there is no `country` field, no existing lat/lng or geocoding data anywhere in the system, and no prior ADR governs sending participant data to a third-party service.
 
-OpenZEV is Swiss-only in practice (the invoice PDF pipeline already hardcodes `"country": "CH"`), so address resolution can safely assume Switzerland without a new region/country field.
+openZEV is Swiss-only in practice (the invoice PDF pipeline already hardcodes `"country": "CH"`), so address resolution can safely assume Switzerland without a new region/country field.
 
 The public OpenStreetMap Nominatim API can resolve a street address to the actual mapped building — its real OSM way/relation polygon, not just an axis-aligned bounding box (a building has angled edges; a bounding box would misrepresent it). Its usage policy caps requests at 1/second, requires an identifying `User-Agent`, and — importantly — requires identical repeated requests to be cached rather than re-issued.
 
@@ -52,7 +52,7 @@ Trade-offs:
 
 ## Notes
 
-Nominatim's public server also disallows bulk/heavy automated use. The chosen trigger (geocode only on participant create/update, cache-checked first) keeps normal usage well within that even for large ZEVs; if OpenZEV ever adds bulk participant import with addresses, that path should also warm the cache one participant at a time (already true of the `geocode_participants` backfill command) rather than importing straight into a burst of cache-miss lookups.
+Nominatim's public server also disallows bulk/heavy automated use. The chosen trigger (geocode only on participant create/update, cache-checked first) keeps normal usage well within that even for large ZEVs; if openZEV ever adds bulk participant import with addresses, that path should also warm the cache one participant at a time (already true of the `geocode_participants` backfill command) rather than importing straight into a burst of cache-miss lookups.
 
 ### Addendum (2026-09): opt-in via feature flag
 

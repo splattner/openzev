@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowsRotate, faChartLine, faClockRotateLeft, faEllipsis, faEraser, faMagnifyingGlass, faPen, faPlus, faTrash } from '@fortawesome/free-solid-svg-icons'
@@ -43,18 +43,6 @@ export function AdminDynamicSourcesPanel() {
   const [formSource, setFormSource] = useState<DynamicTariffSource | null | undefined>(undefined)
   const [historySource, setHistorySource] = useState<DynamicTariffSource | null>(null)
   const [activitySource, setActivitySource] = useState<DynamicTariffSource | null>(null)
-  // One dialog shape for both destructive actions: they differ only in what
-  // they destroy, and typing the source's own label back is the guard on
-  // either. No reason field — a free-text box in front of an irreversible
-  // action invites a keystroke, while the label has to be read off the row
-  // that is about to go.
-  const [destructive, setDestructive] = useState<
-    { mode: 'clear' | 'delete'; source: DynamicTariffSource } | null
-  >(null)
-  const [confirmation, setConfirmation] = useState('')
-  // State controls the button; the ref supplies current input at dispatch.
-  const confirmationRef = useRef('')
-
   const sourcesQuery = useQuery({
     queryKey: queryKeys.tariffs.dynamicSources(),
     queryFn: fetchDynamicTariffSources,
@@ -120,27 +108,16 @@ export function AdminDynamicSourcesPanel() {
   const recheckSource = recheckMutation.mutate
   const openDestructiveDialog = useCallback(
     (mode: 'clear' | 'delete', source: DynamicTariffSource) => {
-      setConfirmation('')
-      confirmationRef.current = ''
-      setDestructive({ mode, source })
       confirm({
         title: t(mode === 'delete' ? 'pages.dynamicSources.deleteTitle' : 'pages.dynamicSources.clearTitle'),
         message: t(mode === 'delete' ? 'pages.dynamicSources.deleteWarning' : 'pages.dynamicSources.clearWarning'),
         confirmText: t(mode === 'delete' ? 'pages.dynamicSources.deleteAction' : 'pages.dynamicSources.clearAction'),
         isDangerous: true,
-        onConfirm: () => {
-          const submittedConfirmation = confirmationRef.current
-          if (submittedConfirmation.trim() !== source.label.trim()) return false
-          return consumeReportedError((mode === 'delete' ? deleteSource : clearPrices)({ source, confirmation: submittedConfirmation }))
-        },
-        onCancel: () => {
-          setDestructive(null)
-          setConfirmation('')
-          confirmationRef.current = ''
-        },
+        confirmation: { expected: source.label, label: t('pages.dynamicSources.confirmLabel', { label: source.label }) },
+        onConfirm: (confirmation: string) => consumeReportedError((mode === 'delete' ? deleteSource : clearPrices)({ source, confirmation })),
       })
     },
-    [clearPrices, confirm, deleteSource, setConfirmation, setDestructive, t],
+    [clearPrices, confirm, deleteSource, t],
   )
 
   const columns = useMemo<ColumnDef<DynamicTariffSource, unknown>[]>(() => [
@@ -397,19 +374,9 @@ export function AdminDynamicSourcesPanel() {
         </PageState>
       </FormModal>
 
-      {dialog && destructive && (
-        <ConfirmDialog
-          {...dialog}
-          isLoading={clearMutation.isPending || deleteMutation.isPending}
-          confirmDisabled={confirmation.trim() !== destructive.source.label.trim()}
-          onCancel={handleCancel}
-          onConfirm={handleConfirm}
-        >
-          <label className="grid-span-full">
-            <span>{t('pages.dynamicSources.confirmLabel', { label: destructive.source.label })}</span>
-            <input value={confirmation} onChange={(event) => { confirmationRef.current = event.target.value; setConfirmation(event.target.value) }} required />
-          </label>
-        </ConfirmDialog>
+      {dialog && (
+        <ConfirmDialog {...dialog} isLoading={clearMutation.isPending || deleteMutation.isPending}
+          onCancel={handleCancel} onConfirm={handleConfirm} />
       )}
     </div>
   )

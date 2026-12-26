@@ -18,6 +18,7 @@ from allocation.read_model import (
     eligible_participant_shares,
 )
 from allocation.validity import active_during, period_window
+from zev.parties import participant_sort_name
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +39,8 @@ _WINDOWS_INVALID_FILENAME_CHARS = '<>:"/\\|?*'
 
 
 def _sanitize_participant_name(participant) -> str:
-    """Readable ``Last_First`` base for a ZIP entry, safe for Windows."""
-    safe_name = f"{participant.last_name}_{participant.first_name}".replace(" ", "_")
+    """Readable ``Last_First`` or organisation name for a ZIP entry, safe for Windows."""
+    safe_name = participant_sort_name(participant, "_").replace(" ", "_")
     return "".join(
         "_"
         if character in _WINDOWS_INVALID_FILENAME_CHARS or ord(character) < 32
@@ -66,29 +67,31 @@ def _annual_statement_zip_names(participants, year: int) -> dict:
     """Entry names keyed by participant pk, disambiguating only collisions.
 
     Names are compared after sanitising and truncation, so two maximal
-    names that truncate identically are caught as well. A final loop guards
+    names that truncate identically are caught as well, and without case, as
+    Windows and macOS compare them when unpacking. A final loop guards
     against a secondary collision: a plain readable name can equal another
     entry's pk-suffixed name. Resolving those stragglers with their own pk
     terminates — the pk lives in the never-truncated suffix, so pk-suffixed
     names are unique per participant.
     """
     plain = {p.pk: _annual_statement_zip_name(p, year) for p in participants}
-    counts = Counter(plain.values())
+    counts = Counter(name.casefold() for name in plain.values())
     names = {}
     for participant in participants:
         name = plain[participant.pk]
-        if counts[name] == 1:
+        if counts[name.casefold()] == 1:
             names[participant.pk] = name
         else:
             names[participant.pk] = _annual_statement_zip_name(
                 participant, year, disambiguator=f"-{participant.pk}",
             )
     while True:
-        duplicates = {name for name, count in Counter(names.values()).items() if count > 1}
+        counts = Counter(name.casefold() for name in names.values())
+        duplicates = {name for name, count in counts.items() if count > 1}
         if not duplicates:
             return names
         for participant in participants:
-            if names[participant.pk] in duplicates:
+            if names[participant.pk].casefold() in duplicates:
                 names[participant.pk] = _annual_statement_zip_name(
                     participant, year, disambiguator=f"-{participant.pk}",
                 )
@@ -96,6 +99,10 @@ def _annual_statement_zip_names(participants, year: int) -> dict:
 
 class AnnualStatementExportError(Exception):
     """The export cannot be produced; ``message`` is safe to show to users."""
+
+
+class AnnualStatementRenderError(AnnualStatementExportError):
+    """Shared calculation failed or no eligible statement could be rendered."""
 
 
 def _eligible_participants(zev, year: int):
@@ -145,7 +152,7 @@ def build_annual_statements_zip(zev, year: int) -> tuple[bytes, list[str], list[
             "Annual-statement export shared-data calculation failed for ZEV %s and year %s",
             zev.id, year,
         )
-        raise AnnualStatementExportError("Could not generate annual statements.") from None
+        raise AnnualStatementRenderError("Could not generate annual statements.") from None
 
     buf = io.BytesIO()
     generated = []
@@ -178,7 +185,7 @@ def build_annual_statements_zip(zev, year: int) -> tuple[bytes, list[str], list[
             # A partial archive must stay distinguishable from a complete one
             # even after the ZIP has left the server.
             entries = "\n".join(
-                f"- {p.pk} ({p.last_name}, {p.first_name})"
+                f"- {p.pk} ({participant_sort_name(p, ', ')})"
                 for p in sorted(omitted, key=lambda p: str(p.pk))
             )
             zf.writestr(
@@ -188,7 +195,7 @@ def build_annual_statements_zip(zev, year: int) -> tuple[bytes, list[str], list[
             )
 
     if not generated:
-        raise AnnualStatementExportError("Could not generate annual statements.")
+        raise AnnualStatementRenderError("Could not generate annual statements.")
 
     return (
         buf.getvalue(),

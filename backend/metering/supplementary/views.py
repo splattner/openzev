@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import csv
 import io
-import uuid
-from datetime import date
 
 from django.core.cache import cache
 from django.db import transaction
@@ -20,6 +18,7 @@ from django.http import Http404
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.generics import get_object_or_404
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -29,13 +28,13 @@ from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 
 from allocation.read_model import PRODUCTION_METER_TYPES
 from allocation.validity import active_on, period_end_exclusive_dt, period_start_dt
-from audit.models import AuditActionCategory, AuditEventStatus
+from audit.models import AuditActionCategory
 from audit.services import build_diff, build_instance_snapshot, record_audit_event
-from config.query_params import parse_optional_uuid
+from config.query_params import parse_optional_date, parse_optional_uuid
 from django.utils import timezone
 from zev import access
 from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, Zev
-from zev.scoping import ZevScopedQuerySetMixin
+from zev.scoping import ZevScopedQuerySetMixin, assert_zev_not_disabled
 
 from accounts.permissions import NotWhileImpersonating
 
@@ -74,7 +73,7 @@ class FeatureGatedMixin:
         super().initial(request, *args, **kwargs)
 
 
-def _audit(request, action_type, source, summary, *, metadata=None, changes=None, target_display=None):
+def _audit(request, action_type, source, summary, *, metadata=None, changes=None):
     record_audit_event(
         request=request,
         action_category=AuditActionCategory.METERING,
@@ -82,9 +81,8 @@ def _audit(request, action_type, source, summary, *, metadata=None, changes=None
         target_type=AUDIT_TARGET,
         target=source,
         target_id=str(source.pk),
-        target_display=target_display or source.display_name,
+        target_display=source.display_name,
         summary=summary,
-        status=AuditEventStatus.SUCCESS,
         metadata={**source_audit_metadata(source), **(metadata or {})},
         changes=changes,
     )
@@ -96,7 +94,6 @@ class SupplementarySourceViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     mixins.CreateModelMixin,
-    mixins.UpdateModelMixin,
     mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
@@ -134,12 +131,23 @@ class SupplementarySourceViewSet(
     def _refuse_if_zev_disabled(self, source):
         self.assert_target_not_disabled(source)
 
+    def _locked_connection(self):
+        # Anonymisation disconnects the source under this row lock. Read the
+        # holder separately after any wait, not from a pre-lock joined snapshot.
+        rows = self.filter_queryset(self.get_queryset()).select_related(None).select_for_update(of=("self",))
+        source = get_object_or_404(rows, pk=self.kwargs["pk"])
+        self.check_object_permissions(self.request, source)
+        self._refuse_if_zev_disabled(source)
+        if source.participant_id and source.participant.anonymized_at:
+            raise ValidationError({"detail": "This source belongs to an archived membership and can no longer be changed."})
+        return source
+
     # ---- create / update / delete ----
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        self._refuse_if_target_zev_disabled(serializer.validated_data["zev"])
+        assert_zev_not_disabled(request.user, serializer.validated_data["zev"])
         with transaction.atomic():
             source = serializer.save()
             _audit(
@@ -161,20 +169,15 @@ class SupplementarySourceViewSet(
         body = {**data, **({"push_token": push_token} if push_token else {})}
         return Response(body, status=status.HTTP_201_CREATED)
 
-    def _refuse_if_target_zev_disabled(self, zev):
-        if not self.request.user.is_admin and zev.disabled_at is not None:
-            raise ValidationError({"detail": "This ZEV is disabled. Ask an admin to re-enable it first."})
-
     def partial_update(self, request, *args, **kwargs):
-        source = self.get_object()
-        self._refuse_if_zev_disabled(source)
-        serializer = self.get_serializer(source, data=request.data, partial=True)
-        serializer.is_valid(raise_exception=True)
-        before = build_instance_snapshot(source, TRACKED_FIELDS)
-        was_enabled = source.enabled
-        had_history = source.provides_history
-        had_forecast = source.provides_forecast
         with transaction.atomic():
+            source = self._locked_connection()
+            serializer = self.get_serializer(source, data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            before = build_instance_snapshot(source, TRACKED_FIELDS)
+            was_enabled = source.enabled
+            had_history = source.provides_history
+            had_forecast = source.provides_forecast
             source = serializer.save()
             changes = build_diff(before, build_instance_snapshot(source, TRACKED_FIELDS), TRACKED_FIELDS)
             _audit(
@@ -194,10 +197,6 @@ class SupplementarySourceViewSet(
             ):
                 queue_forecast_refresh(source, force=True)
         return Response(self.get_serializer(source).data)
-
-    def update(self, request, *args, **kwargs):
-        # PUT is not offered (http_method_names); keep UpdateModelMixin from routing it.
-        return self.partial_update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
         source = self.get_object()
@@ -333,9 +332,8 @@ class SupplementarySourceViewSet(
     @action(detail=True, methods=["post"])
     def disconnect(self, request, pk=None):
         """Stop syncing and drop the credential or token; the readings are kept."""
-        source = self.get_object()
-        self._refuse_if_zev_disabled(source)
         with transaction.atomic():
+            source = self._locked_connection()
             source.disconnect()
             source.save()
             _audit(
@@ -373,7 +371,7 @@ class SupplementarySourceViewSet(
 
     def _require_history(self, source):
         if not source.provides_history:
-            raise ValidationError({"detail": "This source does not provide history."})
+            raise ValidationError({"detail": HISTORY_REFUSED})
 
     def _pull_provider(self, source):
         provider = PROVIDERS.get(source.provider)
@@ -457,11 +455,10 @@ class SupplementarySourceViewSet(
     @action(detail=True, methods=["post"], url_path="rotate-push-token")
     def rotate_push_token(self, request, pk=None):
         """Issue a new push token, returned once. The old one stops working at once."""
-        source = self.get_object()
-        self._refuse_if_zev_disabled(source)
-        if source.provider != "push":
-            raise ValidationError({"detail": "Only push sources have a push token."})
         with transaction.atomic():
+            source = self._locked_connection()
+            if source.provider != "push":
+                raise ValidationError({"detail": "Only push sources have a push token."})
             token = source.issue_push_token()
             if not source.enabled:
                 # Asking for a fresh token is asking to receive again.
@@ -476,14 +473,13 @@ class SupplementarySourceViewSet(
     @action(detail=True, methods=["post"], url_path="revoke-push-token")
     def revoke_push_token(self, request, pk=None):
         """Drop the push token. The source and its readings stay; rotate issues a new token."""
-        source = self.get_object()
-        self._refuse_if_zev_disabled(source)
-        if source.provider != "push":
-            raise ValidationError({"detail": "Only push sources have a push token."})
-        if not source.push_token_prefix:
-            raise ValidationError({"detail": "This source has no push token."})
-        prefix = source.push_token_prefix
         with transaction.atomic():
+            source = self._locked_connection()
+            if source.provider != "push":
+                raise ValidationError({"detail": "Only push sources have a push token."})
+            if not source.push_token_prefix:
+                raise ValidationError({"detail": "This source has no push token."})
+            prefix = source.push_token_prefix
             source.revoke_push_token()
             source.save()
             _audit(
@@ -573,7 +569,7 @@ class SupplementaryIngestView(FeatureGatedMixin, APIView):
         return Response(ingest_service.ingest(source, rows).as_dict())
 
 
-class OwnSeriesView(APIView):
+class OwnSeriesView(FeatureGatedMixin, APIView):
     """``GET /api/v1/metering/supplementary/zevs/{zev_id}/own-series/``: a participant's own-system series.
 
     Query: ``date_from`` and ``date_to`` (civil, inclusive, required), ``bucket`` (``quarter``, ``hour``
@@ -582,10 +578,6 @@ class OwnSeriesView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
-
-    def initial(self, request, *args, **kwargs):
-        require_feature()
-        super().initial(request, *args, **kwargs)
 
     @extend_schema(
         parameters=[
@@ -600,15 +592,10 @@ class OwnSeriesView(APIView):
         zev = readable_zev(request.user, zev_id)
         dates = {}
         for name in ("date_from", "date_to"):
-            try:
-                dates[name] = date.fromisoformat(request.query_params.get(name, ""))
-            except ValueError:
-                raise ValidationError({name: ["Use the format YYYY-MM-DD."]}) from None
-        raw = request.query_params.get("participant_id")
-        try:
-            participant_id = uuid.UUID(raw) if raw else None
-        except ValueError:
-            raise ValidationError({"participant_id": ["Not a valid UUID."]}) from None
+            dates[name] = parse_optional_date(request.query_params.get(name), name)
+            if dates[name] is None:
+                raise ValidationError({name: ["This field is required."]})
+        participant_id = parse_optional_uuid(request.query_params.get("participant_id"), "participant_id")
         ids = own_series.participant_ids_for(request.user, zev, participant_id)
         payload = own_series.own_series(ids, dates["date_from"], dates["date_to"], request.query_params.get("bucket", "day"))
         payload["participant_id"] = str(ids[0]) if len(ids) == 1 else None

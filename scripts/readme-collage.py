@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Compose the README hero image: four app screenshots in a 2x2 grid.
+"""Arrange four screenshots in a 2×2 grid for the README.
 
-The README shows one picture instead of a stack of screenshots. Capture the
-four tiles in English against the seeded dev stack (from `frontend/`):
+Capture the English screenshots against the seeded dev stack from frontend/.
 
     export SCREENSHOT_BASE_URL=http://localhost:5173 \
            SCREENSHOT_API_URL=http://localhost:8001/api/v1 \
@@ -12,11 +11,9 @@ four tiles in English against the seeded dev stack (from `frontend/`):
     SHOT_NAME=invoices SHOT_URL=/billing/invoices npm run shot
     SHOT_NAME=tariffs  SHOT_URL=/tariffs         npm run shot
 
-then, from the repository root:
+Run the following from the repository root with Pillow installed.
 
     python scripts/readme-collage.py /tmp/readme-shots docs/readme-collage.png
-
-Needs Pillow.
 """
 import sys
 from pathlib import Path

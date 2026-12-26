@@ -4,18 +4,21 @@ import logging
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_view
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError as DRFValidationError
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.db import transaction
-from django.db.models import Avg, Count, IntegerField, Max, Min, OuterRef, Q, Subquery
+from django.db.models import Avg, Count, IntegerField, Max, Min, OuterRef, Q, Subquery, Value
 from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from accounts.permissions import HasZevAccess
+from config.pagination import ContractPageNumberPagination
 from zev import access
 from allocation.validity import period_window
 from .display_pricing import build_tariff_display_summaries
@@ -35,7 +38,7 @@ from .dynamic.services import (
 )
 from .importers.remote import TariffFetchError
 from .dynamic.vse_v1 import DynamicTariffResponseError
-from .models import BillingMode, EnergyType, FeedInPricingMode, Tariff, TariffPeriod, lock_tariff_writes
+from .models import BillingMode, FeedInPricingMode, Tariff, TariffPeriod, lock_tariff_writes
 from zev.scoping import ZevScopedQuerySetMixin
 from .serializers import (
     DynamicPriceHistoryQuerySerializer,
@@ -47,6 +50,8 @@ from .serializers import (
     TariffPeriodSerializer,
     TariffProgressionQuerySerializer,
     TariffSerializer,
+    TariffSeriesSerializer,
+    TariffUpdateSerializer,
     apply_tariff_changes,
 )
 from .series import active_version, find_gaps, plan_new_version, series_key, sort_versions
@@ -60,6 +65,7 @@ from audit.services import record_audit_event
 # Every audit event in this module is a tariff event; bind the category once.
 _record_tariff_event = partial(record_audit_event, action_category=AuditActionCategory.TARIFF)
 logger = logging.getLogger(__name__)
+ZEV_FILTER = OpenApiParameter("zev_id", OpenApiTypes.UUID, description="Filter results to one ZEV.")
 
 
 def _source_busy_response():
@@ -124,9 +130,17 @@ def _save_or_400(tariff) -> None:
 
 def _apply_price_overrides(tariff, data: dict) -> None:
     """Apply explicit prices to a copy. Omitted fields keep their source values."""
+    if tariff.billing_mode == BillingMode.FIXED_SHARE and (
+        data.get("periods") or "initial_percentage" in data or "initial_periods" in data
+    ):
+        raise DRFValidationError({"periods": error_detail("Fixed share has no bands.", "bands_energy_only")})
     changes = {key: data[key] for key in ('fixed_price_chf', 'minimum_price_chf_per_kwh') if key in data}
     fields = TariffSerializer().fields
-    overrides = ['feed_in_pricing_mode', 'rmp_source', 'feed_in_role', 'feed_in_settlement_confirmed', 'dynamic_source']
+    overrides = [
+        'feed_in_pricing_mode', 'rmp_source', 'feed_in_role', 'feed_in_settlement_confirmed', 'dynamic_source',
+        'producer_share_percent', 'include_feed_in_add_ons', 'local_zero_floor',
+        'grid_price_cap_percent',
+    ]
     for field in overrides:
         if field in data:
             try:
@@ -142,13 +156,17 @@ def _apply_price_overrides(tariff, data: dict) -> None:
     apply_tariff_changes(tariff, changes)
 
 
-def _copied_feed_in_pricing(source) -> dict:
-    """The feed-in pricing and role a new version or duplicate inherits from ``source``."""
+def _copied_pricing(source) -> dict:
+    """The version-specific pricing and role a new version or duplicate inherits from ``source``."""
     return {
         "feed_in_pricing_mode": source.feed_in_pricing_mode,
         "rmp_source_id": source.rmp_source_id,
         "minimum_price_chf_per_kwh": source.minimum_price_chf_per_kwh,
         "feed_in_role": source.feed_in_role,
+        "producer_share_percent": source.producer_share_percent,
+        "include_feed_in_add_ons": source.include_feed_in_add_ons,
+        "local_zero_floor": source.local_zero_floor,
+        "grid_price_cap_percent": source.grid_price_cap_percent,
     }
 
 
@@ -198,6 +216,7 @@ def _copy_or_replace_periods(source, target, periods_data) -> None:
 
 
 class _TariffWriteViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):
+    pagination_class = ContractPageNumberPagination
     permission_classes = [IsAuthenticated, HasZevAccess]
 
     def _lock_for_write(self, instance=None, *, data=None):
@@ -242,8 +261,17 @@ class _TariffWriteViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScope
         return Response(serializer.data)
 
 
+@extend_schema(parameters=[ZEV_FILTER], methods=["GET", "PUT", "PATCH", "DELETE"])
+@extend_schema_view(
+    update=extend_schema(request=TariffUpdateSerializer),
+    partial_update=extend_schema(request=TariffUpdateSerializer),
+)
 class TariffViewSet(_TariffWriteViewSet):
+    """Tariff versions with the same name in one ZEV form a series."""
+
+
     tariff_error_statuses = {"progression": (404, 422)}
+    queryset = Tariff.objects.none()  # Model for OpenAPI. get_queryset scopes each request.
     serializer_class = TariffSerializer
     zev_lookup = "zev"
     participant_path = None
@@ -260,23 +288,17 @@ class TariffViewSet(_TariffWriteViewSet):
     def get_queryset(self):
         return self.scope_queryset(Tariff.objects.all())
 
-    def _display_context(self, tariffs, *, as_of):
+    def _display_context(self, tariffs, *, as_of, partial=False):
         return {
             **self.get_serializer_context(),
-            "display_summaries": build_tariff_display_summaries(tariffs, as_of=as_of),
+            "display_summaries": build_tariff_display_summaries(tariffs, as_of=as_of, partial=partial),
         }
 
     def list(self, request, *args, **kwargs):
-        queryset = self.filter_queryset(self.get_queryset()).prefetch_related("periods")
+        queryset = self.filter_queryset(self.get_queryset()).select_related("dynamic_source", "rmp_source").prefetch_related("periods")
         page = self.paginate_queryset(queryset)
         tariffs = list(page if page is not None else queryset)
-        # Percentage bases may refer to grid versions outside this page.
-        grids = list(self.get_queryset().filter(
-            zev_id__in={tariff.zev_id for tariff in tariffs
-                        if tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY},
-            billing_mode=BillingMode.ENERGY, energy_type=EnergyType.GRID,
-        ).exclude(pk__in=[tariff.pk for tariff in tariffs]).prefetch_related("periods"))
-        context = self._display_context([*tariffs, *grids], as_of=timezone.localdate())
+        context = self._display_context(tariffs, as_of=timezone.localdate(), partial=page is not None)
         data = self.get_serializer(tariffs, many=True, context=context).data
         return self.get_paginated_response(data) if page is not None else Response(data)
 
@@ -339,13 +361,16 @@ class TariffViewSet(_TariffWriteViewSet):
     # affordances: grouping them for display, and editing the timeline without
     # hand-computing end dates.
 
-    @action(detail=False, methods=['get'], url_path='series')
+    @extend_schema(responses={200: OpenApiResponse(
+        TariffSeriesSerializer(many=True), description="Unpaginated. Each version includes its bands.",
+    )})
+    @action(detail=False, methods=['get'], url_path='series', pagination_class=None)
     def list_series(self, request):
         """Tariffs grouped into series, newest version first, with gaps flagged."""
         today = timezone.localdate()
         # ``?zev_id=`` is applied by ``scope_queryset`` for every ZEV-scoped
         # viewset, so this action no longer filters it a second time.
-        tariffs = list(self.get_queryset().prefetch_related('periods'))
+        tariffs = list(self.get_queryset().select_related('dynamic_source', 'rmp_source').prefetch_related('periods'))
 
         grouped: dict[tuple, list] = {}
         for tariff in tariffs:
@@ -409,7 +434,7 @@ class TariffViewSet(_TariffWriteViewSet):
         if zev is None or not access.can_view(request.user, zev):
             raise NotFound()
 
-        tariffs = self.get_queryset().filter(zev=zev).prefetch_related('periods')
+        tariffs = self.get_queryset().filter(zev=zev).select_related('dynamic_source', 'rmp_source').prefetch_related('periods')
         try:
             payload = build_progression(
                 zev, tariffs, data['energy_type'],
@@ -440,9 +465,7 @@ class TariffViewSet(_TariffWriteViewSet):
         source = self._lock_for_write(self.get_object())
         valid_from = _parse_required_date(request.data.get('valid_from'), 'valid_from')
 
-        siblings = list(
-            Tariff.objects.filter(zev_id=source.zev_id, name=source.name).prefetch_related('periods')
-        )
+        siblings = Tariff.objects.filter(zev_id=source.zev_id, name=source.name)
         if any(version.valid_from == valid_from for version in siblings):
             return Response(
                 {
@@ -460,12 +483,12 @@ class TariffViewSet(_TariffWriteViewSet):
 
         window = plan_new_version(siblings, valid_from)
 
-        # Truncate first: saving the new version while the predecessor still
-        # covers this date would trip the overlap guard.
+        # The plan only shortens the predecessor. Skip its full_clean() so a
+        # missing settlement confirmation cannot block a valid new version.
         if window.predecessor_valid_to is not None:
-            predecessor = next(v for v in siblings if v.pk == window.predecessor_id)
-            predecessor.valid_to = window.predecessor_valid_to
-            _save_or_400(predecessor)
+            siblings.filter(pk=window.predecessor_id).update(
+                valid_to=window.predecessor_valid_to, updated_at=timezone.now(),
+            )
 
         new_version = Tariff(
             zev_id=source.zev_id,
@@ -479,7 +502,7 @@ class TariffViewSet(_TariffWriteViewSet):
             valid_from=valid_from,
             valid_to=window.valid_to,
             dynamic_source=source.dynamic_source,
-            **_copied_feed_in_pricing(source),
+            **_copied_pricing(source),
         )
         _apply_price_overrides(new_version, request.data)
         _save_or_400(new_version)
@@ -560,7 +583,7 @@ class TariffViewSet(_TariffWriteViewSet):
                 else None
             ),
             dynamic_source=source.dynamic_source,
-            **_copied_feed_in_pricing(source),
+            **_copied_pricing(source),
         )
         _apply_price_overrides(copy, request.data)
         _save_or_400(copy)
@@ -645,7 +668,12 @@ class TariffViewSet(_TariffWriteViewSet):
         return Response(TariffSerializer(source, context={'request': request}).data)
 
 
+@extend_schema(parameters=[ZEV_FILTER], methods=["GET", "PUT", "PATCH", "DELETE"])
 class TariffPeriodViewSet(_TariffWriteViewSet):
+    """Each band belongs to one tariff version. Times use the local clock."""
+
+
+    queryset = TariffPeriod.objects.none()  # Model for OpenAPI. get_queryset scopes each request.
     serializer_class = TariffPeriodSerializer
     zev_lookup = "tariff__zev"
     participant_path = None
@@ -690,6 +718,10 @@ class TariffPeriodViewSet(_TariffWriteViewSet):
         )
 
 
+def _tariffs_using_source(source_id):
+    return Tariff.objects.filter(Q(dynamic_source_id=source_id) | Q(rmp_source_id=source_id))
+
+
 class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyModelViewSet):
     """Manage global shared sources and inspect the prices they materialize."""
 
@@ -705,28 +737,17 @@ class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyMode
             .annotate(total=Count("pk"))
             .values("total")
         )
-        tariff_counts = (
-            Tariff.objects.filter(dynamic_source_id=OuterRef("pk"))
-            .order_by()
-            .values("dynamic_source_id")
-            .annotate(total=Count("pk"))
-            .values("total")
-        )
-        zev_counts = (
-            Tariff.objects.filter(dynamic_source_id=OuterRef("pk"))
-            .order_by()
-            .values("dynamic_source_id")
-            .annotate(total=Count("zev_id", distinct=True))
-            .values("total")
+        # One group across both links: the same ZEV can use the reference
+        # directly on an earlier floor version and for the premium later.
+        usage = (
+            _tariffs_using_source(OuterRef("pk")).order_by()
+            .values(group=Value(1))
+            .annotate(tariff_count=Count("pk"), zev_count=Count("zev_id", distinct=True))
         )
         return DynamicTariffSource.objects.annotate(
             point_count=Coalesce(Subquery(point_counts), 0, output_field=IntegerField()),
-            linked_tariff_count=Coalesce(
-                Subquery(tariff_counts), 0, output_field=IntegerField()
-            ),
-            linked_zev_count=Coalesce(
-                Subquery(zev_counts), 0, output_field=IntegerField()
-            ),
+            linked_tariff_count=Subquery(usage.values("tariff_count")),
+            linked_zev_count=Subquery(usage.values("zev_count")),
         )
 
     def _require_admin(self, request):
@@ -741,7 +762,7 @@ class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyMode
     def _require_source_reader(self, request, source):
         if request.user.is_admin:
             return
-        if not source.tariffs.filter(zev_id__in=access.viewable_zev_ids(request.user)).exists():
+        if not _tariffs_using_source(source.pk).filter(zev_id__in=access.viewable_zev_ids(request.user)).exists():
             raise PermissionDenied(
                 error_detail(
                     "This price history is only available through a tariff in your ZEV.",
@@ -897,7 +918,8 @@ class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyMode
         # a whole quarter (or month) — the entire published history is a few
         # dozen rows — so the same volume reason to cap it does not apply.
         max_days = MAX_PRICE_HISTORY_DAYS_BY_API_VERSION.get(source.api_version, DEFAULT_MAX_PRICE_HISTORY_DAYS)
-        default_span = max_days if source.api_version == DynamicApiVersion.BFE_RMP else 6
+        # Both query dates count towards the limit.
+        default_span = max_days - 1 if source.api_version == DynamicApiVersion.BFE_RMP else 6
 
         date_to = query.validated_data.get("date_to", timezone.localdate())
         date_from = query.validated_data.get("date_from", date_to - timedelta(days=default_span))
@@ -1007,11 +1029,12 @@ class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyMode
             },
             status=status.HTTP_409_CONFLICT,
         )
-        linked = source.tariffs.count()
+        linked = source.linked_tariff_count
         if linked:
-            zevs = source.tariffs.values("zev_id").distinct().count()
+            zevs = source.linked_zev_count
             in_use.data["detail"] = error_detail(
-                f"This source still prices {linked} tariff(s) in {zevs} community/ies. "
+                f"This source still prices {linked} {'tariff' if linked == 1 else 'tariffs'} "
+                f"in {zevs} {'community' if zevs == 1 else 'communities'}. "
                 "Repoint or remove those tariffs first.", "source_in_use",
                 tariff_count=linked, community_count=zevs,
             )
@@ -1030,9 +1053,7 @@ class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyMode
                     lock_sources([source.pk])
                     source.delete()
             except ProtectedError:
-                # A tariff was linked between the count above and here. Rare,
-                # but the database — not that check — is what decides, and an
-                # unhandled integrity error would surface as a 500.
+                # Django's PROTECT also catches links added after the usage count.
                 return in_use
 
         _record_tariff_event(

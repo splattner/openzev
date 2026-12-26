@@ -33,14 +33,12 @@
   overflow-wrap: anywhere;
 }
 
-/* A capability and, only when something is wrong with it, what. */
 .connection-capability {
   display: inline-flex;
   align-items: baseline;
   gap: 0.4rem;
 }
 
-/* The card whose source is open in the pane beside it. */
 .card[data-selected='true'] {
   border-color: var(--interactive);
 }
@@ -75,7 +73,6 @@
   flex-basis: 100%;
 }
 
-/* The source reads as a link to its details, not as a chip. */
 .capability-source {
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -83,7 +80,6 @@
   font-weight: 600;
 }
 
-/* A card's title: what the meter is. */
 .card-title-block {
   display: grid;
   gap: 0.125rem;
@@ -128,7 +124,6 @@
   margin: 0;
 }
 
-/* On a phone the label sits above its value instead of squeezing it. */
 @media (max-width: 40em) {
   .source-facts {
     grid-template-columns: minmax(0, 1fr);
@@ -150,7 +145,7 @@
   gap: 0.25rem;
 }
 
-/* What the grid operator's meter recorded (billing's basis), set apart from the own system's data below it. */
+/* Separate the grid operator's billable meter readings from personal device data. */
 .meter-data-band {
   display: flex;
   flex-wrap: wrap;
@@ -172,7 +167,7 @@
   font-size: var(--font-size-16);
 }
 
-/* On a phone a capability's label has a line of its own, so a long one does not wrap beside its source. */
+/* Give long capability labels their own line on phones. */
 @media (max-width: 40em) {
   .capability-label {
     flex-basis: 100%;
@@ -226,7 +221,6 @@
   gap: 0.25rem 1rem;
 }
 
-/* On a phone the button sits under the text instead of squeezing it. */
 .energy-sources-intro {
   flex: 1 1 24rem;
 }

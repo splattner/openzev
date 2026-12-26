@@ -43,7 +43,7 @@ FADP) before release.
 |---|---|
 | Templates | New shared partial `pdf/shared_pdf_base.html`; `invoices/invoice_pdf.html` refactored to include it (CSS extraction only — markup untouched); `contracts/participant_contract_pdf.html` fully redesigned to the same anatomy |
 | Context | `invoices/dates.py` (shared date formatting), `_build_contract_context` additions (formatted contract date, participation start, document id, VAT rate display), `build_sample_contract_context` extended |
-| Tests | `invoices/test_contract_context.py`: context fields, translation + placeholder parity, tariff rule, blank-box placeholders, four-language end-to-end renders and contract issuance; `invoices/test_template_admin.py`: override-integrity tests (save-time validation, staleness), include-through-override compatibility; `invoices/test_field_catalog.py`: catalog resolution, named-field coverage, and response smoke checks; `frontend/tests/field-reference.test.ts` (20 tests) and `frontend/tests/email-template-parity.test.ts` (5 tests): insertion/token normalization, syntax-aware counting, and backend-key/i18n parity |
+| Tests | `invoices/test_contract_context.py`: context fields, translation + placeholder parity, tariff rule, blank-box placeholders, four-language end-to-end renders and contract issuance; `invoices/test_template_admin.py`: override-integrity tests (save-time validation, staleness), include-through-override compatibility; `invoices/test_field_catalog.py`: catalog resolution, named-field coverage, and response smoke checks; `frontend/tests/field-reference.test.ts` (21 tests) and `frontend/tests/email-template-parity.test.ts` (5 tests): insertion/token normalization, syntax-aware counting, and backend-key/i18n parity |
 | Template admin | `PdfTemplate` overrides are validated before they are stored (PATCH rejects syntax errors and unknown output variables with `400`), and customizations are stale-tracked via `PdfTemplate.default_digest` + `is_stale` (migration `invoices/0009`, admin UI stale banner) — see §5.2 |
 | Docs | This baseline spec |
 | Legal wording | Clause texts were updated alongside the layout (see §7): clauses 2 (purpose/scope with EnG/EnV citations), 4 (mandate + annual information duty), 5 (binding tariff rule, cap with tenancy-law reservation, notification/termination, billing), 6 (per-interval allocation, feed-in remuneration), 7 (universal-service guarantee), 8 (grid-operator-area join condition), 10 (communication) and 12 (regulatory-change dissolution). `Anhang B` adds a **binding** privacy notice (controller, purposes, recipients, retention table, data-subject rights) |
@@ -63,10 +63,10 @@ FADP) before release.
   snapshot table and per-ZEV `contract_counter` (migrations `invoices/0010`,
   `zev/0017`) behind the versioned download — see §13. `PATCH` now validates
   overrides before storing (see §5.2).
-- The contract download flow records `contract.issue`, `contract.download`
-  and (on raced minting) `contract.number_gap` audit events. Template-admin
-  mutations keep their audit trail; non-admin attempts are DENIED-logged by
-  the shared `_AdminTemplateView` base (`views_templates.py`).
+- The contract download flow records `contract.issue` and `contract.download`
+  audit events. Template-admin mutations keep their audit trail; non-admin
+  attempts are DENIED-logged by the shared `_AdminTemplateView` base
+  (`views_templates.py`).
 - Customized `PdfTemplate` DB overrides for the contract keep rendering their
   stored standalone HTML and are **not** migrated — the redesign only reaches
   them after a reset to default (DELETE on the template endpoint).
@@ -76,14 +76,12 @@ FADP) before release.
 
 ## 3. Actors, permissions, and ZEV scope
 
-Unchanged from the invoice lifecycle spec (§5.7 of
-`2026-03-invoice-lifecycle-and-communication.md`). Restated for completeness:
-
 | Actor | Capability |
 |---|---|
-| `admin` | Download any contract PDF; read/update/reset the contract template via the admin template editor |
-| `zev_owner` | Download any contract PDF of their own ZEV |
-| `participant` | Download only their own contract PDF |
+| Admin | Issue and read versions for any participant, including disabled ZEVs. Manage the contract template. |
+| Manager | Read versions for participants in the managed ZEV. Issue while the ZEV is active. |
+| Viewer | Read issued versions in the ZEV. |
+| Participant only | Read the latest issued PDF of their own participation within read scope. Delivered copies follow the inbox rules. |
 | `guest` | None |
 
 Endpoint: `/api/v1/zev/participants/{pk}/contract-pdf/` — DRF action
@@ -93,8 +91,8 @@ view the ZEV (`zev.access.can_view`) and for the participant themselves
 (`participant.user == request.user`); a POST (issuing a version) requires
 `zev.access.can_manage` (403 otherwise; #761).
 Response is a streamed `application/pdf` attachment named
-`contract_{last_name}_{first_name}_v{version}.pdf` (versioned snapshot, see
-§13).
+`contract_{last_name}_{first_name}_v{version}.pdf`, or
+`contract_{organisation_name}_v{version}.pdf` (versioned snapshot, see §13).
 
 The read and the write are split across two methods:
 
@@ -157,8 +155,21 @@ invoice PDF uses, so both documents print identical date formats.
 
 ### 4.2 Local tariff display rows
 
+[Fixed share](2026-12-fixed-share-local.md) produces one row with
+`fixed_share=True`, `pct=None`, the percentage or null in `cap`, the localized formula, add-on inclusion
+when selected and optional floor and cap in `rate_description`, and a dated daily mean in Rp/kWh (three decimals).
+An incomplete day gets a dash and an unavailable note. Rows are ordered by
+category, so the fixed share comes before other local charges and supplies
+clause 5 and the card hint through `rate_description` and `rate_note`.
+Clause 5 adds `fixed_share_vat` for the ZEV’s VAT mode. With a cap, the
+appendix uses `fixed_share_info_capped`, which states it. Without one it uses
+`fixed_share_info`: the local price can exceed the grid price and no cap is
+applied. Every other contract promises to stay within the grid price:
+`promise_grid_limit` puts `grid_limit_clause` before `clause_tariff_cap` and
+`grid_limit_right` first in `info_rights_items`.
+
 `_build_local_tariff_display(zev, tr, date_pattern, as_of)` returns display rows for
-active local tariff (`billing_mode` `ENERGY` or `PERCENTAGE_OF_ENERGY`,
+active local tariff (`billing_mode` `ENERGY`, `FIXED_SHARE` or `PERCENTAGE_OF_ENERGY`,
 `energy_type` `LOCAL`, active on the document's `as_of` date). A percentage
 tariff yields **one row per band** (`invoices.tariff_pricing.percentage_band_rows`,
 SPEC-2026-percentage-tariff-bands §5.4) exactly as a multi-band energy tariff
@@ -281,7 +292,7 @@ The reference is now catalog-driven and shared across all template surfaces:
   curated static catalog definitions per PDF type (`invoice`, `contract`,
   `annual_statement`) and per email key (`invoice_email`,
   `participant_onboarding`, `email_verification`, `participant_magic_link`,
-  `zev_access_invitation`, `zev_access_granted`).
+  `team_invitation`, `zev_access_invitation`, `zev_access_granted`, `document_delivered`).
   `invoices/field_catalog.py` resolves those definitions into API payloads.
   Each entry carries the token to paste (`variable`), a React i18n key
   (`description_key`) and an internal `sample_path` into the matching sample
@@ -348,7 +359,7 @@ Content flows naturally (`break-inside: avoid` on cards/blocks); only
 | Clause 2 — purpose/scope | `subject_title`, `subject_text` | Art. 16–18 EnG, Art. 14–18 EnV, Art. 17a–17c EnG; internal/external split; bilateral Manager↔participant agreements together form the vZEV framework |
 | Clause 3 — definitions | `definitions_title`, `definitions_items` (7) | `.clause-list` |
 | Clause 4 — manager mandate | `manager_title`, `manager_text`, `manager_duties` (5) | Operational discretion vs. material decisions (consent of all participants); annual information duty |
-| Clause 5 — tariffs/billing | `agreements_title`, `local_tariff_label`/`local_tariff_unit`/`local_tariff_note`, `tariff_col_name`/`tariff_col_calc`/`tariff_col_price`, `tariff_valid_label`, `clause_tariff_rule_lead`, `clause_tariff_cap_lead`/`clause_tariff_cap`, `clause_tariff_adjustment_lead`/`clause_tariff_adjustment`, `clause_billing_lead`/`clause_billing`, `reference_product_label` | `.tariff-table` (brand-deep header, right-aligned `th.num`, zebra `td.rate`, `tariff-empty` fallback, validity column); `.freetext-box` notes (`white-space: pre-line`, `overflow-wrap: anywhere`); conditional `tariff_rule` paragraph (percentage or flat, see §7), optional reference-product line, cap, notification/termination and billing paragraphs |
+| Clause 5 — tariffs/billing | `agreements_title`, `local_tariff_label`/`local_tariff_unit`/`local_tariff_note`, `tariff_col_name`/`tariff_col_calc`/`tariff_col_price`, `tariff_valid_label`, `clause_tariff_rule_lead`, `clause_tariff_cap_lead`/`grid_limit_clause`/`clause_tariff_cap`, `clause_tariff_adjustment_lead`/`clause_tariff_adjustment`, `clause_billing_lead`/`clause_billing`, `reference_product_label` | `.tariff-table` (brand-deep header, right-aligned `th.num`, zebra `td.rate`, `tariff-empty` fallback, validity column); `.freetext-box` notes (`white-space: pre-line`, `overflow-wrap: anywhere`); conditional `tariff_rule` paragraph (percentage or flat, see §7), optional reference-product line, cap, notification/termination and billing paragraphs |
 | Clause 6 — metering/allocation | `metering_title`, `metering_text` | Per-interval pro-rata allocation (mirrors `allocation/split.py`); exported surplus pro rata to the production plants |
 | Clause 7 — liability | `liability_title`, `liability_text` | Solidary liability (Art. 17 EnG), internal recourse, no minimum-energy entitlement, force majeure, universal-service guarantee |
 | Clause 8 — entry/exit | `membership_title`, `membership_text` | Statutory common-self-consumption conditions at the place of production; grid operator's assessment/registration process decisive; own grid connection retained |
@@ -357,7 +368,7 @@ Content flows naturally (`break-inside: avoid` on cards/blocks); only
 | Clause 11 — final provisions | `jurisdiction_title`, `jurisdiction_text`, `communication_text` | Email deemed received after 3 days, amicable settlement first, Swiss law, jurisdiction, written form, severability, dissolution right on regulatory change |
 | Additional agreements | `additional_label` | Freetext box |
 | Signatures | `signatures_title`, `sig_intro`, `sig_owner`, `sig_participant`, `sig_place_date`, `sig_signature` | One `.sig-section` (`break-inside: avoid`): heading + intro + `.sig-grid`; each `.sig-block` pre-fills `.sig-name`; only `Ort, Datum` and `Unterschrift` stay blank — `.sig-line` blanks (7 mm tall, 0.5 pt `--ink-soft` underline, label below) |
-| Appendix A | `appendix_title`, `precedence_note`, `info_subtitle`, `info_zev_title`/`info_zev_text`, `info_vzev_title`/`info_vzev_text`, `info_legal_title`/`info_legal_items`, `info_rights_title`/`info_rights_items`, `info_liability_title`/`info_liability_text`, `info_privacy_title`/`info_privacy_text`, `info_tariff_title`/`info_tariff_text` | New page; `h1.appendix-heading`; seven `.info-block`s (`break-inside: avoid`) — ZEV explainer, vZEV explainer, legal basis, rights/obligations, joint liability, privacy, tariff provisions. The non-binding character is stated exactly once: the heading parenthetical and `precedence_note` (which also says the appendix is no legal advice and that Appendix B is binding) |
+| Appendix A | `appendix_title`, `precedence_note`, `info_subtitle`, `info_zev_title`/`info_zev_text`, `info_vzev_title`/`info_vzev_text`, `info_legal_title`/`info_legal_items`, `info_rights_title`/`grid_limit_right`/`info_rights_items`, `info_liability_title`/`info_liability_text`, `info_privacy_title`/`info_privacy_text`, `info_tariff_title`/`info_tariff_text` | New page; `h1.appendix-heading`; seven `.info-block`s (`break-inside: avoid`) — ZEV explainer, vZEV explainer, legal basis, rights/obligations, joint liability, privacy, tariff provisions. The non-binding character is stated exactly once: the heading parenthetical and `precedence_note` (which also says the appendix is no legal advice and that Appendix B is binding) |
 | Appendix B | `appendix_b_title`, `appendix_b_subtitle`, `privacy_short`, `privacy_controller_title`/`privacy_controller_text`, `privacy_purposes_title`/`privacy_purposes_items`, `privacy_recipients_title`/`privacy_recipients_text`, `privacy_retention_title`/`privacy_retention_col_data`/`privacy_retention_col_period`, `privacy_rights_title`/`privacy_rights_items` | New page; **binding** privacy notice (`Datenschutzerklärung – Bestandteil des Vertrags`): controller identity, purposes, recipient categories, a retention table zipped from `privacy_retention_categories` × `privacy_retention_periods` (4 rows, §7) and the data-subject rights incl. the EDÖB complaint route. Unlike Appendix A (explicitly non-binding), it has binding contractual effect. The controller address paragraph is written on **one source line**: `.clause-text` uses `white-space: pre-line`, so any source newline between the `{% if %}`/`{% endif %}` tag pairs would render as a line break (this once put the city's leading comma on its own line) |
 
 ### 6.1 Page machinery (footer only)
@@ -507,7 +518,7 @@ contracts never do. The existing sample keys already include
 | Template refactors silently change rendered PDFs (regression found: multi-line `{#` comment corrupted the invoice head, adding a page) | Medium | Render smoke tests assert real PDF page counts for invoice (2/3-page layout) and contract (3–7 pages, no nearly-empty page, signature block never split) in all four languages |
 | WeasyPrint tolerance of layout edge cases (signature block split, running elements, limited flexbox) | Medium | `.sig-section` (intro + grid) and `.info-block` use `break-inside: avoid`; heading rules use absolute positioning + span masking instead of flex; manual eyeball of de/fr/it/en sample renders before release |
 | Clause wording was drafted alongside the redesign, not yet legally reviewed | Medium | Treat `contract_translations.py` as a reviewable draft: a human EnG/EnV/FADP pass is a merge gate before production issuance; the pure-data module keeps the prose reviewable without touching render code |
-| `document_id` traceability and collisions | Low | Issued contracts carry `CTR-YYYY-NNNN`, a per-ZEV sequence minted under the counter row lock (§13) — collisions impossible, number gaps audited; only the pure render path (previews/samples) falls back to an 8-char truncated participant-pk string, a traceability aid, not a legal reference |
+| `document_id` traceability and collisions | Low | Issued contracts carry `CTR-YYYY-NNNN`, a per-ZEV sequence minted under the counter row lock (§13) — collisions impossible; only the pure render path (previews/samples) falls back to an 8-char truncated participant-pk string, a traceability aid, not a legal reference |
 
 ## 11. Test plan
 
@@ -604,7 +615,7 @@ real PDFs (WeasyPrint) and asserting markup with the `<style>` blocks stripped
 | `test_first_download_issues_version_one_with_sequence_number` | First issue → version 1, `CTR-2026-0001`, PDF stored, sha256 `context_hash`, `zev.contract_counter` incremented |
 | `test_unchanged_redownload_reuses_the_frozen_snapshot` | Identical rendered HTML → the stored issue is returned, no new row, byte-identical PDF |
 | `test_redownload_on_a_later_calendar_day_reuses_the_frozen_snapshot` | The "today" date in the rendered document does not force a new version on a later day |
-| `test_concurrent_identical_issuances_mint_a_single_version` | Two threads rendering identical content under the Zev row lock produce one issue; the unused minted number is audited as a `contract.number_gap` event |
+| `test_concurrent_identical_issuances_mint_a_single_version` | An identical issuance that commits while this request waits for the ZEV row lock is reused, and no further number is taken |
 | `test_contract_issues_survive_participant_and_zev_deletion` | `ContractIssue` rows are not cascade-deleted with participant or ZEV (snapshot persists) |
 | `test_data_change_bumps_version_and_number` | A tariff change mints version 2 with `CTR-2026-0002` and different bytes |
 | `test_document_number_sequence_is_per_zev` | Two ZEVs each start at `CTR-2026-0001` |
@@ -613,8 +624,11 @@ real PDFs (WeasyPrint) and asserting markup with the `<style>` blocks stripped
 | `test_get_streams_the_existing_snapshot_without_issuing` | `GET` serves the issued snapshot and mints nothing |
 | `test_get_404s_before_the_contract_has_been_issued` | `GET` with no prior issuance returns 404 and creates no `ContractIssue` |
 | `test_get_serves_the_latest_version_after_a_reissue` | `GET` streams `_v2` once a data change has been issued |
-| `test_concurrent_first_issuances_get_distinct_versions` | A request that read `latest` before a competing first issuance committed derives the version from the row visible under the Zev row lock — no `(participant, version)` collision |
+| `test_concurrent_first_issuances_get_distinct_versions` | A request that waited for the ZEV row lock while a different first issuance committed becomes version 2 with the next number |
 | `test_issue_zev_is_derived_from_the_participant` | `ContractIssue.save()` derives the denormalized `zev` from `participant.zev` |
+
+`test_simultaneous_first_issuances_share_one_version_and_number` (PostgreSQL only): a second
+connection waits for the ZEV lock, then reuses the contract the first one issued.
 
 **`ContractPdfCsrfTests`** (3 tests):
 
@@ -702,8 +716,7 @@ described in §5.1.
       `CTR-YYYY-NNNN` per-ZEV sequence); unchanged re-downloads reuse it and
       data changes mint a new version.
 - [x] Concurrent issuances cannot collide on number or version; re-downloads
-      are audited (`contract.download`), issuance writes `contract.issue`,
-      unused minted numbers write `contract.number_gap`.
+      are audited (`contract.download`), issuance writes `contract.issue`.
 - [x] The passing of a calendar day does not re-issue a contract (renders
       reproduce `rendered_on`); concurrent identical issuances mint one
       version.
@@ -774,25 +787,26 @@ The contract is no longer a throwaway render of mutable state:
 - **Retention.** Both foreign keys are `SET_NULL`: deleting a participant or
   ZEV retains the issued snapshots as an immutable archive
   (`document_number` + the audit log keep the traceability; the retained
-  `zev` column survives participant deletion). There is deliberately **no
-  historical-download endpoint yet** — the API streams the latest issue only;
-  earlier versions exist in the archive for future retrieval (known
-  limitation).
+  `zev` column survives participant deletion). The history endpoints require
+  a participant that still exists, so detached snapshots remain inaccessible
+  through them.
+- **Issued contracts.** [Participant history](2026-03-community-and-access.md#83-participant-actions)
+  retrieves the selected snapshot. The API keeps the latest download's
+  participant-based naming convention. The history panel saves
+  `{document_number}_v{version}.pdf` to match the entry the user selected.
 - **`issue_contract_pdf(participant)`** renders, hashes, and either reuses
   the latest stored snapshot (unchanged content — same bytes, no new
   version) or mints a new version. `generate_contract_pdf` stays as the pure
   render for tests/previews.
-- **Concurrency.** Number minting and issue creation share one transaction;
-  the per-ZEV counter lock (`select_for_update(no_key=True)`) serializes concurrent
+- **Concurrency.** Before rendering, lock the ZEV and reload the participant.
+  A removed or anonymised recipient stops issuance (400) before a number is
+  reserved. GET still serves the last issued snapshot to authorised readers.
+  That lock (`select_for_update(no_key=True)`) serializes concurrent
   issuances while allowing foreign-key inserts referencing the ZEV (e.g. audit
-  events). `latest` is re-read and re-compared under that lock — before
-  minting and again after the counter bump — so a competing issuance that
-  committed while this request waited is either reused (identical content
-  mints **no redundant version**; the unused counter bump is an accepted
-  number gap, written to the audit stream as a `contract.number_gap`
-  SYSTEM event carrying the skipped and reused document numbers) or taken
-  into account for the next version. A lost race can
-  never collide on `(participant, version)`.
+  events). Once it is held, an identical latest snapshot is reused without
+  taking a number; otherwise the next version is issued. Older audit streams
+  can hold `contract.number_gap` events, for numbers that were taken but not
+  used.
 - **Document numbers** are a per-ZEV sequence `CTR-YYYY-NNNN` from
   `Zev.contract_counter` (migration `zev/0017`, atomic `F()` increment,
   `next_contract_number(year=...)`), exported in the ZEV transfer schema.
@@ -800,7 +814,7 @@ The contract is no longer a throwaway render of mutable state:
   issues on first download and streams the snapshot afterwards; `GET` is a
   pure read of an already-issued snapshot (404 before the first issuance).
   Access follows the [disabled-ZEV rules](2026-03-community-and-access.md#45-write-scoping-zevscopedquerysetmixin).
-  The filename carries the version (`contract_{last}_{first}_v{n}.pdf`). A new
+  The filename carries the version (§3). A new
   issuance writes a `contract.issue` PARTICIPANT audit event; an unchanged
   re-download writes a `contract.download` event (with
   `reused_snapshot: true`), so every receipt of the signed document is

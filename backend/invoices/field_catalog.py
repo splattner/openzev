@@ -98,6 +98,9 @@ EMAIL_SAMPLE_CONTEXTS = {
     "participant_onboarding": build_sample_onboarding_email_context,
     "email_verification": build_sample_verification_email_context,
     "participant_magic_link": build_sample_magic_link_email_context,
+    "team_invitation": lambda: {
+        "team_name": "Solar Services", "link_url": "https://app.example.com/verify-email?token=example", "valid_days": 7,
+    },
     "zev_access_invitation": build_sample_zev_access_invitation_email_context,
     "zev_access_granted": build_sample_zev_access_granted_email_context,
 }

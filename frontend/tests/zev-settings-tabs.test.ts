@@ -3,9 +3,10 @@ import { act, createElement, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { AppRoutes } from '../src/components/AppRoutes'
+import { disableZev, enableZev } from '../src/lib/api/zev'
 import { hasUnsavedZevSettingsDraft } from '../src/lib/zevUnsavedGuard'
 import type { Zev, ZevInput } from '../src/types/api'
 
@@ -76,7 +77,7 @@ vi.mock('../src/components/MfaEnrolmentGate', () => ({
 }))
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
-vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isAuthenticated: true, user: { role: state.role, id: 7 } }) }))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isAuthenticated: true, isCurrentSession: () => true, user: { role: state.role, id: 7 } }) }))
 vi.mock('../src/components/Layout', () => ({ Layout: () => createElement(Outlet) }))
 vi.mock('../src/lib/managedZev', () => {
     const context = {
@@ -708,6 +709,52 @@ describe('ZEV settings routed form', () => {
         expect(updateSpy).toHaveBeenCalledTimes(1)
         expect(updateSpy).toHaveBeenCalledWith('z1', expect.objectContaining({ name: 'Unsaved name' }))
         await waitForCondition(() => saveBar(container) === null, 'clean save bar after audit save')
+    })
+
+    describe.each([
+        { role: 'user', action: 'disable', request: disableZev, disabled_at: null },
+        { role: 'admin', action: 'enable', request: enableZev, disabled_at: '2026-01-01T00:00:00Z' },
+    ])('$role confirming $action', ({ role, action, request, disabled_at }) => {
+        const route = '/zev-settings/export'
+        afterEach(() => onlineManager.setOnline(true))
+
+        async function submit(offline = false) {
+            state.role = role
+            state.zev = fixtureZev({ disabled_at })
+            vi.mocked(request).mockClear()
+            const page = await renderAt(route)
+            page.client.setQueryData(['zev', 'list'], [state.zev])
+            if (offline) onlineManager.setOnline(false)
+            const button = Array.from(page.container.querySelectorAll('button'))
+                .find(item => item.textContent === `pages.zevSettings.lifecycle.${action}Action`)!
+            await act(async () => { button.click() })
+            if (action === 'disable') {
+                await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] .button-danger')!.click() })
+            }
+            return page
+        }
+
+        it('refuses the paused request after switching communities', async () => {
+            const { root, client } = await submit(true)
+            const [mutation] = client.getMutationCache().getAll()
+            expect(mutation.state.isPaused).toBe(true)
+            state.zev = fixtureZev({ id: 'z2', name: 'Second community', disabled_at })
+            await rerender(root, route, client)
+            await act(async () => { onlineManager.setOnline(true); await client.resumePausedMutations() })
+            expect(request).not.toHaveBeenCalled()
+            expect(mutation.state.status).toBe('error')
+            expect(client.getQueryState(['zev', 'list'])?.isInvalidated).toBe(false)
+            expect(toastSpy).not.toHaveBeenCalled()
+        })
+
+        it('refreshes the list and reports success for the original community', async () => {
+            const { root, client } = await submit()
+            expect(request).toHaveBeenCalledWith('z1')
+            expect(client.getQueryState(['zev', 'list'])?.isInvalidated).toBe(true)
+            state.zev = fixtureZev({ disabled_at: disabled_at ? null : '2026-01-02T00:00:00Z' })
+            await rerender(root, route, client)
+            expect(toastSpy).toHaveBeenCalledWith(`pages.zevSettings.lifecycle.${action}Success`, 'success')
+        })
     })
 
     it('says once what deactivating does and who can undo it, on the card and in the confirmation', async () => {

@@ -1,4 +1,3 @@
-/** Decorative Alpine landscape. Repeated buildings share the same solar roof. */
 export function SolarVillage() {
     return (
         <svg className="solar-village" viewBox="0 0 480 252" aria-hidden="true">

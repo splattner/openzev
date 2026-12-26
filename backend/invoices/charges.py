@@ -81,6 +81,15 @@ def split_charge(amount: Decimal, split_key: str, bearers: list[Participant]) ->
     return {pk: share for pk, share in shares.items() if share}
 
 
+def lines_for_charge(charge: Charge, participants):
+    """Yield only the shares that result in invoice lines."""
+    bearers = bearers_among(
+        participants, charge.charge_date, charge.allocation, [p.pk for p in charge.participants.all()],
+    )
+    for participant_id, share in split_charge(charge.amount_chf, charge.split_key, bearers).items():
+        yield participant_id, ChargeLine(charge=charge, total_chf=share, shared=len(bearers) > 1)
+
+
 def charge_lines_by_participant(zev, period_start: date, period_end: date) -> dict[UUID, list[ChargeLine]]:
     """Every charge dated in the period, as the lines each participant is billed.
 
@@ -96,14 +105,8 @@ def charge_lines_by_participant(zev, period_start: date, period_end: date) -> di
     participants = list(zev.participants.all())
     lines: dict[UUID, list[ChargeLine]] = {}
     for charge in charges:
-        bearers = bearers_among(
-            participants, charge.charge_date, charge.allocation, [p.pk for p in charge.participants.all()],
-        )
-        shares = split_charge(charge.amount_chf, charge.split_key, bearers)
-        for participant_id, share in shares.items():
-            lines.setdefault(participant_id, []).append(
-                ChargeLine(charge=charge, total_chf=share, shared=len(bearers) > 1)
-            )
+        for participant_id, line in lines_for_charge(charge, participants):
+            lines.setdefault(participant_id, []).append(line)
     return lines
 
 

@@ -92,7 +92,7 @@ def webauthn_rp_configured(app_configs, **kwargs):
         Warning(
             "WEBAUTHN_RP_ID and WEBAUTHN_ORIGIN are not configured for a "
             "public HTTPS origin. Passkey registration and sign-in will fail.",
-            hint="Set WEBAUTHN_RP_ID to the domain users open OpenZEV on, and WEBAUTHN_ORIGIN to its full HTTPS origin.",
+            hint="Set WEBAUTHN_RP_ID to the domain users open openZEV on, and WEBAUTHN_ORIGIN to its full HTTPS origin.",
             id="accounts.W002",
         )
     ]
@@ -138,7 +138,7 @@ def production_configuration_configured(app_configs, **kwargs):
         errors.append(
             Error(
                 "CSRF_TRUSTED_ORIGINS must contain a public HTTPS origin in production.",
-                hint="Set it to the HTTPS origin users open OpenZEV on, even for same-origin deployments.",
+                hint="Set it to the HTTPS origin users open openZEV on, even for same-origin deployments.",
                 id="accounts.E005",
             )
         )
@@ -169,7 +169,7 @@ def production_configuration_configured(app_configs, **kwargs):
         errors.append(
             Error(
                 "WEBAUTHN_RP_ID must be a public relying-party domain in production.",
-                hint="Set it to the bare domain users open OpenZEV on, without a scheme or port.",
+                hint="Set it to the bare domain users open openZEV on, without a scheme or port.",
                 id="accounts.E008",
             )
         )

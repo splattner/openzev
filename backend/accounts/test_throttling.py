@@ -68,6 +68,9 @@ class AuthEndpointThrottleTests(TestCase):
             LOGIN, {"username": "nobody", "password": "wrong"}, format="json"
         )
         self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.data["code"], "throttled")
+        self.assertTrue(response.data["detail"].strip())
+        self.assertEqual(response.data["params"], {"wait_seconds": int(response["Retry-After"])})
 
     def test_refresh_past_its_budget_gets_429(self):
         for _ in range(3):

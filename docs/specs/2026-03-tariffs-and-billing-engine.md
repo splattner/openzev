@@ -14,7 +14,7 @@
 ## 1. Problem and outcome
 
 A ZEV community must allocate locally produced energy fairly among participants
-and bill them deterministically.  The billing engine is the core of OpenZEV: it
+and bill them deterministically.  The billing engine is the core of openZEV: it
 takes metering data and tariff configuration as input and produces invoice
 documents (with line items, totals, and VAT) as output.
 
@@ -60,12 +60,16 @@ re-implement the engine from scratch.
 | `name` | `CharField(200)` | Human-readable label, used in invoice line descriptions |
 | `category` | `TariffCategory` | One of: `energy`, `grid_fees`, `levies`, `metering` |
 | `billing_mode` | `BillingMode` | Determines how quantity and price are computed (see §5) |
-| `energy_type` | `EnergyType` (nullable) | `local`, `grid`, or `feed_in`; required when `billing_mode ∈ {energy, percentage_of_energy}` |
+| `energy_type` | `EnergyType` (nullable) | `local`, `grid`, or `feed_in`; required when `billing_mode ∈ {energy, percentage_of_energy, fixed_share}` |
+| `producer_share_percent` | nullable decimal(5,2) | Required for `fixed_share` only, 0–100 |
+| `include_feed_in_add_ons` | Boolean | Defaults to false. Include all active feed-in add-ons in the local reference only for `fixed_share` |
+| `local_zero_floor` | Boolean | Defaults to false, true allowed for `fixed_share` only |
+| `grid_price_cap_percent` | nullable decimal(5,2) | Highest local price in percent of the grid price, 0.01–100. Null for no cap, and always null outside `fixed_share` |
 | `fixed_price_chf` | `Decimal(10,2)` (nullable) | Unit price for fixed-fee modes; may be negative for credits |
 | `valid_from` | `DateField` | First day this tariff is active (inclusive) |
 | `valid_to` | `DateField` (nullable) | Last day this tariff is active (inclusive); `NULL` = open-ended |
 | `notes` | `TextField` | Free text |
-| `split_key` | `SplitKey` (`equal` \| `weight`) | Default `equal`. Read only by the two `SHARED_*` billing modes (§3.4): `equal` divides the fee by headcount (today's behaviour, byte-identical); `weight` divides it by `Participant.allocation_weight` — the same key a `COMMUNITY`-mode metering point always uses (`SPEC-2026-08-shared-metering-points` §7.2). Inert on the other six billing modes |
+| `split_key` | `SplitKey` (`equal` \| `weight`) | Default `equal`. Read only by the two `SHARED_*` billing modes (§3.4): `equal` divides the fee by headcount (today's behaviour, byte-identical); `weight` divides it by `Participant.allocation_weight` — the same key a `COMMUNITY`-mode metering point always uses (`SPEC-2026-08-shared-metering-points` §7.2). Inert on the other seven billing modes |
 
 A tariff is **active on day `d`** iff `valid_from ≤ d` and (`valid_to IS NULL` or `valid_to ≥ d`).
 
@@ -98,23 +102,14 @@ nothing.
 
 #### Gaps are a billing hazard
 
-A day covered by **no** version of a series is not an error anywhere today, and
-its consequences are silent: §4.4.1 prices energy only against tariffs active on
-that day, so the allocated kWh still appear on the invoice while no line item is
-produced.
+A missing version can omit a charge or credit. For example, a per-kWh levy
+with no version in July contributes nothing for July consumption, even if
+another levy still applies. Readiness checks coverage by energy type and
+does not guarantee continuity of every series. Fixed fees count intersecting
+calendar months, so a gap within a month need not remove the monthly fee.
 
-Measured on a 3-month invoice with a one-month gap and 500 kWh consumed inside
-it:
-
-```
-grid kWh on the invoice: 500.0000
-line items:              0
-subtotal CHF:            0.00
-```
-
-`find_gaps()` reports interior gaps so callers can surface them.  Only interior
-gaps count: the stretch before a series begins, and the stretch after an
-end-dated last version, are simply periods the series does not cover.
+`find_gaps()` reports only interior gaps between versions. Time before the
+first version or after the last version ends is outside the series.
 
 #### Version window arithmetic
 
@@ -130,6 +125,9 @@ end-dated last version, are simply periods the series does not cover.
   rejected by the overlap guard for reasons the caller cannot see.
 - Two versions of one series may not share a `valid_from`.
 
+`new-version` shortens the planned predecessor without revalidating it,
+then validates the new version. A failed request rolls back the shortening.
+
 `duplicate` starts a separate series and leaves the source's timeline alone.
 The copy takes the payload's `valid_from` (default: the source's) and keeps the
 source's `valid_to` only while it is on or after that start; a copy that starts
@@ -141,7 +139,7 @@ them in the open form.
 Custom version, duplicate, and rename writes obey the
 [disabled-ZEV rules](2026-03-community-and-access.md#45-write-scoping-zevscopedquerysetmixin).
 
-OpenZEV rejects overlapping validity windows for two tariffs of the same
+openZEV rejects overlapping validity windows for two tariffs of the same
 `(zev, name)` — regardless of billing mode.
 
 The rule is deliberately keyed on **name**, not on
@@ -151,6 +149,11 @@ simultaneous per-kWh components inside one category — grid fees are
 **and** a cantonal charge — and §4.4.1 accumulates them into separate invoice
 lines by design (see also the risk table in §12).  Keying the check on the
 category tuple made that ordinary structure unrepresentable.
+
+The [fixed-share rule](2026-12-fixed-share-local.md) additionally rejects
+overlapping local energy-category per-kWh tariffs and ambiguous feed-in
+bases for the days this mode applies. The same ZEV write lock covers
+creation, edits, versioning, duplicates and archive import.
 
 What the check does catch is the case that is almost always a mistake:
 a new seasonal version of a tariff created without closing the previous one,
@@ -208,7 +211,7 @@ Only what this spec's own algorithm needs to know:
   carry it unless the request overrides it. PATCH changes neither the role nor
   the pricing mode on its own: an edit leaving feed-in pricing sends them.
 - Wherever a `statutory_premium` tariff is valid, no other `base` feed-in
-  energy tariff of the ZEV may overlap it, checked from either side
+  energy or percentage tariff of the ZEV may overlap it, checked from either side
   (`premium_base_overlap` on `valid_from`, after the same-name `overlap`
   error). The rule and its rationale: [feed-in premium spec](2026-11-feed-in-spot-premium.md) §6.1.
 - A dynamic tariff carries **no** `TariffPeriod` rows. §4.4's period-matching
@@ -264,8 +267,13 @@ the same row on every database. `id` keeps the order total, which
 `testing/test_pagination_ordering.py` enforces for every model (its helper
 reads through `OrderBy` expressions to the column they sort on).
 
-The frontend sorts again for display, by season first
-(`features/tariffs/recurrence.ts`, `seasonSortKey`).
+`bandsForDisplay` (`features/tariffs/recurrence.ts`) sorts a copy for every
+band list on the tariff page, its forms and the import preview: year-round
+first, then by the season's first month (`seasonSortKey`, so Apr–Sep precedes
+Oct–Mar), `months`, type (`flat`, `high`, `low`, `band`), `time_from`, `time_to`
+(missing times first) and `weekdays`. Price history and coverage use the API
+order. The price-change and duplicate forms submit the sorted order, which their
+"Band N" errors count in; the create form keeps each draft's submitted index.
 
 **Period matching rules** (evaluated per-timestamp, `tariffs.periods.resolve_band`, which `tariffs.pricing.price_at` prices a static tariff with; `TariffResolver` memoises the result per tariff and per wall-clock month, weekday and time of day, the only inputs the rule reads; `TariffResolver.rates` likewise keeps every rate an energy type is priced at — per set of tariffs in force and that band key, or per instant once a dynamic tariff takes part).
 Months, weekdays and hours describe the **Swiss wall clock**: `resolve_band`
@@ -433,6 +441,17 @@ and the typed validity) built on the field set shared with the band form
 (`lib/api/errors.ts`) and hands `saveBandErrors` to the form, which marks the
 rejected rows and shows the messages beside the named fields when a row is opened.
 
+The [OpenAPI snapshot](../../backend/openapi.yaml) covers tariff and band CRUD
+and `GET /api/v1/tariffs/tariffs/series/`. Tariff and band lists always include
+nullable `next` and `previous` links. The unpaginated series response nests
+versions and their bands. Band times use local clock values without a UTC offset.
+
+The snapshot restricts `initial_periods` and `initial_percentage` to creation
+and requires a nonempty list when `initial_periods` is present. Django checks
+whether the billing mode and price source allow these fields. Every premium
+write requires `feed_in_settlement_confirmed: true`, even when an edit omits
+the pricing mode and the server uses the saved mode (§3.1.2).
+
 ### 3.2b Seasonal bands
 
 Winter/summer pricing is ordinary in Switzerland. A seasonal tariff is several
@@ -492,7 +511,7 @@ field, two catch-alls sharing month and weekday rejected, disjoint seasons or
 weekdays accepted, the catch-all editable, clearing a window into a second
 catch-all rejected); and the "all other hours" label/recurrence in de and en,
 all languages carrying `tariff_other_hours`, and an unlabelled `band` named once.
-Frontend: `frontend/tests/tariff-band-coverage.test.ts` (16) covers catch-all
+Frontend: `frontend/tests/tariff-band-coverage.test.ts` (20) covers catch-all
 coverage, weekday-restricted catch-alls and catch-all overlaps;
 `frontend/tests/tariff-rate-lines.test.ts` covers "all other hours" in the
 rate lines.
@@ -535,9 +554,14 @@ month; the unpriced-hour fallback staying inside its own season; weekday and mon
 restrictions applying together; and the write-time validation of both masks.
 `backend/tariffs/test_versioning.py` covers a new version keeping each band in its
 own season. `backend/invoices/test_contract_context.py::ContractPdfSeasonalTariffTests`
-(3) covers the contract rows. Frontend: `frontend/tests/tariff-recurrence.test.ts` (19)
+(4) covers the contract rows. Frontend: `frontend/tests/tariff-recurrence.test.ts` (22)
 covers parsing, naming, display ordering, the toggle group's blank-means-all and
 refuse-empty rules, and the chart stepping between seasons.
+Display order: `frontend/tests/tariff-rate-lines.test.ts` (prices, changes and
+ties), `tariff-draft-bands.test.ts` (errors and actions follow their draft),
+`tariff-overview-list.test.ts` (price-change form) and
+`import-warning-modals.test.ts` (import preview).
+`tariff-price-history.test.ts` checks that the grid reference keeps the API order.
 
 ### 3.2a Importing bands from a grid operator's publication
 
@@ -546,6 +570,13 @@ Tariffs no longer have to be typed in from a PDF. `POST
 tariff publication and reports the `Tariff` + `TariffPeriod` records it would
 create; `.../apply/` creates the ones the user selects. Imported tariffs are
 ordinary tariffs — nothing in this document special-cases them.
+
+For a known operator and unambiguous site postal code, the preview also
+returns the available ElCom H4 standard-product references for the document
+years. The wizard compares the selected rates with those benchmarks and can
+flag a possible missing federal grid surcharge or a unit error. This is
+advisory only. Apply, percentage bases and invoice pricing do not use these
+figures. See [VSE tariff import §9.1](2026-09-vse-tariff-import.md#91-elcom-comparison).
 
 Two consequences are worth knowing here, because they follow from the shape of
 `Tariff` and `TariffPeriod` rather than from the import:
@@ -592,9 +623,10 @@ exists only for these lines: `Tariff.clean` rejects it for a tariff.
 | Mode | Quantity source | Unit price source | Unit |
 |---|---|---|---|
 | `energy` | kWh from timestamp allocation | `TariffPeriod.price_chf_per_kwh` (HT/NT aware) | `kWh` |
+| `fixed_share` | Local kWh from timestamp allocation | Feed-in + producer share × (grid − feed-in), then the optional zero floor and price cap | `kWh` |
 | `percentage_of_energy` | kWh from timestamp allocation | `sum(grid ENERGY tariff prices at ts) × (TariffPeriod.percentage / 100)` (band resolved per timestamp, HT/NT aware like `energy`) | `kWh` |
-| `monthly_fee` | Number of billable months | `fixed_price_chf` | `month` |
-| `yearly_fee` | Number of billable months | `fixed_price_chf / 12` | `month` |
+| `monthly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf` | `month` |
+| `yearly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf / 12` | `month` |
 | `per_metering_point_monthly_fee` | Sum of metering-point-months | `fixed_price_chf` | `month` |
 | `per_metering_point_yearly_fee` | Sum of metering-point-months | `fixed_price_chf / 12` | `month` |
 | `shared_monthly_fee` | Number of charged months (see §4.6.3) | Derived: `fixed_price_chf` divided per month by that month's participant count (`split_key = equal`) or weight sum (`split_key = weight`) | `month` |
@@ -654,6 +686,14 @@ production, each in timestamp order. Each billable reading carries its stored
 resolution for dynamic price lookups (§4.4.3). The engine uses the returned
 tariff and band IDs to build line descriptions and persist the invoice.
 
+The [participant savings estimate](2026-12-participant-savings.md) uses
+`invoices.replay.consumption_replay` to resolve official purchases and
+`price_invoice` to price the recorded and hypothetical local share by month.
+Both use `pricing_inputs` for rate resolution and tariff treatment. Invoices
+resolve VAT at the invoice period end. Replay uses the end of each selected
+month segment and bypasses persistence. Manual and variable ElCom prices
+and own-system data remain in statistics and never affect applied tariffs.
+
 Regeneration refuses partial replacement of an overlapping draft: the new period must contain the entire old period before any pricing or deletion.
 
 The engine runs **inside a single database transaction**.
@@ -665,11 +705,14 @@ before locking invoices. PostgreSQL holds the locks until the transaction ends.
 
 1. Shared advisory lock on participant links for this ZEV ([ADR 0049](../adr/0049-coordinate-participant-links-and-invoice-numbering.md)).
 2. ZEV `FOR KEY SHARE` to synchronize with restore ([ADR 0038](../adr/0038-invoice-generation-lock-order.md)).
-3. Participant `FOR UPDATE`, selecting only its primary key to avoid locking the related party.
+3. Participant `FOR UPDATE` by primary key, excluding the related party. Refuse a missing or archived recipient before changing any existing invoice.
 4. The community's billing-input advisory lock, shared with SDAT/CSV writes and reading deletions, before reading prices or metering inputs ([ADR 0041](../adr/0041-billing-input-advisory-lock.md)).
 5. Overlapping invoice rows `FOR UPDATE`, ordered by primary key, before checking their status or deleting them. Approval uses the same invoice-row lock.
+6. Applicable dynamic sources in primary-key order, using PostgreSQL `FOR NO KEY UPDATE` ([ADR 0019](../adr/0019-frozen-dynamic-price-evidence.md)).
+7. The ZEV row `FOR NO KEY UPDATE` to allocate the invoice number.
 
-A calculation preview takes only locks 2 and 4 so it prices the same readings whose intervals it validates.
+A calculation preview checks the same recipient without locking it. It takes
+only locks 2 and 4 so it prices the same readings whose intervals it validates.
 
 Pricing and numbering may still serialize on shared dynamic-price sources and the ZEV row.
 
@@ -803,12 +846,14 @@ batch's participant rows and stored in `InvoiceGenerationContext`; every
 participant invoice reads the same map. Direct single-invoice generation
 builds it on demand and produces the same totals.
 
-`zev.participants.for_billing_period(start, end)` selects all memberships
-with `valid_from <= end` and either an open `valid_to` or `valid_to >= start`.
+`zev.participants.for_billing_period(start, end)` selects unarchived memberships
+that share at least one [civil date](2026-09-swiss-civil-time.md) with the period.
 The queued participant count and the worker
 use this selection even when a member has no assigned meter or no charges.
 The overview and readiness use the same membership dates (invoice lifecycle
-§5.5–5.6a). Community energy is still apportioned on each reading's date.
+§5.5–5.6a). Historical weight windows use `include_archived=True` so removing
+contact details leaves every other member's share unchanged. Community energy
+is still apportioned on each reading's date.
 
 **Shared-build failure.** `generate_invoices_for_zev` builds the
 `InvoiceGenerationContext` once, before the per-participant loop. If that
@@ -817,6 +862,7 @@ participant in scope (all carrying the same error), and returns normally so
 the Celery task writes its FAILED audit event (ADR 0011). The build is not
 retried per participant. `SoftTimeLimitExceeded` is never swallowed. An
 empty participant list returns an empty result without building the context.
+Unexpected batch failures can trigger an [operator alert](2026-09-observability-logging-and-metrics.md#61-critical-job-alerts).
 
 Community production follows the same membership and weighting rules.
 Local sales use `shared_producer_credit` to keep credits separate from
@@ -837,6 +883,7 @@ feasibility prefill):
 | `daily_vat_rate(rates, day)` | the rate on `day`, for day-by-day views only (`2026-11-tariff-progression.md` §5.5) |
 | `bears_input_vat(tariff)` | §4.8 classifier |
 | `with_input_vat(tariff, net, rate)` | `net × (1 + rate)` if the tariff bears input VAT, else `net` |
+| `gross_price(vat_mode, tariff, net, rate)` | Shared by the price feed and progression. Registered mode applies VAT except to per-kWh feed-in, inclusive mode uses input VAT, unregistered mode returns `None` (entered price is final). |
 | `percentage_base(tariff, net_base, gross_base)` | net base if the percentage tariff bears input VAT, else gross (§4.8) |
 | `DynamicSeries` | a source's stored points; `point_at(ts)` returns the interval and price by bisection, `price_at(ts)` returns the price, and both return `None` for a gap |
 | `floored(tariff, price)` | `max(price, minimum_price_chf_per_kwh)` when a minimum is set |
@@ -868,10 +915,17 @@ design (data model, migration from the single-percentage shape, engine,
 documents, transfer archive, frontend).
 
 1. **Grid base price sum** = sum of `price_chf_per_kwh` at `ts` for all tariffs where `billing_mode = energy` AND `energy_type = grid` AND active at `civil_date(ts)`.
-2. For each percentage tariff with at least one band, resolve the band at `ts` (`TariffResolver.percentage_at`, the same memoised `tariffs.periods.resolve_band` as `price_at`). When the resolved band's percentage is non-zero and the tariff's `energy_type` matches (a zero-percent band produces no line and does not resolve the grid base):
+2. For each percentage tariff with at least one band, resolve the band at `ts` (`TariffResolver.percentage_bands`, the same memoised `tariffs.periods.resolve_band` as `price_at`). When the resolved band's percentage is non-zero and the tariff's `energy_type` matches (a zero-percent band produces no line and does not resolve the grid base):
    - `effective_price = grid_base_price_sum × (band.percentage / 100)`
    - Accumulate: `quantity` kWh at `quantity × effective_price` CHF, keyed by the resolved band so §4.7a can itemise it like an energy band.
    - Also track `base_total = quantity × grid_base_price_sum` (used for description rendering and `effective_percentage`, the blended rate an unitemised multi-band line actually billed at).
+
+**Fixed producer share.** The price follows the
+[feature spec](2026-12-fixed-share-local.md#settlement): the grid base above, one
+feed-in base and any included add-ons. `TariffResolver.rates` returns an unbanded
+`EnergyRate`. The rate cache key includes every input tariff, and dynamic inputs
+must price the whole reading. Preflight calls the same resolver for each billable
+reading, so it also finds missing feed-in prices when nothing is exported.
 
 #### 4.4.3 Dynamic tariffs (`Tariff.dynamic_source` set)
 
@@ -900,8 +954,8 @@ both sources. Each row freezes the source, tariff UUID and the
 intersection of invoice and tariff validity as a `period_window` (Swiss
 midnights, stored as UTC instants; rows written before ADR 0026 keep their
 UTC-midnight windows and stay valid protected ranges). These rows survive tariff edits
-and use `PROTECT` on the source. Storage and clearing take the same source-row
-locks before checking retained evidence. Drafts protect prices; cancelled
+and use `PROTECT` on the source. Storage and clearing lock the same source
+rows `FOR UPDATE` before checking retained evidence. Drafts protect prices; cancelled
 invoices no longer protect points but still retain the source row. Applicable
 windows are conservative, including tariffs that produced no line items.
 Invalid dynamic configurations reuse `Tariff._dynamic_source_errors()` and
@@ -953,19 +1007,25 @@ Same assignment matching (civil date), fail-fast contracts, and gap logging as �
 
 #### 4.5.1 Local energy credit
 
-For `local_sold_kwh > 0`: apply all `energy`-mode tariffs with `energy_type = local` **as negative amounts** (credits).  Also apply matching `percentage_of_energy` tariffs as negative.
+For `local_sold_kwh > 0`, multiply matching local `energy`,
+`percentage_of_energy` and `fixed_share` rates by the negated sold quantity.
+A negative rate reverses the transfer. The stored kWh remain positive.
 
 These are accumulated in a separate **`producer_credit`** bucket so the line item is distinct from the consumer's local-energy charge.
 
 #### 4.5.2 Feed-in compensation
 
-For `exported_kwh > 0`: apply all `energy`-mode tariffs with `energy_type = feed_in` **as negative amounts** (credits).
-`feed_in_role` does not change this: an `add_on` tariff (HKN) credits the same
-kWh as a second line beside the `base` remuneration. The role only feeds the
-statutory-premium overlap guard (§3.1.2).
+For `exported_kwh > 0`, `invoices.pricing._price_production`
+applies all matching `energy` and banded `percentage_of_energy` tariffs.
+The latter use the grid base and resolved percentage band from §4.4.2,
+including band itemisation and the VAT base rules of §4.8. Positive rates
+produce credits and negative rates produce charges. Personal exports use the
+`default` bucket, and community exports use `shared` after allocation by
+the participant's date-granular weight share (§4.3a).
 
 `TariffResolver.feed_in_rates` resolves each production reading at most once.
-With exports, the lookup is required and a dynamic price gap fails billing.
+With exports, a dynamic price gap or missing required grid base fails billing.
+An HKN add-on credits the same kWh on a separate line.
 The same rates price any local-sale comparison. Without an active tariff,
 the engine records exported kWh without a credit. A local sale without a
 feed-in rate makes the comparison unknown.
@@ -977,32 +1037,33 @@ its fetched series price — including negative values, which pay the exporter
 
 ### 4.6 Fixed-fee tariffs
 
-Fixed fees are computed **after** all timestamp-level processing.  They apply to every tariff whose `billing_mode ∉ {energy, percentage_of_energy}`.
+Fixed fees are computed **after** all timestamp-level processing.  They apply to every tariff whose `billing_mode ∉ {energy, percentage_of_energy, fixed_share}`.
 
-#### 4.6.1 Billable months
+#### 4.6.1 Billable months and membership
 
-A **billable month** is any calendar month whose first-to-last day range intersects the overlap of `[period_start, period_end]` and `[tariff.valid_from, tariff.valid_to]`.
+For each tariff version, **billed days** are days covered by both the invoice
+period and that version. A **billable month** contains at least one billed day.
+All dates are inclusive. A missing `valid_to` leaves the end open.
 
-```
-overlap_start = max(period_start, tariff.valid_from)
-overlap_end   = min(period_end, tariff.valid_to or period_end)
-billable_months = count of calendar months touched by [overlap_start, overlap_end]
-```
+For plain monthly and yearly fees, `member_months` counts calendar months
+with at least one billed day of membership, regardless of readings or meter
+assignments. Each version counts separately, without daily proration.
 
-Example: `period_start = Jan 15`, `period_end = Feb 14`, `tariff valid_from = Jan 1` → touches January and February → `billable_months = 2`.
-
-Months are **not prorated**: touching any day in a month counts the full month.
+If billing starts on Jan 15, a participant who left on Jan 14 owes nothing
+for January. A participant whose last day was Jan 15 owes the full month.
 
 #### 4.6.2 Per-mode computation
 
 | Mode | quantity | unit_price |
 |---|---|---|
-| `monthly_fee` | `billable_months` | `fixed_price_chf` |
-| `yearly_fee` | `billable_months` | `fixed_price_chf / 12` |
+| `monthly_fee` | `member_months` | `fixed_price_chf` |
+| `yearly_fee` | `member_months` | `fixed_price_chf / 12` |
 | `per_metering_point_monthly_fee` | `metering_point_months` (see below) | `fixed_price_chf` |
 | `per_metering_point_yearly_fee` | `metering_point_months` (see below) | `fixed_price_chf / 12` |
 | `shared_monthly_fee` | `charged_months` (see §4.6.3) | derived — see §4.6.3 |
 | `shared_yearly_fee` | `charged_months` (see §4.6.3) | derived — see §4.6.3 |
+
+Omit a plain fee line when `member_months = 0`. Otherwise keep it even at CHF 0.00.
 
 **Metering-point-months:** for each billable calendar month in the tariff overlap, count the number of **distinct metering points** assigned to the participant during that month. A metering point counts for a month if:
 - It has an assignment to the participant overlapping that month.
@@ -1034,9 +1095,7 @@ line item at all — the same rule as the per-metering-point gate in §4.6.4.
 This covers a zero-weight member under `split_key = weight`, who previously
 received a bogus "`N Monate / CHF 0.00`" line, and equally a `SHARED_*` fee
 configured at `fixed_price_chf = 0` under *either* split key — both shapes
-bill nothing. The rule is scoped to the shared paths: a plain, non-shared fee
-with `fixed_price_chf = 0` still renders its CHF 0.00 line, because there the
-line's point is to show that the fee exists.
+bill nothing. Plain fees follow §4.6.2.
 
 **Both denominators are clamped to the same months as the numerator** — the
 overlap of the invoice period *and this tariff's own validity*, not the period
@@ -1059,9 +1118,9 @@ ELSE:
 total = 0
 charged_months = 0
 for each billable month M in the tariff overlap:
-    billed_from, billed_to = M clamped to [overlap_start, overlap_end]
+    billed_from, billed_to = first and last billed days of M (§4.6.1)
     N = participants of the ZEV whose validity overlaps [billed_from, billed_to]
-    if N == 0:                       # nobody to share it with
+    if denominator_for(M) is absent or zero:
         continue
     if this participant's validity does not overlap [billed_from, billed_to]:
         continue                     # not a member that month
@@ -1088,15 +1147,16 @@ either wrong breaks reconciliation:
 calendar month.  A period opening on Jan 15 therefore excludes a participant
 whose validity ended Jan 10 — they receive no invoice for the period, so
 counting them into `N` would leave the community short.
+A reversed membership contributes neither headcount nor weight.
 
 **Participant count source.**  `N` is derived from the ZEV's participants, not
 from which invoices happen to exist.  Generating a single participant's invoice
 in isolation therefore yields the same share as a full ZEV run.
 
 **Reconciliation property.**  Across a full
-`generate_invoices_for_zev(zev, period_start, period_end)` run, each billed
-month's `monthly_amount` is recovered exactly once, regardless of how membership
-changed during the period — subject to the rounding shortfall below.
+`generate_invoices_for_zev(zev, period_start, period_end)` run, each version's
+`monthly_amount` is recovered once per month with a positive denominator,
+subject to the rounding below.
 
 **Rounding.**  Line totals are rounded half-up to the centime independently
 (§6), so a fee that does not divide evenly can miss the monthly amount by up to
@@ -1123,10 +1183,10 @@ metering-point-months count from §4.6.2:
 
 **Window ownership of a month.** Every calendar month, every active metering
 point is owned by exactly one assignment window: the one with the latest
-`valid_from` among the windows overlapping that month. The non-overlap rule
-(`MeteringPointAssignment._validate_no_overlap`) allows at most one
-assignment per metering point at any date, so "last to start" is
-unambiguous. Ownership is
+`valid_from` among the windows overlapping the billed part of that month.
+An assignment with reversed dates cannot own a fee. The non-overlap rule
+allows at most one assignment per meter on any date, so "last to start"
+is unambiguous. Ownership is
 what keeps the personal count (§4.6.2) and this community count disjoint by
 construction: each meter-month is billed on exactly one side, named by the
 owning window's `allocation_mode`. A meter whose mode switches mid-month
@@ -1283,7 +1343,7 @@ For 100 kWh sold locally at CHF 0.20 and 100 kWh exported at CHF 0.10 with
 no other lines, the subtotal is −CHF 30.00. The base is −30.00 − (−20.00)
 − (−10.00) = CHF 0.00, VAT is CHF 0.00 and the total is −CHF 30.00.
 
-**Release hold.** OpenZEV treats exports as separate from supplies to the
+**Release hold.** openZEV treats exports as separate from supplies to the
 participant both when the ZEV buys and resells the electricity and when it
 collects payment on the producer's behalf. [ESTV, MWST-Branchen-Info 17
 §8.4.3](https://www.gate.estv.admin.ch/mwst-webpublikationen/public/MBI/17/8-8.4-8.4.3)
@@ -1306,9 +1366,10 @@ are gross. The VAT thus folded in is summed into `Invoice.embedded_vat_chf`
 for the operator's own records (annual statement, bookkeeping); it is never
 shown on the participant invoice.
 
-A tariff **bears input VAT** (`tariffs.pricing.bears_input_vat`) when its category is `grid_fees`, `levies` or
-`metering`, or its category is `energy` and its `energy_type` is `grid`. Local
-(solar) energy and feed-in in the `energy` category keep their entered prices.
+`tariffs.pricing.bears_input_vat` excludes per-kWh and percentage feed-in
+tariffs in every category. Negative export rates charge the producer at the
+net price. Otherwise `grid_fees`, `levies`, `metering` and grid `energy` bear
+input VAT. Fixed and shared fees follow this rule even with a stale feed-in type.
 
 **Percentage tariffs under `inclusive`** (#1173). A `percentage_of_energy` tariff
 means "x % of what the participant would otherwise pay for grid power". Under
@@ -1323,10 +1384,12 @@ the net sum. Consequences (`TariffResolver.rates` chooses the base with
   description — and `effective_percentage` use that base.
 - A producer credit (`sign=-1`) takes the same base, so the credit and the
   consumers' charges for the same kWh still net to zero.
-- A percentage tariff that itself bears input VAT (e.g. a `levies` tariff on the
-  grid price) keeps the *net* base, because `_build_item_payloads` grosses its line
-  afterwards; grossing both would apply VAT twice. The result equals the
-  percentage of the gross base.
+- Under `inclusive`, percentage feed-in tariffs use the gross grid base in
+  every category, including `levies`. Neither credits nor charges from
+  negative export rates incur additional input VAT. Under `registered`,
+  feed-in uses the net base and stays outside `vat_base_chf` (#969).
+- VAT-bearing percentage tariffs such as local levies use the net base.
+  Only positive line totals incur input VAT. Credits stay net.
 - A rate change inside the period is ignored, as for the grossing: the rate
   active on `period_end` applies to the whole invoice.
 - `not_registered` and `registered` retain the net grid base. Under `registered`,
@@ -1431,7 +1494,7 @@ still shows its band's real rate.
 ## 6. Actors, permissions, and ZEV scope
 
 - `admin` and `zev_owner` can trigger invoice generation and manage tariffs within their ZEVs.
-- `participant` consumes resulting invoice information only (read-only).
+- Participants can read their invoices and, when enabled, access their community’s per-kWh prices through a dedicated token.
 
 ### 6.1 Tariff transfer (superseded)
 
@@ -1450,6 +1513,13 @@ every section and rolls the whole import back rather than stopping at the first
 one.
 
 ---
+
+### External price feed
+
+The [price feed](2026-12-price-feed.md) exposes `GET /api/v1/price-feed/current/`
+and `GET /api/v1/price-feed/series/` for one ZEV. It sums per-kWh prices using
+the active versions, daily VAT and §4.4’s grid base. It never queries readings or
+changes invoice calculations.
 
 ### Combined price progression
 
@@ -1480,21 +1550,25 @@ behavior are specified in `2026-11-tariff-progression.md` §8.1.
 The components tab is an overview beside an in-flow detail pane
 (SPEC-2026-10-tariff-split-view; it replaced the Valid / Upcoming / All tabs and
 the overlay detail drawer). The overview lists a series once, under **Current**
-(a version is in force), **Upcoming** (only scheduled versions) or a collapsed
-**Ended tariffs**, with a button for the next version's price change on current rows. A tariff opens
+(a version is in force), **Upcoming** (scheduled with none in force) or a collapsed
+**Ended tariffs** (no current or scheduled version). Current rows link to
+the next scheduled price change, if any. A tariff opens
 beside the list when the content area is at least 62rem wide, otherwise the pane
 replaces the list (the list is `hidden`, so it leaves the tab order and the
 accessibility tree). Below a 56rem list width, the card header shows the
 category only. Sortable headings return in table mode. Forced colours add
 a 3px inset `Highlight` outline to the selected row. Closing the pane
-restores focus to the original name or scheduled-change button when
+restores focus to the original name, scheduled-change or validity button when
 present, even after switching versions. See the split-view spec for the layout contract.
+
+[Validity by billing period](2026-10-tariff-split-view.md#41-validity-by-billing-period)
+compares each tariff's versions and gaps below the list.
+
 Tariff create, edit, rename, duplicate, schedule price
 change, price-band create/edit and the dynamic source form are forms inside the
 pane. Version and band rows offer pencil and trash controls to writers.
-Their accessible names and focus/hover tooltips include the version window
-or band name. Saved-record deletions use the shared confirmation. Draft
-bands use the same named icons before the tariff is saved.
+Their accessible names include the version window or band name. Draft bands
+use the same named icons. Deleting a saved version or band requires confirmation.
 
 Selection lives in the URL (`tariff`, `version`): opening from the list adds one
 history step, switching tariff or version replaces it, X, Back, Forward and a
@@ -1592,6 +1666,10 @@ Clients translate recognized codes using allowlisted, validated parameters;
 unusable parameters preserve the readable `message`. Codes and technical logs
 are not translated. Provider/parser code `invalid_dynamic_response` has a translated
 explanation, as do `billed_price_changed` and `price_series_conflict` for stored fetch refusals.
+Recognized [request errors](2026-12-api-error-codes.md) take precedence over
+tariff diagnostics, so a 429 shows the retry delay when available. Both the API
+and browser preserve field lists named `code` or `params`. A string root `code`
+marks both keys as response metadata.
 Unknown API error codes retain their safe messages. Stored background-fetch
 diagnostics instead use a translated generic fallback; see the
 [dynamic tariff error contract](2026-09-dynamic-tariffs.md#103-api). Uncoded responses
@@ -1623,10 +1701,18 @@ are left untouched.
 |---|---|
 | `billing_mode ∈ {energy, percentage_of_energy}` and `energy_type = feed_in` | `feed_in` |
 | `billing_mode ∈ {energy, percentage_of_energy}` and `energy_type = grid` | `grid_energy` |
-| `billing_mode ∈ {energy, percentage_of_energy}` and `energy_type = local` | `local_energy` |
+| `billing_mode ∈ {energy, percentage_of_energy, fixed_share}` and `energy_type = local` | `local_energy` |
 | Fixed-fee mode with `fixed_price_chf < 0` | `credit` |
 | Fixed-fee mode with `fixed_price_chf ≥ 0` | `fee` |
 | A `Charge` share (no tariff) | `fee`, `tariff_category = other`, `unit = flat` |
+
+A `fixed_share` line is `local_energy` for both charges and credits. The
+stored description identifies a purchase or sale and includes the formula, floor if enabled, and the
+quantity-weighted average label. Its unit price uses the signed line total
+before monetary rounding divided by the line quantity.
+Carry the pricing bucket into the internal `InvoiceItem.is_local_sale`
+flag for all new local lines, including zero-rate lines. The flag preserves
+physical direction independently of the sign of the amount.
 
 ### 7.2 Description generation
 
@@ -1688,6 +1774,8 @@ Generation sorts tariff lines by rank and case-insensitive tariff name,
 then appends charge lines in charge date, creation time and ID order
 (`CHARGE_SORT_ORDER = 950`). `InvoiceItem.Meta.ordering` sorts stored items by
 `sort_order`, `item_type`, `description` and `id`.
+Charge lines snapshot the [charge revision](2026-10-variable-charges.md) in
+`InvoiceItem.charge_revision`.
 
 ---
 
@@ -1770,12 +1858,13 @@ exported       = 5 × 0.4 = 2.0 kWh  → credit = −2.0 × 0.08 = −0.16
 
 **Setup:**
 - Period: Jan 15 – Feb 14, 2026
+- Participant is a member throughout the period
 - Monthly service fee: 12.00 CHF/month (valid from Jan 1)
 - Annual platform fee: 120.00 CHF/year (valid from Jan 1)
 
 **Computation:**
 ```
-Billable months = 2 (touches January and February)
+member_months = 2 (January and February)
 
 Monthly fee:  2 × 12.00 = 24.00 CHF
 Annual fee:   2 × (120.00 / 12) = 2 × 10.00 = 20.00 CHF
@@ -1902,6 +1991,14 @@ The description renders as: `"Surcharge 50% (50% von CHF 0.32/kWh)"` (German).
 
 ## 13. Test plan
 
+### Fixed share (29 billing and display tests with 56 cases, 6 tariff API tests with 25 cases)
+
+`invoices/test_fixed_share.py` covers the formula, VAT, add-ons, missing and
+ambiguous inputs, the price cap, version and clock changes, replay, corrections and the price feed.
+`invoices/test_fixed_share_displays.py` covers daily means, documents, charts,
+savings and the tax overview. `tariffs/test_fixed_share_api.py` covers field rules,
+scope, versioning and the overlap checks.
+
 ### Backend (`invoices/test_pricing.py`) — invoice arithmetic (17 tests, 24 cases)
 
 These tests use plain readings and a stub rate lookup.
@@ -1998,11 +2095,17 @@ One-off charges: bearers on the charge date, equal and weight split, per-share r
 treatments in each mode, survival across regeneration, the issued-invoice lock, the readiness step,
 and the charge API. Listed in [2026-10-variable-charges.md](2026-10-variable-charges.md#9-test-plan).
 
+### Backend (`invoices/test_fixed_fee_membership.py`)
+
+Monthly and yearly fees agree across preview, single and batch generation.
+Separate cases cover partial membership, zero prices, no overlap and version changes.
+
 ### Backend (`invoices/test_shared_fee.py`)
 
 | Test case | Validates |
 |---|---|
 | Per-month participant counter: stable membership, joiner, leaver, member gone before the window opens, months outside tariff validity, month with nobody active | §4.6.3 denominator, including the billed-window clamp and the absent-rather-than-zero rule |
+| Preloaded reversed membership | Excluded from the monthly headcount and from monthly weights in `test_allocation_weight_helpers.py` |
 | Sole participant carries the whole fee; three carry a third each | §4.6.3 basic split |
 | Shared yearly fee is a twelfth per month | §4.6.3 `monthly_amount` |
 | Joiner's line spans only their own months | §4.6.3 charged-months rule (numerator) |
@@ -2110,13 +2213,13 @@ communities, series renaming and version planning (§3.1).
 | `ProducerCreditVatNotRegisteredTests`, `ProducerCreditVatInclusiveTests` (2 tests each) | Null base, zero charged VAT, local and feed-in credits settle at entered prices. Only `inclusive` grosses the fee and records embedded VAT |
 | `InvoiceSeededVatHistoryTests` (5 tests, seeded via the real migration function) | `registered` 2023 → VAT 0.77/total 10.77 and 2024 → 0.81/10.81 on CHF 10.00 net; `inclusive` 2023/2024 gross 10.77/10.81 with embedded 0.77/0.81 and zero explicit VAT; cross-year period ending 2024 uses `0.0810` for the whole invoice; `not_registered` ignores seeds (10.00, null embedded); pre-2018 periods use the zero fallback in `registered` and `inclusive` |
 
-### Backend (`tariffs/test_pricing.py`) — pricing rules (§4.4, 16 tests)
+### Backend (`tariffs/test_pricing.py`) — pricing rules (§4.4, 20 tests)
 
 | Test class | Validates |
 |---|---|
-| `TestActivity` (3) | `is_active` both ends inclusive, open end never expires; `is_active_during` counts a one-day overlap at either end |
+| `TestActivity` (5) | Inclusive boundaries, open ends and reversed tariff or query dates |
 | `TestVatRate` (3) | `invoice_vat_rate` and `daily_vat_rate` across the 2023/2024 change; 0 when no rate is in force |
-| `TestInputVat` (3) | `bears_input_vat` classifier (grid energy, grid fees, levies and metering bear VAT; local energy and feed-in do not); `with_input_vat` grosses only a bearing tariff; `percentage_base` net for a bearing percentage tariff, gross otherwise |
+| `TestInputVat` (5) | Input VAT by category and energy type, including the feed-in exception and fixed and shared fees with a stale feed-in type. `with_input_vat` grosses only a bearing tariff. `percentage_base` takes the net base for a bearing percentage tariff and the gross base otherwise. |
 | `TestPriceAt` (7) | dynamic price raised to the floor; negative price stands without one; a gap is `None`; a dynamic tariff needs its series; a static tariff priced by its band, `0` without one; a `band=None` the caller passed is not resolved again |
 
 ### Backend (`zev/tests.py`) — VAT-mode validation
@@ -2130,6 +2233,9 @@ communities, series renaming and version planning (§3.1).
 `tariffs/test_percentage_bands.py` and `invoices/test_percentage_bands_engine.py` cover the
 data model, migration, serializers, `average_percentage`/`resolve_band`, and engine pricing/
 itemisation/preflight for percentage bands introduced by SPEC-2026-percentage-tariff-bands.
+Feed-in cases cover personal and shared exports, comparisons, signed rates,
+VAT, missing grid bases and explicit zero prices.
+
 Every other test file that used to construct a percentage tariff via `Tariff.percentage`
 (`invoices/test_engine.py`, `test_readiness.py`, `test_contract_context.py`,
 `test_tariff_overview.py`, `test_dynamic_pricing.py`, `test_dynamic_tariff_pricing.py`,
@@ -2155,11 +2261,11 @@ Tariff overview rows sort within categories by name, actual unit (`kWh`, `month`
 
 - [x] Timestamp-level allocation matches the formulas in §4.3
 - [x] Mid-period assignment transfers attribute every reading to the holder active at its timestamp (§4.1), and gap readings appear on no bill
-- [x] All eight billing modes produce correct quantities and totals per §4.4–4.6
+- [x] All nine billing modes produce correct quantities and totals per §4.4–4.6
 - [x] Producer credits are symmetric with consumer charges for local energy
-- [x] Fixed fees count billable months without proration (§4.6.1)
+- [x] Plain monthly and yearly fees count only months with at least one billed day of membership, without proration (§4.6.1)
 - [x] Shared fees divide by the participant count of each billed month, and charge only the months the participant was a member (§4.6.3)
-- [x] A full ZEV run recovers each shared-fee month exactly once, up to the documented rounding shortfall (§4.6.3)
+- [x] A full ZEV run recovers each version's shared fee once per month with a positive denominator, subject to rounding (§4.6.3)
 - [x] Rounding matches §5 for all output fields
 - [x] VAT treatment follows `zev.vat_mode` (§4.8). `not_registered` bills tariff prices verbatim with no VAT line, `registered` applies the active `VatRate` to the ZEV's supplies to the participant, and `inclusive` grosses the VAT-bearing lines by the active rate. The calculation uses the mode independently of `zev.vat_number`.
 - [x] Worked examples (§8) pass as automated tests

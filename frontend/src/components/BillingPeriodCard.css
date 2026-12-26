@@ -83,6 +83,21 @@
   font-weight: 700;
 }
 
+.overview-step-breakdown li {
+  gap: 0.125rem;
+  padding: 0.125rem 0;
+  border: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-meter > :first-child {
+  font-weight: 600;
+}
+
+.overview-meter + .overview-meter {
+  margin-top: var(--space-8);
+}
+
 .overview-period-verified li {
   grid-template-columns: 1rem minmax(0, 1fr);
   align-items: center;

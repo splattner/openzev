@@ -1,0 +1,113 @@
+import { afterEach, beforeAll, expect, it } from 'vitest'
+import i18n, { i18nReady } from '../src/i18n'
+import { apiErrorPayload, formatApiError, requestFailureMessage } from '../src/lib/api/errors'
+
+const failed = (data: unknown) => ({
+    isAxiosError: true,
+    message: 'Request failed with status code 500',
+    response: { data },
+})
+
+beforeAll(async () => {
+    await i18nReady
+})
+
+afterEach(async () => {
+    await i18n.changeLanguage('en')
+})
+
+it.each([
+    ['en', 'Too many requests. Try again in 30\u00a0s.'],
+    ['de', 'Zu viele Anfragen. Versuchen Sie es in 30\u00a0s erneut.'],
+    ['fr', 'Trop de requêtes. Réessayez dans 30\u00a0s.'],
+    ['it', 'Troppe richieste. Riprovi tra 30\u00a0s.'],
+])('translates a coded throttle response with its wait time in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+    const error = failed({ code: 'throttled', detail: 'Request was throttled.', params: { wait_seconds: 30 } })
+    expect(formatApiError(error)).toBe(expected)
+    expect(requestFailureMessage(error, i18n.t)).toBe(expected)
+})
+
+it.each([undefined, '30', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])('uses the generic throttle message for wait time %s', (wait) => {
+    const params = wait === undefined ? undefined : { wait_seconds: wait }
+    expect(formatApiError(failed({ code: 'throttled', detail: 'Request was throttled.', params })))
+        .toBe('Too many requests. Try again later.')
+})
+
+it.each([
+    ['en', 'Shorten the date range'],
+    ['de', 'Verkürzen Sie den Zeitraum'],
+    ['fr', 'Réduisez la période'],
+    ['it', 'Riduca l’intervallo di date'],
+])('translates the audit export limit and narrowing guidance in %s', async (language, guidance) => {
+    await i18n.changeLanguage(language)
+    const error = failed({ code: 'audit_export_limit_exceeded', detail: 'Too many events.', params: { limit: 123 } })
+    const message = requestFailureMessage(error, i18n.t)
+    expect(message).toContain('123')
+    expect(message).toContain(guidance)
+    expect(formatApiError(error)).toBe(message)
+})
+
+it('translates credential and registration failures ahead of the English detail', async () => {
+    await i18n.changeLanguage('de')
+    expect(formatApiError(failed({ code: 'invalid_credentials', detail: 'No active account.' })))
+        .toBe('Anmeldung fehlgeschlagen. Prüfen Sie Ihre E-Mail-Adresse und Ihr Passwort.')
+    expect(formatApiError(failed({ code: 'registration_unavailable', detail: 'Registration is unavailable.' })))
+        .toBe('Die Registrierung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.')
+})
+
+it('says why the server refuses a second email', async () => {
+    await i18n.changeLanguage('de')
+    expect(formatApiError(failed({ code: 'email_in_progress', detail: 'An email for this invoice is being sent.' })))
+        .toBe('Diese Rechnung wird gerade per E-Mail gesendet. Warten Sie, bis das Ergebnis feststeht.')
+    expect(formatApiError(failed({ code: 'email_attempt_outdated', detail: 'This invoice has been emailed again since.' })))
+        .toBe('Diese Rechnung wurde seither erneut per E-Mail gesendet. Prüfen Sie zuerst die neueste E-Mail.')
+})
+
+it('uses JSON detail for unknown codes and reads legacy error messages', () => {
+    const unknown = failed({ code: 'future_code', detail: 'Specific failure.' })
+    expect(requestFailureMessage(unknown, i18n.t)).toBeUndefined()
+    expect(formatApiError(unknown)).toBe('Specific failure.')
+    expect(formatApiError(failed({ error: 'Legacy failure.' }))).toBe('Legacy failure.')
+})
+
+it.each(['<html>Proxy error</html>', 'Gateway unavailable'])('uses the translated fallback for text body %s', async (body) => {
+    await i18n.changeLanguage('fr')
+    const error = failed(body)
+    expect(formatApiError(error)).toBe('La requête a échoué. Veuillez réessayer.')
+    expect(formatApiError(error, 'Échec de l’enregistrement.')).toBe('Échec de l’enregistrement.')
+})
+
+it('uses a translated fallback for errors without a response', () => {
+    expect(formatApiError({ isAxiosError: true, message: 'Network Error' }))
+        .toBe('Request failed. Try again.')
+})
+
+it('formats JSON arrays without treating them as error records', () => {
+    const error = failed(['First problem.', 'Second problem.'])
+    expect(apiErrorPayload(error)).toBeNull()
+    expect(formatApiError(error)).toBe('First problem. | Second problem.')
+})
+
+it('localizes nested non-field errors and preserves punctuation inside messages', async () => {
+    await i18n.changeLanguage('it')
+    expect(formatApiError(failed({ rows: [{ non_field_errors: ['Enter a value greater than 0.5.'] }] })))
+        .toBe('rows → Convalida: Enter a value greater than 0.5.')
+})
+
+it('keeps unknown code metadata out of field messages and preserves a field named code', () => {
+    const metadata = { code: 'future', params: { source: 'internal' } }
+    expect(formatApiError(failed({ ...metadata, detail: ' ' }), 'fallback')).toBe('fallback')
+    expect(formatApiError(failed({ ...metadata, email: ['Required.'] }))).toBe('email: Required.')
+    expect(formatApiError(failed({ code: ['Invalid.'] }))).toBe('code: Invalid.')
+})
+
+it('handles uncoded 429 responses from older servers on the sign-in forms', () => {
+    const error = { isAxiosError: true, response: { status: 429, data: 'Too Many Requests' } }
+    expect(requestFailureMessage(error, i18n.t)).toBe('Too many requests. Try again later.')
+})
+
+it.each([[60, 1], [61, 2], [3412, 57]])('rounds %s seconds up to %s minutes', (wait_seconds, minutes) => {
+    const error = failed({ code: 'throttled', detail: 'Throttled.', params: { wait_seconds } })
+    expect(formatApiError(error)).toBe(`Too many requests. Try again in ${minutes}\u00a0min.`)
+})

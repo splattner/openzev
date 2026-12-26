@@ -8,13 +8,13 @@ COPY frontend .
 RUN npm run build
 
 FROM nginx:1.31-alpine
-ARG OCI_TITLE="OpenZEV Frontend"
-ARG OCI_DESCRIPTION="OpenZEV frontend web application"
+ARG OCI_TITLE="openZEV Frontend"
+ARG OCI_DESCRIPTION="openZEV frontend web application"
 ARG OCI_URL="https://github.com/splattner/openzev"
 ARG OCI_SOURCE="https://github.com/splattner/openzev"
-ARG OCI_VENDOR="OpenZEV"
+ARG OCI_VENDOR="openZEV"
 ARG OCI_LICENSES="AGPL-3.0"
-ARG OCI_AUTHORS="OpenZEV Contributors"
+ARG OCI_AUTHORS="openZEV Contributors"
 ARG OCI_VERSION="dev"
 ARG OCI_REVISION="unknown"
 ARG OCI_CREATED="unknown"
@@ -33,7 +33,12 @@ LABEL org.opencontainers.image.title="$OCI_TITLE" \
 # compose overrides this with nginx.compose.conf to proxy /api same-origin.
 ARG NGINX_CONF=nginx.conf
 COPY docker/nginx-logging.conf /etc/nginx/openzev-logging.conf
+COPY docker/nginx-assets.conf /etc/nginx/openzev-assets.conf
 COPY frontend/$NGINX_CONF /etc/nginx/conf.d/default.conf
+# The base image's entrypoint fills in the DNS server from /etc/resolv.conf.
+# Only nginx.compose.conf includes the result.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 NGINX_ENVSUBST_OUTPUT_DIR=/tmp
+COPY frontend/nginx.resolver.conf.template /etc/nginx/templates/resolver.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 # Run unprivileged: use a /tmp PID and writable nginx runtime directories.
 RUN sed -i '/^user[[:space:]]/d' /etc/nginx/nginx.conf \

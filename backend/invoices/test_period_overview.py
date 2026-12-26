@@ -54,7 +54,7 @@ class InvoicePeriodOverviewTests(TestCase):
                 timestamp=datetime(2026, 1, day, 0, 0, tzinfo=timezone.utc),
                 energy_kwh=Decimal("3.0000"),
                 direction=ReadingDirection.IN,
-                resolution=ReadingResolution.FIFTEEN_MIN,
+                resolution=ReadingResolution.DAILY,
             )
 
         self.invoice = make_invoice(self.zev, self.p_with_data, InvoiceStatus.DRAFT)
@@ -102,7 +102,7 @@ class InvoicePeriodOverviewTests(TestCase):
         missing_data_row = rows_by_participant[self.p_missing_data.full_name]
         self.assertFalse(missing_data_row["metering_data_complete"])
         self.assertEqual(missing_data_row["missing_meter_ids"], ["CH-OVERVIEW-2"])
-        self.assertEqual(missing_data_row["missing_meter_details"], [{"meter_id": "CH-OVERVIEW-2", "missing_days": 31}])
+        self.assertEqual(missing_data_row["missing_meter_details"], [{"meter_id": "CH-OVERVIEW-2", "missing_days": 31, "partial_days": 0}])
         self.assertIsNone(missing_data_row["invoice"])
 
     def test_owner_cannot_view_other_owners_zev_overview(self):
@@ -142,7 +142,7 @@ class InvoicePeriodOverviewTests(TestCase):
         with_data_row = rows_by_participant[self.p_with_data.full_name]
         self.assertFalse(with_data_row["metering_data_complete"])
         self.assertEqual(with_data_row["missing_meter_ids"], ["CH-OVERVIEW-1"])
-        self.assertEqual(with_data_row["missing_meter_details"], [{"meter_id": "CH-OVERVIEW-1", "missing_days": 1}])
+        self.assertEqual(with_data_row["missing_meter_details"], [{"meter_id": "CH-OVERVIEW-1", "missing_days": 1, "partial_days": 0}])
 
     def test_partial_period_assignment_only_requires_data_for_assigned_days(self):
         """If an assignment covers only part of the period, only those days require readings."""

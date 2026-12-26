@@ -5,6 +5,7 @@ import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Participant } from '../src/types/api'
 
+import i18n from '../src/i18n'
 import { ParticipantFormModal } from '../src/features/participants/ParticipantFormModal'
 
 vi.mock('../src/lib/appSettings', () => ({
@@ -34,7 +35,8 @@ const participant: Participant = {
   has_metering_point_assignment: true,
 }
 
-function renderModal(focusField: 'valid_to' | null) {
+function renderModal(focusField: 'valid_to' | null, initialParticipant = participant) {
+  const onSubmit = vi.fn()
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
@@ -50,8 +52,8 @@ function renderModal(focusField: 'valid_to' | null) {
           isOpen: true,
           title: 'title',
           onClose: () => undefined,
-          onSubmit: () => undefined,
-          initialParticipant: participant,
+          onSubmit,
+          initialParticipant,
           selectedZevId: 'zev-1',
           isPending: false,
           focusField,
@@ -60,7 +62,7 @@ function renderModal(focusField: 'valid_to' | null) {
       ),
     )
   })
-  return { container, root }
+  return { container, root, onSubmit }
 }
 
 // The date picker's focusable trigger is a button; valid_from comes first, valid_to second.
@@ -76,7 +78,7 @@ async function waitForFocus(input: HTMLElement) {
   }
 }
 
-describe('ParticipantFormModal deep-link focus', () => {
+describe('ParticipantFormModal validity dates', () => {
   let container: HTMLElement
   let root: ReturnType<typeof createRoot>
 
@@ -110,6 +112,22 @@ describe('ParticipantFormModal deep-link focus', () => {
     expect(input).toBeTruthy()
     await waitForFocus(input)
     expect(document.activeElement).toBe(input)
+  })
+
+  it('shows the date-order error once beside Valid To and blocks submission', async () => {
+    const rendered = renderModal(null, { ...participant, valid_to: '2025-12-31' })
+    container = rendered.container
+    root = rendered.root
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(rendered.onSubmit).not.toHaveBeenCalled()
+    const input = validToInput(container)!
+    await waitForFocus(input)
+    expect(document.activeElement).toBe(input)
+    const error = input.closest('label')?.querySelector('.field-error')
+    expect(error?.textContent).toBe(i18n.t('pages.participants.validation.dateRange'))
+    expect(container.querySelector('.error-banner')).toBeNull()
   })
 
   it('leaves focus alone when no field is requested', async () => {

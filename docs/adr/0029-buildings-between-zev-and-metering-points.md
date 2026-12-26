@@ -7,7 +7,7 @@
 ## Context
 
 A participant's address is where its invoice goes. A metering point's location is where the
-energy is used. OpenZEV only records the first
+energy is used. openZEV only records the first
 ([#890](https://github.com/splattner/openzev/issues/890), #761 phase 3):
 
 - `MeteringPoint` has a free-text `location_description` and nothing else.

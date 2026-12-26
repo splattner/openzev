@@ -17,11 +17,8 @@ export function unacceptedOperators(operators: GridOperator[], currentElcomId: n
 }
 
 /**
- * Which operator's `tariff_url` to offer, if any: the one already accepted,
- * else — only when the postal code resolved to exactly one candidate — that
- * one. A postal code with several operators withholds the URL suggestion
- * until the owner has picked which of them applies; suggesting one at
- * random would be worse than suggesting none.
+ * Suggest the selected operator's URL or the sole match for the postal code. Wait for a
+ * selection when several operators match.
  */
 export function urlSuggestionCandidate(
   operators: GridOperator[],
@@ -36,7 +33,7 @@ type GridOperatorSuggestionProps = {
   postalCode: string
   /** The form's current elcom id, so a suggestion already accepted stops being offered as one. */
   currentElcomId?: number | null
-  /** Current tariff_source_url form value — the URL suggestion is withheld once this is non-blank, so accepting it can never silently overwrite what the owner already set. */
+  /** Hide suggestions once a URL is present to protect manual edits. */
   currentTariffUrl?: string
   /**
    * The ZEV being edited, when there is one. Undefined in the creation
@@ -50,15 +47,9 @@ type GridOperatorSuggestionProps = {
 }
 
 /**
- * Suggests a grid operator, and — once one is identified and only for an
- * existing ZEV — its published tariff URL, from a postal code.
- *
- * Both are offers, not facts: the postal-code map and the `tariff_url` it
- * carries are ElCom's own register, refreshed once a season and shipped as a
- * fixture (see `zev.grid_operators`). The register can be stale — an
- * operator's own re-upload moves the file faster than ElCom's next refresh —
- * so a URL is never handed to `onApplyTariffUrl` without first being fetched
- * and confirmed to actually contain a tariff document (see #691).
+ * Suggest operators by postal code and tariff URLs only for existing ZEVs. ElCom's register can
+ * lag behind a moved file. Fetch the URL and confirm it contains a tariff document before
+ * applying it (#691).
  */
 export function GridOperatorSuggestion({
   postalCode,

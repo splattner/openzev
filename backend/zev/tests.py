@@ -29,6 +29,7 @@ from zev.management.commands.seed_demo import (
 )
 from inbox.models import DeliveredDocument
 from invoices.models import ContractIssue, Credit, EmailLog, Invoice, InvoiceReadingImpact, InvoiceStatus
+from invoices.readiness import compute_readiness_many
 from metering.models import ImportLog, MeterReading, QuarantinedReading, ReadingDirection, ReadingResolution
 from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
 from tariffs.models import BillingMode, PeriodType, Tariff
@@ -431,6 +432,7 @@ class ZevCreationWizardTests(TestCase):
 		created_zev = Zev.objects.get(name="IBAN Wizard ZEV")
 		self.assertEqual(created_zev.bank_iban, "CH9300762011623852957")
 		self.assertEqual(created_zev.bank_name, "Demo Bank")
+		self.assertTrue(created_zev.scor_enabled)
 
 
 class ZevSelfSetupTests(TestCase):
@@ -461,6 +463,7 @@ class ZevSelfSetupTests(TestCase):
 		self.assertEqual(zev_manager(created_zev), self.owner)
 		self.assertEqual(created_zev.bank_iban, "CH9300762011623852957")
 		self.assertEqual(created_zev.bank_name, "Demo Bank")
+		self.assertTrue(created_zev.scor_enabled)
 		owner_participant = Participant.objects.get(zev=created_zev, user=self.owner)
 		self.assertEqual(owner_participant.city, "Zurich")
 
@@ -547,6 +550,36 @@ class ParticipantAccountLifecycleTests(TestCase):
 		self.assertFalse(participant.user.must_change_password)
 		self.assertEqual(resp.data["onboarding_status"], "not_sent")
 		self.assertEqual(resp.data["title"], "ms")
+
+	def test_participant_date_order_is_checked_by_the_model_and_api(self):
+		member = Participant(zev=self.zev, valid_from=date(2026, 6, 10), valid_to=date(2026, 6, 1))
+		with self.assertRaises(ValidationError) as error:
+			member.clean()
+		self.assertIn("valid_to", error.exception.message_dict)
+
+		resp = self.client.post("/api/v1/zev/participants/", {
+			"zev": str(self.zev.pk), "first_name": "Anna", "last_name": "Muster",
+			"email": "anna@example.com", "valid_from": "2026-06-10", "valid_to": "2026-06-01",
+		}, format="json")
+		self.assertEqual(resp.status_code, 400)
+		self.assertIn("valid_to", resp.data)
+
+	@mock.patch("zev.tasks.warm_building_geocode_cache_task.delay")
+	def test_participant_date_patch_uses_the_stored_bound(self, mock_geocode_delay):
+		member = Participant.objects.create(
+			zev=self.zev, first_name="Anna", last_name="Muster", email="anna@example.com",
+			valid_from=date(2026, 6, 1), valid_to=date(2026, 6, 10),
+		)
+		url = f"/api/v1/zev/participants/{member.pk}/"
+		for patch in ({"valid_from": "2026-06-11"}, {"valid_to": "2026-05-31"}):
+			with self.subTest(patch=patch):
+				resp = self.client.patch(url, patch, format="json")
+				self.assertEqual(resp.status_code, 400)
+				self.assertIn("valid_to", resp.data)
+		for end in ("2026-06-01", None):
+			resp = self.client.patch(url, {"valid_to": end}, format="json")
+			self.assertEqual(resp.status_code, 200)
+			self.assertEqual(resp.data["valid_to"], end)
 
 	@mock.patch("zev.tasks.warm_building_geocode_cache_task.delay")
 	def test_update_participant_saves_contact_details(self, mock_geocode_delay):
@@ -1054,9 +1087,7 @@ class MeteringPointAssignmentValidationTests(TestCase):
 
 
 class AssignmentSaveOverlapGuardTests(TestCase):
-	"""The non-overlap rule runs on save(), not only where full_clean() is
-	invoked (API/admin), so programmatic writes cannot create overlapping
-	windows (ADR 0013 follow-up)."""
+	"""Single-object saves guard date order and meter overlaps (ADR 0013)."""
 
 	def setUp(self):
 		self.owner = make_user("ovguard_owner", UserRole.USER)
@@ -1111,6 +1142,56 @@ class AssignmentSaveOverlapGuardTests(TestCase):
 		)
 		self.assertIsNotNone(second.pk)
 
+	def test_save_rejects_reversed_dates(self):
+		with self.assertRaisesMessage(ValidationError, "valid_to must be on or after valid_from."):
+			MeteringPointAssignment.objects.create(
+				metering_point=self.mp,
+				participant=self.participant,
+				valid_from=date(2026, 6, 2),
+				valid_to=date(2026, 6, 1),
+			)
+
+	def test_save_compares_iso_strings_as_dates(self):
+		assignment = MeteringPointAssignment.objects.create(
+			metering_point=self.mp, participant=self.participant,
+			valid_from="2026-06-01", valid_to=date(2026, 6, 10),
+		)
+		assignment.refresh_from_db()
+		assignment.valid_to = "2026-05-31"
+		with self.assertRaisesMessage(ValidationError, "valid_to must be on or after valid_from."):
+			assignment.save()
+
+	def test_partial_save_checks_the_stored_end_and_ignores_unsaved_dates(self):
+		assignment = MeteringPointAssignment.objects.create(
+			metering_point=self.mp, participant=self.participant,
+			valid_from=date(2026, 6, 1), valid_to=date(2026, 6, 10),
+		)
+		assignment.valid_from = date(2026, 6, 20)
+		assignment.valid_to = date(2026, 6, 25)
+		with self.assertRaisesMessage(ValidationError, "valid_to must be on or after valid_from."):
+			assignment.save(update_fields=["valid_from"])
+
+		# The unsaved start must also be ignored when it would block a valid update.
+		assignment.valid_to = date(2026, 6, 5)
+		assignment.save(update_fields=["valid_to"])
+		assignment.refresh_from_db()
+		self.assertEqual((assignment.valid_from, assignment.valid_to), (date(2026, 6, 1), date(2026, 6, 5)))
+
+	def test_partial_save_checks_overlap_on_the_stored_meter(self):
+		first = MeteringPointAssignment.objects.create(
+			metering_point=self.mp, participant=self.participant,
+			valid_from=date(2026, 6, 1), valid_to=date(2026, 6, 10),
+		)
+		MeteringPointAssignment.objects.create(
+			metering_point=self.mp, participant=self.participant2, valid_from=date(2026, 6, 15),
+		)
+		first.metering_point = MeteringPoint.objects.create(
+			zev=self.zev, meter_id="CH-OV-002", meter_type=MeteringPointType.CONSUMPTION,
+		)
+		first.valid_to = date(2026, 6, 15)
+		with self.assertRaisesMessage(ValidationError, "only have one active assignment"):
+			first.save(update_fields=["valid_to"])
+
 	def test_save_allows_updating_own_window(self):
 		assignment = MeteringPointAssignment.objects.create(
 			metering_point=self.mp,
@@ -1139,11 +1220,9 @@ class AssignmentSaveOverlapGuardTests(TestCase):
 		with self.assertRaises(ValidationError):
 			first.save()
 
-	def test_validate_no_overlap_tolerates_a_half_built_instance(self):
-		# The guard mirrors clean()'s early return so a half-built instance
-		# does not reach the overlap query with incomplete state.
-		assignment = MeteringPointAssignment()
-		assignment._validate_no_overlap()  # must not raise or query
+	def test_validate_assignment_window_tolerates_a_half_built_instance(self):
+		with self.assertNumQueries(0):
+			MeteringPointAssignment()._validate_assignment_window()
 
 
 class SeedDemoAssignmentReseedTests(TestCase):
@@ -2781,14 +2860,11 @@ class SeedDemoWindow:
 
 @override_settings(DEBUG=True)
 class SeedDemoReseedTests(SeedDemoWindow, TestCase):
-	"""What a seeded-then-re-seeded database looks like.
+	"""Run the seed twice to check idempotence and share the result across subtests.
 
-	The seed takes tens of seconds, so it runs once for the whole class (twice:
-	the re-seed is part of what is checked) and every check reads the result.
-	The checks run as sub-tests of one test on purpose: the suite runs under
-	``--dist=worksteal``, which spreads a class's tests over workers, and each
-	worker would then repeat the seed. Tests that need their own run, or a
-	different window, live in ``SeedDemoEndToEndTests``."""
+	Separate tests would repeat the expensive seed on each work-stealing worker.
+	Cases needing their own date range live in ``SeedDemoEndToEndTests``.
+	"""
 
 	@classmethod
 	def setUpTestData(cls):
@@ -2951,6 +3027,24 @@ class SeedDemoReseedTests(SeedDemoWindow, TestCase):
 				.values_list("participant", "valid_to")
 			)
 			self.assertEqual(windows, [(maria_participation.pk, date(year, 3, 31)), (robin.pk, None)])
+
+		with self.subTest("the workshop keeps 20 earlier rentals and Anna's current assignment"):
+			workshop = MeteringPoint.objects.get(zev=flagship, meter_id="CH-DEMO-CONS-0006")
+			rentals = list(workshop.assignments.order_by("valid_from").select_related("participant__user"))
+			self.assertEqual(len(rentals), 21)
+			self.assertEqual(rentals[-1].participant.user.email, "anna@openzev.local")
+			self.assertEqual(rentals[-1].valid_from, self.END.replace(day=1))
+			self.assertIsNone(rentals[-1].valid_to)
+			for earlier, later in zip(rentals, rentals[1:]):
+				self.assertGreaterEqual(earlier.valid_from, earlier.participant.valid_from)
+				self.assertEqual(earlier.valid_to, later.valid_from - timedelta(days=1))
+				self.assertNotEqual(earlier.participant, later.participant)
+
+		with self.subTest("readings and assignments cover each other throughout the settled year"):
+			for period in compute_readiness_many(flagship, [date(year, month, 1) for month in (1, 4, 7, 10)]):
+				steps = {step["key"]: step for step in period["steps"]}
+				self.assertEqual(steps["metering"]["status"], "ok", steps["metering"])
+				self.assertEqual(steps["assignments"]["status"], "ok", steps["assignments"])
 
 		with self.subTest("Maria reads her own invoice from the inbox and nothing else"):
 			client = APIClient()

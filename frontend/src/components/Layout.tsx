@@ -72,9 +72,8 @@ export function Layout() {
         enabled: isZevScope,
         staleTime: 5 * 60 * 1000,
     })
-    // "My energy system" shows while live is on, or while the energy data feature is on and there is history
-    // to look at (community-wide access, or a held meter an own system can be connected to); a former
-    // participant has no such page.
+    // Former participants have no energy view. Others need live data enabled or access to
+    // history through the community or an eligible meter.
     const liveEnabledQuery = useLiveEnabled({ enabled: isZevScope || shellRole === 'participant' })
     const liveEnabled = liveEnabledQuery.data === true
     const showMyEnergy = showMyEnergyEntry({
@@ -110,16 +109,15 @@ export function Layout() {
     const lastNavigationFocusRef = useRef<HTMLElement | null>(null)
     const mainRef = useRef<HTMLElement | null>(null)
 
-    useRouteFocus(mainRef)
+    useRouteFocus(mainRef, isMobile && isMobileMenuOpen)
 
-    // The phone drawer is modal: focus moves into it when it opens and back to the
-    // hamburger when it closes. The rest of the shell is inert meanwhile (see below).
+    // While the mobile drawer is open, keep focus inside it and the rest of the shell inert.
     useLayoutEffect(() => {
         const open = isMobile && isMobileMenuOpen
         if (open && !wasMobileMenuOpenRef.current) {
             sidebarCloseButtonRef.current?.focus()
         } else if (!open && wasMobileMenuOpenRef.current && isMobile) {
-            // Inerting the drawer drops focus on <body>; a route change has already moved it to the page.
+            // Inerting the drawer can drop focus on <body>. Route focus runs after this effect.
             if (document.activeElement === document.body || sidebarRef.current?.contains(document.activeElement)) {
                 mobileMenuButtonRef.current?.focus()
             }
@@ -157,7 +155,6 @@ export function Layout() {
         }
     }, [isMobile])
 
-    // Prevent body scroll when mobile menu is open
     useEffect(() => {
         if (!isMobile || !isMobileMenuOpen) return
         const previous = document.body.style.overflow
@@ -199,23 +196,17 @@ export function Layout() {
         .map((name) => Array.from(name?.trim() ?? '')[0])
         .join('') || Array.from(displayName)[0]
     const impersonationLabel = t('nav.impersonatingAs', { name: displayName })
-    // What the shell shows follows the account's relation to the selected
-    // community, not a platform role (#761).
     const canManage = isZevScope
     const isFormerParticipant = shellRole === 'former'
     const isGuest = shellRole === 'none'
-    // Hub entries light on their sub-routes (chart/quality/imports are tabs
-    // of the metering hub since phase 3).
     const meteringChartActive = useMatch('/metering/chart') != null
     const meteringQualityActive = useMatch('/metering/quality') != null
     const meteringImportsActive = useMatch('/metering/imports') != null
     const meteringActive = meteringChartActive || meteringQualityActive || meteringImportsActive
     const billingActive = useMatch('/billing/*') != null
-    // Account settings live behind the account card, so on that page the card
-    // is where the sidebar shows "you are here".
+    // Highlight the account card when its settings page is active.
     const accountActive = useMatch('/account') != null
-    // A participant has no Metering hub: their meters, and the chart and list reached from them, all
-    // belong to My metering points.
+    // In participant navigation, group the chart and meter list under My metering points.
     const myMeteringPointsMatch = useMatch('/me/metering-points') != null
     const meteringListMatch = useMatch('/metering/points') != null
     const myMeteringPointsActive = myMeteringPointsMatch || meteringChartActive || meteringListMatch
@@ -290,16 +281,15 @@ export function Layout() {
                 role={isMobile && isMobileMenuOpen ? 'dialog' : undefined}
                 aria-modal={isMobile && isMobileMenuOpen ? true : undefined}
                 aria-label={isMobile && isMobileMenuOpen ? t('nav.menu') : undefined}
-                className={`sidebar${isNavigationCollapsed ? ' collapsed' : ''}${isMobileMenuOpen ? ' mobile-open' : ''}`}
+                className={`sidebar${isMobileMenuOpen ? ' mobile-open' : ''}`}
             >
                 {/* Persistent scope context (replaces switcher on platform routes). */}
                 <div className="sidebar-fixed">
                     <div className="sidebar-brand-row">
-                        {/* Horizontal lockup of the logo; the wordmark names the app. */}
                         <div className="sidebar-brand">
-                            <img src="/brand/openzev-mark-light.png" alt="" className="sidebar-brand-mark" />
+                            <img src="/brand/openzev-mark-light.svg" alt="" className="sidebar-brand-mark" />
                             <img
-                                src="/brand/openzev-wordmark-light.png"
+                                src="/brand/openzev-wordmark-light.svg"
                                 alt={t('app.title')}
                                 className="sidebar-brand-wordmark"
                             />
@@ -348,7 +338,7 @@ export function Layout() {
 
                         {isParticipantScope && !isFormerParticipant && (
                             <>
-                                <SidebarLink to="/" label={t('nav.dashboard')} icon={<DashboardIcon />} collapsed={isNavigationCollapsed} />
+                                <SidebarLink to="/" label={t('nav.dashboard')} icon={<DashboardIcon />} active={location.pathname === '/' || location.pathname === '/dashboard'} collapsed={isNavigationCollapsed} />
                                 {showMyEnergy && <SidebarLink to="/my-energy" label={t('nav.myEnergy')} icon={<LiveIcon />} collapsed={isNavigationCollapsed} />}
                                 <SidebarLink to="/me/documents" label={t('nav.myDocuments')} icon={<DocumentIcon />} collapsed={isNavigationCollapsed} />
                                 <SidebarLink to="/me/statement" label={t('nav.annualStatement')} icon={<ReportsIcon />} collapsed={isNavigationCollapsed} />
@@ -356,7 +346,7 @@ export function Layout() {
                             </>
                         )}
 
-                        {/* A former participant keeps only what was delivered to it. */}
+                        {/* Former participants keep access to delivered documents. */}
                         {isFormerParticipant && (
                             <SidebarLink to="/me/documents" label={t('nav.myDocuments')} icon={<DocumentIcon />} collapsed={isNavigationCollapsed} />
                         )}
@@ -375,8 +365,8 @@ export function Layout() {
                             <SidebarLink to="/feasibility" label={t('nav.feasibility')} icon={<CalculatorIcon />} className="nav-standalone" collapsed={isNavigationCollapsed} />
                         )}
 
-                        {/* A manager who is also a participant (here or elsewhere) has a personal side: their own
-                            meters and the documents addressed to them, apart from the community they manage. */}
+                        {/* A manager can also participate in any community. Keep personal meters
+                            and documents accessible across community switches. */}
                         {canManage && (holdsOwnFlaggedMeter || holdsParticipation) && (
                             <div className="nav-section nav-section-start" role="group" aria-label={t('nav.personalGroup')}>
                                 <div className="nav-group-label" aria-hidden="true">{t('nav.personalGroup')}</div>
@@ -473,7 +463,6 @@ export function Layout() {
                                     <span className="user-menu-item-icon"><LogoutIcon /></span>
                                     {t('nav.logout')}
                                 </button>
-                                {/* What runs here, and where its source lives: quiet, at the end. */}
                                 <a
                                     className="user-menu-about"
                                     href="https://github.com/splattner/openzev"
@@ -482,7 +471,7 @@ export function Layout() {
                                     title={t('nav.sourceCode')}
                                 >
                                     <GitHubIcon />
-                                    <span>OpenZEV <span className="user-menu-about-version">v{(pkg as any).version ?? 'dev'}</span></span>
+                                    <span>openZEV <span className="user-menu-about-version">v{(pkg as any).version ?? 'dev'}</span></span>
                                 </a>
                             </div>
                         )}
@@ -507,8 +496,8 @@ export function Layout() {
                             </svg>
                         </button>
                         <span className="mobile-bar-brand" aria-hidden="true">
-                            <img src="/brand/openzev-mark-light.png" alt="" />
-                            <img src="/brand/openzev-wordmark-light.png" alt="" />
+                            <img src="/brand/openzev-mark-light.svg" alt="" />
+                            <img src="/brand/openzev-wordmark-light.svg" alt="" />
                         </span>
                     </div>
 
@@ -571,7 +560,6 @@ function EnergyIcon() {
     return <IconSvg path="m13 2-9 12h7l-1 8 10-13h-7z" />
 }
 
-/** A pulse line: what is happening right now. */
 function LiveIcon() {
     return <IconSvg path="M3 12h4l3-8 4 16 3-8h4" />
 }

@@ -9,6 +9,7 @@ import { Notice } from '../../components/Notice'
 import { useFocusFirstField } from './useFocusFirstField'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import { formatShortDate } from '../../lib/appSettings'
+import { todayBusinessIso } from '../../lib/dates'
 import { formatChf } from '../../lib/numbers'
 import type { AppSettings, DynamicTariffSource, FeedInRole, TariffPeriodType, TariffVersion, TariffVersionInput } from '../../types/api'
 import { feedInChoices, isMarketPriceSource, isQuarterlyReferenceSource } from './dynamicSources'
@@ -16,7 +17,12 @@ import { useSourceEditor } from './useSourceEditor'
 import {
   MarketSource, MinimumCalculator, MinimumPrice, PricingMode, QuarterlyReference, RemunerationRole, SettlementConfirmation, SourceStatus,
 } from './FeedInFields'
-import { formatBandPrices } from './rateLines'
+import { FixedShareFields } from './FixedShareFields'
+import { validPriceCap, validProducerShare } from './useTariffForms'
+import { fixedShareText, formatBandApplies, formatBandPrices } from './rateLines'
+import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
+import { validityRange } from './datePresentation'
+import { versionBefore } from './validity'
 import type { VersionDialog } from './useTariffVersions'
 
 type PeriodDraft = {
@@ -46,7 +52,7 @@ type TariffVersionFormProps = {
 }
 
 function draftsFrom(source: TariffVersion): PeriodDraft[] {
-  return source.periods.map((period) => ({
+  return bandsForDisplay(source.periods).map((period) => ({
     period_type: period.period_type,
     // A band is named by its label; dropping it here would leave the copy
     // showing a bare time window on the contract.
@@ -62,19 +68,17 @@ function draftsFrom(source: TariffVersion): PeriodDraft[] {
   }))
 }
 
-/** The day the source version will be closed on, if this date is adopted. */
-function closesPreviousOn(source: TariffVersion, validFrom: string): string | null {
-  if (!validFrom || validFrom <= source.valid_from) return null
-  return dayjs(validFrom).subtract(1, 'day').format('YYYY-MM-DD')
-}
-
 function seedFor(dialog: NonNullable<VersionDialog>) {
   const { source, series, kind } = dialog
   const pricingMode: NonNullable<TariffVersion['feed_in_pricing_mode']> = source.feed_in_pricing_mode ?? 'floor'
   const role: FeedInRole = source.feed_in_role ?? 'base'
   return {
-    validFrom: kind === 'rename' ? '' : dayjs().format('YYYY-MM-DD'),
+    validFrom: kind === 'rename' ? '' : todayBusinessIso(),
     name: kind === 'duplicate' ? '' : series.name,
+    producerShare: source.producer_share_percent ?? '50',
+    includeAddOns: source.include_feed_in_add_ons ?? false,
+    localFloor: source.local_zero_floor ?? false,
+    priceCap: source.grid_price_cap_percent ?? '',
     fixedPrice: source.fixed_price_chf ? String(source.fixed_price_chf) : '',
     minimumPrice: source.minimum_price_chf_per_kwh ? String(source.minimum_price_chf_per_kwh) : '',
     pricingMode,
@@ -109,6 +113,13 @@ export function TariffVersionForm({
   const seed = useMemo(() => seedFor(dialog), [dialog])
   const [validFrom, setValidFrom] = useState(seed.validFrom)
   const [name, setName] = useState(seed.name)
+  const [producerShare, setProducerShare] = useState(seed.producerShare)
+  const [includeAddOns, setIncludeAddOns] = useState(seed.includeAddOns)
+  const [localFloor, setLocalFloor] = useState(seed.localFloor)
+  const [priceCap, setPriceCap] = useState(seed.priceCap)
+  // Unreadable input reports an empty value, which would otherwise pass as no cap.
+  const [capInvalid, setCapInvalid] = useState(false)
+  const [checkShare, setCheckShare] = useState(false)
   const [fixedPrice, setFixedPrice] = useState(seed.fixedPrice)
   const [minimumPrice, setMinimumPrice] = useState(seed.minimumPrice)
   const [pricingMode, setPricingMode] = useState(seed.pricingMode)
@@ -119,6 +130,9 @@ export function TariffVersionForm({
   const [role, setRole] = useState<FeedInRole>(seed.role)
   const [periods, setPeriods] = useState<PeriodDraft[]>(seed.periods)
 
+  const monthNames = MONTH_KEYS.map((key) => t(`pages.tariffs.monthsShort.${key}` as Parameters<typeof t>[0]))
+  const dayNames = WEEKDAY_KEYS.map((key) => t(`pages.tariffs.weekdaysShort.${key}` as Parameters<typeof t>[0]))
+
   const { kind, series, source } = dialog
   const isFeedInEnergy = series.billing_mode === 'energy' && series.energy_type === 'feed_in'
   const isPremium = isFeedInEnergy && pricingMode === 'statutory_premium'
@@ -127,13 +141,14 @@ export function TariffVersionForm({
   // (§5.7) — it is never dynamic, so no `!isDynamic` guard is needed for it.
   const isPercentage = series.billing_mode === 'percentage_of_energy'
   const usesPeriods = (series.billing_mode === 'energy' && !isDynamic) || isPercentage
-  const usesFixedPrice = !usesPeriods && !isDynamic
+  const isFixedShare = series.billing_mode === 'fixed_share'
+  const usesFixedPrice = !usesPeriods && !isDynamic && !isFixedShare
   const usesMinimumPrice = isDynamic && isFeedInEnergy
 
   const needsSources = isFeedInEnergy && kind !== 'rename'
   const sourcesQuery = useTariffSources(needsSources)
   const sources = sourcesQuery.data ?? []
-  const choices = feedInChoices(sources, isPremium, role, source)
+  const choices = feedInChoices(sources, isPremium, source)
   const { marketSources } = choices
   const offersPremium = isFeedInEnergy && choices.offersPremium
   const offersRole = isFeedInEnergy && choices.offersRole
@@ -158,6 +173,8 @@ export function TariffVersionForm({
 
   const isDirty = validFrom !== seed.validFrom
     || name !== seed.name
+    || producerShare !== seed.producerShare || includeAddOns !== seed.includeAddOns || localFloor !== seed.localFloor
+    || priceCap !== seed.priceCap
     || fixedPrice !== seed.fixedPrice
     || minimumPrice !== seed.minimumPrice
     || pricingMode !== seed.pricingMode
@@ -191,6 +208,12 @@ export function TariffVersionForm({
 
   function buildPayload(): TariffVersionInput {
     const payload: TariffVersionInput = { valid_from: validFrom }
+    if (isFixedShare) {
+      if (producerShare !== seed.producerShare) payload.producer_share_percent = producerShare
+      if (includeAddOns !== seed.includeAddOns) payload.include_feed_in_add_ons = includeAddOns
+      if (localFloor !== seed.localFloor) payload.local_zero_floor = localFloor
+      if (priceCap !== seed.priceCap) payload.grid_price_cap_percent = priceCap || null
+    }
     if (usesFixedPrice) payload.fixed_price_chf = fixedPrice || null
     if (usesMinimumPrice) payload.minimum_price_chf_per_kwh = minimumPrice || null
     // Omitted values are copied from the source version.
@@ -221,6 +244,11 @@ export function TariffVersionForm({
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (kind !== 'rename' && isFixedShare && !(validProducerShare(producerShare) && validPriceCap(priceCap))) {
+      setCheckShare(true)
+      setCapInvalid(!validPriceCap(priceCap))
+      return
+    }
     if (blocked || (kind !== 'rename' && isPremium && (!marketSource || !rmpSource || !confirmed))) return
     if (kind === 'rename') {
       onSubmitRename(source.id, name.trim())
@@ -233,12 +261,30 @@ export function TariffVersionForm({
     onSubmitNewVersion(source.id, buildPayload())
   }
 
-  // What will apply from the chosen date, said before it is saved.
+  // The source supplies the prices. The chosen date determines which version, if any, ends.
+  function scheduleHint() {
+    if (kind !== 'new-version' || !validFrom) return null
+    if (series.versions.some(version => version.valid_from === validFrom)) {
+      return t('pages.tariffs.versions.startTaken', { date: formatShortDate(validFrom, settings) })
+    }
+    const previous = versionBefore(series.versions, validFrom)
+    if (!previous) return null
+    const dayBefore = dayjs(validFrom).subtract(1, 'day').format('YYYY-MM-DD')
+    if (!previous.valid_to || previous.valid_to >= validFrom) {
+      return t('pages.tariffs.versions.closesPrevious', { date: formatShortDate(dayBefore, settings) })
+    }
+    if (previous.valid_to === dayBefore) return null
+    const gapStart = dayjs(previous.valid_to).add(1, 'day').format('YYYY-MM-DD')
+    return t('pages.tariffs.versions.gapRemains', { range: validityRange(gapStart, dayBefore, settings) })
+  }
+
+  const hint = scheduleHint()
   const fixedAmount = Number(fixedPrice)
-  const resultingPrices = isPercentage
+  const resultingPrices = isFixedShare
+    ? fixedShareText(t, producerShare ? Number(producerShare) : '—', localFloor, includeAddOns, Number(priceCap))
+    : isPercentage
     ? `${periods.map(period => period.percentage || '—').join(' / ')} %`
     : usesPeriods ? formatBandPrices(periods, t) : (fixedPrice.trim() && Number.isFinite(fixedAmount) ? formatChf(fixedAmount) : '—')
-  const closingDate = kind === 'new-version' ? closesPreviousOn(source, validFrom) : null
   const submitDisabled = isPending
     || (kind === 'rename' && (!name.trim() || name.trim() === series.name))
     || (kind === 'duplicate' && (!name.trim() || !validFrom))
@@ -286,17 +332,7 @@ export function TariffVersionForm({
           </label>
         )}
 
-        {kind === 'new-version' && (
-          <p className="muted grid-span-full m-0">
-            {closingDate
-              ? t('pages.tariffs.versions.closesPrevious', {
-                date: formatShortDate(closingDate, settings),
-              })
-              : t('pages.tariffs.versions.pickLaterDate', {
-                date: formatShortDate(source.valid_from, settings),
-              })}
-          </p>
-        )}
+        {hint && <p className="muted grid-span-full m-0">{hint}</p>}
 
         {kind === 'new-version' && validFrom && !isDynamic && (
           <p className="muted grid-span-full m-0">
@@ -305,6 +341,21 @@ export function TariffVersionForm({
               prices: resultingPrices,
             })}
           </p>
+        )}
+
+        {kind !== 'rename' && isFixedShare && (
+          <FixedShareFields
+            share={{ value: producerShare, onChange: event => setProducerShare(event.target.value), onInvalid: event => { event.preventDefault(); setCheckShare(true) } }}
+            addOns={{ checked: includeAddOns, onChange: event => setIncludeAddOns(event.target.checked) }}
+            floor={{ checked: localFloor, onChange: event => setLocalFloor(event.target.checked) }}
+            cap={{
+              value: priceCap,
+              onChange: event => setPriceCap(event.target.value),
+              onInvalid: event => { event.preventDefault(); setCapInvalid(true) },
+              onInput: event => { if (event.currentTarget.validity.valid) setCapInvalid(false) },
+            }}
+            invalid={checkShare && !validProducerShare(producerShare)}
+            capInvalid={capInvalid} />
         )}
 
         {kind !== 'rename' && usesFixedPrice && (
@@ -360,11 +411,7 @@ export function TariffVersionForm({
               <div className="tariff-version-price-list">
                 {periods.map((period, index) => (
                   <label key={`${period.period_type}-${index}`} className="tariff-version-price-row">
-                    <span className="tariff-band-name">
-                      {t(`pages.tariffs.periodTypes.${period.period_type}` as Parameters<typeof t>[0], {
-                        defaultValue: period.period_type,
-                      })}
-                    </span>
+                    <span className="tariff-band-name">{formatBandApplies(period, t, dayNames, monthNames)}</span>
                     {isPercentage ? (
                       <>
                         <input

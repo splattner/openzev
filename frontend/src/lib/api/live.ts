@@ -41,7 +41,7 @@ export interface OwnSeriesParams {
   participantId?: string
 }
 
-/** The own-system series of a civil range. Answers 404 while the energy data feature is off. */
+/** Participant device readings for a civil date range. Returns 404 when energy data is disabled. */
 export async function fetchOwnSeries({ zevId, dateFrom, dateTo, bucket, participantId }: OwnSeriesParams): Promise<OwnSeries> {
   const { data } = await api.get<OwnSeries>(`/metering/supplementary/zevs/${zevId}/own-series/`, {
     params: { date_from: dateFrom, date_to: dateTo, bucket, ...(participantId ? { participant_id: participantId } : {}) },

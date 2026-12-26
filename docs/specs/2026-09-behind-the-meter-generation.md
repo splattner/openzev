@@ -119,9 +119,11 @@ field is exposed and writable automatically. Only the validation is added.
 
 ### 4.2 Derived notion: "net-metered participant"
 
-A participant is **net-metered in a window** if, for at least one reading of a
-flagged metering point inside the window, `_distribute_reading` attributes
-that reading to them through a **personal** assignment.
+A participant is **net-metered in a window** if a **personal** assignment
+attributes at least one eligible reading of a flagged meter to them in
+that window. As in billing, a flagged production meter counts only `out`
+and a bidirectional meter counts both directions. This rule applies to
+the dashboards, annual report, participant statement and MCP summary.
 
 - Community-mode assignments never make a participant net-metered. Their
   readings are split by weight, so no single participant's rate is distorted
@@ -130,20 +132,10 @@ that reading to them through a **personal** assignment.
   The rate is suppressed rather than partially shown, because a partial rate is
   still misleading.
 
-Implement this once, as a helper in `metering/analytics.py`:
-
-```python
-def net_metered_participant_ids(windows, readings_qs) -> set[str]:
-    """Participants who personally held a meter with generation behind it
-    for at least one reading in ``readings_qs``."""
-```
-
-It collects the flagged metering-point ids among `readings_qs`
-(`MeteringPoint.objects.filter(id__in=..., has_behind_meter_generation=True)`),
-then resolves `windows.assignment_at(mp, ts)` for each distinct `(mp, ts)` of
-those meters with `allocation_mode == PERSONAL`. One query per flagged meter
-over its distinct timestamps is acceptable. Short-circuit with no extra
-queries when the ZEV has no flagged meter, which will be the common case.
+`metering.analytics.net_metered_participant_ids` takes eligible readings
+and resolves `windows.assignment_at(mp, ts)` for each distinct meter and
+timestamp on flagged meters. The annual report applies the same rule in
+SQL (ADR 0043).
 
 ## 5. API contracts
 
@@ -161,7 +153,7 @@ meaning and type, except the per-participant rates listed below, which become
 - Each `participant_stats[]` entry gains
   `has_behind_meter_generation: boolean` (§4.2).
 - Top level gains `zev_has_behind_meter_generation: boolean`: true when any
-  metering point with readings in `qs` is flagged.
+  metering point with eligible readings in `qs` is flagged.
 - kWh fields are unchanged.
 
 ### 5.3 Participant dashboard (`participant_dashboard_summary`)
@@ -178,7 +170,7 @@ meaning and type, except the per-participant rates listed below, which become
   `true`, `self_sufficiency_rate` is `null`. `from_zev_kwh` and the savings
   are unchanged.
 - Top level gains `has_behind_meter_generation: boolean`: any flagged meter
-  had readings in the year.
+  had eligible readings in the year.
 - `totals`, `previous_totals`, and `months` are unchanged.
 
 ### 5.5 Annual statement (participant PDF)

@@ -131,7 +131,7 @@ def build_populated_zev(owner, *, name="Transfer ZEV", meter_prefix="TR"):
     )
     InvoiceItem.objects.create(
         invoice=invoice, item_type=InvoiceItem.ItemType.LOCAL_ENERGY,
-        description="Solar energy", quantity_kwh=Decimal("100.0000"),
+        description="Solar energy", quantity_kwh=Decimal("100.0000"), is_local_sale=False,
         unit_price_chf=Decimal("0.42000"), total_chf=Decimal("42.00"),
     )
     Invoice.objects.filter(pk=invoice.pk).update(approved_at=datetime(2026, 2, 2, 8, 0, tzinfo=timezone.utc))
@@ -373,6 +373,90 @@ class RoundTripTests(TestCase):
             MeterReading.objects.filter(metering_point__zev=imported).count(), 3
         )
 
+    def set_structured_reference(self):
+        invoice = self.source.invoices.get()
+        invoice.payment_iban = self.source.bank_iban
+        invoice.reference_type = "SCOR"
+        invoice.payment_reference = "RF18539007547034"
+        invoice.issuer = {"iban": self.source.bank_iban}
+        invoice.save()
+        return invoice
+
+    def test_structured_reference_round_trip(self):
+        self.source.scor_enabled = True
+        self.source.qr_creditor_number = "001234"
+        self.source.save(update_fields=["scor_enabled", "qr_creditor_number"])
+        invoice = self.set_structured_reference()
+        imported = Zev.objects.get(pk=self._import()["zev_id"])
+        copied = imported.invoices.get()
+        self.assertEqual((copied.reference_type, copied.payment_reference, copied.issuer), (
+            invoice.reference_type, invoice.payment_reference, invoice.issuer,
+        ))
+        self.assertTrue(imported.scor_enabled)
+        self.assertEqual(imported.qr_creditor_number, "001234")
+        self.assertEqual(copied.payment_iban, invoice.payment_iban)
+
+    def test_draft_reference_tracks_the_imported_issuer(self):
+        invoice = self.set_structured_reference()
+        invoice.status = InvoiceStatus.DRAFT
+        invoice.issuer["party"] = str(invoice.participant.party_id)
+        invoice.save(update_fields=["status", "issuer"])
+        imported = Zev.objects.get(pk=self._import()["zev_id"])
+        draft = imported.invoices.get()
+        self.assertEqual(draft.issuer["party"], str(draft.participant.party_id))
+        self.assertEqual(draft.payment_reference, invoice.payment_reference)
+
+    def test_an_import_cannot_duplicate_a_reference_on_an_existing_account(self):
+        invoice = self.set_structured_reference()
+        raw = export_to_bytes(self.source, ["zev", "participants", "invoices"])
+        with self.assertRaises(ImportFailed) as failure:
+            self._import(raw)
+        self.assertIn("already uses this payment reference", str(failure.exception.errors))
+        self.assertEqual(failure.exception.errors[0]["diagnostics"]["__all__"], [
+            {"code": "duplicate_payment_reference", "params": {}},
+        ])
+        self.assertEqual(Invoice.objects.filter(payment_reference=invoice.payment_reference).count(), 1)
+
+    def test_legacy_settings_without_scor_keep_it_disabled(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            settings = json.loads(archive.read("zev.json"))
+        del settings["scor_enabled"]
+        legacy = as_format_version(raw, 15, replace={"zev.json": settings})
+
+        imported = Zev.objects.get(pk=self._import(legacy)["zev_id"])
+        self.assertFalse(imported.scor_enabled)
+
+    def test_archived_payment_data_must_match_the_account_and_issuer(self):
+        self.set_structured_reference()
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            row, = json.loads(archive.read("invoices.json"))
+        for changes, expected in [
+            ({"payment_reference": "RF17539007547034"}, "Invalid payment reference"),
+            ({"reference_type": "QRR"}, "Invalid payment reference"),
+            ({"issuer": {"iban": "CH4431999123000889012"}}, "must match"),
+        ]:
+            with self.subTest(changes=changes):
+                altered = rewrite_archive(raw, replace={"invoices.json": [{**row, **changes}]})
+                with self.assertRaises(ImportFailed) as failure:
+                    self._import(altered)
+                self.assertIn(expected, str(failure.exception.errors))
+
+    def test_legacy_reference_fields_can_only_be_absent_in_older_archives(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            invoices = json.loads(archive.read("invoices.json"))
+        for field in ("payment_reference", "reference_type", "payment_iban"):
+            del invoices[0][field]
+        without_references = rewrite_archive(raw, replace={"invoices.json": invoices})
+        with self.assertRaises(ImportFailed) as failure:
+            self._import(without_references)
+        self.assertIn("Missing reference fields", str(failure.exception.errors))
+        imported = self._import(as_format_version(without_references, 15))
+        invoice = Invoice.objects.get(zev_id=imported["zev_id"])
+        self.assertEqual((invoice.reference_type, invoice.payment_reference, invoice.payment_iban), ("NON", "", ""))
+
     def test_an_imported_invoice_reports_no_document(self):
         """The PDF does not travel, so its status must not either.
 
@@ -461,6 +545,7 @@ class RoundTripTests(TestCase):
         self.assertEqual(invoice.invoice_number, "TRF-00002")
         self.assertEqual(invoice.total_chf, Decimal("45.36"))
         self.assertEqual(invoice.items.count(), 1)
+        self.assertIs(invoice.items.get().is_local_sale, False)
         self.assertFalse(invoice.pdf_file)
 
     def test_the_local_sale_figures_behind_the_producer_uplift_round_trip(self):
@@ -613,7 +698,7 @@ class RejectedArchiveTests(TestCase):
             archive.writestr("zev.json", b"{}")
         with self.assertRaises(ArchiveError) as ctx:
             self._import(buffer.getvalue())
-        self.assertIn("not an OpenZEV export", str(ctx.exception))
+        self.assertIn("not an openZEV export", str(ctx.exception))
 
     def test_an_unknown_format_version_fails_loudly(self):
         """Better than importing something half-understood."""
@@ -923,6 +1008,9 @@ class RejectedArchiveTests(TestCase):
         invoice = {
             "participant_id": participants[0]["id"],
             "invoice_number": "REJ-00001",
+            "reference_type": "NON",
+            "payment_reference": "",
+            "payment_iban": "",
             "reading_impacts": [],
             "period_start": "2026-01-01",
             "period_end": "2026-01-31",
@@ -988,6 +1076,21 @@ class RejectedArchiveTests(TestCase):
         with self.assertRaises(ArchiveError) as ctx:
             self._import(raw)
         self.assertIn("source_zev", str(ctx.exception))
+
+    def test_reversed_participant_dates_reject_the_archive(self):
+        raw = self._archive()
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            participants = json.loads(archive.read("participants.json"))
+        participants[0].update(valid_from="2026-06-10", valid_to="2026-06-01")
+        raw = rewrite_archive(raw, replace={"participants.json": participants})
+
+        with self.assertRaises(ImportFailed) as ctx:
+            self._import(raw)
+        self.assertTrue(any(
+            entry["section"] == "participants" and "valid_to" in entry["errors"]
+            for entry in ctx.exception.errors
+        ))
+        self.assertFalse(Zev.objects.filter(access_grants__user=self.importer).exists())
 
     def test_duplicate_participant_source_ids_are_rejected(self):
         """Two participants sharing an archive id would silently rewire every
@@ -1106,6 +1209,21 @@ class DynamicTariffTransferTests(TestCase):
         cls.owner = make_user("dyn_owner", UserRole.USER)
         cls.importer = make_user("dyn_importer", UserRole.ADMIN)
 
+    def test_fixed_share_settings_survive_transfer(self):
+        zev = create_managed_zev(name="Fixed share", owner=self.owner)
+        Tariff.objects.create(
+            zev=zev, name="Solar", billing_mode=BillingMode.FIXED_SHARE,
+            energy_type=EnergyType.LOCAL, valid_from=date(2026, 1, 1),
+            producer_share_percent=Decimal("12.34"), include_feed_in_add_ons=True, local_zero_floor=True,
+            grid_price_cap_percent=Decimal("80"),
+        )
+        result = import_archive(io.BytesIO(export_and_clear(zev)), owner=self.importer)
+        restored = Tariff.objects.get(zev_id=result["zev_id"])
+        self.assertEqual(restored.producer_share_percent, Decimal("12.34"))
+        self.assertTrue(restored.include_feed_in_add_ons)
+        self.assertTrue(restored.local_zero_floor)
+        self.assertEqual(restored.grid_price_cap_percent, Decimal("80"))
+
     def _zev_with_dynamic_tariff(self):
         from tariffs.dynamic.models import DynamicTariffSource
 
@@ -1197,6 +1315,19 @@ class DynamicTariffTransferTests(TestCase):
         restored = Zev.objects.get(pk=result["zev_id"])
         evidence = restored.invoices.get(invoice_number=invoice.invoice_number).dynamic_evidence
         self.assertCountEqual(evidence.values_list("source_id", flat=True), [market.pk, reference.pk])
+
+    def test_format_14_preserves_tariff_confirmation_without_anonymisation_markers(self):
+        raw, tariff, *_ = self._premium_archive()
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            participants = json.loads(archive.read("participants.json"))
+        for participant in participants:
+            del participant["anonymized_at"]
+        legacy = as_format_version(raw, 14, replace={"participants.json": participants})
+
+        result = import_archive(io.BytesIO(legacy), owner=self.importer, sections=["participants", "tariffs"])
+        restored = Zev.objects.get(pk=result["zev_id"])
+        self.assertTrue(restored.tariffs.get(name=tariff.name).feed_in_settlement_confirmed)
+        self.assertEqual(restored.participants.filter(anonymized_at__isnull=True).count(), len(participants))
 
     def _format_13(self, raw):
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
@@ -1438,15 +1569,9 @@ class SchemaParityTests(TestCase):
     # The participant layout of formats 1–4, which no current model matches.
     UNCHECKED_FIELD_LISTS = {"LEGACY_PARTICIPANT_FIELDS"}
 
-    # Fields that travel through dedicated keys instead of the field lists:
-    # surrogate ids (top-level "id" and nested "participant_id"), ownership and
-    # audit plumbing (FKs to the ZEV, user, or parent row, created/updated
-    # stamps), and pdf_file (deliberately not archived — PDFs are regenerated).
-    #
-    # participant_invoice_access is excluded for the reason stated above
-    # ZEV_FIELDS: an import must never grant anybody access to anything, and
-    # that flag serves invoice data without a login. An operator turns it on
-    # deliberately, per instance.
+    # Exclude IDs and parent references represented separately, audit fields
+    # and local file paths. The optional invoice_pdfs section carries PDF bytes.
+    # Keep participant_invoice_access off until the operator enables it.
     FIELDS_EXCLUDED_FROM_ARCHIVE = {
         "DYNAMIC_SOURCE_FIELDS": {
             "id",
@@ -1473,7 +1598,7 @@ class SchemaParityTests(TestCase):
         # ``sort_name`` is derived on save; a party, a role and a participant
         # point at each other through archive ids (``id``, ``party_id``).
         # ``user`` is an account reference: accounts never travel.
-        "PARTY_FIELDS": {"id", "zev", "user", "sort_name", "created_at", "updated_at"},
+        "PARTY_FIELDS": {"id", "zev", "user", "team", "sort_name", "created_at", "updated_at"},
         # A role and a metering point point at their building through the
         # archive id ``building_id`` (format 6).
         "PARTY_ROLE_FIELDS": {"id", "zev", "party", "building", "created_at", "updated_at"},
@@ -1494,6 +1619,7 @@ class SchemaParityTests(TestCase):
             "participant",
             "pdf_file",
             "pdf_status",
+            "pdf_pending_until",
             "created_at",
             "updated_at",
         },
@@ -1502,7 +1628,8 @@ class SchemaParityTests(TestCase):
         "PAYMENT_FIELDS": {"id", "invoice", "created_by", "created_at"},
         # Nested under its invoice; the PDF travels in ``invoice_pdfs``.
         "CREDIT_FIELDS": {
-            "id", "zev", "participant", "source_invoice", "pdf_file", "pdf_status", "created_by",
+            "id", "zev", "participant", "source_invoice", "pdf_file", "pdf_status", "pdf_pending_until",
+            "created_by",
         },
         # Nested under the invoice that used the credit; the credit travels by ``credit_number``.
         "CREDIT_APPLICATION_FIELDS": {"id", "credit", "invoice"},

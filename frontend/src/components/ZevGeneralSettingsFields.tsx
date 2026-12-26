@@ -1,10 +1,11 @@
 import { TextInput } from '@mantine/core'
+import { useId } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { CivilDateInput } from './CivilDateInput'
 import { BILLING_INTERVAL_OPTIONS, ZEV_TYPE_OPTIONS } from '../lib/options'
 import type { ZevInput } from '../types/api'
-import { isValidIban, normalizeIban } from '../lib/iban'
+import { isValidIban, normalizeIban, swissPaymentAccount } from '../lib/iban'
 import { GridOperatorField } from '../features/zev/GridOperatorField'
 import { GridOperatorSuggestion } from '../features/zev/GridOperatorSuggestion'
 
@@ -13,28 +14,22 @@ type ZevSettingsFieldGroup = 'general' | 'billing' | 'documents'
 type ZevGeneralSettingsFieldsProps = {
     form: ZevInput
     onChange: (patch: Partial<ZevInput>) => void
-    /** Which hub tab's sections to render (ZEV settings hub, phase 3):
-     * general = identity + grid connection, billing = invoicing + payment,
-     * documents = contract/tariff notes. */
+    /** Omit to show all sections. Settings tabs each request one group. */
     group?: ZevSettingsFieldGroup
-    /** The ZEV being edited, when there is one — enables the grid-operator
-     * suggestion's "test this URL" step, which needs an id to fetch against.
-     * Undefined for the create-ZEV form, which has none yet. */
+    /** Testing a grid operator URL requires an existing ZEV ID. */
     zevId?: string
-    /** Disabled-ZEV owner view: values stay visible but nothing is editable. */
     readOnly?: boolean
     /** Translated inline validation messages by draft field; cleared per field on edit. */
     fieldErrors?: Record<string, string>
 }
 
-/**
- * Sections of the ZEV settings form, tagged with the settings-hub tab that
- * renders them (phase 3). Default renders everything (legacy single-form
- * consumers) — the hub passes `group` per tab.
- */
 export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnly = false, fieldErrors = {} }: ZevGeneralSettingsFieldsProps) {
     const { t } = useTranslation()
     const liveIbanInvalid = (form.bank_iban ?? '').trim() !== '' && !isValidIban(form.bank_iban ?? '')
+
+    const paymentAccount = swissPaymentAccount(form.bank_iban ?? '')
+    const scorLabelId = useId()
+    const scorHintId = `${scorLabelId}-hint`
 
     function describeInvalid(field: string): { 'aria-invalid': true; 'aria-describedby': string } | Record<string, never> {
         if (!fieldErrors[field]) {
@@ -42,6 +37,8 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
         }
         return { 'aria-invalid': true, 'aria-describedby': `zev-settings-field-${field}-error` }
     }
+
+    const scorError = describeInvalid('scor_enabled')
 
     function inlineError(field: string) {
         if (!fieldErrors[field]) {
@@ -56,7 +53,6 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
 
     return (
         <div className="page-stack zev-general-settings-fields">
-            {/* General ZEV Settings (identity) */}
             {(!group || group === 'general') && (
             <div className="form-section">
                 <div className="inline-form grid grid-3">
@@ -103,11 +99,10 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                 </div>
             </div>
             )}
-            {/* Grid Connection */}
             {(!group || group === 'general') && (
             <div className="form-section">
                 <p className="form-section-header">{t('pages.zevSettings.sections.gridConnection')}</p>
-                <div className="inline-form grid grid-2 align-start">
+                <div className="inline-form grid grid-2 align-baseline">
                     <div data-zev-field="postal_code">
                     <TextInput
                         label={t('pages.zevSettings.fields.postalCode')}
@@ -260,7 +255,7 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                         />
                         {inlineError('credit_note_prefix')}
                     </label>
-                    <label data-zev-field="itemize_tariff_bands" className="checkbox-row align-start grid-span-full">
+                    <label data-zev-field="itemize_tariff_bands" className="checkbox-row grid-span-full">
                         <input
                             type="checkbox"
                             checked={form.itemize_tariff_bands ?? false}
@@ -274,7 +269,7 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                             {inlineError('itemize_tariff_bands')}
                         </span>
                     </label>
-                    <label data-zev-field="participant_invoice_access" className="checkbox-row align-start grid-span-full">
+                    <label data-zev-field="participant_invoice_access" className="checkbox-row grid-span-full">
                         <input
                             type="checkbox"
                             checked={form.participant_invoice_access ?? false}
@@ -342,6 +337,45 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                     </label>
                 </div>
                 <small className="muted">{t('pages.zevSettings.fields.bankIbanHint')}</small>
+                {paymentAccount === 'ordinary' && (
+                    <label className="checkbox-row" data-zev-field="scor_enabled">
+                        <input
+                            type="checkbox"
+                            checked={form.scor_enabled ?? false}
+                            disabled={readOnly}
+                            aria-labelledby={scorLabelId}
+                            aria-invalid={scorError['aria-invalid']}
+                            aria-describedby={scorError['aria-describedby']
+                                ? `${scorHintId} ${scorError['aria-describedby']}`
+                                : scorHintId}
+                            onChange={(event) => onChange({ scor_enabled: event.target.checked })}
+                        />
+                        <span className="checkbox-row-text">
+                            <span id={scorLabelId}>{t('pages.zevSettings.fields.scorEnabled')}</span>
+                            <small className="muted" id={scorHintId}>
+                                {t('pages.zevSettings.fields.scorEnabledHint')}
+                            </small>
+                            {inlineError('scor_enabled')}
+                        </span>
+                    </label>
+                )}
+                {paymentAccount === 'qr' && <small className="muted">{t('pages.zevSettings.fields.qrAccountHint')}</small>}
+                {(paymentAccount === 'qr' || form.qr_creditor_number) && (
+                    <label data-zev-field="qr_creditor_number">
+                        <span>{t('pages.zevSettings.fields.qrCreditorNumber')}</span>
+                        <input
+                            name="qr_creditor_number"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={form.qr_creditor_number ?? ''}
+                            disabled={readOnly}
+                            {...describeInvalid('qr_creditor_number')}
+                            onChange={(event) => onChange({ qr_creditor_number: event.target.value })}
+                        />
+                        <small className="muted">{t('pages.zevSettings.fields.qrCreditorHint')}</small>
+                        {inlineError('qr_creditor_number')}
+                    </label>
+                )}
             </div>
 
             <div className="form-section">
@@ -370,12 +404,14 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                             <option value="registered">{t('pages.zevSettings.fields.vatModeRegistered')}</option>
                             <option value="inclusive">{t('pages.zevSettings.fields.vatModeInclusive')}</option>
                         </select>
-                        {form.vat_mode === 'inclusive' && <small className="muted">{t('pages.zevSettings.fields.vatModeHint')}</small>}
-                        {inlineError('vat_mode')}
-                        {/* A vat_number violation with a hidden number field
-                            (mode other than registered) surfaces here so it
-                            is always visible next to its fix. */}
-                        {form.vat_mode !== 'registered' && inlineError('vat_number')}
+                        <span className="field-messages">
+                            {form.vat_mode === 'inclusive' && <small className="muted">{t('pages.zevSettings.fields.vatModeHint')}</small>}
+                            {inlineError('vat_mode')}
+                            {/* A vat_number violation with a hidden number field
+                                (mode other than registered) surfaces here so it
+                                is always visible next to its fix. */}
+                            {form.vat_mode !== 'registered' && inlineError('vat_number')}
+                        </span>
                     </label>
                     <label data-zev-field="invoice_rounding">
                         <span>{t('pages.zevSettings.fields.invoiceRounding')}</span>
@@ -388,8 +424,10 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                             <option value="none">{t('pages.zevSettings.fields.invoiceRoundingNone')}</option>
                             <option value="five_rappen">{t('pages.zevSettings.fields.invoiceRoundingFiveRappen')}</option>
                         </select>
-                        <small className="muted">{t('pages.zevSettings.fields.invoiceRoundingHint')}</small>
-                        {inlineError('invoice_rounding')}
+                        <span className="field-messages">
+                            <small className="muted">{t('pages.zevSettings.fields.invoiceRoundingHint')}</small>
+                            {inlineError('invoice_rounding')}
+                        </span>
                     </label>
                     {form.vat_mode === 'registered' && (
                         <label data-zev-field="vat_number">
@@ -408,7 +446,6 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
             </>
             )}
 
-            {/* Contract PDF and internal notes (documents tab) */}
             {(!group || group === 'documents') && (
             <>
             <div className="form-section">

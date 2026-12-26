@@ -54,7 +54,7 @@ export function MeteringAssignmentFormModal({
             required
           >
             <option value="">{t('pages.meteringPoints.assignForm.selectParticipant')}</option>
-            {participants.map((participant) => (
+            {participants.filter((participant) => !participant.anonymized_at).map((participant) => (
               <option key={participant.id} value={participant.id}>
                 {formatParticipantName(participant)}
               </option>

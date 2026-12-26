@@ -62,16 +62,18 @@ class _DstDayCase(TestCase):
             metering_point=self.meter, participant=self.participant, **kwargs,
         )
 
-    def read(self, ts, kwh="0.25", resolution=ReadingResolution.FIFTEEN_MIN):
-        return MeterReading.objects.create(
-            metering_point=self.meter, timestamp=ts, energy_kwh=Decimal(kwh),
-            direction=ReadingDirection.IN, resolution=resolution,
-        )
+    def add_readings(self, stamps, *, kwh="0.25", resolution=ReadingResolution.FIFTEEN_MIN):
+        MeterReading.objects.bulk_create([
+            MeterReading(
+                metering_point=self.meter, timestamp=ts, energy_kwh=Decimal(kwh),
+                direction=ReadingDirection.IN, resolution=resolution,
+            )
+            for ts in stamps
+        ])
 
     def fill_day(self, day, **kwargs):
         slots = list(_real_slots(day))
-        for ts in slots:
-            self.read(ts, **kwargs)
+        self.add_readings(slots, **kwargs)
         return slots
 
 
@@ -121,8 +123,7 @@ class HourlyProfileDstDayTests(_DstDayCase):
         self.assign()
         slots = list(_real_slots(AUTUMN, step=timedelta(hours=1)))
         self.assertEqual(len(slots), 25)
-        for ts in slots:
-            self.read(ts, kwh="1", resolution=ReadingResolution.HOURLY)
+        self.add_readings(slots, kwh="1", resolution=ReadingResolution.HOURLY)
 
         grid = self.profile(AUTUMN, AUTUMN)
 
@@ -134,7 +135,7 @@ class HourlyProfileDstDayTests(_DstDayCase):
         self.assign(valid_to=AUTUMN)
         self.fill_day(AUTUMN)
         # 00:00 CET on 26 October is the next civil day, after the move-out.
-        self.read(_utc(2026, 10, 25, 23, 0))
+        self.add_readings([_utc(2026, 10, 25, 23, 0)])
 
         grid = self.profile(AUTUMN, AUTUMN)
 
@@ -217,7 +218,7 @@ class DataQualityDstDayTests(_DstDayCase):
         self.fill_day(AUTUMN)
         # 00:00 CET on 26 October (23:00Z) is after the move-out; the last slot
         # of the 25th (23:45 CET = 22:45Z) is not.
-        self.read(_utc(2026, 10, 25, 23, 0))
+        self.add_readings([_utc(2026, 10, 25, 23, 0)])
 
         status = self.status(AUTUMN, AUTUMN + timedelta(days=1))
 
@@ -229,7 +230,7 @@ class DataQualityDstDayTests(_DstDayCase):
         self.assign(valid_from=SPRING)
         self.fill_day(SPRING)
         # 23:45 CET on 28 March (22:45Z) is before the move-in.
-        self.read(_utc(2026, 3, 28, 22, 45))
+        self.add_readings([_utc(2026, 3, 28, 22, 45)])
 
         status = self.status(SPRING - timedelta(days=1), SPRING)
 

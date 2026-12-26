@@ -12,14 +12,14 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import FileResponse
 from config.http import sanitize_filename
-from config.query_params import parse_optional_uuid
+from config.query_params import parse_limit, parse_optional_uuid
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from audit.models import AuditEventStatus
-from audit.services import record_audit_event
+from audit.services import record_audit_event, record_audit_event_best_effort
 from zev import access
 from zev.models import Zev
 
@@ -29,7 +29,7 @@ from .exporters import (
     validate_export,
 )
 from .models import ExportJob, ExportJobStatus, ExportType
-from .scope import can_request, matches_binding, scoped_jobs
+from .scope import can_request, lock_export_participant, matches_binding, scoped_jobs
 from .serializers import ExportJobSerializer
 from .tasks import run_export_job
 
@@ -55,7 +55,7 @@ def _zev_or_error(request, zev_id, export_type) -> tuple[Zev | None, Response | 
     return zev, None
 
 
-def _get_owned_job_or_error(request, job_id) -> tuple[ExportJob | None, Response | None]:
+def _get_owned_job_or_error(request, job_id, *, for_download=False) -> tuple[ExportJob | None, Response | None]:
     """Even admins can only access their own jobs."""
     try:
         job = ExportJob.objects.select_related("zev", "requester").get(pk=job_id)
@@ -63,6 +63,10 @@ def _get_owned_job_or_error(request, job_id) -> tuple[ExportJob | None, Response
         return None, Response({"error": "Export job not found."}, status=status.HTTP_404_NOT_FOUND)
     if job.requester_id != request.user.id:
         return None, Response({"error": "Export job not found."}, status=status.HTTP_404_NOT_FOUND)
+    if for_download and job.export_type == ExportType.PARTICIPANT_DATA:
+        if not lock_export_participant(job.zev_id, job.participant_id):
+            return None, Response({"error": "Export job not found."}, status=status.HTTP_404_NOT_FOUND)
+        access.refresh_write_access(job.requester, job.zev)
     if not can_request(job.requester, job.zev, job.export_type):
         return None, Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
     if not matches_binding(job) or not scoped_jobs(job.requester).filter(pk=job.pk).exists():
@@ -94,11 +98,7 @@ class ExportJobView(APIView):
             queryset = queryset.filter(zev_id=zev_id)
         if participant_id is not None:
             queryset = queryset.filter(export_type=ExportType.PARTICIPANT_DATA, participant_id=participant_id)
-        try:
-            limit = max(1, min(int(request.query_params.get("limit", 20)), 100))
-        except (TypeError, ValueError):
-            limit = 20
-
+        limit = parse_limit(request.query_params.get("limit"), default=20)
         if participant_id is not None:
             jobs = queryset.filter(params={"participant_id": str(participant_id)})[:limit]
         else:
@@ -134,77 +134,98 @@ class ExportJobView(APIView):
                 data["code"] = exc.code
             return Response(data, status=status.HTTP_400_BAD_REQUEST)
 
-        # A concurrent request can still create a duplicate.
-        active_jobs = ExportJob.objects.filter(
-            export_type=export_type, zev=zev, requester=request.user,
-            status__in=[ExportJobStatus.QUEUED, ExportJobStatus.RUNNING],
-        ).order_by("-created_at")
-        if export_type == ExportType.PARTICIPANT_DATA:
-            existing = active_jobs.filter(participant_id=cleaned_params["participant_id"], params=cleaned_params).first()
-        else:
-            existing = next((job for job in active_jobs.iterator() if job.params == cleaned_params), None)
-        if existing is not None:
-            return Response(
-                {
-                    "detail": "Export already queued.",
-                    "job": ExportJobSerializer(existing).data,
-                },
-                status=status.HTTP_202_ACCEPTED,
-            )
-
-        job = ExportJob.objects.create(
-            export_type=export_type,
-            zev=zev,
-            requester=request.user,
-            params=cleaned_params,
-            participant_id=cleaned_params.get("participant_id") if export_type == ExportType.PARTICIPANT_DATA else None,
-        )
-        definition = EXPORT_DEFINITIONS[job.export_type]
+        definition = EXPORT_DEFINITIONS[export_type]
         action_prefix = definition.audit_prefix
         category = definition.audit_category
-        try:
-            record_audit_event(
-                request=request,
-                action_category=category,
-                action_type=f"{action_prefix}.created",
-                target_type="exports.ExportJob",
-                target=job,
-                target_id=str(job.pk),
-                target_display=definition.display_for(zev, cleaned_params),
-                summary=definition.created_summary_for(zev, cleaned_params),
-                status=AuditEventStatus.QUEUED,
-                metadata=definition.audit_metadata_for(cleaned_params),
-            )
-        except Exception:  # noqa: BLE001 - a lost audit line must not drop the job
-            logger.exception("Export creation audit event could not be recorded")
+        # Formatted before the job exists: an error here must not leave a job that is never enqueued.
+        display = definition.display_for(zev, cleaned_params)
+        created_summary = definition.created_summary_for(zev, cleaned_params)
+        audit_metadata = definition.audit_metadata_for(cleaned_params)
 
-        # The row is committed (autocommit) before enqueueing. If the broker
-        # is down the task cannot be delivered: mark the job failed so the
-        # user sees a real error and the sweep does not later "recover" a job
-        # that was never actually queued.
-        try:
-            transaction.on_commit(lambda: run_export_job.delay(str(job.pk)))
-        except Exception:  # noqa: BLE001
-            logger.exception("Export job %s could not be enqueued", job.pk)
-            ExportJob.objects.filter(pk=job.pk).update(
+        with transaction.atomic():
+            active_jobs = ExportJob.objects.filter(
+                export_type=export_type, zev=zev, requester=request.user,
+                status__in=[ExportJobStatus.QUEUED, ExportJobStatus.RUNNING],
+            ).order_by("-created_at")
+            if export_type == ExportType.PARTICIPANT_DATA:
+                # Hold the membership lock until the job is created or reused.
+                if not lock_export_participant(zev.pk, cleaned_params["participant_id"]):
+                    return Response(
+                        {"error": "Participant not found in this ZEV.", "code": "participant_unavailable"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                # Management access may have changed while waiting.
+                access.refresh_write_access(request.user, zev)
+                if not can_request(request.user, zev, export_type):
+                    return Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
+                existing = active_jobs.filter(participant_id=cleaned_params["participant_id"], params=cleaned_params).first()
+            else:
+                existing = next((job for job in active_jobs.iterator() if job.params == cleaned_params), None)
+            if existing is not None:
+                return Response(
+                    {
+                        "detail": "Export already queued.",
+                        "job": ExportJobSerializer(existing).data,
+                    },
+                    status=status.HTTP_202_ACCEPTED,
+                )
+
+            job = ExportJob.objects.create(
+                export_type=export_type,
+                zev=zev,
+                requester=request.user,
+                params=cleaned_params,
+                participant_id=cleaned_params.get("participant_id") if export_type == ExportType.PARTICIPANT_DATA else None,
+            )
+        record_audit_event_best_effort(
+            log_extra={"job_id": job.pk, "zev_id": zev.pk},
+            request=request,
+            action_category=category,
+            action_type=f"{action_prefix}.created",
+            target_type="exports.ExportJob",
+            target=job,
+            target_id=str(job.pk),
+            target_display=display,
+            summary=created_summary,
+            status=AuditEventStatus.QUEUED,
+            metadata=audit_metadata,
+        )
+
+        enqueue_failed = False
+
+        def enqueue():
+            nonlocal enqueue_failed
+            try:
+                run_export_job.delay(str(job.pk))
+                return
+            except Exception:  # noqa: BLE001
+                logger.exception("Export job %s could not be enqueued", job.pk)
+                enqueue_failed = True
+
+            # Revocation or a worker may already have moved the job out of the queue.
+            updated = ExportJob.objects.filter(pk=job.pk, status=ExportJobStatus.QUEUED).update(
                 status=ExportJobStatus.FAILED,
                 error_message=_ENQUEUE_FAILED_MESSAGE[:500],
             )
-            try:
-                record_audit_event(
-                    request=request,
-                    action_category=category,
-                    action_type=f"{action_prefix}.failed",
-                    target_type="exports.ExportJob",
-                    target=job,
-                    target_id=str(job.pk),
-                    target_display=definition.display_for(zev, cleaned_params),
-                    summary=definition.enqueue_failed_summary_for(zev, cleaned_params),
-                    status=AuditEventStatus.FAILED,
-                    metadata={"error": "enqueue failed"},
-                )
-            except Exception:  # noqa: BLE001
-                logger.exception("Enqueue-failure audit event could not be recorded")
+            if not updated:
+                return
+            record_audit_event_best_effort(
+                log_extra={"job_id": job.pk, "zev_id": zev.pk},
+                request=request,
+                action_category=category,
+                action_type=f"{action_prefix}.failed",
+                target_type="exports.ExportJob",
+                target=job,
+                target_id=str(job.pk),
+                target_display=display,
+                summary=definition.enqueue_failed_summary_for(zev, cleaned_params),
+                status=AuditEventStatus.FAILED,
+                metadata={"error": "enqueue failed"},
+            )
+
+        # An outer transaction can defer the callback beyond this response.
+        transaction.on_commit(enqueue)
+        if enqueue_failed:
             return Response(
                 {"error": _ENQUEUE_FAILED_MESSAGE},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -232,12 +253,13 @@ class ExportJobStatusView(APIView):
 
 
 class ExportJobDownloadView(APIView):
-    """Serve the completed artifact, re-checking access and expiry."""
+    """Lock through opening the file and recording the start, then stream outside the transaction."""
 
     permission_classes = [IsAuthenticated]
 
+    @transaction.atomic
     def get(self, request, pk, *args, **kwargs):
-        job, error = _get_owned_job_or_error(request, pk)
+        job, error = _get_owned_job_or_error(request, pk, for_download=True)
         if error:
             return error
         if job.status != ExportJobStatus.COMPLETED:

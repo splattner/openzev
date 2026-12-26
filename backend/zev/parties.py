@@ -6,6 +6,8 @@ document asks who held a role on its own date: an invoice on its
 ``period_end``, a contract on its ``rendered_on``, an annual statement on
 31 December of its year. Writes go through ``assign_role`` / ``end_role``,
 which keep the windows of a single-holder role from overlapping.
+
+``participant_name`` is the short name of a participant's party.
 """
 
 from __future__ import annotations
@@ -16,10 +18,29 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from accounts.models import User
-from allocation.validity import active_on
+from allocation.validity import active_during, active_on
 
 from .access import NO_MANAGER_LEFT, has_manager, lock_zevs, party_accounts
-from .models import MANAGING_ROLES, SINGLE_HOLDER_ROLES, Party, PartyRole, ZevPartyRole
+from .models import MANAGING_ROLES, SINGLE_HOLDER_ROLES, Participant, Party, PartyKind, PartyRole, ZevPartyRole
+
+
+def participant_name(participant: Participant) -> str:
+    """The name for lists, charts and reports: an organisation's own, a person's without the title."""
+    if participant.kind == PartyKind.ORGANISATION:
+        return participant.full_name
+    return f"{participant.first_name} {participant.last_name}".strip()
+
+
+def participant_sort_name(participant: Participant, separator: str) -> str:
+    """An organisation's name, or a person's last and first name."""
+    if participant.kind == PartyKind.ORGANISATION:
+        return participant.full_name
+    return f"{participant.last_name}{separator}{participant.first_name}"
+
+
+def participant_names(participant_ids) -> dict[str, str]:
+    """:func:`participant_name` by ``str(id)``, read in one query."""
+    return {str(p.pk): participant_name(p) for p in Participant.objects.filter(pk__in=participant_ids)}
 
 
 def holders_on(zev, role: str, day: date):
@@ -41,7 +62,20 @@ def holder_on(zev, role: str, day: date) -> Party | None:
 
 def issuer_on(zev, day: date) -> Party | None:
     """Whom ``zev``'s documents dated ``day`` are from, or ``None``."""
-    return holder_on(zev, PartyRole.ISSUER, day)
+    return issuers_on(zev, {day})[day]
+
+
+def issuers_on(zev, days: set[date]) -> dict[date, Party | None]:
+    """Resolve all billing dates in one query, including both ends of each term."""
+    if not days:
+        return {}
+    roles = active_during(
+        ZevPartyRole.objects.filter(zev=zev, role=PartyRole.ISSUER), min(days), max(days),
+    ).select_related("party").order_by("-valid_from")
+    return {
+        day: next((row.party for row in roles if row.valid_from <= day and (not row.valid_to or day <= row.valid_to)), None)
+        for day in days
+    }
 
 
 def representative_on(zev, day: date) -> Party | None:
@@ -72,11 +106,13 @@ def lock_role_assignment(zev, party, role):
     if role in MANAGING_ROLES:
         lock_zevs(zev)
     rows = list(ZevPartyRole.objects.select_for_update().filter(zev=zev, role=role).order_by("valid_from"))
+    try:
+        party.refresh_from_db(from_queryset=Party.objects.select_for_update())
+    except Party.DoesNotExist as exc:
+        raise ValidationError({"party": "This party no longer exists."}) from exc
+    if party.participations.filter(anonymized_at__isnull=False).exists():
+        raise ValidationError({"party": "An anonymised participant cannot hold a role."})
     if role in MANAGING_ROLES:
-        try:
-            party.refresh_from_db(from_queryset=Party.objects.select_for_update())
-        except Party.DoesNotExist as exc:
-            raise ValidationError({"party": "This party no longer exists."}) from exc
         list(User.objects.locked().filter(pk__in=[user.pk for user in party_accounts(party)]).order_by("pk"))
     return rows
 

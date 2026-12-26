@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { mockApi, type ApiState } from './page-anatomy-fixtures'
+import { fileURLToPath } from 'node:url'
+import { mockApi, refetchOnFocus, type ApiState } from './page-anatomy-fixtures'
 import { DEFAULT_SECTIONS } from '../src/features/zev/transferSections'
 
 const source = {
@@ -77,15 +78,6 @@ async function navigateMounted(page: Page, url: string, replace = true) {
   }, { url, replace })
 }
 
-async function refocusPage(page: Page) {
-  await page.evaluate(() => {
-    for (const value of ['hidden', 'visible']) {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-      window.dispatchEvent(new Event('visibilitychange'))
-    }
-  })
-}
-
 async function checkWidths(page: Page, name: string, outputPath: (name: string) => string) {
   for (const width of [1440, 400]) {
     await page.setViewportSize({ width, height: 900 })
@@ -105,8 +97,13 @@ for (const role of ['admin', 'manager', 'viewer'] as const) {
     const drawer = page.locator('.detail-pane')
     await expect(drawer).toBeVisible()
     await expect(drawer).toContainText('Disabled')
-    await expect(drawer).toContainText('Operator unavailable')
-    // Where the source is fetched from and what it covers are in view.
+    await expect(drawer).toContainText('Prices could not be fetched.')
+    const details = drawer.locator('details', { hasText: 'Technical details' })
+    await expect(details).toHaveJSProperty('open', false)
+    await expect(drawer).not.toContainText(source.last_fetch_error)
+    await details.locator('summary').click()
+    await expect(details).toHaveJSProperty('open', true)
+    await expect(details).toContainText(source.last_fetch_error, { useInnerText: true })
     await expect(drawer).toContainText('Across the platform: 7 tariffs · 3 ZEVs')
     await expect(drawer).toContainText('Stored coverage may contain gaps')
     const operations = drawer.getByRole('link', { name: 'Manage source in platform admin' })
@@ -121,7 +118,8 @@ for (const role of ['admin', 'manager', 'viewer'] as const) {
       await page.getByRole('button', { name: 'New Tariff', exact: true }).click()
       await page.getByRole('button', { name: 'Create a new dynamic source', exact: true }).click()
       // An inline section of the pane's form, not a dialog over it.
-      await expect(page.locator('.tariff-pane-section')).toContainText('URL')
+      const form = drawer.getByRole('region', { name: 'Create a new dynamic source', exact: true })
+      await expect(form.getByRole('textbox', { name: /Dynamic price URL/ })).toBeVisible()
       await expect(page.getByRole('dialog')).toHaveCount(0)
     }
     expect(errors).toEqual([])
@@ -160,18 +158,18 @@ test('tariff links reach source activity and its filters survive reload and clea
   expect(requests.every(url => url.searchParams.get('target_id') === 's1'
     && url.searchParams.get('target_type') === 'tariffs.DynamicTariffSource')).toBe(true)
   await navigateMounted(page, `${page.url()}&from=tariff#activity`)
-  await expect(page.getByLabel('Target ID', { exact: true })).toHaveValue('s1')
+  await expect(page.getByLabel('Object ID', { exact: true })).toHaveValue('s1')
   await expect(page.locator('main')).toContainText('Activity across all communities and system operations')
   const beforeReload = requests.length
   await page.reload()
-  await expect(page.getByLabel('Target ID', { exact: true })).toHaveValue('s1')
+  await expect(page.getByLabel('Object ID', { exact: true })).toHaveValue('s1')
   await expect.poll(() => requests.length).toBeGreaterThan(beforeReload)
   expect(requests.slice(beforeReload).every(url => url.searchParams.get('target_id') === 's1'
     && url.searchParams.get('target_type') === 'tariffs.DynamicTariffSource')).toBe(true)
   await checkWidths(page, 'source-activity', name => testInfo.outputPath(name))
-  await page.getByRole('button', { name: 'Clear filters', exact: true }).click()
+  await page.locator('.toolbar').getByRole('button', { name: 'Clear filters', exact: true }).click()
   await expect(page).toHaveURL(/\/admin\/audit\?from=tariff#activity$/)
-  await expect(page.getByLabel('Target ID', { exact: true })).toHaveValue('')
+  await expect(page.getByLabel('Object ID', { exact: true })).toHaveValue('')
   expect(errors).toEqual([])
 })
 
@@ -185,7 +183,8 @@ test('mounted audit filter changes start at page one and close the previous even
   }
   await page.locator('tbody tr').click()
   await expect(page.locator('.detail-pane')).toBeVisible()
-  await page.getByLabel('Target ID', { exact: true }).evaluate(input => { input.dataset.auditMounted = 'yes' })
+  const objectId = page.getByLabel('Object ID', { exact: true })
+  await objectId.evaluate(input => { input.dataset.auditMounted = 'yes' })
   await navigateMounted(page, `${page.url()}&from=bookmark#activity`)
   await expect(page).toHaveURL(/from=bookmark#activity$/)
   await expect(page.locator('.detail-pane')).toBeVisible()
@@ -194,8 +193,8 @@ test('mounted audit filter changes start at page one and close the previous even
   const changed = new URL(page.url())
   changed.searchParams.set('target_id', 's2')
   await navigateMounted(page, changed.href, false)
-  await expect(page.getByLabel('Target ID', { exact: true })).toHaveValue('s2')
-  await expect(page.getByLabel('Target ID', { exact: true })).toHaveAttribute('data-audit-mounted', 'yes')
+  await expect(objectId).toHaveValue('s2')
+  await expect(objectId).toHaveAttribute('data-audit-mounted', 'yes')
   await expect.poll(() => requests.filter(url => url.searchParams.get('target_id') === 's2').length).toBeGreaterThan(0)
   expect(requests.filter(url => url.searchParams.get('target_id') === 's2').map(url => url.searchParams.get('page'))).toEqual(['1'])
   await expect(page.locator('.detail-pane')).toHaveCount(0)
@@ -207,7 +206,8 @@ test('audit text typing stays local until Enter or blur commits one request', as
   const requests = await auditApi(page)
   await page.goto('/admin/audit?from=bookmark#activity')
   await expect.poll(() => requests.length).toBeGreaterThan(0)
-  const input = page.getByLabel('Target ID', { exact: true })
+  await page.locator('summary', { hasText: 'Technical filters' }).click()
+  const input = page.getByLabel('Object ID', { exact: true })
   const before = requests.length
   await input.pressSequentially('source-1234', { delay: 20 })
   await expect(input).toHaveValue('source-1234')
@@ -219,7 +219,7 @@ test('audit text typing stays local until Enter or blur commits one request', as
 
   await input.fill('source-5678')
   expect(requests).toHaveLength(before + 1)
-  await page.getByLabel('Target type', { exact: true }).click()
+  await page.getByLabel('Object type', { exact: true }).click()
   await expect.poll(() => requests.length).toBe(before + 2)
   expect(requests.at(-1)?.searchParams.get('target_id')).toBe('source-5678')
   expect(new URL(page.url()).searchParams.get('from')).toBe('bookmark')
@@ -274,7 +274,7 @@ test('source activity retains cached events after a failed refresh', async ({ pa
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('tbody')).toContainText('Source fetched')
   state.failed = true
-  await refocusPage(page)
+  await refetchOnFocus(page)
   await expect(dialog.getByRole('status')).toContainText('Showing the last loaded events')
   await expect(dialog.locator('tbody')).toContainText('Source fetched')
   await expect(dialog.getByRole('alert')).toHaveCount(0)
@@ -292,12 +292,14 @@ test('source rows and totals survive a failed refetch', async ({ page }) => {
   await page.goto('/admin/dynamic-sources')
   await expect(page.locator('tbody tr')).toHaveCount(2)
   state.failed = true
-  await refocusPage(page)
+  await refetchOnFocus(page)
   await expect(page.locator('main').getByRole('status')).toContainText('Could not refresh dynamic price sources. Showing the last loaded sources.')
   await expect(page.locator('main').getByRole('alert')).toHaveCount(0)
   await expect(page.locator('tbody tr')).toHaveCount(2)
   await expect(page.locator('tbody')).toContainText('Shared operator source')
-  await expect(page.locator('main .stat-card')).toHaveCount(4)
+  const failedSources = page.locator('main .stat-card')
+  await expect(failedSources).toContainText('Failed sources')
+  await expect(failedSources.getByRole('heading')).toHaveText('2')
   state.failed = false
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect(page.locator('main').getByRole('status')).toHaveCount(0)
@@ -317,19 +319,21 @@ test('Audit and Export tabs preserve a dirty settings draft and its Save action'
   await page.getByRole('tab', { name: 'Export / transfer', exact: true }).click()
   await expect(page).toHaveURL(/\/zev-settings\/export\?from=bookmark#community$/)
   await expect(page.getByRole('button', { name: 'Export ZEV', exact: true })).toHaveClass(/button-secondary/)
-  await expect(page.locator('.zev-settings-save-bar').getByRole('button', { name: 'Save changes', exact: true })).toBeVisible()
+  const save = page.locator('.zev-settings-save-bar').getByRole('button', { name: 'Save', exact: true })
+  await expect(save).toBeVisible()
+  await expect(save).toBeEnabled()
   await checkWidths(page, 'dirty-community-export', name => testInfo.outputPath(name))
   await page.getByRole('tab', { name: 'Audit log', exact: true }).click()
   await expect(page).toHaveURL(/\/zev-settings\/audit\?from=bookmark#community$/)
   await expect(page.locator('.zev-settings-save-bar')).toBeVisible()
-  await page.getByRole('tab', { name: 'General', exact: true }).click()
+  await page.getByRole('tab', { name: 'General (Unsaved changes)', exact: true }).click()
   await expect(name).toHaveValue('Unsaved community')
   expect(errors).toEqual([])
 })
 
 test('a viewer exports a disabled community and opens its audit tab', async ({ page }, testInfo) => {
   const errors = await mockApi(page, { role: 'viewer', zevs: [{ id: '42', name: 'Review ZEV', disabled_at: '2026-09-30T12:00:00Z' }] })
-  await auditApi(page)
+  const requests = await auditApi(page)
   const archive = Buffer.from('UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', 'base64')
   const exports: URL[] = []
   await page.route('**/api/v1/zev/zevs/transfer-sections/', route => route.request().method() === 'GET'
@@ -353,32 +357,45 @@ test('a viewer exports a disabled community and opens its audit tab', async ({ p
     page.getByRole('dialog').getByRole('button', { name: 'Download archive', exact: true }).click(),
   ])
   expect(exports).toHaveLength(1)
-  expect(exports[0].searchParams.get('sections')).toBe('zev,participants,metering_points,tariffs')
+  expect(exports[0].searchParams.get('sections')).toBe('zev,participants,metering_points,tariffs,charges')
   expect(download.suggestedFilename()).toBe('review-zev.zip')
   expect(await download.failure()).toBeNull()
   expect(await readFile((await download.path())!)).toEqual(archive)
   await page.getByRole('tab', { name: 'Audit log', exact: true }).click()
   await expect(page).toHaveURL(/\/zev-settings\/audit\?from=bookmark#community$/)
-  await expect(page.locator('main')).toContainText('Activity for Review ZEV')
+  await expect(page.locator('main .eyebrow')).toContainText('Review ZEV')
+  await expect(page.getByRole('tabpanel', { name: 'Audit log' })).toContainText('No events')
+  expect(requests.length).toBeGreaterThan(0)
+  expect(requests.every(url => url.searchParams.get('zev') === '42')).toBe(true)
   expect(errors).toEqual([])
 })
 
-test('annual-document aliases retain participant context and document access', async ({ page }) => {
-  const errors = await mockApi(page, { role: 'participant' })
-  await page.route('**/api/v1/invoices/invoices/annual-statement/**', route => route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF' }))
-  await page.goto('/billing/statements?year=2025&from=bookmark#documents')
-  await expect(page).toHaveURL(/\/reports\?year=2025&from=bookmark#documents$/)
-  await expect(page.getByRole('button', { name: /Download.*PDF/ }).first()).toBeVisible()
-  const obsoletePreview = await page.locator('main iframe').first().getAttribute('src')
-  expect(obsoletePreview).toMatch(/^blob:/)
-  await page.goto('/me/statement')
-  await expect(page.getByRole('button', { name: /Download.*PDF/ }).first()).toBeVisible()
-  // Navigation can cancel an obsolete preview request or Chromium's PDF viewer.
-  expect(errors.filter(error => !(error.endsWith('net::ERR_ABORTED')
-    && (error.includes('/annual-statement/')
-      || error === `GET ${obsoletePreview}: net::ERR_ABORTED`
-      || error.startsWith('GET chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/'))))).toEqual([])
-})
+for (const [path, target] of [['/billing/statements', '/reports'], ['/me/statement', '/me/statement']]) {
+  test(`${path} retains participant context and annual document access`, async ({ page }) => {
+    const errors = await mockApi(page, { role: 'participant' })
+    await page.route('**/api/v1/inbox/documents/?*', route => route.fulfill({ json: {
+      count: 1, next: null, previous: null, results: [{
+        id: 'statement', kind: 'annual_statement', participant: 'p42', zev: '42',
+        period_start: '2025-01-01', period_end: '2025-12-31', delivered_at: '2026-01-15T10:00:00Z',
+        superseded_at: null, withdrawn_at: null, file_name: 'statement.pdf',
+      }],
+    } }))
+    const file = '**/api/v1/inbox/documents/statement/file/'
+    await page.route(file, route => route.fulfill({
+      contentType: 'application/pdf', path: fileURLToPath(new URL('./fixtures/pdf-helper.pdf', import.meta.url)),
+    }))
+    const context = '?year=2025&from=bookmark#documents'
+    const response = page.waitForResponse(file)
+    await page.goto(path + context)
+    await expect(page).toHaveURL(target + context)
+    expect((await response).ok()).toBe(true)
+    const download = page.getByRole('button', { name: 'Download PDF', exact: true })
+    await expect(download).toBeVisible()
+    await expect(download).toBeEnabled()
+    await expect(page.locator('main iframe')).toHaveAttribute('src', /^blob:/)
+    expect(errors).toEqual([])
+  })
+}
 
 test('a failed source load offers retry without claiming there are zero sources', async ({ page }) => {
   const state = { endpoint: '/tariffs/dynamic-sources/', failed: true }
@@ -390,8 +407,9 @@ test('a failed source load offers retry without claiming there are zero sources'
   await expect(page.locator('main .empty-state')).toHaveCount(0)
   state.failed = false
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
-  await expect(page.locator('main .stat-card')).toHaveCount(4)
   await expect(page.locator('main')).toContainText('Source not found.')
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0)
+  await expect(page.locator('main .stat-card')).toHaveCount(0)
   expect(new URL(page.url()).hash).toBe('#prices')
   expect(errors).toEqual([])
 })

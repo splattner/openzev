@@ -20,7 +20,7 @@ class InvoiceEngineTests(TestCase):
             role=UserRole.USER,
         )
         self.zev = create_managed_zev(
-            name="OpenZEV Demo",
+            name="openZEV Demo",
             owner=self.owner,
             zev_type="vzev",
             invoice_prefix="INV",

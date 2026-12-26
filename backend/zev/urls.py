@@ -1,5 +1,6 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
+from . import views_teams
 from .views_access import ZevAccessDetailView, ZevAccessListView, ZevAccessResendInvitationView
 from .views import (
     GridOperatorListView,
@@ -25,6 +26,15 @@ router.register("metering-points", MeteringPointViewSet, basename="meteringpoint
 router.register("metering-point-assignments", MeteringPointAssignmentViewSet, basename="meteringpointassignment")
 
 urlpatterns = [
+    path("zevs/<uuid:zev_id>/team-offers/", views_teams.CommunityOffers.as_view(), name="community-offers"),
+    path("teams/<uuid:team_id>/offers/<uuid:pk>/", views_teams.OfferDetail.as_view(), name="team-offer"),
+    path("teams/<uuid:team_id>/communities/<uuid:zev_id>/", views_teams.TeamCommunity.as_view(), name="team-community"),
+    path("teams/", views_teams.TeamList.as_view(), name="team-list"),
+    path("teams/<uuid:team_id>/", views_teams.TeamDetail.as_view(), name="team-detail"),
+    path("teams/<uuid:team_id>/members/", views_teams.MemberList.as_view(), name="team-member-list"),
+    path("teams/<uuid:team_id>/members/<uuid:pk>/", views_teams.MemberDetail.as_view(), name="team-member-detail"),
+    path("teams/<uuid:team_id>/members/<uuid:pk>/resend-invitation/",
+         views_teams.ResendInvitation.as_view(), name="team-invitation-resend"),
     path(
         "metering-points/<uuid:metering_point_id>/pv-planes/",
         PvPlaneViewSet.as_view({"get": "list", "post": "create"}),

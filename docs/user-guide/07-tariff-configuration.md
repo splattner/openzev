@@ -1,16 +1,14 @@
 # Tariff Configuration
 
-This guide covers setting up tariffs and pricing in OpenZEV.
+Open **Tariff components** to manage individual tariffs or **Price progression**
+to see their combined prices over time.
 
-The **Tariffs** page has two tabs: **Tariff components** to manage
-individual tariffs, and **Price progression** for their combined prices over time.
+Select a column heading to sort within each category. **Price** uses the lowest
+listed CHF rate across bands, with unavailable prices last. **Unit** sorts by kWh,
+month or year. **Applies** can show several schedules and does not sort.
 
-Column headings sort tariffs within their categories. When the list is narrow (a
-small screen, or a tariff open beside it), it shows cards, which cannot be sorted. Price uses the lowest
-listed CHF rate for a multi-band tariff; unavailable prices stay last. Unit sorts
-by kWh, month or year. **Applies** stays a plain heading because it can describe
-several schedules. Import
-previews retain your ticks and billing choices when you change their order.
+Narrow layouts show cards without sorting controls. Sorting an import preview
+preserves your selections and billing choices.
 
 ## What is a Tariff?
 
@@ -20,7 +18,7 @@ Each tariff has:
 - a **Category** — `Energy`, `Grid Fees`, `Levies` or `Metering Tariff`
   (groups the lines on the invoice)
 - a **Billing mode** — per kWh (*By energy*), a *Percentage of energy
-  tariffs*, or a fixed fee (monthly, yearly, per metering point, or shared
+  tariffs*, a *fixed producer share* for local energy, or a fixed fee (monthly, yearly, per metering point, or shared
   across the community)
 - for per-kWh tariffs, an **Energy type** — which energy it prices:
   - **Local** — energy supplied within the community (solar)
@@ -66,10 +64,10 @@ An unnamed band shows its time window once. A high, low or time band with
 it prices every hour the other bands of its months and weekdays do not cover,
 so "HT Mon–Fri 07:00–21:00, NT the rest" needs only the HT window. Only one
 band per season and weekday can do this. Hours that no band covers, and no
-such band catches, use the first band in the matching season (or the tariff's
-first band if no season matches). The detail
-pane and the band form say which hours are affected and what they are billed
-at — for example *No band covers 00:00–07:00, 21:00–24:00; 07:00–21:00 · Sat–Sun.
+such band catches, are billed as one of the other bands of that season (or of
+the tariff if no season matches). The detail
+pane and the band form say which hours are affected and which band they are
+billed as — for example *No band covers 00:00–07:00, 21:00–24:00; 07:00–21:00 · Sat–Sun.
 Those hours are billed as High (HT) 07:00–21:00 at CHF 0.295/kWh* — and warn
 when more than one band matches the same hour (the first match applies). Managers
 can select **Add a band for these hours** under the uncovered-hours warning, then
@@ -93,6 +91,22 @@ button.
 The list waits for the selected community to load. If loading fails, use **Retry**;
 a failed community refresh keeps the loaded scope and your open draft available.
 
+## Comparing tariff dates for a billing period
+
+On **Tariff components**, scroll below the list to **Validity by billing
+period**. The chart starts with the current billing period. Use the arrows
+to change periods or pick a recent one from the menu. The list above stays
+unchanged.
+
+Each tariff has its own bar, so you can spot a missing levy even when
+another levy still applies. Stripes and a **Gap** label mark dates between
+versions. Blank space before a tariff starts or after it ends is normal.
+Scroll sideways if the bars need more room to show short versions.
+
+Select an underlined name or date range to check that version's prices and
+price bands. If a gap fills the period, **View previous version** opens the
+last version before the gap.
+
 ## Creating a Tariff
 
 **Managers** create tariffs in **Tariffs**.
@@ -103,7 +117,7 @@ The forms for creating and changing tariffs open in the detail pane, in the
 place you were just looking at the tariff, and the list stays beside them.
 If you leave with unsaved input — **X**, **Cancel**, **Escape**, the browser's
 **Back** button, picking another tariff or version, or reloading the page —
-OpenZEV asks whether to discard it; choosing **Keep editing** leaves your input
+openZEV asks whether to discard it; choosing **Keep editing** leaves your input
 and the selection as they were.
 
 1. Click **New Tariff**
@@ -121,13 +135,13 @@ and the selection as they were.
    > version** rather than editing or creating a second tariff — see
    > [Tariff Versions](#tariff-versions).
 
-4. Configure pricing: the fixed amount for a fee, the **initial percentage**
+4. Configure the [fixed producer share](#fixed-producer-share), the fixed amount for a fee, the **initial percentage**
    for a percentage tariff (the tariff starts with one flat band at that
    percentage — you can split it into time-of-use bands afterwards, see
    [Percentage of Energy Tariff](#percentage-of-energy-tariff)), or — for a
    per-kWh tariff — a [dynamic price source](#dynamic-tariffs) if it has one
 
-5. For a per-kWh tariff without a dynamic source, add its **Price bands** right in
+5. For a **By energy** tariff without a dynamic source, add its **Price bands** right in
    the form: **Add price band**, enter price, times, weekdays and months, then
    **Keep price band**. You can edit or remove a band before saving, and the form
    warns about hours without a band while you build the list (see
@@ -148,7 +162,7 @@ and the selection as they were.
 
 Swiss grid operators publish their tariffs in machine-readable form every year
 (Art. 7b StromVV). Rather than transcribing next year's prices by hand, point
-OpenZEV at that file and it will show you exactly what it would create.
+openZEV at that file and it will show you exactly what it would create.
 
 ### Running an import
 
@@ -171,10 +185,23 @@ OpenZEV at that file and it will show you exactly what it would create.
 Leave **Remember this address for next year's tariffs** ticked and the URL is
 stored on the ZEV, so next year's refresh is one click.
 
+### Comparing your selection with ElCom
+
+The preview compares selected rates with [ElCom’s H4 standard product](https://energy.ld.admin.ch/elcom/electricityprice)
+for your grid operator and municipality. It spreads monthly base fees over
+4,500 kWh per year. Both prices exclude VAT and metering.
+
+The surcharge check compares energy and grid costs without regional charges.
+A gap close to that year's federal grid surcharge may mean it is missing
+from the grid price. The preview never changes imported prices.
+
+The comparison needs a matching operator, postcode and tariff year, with
+unrestricted flat rates for the full year.
+
 ### One published tariff can become two
 
 A published tariff often carries both a monthly **base price** (Grundpreis) and
-a per-kWh **energy price** (Arbeitspreis). An OpenZEV tariff is billed one way
+a per-kWh **energy price** (Arbeitspreis). An openZEV tariff is billed one way
 or the other, never both, so such an entry is imported as **two tariffs**:
 
 ```
@@ -219,11 +246,10 @@ Re-importing is the normal yearly workflow, and it is safe to run twice:
 
 - Rows you have already imported come back as **Already imported** and are left
   alone. Nothing is rewritten.
-- A newer price arrives as **New version**. Your existing version is closed the
-  day before the new one starts, so the two never overlap and no period is
-  billed twice.
+- A newer price arrives as **New version**. If the existing version would
+  overlap, it ends the day before the new one starts.
 - **If you renamed a tariff after importing it**, the new version still lands in
-  it. OpenZEV records which published price each tariff came from, so it
+  it. openZEV records which published price each tariff came from, so it
   recognises your renamed tariff as the same one; the row says *Will be added
   to "your name"*, and it keeps the name you gave it.
 - **The way you chose to bill a fee is remembered.** Next year's document
@@ -235,7 +261,7 @@ Re-importing is the normal yearly workflow, and it is safe to run twice:
 These are reported in the preview rather than skipped silently — a row that
 cannot be imported always says why:
 
-- **Power / demand charges** (CHF/kW) — OpenZEV does not bill demand, and no
+- **Power / demand charges** (CHF/kW) — openZEV does not bill demand, and no
   demand data is metered.
 - **Reactive-power charges** (CHF/kVarh).
 - **Storage grid-usage refunds.**
@@ -245,14 +271,14 @@ cannot be imported always says why:
 - Prices in a unit that cannot be billed — an energy price not in CHF/kWh, or a
   base price not in CHF/month — and negative prices.
 
-Where a published price is more precise than OpenZEV stores, it is rounded and
+Where a published price is more precise than openZEV stores, it is rounded and
 the row tells you so.
 
 ### Dynamic tariffs
 
 Some operators no longer publish a fixed price at all — they publish a URL
 that serves a new price every quarter-hour. Importing one of these creates a
-tariff linked to that price source instead of to fixed bands; OpenZEV fetches
+tariff linked to that price source instead of to fixed bands; openZEV fetches
 it on a schedule and bills each reading at whatever the series says for that
 moment, negative prices included.
 
@@ -343,10 +369,11 @@ tariff compatible with your readings.
 Tariff readiness checks price coverage. For a statutory premium it also
 checks the settlement confirmation and the reading intervals. Invoice
 generation checks the price for each reading.
-OpenZEV checks the unrounded energy shares before it queues a batch.
+openZEV checks the unrounded energy shares before it queues a batch.
 Even when total production matches consumption, a participant can have
 a small grid share that needs a price but rounds to zero on the invoice.
-A missing feed-in price blocks billing only if a participant exports energy.
+A missing feed-in price blocks billing for exports. Fixed-share pricing also
+requires the feed-in base whenever local energy is shared, even without exports.
 
 ### Feed-in at the BFE reference market price
 
@@ -361,7 +388,7 @@ Set this up in two parts:
    choose the kind **BFE reference market price** instead of an operator
    endpoint. Pick the series your installation reports on — **quarterly** or
    **monthly** — and the **technology** (photovoltaics for a normal rooftop
-   ZEV). There is no URL to enter and nothing to discover: OpenZEV downloads
+   ZEV). There is no URL to enter and nothing to discover: openZEV downloads
    the federal publication and stores its whole history, back to Q3 2023, the
    moment you save.
 2. **Link a feed-in tariff to it and enter the minimum.** On a feed-in tariff
@@ -382,12 +409,12 @@ guaranteed minimum.
 - The minimum is part of a tariff *version*. Renegotiating it means creating
   a new version from the date it changes, exactly like any other price.
 - The figures are federal open data (`Opendata BY`). Reusing them outside
-  OpenZEV — a newsletter, your own report — requires naming the source, the
+  openZEV — a newsletter, your own report — requires naming the source, the
   Swiss Federal Office of Energy (BFE).
 
 ### Feed-in with a statutory premium
 
-> **Preview.** Premium pricing will be available once OpenZEV can import
+> **Preview.** Premium pricing will be available once openZEV can import
 > BFE’s 15-minute market prices and the settlement has been verified.
 
 Use the agreed tariff if the grid operator and producer have set a rate.
@@ -398,7 +425,7 @@ until the meter is installed, at the latest through 31 December 2027.
 
 **First check who receives the payment.** Use this tariff only if the grid
 operator has agreed to pay the ZEV, the same technology and minimum apply
-to every installation covered, and the producers agree to how OpenZEV
+to every installation covered, and the producers agree to how openZEV
 divides the credit. If the operator pays a producer directly, crediting
 that export here would pay the producer twice.
 
@@ -427,7 +454,7 @@ statutory minimum.
 ![Example solar feed-in tariff with a BFE market price, quarterly solar reference and statutory minimum](screenshots/07h-tariff-feed-in-premium.png)
 
 **Calculating the minimum.** Check each recognised installation separately
-before applying a common rate. OpenZEV saves only the minimum, to five
+before applying a common rate. openZEV saves only the minimum, to five
 decimal places.
 
 | Installation | What to enter | Suggested minimum in CHF/kWh |
@@ -448,8 +475,8 @@ tariff the day before the new one starts.
 
 #### Add a fixed supplement for exported electricity
 
-For a separate payment such as guarantees of origin (HKN), create one tariff
-per supplement. It can run alongside the base tariff. Check whether the supplement applies to every interval, including those with negative prices, before using a flat rate.
+Create one add-on per supplement, such as guarantees of origin (HKN).
+Before using a flat rate, check that it applies even when prices are negative.
 
 1. Choose **New Tariff**, give it a distinct name such as **HKN**, and select
    **By energy (kWh)** and **Feed-in**.
@@ -458,20 +485,13 @@ per supplement. It can run alongside the base tariff. Check whether the suppleme
 3. Set the dates the supplement applies. Choose **Add price band** and **Flat**.
    For 2 Rp/kWh, enter **0.02** in CHF/kWh. Choose **Keep price band** and save.
 
-For example, a statutory minimum of 6 Rp/kWh and a quarterly reference price
-of 4 Rp/kWh give a premium of 2 Rp/kWh. In an interval with a market price of
-3 Rp/kWh the producer receives the following credit.
+With a minimum of 6 Rp/kWh and a quarterly reference of 4 Rp/kWh, the premium
+is 2 Rp/kWh. At a market price of 3 Rp/kWh, the producer receives
+**3 + 2 + 2 = 7 Rp/kWh** (market price + premium + HKN add-on).
+The add-on stays at 2 Rp/kWh as the market price changes.
 
-| Component | Rp/kWh |
-|---|---:|
-| Market price | 3 |
-| Statutory premium | 2 |
-| Separate HKN add-on | 2 |
-| **Total per exported kWh** | **7** |
-
-The HKN rate stays at 2 Rp/kWh as the market price changes.
-**Percentage of energy tariffs** uses grid energy prices as its basis.
-It cannot express a percentage of the feed-in payment.
+**Percentage of energy tariffs** applies to grid energy prices. It cannot
+express a percentage of the feed-in payment.
 
 #### Changing and billing a premium tariff
 
@@ -482,6 +502,9 @@ the original active, so end the original base tariff before the copy starts.
 Switching back to **Fetched price, optional minimum** restores the original
 bands or source. Check the floor, especially if the same market source
 remains selected.
+
+You can save a confirmed version even if the previous one is unconfirmed.
+Confirm the previous version separately before billing its period.
 
 A correction can keep a disabled market source. For a new version or
 duplicate, select an active source or ask your platform administrator for
@@ -600,9 +623,12 @@ billing inputs is required; an operator may no longer publish that history.
 
 ### Outbound URL checks
 
-Tariff downloads must resolve to public addresses. The check cannot rule out
-DNS rebinding, so also restrict outbound traffic at the network level (see the
-[VSE import spec](../specs/2026-09-vse-tariff-import.md)).
+Tariff downloads require public addresses. For each URL, including redirects,
+openZEV checks every address and connects directly to one of them. This applies
+to imports and scheduled price updates.
+
+If a download fails after an upgrade, check [outbound proxy settings](01-getting-started.md#outbound-proxies)
+for every redirect target on both the app and the worker.
 
 ## Energy Tariff Types
 
@@ -622,6 +648,46 @@ Local Energy Tariff "Summer Local"
 ├─ HT (06:00–22:00): CHF 0.10/kWh
 ├─ NT (22:00–06:00): CHF 0.05/kWh
 ```
+
+### Fixed producer share
+
+A fixed share splits the difference between the grid price and the feed-in price
+in every interval with shared energy. With grid at 27.6 Rp/kWh and feed-in at
+8 Rp/kWh, a **50%** share gives 8 + 9.8 = **17.8 Rp/kWh**. Zero percent is the
+feed-in price, 100% the grid price.
+
+1. Keep one feed-in tariff as the base. Mark separate payments such as HKN as
+   **Add-on** and end any other overlapping feed-in base.
+2. End the previous local energy tariff the day before the switch. Then create a
+   **New Tariff** under **Energy**, choose **Fixed producer share** and enter the
+   producer’s share, with up to two decimal places.
+3. Turn on **Include feed-in add-ons in the reference price** if the producer
+   gives up those payments by selling locally. A 2 Rp/kWh HKN payment then raises
+   the local price in the example to **18.8 Rp/kWh**. Every active add-on counts and
+   needs a price. Payments for exported energy do not change.
+4. Leave **Floor the local price at zero** off to allow negative prices.
+5. To limit the local price, enter a **Price cap** as a percentage of the grid price.
+   **100%** keeps this tariff at or below the grid price. Separate local fees come on top.
+   Leave the field empty for no cap.
+
+To change these settings later, use **Schedule price change**.
+
+The grid price includes direct per-kWh grid fees and levies, and input VAT if your
+ZEV bills with VAT included.
+
+The cap applies in every interval, to what buyers pay and producers receive. With
+feed-in at 30 Rp/kWh, grid at 20 Rp/kWh and a 50% share, the local price is
+25 Rp/kWh without a cap, **20 Rp/kWh** with 100% and **16 Rp/kWh** with 80%. The
+floor can also put the price above the grid price if there is no cap. With both, the
+cap takes precedence, so a negative grid price makes the local price negative too.
+
+The participation contract states your cap, or that there is none. Check separately
+which limits apply to your community.
+
+The tariff list shows the average for the day named, and only if the whole day has
+prices. Invoices use the kWh of each interval. Check **Overview** for missing
+prices: both inputs are required even if nothing is exported, and quarterly BFE
+prices can delay a monthly bill until after quarter-end.
 
 ### Grid Energy Tariff
 
@@ -652,13 +718,23 @@ Feed-in Tariff "Solar Credit"
 
 A percentage tariff derives its price from other active tariffs rather than specifying a fixed CHF/kWh rate.
 
-Instead of setting a price, you set a **percentage** (0–100%). During billing, OpenZEV looks up the sum of all active **grid energy tariff** rates at each timestamp and multiplies by the percentage to calculate the effective per-kWh price.
+Instead of setting a price, you set a **percentage** (0–100%). During billing, openZEV looks up the sum of all active **grid energy tariff** rates at each timestamp and multiplies by the percentage to calculate the effective per-kWh price.
 
 If the community folds VAT into its prices (VAT treatment **inclusive**), the
 percentage is taken of the grid price **with** VAT — what a participant would
 otherwise pay — so 65% of a CHF 0.2000/kWh net grid price bills CHF 0.1405/kWh,
 not CHF 0.1300/kWh. The local line itself gets no VAT added, and the invoice
 line shows the base with VAT (for example "65% von CHF 0.2162/kWh").
+
+With **Feed-in**, 50% of a CHF 0.20/kWh grid price gives a CHF 1.00 credit
+for 10 exported kWh. The grid price and percentage band at each reading apply
+to personal exports and your share of community exports. Negative rates
+produce charges. In the **Energy** category, VAT-inclusive communities use
+the grid price including VAT.
+
+Set a grid price for each export interval with a non-zero percentage.
+A percentage feed-in tariff cannot be an add-on or overlap a statutory
+premium tariff. Adjust the validity dates if they overlap.
 
 **Configuration:**
 - **Billing Mode** — Select `Percentage of energy tariffs`
@@ -698,18 +774,26 @@ Percentage Tariff "Local Solar Surcharge"
 > **Cover the whole day.** The bands should together cover all 24 hours. Give
 > every band a time window, or leave both times empty on one band to make it
 > the band for **all other hours** ("the rest of the day"). Without such a
-> band, an hour no band covers is billed at the tariff's first band instead,
-> which is usually not what you meant.
+> band, an hour no band covers is billed as one of the other bands instead,
+> which is usually not what you meant. The warning in the detail pane names
+> that band.
 
 This is useful when you want to set local energy prices as a fraction of the grid energy rate, so that price changes to the grid tariff are automatically reflected.
 
 ### Fixed Fee Tariff
 
-Flat monthly or yearly charges (not energy-dependent).
+Fixed fees are independent of energy use. For **Monthly fee** and **Yearly fee**,
+openZEV charges a full month if the participant was a member on at least one
+day covered by both the invoice period and the tariff version. If no days
+overlap, the fee does not appear.
+
+At CHF 12 per month for January to March, a member who leaves on 15 January
+pays CHF 12. If the tariff starts on 16 January, they pay nothing.
 
 **Charge types:**
-- **Monthly fee** — CHF X per month, charged to *each* participant
-- **Yearly fee** — CHF X per year, charged to each participant (paid monthly as CHF X/12)
+
+- **Monthly fee** — CHF X per month per member
+- **Yearly fee** — CHF X per year per member, billed monthly at CHF X/12
 - **Per-metering-point fee** — CHF Y per active meter per month. A
   [community metering point](04-metering-points.md#shared-common-area-metering-points)
   is charged once and split across the community by allocation weight, instead
@@ -774,7 +858,7 @@ cost belongs to a shared *meter* rather than to the community as a whole.
 
 For a worked example of how a shared fee splits as members join and leave, and
 how rounding works, see
-[How Energy Allocation and Billing Works](08-billing-allocation-explained.md#shared-fees-and-changing-membership).
+[How Energy Allocation and Billing Work](08-billing-allocation-explained.md#shared-fees-and-changing-membership).
 
 **A note on the issuer:** the issuer is counted like anyone else, provided
 they have a participant record in the ZEV. An issuer that is not a participant
@@ -832,7 +916,7 @@ Most ZEVs use multiple tariffs simultaneously:
 | Fixed Fee | Monthly admin cost, per participant | CHF 50/month |
 | Shared Fee | Joint community cost, divided between participants | CHF 90/month total |
 
-During billing, OpenZEV automatically selects the right tariff for each timestamp and energy type.
+During billing, openZEV automatically selects the right tariff for each timestamp and energy type.
 
 ## Tariff Versions
 
@@ -854,22 +938,26 @@ Local Energy                                    ← one tariff, three versions
 
 1. Click the tariff to open its detail pane, then click **Schedule price change**
 2. Enter the date the new prices take effect (defaults to today)
-3. Adjust the prices pre-filled from the current version. If you switch to
+3. Adjust the prices pre-filled from the current version. Each one shows the
+   band's hours, weekdays and season. If you switch to
    [feed-in with a statutory premium](#feed-in-with-a-statutory-premium),
    choose the BFE sources and enter the applicable minimum.
 4. Click **Schedule price change**
 
-OpenZEV **closes the previous version automatically** on the day before, so the
-timeline stays continuous. You never set an end date by hand — the form names
-the closing date it will use as you pick the start date.
+If the previous version would overlap, openZEV ends it the day before the
+change. If it ended earlier, the form shows the dates that would remain
+uncovered.
 
-> **Why this matters:** if a day falls between two versions, OpenZEV has no price
-> for it. The energy still appears on the invoice but is **charged at nothing** —
-> a whole month can be given away without any warning. Letting OpenZEV compute
-> the end date removes the off-by-one that causes this. Any series that already
-> has a gap is flagged on the tariff entry.
+**Check gaps before billing.** Charges or credits for this tariff may be
+missing from the invoice. Other tariffs may still apply. A fixed fee can
+still cover a whole month if the version applies for part of it.
 
-You can also insert a version *between* two existing ones; OpenZEV bounds it on
+Find the dates under [Validity by billing period](#comparing-tariff-dates-for-a-billing-period).
+If the old rate should have continued, choose **Edit previous version**
+beside the gap in the detail pane and adjust **Valid to**. If the price
+changed, schedule the new rate from the first missing day.
+
+You can also insert a version *between* two existing ones; openZEV bounds it on
 both sides.
 
 ### Comparing Versions
@@ -906,16 +994,21 @@ price; click one to show its card underneath. A tariff
 without ended versions has no history. Switching versions in the pane does not
 change the version shown in the list.
 
-Use the pencil to edit or the trash icon to delete. On hover or keyboard
-focus, the tooltip identifies the version by date or the price band by name. Deleting a saved version or band asks
-for confirmation and explains that existing invoices are not recalculated. Correcting a superseded version's end date is a normal follow-up
-to adding a new one, so **Edit** is on every card.
+Use the pencil to edit or the trash icon to delete. Hover over an icon or
+tab to it to see the version dates or band name. Press **F2** to hide the
+label without moving focus. Deleting a saved version or band asks for
+confirmation and explains that existing invoices are not recalculated.
+You can edit any version, including the end date of a superseded version.
 
-The pane stays open across a page reload or a shared link — the URL records
-which tariff and version you're looking at. **X**, **Escape** and the browser's
-**Back** button all return to the list. Focus returns to the tariff name or
-scheduled change you opened, even if you switched versions. In
-forced colours an outline marks the selected tariff beside the pane.
+The pane stays open across a reload or a shared link. With focus in the pane,
+press **Escape** or choose **X** to close it. If you opened it from the list
+or the comparison, you can also use **Back**. Focus returns to the control that
+opened the pane, even after you switch versions. If changing the billing
+period removed that control, focus returns to **Validity by billing period**.
+In forced colours an outline marks the selected tariff beside the pane.
+
+While editing, **Escape** closes an open calendar first, then cancels the edit.
+If you made changes, you can keep editing or discard them.
 
 ![Tariff version history and price chart](screenshots/07b-tariff-versions.png)
 
@@ -929,9 +1022,10 @@ its price moved over time; open **History** to see the chart.
 - HT and NT are **separate lines**, so you can see the spread widen or narrow.
 - The chart tooltip shows saved band prices with three to five decimals, just
   like the detail pane (for example, `CHF 0.295/kWh`).
-- **Uncovered stretches are shaded red** and the line breaks: nothing was billed
-  there. This is the same problem the list's gap badge reports, shown on a
-  timeline.
+- **Red shading and a break in the line** mark a gap between versions of
+  this tariff. The same gap appears in the list and the date comparison.
+  For percentage tariffs, the chart also shades stretches where all
+  calculated band prices are zero.
 - For a **percentage tariff** the chart shows one line per band, each the
   *effective* price it worked out to, derived from the grid tariffs in force
   at each point — so it moves when those move, even in months this tariff
@@ -955,7 +1049,7 @@ per-kWh tariffs using the same pricing rules as invoices.
   line ends and a new one starts.
 - **Net and gross.** The community's VAT setting decides what you can switch
   between. *VAT-registered:* **Excl. VAT** and **Incl. VAT**. Both views show
-  the same **Feed-in** price because OpenZEV excludes feed-in from the
+  the same **Feed-in** price because openZEV excludes feed-in from the
   participant's VAT base. Switching views still changes taxable fixed fees.
   The local price shows what a consumer pays. *Not registered,
   upstream VAT folded into prices:* the **published price** and the **billed
@@ -1006,14 +1100,17 @@ the original untouched. (Use **Schedule price change** instead when the prices o
 
 ### Which Version Gets Billed
 
-OpenZEV picks the version that was valid **on each individual reading's
-timestamp** — not the one valid at the end of the invoice period. So an invoice
-covering a price change is priced correctly on both sides of it: a January–March
-invoice uses the old price for January and the new one from February.
+For energy, openZEV picks the version in force **at the time of each reading**.
+If the price changes on 1 February, a January–March invoice uses the old price
+for January and the new one from February.
+
+For all fixed fees, openZEV counts months separately for each version.
+A mid-month price change can charge the same month twice, once at each price.
+Schedule fee changes for the first of a month to avoid this.
 
 ## Tariff Validation
 
-When saving a tariff, OpenZEV checks:
+When saving a tariff, openZEV checks:
 
 | Check | Requirement |
 | --- | --- |
@@ -1045,7 +1142,7 @@ Levies
 All four apply at once, and each becomes its own line on the invoice, so
 participants see what they are paying for rather than one merged figure.
 
-OpenZEV treats tariffs with the **same name** as versions of the same tariff.
+openZEV treats tariffs with the **same name** as versions of the same tariff.
 It blocks overlapping dates so two versions cannot charge for the same day.
 
 ```
@@ -1063,7 +1160,7 @@ the invoice. The base feed-in payment rule also applies across different names.
 
 Because a shared name makes two tariffs versions of each other, they must also
 **agree on what the tariff is** — same category, same billing mode, same energy
-type. OpenZEV rejects a version that disagrees and tells you which value the
+type. openZEV rejects a version that disagrees and tells you which value the
 others use. If you meant a genuinely different tariff, give it a different name.
 
 ## Copying Tariffs to Another Community
@@ -1116,14 +1213,12 @@ Set **Valid To** to exclude from future invoices:
 
 > **Important:** Never delete a tariff—always set Valid To instead. This preserves invoice audit trail.
 
-This applies to **Delete this version** too. Deleting a version
-removes the prices that applied in its window, which leaves a gap: energy in
-those days is then billed at nothing. Reserve it for a version created by
-mistake — one you have not billed against.
+**Delete this version** can leave a gap and cause missing charges or credits.
+Reserve it for a version created by mistake that you have never used for billing.
 
 ## Tariff Application During Billing
 
-When OpenZEV generates an invoice:
+When openZEV generates an invoice:
 
 1. **For each timestamp in billing period:**
    - Identify energy type (local vs. grid)
@@ -1132,9 +1227,8 @@ When OpenZEV generates an invoice:
    - Multiply energy × price
 
 2. **Fixed fees:**
-   - Sum all applicable monthly fees by calendar month in period
-   - Apply yearly fees as monthly installments (price ÷ 12)
-   - Group by metering point type if per-point fees
+   - Count [months of membership](#fixed-fee-tariff) for per-participant fees
+   - Count assigned metering points and split shared costs for each billed month
 
 3. **Final invoice:**
    - Sum all line items
@@ -1182,7 +1276,7 @@ contract or invoice.
 A tariff describes a price that recurs. A cost that happens **once** — postage
 for the invoice run, a repair, a one-time fee — is not a tariff. Record it as a
 **charge** in the **Charges** section under the period's invoices
-(**Billing → Invoices**, pick the period) and OpenZEV puts it on the right
+(**Billing → Invoices**, pick the period) and openZEV puts it on the right
 invoices as its own line, under **Other charges**.
 
 Because the charge lives apart from the invoice, it **survives regeneration**:
@@ -1213,6 +1307,11 @@ people who pay are the members **on that date**. Somebody who joined after the
 date is not charged; somebody who left before it is not either. Both a single
 invoice and a batch run therefore agree on who pays what.
 
+If **All participants** includes someone whose membership was
+[archived](03-participant-management.md#removing-contact-details-after-departure),
+openZEV blocks the new charge. Use **Selected participants** if the cost
+belongs to other members. Existing charges keep the original split.
+
 ### Rounding
 
 Each share is rounded to the centime on its own, exactly as for
@@ -1229,7 +1328,7 @@ rounds to zero is left off.
 | **Pass-through** | An expense you pay in the participant's name and pass on at cost | No VAT is added |
 
 > **Check with your tax adviser** that a cost really qualifies as a
-> pass-through before you use it. OpenZEV applies the choice you make; it does
+> pass-through before you use it. openZEV applies the choice you make; it does
 > not judge it.
 
 If the community is not VAT-registered, or folds VAT into its prices, the

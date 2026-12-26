@@ -1,8 +1,8 @@
 import type {
   AccessCredential,
   AdminAccessCredential,
-  AnalyticsTokenInput,
-  AnalyticsTokenWithSecret,
+  ScopedTokenInput,
+  ScopedTokenWithSecret,
   CredentialKind,
   MyCredentialsResponse,
 } from '../../types/api'
@@ -10,7 +10,7 @@ import { api } from './client'
 import { revokeAnyApiKey, revokeApiKey } from './auth'
 import { revokeSupplementaryPushToken } from './supplementary'
 
-/** The account's own API keys, analytics tokens and energy data push tokens. */
+/** The account's own API keys, analytics, price feed and energy data push tokens. */
 export async function fetchMyCredentials(): Promise<MyCredentialsResponse> {
   const { data } = await api.get<MyCredentialsResponse>('/auth/me/credentials/')
   return data
@@ -36,8 +36,13 @@ export async function fetchAllCredentials(filters: AdminCredentialFilters = {}):
  * Creates an analytics token and returns it *with* its secret. The backend
  * stores a hash: this is the only time the secret can be read.
  */
-export async function createAnalyticsToken(payload: AnalyticsTokenInput): Promise<AnalyticsTokenWithSecret> {
-  const { data } = await api.post<AnalyticsTokenWithSecret>('/analytics/tokens/', payload)
+export async function createAnalyticsToken(payload: ScopedTokenInput): Promise<ScopedTokenWithSecret> {
+  const { data } = await api.post<ScopedTokenWithSecret>('/analytics/tokens/', payload)
+  return data
+}
+
+export async function createPriceFeedToken(payload: ScopedTokenInput): Promise<ScopedTokenWithSecret> {
+  const { data } = await api.post<ScopedTokenWithSecret>('/price-feed/tokens/', payload)
   return data
 }
 
@@ -55,6 +60,9 @@ export async function revokeCredential(
       return options.asAdmin ? revokeAnyApiKey(credential.id) : revokeApiKey(credential.id)
     case 'analytics':
       return revokeAnalyticsToken(credential.id)
+    case 'price_feed':
+      await api.delete(`/price-feed/tokens/${credential.id}/`)
+      return
     case 'energy_push':
       return revokeSupplementaryPushToken(credential.id)
   }

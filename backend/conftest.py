@@ -1,20 +1,92 @@
-"""Project-wide pytest fixtures.
-
-These fixtures wrap the factories in :mod:`testing.factories` and the auth
-helpers in :mod:`testing.helpers` so pytest-style tests can request a ready-made
-object graph or an authenticated client without hand-writing ``setUp`` blocks.
-
-Existing ``django.test.TestCase`` classes continue to work unchanged; these
-fixtures are additive and only apply to pytest-style test functions.
-"""
+"""Session database setup, test isolation and common factory fixtures."""
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing, ExitStack
+from uuid import NAMESPACE_URL, uuid5
+
 import pytest
+from django.db import connection
 from django.test import override_settings
 from rest_framework.test import APIClient
 from testing import factories
 from testing.helpers import authenticate
+from testing.migrations import migrate_template
+
+
+@pytest.fixture(scope="session")
+def django_db_modify_db_settings(
+    request, django_db_blocker, django_db_keepdb, django_db_use_migrations,
+    worker_id, _database_prefix, tmp_path_factory,
+):
+    """Only workers requesting a database participate in template creation."""
+    test = connection.settings_dict["TEST"]
+    if django_db_keepdb or not django_db_use_migrations or test["NAME"] or test.get("TEMPLATE"):
+        request.getfixturevalue("django_db_modify_db_settings_parallel_suffix")
+        return
+
+    if connection.vendor == "postgresql":
+        # Separate run names also isolate simultaneous serial invocations.
+        if worker_id != "master":
+            test["TEMPLATE"] = request.getfixturevalue("_postgres_template")
+        test["NAME"] = f"{_database_prefix}_{worker_id}"
+    elif connection.vendor == "sqlite" and worker_id != "master":
+        with django_db_blocker.unblock():
+            _prepare_sqlite(tmp_path_factory.getbasetemp().parent / "template.sqlite3")
+    else:
+        request.getfixturevalue("django_db_modify_db_settings_parallel_suffix")
+
+
+@pytest.fixture(scope="session")
+def _database_prefix(testrun_uid):
+    # Keep arbitrary --testrunuid values within PostgreSQL's identifier limit.
+    return f"test_openzev_{uuid5(NAMESPACE_URL, testrun_uid).hex}"
+
+
+@pytest.fixture(scope="session")
+def _postgres_template(django_db_blocker, _database_prefix):
+    name = f"{_database_prefix}_template"
+    with ExitStack() as stack:
+        with django_db_blocker.unblock():
+            admin = stack.enter_context(connection._nodb_cursor())
+            # Lock 1 serializes arrival and departure. Workers share lock 2
+            # while using the template, so their copies can be made in parallel.
+            admin.execute("SELECT pg_advisory_lock(hashtext(%s), 1)", [name])
+            admin.execute("SELECT pg_try_advisory_lock(hashtext(%s), 2)", [name])
+            if admin.fetchone()[0]:
+                migrate_template(name)
+                admin.execute("SELECT pg_advisory_unlock(hashtext(%s), 2)", [name])
+            admin.execute("SELECT pg_advisory_lock_shared(hashtext(%s), 2)", [name])
+            admin.execute("SELECT pg_advisory_unlock(hashtext(%s), 1)", [name])
+
+        yield name
+
+        admin.execute("SELECT pg_advisory_lock(hashtext(%s), 1)", [name])
+        admin.execute("SELECT pg_advisory_unlock_shared(hashtext(%s), 2)", [name])
+        admin.execute("SELECT pg_try_advisory_lock(hashtext(%s), 2)", [name])
+        if admin.fetchone()[0]:
+            admin.execute(f"DROP DATABASE {connection.ops.quote_name(name)}")
+
+
+def _prepare_sqlite(path):
+    # Keep Django's shared-memory name through setup so close() preserves the
+    # migrated connection and other threads see the same rows.
+    name = connection.creation._get_test_db_name()
+    connection.settings_dict["NAME"] = name
+    with closing(sqlite3.connect(path.with_suffix(".lock"), timeout=180)) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        if not path.exists():
+            migrate_template(name)
+            pending = path.with_suffix(".pending")
+            with closing(sqlite3.connect(pending)) as target:
+                connection.connection.backup(target)
+            pending.replace(path)
+            return
+
+    connection.ensure_connection()
+    with closing(sqlite3.connect(path)) as source:
+        source.backup(connection.connection)
 
 
 @pytest.fixture(autouse=True, scope="session")

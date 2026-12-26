@@ -2,18 +2,24 @@ import { expect, test } from '@playwright/test'
 import { apiErrors, mockApi, type ApiState } from './page-anatomy-fixtures'
 import type { AttentionItem, Invoice, InvoicePeriodParticipantRow, ReadinessPeriod } from '../src/types/api'
 
-// Check presentation and scope through the real router with controlled workflow states.
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
 test.afterEach(({ page }) => expect(apiErrors.get(page) ?? []).toEqual([]))
 
-test('overview warning links retain severity colours and underlines at desktop and narrow widths', async ({ page }, testInfo) => {
+test('overview preserves warning links and expanded period details at desktop and narrow widths', async ({ page }, testInfo) => {
   await mockApi(page)
+  const meterId = 'CH1046312325408784908926909135475'
   const readiness: ReadinessPeriod = {
     period: { start: '2026-09-01', end: '2026-09-30', interval: 'monthly', source: 'calendar', ended: true },
     next_action: 'fix_metering',
     steps: [
-      { key: 'metering', status: 'warn', count: 1, detail_data: { missing_days: 2 }, link: '/metering/quality' },
-      { key: 'tariffs', status: 'warn', count: 2, total: 30, link: '/tariffs' },
+      { key: 'metering', status: 'warn', count: 1, link: '/metering/quality', detail_data: {
+        missing_days: 2, partial_days: 1,
+        meters: [{ meter_id: meterId, missing_days: 2, partial_days: 1, from: '2026-09-01', to: '2026-09-29' }],
+      } },
+      { key: 'tariffs', status: 'warn', count: 2, total: 30, link: '/tariffs',
+        detail_data: { ranges: [{ from: '2026-09-13', to: '2026-09-14' }] } },
+      { key: 'generated', status: 'todo', count: 0, total: 1, link: '/billing/invoices',
+        detail_data: { missing_participants: ['Robin Meier'] } },
       { key: 'charges', status: 'warn', count: 1, detail_data: { unbilled_charges: ['Parking'] }, link: '/billing/invoices' },
     ],
   }
@@ -28,6 +34,8 @@ test('overview warning links retain severity colours and underlines at desktop a
   }))
   await page.route('**/api/v1/invoices/invoices/attention/**', route => route.fulfill({ json: { zev_id: '42', items } }))
   await page.goto('/')
+  const details = page.locator('.overview-period-pending')
+  await page.getByText('Period details', { exact: true }).press('Enter')
   const red = 'rgb(185, 28, 28)'
   const gold = 'rgb(133, 77, 14)'
   const links = [
@@ -48,6 +56,10 @@ test('overview warning links retain severity colours and underlines at desktop a
       await expect(link).toHaveCSS('color', color)
       await expect(link).toHaveCSS('text-decoration-line', 'underline')
     }
+    await expect(details.getByText(meterId)).toBeVisible()
+    await expect(details.getByText('13.09.2026 – 14.09.2026')).toBeVisible()
+    await expect(details.getByText('Robin Meier')).toBeVisible()
+    await expect(details.getByRole('link')).toHaveCount(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
     await page.screenshot({ path: testInfo.outputPath(`overview-severity-${width}.png`), fullPage: true })
   }
@@ -155,7 +167,7 @@ const demanding: InvoicePeriodParticipantRow = {
   metering_point_labels: ['Gewerbefläche Erdgeschoss Nord', 'Tiefgarage Einstellplatz 117', 'Allgemeinstrom Treppenhaus B'],
   metering_data_complete: false, metering_points_total: 3, metering_points_with_data: 1,
   missing_meter_ids: ['CH-1001', 'CH-1002'],
-  missing_meter_details: [{ meter_id: 'CH-1001', missing_days: 17 }, { meter_id: 'CH-1002', missing_days: 3 }],
+  missing_meter_details: [{ meter_id: 'CH-1001', missing_days: 17, partial_days: 1 }, { meter_id: 'CH-1002', missing_days: 0, partial_days: 3 }],
   invoice: { ...invoice, id: '4', invoice_number: 'R-2026-09-000004', status: 'approved', total_chf: '1234567.85',
     pdf_url: null, pdf_status: 'failed', last_email_status: 'failed' },
 }
@@ -253,7 +265,7 @@ for (const scope of ['viewer', 'disabled-manager'] as const) {
         { ...row, participant_id: 'p2', participant_name: 'Participant B', invoice: null,
           generation_eligibility: { state: 'blocked', invoice_id: '1', invoice_number: 'R-1' },
           metering_data_complete: false, metering_points_with_data: 0, missing_meter_ids: ['CH-MISSING'],
-          missing_meter_details: [{ meter_id: 'CH-MISSING', missing_days: 3 }],
+          missing_meter_details: [{ meter_id: 'CH-MISSING', missing_days: 3, partial_days: 0 }],
         },
         { ...row, participant_id: 'p3', participant_name: 'Participant C', invoice: { ...invoice, status: 'cancelled' },
           generation_eligibility: { state: 'covered', invoice_id: '1', invoice_number: 'R-1' } },
@@ -280,6 +292,8 @@ for (const scope of ['viewer', 'disabled-manager'] as const) {
     await expect(page).toHaveURL(/\/billing\/invoices\/1$/)
     await page.getByRole('link', { name: 'Back to Invoices', exact: true }).click()
     await expect(page).toHaveURL(/period_start=2026-09-01&period_end=2026-09-30/)
+    await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(3)
+    await expect(page.locator('.period-charges .table-card')).toBeVisible()
   })
 }
 
@@ -297,7 +311,8 @@ test('row filtering leaves the whole-period batch payload and pending controls i
   await page.goto('/billing/invoices')
   const filters = page.locator('.filter-tab')
   await expect(filters).toHaveCount(5)
-  // Show approved rows, while the recommended approval acts on the hidden draft.
+  const search = page.getByRole('searchbox', { name: 'Search this billing period' })
+  await search.fill('R-2')
   await filters.nth(2).click()
   await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(1)
   await expect(page.locator('.invoice-rows tbody')).toContainText('Participant B')
@@ -309,8 +324,10 @@ test('row filtering leaves the whole-period batch payload and pending controls i
   await expect(page.getByRole('button', { name: 'Download all PDFs (1)', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'More batch actions', exact: true })).toBeDisabled()
   finish()
-  await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(2)
   await expect(page.getByRole('button', { name: 'Send 2 invoices', exact: true })).toBeEnabled()
+  await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(1)
+  await search.clear()
+  await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(2)
 })
 
 test('a PDF retry leaves the Issues filter and count together', async ({ page }) => {
@@ -333,7 +350,8 @@ test('a PDF retry leaves the Issues filter and count together', async ({ page })
   // While the retry runs the old failure is no longer news: not in the row,
   // not in the filter, not in its count.
   await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Issues 0', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Issues/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Show all rows' })).toBeVisible()
   finish()
   await page.getByRole('button', { name: 'All 2', exact: true }).click()
   await expect(page.locator('.invoice-row-issues')).toHaveCount(0)
@@ -413,5 +431,7 @@ test('queued generation that never arrives says so at the deadline', async ({ pa
   // Changing period clears it: it belongs to the period that queued the work.
   state.invoicePeriod = ['2026-10-01', '2026-10-31']
   await page.getByRole('button', { name: 'Next period', exact: true }).click()
+  await expect(page).toHaveURL(/period_start=2026-10-01&period_end=2026-10-31/)
+  await expect(generate).toBeEnabled()
   await expect(notice).toHaveCount(0)
 })

@@ -5,7 +5,9 @@
     ":dependencyDashboard",
     ":semanticCommits",
     ":automergeMinor",
-    "helpers:pinGitHubActionDigestsToSemver"
+    "helpers:pinGitHubActionDigestsToSemver",
+    "security:minimumReleaseAgeNpm",
+    "security:minimumReleaseAgePypi"
   ],
   "labels": [
     "dependencies"
@@ -68,5 +70,13 @@
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["before 4am on monday"]
+  },
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "description": "Security fixes skip the release-age cooldown, so a person reviews and merges them.",
+    "automerge": false
+  },
+  "toolSettings": {
+    "minimumReleaseAgeExcludeSecurityUpdates": true
   }
 }

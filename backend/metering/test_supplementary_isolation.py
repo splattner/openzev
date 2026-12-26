@@ -4,9 +4,12 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
+from django.db import connection
 from django.test import SimpleTestCase, TestCase
 
 from invoices.engine import generate_invoice
+from metering.savings import simulate_savings
+from metering.supplementary.testing import enable_feature
 from metering.models import MeterReading, ReadingDirection, SupplementaryReading, SupplementarySource
 from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory, TariffPeriod
 from testing import factories
@@ -19,6 +22,8 @@ BILLING_FILES = [
     BACKEND / "invoices" / name
     for name in (
         "engine.py",
+        "pricing.py",
+        "replay.py",
         "financial_summary.py",
         "tariff_pricing.py",
         "template_context.py",
@@ -61,6 +66,13 @@ class SupplementaryIsolationTests(SimpleTestCase):
             or "from metering import live" in text
         ]
         self.assertEqual(offenders, [], "Billing code must not read live energy data (ADR 0044).")
+
+    def test_billing_and_quality_do_not_consume_savings(self):
+        files = [*_billing_sources(), BACKEND / "metering" / "analytics.py"]
+        for path in files:
+            self.assertNotRegex(
+                path.read_text(encoding="utf-8"), r"(import savings|metering\.savings|from \.savings)", str(path),
+            )
 
     def test_the_live_package_does_not_import_billing_modules(self):
         files = sorted((BACKEND / "metering" / "live").glob("*.py"))
@@ -132,6 +144,39 @@ class InvoiceInvariantTests(TestCase):
                 import_kwh=Decimal("0.1"), export_kwh=Decimal("9.9"),
             )
 
+        self.assertEqual(self.snapshot(), before)
+
+    def test_savings_never_write_or_change_the_billable_profile(self):
+        enable_feature()
+        self.participant.user = factories.ParticipantUserFactory()
+        self.participant.save()
+        before = self.snapshot()
+        invoice = self.participant.invoices.get()
+        ts = datetime(2026, 1, 15, 10, tzinfo=timezone.utc)
+        source = SupplementarySource.objects.create(
+            metering_point=self.point, participant=self.participant, provider="push",
+            covers_from=ts, synced_through=ts + timedelta(minutes=15),
+        )
+        SupplementaryReading.objects.create(
+            source=source, metering_point=self.point, timestamp=ts,
+            consumption_kwh=99, production_kwh=99, import_kwh=0, export_kwh=0,
+        )
+
+        def read_only(execute, sql, params, many, context):
+            self.assertTrue(sql.lstrip().upper().startswith("SELECT"), sql)
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(read_only):
+            estimate = simulate_savings(
+                self.participant.user, zev_id=self.zev.pk, participant_id=self.participant.pk,
+                date_from=date(2026, 1, 1), date_to=date(2026, 1, 31),
+                grid_chf_per_kwh=Decimal("0.25"), extra_local_pct=10,
+            )
+        self.assertEqual(estimate["totals"]["baseline"]["local_kwh"], 4)
+        self.assertEqual(estimate["totals"]["without_zev"]["grid_kwh"], 4)
+        self.assertEqual(estimate["solar"]["self_kwh"], 99)
+        self.assertEqual(estimate["solar"]["value_chf"], Decimal("24.75"))
+        self.assertEqual(self.participant.invoices.get().pk, invoice.pk)
         self.assertEqual(self.snapshot(), before)
 
     def test_ingest_never_touches_meter_readings(self):

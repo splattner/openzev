@@ -1,14 +1,5 @@
-"""Disable/enable: the first half of the ZEV lifecycle (disable is reversible,
-not deletion).
-
-An owner may disable their own ZEV; only an admin may reverse that. A
-disabled ZEV is inert — nothing under it is touched — but this module only
-covers what actually changed so far: the state itself, who may flip it, and
-that a disabled ZEV stops being visible to participants and stops being
-writable to anyone but an admin. Cutting off participant/owner access to the
-data *underneath* a disabled ZEV (participants, metering points, invoices,
-public links, Celery tasks) is tracked on the ZEV lifecycle issue and not yet
-done — see the comment above ``ZevViewSet.disable``.
+"""Managers and admins can disable a ZEV. Only admins can re-enable it.
+See test_disabled_zev_scoping.py for access to related records.
 """
 
 from datetime import date
@@ -135,14 +126,7 @@ class EnableTests(_OneOwnerOneZev):
 
 
 class WriteProtectionTests(_OneOwnerOneZev):
-    """A disabled ZEV is read-only to everyone but an admin.
-
-    Participant visibility is deliberately not covered here: a participant
-    already gets 403 from ZevManagementPermission on every method of this
-    viewset regardless of a ZEV's state (they read their community elsewhere
-    — see accounts.views._serialize_me), so there is nothing this change
-    alters for them on this endpoint specifically.
-    """
+    """Managers retain read access to a disabled ZEV. Only admins can edit it."""
 
     def setUp(self):
         super().setUp()

@@ -23,14 +23,9 @@ from zev.models import Participant, Zev
 def make_user(
     username: str, role: str = UserRole.USER, password: str = "pass1234", *, may_create_zev: bool = False,
 ) -> User:
-    """Create a bare user with a role and a conventional ``@example.com`` email.
+    """Create a user with a platform role and an ``@example.com`` address.
 
-    Seven test modules each defined their own copy of this exact function
-    (two near-identical variants) before it was consolidated here. Prefer the
-    factory_boy factories in ``testing.factories`` for anything that needs a
-    fuller object graph (a Zev, a Participant, ...); reach for this when a
-    test genuinely only needs a user. What the account may do in a ZEV comes
-    from its grants and participant links (#761).
+    Use ``testing.factories`` for related records such as ZEVs and participants.
     """
     return User.objects.create_user(
         username=username, email=f"{username}@example.com", password=password, role=role,

@@ -36,9 +36,9 @@ function render(participantCards: Card[], filteredParticipants = participantCard
         onOpenCreateModal: vi.fn(), onClearFilters: vi.fn(), onStartEdit: vi.fn(),
         onExportData: vi.fn(), onDeliverContract: vi.fn(),
         onDownloadContract: vi.fn(), onSendOnboardingLink: vi.fn(), onCopyOnboardingLink: vi.fn(),
-        onRevokeOnboardingLink: vi.fn(), onConfirmDelete: vi.fn(), onLinkAccount: vi.fn(), onUnlinkAccount: vi.fn(),
+        onRevokeOnboardingLink: vi.fn(), onConfirmDelete: vi.fn(), onConfirmAnonymize: vi.fn(), onLinkAccount: vi.fn(), onUnlinkAccount: vi.fn(),
         canLinkAccount: false, canUnlinkAccount: false, accountActionPending: false,
-        onboardingLinkPending: false, deletePendingOrDialogLoading: false, readOnly: true,
+        onboardingLinkPending: false, removalPending: false, readOnly: true,
         ...overrides,
     }
     act(() => root.render(createElement(MantineProvider, null, createElement(MemoryRouter, null, createElement(ParticipantCardsSection, props)))))

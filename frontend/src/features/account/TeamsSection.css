@@ -1,0 +1,26 @@
+.team-card {
+  overflow-wrap: anywhere;
+}
+
+.team-members {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-members > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  border-top: 1px solid var(--border-default);
+  padding-block: 0.65rem;
+}
+
+.team-members > li:last-child {
+  padding-bottom: 0;
+}
+
+.team-members .muted {
+  font-size: var(--font-size-14);
+}

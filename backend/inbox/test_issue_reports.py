@@ -14,6 +14,7 @@ from inbox.models import DeliveredDocument, DocumentKind
 from invoices.models import InvoiceItem, InvoiceStatus
 from invoices.test_helpers import make_invoice, make_participant, make_zev
 from testing.helpers import authenticate, make_user
+from testing.openapi import validate_json_response
 from zev.models import Participant
 
 STATEMENT = "/api/v1/inbox/issue/annual-statement/"
@@ -77,6 +78,7 @@ class AnnualStatementTests(IssueBase):
         response = self.post(STATEMENT, year=YEAR)
 
         self.assertEqual(response.status_code, 201, response.content)
+        validate_json_response(response)
         body = response.json()
         self.assertEqual((body["delivered"], body["without_account"]), (1, 0))
         document = DeliveredDocument.objects.get()
@@ -96,6 +98,22 @@ class AnnualStatementTests(IssueBase):
 
         issuing.generate_annual_statement_pdf.assert_called_once()
         self.assertTrue(issuing.generate_annual_statement_pdf.call_args.kwargs["sent_only"])
+
+    def test_one_batch_reads_the_community_totals_once(self):
+        sent_invoice(self.zev, self.anna)
+        sent_invoice(self.zev, self.ben)
+
+        from inbox import issuing
+
+        with mock.patch(
+            "inbox.issuing.community_totals_by_timestamp", wraps=issuing.community_totals_by_timestamp
+        ) as totals:
+            self.assertEqual(self.post(STATEMENT, year=YEAR).json()["delivered"], 2)
+
+        totals.assert_called_once()
+        first, second = (call.kwargs for call in issuing.generate_annual_statement_pdf.call_args_list)
+        self.assertIs(first["zev_totals_by_ts"], second["zev_totals_by_ts"])
+        self.assertIs(first["shares_by_date"], second["shares_by_date"])
 
     def test_a_cancelled_or_unsent_invoice_alone_is_not_eligible(self):
         sent_invoice(self.zev, self.anna, status=InvoiceStatus.CANCELLED)
@@ -192,6 +210,7 @@ class FinancialSummaryTests(IssueBase):
         response = self.post(SUMMARY, year=YEAR)
 
         self.assertEqual(response.status_code, 201, response.content)
+        validate_json_response(response)
         document = DeliveredDocument.objects.get()
         self.assertEqual((document.kind, document.participant), (DocumentKind.FINANCIAL_SUMMARY, self.anna))
 
@@ -250,6 +269,7 @@ class TariffOverviewTests(IssueBase):
         response = self.post(TARIFFS)
 
         self.assertEqual(response.status_code, 201, response.content)
+        validate_json_response(response)
         self.assertEqual((response.json()["delivered"], response.json()["without_account"]), (2, 1))
         rows = DeliveredDocument.objects.all()
         self.assertEqual({row.participant_id for row in rows}, {self.anna.pk, self.ben.pk})

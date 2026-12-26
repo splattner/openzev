@@ -29,10 +29,10 @@ class OwnSeriesCase(SupplementaryApiTestCase):
         point = point or self.point
         start = period_start_dt(day)
         slots = intervals if intervals is not None else int((period_start_dt(day + timedelta(days=1)) - start) / QUARTER)
-        for i in range(slots):
-            SupplementaryReading.objects.create(
-                source=source, metering_point=point, timestamp=start + QUARTER * i, **(row or ROW)
-            )
+        SupplementaryReading.objects.bulk_create([
+            SupplementaryReading(source=source, metering_point=point, timestamp=start + QUARTER * i, **(row or ROW))
+            for i in range(slots)
+        ])
         source.covers_from = min(filter(None, [source.covers_from, start]))
         source.synced_through = max(filter(None, [source.synced_through, start + QUARTER * slots]))
         source.save()

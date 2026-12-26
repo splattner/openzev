@@ -21,7 +21,7 @@ tariff. Today that means clicking through the readiness cockpit, invoice detail,
 metering analysis and the audit log, and combining the answers by hand.
 
 Outcome: an admin or ZEV owner can connect an MCP-capable assistant (Claude Code, Claude
-Desktop, Cursor, n8n, …) to their OpenZEV instance with an API key and ask those questions in
+Desktop, Cursor, n8n, …) to their openZEV instance with an API key and ask those questions in
 plain language. The assistant sees exactly what the same user sees in the REST API — nothing
 more — and every tool call is traceable in the audit log.
 
@@ -94,7 +94,7 @@ FeatureFlag.register(
     FeatureFlag.MCP_SERVER_ENABLED,
     default=False,
     description=(
-        "Allow AI assistants to read OpenZEV data through the MCP endpoint (/api/v1/mcp/) "
+        "Allow AI assistants to read openZEV data through the MCP endpoint (/api/v1/mcp/) "
         "using a user's API key. Answers are sent to the assistant's LLM provider, "
         "which may be a third party outside Switzerland."
     ),
@@ -140,7 +140,7 @@ Order of checks on every request:
 
 | Method | Result |
 |---|---|
-| `initialize` | `{"protocolVersion": <negotiated>, "capabilities": {"tools": {"listChanged": false}}, "serverInfo": {"name": "openzev", "title": "OpenZEV", "version": <app version>}, "instructions": <text, §5.5>}` |
+| `initialize` | `{"protocolVersion": <negotiated>, "capabilities": {"tools": {"listChanged": false}}, "serverInfo": {"name": "openzev", "title": "openZEV", "version": <app version>}, "instructions": <text, §5.5>}` |
 | `notifications/initialized` | no response |
 | `ping` | `{}` |
 | `tools/list` | `{"tools": [<tool descriptor>…]}` — no pagination (`nextCursor` omitted) |
@@ -413,7 +413,7 @@ per-participant breakdown) or for one participant.
 
   **Behind-the-meter generation** (SPEC-2026-behind-the-meter-generation §5.6): each
   `participants[]` entry carries the endpoint's own `has_behind_meter_generation` (personally
-  holds a metering point with generation behind it for at least one reading in the range), and
+  holds a metering point with generation behind it for at least one eligible reading in the range), and
   `local_share_pct` is `null` when it is true — a meter with generation behind it records only
   surplus and residual grid draw, so a flagged holder's local share would be misleading.
   `totals.has_behind_meter_generation` is the endpoint's `zev_has_behind_meter_generation` for the
@@ -421,12 +421,9 @@ per-participant breakdown) or for one participant.
   `participant_stats`), and when true `totals.self_sufficiency_pct` is also `null`. ZEV-wide kWh
   and rates are otherwise unaffected by the flag — only the per-participant rate is suppressed.
 
-  **Participant without readings:** `owner_dashboard_summary` only swaps in the selected
-  participant's totals/timeline when that participant has readings in the range; otherwise it
-  leaves the **ZEV-wide** totals in place and returns `selected_participant_name: null`. The tool
-  detects that (`participant_name is None`) and returns zeroed `totals` (with
-  `has_behind_meter_generation: false`), an empty `series` and a `note`, rather than attributing
-  the whole ZEV's consumption to the participant.
+  **Participant without eligible readings:** `owner_dashboard_summary` returns
+  zero totals, an empty timeline and `selected_participant_name: null`. The tool
+  uses the null name to add a `note` and set `has_behind_meter_generation: false`.
 
 ### 6.6a `consumption_profile`
 
@@ -461,21 +458,23 @@ A participant's average day: 24 hourly averages split into ZEV (local) energy an
 
 ### 6.7 `data_gaps`
 
-Which metering points have missing readings.
+Find missing and partial reading days for each metering point in a ZEV.
 
 - Input: `zev_id` (uuid, required); `date_from`, `date_to` (date, optional, defaults as the
   endpoint: the 30 days ending yesterday); `only_incomplete` (bool, default true).
 - Sub-request: `GET /api/v1/metering/readings/data-quality-status/?zev_id&date_from&date_to`.
-- Output: `{"metering_points": [{"id", "meter_id", "participant"?, "completeness_pct", "missing_days", "gaps": [{"from", "to"}]}], "truncated"?}` — cap 50 points and 10 gaps each.
-  `completeness_pct` is the endpoint's `data_completeness`; `missing_days = total_days - days_with_data`;
+- Output: `{"metering_points": [{"id", "meter_id", "participant"?, "completeness_pct", "missing_days", "partial_days", "gaps": [{"from", "to", "kind"}]}], "truncated"?}` — cap 50 points and 10 gaps each.
+  `completeness_pct` is the endpoint's `data_completeness`; `missing_days = total_days - days_with_data`.
+  `partial_days` counts incomplete days with readings before truncation. Each range keeps
+  its `kind` (`missing` or `partial`) and
   `gaps[].from`/`.to` are the endpoint's `gaps[].start_date`/`.end_date`. `only_incomplete` filters
   the returned rows to `data_completeness < 100` (the endpoint has no such filter of its own).
 
 ### 6.8 `audit_query`
 
 Audit-list subrequests also consume the account's `audit_list` throttle budget
-(60/minute by default, `AUDIT_LIST_THROTTLE_RATE`), shared with REST audit-list
-requests. The existing per-key MCP budget remains separate.
+(60/minute by default, `AUDIT_LIST_THROTTLE_RATE`), shared with REST audit lists
+and JSON exports. The existing per-key MCP budget remains separate.
 
 Filtered audit events within the caller's scope.
 
@@ -580,7 +579,7 @@ error (`denied` for 403, otherwise `failed`), never a successful empty or partia
 `ApiKeyAuthentication`: accepts keyword `Api-Key` or `Bearer` with an `ozv_` key; skips
 `check_api_key_scope` and the `read_only` method check for the MCP endpoint (rule 3 in §3);
 sets `audit_source = "mcp"` instead of `"api_key"`; `authenticate_header` returns
-`'Bearer realm="openzev-mcp"'`. It still calls `_touch`.
+`'Bearer realm="openzev-mcp"'`. It still records the key's use (`touch_last_used`).
 
 ## 8. Audit
 
@@ -619,7 +618,7 @@ on `APIClient`).
 |---|---|---|---|
 | `test_transport.py` | 28 | `TestFeatureFlagGate`, `TestMethodNotAllowed`, `TestAuthentication`, `TestRole`, `TestOrigin`, `TestBodyParsing`, `TestBatch`, `TestInitialize`, `TestPing`, `TestToolsList`, `TestToolsCall` | flag off → 404 (unauthenticated and with a valid key); `GET`/`DELETE` → 405 (authenticated); no auth → 401 with `WWW-Authenticate`; cookie JWT alone → 401; `Api-Key` and `Bearer` both accepted; revoked/expired key → 401; participant → 403; admin/owner → 200; untrusted `Origin` → 403, no `Origin` passes, trusted `Origin` passes; malformed JSON → `-32700`/400; non-object message → `-32600`; unknown method → `-32601`; batch (mixed request + notification), batch > 10 → `-32600`, notification-only → 202 with empty body; `initialize` version negotiation (requested-and-supported, and fallback for unsupported); `ping`; `tools/list` returns exactly the 11 tools, all `readOnlyHint: true`; unknown tool and invalid arguments → `-32602` with `data.errors` |
 | `test_dispatch.py` | 16 | `TestAllowList`, `TestForcedAuth`, `TestThrottleSkip`, `TestHostPropagation` | non-allow-listed URL raises `DispatchError`; an allow-listed URL succeeds; a sub-request resolves data as the forced user (proves `_force_auth_user`/`_force_auth_token` took effect); `ApiKeyRateThrottle.get_cache_key` returns `None` when `mcp_subrequest` is set and a real cache key otherwise; `test_failed_page_raises_tool_error` and `test_malformed_page_raises_tool_error` cover first/later-page HTTP failures and malformed responses |
-| `test_tools.py` | 54 | `TestListZevs`, `TestListParticipants`, `TestPeriodReadiness`, `TestFindInvoices`, `TestInvoicesWithPdf`, `TestExplainInvoice`, `TestImportTriage`, `TestConsumptionSummary`, `TestConsumptionProfile`, `TestDataGaps`, `TestAuditQuery` | one class per tool: happy-path shape; owner cannot see another owner's ZEV/invoice (`isError` with the view's own message, e.g. "Permission denied.", no data leaked); admin sees any ZEV; invalid arguments → `-32602`; caps/truncation (`find_invoices`, `import_triage`); `explain_invoice` previous-invoice selection skips a cancelled invoice and picks the correct prior period, and `compare_previous: false` skips the lookup, `by_type` kWh equals the invoice totals (several grid lines over the same kWh, fee lines carry no kWh, producer feed-in + HKN counted once with the local sale as `sold_kwh`), lines carry `unit` and fee lines no `quantity_kwh`, and `kwh_delta` follows the totals; `import_triage` extracts meter ids from error text and respects `only_problems`; `consumption_summary` span > 400 days is a `ToolError` (`isError: true`, not `-32602` — see §6.6), the ZEV-wide call returns a per-participant breakdown sorted by consumption with `local_share_pct` and no contact fields, a `participant_id` call is scoped and has no breakdown, a participant without readings gets zeroed totals and a `note` (not the ZEV's totals), `bucket=hour` works within 7 days and is a `ToolError` beyond, and a net-metered participant gets `has_behind_meter_generation: true`, `local_share_pct: null`, and `totals.has_behind_meter_generation: true` (`test_net_metered_participant_has_null_local_share`, SPEC-2026-behind-the-meter-generation); `data_gaps` marks a meter with zero readings fully incomplete; `list_participants` returns assignments and none of the contact fields, filters by `query` and `active_on` (and `include_inactive`), caps with `truncated`/`total`, and gives an owner naming another owner's ZEV a tool error with no participant data; `find_invoices` `participant_id` narrows server-side; `consumption_profile` returns 24 rows with the correct peak hour, daily average and local share, `profile: null` plus a note without readings, `-32602` without `participant_id`, a tool error for a participant of another ZEV or another owner's ZEV, and a `ToolError` for a span over 400 days; `test_audit_budget_is_shared_with_browser_and_reported_as_tool_error` proves the shared browser/MCP budget and explicit throttle errors |
+| `test_tools.py` | 54 | `TestListZevs`, `TestListParticipants`, `TestPeriodReadiness`, `TestFindInvoices`, `TestInvoicesWithPdf`, `TestExplainInvoice`, `TestImportTriage`, `TestConsumptionSummary`, `TestConsumptionProfile`, `TestDataGaps`, `TestAuditQuery` | one class per tool: happy-path shape; owner cannot see another owner's ZEV/invoice (`isError` with the view's own message, e.g. "Permission denied.", no data leaked); admin sees any ZEV; invalid arguments → `-32602`; caps/truncation (`find_invoices`, `import_triage`); `explain_invoice` previous-invoice selection skips a cancelled invoice and picks the correct prior period, and `compare_previous: false` skips the lookup, `by_type` kWh equals the invoice totals (several grid lines over the same kWh, fee lines carry no kWh, producer feed-in + HKN counted once with the local sale as `sold_kwh`), lines carry `unit` and fee lines no `quantity_kwh`, and `kwh_delta` follows the totals; `import_triage` extracts meter ids from error text and respects `only_problems`; `consumption_summary` span > 400 days is a `ToolError` (`isError: true`, not `-32602` — see §6.6), the ZEV-wide call returns a per-participant breakdown sorted by consumption with `local_share_pct` and no contact fields, a `participant_id` call is scoped and has no breakdown, a participant without readings gets zeroed totals and a `note` (not the ZEV's totals), `bucket=hour` works within 7 days and is a `ToolError` beyond, and a net-metered participant gets `has_behind_meter_generation: true`, `local_share_pct: null`, and `totals.has_behind_meter_generation: true` (`test_net_metered_participant_has_null_local_share`, SPEC-2026-behind-the-meter-generation); `data_gaps` distinguishes absent and partial readings; `list_participants` returns assignments and none of the contact fields, filters by `query` and `active_on` (and `include_inactive`), caps with `truncated`/`total`, and gives an owner naming another owner's ZEV a tool error with no participant data; `find_invoices` `participant_id` narrows server-side; `consumption_profile` returns 24 rows with the correct peak hour, daily average and local share, `profile: null` plus a note without readings, `-32602` without `participant_id`, a tool error for a participant of another ZEV or another owner's ZEV, and a `ToolError` for a span over 400 days; `test_audit_budget_is_shared_with_browser_and_reported_as_tool_error` proves the shared browser/MCP budget and explicit throttle errors |
 | `test_live_energy.py` | 9 | `TestLiveEnergy` | `live_energy`: the exact tier in kW with the points, the `production` tier and tier `none` withhold what they may not state, the forecast drops past hours and uses ISO strings, `forecast_hours` caps the rows (`0` keeps the windows, 500 is `-32602`), an admin sees any ZEV, another owner's ZEV and the flag off are tool errors without figures |
 | `test_audit.py` | 6 | `TestToolCallAudit` | successful call recorded with `source = mcp`, `mcp.Tool`/tool-name target, `api_key_prefix`/`duration_ms`/`subrequests` in metadata; `zev_id` argument attaches the `Zev` row only when it is visible to the caller (an owner naming another owner's ZEV gets `zev = null` **and** `status = denied`, not a leak); a failed tool call is recorded `failed` or `denied`; `tools/list` and `initialize` write no `mcp.tool.call` event |
 

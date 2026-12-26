@@ -7,6 +7,7 @@ import type {
     TariffProgressionSlot,
     TariffProgressionVatMode,
 } from '../../../types/api'
+import { nextIsoDate } from '../../../lib/dates'
 import { formatSeason, formatWeekdays } from '../recurrence'
 import type { Translate } from '../../../lib/translate'
 
@@ -137,10 +138,6 @@ export type ProgressionIssue = {
     to: string
 }
 
-function dayAfter(isoDate: string): string {
-    return new Date(dayMs(isoDate) + DAY_MS).toISOString().slice(0, 10)
-}
-
 /**
  * What is missing from the totals, merged across consecutive intervals: a
  * category with nothing in force, or a tariff that could not be priced here.
@@ -159,7 +156,7 @@ export function progressionIssues(progression: TariffProgression): ProgressionIs
             const key = `${kind}|${subject}`
             present.add(key)
             const current = open.get(key)
-            if (current && dayAfter(current.to) === interval.from) current.to = interval.to
+            if (current && nextIsoDate(current.to) === interval.from) current.to = interval.to
             else {
                 if (current) done.push(current)
                 open.set(key, { kind, subject, from: interval.from, to: interval.to })

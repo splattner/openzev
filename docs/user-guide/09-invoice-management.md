@@ -1,33 +1,47 @@
 # Invoice Management
 
-This guide covers generating, reviewing, and managing invoices for participants.
-
 ## Billing Work by Period (Overview)
 
-The manager **Overview** groups billing work by period, oldest open period
-first. Each card shows the next action, overdue invoices, failed deliveries
-and other warnings.
+The manager **Overview** lists open billing periods oldest first. Each card
+shows the next action and any warnings.
 
-Gold text highlights items to review: corrected meter data, data gaps, outdated
-drafts, charges without a recipient, overdue payments and participant validity
-notices. Red highlights delivery failures, missing tariff coverage, unassigned
-readings, and generation conflicts. Routine steps such as approval and sending
-stay neutral.
+- **Gold** flags corrected readings, data gaps, outdated drafts, charges
+  without a recipient, overdue payments and participant validity issues.
+- **Red** flags failed deliveries, tariff or pricing issues, unassigned readings and
+  generation conflicts.
 
-Open **Period details** for remaining steps and invoice alerts. Select a
-step title to open its workflow. Steps waiting on earlier work have no link.
-Expand **Checked and complete** to see which checks have passed.
+Open **Period details** to see what’s missing.
+
+- **Readings** — Up to three metering point IDs with separate counts of missing
+  and partial days. Each entry shows the first and last dates with gaps.
+  Days in between can be complete.
+  Choose **Fix metering gaps** to check the exact days.
+- **Tariffs** — Up to four date ranges with missing coverage or incomplete pricing.
+- **Invoices** — Up to three participants who still need an invoice.
+
+Longer lists show how many more entries there are. Use the card’s action or
+warning link. Other available actions are linked in **Period details**.
+Expand **Checked and complete** to review passed checks.
+
+Metering warnings show separate counts for **missing days** (no readings)
+and **partial days** (too few readings or mixed intervals). Open
+[Data Quality](06-metering-analysis.md#how-gaps-are-detected) to check the dates.
+Missing readings alone do not prevent generation. **Mixed intervals block
+billing** until all consumption and production readings used for the period
+have the same interval.
 
 **Current billing period** appears below the cards unless an invoice alert
-puts that period among the open tasks. **Completed periods** lists past
+puts that period among the open tasks. Meter, tariff and missing invoice
+details appear only after the period ends. **Completed periods** lists past
 periods newest first. Choose **Open invoices** beside the relevant dates.
 
-Overview reports data problems as warnings. Invoice generation also checks
-whether every billable reading can be priced. When locked
-invoices from an earlier interval overlap the period (for example, paid monthly invoices under a
-new quarterly rhythm), the card shows a generation conflict with a link to the
-blocking invoices instead of offering generation. A draft that reaches past the
-period also blocks it: regenerate the draft's full period, or delete it.
+Generation stops if a required dynamic price is missing. Check static tariff
+coverage before generating invoices. A static energy tariff with no price bands
+bills zero.
+
+If locked invoices overlap the period, the card links to them. Paid monthly invoices
+can block a new quarterly bill. If a draft extends beyond the period,
+regenerate its full period or delete it.
 
 For [statutory feed-in premiums](07-tariff-configuration.md#feed-in-with-a-statutory-premium),
 the card lists the problems it finds. If readings and prices both need attention,
@@ -68,9 +82,12 @@ If the community has meters but no active participant holds a current meter
 assignment, Overview links to meter assignment. Without meters, it links to
 adding one. You can still generate invoices. A missing IBAN, and a missing
 issuer or an issuer without a full address, stay visible beside normal period
-work without blocking generation: either way invoices are created without a
-QR bill. The issuer warning links to
+work without blocking generation. The setup warning links to
 [ZEV settings → People & access](02-zev-setup.md#people-and-access-tab).
+
+The approval step flags missing issuers and addresses that need correction.
+It shows up to three recipient names and counts any others. It also counts
+drafts that still use a previous bank account. Regenerate them to use the new one.
 
 The period card tells you how many billable participants still need an invoice.
 Invoice alerts appear in the matching period card: unresolved failed invoice
@@ -84,6 +101,7 @@ covered by readiness steps or setup guidance.
 
 Below the invoice table, the **Charges** section lists the period's one-off
 charges and, until an invoice of the period is approved, offers **Add charge**.
+Scroll the charges table sideways to see more columns.
 With at least two charges, click a column header to sort. **Paid by** groups
 all-participant charges first, then orders selected bearers alphabetically by
 name in the current language. Missing participant names use their IDs.
@@ -174,10 +192,8 @@ The sidebar entry **Billing** (`/billing/invoices`) opens the invoice-first
 billing hub. Its tabs are routes — each is directly linkable:
 
 - **Invoices** (`/billing/invoices`) — the period-based invoice view (below).
-- **Emails** (`/billing/emails`) — delivery status of approved, sent, and paid
-  invoices: the latest email status per invoice, a filter by status, a
-  failed-email banner, **View history** for the actual attempt log, and an
-  inline **Retry** per failed latest attempt.
+- **Emails** (`/billing/emails`) — filter approved, sent and paid invoices by
+  delivery status, [view attempts](#email-history) and retry failed deliveries.
 
 What the community has delivered to its participants has its own sidebar entry,
 **Documents** (see [Delivered documents](#delivered-documents)).
@@ -203,11 +219,9 @@ quality or tariffs. **Open invoices** opens that period's invoices.
 
 ![Email delivery and retries](screenshots/08e-billing-emails.png)
 
-After a retry is accepted, the tab shows it as pending while the worker
-starts. It updates automatically when the next delivery attempt is recorded.
-Invoice rows themselves show only the latest delivery state (the **Sent** step
-of their progress); detailed attempts and errors are kept in the Emails tab's
-history panel.
+If an approved invoice shows **Delivery unknown**, choose **Review delivery**
+and [check whether it arrived](10-email-configuration.md#delivery-unknown)
+before sending it again.
 
 ## Delivered documents
 
@@ -223,7 +237,7 @@ document once an account is linked). Filter by participant, type and year;
 Invoices arrive here by themselves when they are sent, by email or by
 **Mark as sent**. Everything else you deliver on purpose:
 
-- **Upload document** — a PDF (up to 10 MB) with a title, for everyone in the
+- **Upload document** — a PDF (up to 10 MiB) with a title, for everyone in the
   community or for chosen participants. Only people who are participants **now**
   receive it; someone who joins later gets nothing. The result says how many
   received it and how many of them have no account yet.
@@ -300,9 +314,10 @@ The period is automatically set based on the selected ZEV's billing interval.
   offering Generate, while partly overlapping locked invoices surface as a
   generation conflict with a link to the blocking invoices.
 
-Choosing a period preserves unrelated URL parameters and clears the row filter. Reload and browser Back read the period from that URL. Switching
-community keeps the period you were looking at where it can: when the other
-community bills in a different interval, you land on its billing period that
+Changing period, community or account clears both search and the workflow filter.
+Choosing a period preserves unrelated URL parameters. Reload and browser Back
+read the period from that URL. Switching community keeps the period you were
+looking at where it can. If the billing interval differs, you land on the period that
 contains the end of the previous one (September in a monthly community becomes
 July – September in a quarterly one, and back), and a period before the
 community's start falls back to the default. A failed refresh retains the loaded period rows with
@@ -325,7 +340,7 @@ resolve these drafts.
 | **Participant** | Current participant name, invoice link and relevant participation dates. Meter locations distinguish several participations held by the same party. Problems appear below the name. |
 | **Progress** | Metering data → Invoice → Approved → Sent → Paid. Checks show completed steps, spinners show pending work, and red warning marks show problems. The legend below the table sheet explains the icons. |
 | **Amount (CHF)** | The invoice amount; *-* without a live invoice. |
-| **Actions** | The next step and **More**. Viewers and managers of disabled communities retain **Review conflict** and **Open PDF**. |
+| **Actions** | The next step and **More**. Viewers and managers of disabled communities retain **Review conflict**, **Open PDF** and **View email history**. |
 
 - Organisations have a building icon; a household's second name line follows
   the name. Names come from the current participant data; the invoice PDF keeps the
@@ -336,14 +351,15 @@ resolve these drafts.
   invoice was cancelled and the period generated again, the row shows the new
   invoice and **Replaces OZV-00014 (Cancelled)** beneath it, linking to the
   cancelled one.
-- Problems name missing meters and days, an overlapping invoice that blocks
+- Problems list each affected meter with its missing and partial days,
+  an overlapping invoice that blocks
   generation (an issued one, or a draft reaching past the period),
-  a failed PDF, a failed email, or an approved invoice whose participant has no
+  a failed PDF, a failed email, an email whose delivery is unknown, or an approved invoice whose participant has no
   email address (deliver it yourself, then **Mark as Sent**). The metering step
   shows when a participant has no assigned meters in the period. Only the holder's
-  row lists a shared meter and any days missing from it. If the meter switches
+  row lists a shared meter and its gaps. If the meter switches
   from **Personal** to **Community**, the row counts it once and adds up the
-  missing days from both assignments. After a transfer, each holder's row
+  gaps from both assignments. After a transfer, each holder's row
   checks only their assigned days.
 - **Already billed** means one or more sent/paid invoices cover the period,
   for example monthly invoices collectively covering a quarter. No new invoice
@@ -371,7 +387,7 @@ appear under **More**.
 | --- | --- | --- |
 | *(none)* / Cancelled | **Generate invoice** / **Generate again** | Delete invoice (cancelled), Open PDF, Generate/Regenerate PDF |
 | Draft | **Approve** | Regenerate invoice (or Review conflict / View covering invoice, see below), Delete invoice, Open PDF, Generate/Regenerate PDF |
-| Approved | **Send Email** | Mark as Sent, Open PDF, Generate/Regenerate PDF |
+| Approved | **Send Email**, or **Review delivery** while it is unknown whether an email arrived | Mark as Sent, Open PDF, Generate/Regenerate PDF |
 | Sent | **Mark Paid** / **Mark rest as paid** | Record payment, Open PDF, Generate/Regenerate PDF, Resend Email |
 | Paid | — | Open PDF, Generate/Regenerate PDF |
 
@@ -382,20 +398,45 @@ Admins also see **Delete invoice** for approved, sent and paid invoices without
 payments or credit notes. A cancelled invoice that had been approved offers no **Delete
 invoice** to managers: it stays on record with its number.
 
-The filter above the table counts the period's rows: **All**, **Drafts**,
-**Approved**, **Sent** and **Issues** (rows with missing metering data, a
-generation conflict, a failed PDF, a failed email or no email address). Select one to show just
-those rows. Select it again or choose **All** to clear it. If the selected
-category empties, choose **Show all rows**. Paid invoices appear under **All**
-only. The **Issues** count remains visible while there are problems,
-including when the filter is selected. Changing period or community clears the filter.
+When a period has several rows, search by name, invoice number or missing
+meter ID. For participants with several rows, you can also search by meter
+location. Words can be in any order. For example, `muller 014` finds
+Müller’s invoice `OZV-00014`.
 
-**Batch actions** cover the whole period, including filtered-out rows.
+Combine search with **Drafts**, **Approved**, **Sent** or **Issues**.
+**Issues** lists rows with problems, including approved invoices without an
+email address and paid invoices with corrected readings. Its count stays
+visible while problems remain, even when selected.
+Choose **All** or select the active filter again to keep only your search.
+If the filter hides every match, **Show matching rows** does the same.
+**Show all rows** clears both.
+
+Counts and **batch actions** cover the whole period, including hidden rows.
 The filled button shows the recommended action and its scope, such as
 *Approve 4 invoices*. Other actions appear beside it or under **More batch
 actions**. **Send all** counts approved invoices with an email address.
 It stays disabled while any delivery is in progress or being checked.
 The row’s **Send Email** stays disabled during its own delivery check.
+
+### Export invoice lines as CSV
+
+In **Billing → Invoices**, choose a period and select **Invoice lines (CSV)**.
+The file covers each participant’s latest invoice for those dates, including
+drafts, regardless of filters. It uses current participant names, which may
+differ from the PDF. Cancelled invoices, earlier versions and separate credit
+notes are excluded. Credits on the invoice keep their sign.
+
+This snapshot excludes payments and invoice-level rounding. Registered VAT
+is added to the invoice separately. Inclusive VAT is already in the relevant
+lines. Line amounts may therefore add up to a different sum than the invoice total.
+
+Import as UTF-8 with commas and decimal points. Set identifiers and invoice
+numbers to **Text** to keep leading zeros. Text that resembles a formula may
+start with a protective apostrophe.
+
+Select **Retry** if invoice generation times out or the overview reports
+incomplete data. Once the refreshed overview has complete line data, you can
+export the period’s current invoices even if some replacements never arrived.
 
 ## Generating Invoices
 
@@ -412,9 +453,8 @@ and batch generation and approval are disabled.
 
 The page watches for queued invoices and their PDFs for up to 90 seconds,
 including while the worker has not created any invoices yet. If processing
-takes longer, a warning says it has not finished: reload the page to check the
-result before generating again. Changing period or
-community stops watching the previous period.
+takes longer, select **Retry** to check the result before generating again.
+Changing period or community stops watching the previous period.
 
 The system calculates energy allocation and applies tariffs, creating a **Draft** invoice.
 
@@ -472,6 +512,10 @@ history. Reviewing it does not clear the invoice's flag.
 | **Approved / Sent** | With no payments, **Create replacement invoice** cancels the original and creates a new draft in one confirmed operation. A sent invoice with payments needs **Correct invoice → Reverse the invoice** first. |
 | **Paid** | Use **Correct invoice → Reverse the invoice**, then **Create replacement invoice**. Payments and partial credits leave the review flag open. |
 
+Finish corrections before [removing a departed participant’s contact details](03-participant-management.md#removing-contact-details-after-departure).
+Afterwards you can still view the original invoice, but you cannot preview
+a new calculation, regenerate the invoice or create a replacement.
+
 Before **Regenerate invoice** or **Create replacement invoice**, the detail page
 shows the expected total and energy changes using current readings and tariffs,
 beside the button on wide screens and above it on phones. The current amount,
@@ -507,6 +551,9 @@ without internal import evidence or management actions.
 Click the underlined invoice number in the **Participant** column to view the invoice detail page.
 
 ### Invoice Detail Page
+
+Use **Copy** beside **Payment reference** to match a payment. It removes spaces
+and keeps leading zeros. In the PDF, the reference appears only on the QR slip.
 
 The detail page also offers the next invoice action: **Approve** for a draft,
 then **Send email** for an approved invoice. Only one workflow step is offered
@@ -561,21 +608,33 @@ status, not the payment rows.
 | Feed-in kWh | Energy fed back into the grid. |
 
 **The invoice document** — the stored PDF itself is embedded below the figure tiles in a full document viewer (the same file the participant receives by email). It contains the line items, grouped by **tariff category** (e.g. Energy, Fee),
-with each line's type, description, quantity (kWh), unit price (CHF), and
+with each line's type, description, quantity, unit price (CHF), and
 total, plus a subtotal per group. If no PDF has been generated yet, the page shows a **Generate PDF** button instead (managers and admins only — a participant sees a plain document-unavailable message, since the API rejects their generation attempt); the viewer appears once the document exists.
 
-> **Note:** Invoices cannot be edited directly. If a correction is needed on a
-> draft, fix the underlying data (metering readings or tariff prices) and
-> regenerate it.
+> **Note:** Invoices cannot be edited directly. Correct any underlying data
+> and regenerate the draft. If a participant joined or left during the period,
+> check older drafts for [monthly or yearly fees](07-tariff-configuration.md#fixed-fee-tariff)
+> covering extra months. Regenerate affected drafts before approval.
+> Issued invoices keep their original amounts.
 
 ## Approving Invoices
 
 Approval locks an invoice and signals that it has been reviewed.
 
 1. Find the draft invoice in the period overview.
-2. Click **Approve** on its row (or **Approve all** for every draft in the period).
+2. Click **Approve** on the row or invoice detail page. Click **Approve all**
+   to approve the period's drafts.
 
-The status changes from `Draft` to `Approved`. Only draft invoices can be approved.
+You can switch views while a single approval finishes. You’ll see a confirmation
+or error only if you stay on the same invoice or period.
+
+**Approve all** shows how many invoices were approved and explains each
+blocked draft. You can still open a draft with incomplete payment details.
+Its PDF shows a warning in place of the QR slip.
+
+- Correct missing or invalid addresses and approve again.
+- Regenerate the draft if the issuer or account behind its reference changed,
+  or if the draft has a QR-IBAN without a QR reference.
 
 ## Generating and Managing PDFs
 
@@ -598,31 +657,45 @@ For custom templates that omit the second address line, ask an admin to
 
 ## Participant Access Links
 
-Only relevant if you turned on **Participant QR code on the invoice** — see [ZEV Setup → Participant Access from the Invoice](02-zev-setup.md#participant-access-from-the-invoice). It is off by default.
+The optional [participant QR code](02-zev-setup.md#participant-access-from-the-invoice)
+opens one invoice without signing in. The public page includes the
+[operator's privacy notice](14-admin-console.md#privacy) in the invoice
+language when available.
 
-When it is on, every invoice you generate carries a QR code on its insights page that opens that one invoice without an account. The public page includes the [operator's privacy notice](14-admin-console.md#privacy) in the invoice language when available. The invoice detail page then shows a **Participant access link** card with:
+For an invoice with an unrevoked link, managers and admins see a
+**Participant access link** card on the invoice detail page.
 
-- **Printed since** — when the link was first minted, which is when the invoice first got a PDF.
-- **Last opened** — the last time somebody scanned it, or **Never opened**. Recorded at most once per hour, so it answers "has this been read at all?" rather than "how often". This is a useful thing to check before chasing a payment.
-- **Revoke link** — the only way to stop a printed link.
+- **Printed since** shows when openZEV created the link.
+- **Last opened** shows the last recorded visit or **Never opened**.
+  openZEV records a visit at most once per hour when someone opens the
+  invoice details. Opening a chart or PDF alone does not count.
+- **Revoke link** disables this link even if the community later switches
+  participant access back on.
 
 ### Revoking a link
 
-The link **never expires**, so revoking is the control. Revoke when an invoice was sent to the wrong address, or a participant tells you their copy went astray.
+The link has no automatic expiry. Choose **Revoke link** if the invoice
+went to the wrong address, a copy went missing or the link appeared in a
+shared log. The QR on every copy that uses that link stops working.
+Other invoices keep their links. openZEV records the revocation in the
+audit log.
 
-Revoking is per invoice: it kills the QR on that invoice and touches nothing else, including the participant's other invoices.
+After [restoring a community](18-backups.md#what-else-to-know), check for
+links that were active when the backup was taken. Revoke any exposed links
+again.
 
-What it costs: the code on the copy already in the post stops working for good. The next time you generate that invoice's PDF it gets a fresh code, but a reprint will not match the sheet somebody is already holding. If the participant needs access again, send them the regenerated PDF.
-
-Revoking is recorded in the audit log, as is every first open of a link in a given hour.
+If the participant needs a replacement, generate the PDF again with
+participant access enabled. Check that it carries a new code before
+sending the new PDF.
 
 ## Sending Invoices by Email
 
 Once an invoice is approved, you can email it to the participant.
 
 1. Click **Send Email** on an approved invoice's row (or **Send all**).
-2. The system queues the email and watches for the delivery result. **Send all**
-   checks the period until deliveries succeed or fail, for up to 90 seconds.
+2. openZEV queues the email and checks the result for up to five minutes,
+   including the wait between automatic retries. **Send all** tracks each
+   email it queued.
 3. While it waits, the button shows **Sending…** and is disabled.
 4. The row's **Sent** step updates automatically when the email is delivered or
    fails; a failure also appears in red under the participant.
@@ -635,14 +708,13 @@ without an email.
 
 ### Email History
 
-The **Sent** step shows only the latest delivery status. Every attempt, with
-recipient, status and error, is in **Billing → Emails** under **View
-history**, where a failed latest attempt also has a **Retry** button.
+After an email attempt, choose **View email history** on the invoice row
+or under **More** to check the recipient, time, status and any error.
 
-Use Tab or Shift+Tab to move between email-history controls, then Escape or
-**Close** to return to the history button.
-
-Email sending is asynchronous via Celery with automatic retries. For delivery mechanics, retry behavior, and troubleshooting failed emails, see [Email Configuration](10-email-configuration.md).
+**Go to Emails** opens just that invoice. Choose **View history** there to
+[retry a failed attempt](10-email-configuration.md#email-history).
+**Clear invoice filter** restores the delivery list. Returning to
+**Invoices** keeps your billing period.
 
 ## Recording payments
 
@@ -711,7 +783,8 @@ under *Billing & payment*) and a PDF you can open from the card, based on the
 **Credit Note PDF Template** that admins can edit under *Templates*. Participants find their
 credit notes in **My documents** (type *Credit note*) as soon as the PDF exists,
 and are notified. That copy is fixed: rendering the credit note's PDF again later
-does not change what they were given.
+does not change what they were given. If the card shows **PDF failed**, click
+**Generate PDF** next to it.
 
 ![Credit note on a reversed invoice](screenshots/08g-invoice-credit-note.png)
 
@@ -729,7 +802,7 @@ VAT amounts for reconciliation. The issued notes retain their recorded figures.
 ### Credit on the next invoice
 
 A credit note is not paid out by default: **the next invoice the participant
-gets deducts it.** When an invoice is generated, OpenZEV sets the participant's
+gets deducts it.** When an invoice is generated, openZEV sets the participant's
 open credit notes against the total, oldest first, **after VAT**. The line
 items, the subtotal, the VAT and the total stay as calculated. The invoice shows
 the credit note ("Credit note CN-00001 applied") and an **Amount due**, which
@@ -765,12 +838,16 @@ records no payment.
 When a participant leaves, or simply wants the money, pay out what is left of an
 open credit note: in the **Credit notes** card of the invoice it was issued for,
 click the refund icon on the credit note, enter the date it was paid out and an
-optional note (for example the bank reference), and confirm. OpenZEV books the
+optional note (for example the bank reference), and confirm. openZEV books the
 whole **remaining** amount as refunded; the credit note then reads **Refunded**.
-The transfer itself happens outside OpenZEV. Credit set against a draft counts
+The transfer itself happens outside openZEV. Credit set against a draft counts
 as used, so it can be refunded only after that draft is deleted or cancelled. A
 credit note shows its status (**Open**, **Used** or **Refunded**), what remains,
 and which invoices it was applied to.
+
+An open credit balance prevents you from [removing a former participant’s
+contact details](03-participant-management.md#removing-contact-details-after-departure),
+even if their last invoice is paid.
 
 ## Deleting Invoices
 
@@ -792,7 +869,7 @@ Deletion is permanent; the invoice is removed from the database.
 Open **Reports** (`/reports`) and select a year at the top of the page. The
 default is the last completed year.
 
-**Admins and managers** see the selected ZEV's annual report first:
+**Admins, managers and viewers** see the selected ZEV's annual report first:
 
 - **Key figures** — the year's **self-consumption rate** (share of the ZEV's
   production used inside the ZEV), **self-sufficiency rate** (share of the
@@ -811,27 +888,39 @@ default is the last completed year.
   a participant without invoices for the year shows no savings.
 - **Local sales vs. feed-in tariff** — for producers: what selling electricity
   inside the ZEV earned, what the same kWh would have earned as grid feed-in,
-  and the difference (the **uplift**). The feed-in figure uses the feed-in
-  tariff in force at the time, interval by interval, including a contractual
-  minimum price and fetched prices such as the BFE reference price. A negative
+  and the difference (the **uplift**). The comparison uses all applicable
+  feed-in rates for each interval, including percentage bands based on the
+  grid price, contractual minimums and fetched prices. A negative
   uplift means the ZEV price was below the feed-in tariff. A **—** means the
   comparison is not available for that producer: an invoice for the year was
   issued before this figure was stored (regenerate draft invoices to add it),
-  or a period has no feed-in tariff or gaps in its fetched prices. Invoices
-  and PDFs are not changed by this.
+  or a required tariff, percentage band or price was missing. Missing prices
+  needed only for the comparison do not block billing.
 
 The rates use the same definitions as **Energy balance**, so the figures
 match. A year without metering data shows a short notice instead.
 
+Select the download icon beside a chart or table heading to save that
+section as a CSV. **Over the year** exports monthly kWh and both years'
+rates. Months without readings have zero kWh and blank rates. Table
+downloads include names and participant IDs in the order shown, without
+totals. Missing comparisons are blank.
+
+In Excel, use **Data → From Text/CSV** with **UTF-8** and **Comma**.
+Keep names as text. If Excel expects decimal commas, turn off automatic
+type detection and choose **Transform Data**. The CSV uses decimal points.
+For numeric columns, use [**Change Type → Using Locale**](https://learn.microsoft.com/en-us/power-query/data-types#document-or-project-locale)
+with **Decimal Number** and **English (United States)**.
+
 If a metering point is marked **Generation behind the meter** (see
 [Metering points](04-metering-points.md#generation-behind-the-meter)), the
-participant who holds it shows **—** instead of a self-sufficiency rate, with
-a badge explaining why. Their consumption and production kWh are unaffected.
-A note under the key figures explains that, for those meters, "production"
-means only the surplus fed into the community and the rates describe energy
-exchanged at the connection point — not the plant's own self-consumption. The
-same **—** and note appear on that participant's annual statement PDF, on
-**Energy balance**, and on the participant's own dashboard.
+participant's self-sufficiency rate comes from their own system when it has
+enough data. The CSV identifies this source as `own_system`. Otherwise the
+table shows **—** and the CSV leaves the rate blank. Their consumption and
+production kWh are unaffected.
+For these meters, the ZEV key figures count only surplus production fed
+into the community. The rates describe energy exchanged at the connection
+point and exclude electricity used directly behind the meter.
 
 Below the report, under **Annual documents**:
 
@@ -856,6 +945,9 @@ stays under **My documents**, marked **Superseded**). The tax overview shows
 producers' net local-energy revenue and feed-in compensation. The statement and the
 tax overview count the same invoices as the annual report: those that have been
 approved and not cancelled, whether or not they are paid yet.
+
+New invoices keep local sales and purchases apart in the tax overview even at a
+zero or negative rate. At a negative rate the producer pays the buyer.
 
 ![Participant annual documents with embedded statement](screenshots/23b-participant-annual-statement.png)
 
@@ -884,14 +976,8 @@ appears above the page title.
 
 ### Email not received by participant
 
-1. Check the participant's email address in [Participants](03-participant-management.md).
-2. Open **Billing → Emails** and **View history** to check delivery status and error messages.
-3. Click **Retry** on a failed latest attempt; it uses the same address. After
-   correcting the address, send the invoice again instead (**Send Email**, or
-   **More → Resend Email** once it is sent). A paid invoice can't be sent
-   again: download the PDF and send it yourself (see
-   [manual delivery](10-email-configuration.md#email-failed-or-not-received)).
-4. Review [Email Configuration](10-email-configuration.md) for SMTP environment variable issues.
+Check the [email history](#email-history), then follow the
+[delivery recovery steps](10-email-configuration.md#email-failed-or-not-received).
 
 ## Best Practices
 

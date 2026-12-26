@@ -40,11 +40,14 @@ def build_e66(
     doctype="E66",
     root="ValidatedMeteredData_16",
     namespace="http://www.strom.ch",
+    sender_role="MDR",
+    sector="23",
     report_start=None,
     report_end=None,
 ):
     """Build a (usually schema-valid) E66 delivery. ``blocks`` are raw
     ``<rsm:MeteringData>`` strings from ``build_block`` or literal XML."""
+    version = "2p0" if root == "ValidatedMeteredData" else "1p6"
     blocks = list(blocks)
     timestamps = []
     for value in re.findall(r"<rsm:(?:StartDateTime|EndDateTime)>([^<]+)</rsm:", "".join(blocks)):
@@ -55,14 +58,14 @@ def build_e66(
     report_start = report_start or (min(timestamps).strftime("%Y-%m-%dT%H:%M:%SZ") if timestamps else "2025-06-02T22:00:00Z")
     report_end = report_end or (max(timestamps).strftime("%Y-%m-%dT%H:%M:%SZ") if timestamps else "2025-06-03T22:00:00Z")
     return f"""<?xml version='1.0' encoding='UTF-8'?>
-<rsm:{root} xmlns:rsm="{namespace}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="{namespace} ValidatedMeteredData_1p6.xsd">
+<rsm:{root} xmlns:rsm="{namespace}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="{namespace} ValidatedMeteredData_{version}.xsd">
 \t<rsm:ValidatedMeteredData_HeaderInformation>
 \t\t<rsm:HeaderVersion>1.0</rsm:HeaderVersion>
 \t\t<rsm:Sender>
 \t\t\t<rsm:ID>
 \t\t\t\t<rsm:EICID schemeAgencyID="305">12X-PARTY-A-000K</rsm:EICID>
 \t\t\t</rsm:ID>
-\t\t\t<rsm:Role>MDR</rsm:Role>
+\t\t\t<rsm:Role>{sender_role}</rsm:Role>
 \t\t</rsm:Sender>
 \t\t<rsm:Receiver>
 \t\t\t<rsm:ID>
@@ -84,7 +87,7 @@ def build_e66(
 \t\t\t<rsm:BusinessReasonType codeListAgency="260">
 \t\t\t\t{reason_xml}</rsm:BusinessReasonType>
 \t\t\t<rsm:BusinessDomainType listAgencyID="260">E02</rsm:BusinessDomainType>
-\t\t\t<rsm:BusinessSectorType>23</rsm:BusinessSectorType>
+\t\t\t<rsm:BusinessSectorType>{sector}</rsm:BusinessSectorType>
 \t\t\t<rsm:ReportPeriod>
 \t\t\t\t<rsm:StartDateTime>{report_start}</rsm:StartDateTime>
 \t\t\t\t<rsm:EndDateTime>{report_end}</rsm:EndDateTime>

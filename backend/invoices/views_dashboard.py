@@ -58,6 +58,7 @@ class InvoiceDashboardView(APIView):
             sent_emails=Count("id", filter=Q(status=EmailLog.Status.SENT)),
             failed_emails=Count("id", filter=Q(status=EmailLog.Status.FAILED)),
             pending_emails=Count("id", filter=Q(status=EmailLog.Status.PENDING)),
+            unknown_emails=Count("id", filter=Q(status=EmailLog.Status.UNKNOWN)),
         )
 
         recent_invoices = (
@@ -85,6 +86,7 @@ class InvoiceDashboardView(APIView):
                 "sent": email_stats["sent_emails"],
                 "failed": email_stats["failed_emails"],
                 "pending": email_stats["pending_emails"],
+                "unknown": email_stats["unknown_emails"],
             },
             "recent_invoices": [
                 {

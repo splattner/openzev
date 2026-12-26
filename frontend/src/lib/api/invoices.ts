@@ -1,32 +1,42 @@
+import { isAxiosError } from 'axios'
 import type {
   AnnualReport,
+  BatchApprovalResult,
   CorrectInvoiceResponse,
   Credit,
   CreditKind,
   CreditStatus,
   DashboardStats,
-  EmailLog,
   EmailTemplateResponse,
   EmailTemplateMutationResponse,
   Invoice,
   InvoiceCalculation,
+  InvoiceListFilters,
   InvoicePeriodOverview,
+  PaginatedResponse,
   PdfTemplateResponse,
   PdfTemplateMutationResponse,
+  SendAllResult,
 } from '../../types/api'
 import { api } from './client'
 import { fetchAllPages } from './pagination'
 
 export async function fetchInvoices(
   zevId?: string,
-  options?: { status?: string },
+  options?: InvoiceListFilters,
 ): Promise<Invoice[]> {
-  // Backend narrows by ?zev_id= on top of role scoping (issue #411); without it,
-  // admins and multi-ZEV owners get every ZEV they can see.
-  return fetchAllPages<Invoice>('/invoices/invoices/', {
-    ...(zevId ? { zev_id: zevId } : {}),
-    ...(options?.status ? { status: options.status } : {}),
-  })
+  // Without zev_id the API returns invoices across all visible communities (#411).
+  const path = '/invoices/invoices/'
+  const params = { ...options, ...(zevId ? { zev_id: zevId } : {}) }
+  if (params.invoice_id === undefined) return fetchAllPages<Invoice>(path, params)
+  if (!params.invoice_id) return []
+  try {
+    const { data } = await api.get<PaginatedResponse<Invoice>>(path, { params })
+    return data.results.filter(row => row.id === params.invoice_id)
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 400 && error.response.data?.invoice_id) return []
+    throw error
+  }
 }
 
 export async function fetchInvoice(invoiceId: string): Promise<Invoice> {
@@ -59,8 +69,8 @@ export async function approveAllInvoices(payload: {
   zev_id: string
   period_start: string
   period_end: string
-}): Promise<{ approved: number }> {
-  const { data } = await api.post<{ approved: number }>('/invoices/invoices/approve-all/', payload)
+}): Promise<BatchApprovalResult> {
+  const { data } = await api.post<BatchApprovalResult>('/invoices/invoices/approve-all/', payload)
   return data
 }
 
@@ -68,8 +78,8 @@ export async function sendAllInvoices(payload: {
   zev_id: string
   period_start: string
   period_end: string
-}): Promise<{ queued: number; skipped: number }> {
-  const { data } = await api.post<{ queued: number; skipped: number }>('/invoices/invoices/send-all/', payload)
+}): Promise<SendAllResult> {
+  const { data } = await api.post<SendAllResult>('/invoices/invoices/send-all/', payload)
   return data
 }
 
@@ -153,11 +163,8 @@ export async function generateInvoicePdf(invoiceId: string): Promise<{ pdf_url: 
 }
 
 /**
- * Kill the access link printed on this invoice; resolves with the updated invoice.
- *
- * The printed token never expires, so this is the only way a leaked or
- * mis-sent invoice stops granting access. The next PDF render mints a fresh
- * one — this invalidates the paper already out there, nothing more.
+ * Revoke the printed invoice link. The token has no expiry, so revocation protects a lost or
+ * misdirected copy. A subsequent render can issue a new link.
  */
 export async function revokeInvoiceAccessLink(invoiceId: string): Promise<Invoice> {
   const { data } = await api.post<Invoice>(`/invoices/invoices/${invoiceId}/revoke-access/`)
@@ -173,7 +180,6 @@ export async function fetchInvoicePdfBlob(invoiceId: string, signal?: AbortSigna
   return response.data
 }
 
-/** Fetch the PDF blob and open it in a new tab via object URL. */
 export async function openInvoicePdf(invoiceId: string): Promise<void> {
   const blob = await fetchInvoicePdfBlob(invoiceId)
   const url = URL.createObjectURL(blob)
@@ -248,6 +254,11 @@ export async function refundCredit(creditId: string, body: { refunded_on: string
   return data
 }
 
+/** Queue a render of a credit note whose document is missing (managers). */
+export async function generateCreditPdf(creditId: string): Promise<void> {
+  await api.post(`/invoices/credits/${creditId}/generate-pdf/`)
+}
+
 export async function getCredit(creditId: string): Promise<Credit> {
   const { data } = await api.get<Credit>(`/invoices/credits/${creditId}/`)
   return data
@@ -259,7 +270,6 @@ export async function downloadCreditPdf(creditId: string): Promise<Blob> {
   return response.data
 }
 
-/** Open the credit note's PDF in a new tab via object URL. */
 export async function openCreditPdf(creditId: string): Promise<void> {
   const blob = await downloadCreditPdf(creditId)
   const url = URL.createObjectURL(blob)
@@ -273,11 +283,6 @@ export async function openCreditPdf(creditId: string): Promise<void> {
 
 export async function deleteInvoice(invoiceId: string): Promise<void> {
   await api.delete(`/invoices/invoices/${invoiceId}/`)
-}
-
-export async function fetchEmailLogs(invoiceId: string): Promise<EmailLog[]> {
-  const { data } = await api.get<{ email_logs: EmailLog[] }>(`/invoices/invoices/${invoiceId}/`)
-  return data.email_logs || []
 }
 
 export async function retryFailedEmail(invoiceId: string, emailLogId: string): Promise<{ detail: string }> {

@@ -7,7 +7,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, connection
+from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone as django_timezone
@@ -59,6 +59,172 @@ class CsvImportTests(TestCase):
             meter_type=MeteringPointType.CONSUMPTION,
         )
 
+    def _use_bidirectional_meter(self):
+        self.metering_point.meter_type = MeteringPointType.BIDIRECTIONAL
+        self.metering_point.save(update_fields=["meter_type"])
+
+    def _preview_and_upload_standard(self, rows, **fields):
+        data = ("meter_id,timestamp,energy_kwh,direction\n" + "".join(
+            f"{meter},{timestamp},1,{direction}\n" for meter, timestamp, direction in rows
+        )).encode()
+        preview = preview_csv(self.client, "standard.csv", data, zev_id=self.zev_id, **fields)
+        upload = upload_csv(self.client, "standard.csv", data, zev_id=self.zev_id, **fields)
+        self.assertEqual(preview.status_code, 200, preview.data)
+        self.assertEqual(upload.status_code, 201, upload.data)
+        self.assertEqual(preview.data["errors"], upload.data["errors"])
+        return preview.data, upload.data
+
+    def _interleaved_rows(self):
+        MeteringPoint.objects.create(zev=self.zev, meter_id="M2", meter_type=MeteringPointType.BIDIRECTIONAL)
+        return [
+            (meter, f"2026-01-15 {hour:02}:{minute}", direction)
+            for hour in reversed(range(24))
+            for meter, minute, direction in (("CH-IMPORT-1", "00", "in"), ("M2", "15", "in"), ("M2", "30", "out"))
+        ]
+
+    def test_detect_checks_rows_beyond_preview(self):
+        rows = self._interleaved_rows()
+        preview, upload = self._preview_and_upload_standard(rows + [("M2", "2026-01-15 00:45", "out")])
+        self.assertEqual(preview["errors"][0]["code"], "standard_interval_mixed")
+        self.assertEqual(upload["rows_skipped"], len(rows) + 1)
+        self.assertFalse(MeterReading.objects.exists())
+
+    def test_detect_groups_by_meter_and_direction(self):
+        rows = self._interleaved_rows()
+        # Legacy clients always sent the daily layout's default of 15.
+        preview, upload = self._preview_and_upload_standard(rows, interval_minutes=15)
+        self.assertEqual(preview["interval_minutes"], 60)
+        self.assertEqual(upload["rows_imported"], len(rows))
+        self.assertEqual(set(MeterReading.objects.values_list("resolution", flat=True)), {"hourly"})
+
+    def test_signed_series_uses_the_meter_interval_before_splitting_by_sign(self):
+        self._use_bidirectional_meter()
+        for day, step, negative in (
+            (1, 15, {48, 50}), (2, 15, {48, 52}), (3, 15, {48, 56}),
+            (4, 60, {10, 13}), (5, 15, set(range(40, 60))),
+        ):
+            with self.subTest(day=day):
+                rows = [
+                    f"CH-IMPORT-1,2026-01-{day:02} {i * step // 60:02}:{i * step % 60:02},{-1 if i in negative else 1}\n"
+                    for i in range(1440 // step)
+                ]
+                data = ("meter_id,timestamp,energy_kwh\n" + "".join(rows)).encode()
+                preview = preview_csv(self.client, "net.csv", data, zev_id=self.zev_id)
+                self.assertEqual(preview.data["errors"], [])
+                self.assertEqual(preview.data["interval_minutes"], step)
+                upload = upload_csv(self.client, "net.csv", data, zev_id=self.zev_id)
+                self.assertEqual(upload.data["rows_imported"], len(rows))
+                readings = MeterReading.objects.filter(import_batch=upload.data["batch_id"])
+                self.assertEqual(readings.filter(direction="out").count(), len(negative))
+                self.assertEqual(set(readings.values_list("resolution", flat=True)), {"15min" if step == 15 else "hourly"})
+
+    def test_alternating_signs_do_not_turn_half_hours_into_hours(self):
+        self._use_bidirectional_meter()
+        data = (
+            b"meter_id,timestamp,energy_kwh,direction\n"
+            b"CH-IMPORT-1,2026-01-15 00:00,1,\nCH-IMPORT-1,2026-01-15 00:30,-1,\n"
+            b"CH-IMPORT-1,2026-01-15 01:00,1,\nCH-IMPORT-1,2026-01-15 01:30,-1,\n"
+        )
+        for endpoint in (preview_csv, upload_csv):
+            response = endpoint(self.client, "signed.csv", data, zev_id=self.zev_id)
+            self.assertEqual(response.data["errors"][0]["code"], "standard_interval_unsupported")
+        self.assertFalse(MeterReading.objects.exists())
+
+    def test_standard_ambiguous_and_unsupported_files_write_nothing(self):
+        self._use_bidirectional_meter()
+        meter = self.metering_point.meter_id
+        first = (meter, "2026-01-15 00:00", "in")
+        second = (meter, "2026-01-15 01:00", "in")
+        singleton = (meter, "2026-01-15 00:15", "out")
+        for rows, fields, reason in (
+            ([first], {"interval_minutes": 15}, "required"),
+            ([first, first], {}, "required"),
+            ([first, singleton], {}, "required"),
+            ([first, second, singleton], {}, "required"),
+            ([first, (meter, "2026-01-15 00:30", "in"), second], {}, "unsupported"),
+            ([first, (meter, "2026-01-15 00:05", "in")], {"standard_interval_minutes": 15}, "unsupported"),
+            ([first, (meter, "2026-01-16 00:00", "in")], {}, "unsupported"),
+        ):
+            with self.subTest(rows=rows, fields=fields):
+                preview, upload = self._preview_and_upload_standard(rows, **fields)
+                error = preview["errors"][0]
+                self.assertEqual(error["code"], f"standard_interval_{reason}")
+                self.assertEqual(error["meter_id"], meter)
+                self.assertEqual(upload["rows_skipped"], len(rows))
+                self.assertFalse(MeterReading.objects.exists())
+
+    def test_selecting_quarters_cannot_relabel_hourly_readings(self):
+        rows = [("CH-IMPORT-1", f"2026-01-15 {hour:02}:00", "in") for hour in range(3)]
+        preview, upload = self._preview_and_upload_standard(rows, standard_interval_minutes=15)
+        self.assertEqual(preview["errors"][0]["code"], "standard_interval_conflict")
+        self.assertEqual(upload["rows_imported"], 0)
+        self.assertFalse(MeterReading.objects.exists())
+
+    def test_standard_interval_field_is_optional_and_validated(self):
+        data = b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-01-15 00:00,1\nCH-IMPORT-1,2026-01-15 01:00,1\n"
+        for endpoint in (preview_csv, upload_csv):
+            for invalid in ("30", "1440", "abc"):
+                response = endpoint(self.client, "bad.csv", data, zev_id=self.zev_id, standard_interval_minutes=invalid)
+                self.assertEqual(response.status_code, 400)
+        self.assertFalse(ImportLog.objects.exists())
+        for value in ("", "  ", " 60 "):
+            response = preview_csv(self.client, "blank.csv", data, zev_id=self.zev_id, standard_interval_minutes=value)
+            self.assertEqual(response.data["interval_minutes"], 60)
+        daily = b"meter_id,date,00:00\nCH-IMPORT-1,2026-01-15,1\n"
+        result = upload_csv(self.client, "daily.csv", daily, zev_id=self.zev_id, col_timestamp="date",
+                            col_energy_start="00:00", format_profile="daily_15min", values_count=1,
+                            standard_interval_minutes="bad")
+        self.assertEqual(result.data["errors"], [])
+        self.assertEqual(MeterReading.objects.get().resolution, "15min")
+
+    def test_standard_gaps_require_confirmation_and_keep_missing_slots_empty(self):
+        rows = [("CH-IMPORT-1", f"2026-01-15 {time}", "in") for time in ("01:15", "00:00", "00:15")]
+        preview, upload = self._preview_and_upload_standard(rows)
+        self.assertEqual(preview["errors"][0]["code"], "standard_interval_required")
+        self.assertEqual(upload["rows_imported"], 0)
+        preview, upload = self._preview_and_upload_standard(rows, standard_interval_minutes=15)
+        self.assertEqual(preview["interval_minutes"], 15)
+        self.assertEqual(upload["rows_imported"], 3)
+        self.assertEqual(set(MeterReading.objects.values_list("resolution", flat=True)), {"15min"})
+
+    def test_standard_hourly_swiss_clock_changes(self):
+        for day, hours in (("03-29", [0, 1, 3, 4]), ("10-25", [0, 1, 2, 2, 3])):
+            with self.subTest(day=day):
+                rows = [("CH-IMPORT-1", f"2026-{day} {hour:02}:00", "in") for hour in hours]
+                preview, upload = self._preview_and_upload_standard(rows)
+                self.assertEqual(preview["interval_minutes"], 60)
+                self.assertEqual(upload["rows_imported"], len(hours))
+                self.assertEqual(set(MeterReading.objects.values_list("resolution", flat=True)), {"hourly"})
+
+    def test_standard_history_is_direction_specific_and_protects_unmatched_slots(self):
+        self._use_bidirectional_meter()
+        meter = self.metering_point.meter_id
+        rows = [(meter, f"2026-01-15 {hour:02}:00", "in") for hour in range(2)]
+        old = MeterReading.objects.create(
+            metering_point=self.metering_point, timestamp=datetime(2026, 1, 15, 0, 15, tzinfo=ZURICH),
+            direction="in", energy_kwh=1,
+        )
+        later = [(meter, "2026-01-16 00:00", "in"), (meter, "2026-01-16 01:00", "in")]
+        preview, upload = self._preview_and_upload_standard(later)
+        self.assertEqual(preview["interval_warning"], {"meter_id": meter, "direction": "in"})
+        self.assertEqual(upload["rows_imported"], 2)
+        preview, upload = self._preview_and_upload_standard(rows, standard_interval_minutes=60, overwrite_existing=True)
+        error = preview["errors"][0]
+        self.assertEqual(error["code"], "standard_interval_unmatched")
+        self.assertEqual((error["meter_id"], error["direction"], error["day"]), (meter, "in", "2026-01-15"))
+        self.assertEqual(upload["rows_imported"], 0)
+        old.refresh_from_db()
+        self.assertEqual(old.resolution, "15min")
+        preview, upload = self._preview_and_upload_standard([(meter, ts, "out") for _, ts, _ in rows])
+        self.assertNotIn("interval_warning", preview)
+        self.assertEqual(upload["rows_imported"], 2)
+
+    def test_standard_rejects_an_unrepresentable_swiss_day(self):
+        rows = [("CH-IMPORT-1", f"9999-12-31 {hour:02}:00", "in") for hour in (8, 9)]
+        preview, upload = self._preview_and_upload_standard(rows, standard_interval_minutes=60)
+        self.assertEqual(preview["errors"][0]["code"], "standard_interval_date")
+        self.assertEqual(upload["rows_imported"], 0)
+
     def test_malformed_csv_payload_is_reported_without_crash(self):
         resp = upload_csv(self.client, "bad.csv", b"wrong_col1,wrong_col2\nfoo,bar\n", zev_id=self.zev_id)
 
@@ -74,7 +240,7 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-1,2026-01-01T02:00:00+02:00,1.5000,in\n"
         )
 
-        resp = upload_csv(self.client, "tz.csv", csv_bytes, zev_id=self.zev_id)
+        resp = upload_csv(self.client, "tz.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -92,7 +258,7 @@ class CsvImportTests(TestCase):
             "tz-format.csv",
             csv_bytes,
             timestamp_format="%Y-%m-%dT%H:%M:%S%z",
-            zev_id=self.zev_id,
+            standard_interval_minutes=15, zev_id=self.zev_id,
         )
 
         self.assertEqual(resp.status_code, 201)
@@ -107,7 +273,7 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-1,2026-01-05T00:00:00Z,1.0000,in\n"
         )
 
-        resp = upload_csv(self.client, "direct.csv", csv_bytes, zev_id=self.zev_id)
+        resp = upload_csv(self.client, "direct.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -118,15 +284,12 @@ class CsvImportTests(TestCase):
         # roll back the row's other new slots: the per-slot retry commits
         # survivors, and the rolled-back fast path leaks no counter.
         csv_bytes = b"meter_id,date,v1,v2\nCH-IMPORT-1,2026-01-20,1.0000,2.0000\n"
-        real_create = MeterReading.objects.create
-        colliding_ts = datetime(2026, 1, 20, tzinfo=ZURICH) + timedelta(minutes=15)
+        MeterReading.objects.create(
+            metering_point=self.metering_point, energy_kwh=Decimal("9"),
+            timestamp=datetime(2026, 1, 20, tzinfo=ZURICH) + timedelta(minutes=15),
+        )
 
-        def flaky_create(*args, **kwargs):
-            if kwargs.get("timestamp") == colliding_ts:
-                raise IntegrityError("simulated race")
-            return real_create(*args, **kwargs)
-
-        with mock.patch.object(MeterReading.objects, "create", side_effect=flaky_create):
+        with mock.patch.object(csv_importer, "_prefetch_daily_existing", return_value=set()):
             resp = upload_csv(
                 self.client,
                 "race.csv",
@@ -144,7 +307,30 @@ class CsvImportTests(TestCase):
         self.assertEqual(resp.data["rows_skipped"], 0)
         self.assertEqual(
             list(MeterReading.objects.order_by("timestamp").values_list("energy_kwh", flat=True)),
-            [Decimal("1")],
+            [Decimal("1"), Decimal("9")],
+        )
+
+    def test_standard_late_collision_only_skips_the_colliding_row(self):
+        MeterReading.objects.create(
+            metering_point=self.metering_point, energy_kwh=Decimal("9"),
+            timestamp=datetime(2026, 1, 20, 0, 15, tzinfo=timezone.utc),
+        )
+        csv_bytes = (
+            b"meter_id,timestamp,energy_kwh,direction\n"
+            b"CH-IMPORT-1,2026-01-20T00:00:00Z,1.0000,in\n"
+            b"CH-IMPORT-1,2026-01-20T00:15:00Z,2.0000,in\n"
+            b"CH-IMPORT-1,2026-01-20T00:30:00Z,3.0000,in\n"
+        )
+
+        with mock.patch.object(csv_importer, "_prefetch_standard_existing", return_value=set()):
+            resp = upload_csv(self.client, "race.csv", csv_bytes, zev_id=self.zev_id)
+
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual((resp.data["rows_imported"], resp.data["rows_skipped"]), (2, 1))
+        self.assertEqual([(err["row"], "Duplicate reading" in err["error"]) for err in resp.data["errors"]], [(3, True)])
+        self.assertEqual(
+            list(MeterReading.objects.order_by("timestamp").values_list("energy_kwh", flat=True)),
+            [Decimal("1"), Decimal("9"), Decimal("3")],
         )
 
     def test_preview_standard_existing_data_flags_overwrites(self):
@@ -157,7 +343,7 @@ class CsvImportTests(TestCase):
         csv_bytes = (
             b"meter_id,timestamp,energy_kwh\n"
             b"CH-IMPORT-1,2026-01-20T00:00:00Z,2.0000\n"
-            b"CH-IMPORT-1,2026-01-21T00:00:00Z,3.0000\n"
+            b"CH-IMPORT-1,2026-01-20T00:15:00Z,3.0000\n"
         )
 
         resp = preview_csv(self.client, "std-preview.csv", csv_bytes, zev_id=self.zev_id)
@@ -176,7 +362,7 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-1,2026-01-20T00:00:00Z,2.0000\n"
         )
 
-        resp = preview_csv(self.client, "std-dupe.csv", csv_bytes, zev_id=self.zev_id)
+        resp = preview_csv(self.client, "std-dupe.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 200)
         rows = resp.data["preview_rows"]
@@ -290,6 +476,52 @@ class CsvImportTests(TestCase):
         ]
         self.assertLessEqual(len(selects), 2)
 
+    def test_the_existence_check_reads_only_the_keys_of_the_file(self):
+        """Not what another meter of the file has at the same time."""
+        other = MeteringPoint.objects.create(zev=self.metering_point.zev, meter_id="CH-IMPORT-SPARSE")
+        start = datetime(2026, 3, 2, tzinfo=timezone.utc)
+        timestamps = [start + timedelta(minutes=15 * slot) for slot in range(4)]
+        for mp in (self.metering_point, other):
+            for ts in timestamps:
+                MeterReading.objects.create(metering_point=mp, timestamp=ts, energy_kwh=Decimal("1"))
+        series = {(self.metering_point, "in"): timestamps[:2], (other, "in"): timestamps[2:]}
+
+        self.assertEqual(
+            csv_importer._prefetch_standard_existing(series),
+            {(mp.id, ts, direction) for (mp, direction), own in series.items() for ts in own},
+        )
+
+    def _reading_inserts(self, *args, **fields):
+        with CaptureQueriesContext(connection) as ctx:
+            resp = upload_csv(self.client, *args, zev_id=self.zev_id, **fields)
+        self.assertEqual(resp.status_code, 201)
+        inserts = [q for q in ctx.captured_queries if q["sql"].startswith('INSERT INTO "metering_meterreading"')]
+        return resp, len(inserts)
+
+    def test_new_readings_are_inserted_in_batches(self):
+        start = datetime(2026, 3, 2, tzinfo=timezone.utc)
+        rows = [f"CH-IMPORT-1,{(start + timedelta(minutes=15 * slot)).isoformat()},1.0" for slot in range(200)]
+        # A repeated key and one already stored are reported on their own row.
+        rows.insert(5, f"CH-IMPORT-1,{start.isoformat()},7.0")
+        MeterReading.objects.create(
+            metering_point=self.metering_point, timestamp=start + timedelta(minutes=15 * 199), energy_kwh=Decimal("9"),
+        )
+        payload = ("meter_id,timestamp,energy_kwh\n" + "\n".join(rows)).encode()
+
+        resp, inserts = self._reading_inserts("standard.csv", payload)
+
+        self.assertEqual(inserts, 1)
+        self.assertEqual((resp.data["rows_imported"], resp.data["rows_skipped"]), (199, 2))
+        self.assertEqual([err["row"] for err in resp.data["errors"]], [7, 202])
+        self.assertEqual(MeterReading.objects.get(timestamp=start).energy_kwh, Decimal("1"))
+
+        header = ",".join(["meter_id", "date", *(f"v{slot}" for slot in range(96))])
+        payload = f"{header}\nCH-IMPORT-1,2026-04-01{',1.0' * 96}\n".encode()
+        resp, inserts = self._reading_inserts(
+            "daily.csv", payload, format_profile="daily_15min", col_timestamp="date", col_energy_start="2",
+        )
+        self.assertEqual((inserts, resp.data["rows_imported"]), (1, 96))
+
     def test_duplicate_rows_are_skipped_and_reported(self):
         csv_bytes = (
             b"meter_id,timestamp,energy_kwh,direction\n"
@@ -297,7 +529,7 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-1,2026-01-02T00:00:00Z,2.0000,in\n"
         )
 
-        resp = upload_csv(self.client, "dupe.csv", csv_bytes, zev_id=self.zev_id)
+        resp = upload_csv(self.client, "dupe.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -311,11 +543,11 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-1,2026-01-03T00:00:00Z,3.0000,in\n"
         )
 
-        first_resp = upload_csv(self.client, "idempotent-first.csv", csv_bytes, zev_id=self.zev_id)
+        first_resp = upload_csv(self.client, "idempotent-first.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
         self.assertEqual(first_resp.status_code, 201)
         self.assertEqual(first_resp.data["rows_imported"], 1)
 
-        second_resp = upload_csv(self.client, "idempotent-second.csv", csv_bytes, zev_id=self.zev_id)
+        second_resp = upload_csv(self.client, "idempotent-second.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(second_resp.status_code, 201)
         self.assertEqual(second_resp.data["rows_imported"], 0)
@@ -332,11 +564,11 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-1,2026-01-04T00:00:00Z,4.5000,in\n"
         )
 
-        first_resp = upload_csv(self.client, "overwrite-first.csv", initial_csv, zev_id=self.zev_id)
+        first_resp = upload_csv(self.client, "overwrite-first.csv", initial_csv, standard_interval_minutes=15, zev_id=self.zev_id)
         self.assertEqual(first_resp.status_code, 201)
         self.assertEqual(first_resp.data["rows_imported"], 1)
 
-        overwrite_resp = upload_csv(self.client, "overwrite-second.csv", updated_csv, overwrite_existing="true", zev_id=self.zev_id)
+        overwrite_resp = upload_csv(self.client, "overwrite-second.csv", updated_csv, overwrite_existing="true", standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(overwrite_resp.status_code, 201)
         self.assertEqual(overwrite_resp.data["rows_imported"], 1)
@@ -379,7 +611,7 @@ class CsvImportTests(TestCase):
             col_meter_id="0",
             col_timestamp="1",
             col_energy_kwh="2",
-            col_direction="3", zev_id=self.zev_id)
+            col_direction="3", standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -468,7 +700,7 @@ class CsvImportTests(TestCase):
             b"CH-BIDI,2026-01-11T00:30:00Z,4.0000\n"
         )
 
-        resp = upload_csv(self.client, "inferred-direction.csv", csv_bytes, zev_id=self.zev_id)
+        resp = upload_csv(self.client, "inferred-direction.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 3)
@@ -486,7 +718,7 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-1,2026-01-12T00:00:00Z,1.0000,in\n"
         )
 
-        resp = upload_csv(self.client, "target-zev.csv", csv_bytes, zev_id=self.zev_id)
+        resp = upload_csv(self.client, "target-zev.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 201)
         log = ImportLog.objects.get(id=resp.data["id"])
@@ -546,7 +778,7 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-OTHER,2026-01-14T00:00:00Z,2.0000,in\n"
         )
 
-        resp = upload_csv(self.client, "mixed-zev.csv", csv_bytes, zev_id=self.zev_id)
+        resp = upload_csv(self.client, "mixed-zev.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -569,7 +801,7 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-SECOND,2026-01-14T01:00:00Z,2.0000,in\n"
         )
 
-        resp = upload_csv(self.client, "mixed-own-zevs.csv", csv_bytes, zev_id=self.zev_id)
+        resp = upload_csv(self.client, "mixed-own-zevs.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -731,7 +963,7 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-OTHER,2026-01-15T00:00:00Z,1.0000,in\n"
         )
 
-        resp = upload_csv(admin_client, "admin-zev.csv", csv_bytes, zev_id=str(self.other_zev.id))
+        resp = upload_csv(admin_client, "admin-zev.csv", csv_bytes, standard_interval_minutes=15, zev_id=str(self.other_zev.id))
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -767,7 +999,7 @@ class CsvImportTests(TestCase):
             admin_client,
             "admin-disabled-zev.csv",
             csv_bytes,
-            zev_id=str(self.other_zev.id),
+            standard_interval_minutes=15, zev_id=str(self.other_zev.id),
         )
 
         self.assertEqual(resp.status_code, 201)
@@ -1023,7 +1255,7 @@ class CsvImportTests(TestCase):
         with mock.patch.object(
             csv_importer, "_interpret_standard_row", wraps=csv_importer._interpret_standard_row,
         ) as interpret_mock:
-            resp = preview_csv(self.client, "once.csv", csv_bytes, zev_id=self.zev_id)
+            resp = preview_csv(self.client, "once.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(interpret_mock.call_count, 4)
@@ -1299,8 +1531,7 @@ class CsvImportTests(TestCase):
         # positive values and the same metering point ID: 1.29.0 is grid
         # import, 2.29.0 is feed-in. Without the direction column the second
         # file collides with the first on (point, timestamp, direction).
-        self.metering_point.meter_type = MeteringPointType.BIDIRECTIONAL
-        self.metering_point.save(update_fields=["meter_type"])
+        self._use_bidirectional_meter()
         kwargs = {
             "format_profile": "daily_15min",
             "has_header": "false",
@@ -1333,16 +1564,33 @@ class CsvImportTests(TestCase):
             Decimal("1.5000"),
         )
 
+    def test_wrong_direction_zero_does_not_require_a_standard_interval(self):
+        # A single placeholder must not make a regular inbound series ambiguous.
+        data = (
+            b"meter_id,timestamp,energy_kwh,direction\n"
+            b"CH-IMPORT-1,2026-02-01 00:00,0,out\n"
+            b"CH-IMPORT-1,2026-02-01 00:00,0,in\n"
+            b"CH-IMPORT-1,2026-02-01 00:15,1,in\n"
+        )
+        preview = preview_csv(self.client, "zeros.csv", data, zev_id=self.zev_id)
+        upload = upload_csv(self.client, "zeros.csv", data, zev_id=self.zev_id)
+
+        self.assertEqual(preview.data["errors"], [])
+        self.assertEqual(preview.data["interval_minutes"], 15)
+        self.assertEqual(upload.data["errors"], [])
+        self.assertEqual(upload.data["rows_skipped"], 1)
+        self.assertCountEqual(MeterReading.objects.values_list("direction", "energy_kwh"), [("in", 0), ("in", 1)])
+
     def test_obis_direction_column_overrides_meter_type_inference(self):
-        # The metering point is a plain consumption meter, so inference would
-        # send every positive value to `in`; the OBIS code must win.
+        # A positive bidirectional value would be inferred as in without the OBIS code.
+        self._use_bidirectional_meter()
         csv_bytes = (
             b"meter_id,timestamp,energy_kwh,obis\n"
             b"CH-IMPORT-1,2026-02-01T00:00:00Z,1.0000,1-0:2.8.0\n"
         )
 
         resp = upload_csv(
-            self.client, "obis-standard.csv", csv_bytes, col_direction="obis", zev_id=self.zev_id
+            self.client, "obis-standard.csv", csv_bytes, col_direction="obis", standard_interval_minutes=15, zev_id=self.zev_id
         )
 
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -1392,6 +1640,7 @@ class CsvImportTests(TestCase):
     def test_preview_reports_row_directions(self):
         # The preview row states where the readings land, so a misconfigured
         # direction column is visible before anything is written.
+        self._use_bidirectional_meter()
         daily = b"CH-IMPORT-1;1-1:2.29.0*255;KWH;01.07.2026;1.500;2.250\n"
         daily_preview = preview_csv(
             self.client,
@@ -1410,10 +1659,12 @@ class CsvImportTests(TestCase):
         )
         standard = b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-02-03T00:00:00Z,1.0000\n"
         standard_preview = preview_csv(
-            self.client, "standard-directions.csv", standard, zev_id=self.zev_id
+            self.client, "standard-directions.csv", standard, standard_interval_minutes=15, zev_id=self.zev_id
         )
 
+        self.assertEqual(daily_preview.data["errors"], [])
         self.assertEqual(daily_preview.data["preview_rows"][0]["directions"], ["out"])
+        self.assertEqual(standard_preview.data["errors"], [])
         self.assertEqual(standard_preview.data["preview_rows"][0]["directions"], ["in"])
 
 
@@ -1438,6 +1689,9 @@ class CsvOverwriteImpactTests(TestCase):
             valid_from=date(2026, 1, 1),
         )
 
+    def _upload_quarters(self, name, data, **fields):
+        return upload_csv(self.client, name, data, zev_id=self.zev_id, standard_interval_minutes=15, **fields)
+
     def _base_row(self, energy="1.0000"):
         return (
             b"meter_id,timestamp,energy_kwh,direction\n"
@@ -1452,15 +1706,12 @@ class CsvOverwriteImpactTests(TestCase):
         )
 
     def test_billed_slot_overwrite_flags_invoice_with_csv_evidence(self):
-        first = upload_csv(self.client, "impact-base.csv", self._base_row(), zev_id=self.zev_id)
+        first = self._upload_quarters("impact-base.csv", self._base_row())
         self.assertEqual(first.status_code, 201)
         invoice = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
         self.assertEqual(InvoiceReadingImpact.objects.count(), 0)
 
-        overwrite = upload_csv(
-            self.client, "impact-overwrite.csv", self._base_row("4.5000"),
-            overwrite_existing="true", zev_id=self.zev_id,
-        )
+        overwrite = self._upload_quarters("impact-overwrite.csv", self._base_row("4.5000"), overwrite_existing="true")
 
         self.assertEqual(overwrite.status_code, 201)
         self.assertEqual(overwrite.data["rows_imported"], 1)
@@ -1493,14 +1744,11 @@ class CsvOverwriteImpactTests(TestCase):
             metering_point=self.metering_point, participant=bob,
             valid_from=date(2026, 2, 1),
         )
-        upload_csv(self.client, "reassign-base.csv", self._base_row(), zev_id=self.zev_id)
+        self._upload_quarters("reassign-base.csv", self._base_row())
         alice_invoice = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
         bob_invoice = self._invoice(bob, date(2026, 2, 1), date(2026, 2, 28))
 
-        upload_csv(
-            self.client, "reassign-overwrite.csv", self._base_row("4.5000"),
-            overwrite_existing="true", zev_id=self.zev_id,
-        )
+        self._upload_quarters("reassign-overwrite.csv", self._base_row("4.5000"), overwrite_existing="true")
 
         self.assertTrue(
             InvoiceReadingImpact.objects.filter(invoice=alice_invoice, resolved_at__isnull=True).exists()
@@ -1508,10 +1756,10 @@ class CsvOverwriteImpactTests(TestCase):
         self.assertFalse(InvoiceReadingImpact.objects.filter(invoice=bob_invoice).exists())
 
     def test_skip_mode_duplicates_flag_nothing(self):
-        upload_csv(self.client, "skip-base.csv", self._base_row(), zev_id=self.zev_id)
+        self._upload_quarters("skip-base.csv", self._base_row())
         self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
 
-        second = upload_csv(self.client, "skip-dupe.csv", self._base_row(), zev_id=self.zev_id)
+        second = self._upload_quarters("skip-dupe.csv", self._base_row())
 
         self.assertEqual(second.status_code, 201)
         self.assertEqual(second.data["rows_imported"], 0)
@@ -1520,13 +1768,10 @@ class CsvOverwriteImpactTests(TestCase):
         self.assertEqual(InvoiceReadingImpact.objects.count(), 0)
 
     def test_identical_overwrite_reimport_flags_nothing(self):
-        upload_csv(self.client, "same-base.csv", self._base_row(), zev_id=self.zev_id)
+        self._upload_quarters("same-base.csv", self._base_row())
         self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
 
-        same = upload_csv(
-            self.client, "same-overwrite.csv", self._base_row(),
-            overwrite_existing="true", zev_id=self.zev_id,
-        )
+        same = self._upload_quarters("same-overwrite.csv", self._base_row(), overwrite_existing="true")
 
         self.assertEqual(same.status_code, 201)
         self.assertEqual(same.data["rows_overwritten"], 0)
@@ -1534,7 +1779,7 @@ class CsvOverwriteImpactTests(TestCase):
         self.assertEqual(InvoiceReadingImpact.objects.count(), 0)
 
     def test_hourly_reimport_repairs_legacy_resolution_and_flags_invoices(self):
-        base = upload_csv(self.client, "legacy.csv", self._base_row(), zev_id=self.zev_id)
+        base = self._upload_quarters("legacy.csv", self._base_row())
         self.assertEqual(base.status_code, 201)
         reading = MeterReading.objects.get()
         original_batch = reading.import_batch
@@ -1570,19 +1815,38 @@ class CsvOverwriteImpactTests(TestCase):
         self.assertEqual(reading.import_batch, repaired_batch)
         self.assertEqual(InvoiceReadingImpact.objects.count(), 1)
 
-    def test_standard_value_overwrite_preserves_the_existing_resolution(self):
-        upload_csv(self.client, "base.csv", self._base_row(), zev_id=self.zev_id)
-        MeterReading.objects.update(resolution=ReadingResolution.HOURLY)
+    def test_standard_repair_requires_explicit_interval_and_overwrite(self):
+        self._upload_quarters("base.csv", self._base_row())
+        invoice = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
+        data = self._base_row() + b"CH-IMPACT-1,2026-01-04T01:00:00Z,2.0000,in\n"
+        for fields in ({"overwrite_existing": True}, {"standard_interval_minutes": 60}):
+            preview = preview_csv(self.client, "repair.csv", data, zev_id=self.zev_id, **fields)
+            upload = upload_csv(self.client, "repair.csv", data, zev_id=self.zev_id, **fields)
+            self.assertEqual(preview.data["errors"][0]["code"], "standard_interval_overlap")
+            self.assertEqual(preview.data["errors"], upload.data["errors"])
+            self.assertEqual(MeterReading.objects.get().resolution, "15min")
+            self.assertFalse(InvoiceReadingImpact.objects.exists())
 
-        response = upload_csv(
-            self.client, "standard.csv", self._base_row("2.0000"), overwrite_existing="true", zev_id=self.zev_id,
-        )
+        options = dict(zev_id=self.zev_id, standard_interval_minutes=60, overwrite_existing=True)
+        shifted = data.replace(b":00:00Z", b":15:00Z")
+        blocked = upload_csv(self.client, "shifted.csv", shifted, **options)
+        self.assertEqual(blocked.data["errors"][0]["code"], "standard_interval_unmatched")
+        self.assertEqual(blocked.data["reading_changes"], [])
+        self.assertEqual(MeterReading.objects.get().resolution, "15min")
+        self.assertFalse(InvoiceReadingImpact.objects.exists())
 
-        self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(response.data["rows_overwritten"], 1)
-        reading = MeterReading.objects.get()
-        self.assertEqual(reading.resolution, ReadingResolution.HOURLY)
-        self.assertEqual(reading.energy_kwh, Decimal("2"))
+        preview = preview_csv(self.client, "repair.csv", data, **options)
+        self.assertEqual(preview.data["errors"], [])
+        self.assertEqual(preview.data["interval_minutes"], 60)
+        result = upload_csv(self.client, "repair.csv", data, **options)
+        self.assertEqual(result.data["rows_overwritten"], 1)
+        self.assertEqual(result.data["rows_imported"], 2)
+        self.assertEqual(set(MeterReading.objects.values_list("resolution", flat=True)), {"hourly"})
+        change = result.data["reading_changes"][0]
+        self.assertEqual(change["old_energy"], change["new_energy"])
+        self.assertEqual((change["old_resolution"], change["new_resolution"]), ("15min", "hourly"))
+        self.assertTrue(InvoiceReadingImpact.objects.filter(invoice=invoice).exists())
+        self.assertFalse(result.data["deletable"])
 
     def test_rolled_back_csv_import_flags_nothing(self):
         invoice = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
@@ -1591,17 +1855,14 @@ class CsvOverwriteImpactTests(TestCase):
             b"CH-IMPACT-1,2026-01-10T00:00:00Z,1.0000,in\n"
             b"CH-IMPACT-1,2026-01-10T00:15:00Z,2.0000,in\n"
         )
-        real_get_or_create = MeterReading.objects.get_or_create
-        calls = {"count": 0}
+        real_create_slots = csv_importer._create_slots
 
-        def flaky(*args, **kwargs):
-            calls["count"] += 1
-            if calls["count"] > 1:
-                raise RuntimeError("boom")
-            return real_get_or_create(*args, **kwargs)
+        def store_then_fail(*args, **kwargs):
+            real_create_slots(*args, **kwargs)
+            raise RuntimeError("boom")
 
         upload = SimpleUploadedFile("rollback.csv", payload, content_type="text/csv")
-        with mock.patch.object(MeterReading.objects, "get_or_create", side_effect=flaky):
+        with mock.patch.object(csv_importer, "_create_slots", side_effect=store_then_fail):
             with self.assertRaises(ImportFileError):
                 import_csv(upload, self.owner, zev=self.zev)
 
@@ -1618,15 +1879,12 @@ class CsvOverwriteImpactTests(TestCase):
         # (or phantom) invoice-impact evidence.
         invoice = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
         csv_bytes = b"meter_id,date,v1,v2\nCH-IMPACT-1,2026-01-04,1.0000,2.0000\n"
-        real_create = MeterReading.objects.create
-        colliding_ts = datetime(2026, 1, 4, tzinfo=ZURICH) + timedelta(minutes=15)
+        MeterReading.objects.create(
+            metering_point=self.metering_point, energy_kwh=Decimal("9"),
+            timestamp=datetime(2026, 1, 4, tzinfo=ZURICH) + timedelta(minutes=15),
+        )
 
-        def flaky_create(*args, **kwargs):
-            if kwargs.get("timestamp") == colliding_ts:
-                raise IntegrityError("simulated race")
-            return real_create(*args, **kwargs)
-
-        with mock.patch.object(MeterReading.objects, "create", side_effect=flaky_create):
+        with mock.patch.object(csv_importer, "_prefetch_daily_existing", return_value=set()):
             resp = upload_csv(
                 self.client,
                 "late-collision.csv",
@@ -1647,11 +1905,16 @@ class CsvOverwriteImpactTests(TestCase):
         impact = InvoiceReadingImpact.objects.get(invoice=invoice)
         self.assertEqual(impact.evidence["change_count"], 1)
 
+    def _month_boundary(self, *, first_only=False):
+        # Consecutive Swiss quarter-hours on opposite sides of midnight.
+        first = b"meter_id,timestamp,energy_kwh,direction\nCH-IMPACT-1,2026-01-31 23:45,1,in\n"
+        return first if first_only else first + b"CH-IMPACT-1,2026-02-01 00:00,2,in\n"
+
     def test_unchanged_prefix_does_not_consume_evidence_cap(self):
-        upload_csv(self.client, "base.csv", self._base_row(), zev_id=self.zev_id)
+        payload = self._month_boundary()
+        upload_csv(self.client, "base.csv", self._month_boundary(first_only=True), standard_interval_minutes=15, zev_id=self.zev_id)
         january = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
         invoice = self._invoice(self.alice, date(2026, 2, 1), date(2026, 2, 28))
-        payload = self._base_row() + b"CH-IMPACT-1,2026-02-01T00:00:00Z,2.0000,in\n"
         with mock.patch("metering.importers.csv_importer.READING_CHANGE_CAP", 1):
             response = upload_csv(self.client, "tail.csv", payload, overwrite_existing="true", zev_id=self.zev_id)
         self.assertEqual(response.status_code, 201)
@@ -1665,8 +1928,8 @@ class CsvOverwriteImpactTests(TestCase):
         self.assertFalse(InvoiceReadingImpact.objects.filter(invoice=january).exists())
 
     def test_evidence_cap_does_not_hide_later_invoice_scope(self):
-        invoices = [self._invoice(self.alice, date(2026, month, 1), date(2026, month, 28)) for month in (1, 2)]
-        payload = self._base_row() + b"CH-IMPACT-1,2026-02-01T00:00:00Z,2.0000,in\n"
+        invoices = [self._invoice(self.alice, date(2026, month, 1), date(2026, month, 31 if month == 1 else 28)) for month in (1, 2)]
+        payload = self._month_boundary()
         with mock.patch("metering.importers.csv_importer.READING_CHANGE_CAP", 1):
             response = upload_csv(self.client, "capped.csv", payload, zev_id=self.zev_id)
         self.assertEqual(len(response.data["reading_changes"]), 1)
@@ -1703,7 +1966,7 @@ class CsvOverwriteImpactTests(TestCase):
         self.assertEqual(InvoiceReadingImpact.objects.count(), 1)
 
     def test_failure_after_flag_creation_rolls_back_overwrite_and_flags(self):
-        upload_csv(self.client, "base.csv", self._base_row(), zev_id=self.zev_id)
+        self._upload_quarters("base.csv", self._base_row())
         invoice = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
         original_batch = MeterReading.objects.get().import_batch
         real_save = ImportLog.save
@@ -1716,8 +1979,7 @@ class CsvOverwriteImpactTests(TestCase):
             return real_save(log, *args, **kwargs)
 
         with mock.patch.object(ImportLog, "save", fail_final_save):
-            response = upload_csv(self.client, "failed.csv", self._base_row("2.0000"),
-                                  overwrite_existing="true", zev_id=self.zev_id)
+            response = self._upload_quarters("failed.csv", self._base_row("2.0000"), overwrite_existing="true")
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(flags_before_failure, [True])
@@ -1730,11 +1992,11 @@ class CsvOverwriteImpactTests(TestCase):
         self.assertEqual(failed.reading_changes, [])
 
     def test_csv_overwrite_clears_previous_sdat_provenance(self):
-        upload_csv(self.client, "base.csv", self._base_row(), zev_id=self.zev_id)
+        self._upload_quarters("base.csv", self._base_row())
         MeterReading.objects.update(import_source="sdatch", source_creation=datetime(2026, 1, 5, tzinfo=timezone.utc),
             source_document_id="BLOCK", source_delivery_id="DELIVERY", business_reason="E88", condition="56",
             source_product="8716867000030", source_unit="KWH", source_meter_id="OLD-ALIAS")
-        response = upload_csv(self.client, "new.csv", self._base_row("2.0000"), overwrite_existing="true", zev_id=self.zev_id)
+        response = self._upload_quarters("new.csv", self._base_row("2.0000"), overwrite_existing="true")
         self.assertEqual(response.status_code, 201)
         reading = MeterReading.objects.get()
         self.assertEqual(reading.import_source, "csv")
@@ -1779,7 +2041,7 @@ class CsvSdatProvenanceTests(TestCase):
         self.assertEqual(original.result_status, "accepted")
         before = MeterReading.objects.values().get(metering_point=point)
         cases = (
-            (f"meter_id,timestamp,energy_kwh,direction\n{CONS_ID},2025-06-02T22:00:00Z,101,in\n", {}),
+            (f"meter_id,timestamp,energy_kwh,direction\n{CONS_ID},2025-06-02T22:00:00Z,101,in\n", {"standard_interval_minutes": 15}),
             (f"meter_id,date,v1\n{CONS_ID},2025-06-03,101\n", {
                 "format_profile": "daily_15min", "col_timestamp": "date", "col_energy_start": "2", "values_count": "1"}),
         )

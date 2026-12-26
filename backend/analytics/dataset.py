@@ -1,19 +1,11 @@
-"""The analytics series: a scoped, tidy dataset built on the allocation read model.
+"""Build analytics rows by time bucket, optional meter and participant, and direction.
 
-One row per (bucket, [metering point], [participant], direction) with the energy
-split the invoices use (ADR 0013): consumption (``in``) is local or grid,
-production (``out``) is sold locally or fed in. The splits come from
-:mod:`allocation.read_model` and :mod:`allocation.split`, so a sum over the rows
-reproduces the invoice and dashboard figures for the same period.
+Use the billing allocation model (ADR 0013) to split consumption between
+local and grid energy and production between local sales and exports.
 
-What the caller may see is decided here, once (:class:`Visibility`), not by the
-view or the renderer: a participant gets only their own rows, a community meter
-they merely share is never named, and ZEV-wide totals are refused below a
-minimum community size.
-
-The dataset is computed per request. :data:`~django.conf.settings.ANALYTICS_MAX_READINGS`
-bounds the work until an hourly fact table replaces the live computation (see the
-spec, §9); ``build_series`` is the seam a table-backed implementation slots into.
+``Visibility`` limits participants to their own rows, hides the identity of
+shared meters and requires a minimum community size for ZEV totals.
+``ANALYTICS_MAX_READINGS`` bounds the work per request.
 """
 
 from __future__ import annotations
@@ -25,10 +17,11 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 
-from allocation.errors import AllocationError
+from allocation.errors import AllocationError, InvalidAllocationInputError
 from allocation.read_model import (
     CONSUMPTION,
     PRODUCTION,
+    community_allocation_readings,
     community_totals_by_timestamp,
     eligible_participant_shares,
     iter_allocated_readings,
@@ -178,6 +171,12 @@ def bucket_start(ts: datetime, granularity: str) -> datetime:
     return _local_midnight(day)
 
 
+def _bucket_key(ts: datetime, granularity: str) -> datetime:
+    # Two datetimes with the same ZoneInfo compare equal across the autumn
+    # fold. Group and sort by instant, then restore the Swiss offset in _row.
+    return bucket_start(ts, granularity).astimezone(dt_timezone.utc)
+
+
 # ---------------------------------------------------------------------------
 # Attribution
 # ---------------------------------------------------------------------------
@@ -278,7 +277,7 @@ def _kwh(value: Decimal) -> float:
 def _row(bucket, metering_point, participant_id, participant_name, direction, cell) -> dict:
     total, local, other = cell
     return {
-        "bucket_start": bucket.isoformat(),
+        "bucket_start": bucket.astimezone(business_tz()).isoformat(),
         "metering_point": metering_point,
         "participant": participant_name,
         "participant_id": str(participant_id) if participant_id is not None else None,
@@ -312,10 +311,12 @@ def _zev_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_dt) -> l
         consumed = cons_by_ts.get(ts, _ZERO)
         produced = prod_by_ts.get(ts, _ZERO)
         local = min(consumed, produced)
-        bucket = bucket_start(ts, query.granularity)
-        if "in" in query.directions and consumed:
+        bucket = _bucket_key(ts, query.granularity)
+        # A recorded zero is an observation. A reading in the other direction
+        # alone says nothing about this one.
+        if "in" in query.directions and ts in cons_by_ts:
             _accumulate(acc, (bucket, "in"), consumed, local, consumed - local)
-        if "out" in query.directions and produced:
+        if "out" in query.directions and ts in prod_by_ts:
             _accumulate(acc, (bucket, "out"), produced, local, produced - local)
 
     return [
@@ -324,10 +325,27 @@ def _zev_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_dt) -> l
     ]
 
 
+def _metering_points_needed(query: SeriesQuery, visibility: Visibility, windows: AssignmentWindows) -> set | None:
+    """The meters that can end up in a row, or ``None`` for all, including unassigned ones."""
+    if query.participant_id is not None:
+        needed = windows.metering_points_of({query.participant_id})
+    elif not visibility.full:
+        needed = windows.metering_points_of(visibility.participant_ids)
+    else:
+        needed = None
+    if query.metering_point_id is None:
+        return needed
+    return {query.metering_point_id} if needed is None else needed & {query.metering_point_id}
+
+
 def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_dt) -> list[dict]:
     zev = query.zev
     windows = AssignmentWindows.for_zev(zev, query.start, query.end)
+    metering_point_ids = _metering_points_needed(query, visibility, windows)
     shares_by_date = eligible_participant_shares(zev, query.start, query.end)
+    # Every reading counts in the totals below, also one of a meter that is not split here.
+    if community_allocation_readings(zev, start_dt, end_dt).filter(energy_kwh__lt=0).exists():
+        raise InvalidAllocationInputError("a reading is negative")
     cons_by_ts, prod_by_ts = community_totals_by_timestamp(zev, start_dt, end_dt)
     by_meter = query.group_by == "metering_point"
 
@@ -343,9 +361,8 @@ def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_d
         for reading in iter_allocated_readings(
             zev, start_dt, end_dt, kind=kind, windows=windows,
             consumption_by_ts=cons_by_ts, production_by_ts=prod_by_ts,
+            metering_point_ids=metering_point_ids,
         ):
-            if query.metering_point_id is not None and reading.metering_point_id != query.metering_point_id:
-                continue
             if kind == CONSUMPTION:
                 local, other = reading.split.local_kwh, reading.split.grid_kwh
             else:
@@ -354,7 +371,7 @@ def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_d
             ts = reading.timestamp
             bucket = bucket_cache.get(ts)
             if bucket is None:
-                bucket = bucket_cache[ts] = bucket_start(ts, query.granularity)
+                bucket = bucket_cache[ts] = _bucket_key(ts, query.granularity)
 
             for participant_id, share, community in _attribute(reading, shares_by_date):
                 if not visibility.sees(participant_id):

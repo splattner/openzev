@@ -88,6 +88,8 @@ vi.mock('../src/lib/api/invoices', () => ({
 
 vi.mock('../src/lib/api/zev', () => ({
     fetchZevs: () => Promise.resolve([]),
+    disableZev: vi.fn(),
+    enableZev: vi.fn(),
     createMeteringPoint: vi.fn(() => Promise.resolve({})),
     createMeteringPointAssignment: vi.fn(() => Promise.resolve({})),
     deleteMeteringPoint: vi.fn(() => Promise.resolve({})),

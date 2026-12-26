@@ -54,7 +54,7 @@ export function BillingPeriodsPage({ attentionQuery }: { attentionQuery?: Attent
                 <section aria-labelledby="overview-period-work-title">
                     <h2 className="eyebrow overview-period-section-title" id="overview-period-work-title">{t('pages.overview.cards.workTitle')}</h2>
                     <div className="overview-period-grid">
-                        {open.map((entry) => <BillingPeriodCard key={periodKey(entry.period)} entry={entry} />)}
+                        {open.map((entry) => <BillingPeriodCard key={`${selectedZevId}/${periodKey(entry.period)}`} entry={entry} />)}
                     </div>
                 </section>
             ) : loaded && completed.length > 0 && community.length === 0 ? (

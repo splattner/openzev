@@ -1,4 +1,4 @@
-# OpenZEV
+# openZEV
 
 [![Release](https://img.shields.io/github/v/release/splattner/openzev?filter=v*&label=release&color=2f7a4d)](https://github.com/splattner/openzev/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/splattner/openzev/container-build.yml?branch=main&label=build)](https://github.com/splattner/openzev/actions/workflows/container-build.yml)
@@ -6,34 +6,25 @@
 
 **Open-source billing software for Swiss ZEV and vZEV energy communities.**
 
-![OpenZEV: overview, energy balance, billing and tariffs](docs/readme-collage.png)
+![openZEV: overview, energy balance, billing and tariffs](docs/readme-collage.png)
 
-A ZEV shares a single grid connection across multiple households, meaning someone has to calculate each household's share of solar and grid power. OpenZEV covers the whole billing process:
-
-1. **Import** meter load curves (CSV, Excel, SDAT-CH).
-2. **Allocate** every 15-minute interval across participants.
-3. **Price** consumption against versioned or dynamic tariffs.
-4. **Invoice** participants with PDF/A-3b statements and Swiss QR-bills.
-
-I built OpenZEV to bill my own ZEV and published it under AGPL-3.0 in case it is useful for yours.
+openZEV calculates each household’s share of local solar energy and grid electricity. I built it to bill my own ZEV and published it under AGPL-3.0.
 
 ## Features
 
-- **Communities and roles:** Per-ZEV access for managers, viewers, and participants, with dated participant-to-meter assignments for tenant changes.
-- **Metering import:** CSV, Excel, and SDAT-CH support with a pre-write preview and a data-quality view for gaps and duplicates.
-- **Billing engine:** 15-minute interval allocation, versioned tariffs (high/low bands, seasons), dynamic pricing, and grid-operator tariff imports.
-- **Invoices and contracts:** Full workflow (`draft` → `approved` → `sent` → `paid`) generating PDF/A-3b invoices with Swiss QR-bills, annual statements, and participation contracts.
-- **Email delivery:** Background email sending with per-invoice delivery history and automatic retries.
-- **Feasibility calculator:** Estimate savings, payback, and ROI before founding a community.
-- **Administration and integrations:** Multi-language UI (DE, FR, IT, EN), API keys, audit log, whole-ZEV export/import, backups, and an MCP server for AI assistants.
-
-See the [user guide](https://www.openzev.ch/docs/) for details, and the [roadmap](docs/ROADMAP.md) for what is shipped and planned.
+- **Community access** — Give managers, viewers and participants access per ZEV. Dated meter assignments account for tenant changes.
+- **Meter readings** — Import CSV, Excel and SDAT-CH files. Preview spreadsheet imports and check for gaps and duplicates.
+- **Billing** — Split consumption between solar and grid power for each interval. Apply seasonal, time-of-use or dynamic tariffs, or import tariffs from your grid operator.
+- **Documents** — Generate PDF/A-3b invoices with Swiss QR-bills, annual statements and participation contracts.
+- **Invoice tracking** — Approve invoices, send them by email and record payments. Check delivery history and retry failed sends.
+- **Planning** — Estimate savings, payback and return on investment before starting a community.
+- **Administration** — Use openZEV in German, French, Italian or English. Review the audit log, back up your instance, transfer a ZEV or connect scripts and AI assistants through API keys and MCP.
 
 ## Quick start
 
 ### Try the demo
 
-Requires Docker or Podman with Compose:
+Run these commands with Docker Compose. For Podman, prefix the last command with `COMPOSE_CMD="podman compose"`.
 
 ```bash
 git clone https://github.com/splattner/openzev.git
@@ -58,22 +49,22 @@ Production requires a PostgreSQL `DATABASE_URL`. The supplied Compose files set 
 
 - **User guide:** [openzev.ch/docs](https://www.openzev.ch/docs/) (sources in [`docs/user-guide/`](docs/user-guide/README.md)) — setup, imports, tariffs, billing, and administration.
 - **Releases:** [Roadmap](docs/ROADMAP.md) and [release notes](https://github.com/splattner/openzev/releases).
-- **API reference:** Swagger UI at `/api/docs/` and ReDoc at `/api/redoc/` on a running instance.
+- **API reference:** OpenAPI schema at `/api/schema/` on a running instance ([how to use it](docs/user-guide/16-api-keys.md#finding-endpoints)). The demo and development stacks also serve Swagger UI at `/api/docs/` and ReDoc at `/api/redoc/`.
 - **Architecture:** [Specs](docs/specs/README.md) and [architecture decision records (ADRs)](docs/adr/README.md).
 
 ## Tech stack
 
 - **Backend:** Django, Django REST Framework, SimpleJWT.
 - **Frontend:** React, TypeScript, Vite, TanStack Query, i18next.
-- **Async jobs:** Celery worker and Beat with Valkey (Redis-compatible).
+- **Background jobs:** Celery worker and Beat with Valkey (Redis-compatible).
 - **Database:** PostgreSQL 14+ for production, SQLite for development and tests.
 - **Deployment:** Docker Compose or Kubernetes (Helm); GHCR images are signed and include an SBOM.
 
 ## Disclaimer
 
-- Shipped as-is with no warranty.
-- Always verify your data and billing outputs before sending them to participants. I cannot take responsibility for incorrect imports, calculations, invoices, or workflows.
-- Built with generous AI assistance—including specs, ADRs, and user docs. Some design choices may look unconventional; the project is optimized for learning, experimentation, and running my own ZEV rather than enterprise-grade polish.
+openZEV comes without warranty. You are responsible for checking imports, calculations and invoices before sending them to participants.
+
+I use AI to help write the code, specifications, architecture decisions and user guide. The project lets me learn and experiment while running my own ZEV.
 
 ## Contributing & security
 

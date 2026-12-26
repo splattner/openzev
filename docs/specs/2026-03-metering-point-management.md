@@ -189,8 +189,8 @@ uses this order for the first occurrence of each point in a row's gap list (§8.
 
 ### 3.4 Assignment validation rules
 
-Assignment validation is enforced in **two layers**: the model `clean()` method
-and the serializer `validate()`.  Both enforce the same rules.
+The assignment serializer calls `full_clean()` on the proposed assignment.
+Single-object ORM saves also check date order and meter overlaps.
 
 #### Rule 1 — ZEV-scope match
 
@@ -200,8 +200,7 @@ The participant must belong to the same ZEV as the metering point:
 participant.zev_id == metering_point.zev_id
 ```
 
-Model violation → `"Participant must belong to the same ZEV as the metering point."`
-Serializer violation → `{"participant": "Participant must belong to the metering point's ZEV."}` (field-level error)
+The model and API report `Participant must belong to the same ZEV as the metering point.` on `participant`.
 
 #### Rule 2 — Date integrity
 
@@ -216,29 +215,16 @@ Serializer violation → `{"valid_to": "valid_to must be on or after valid_from.
 
 #### Rule 3 — Non-overlapping windows
 
-A metering point may have **at most one active assignment at any time**.
-Overlap detection query:
-
-```python
-existing.filter(
-    valid_from__lte=(self.valid_to or date.max)
-).filter(
-    Q(valid_to__isnull=True) | Q(valid_to__gte=self.valid_from)
-).exists()
-```
-
-This evaluates to `True` when any existing assignment's window intersects with
-the proposed window.  On update, the current instance is excluded from the
-overlap check (`exclude(pk=self.pk)`).
+A meter may have at most one assignment on any [civil date](2026-09-swiss-civil-time.md).
+The overlap check excludes the current row and ignores reversed windows.
+An open assignment conflicts with later assignments on the same meter.
 
 Violation → `"A metering point can only have one active assignment at a time."`
 
-**Enforcement:** the check lives in `_validate_no_overlap()`, called from
-`clean()` (via `full_clean()` in the API serializer and admin) **and** from
-`save()`, so programmatic writes (ORM creates in jobs, seeding, shell)
-cannot create overlapping windows either. The allocation runtime
-(`AssignmentWindows`, ADR 0013) still refuses to resolve overlaps as
-defense-in-depth against direct database edits.
+On a partial save of the meter or either bound, validate the fields being
+written together with the stored values of the omitted fields. Bulk writes
+bypass the save guard. `AssignmentWindows` still rejects overlapping rows
+when resolving readings (ADR 0013).
 
 #### Rule 4 — Participant validity containment
 
@@ -393,6 +379,22 @@ The `MeteringPointAssignmentViewSet` queryset uses `select_related("metering_poi
 |---|---|---|
 | All model fields | Read/write | `fields = "__all__"` |
 | `id`, `created_at`, `updated_at` | Read-only | Auto-generated |
+| `participant_anonymized_at` | Read-only | Nullable `participant.anonymized_at` |
+
+The assignment API locks both holders in primary-key order, then locks and
+reloads the assignment. A concurrent move or removal returns 400. It refuses
+creation, reassignment, edits or deletion involving an anonymised membership
+(400). The form omits these participants and the meter row hides assignment
+edit and removal controls. A participant with any assignment cannot be deleted
+via the participant API. [Anonymisation](2026-12-participant-retention.md)
+preserves assignment windows and readings. The meter menu and Django admin
+disable deletion for a meter with an archived assignment. On instance or bulk
+meter deletion, `protect_archived_assignments` locks holders in primary-key
+order before their assignments, matching the assignment API. It refuses the
+cascade if the holder set changed while waiting or any holder is archived
+(API 400), even without readings.
+Community restore already cleared assignments, so it needs no additional row
+locks. Whole-community purge still cascades from the ZEV.
 
 The serializer's `validate()` method enforces all four assignment validation
 rules from §3.4. This runs on both create and update, resolving fields from the
@@ -416,6 +418,7 @@ interface MeteringPointAssignment {
   id: string
   metering_point: string
   participant: string
+  participant_anonymized_at?: string | null
   valid_from: string
   valid_to?: string | null
   created_at: string
@@ -466,11 +469,16 @@ Admins retain access in disabled communities. Viewers and participants
 have neither action. Changing account, ZEV or write access clears selection,
 pending confirmations and failure details.
 
-**Selection.** Label each checkbox with its meter ID. Select all covers
+**Selection.** Managers and admins enter selection mode with **Select** in the
+toolbar’s **…** menu. Focus moves to select all, and back to the menu on Cancel or Escape.
+A checkbox appears before each meter type icon, with the meter ID in its accessible
+name. The row also toggles selection, excluding controls and text selection.
+Cancel or Escape clears the selection and exits. A successful batch exits too.
+Select all covers
 visible rows across buildings, shows a mixed state for partial selection
 and announces the count. Sorting preserves selection. Hidden rows lose it.
 Offer activation for inactive selections and deactivation for active ones.
-Confirm the number that would change. Cancel preserves selection. Reject
+Confirm the number that would change. Cancelling that confirmation preserves selection. Reject
 changed, hidden or deselected targets before dispatch, including after an
 offline pause. There is no bulk delete.
 
@@ -510,34 +518,15 @@ This precaution targets initial import. Spreadsheet re-saves can remove it.
 ## 8. Downstream integration
 ### 8.1 Billing engine
 
-The billing engine resolves participant metering points via assignments:
+A single assignment must overlap the period and match any requested holder
+and allocation mode. Billing checks the assignment again on each reading's
+Swiss civil date (ADRs 0013 and 0026). A transfer splits readings between
+holders, and a change of mode switches between personal and community billing.
 
-```python
-MeteringPointAssignment.objects.filter(
-    participant=participant,
-    valid_from__lte=period_end,
-).filter(
-    Q(valid_to__isnull=True) | Q(valid_to__gte=period_start)
-)
-```
-
-Only assignments overlapping the billing period are included.  The engine reads
-`MeterReading` data for those meters within the period window.
-
-**Per-timestamp attribution (ADR 0013):** the overlap filter above only selects
-metering points. Each reading is then attributed to the participant whose
-assignment is active on the reading's civil date (`allocation.validity.civil_date`,
-Europe/Zurich, ADR 0026 — falling inside an assignment's `[valid_from, valid_to]`),
-so a mid-period transfer splits the period's readings between both holders.
-Readings dated in an assignment gap belong to nobody and are excluded from
-every bill, the invoice PDF stats, the annual statement, and the dashboards —
-while ZEV-wide pool totals still include them. Assignments are date-granular:
-a reading at 00:30 on `valid_from` belongs to the new holder; a reading on
-`valid_to` belongs to the outgoing holder. The `AssignmentWindows` index
-fails fast on overlapping assignments for one metering point
-(`OverlappingAssignmentWindowsError`), which model validation already
-forbids; callers check `participant_at(metering_point_id, ts) != participant.id`
-rather than a provenance-dependent "active" helper.
+Readings in a gap contribute to the ZEV pool only. They are excluded from
+individual bills, PDF statistics, annual statements and participant dashboards.
+`AssignmentWindows` raises `OverlappingAssignmentWindowsError` if multiple
+assignments cover the same meter on the same day.
 
 ### 8.2 Period overview
 
@@ -605,15 +594,21 @@ refresh or another deep link re-triggers cleanly. URL consumption and the
 scroll/flash lifecycle are separate effects, so removing the parameters
 never cancels the highlight timers. Edit-intent links wait for community loading
 to resolve before consumption; writable users get the edit modal and read-only
-users get the highlight alone. Participant create/edit and delete confirmations
+users get the highlight alone. Rows marked **Archived** only receive the highlight.
+
+The participant form blocks submission when **Valid To** precedes **Valid From**.
+It focuses **Valid To** and shows one translated inline error there. Changing
+either date rechecks the range after submission.
+
+Participant forms and confirmations for **Delete** or **Remove contact details**
 reset on account, selected community or effective write-capability changes,
 including a switch between two writable communities. Deferred delete callbacks
 check their original scope against the current scope before dispatch. Successful
 participant writes invalidate related participant, People and access, building,
 community, metering, billing and outbox queries for the affected community and
-shared views. Deletion also invalidates meter lists, charge lists, My Documents
-and all meter assignments. Assignment keys are per meter and deletion cascades
-to assignments. Active queries refetch, including an in-flight first read that
+shared views. Deletion and anonymisation also invalidate meter lists, charge
+lists, My Documents and all meter assignments. Anonymisation additionally
+invalidates accounts, supplementary sources and audit events. Active queries refetch, including an in-flight first read that
 started before the write succeeded.
 Only completions in the submitting auth session invalidate queries. A community
 switch still allows the original data to refresh. Dialogs and notifications also
@@ -621,8 +616,8 @@ require the original write scope.
 Create/update failures also notify only in their submitting scope. All participant
 write mutations recheck current scope immediately before API dispatch; retained
 submit callbacks are inert after a scope change. Send/copy/revoke onboarding
-operations carry the submitting scope, invalidate its participant query after
-success, and show notices/toasts only while that scope remains current. Existing
+operations refresh only the submitting scope's participant list on success,
+leaving open histories untouched. Notices appear only in that scope. Existing
 onboarding notices clear on account, community or effective write-access changes.
 Participants uses ScopeGuard beneath its header; its main query waits for a
 matching selected community record, and its management filter never treats a
@@ -641,15 +636,22 @@ for eligibility, filtering, formatting and billing rules.
 
 The [operator export](2026-12-participant-data-export.md) includes assignment
 history and readings within personal assignment and membership dates.
+Archived memberships retain that history but cannot be exported individually.
 
 ### 8.8 Search and empty lists
 
 `createSearch` matches every term as a substring of one scoped record, in any
 order across fields. `normalizeSearch` folds case and accents, trims and
 collapses whitespace. An empty normalized query applies no search filter.
+Accounts, the platform's invoice list and the template field reference match
+the same way.
 
-- **Participants** search display name, email and formatted address. Counts
-  use the selected tab as the total. When only other tabs have matches,
+- **Participants** search display name, email, formatted address and any
+  meter label shown below the name. As in Billing, identify repeated parties
+  before filtering, across the selected community. Show the trimmed location
+  (fallback meter ID) only for a repeated party's entry with exactly one
+  distinct meter across all assignment dates. Counts use the selected tab
+  as the total. When only other tabs have matches,
   the shortcut keeps the query and prefers **Current & upcoming** over
   **Ended** if both have matches. Reset clears the query and selects
   **Current & upcoming**, or **Ended** if all participations have ended.
@@ -669,6 +671,25 @@ writers. The empty participant list links to metering points. Unfiltered
 meter lists keep empty building headers. Without groups, writers can create
 a meter, add a building or open Participants. A filtered bookmark with no
 meters offers only **Clear filters** and focuses the main content on reset.
+
+### 8.9 Participant history
+
+Each row, including an archived participation, expands independently to load
+[assignments and issued contracts](2026-03-community-and-access.md#83-participant-actions).
+Participants use `RowExpansionButton` (`aria-expanded`
+and `aria-controls` for the open cell). Clicking the row also toggles it,
+except on controls, menu actions or text selection. The open row is tinted.
+Switching account, community or write access closes all rows.
+
+**Meter assignments** uses the same `MeterAssignmentDetails` as the earlier
+assignments pane on Metering Points. Participant rows show upcoming, ended
+and community badges beside the meter and dates below. Ended windows explain that meter details are current. Each ID
+opens `/metering/points?search=<encoded meter ID>`. **Issued contracts** lets
+the user download or retry a specific version.
+
+Successful issuance cancels any pending history read before refreshing that
+participation. An initial load failure offers Retry. A failed refresh keeps
+the previous result with a warning unless a 401, 403 or 404 clears it.
 
 ## 9. Observability, auditability, and security
 
@@ -701,7 +722,7 @@ meters offers only **Clear filters** and focuses the main content on reset.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Overlapping assignment windows causing double-counting in billing | High | Non-overlap constraint in model `clean()` + `save()` + serializer `validate()` with exact overlap query (§3.4 rule 3) |
+| Overlapping assignment windows causing double-counting in billing | High | Assignment validation on full and partial saves, plus a runtime check for existing overlaps (§3.4 rule 3) |
 | Ambiguous meter identity silently misrouting import data to the wrong point | High | Cross-column validation in model `clean()` + serializer `validate()` (§3.1.1); `AmbiguousMeterIdentity` refusal in `resolve_metering_point()` as importer defense-in-depth; `check_meter_identities` surfacing legacy state |
 | Cross-ZEV assignment or data exposure | High | ZEV-scope checks in permissions + queryset scoping + serializer validation (§3.4 rule 1) |
 | Hard-deleting meters breaks historical billing/import traceability | High | Soft-deactivation via `is_active` flag; CASCADE only on explicit delete (§7) |
@@ -721,7 +742,9 @@ Tests are distributed across `metering/tests.py` and the invoice test suite.
 | Queryset scoping | Admin sees all; owner sees own ZEV; participant sees assigned meters (read-only) |
 | Meter identity | `zev/test_meter_identity.py` (39 methods): primary/secondary collisions in every direction fail with field-keyed 400s on create and update (never 500s); blank/`null`/whitespace aliases, unchanged updates and valid distinct aliases succeed; cross-ZEV collisions rejected without leaking the other tenant; `full_clean`/`save` normalization pinned at model level; `resolve_metering_point` matches either identity, is ZEV-scoped, returns `None` for unknown IDs and raises `AmbiguousMeterIdentity` on legacy ambiguity; `find_ambiguous_meter_identities` + `check_meter_identities` surface direct-DB ambiguity read-only; viewer/participant write refusal and disabled-ZEV rules intact |
 | Meter identity migration | `zev/test_meter_identity_migration.py` (2 methods): trimmed-secondary collisions abort without changing IDs; blanks and self-redundancy normalize, while cross-point collisions remain for reconciliation |
-| Assignment validation | Overlap rejection, ZEV-scope enforcement, participant-validity containment, date integrity |
+| Assignment validation | Overlap rejection, ZEV scope, participant containment, date order on full and partial saves |
+| Participant form | `participant-form-mapping.test.ts` covers same-day, open and reversed dates. `participant-form-modal-focus.test.ts` checks the inline error and blocked submission |
+| Date filters | `zev/test_validity_queries.py` checks that `active_on` and `active_during` keep the selected ZEV or meter, include boundary days and exclude reversed windows |
 | CRUD operations | Create/update/delete for metering points and assignments with permission checks |
 | Reading deletion | `MeteringPointReadingsDeletionTests` (11 methods): admin whole-meter and inclusive-range deletion; false JSON/form values and omission remain bounded; invalid booleans and invalid/incomplete/reversed ranges return 400 without writes; owners are denied; held-only/mixed deletion response and audit counts match both streams |
 | Soft deactivation | `is_active = False` preserves history; meter remains queryable |
@@ -738,6 +761,10 @@ python -m pytest -q
 
 - Inventory actions (#626) are covered by `metering-point-inventory.test.ts`,
   `metering-point-csv.test.ts`, `api-zev.test.ts` and `screenshots/metering-points.spec.ts`.
+- `frontend/tests/participant-history.test.ts` covers disclosure, meter links,
+  exact downloads, retry and access loss. `participant-write-scope.test.ts`
+  covers issuance during a pending read and onboarding. The browser check in
+  `frontend/screenshots/layout-overflow.spec.ts` covers keyboard focus and long labels.
 - Form validation and error rendering for metering-point create/edit
 - Secondary meter ID editing in the existing form (`MeteringPointFormModal`):
   blank clears the alias (payload normalizes to `null`, mirroring
@@ -770,26 +797,48 @@ python -m pytest -q
   current assignment. Unavailable quality/assignment responses are not confirmed problems; cached
   results remain usable and failed requests offer retry. Inactive points can remain billable through
   dated assignments.
-- Named row issues use the same attention predicate as filtering/counts: data
-  issues in Last reading and the expanded details link to Data quality for
-  management readers, including viewers. Participants see the same issue
-  as text without a link or navigation hint because the destination requires
-  management scope. Missing current assignments are marked in Assignment. Healthy, unknown-only and inactive points carry no
-  data-quality warning. Inactive rows use the neutral grey background and readable
-  grey text of ended tariff rows, with the shared grey `badge-neutral` Inactive
-  pill; their actions and expanded details remain available. Covered by
-  `metering-points-list.test.ts` and the `04c-metering-point-inactive` guide capture.
-- Managers edit points through the row menu, assignments through their details or menu,
-  and buildings through the labelled button. Read-only roles have no editing controls.
-  Generic assignment actions require exactly one current assignment; inconsistent
-  overlapping assignments remain individually manageable in the details.
-  Expanded assignment rows show Edit and Remove icons. The building header
-  offers **Delete building** when the building is empty. Metering actions follow
-  the [shared icon contract](2026-04-frontend-management-page-design.md#43-icon-contract).
+- Each meter occupies one row. **Last reading** and **First reading** show date
+  and time or a dash. **Data quality** shows the status and, above zero, the
+  ungrouped reading count.
+  Data issues use the same attention predicate as the filter. Missing current
+  assignments appear in **Assignment**. Healthy, unknown-only and inactive
+  points have no warning. Inactive meters retain a grey row, a neutral
+  **Inactive** badge and their actions. Only management readers, including
+  viewers, get quality links. Participants see
+  neither assignment column. They can open the chart.
+- **Assignment** and **Validity** align current then upcoming assignments,
+  newest start first per state. A single ended assignment follows in muted
+  text with its full date range and its own menu for writers. With two or
+  more ended assignments, **History (count)** opens `MeteringAssignmentHistory`
+  in a shared `DetailPane` for the visible `?history=<metering point UUID>`.
+  An edit or removal leaving fewer than two closes the pane and clears
+  the history parameter. A meter hidden by the current filter shows no pane
+  but keeps the parameter, so a linked attention view still opens it when the
+  quality response arrives. Changing a filter or entering selection mode clears it.
+  The pane filters already loaded ended assignments, newest start first.
+  Each search term must match part of the name (case and accent insensitive)
+  or of any year in the inclusive period, so `202` already narrows the list.
+  Browser Back, Close and Escape in the pane return to the list. With text in
+  the search field, the first Escape clears it.
+- Writers use the point menu to edit a meter or assign a participant. An
+  active meter without current or upcoming assignments also offers assignment
+  inline once assignment data is available. The menu targets a single current
+  assignment for edit and removal. Multiple current assignments and upcoming
+  assignments have individual actions, as do ended entries in the pane.
+  Each uses the same assignment form and removal confirmation. Anonymised
+  assignments have no actions. Viewers can search history without editing.
+  The building header retains its named edit button and offers **Delete
+  building** when empty. See the [icon contract](2026-04-frontend-management-page-design.md#43-icon-contract).
+- `metering-points-list.test.ts` covers reading columns, the inline previous
+  holder's menu, search across 20 past assignments and read-only access.
+  `metering-draft-scope.test.ts` covers failed removal, the return to one
+  inline assignment on retry and a linked history awaiting quality data.
+  `metering-point-inventory.test.ts` covers selection mode and batch guards.
+  See also the `04c-metering-point-inactive` guide capture.
 - Building headings use the name and metadata without a decorative icon.
   `MeteringPointTypeLegend` below the last sheet names just the displayed
   meter types and adds the warning triangle for **Needs attention** when
-  the list contains an `IssueText`, including in an expanded row. This key
+  the list contains an `IssueText`. This key
   explains the symbol. The filter count retains its own predicate above.
 - Buildings group the list; see [building operations](2026-10-buildings-and-sites.md).
 - See [UI interaction and accessibility](2026-08-ui-redesign-pdf-style.md#154-pages) for list
@@ -832,4 +881,4 @@ participant who personally holds it ([2026-10-supplementary-energy-data.md](2026
 `null` while the feature flag is off, without a source, and for anyone who could not read the
 source themselves. Clearing the flag is refused while a source exists. The community's sources are managed in
 [ZEV settings → Energy data](2026-10-supplementary-energy-data.md#72-owner-the-energy-data-tab).
-Deleting a metering point deletes its source and readings.
+An existing source or readings prevent ordinary metering point deletion.

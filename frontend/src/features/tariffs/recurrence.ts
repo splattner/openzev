@@ -1,13 +1,8 @@
+import type { TariffPeriod } from '../../types/api'
+
 /**
- * When a price band applies: which months, which weekdays.
- *
- * Both axes are stored the same way — comma-separated numbers, blank meaning
- * every one of them — so a band with no restriction carries nothing on either
- * and reads exactly as it did before seasons existed.
- *
- * The month half mirrors `backend/tariffs/periods.py`; the two must agree on
- * what a season looks like, because one writes the labels on the contract PDF
- * and the other writes them on screen.
+ * Store months and weekdays as comma-separated numbers. Blank means unrestricted. Keep month
+ * labels in sync with the contract PDF in tariffs/periods.py.
  */
 
 /** 0 = Monday, matching `Date#getDay()` shifted and the backend's mask. */
@@ -90,14 +85,26 @@ export function formatWeekdays(raw: string | undefined | null, dayNames: string[
 
 /**
  * Sort key putting year-round bands first, then seasons by the month they
- * start in. Without it seasonal siblings fall back to id order, which is
- * creation order and reads as random.
+ * start in.
  */
 export function seasonSortKey(raw?: string | null): number {
     const ranges = monthRanges(parseMonths(raw))
     return ranges.length === 0 ? -1 : ranges[0][0]
 }
 
+const PERIOD_TYPE_ORDER = { flat: 0, high: 1, low: 2, band: 3 }
+export type BandSchedule = Pick<TariffPeriod, 'period_type' | 'months' | 'time_from' | 'time_to' | 'weekdays'>
+
+/** Sorts a copy: price history and coverage need the API order. */
+export function bandsForDisplay<T extends BandSchedule>(bands: readonly T[]): T[] {
+    return [...bands].sort((left, right) =>
+        seasonSortKey(left.months) - seasonSortKey(right.months)
+        || (left.months ?? '').localeCompare(right.months ?? '')
+        || PERIOD_TYPE_ORDER[left.period_type] - PERIOD_TYPE_ORDER[right.period_type]
+        || (left.time_from ?? '').localeCompare(right.time_from ?? '')
+        || (left.time_to ?? '').localeCompare(right.time_to ?? '')
+        || (left.weekdays ?? '').localeCompare(right.weekdays ?? ''))
+}
 
 /**
  * Which options a stored mask has selected, for a toggle group.
@@ -111,15 +118,7 @@ export function selectedRecurrence(value: string | undefined | null, allValues: 
     return parsed.length > 0 ? parsed : allValues.map(String)
 }
 
-/**
- * What a toggle group's new selection should be stored as, or `null` when the
- * change must be refused.
- *
- * Everything selected is stored blank, which is what the engine already reads
- * as "no restriction" — so a band that applies always looks the same however
- * it was arrived at. Nothing selected is refused: a band applying on no day at
- * all cannot be stored, and would not mean anything if it could.
- */
+/** Store all options selected as a blank restriction. Return null to reject an empty selection. */
 export function recurrenceValue(next: string[], optionCount: number): string | null {
     if (next.length === 0) return null
     if (next.length >= optionCount) return ''

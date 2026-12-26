@@ -1,6 +1,4 @@
-/* Status dot — small filled circle for one-glance health/readiness
-   indicators (billing periods table, admin system health). Uses the same
-   status tokens as the badges; size adapts to its context's font. */
+/* Share badge status colours and scale dots with the surrounding font. */
 
 .dot {
   display: inline-block;
@@ -25,9 +23,6 @@
 .dot-info {
   background: var(--info-200);
 }
-
-/* Admin system-health probes: title row aligns the status dot with the
-   heading text. */
 
 .system-health-probe h3 {
   display: flex;

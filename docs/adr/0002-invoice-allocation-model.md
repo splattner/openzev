@@ -5,7 +5,7 @@
 
 ## Context
 
-OpenZEV invoices need to allocate energy and fees fairly across participants while supporting changing assignments and multiple tariff types. Monthly and period-based invoicing requires deterministic, auditable calculations that align with metering data completeness and assignment validity.
+openZEV invoices need to allocate energy and fees fairly across participants while supporting changing assignments and multiple tariff types. Monthly and period-based invoicing requires deterministic, auditable calculations that align with metering data completeness and assignment validity.
 
 ## Decision
 

@@ -445,6 +445,7 @@ _INVOICE_TRANSLATION_KEYS = (
     "chart_description",
     "chart_title",
     "description",
+    "draft_payment_warning",
     "due_date",
     "flow_description",
     "flow_title",
@@ -726,6 +727,17 @@ _EMAIL_FIELDS = {
                 {"variable": "{zev_name}", "description_key": "admin.emailTemplates.fields.zevName", "sample_path": "zev_name"},
                 {"variable": "{link_url}", "description_key": "admin.emailTemplates.fields.linkUrl", "sample_path": "link_url"},
                 {"variable": "{valid_minutes}", "description_key": "admin.emailTemplates.fields.validMinutes", "sample_path": "valid_minutes"},
+            ],
+        },
+    ],
+    "team_invitation": [
+        {
+            "group_key": "teamInvitation",
+            "group_title_key": None,
+            "fields": [
+                {"variable": "{team_name}", "description_key": "teams.name", "sample_path": "team_name"},
+                {"variable": "{link_url}", "description_key": "admin.emailTemplates.fields.invitationLinkUrl", "sample_path": "link_url"},
+                {"variable": "{valid_days}", "description_key": "admin.emailTemplates.fields.validDays", "sample_path": "valid_days"},
             ],
         },
     ],

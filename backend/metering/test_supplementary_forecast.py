@@ -60,7 +60,7 @@ class CreateForecastSolarTests(ForecastSourceTestCase):
         PvPlane.objects.filter(metering_point=self.plant).delete()
         response = self.post(self.manager, self.plant, held_by="zev", **FORECAST)
         self.assertEqual(response.status_code, 400)
-        self.assertIn("provides_forecast", response.json())
+        self.assertEqual(response.json()["code"], "forecast_setup_missing")
 
         self.make_planes(self.plant)
         building = self.plant.building

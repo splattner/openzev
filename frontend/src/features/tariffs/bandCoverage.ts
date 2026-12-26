@@ -2,18 +2,13 @@ import type { TariffPeriodType } from '../../types/api'
 import { parseMonths } from './recurrence'
 
 /**
- * Which hours of the year a version's bands price, and which they leave to the
- * engine's fallback.
+ * Mirror tariffs.periods.resolve_band when checking coverage. A blank month mask includes every
+ * month. Flat bands cover their months. Other bands check weekdays and use [start, end) windows,
+ * wrapping past midnight. Equal endpoints cover a full day.
  *
- * Mirrors `tariffs.periods.resolve_band`: months are checked first (a blank
- * mask is every month), a flat band prices its months outright, a windowed band
- * needs both ends and its weekday, and its window is `[start, end)` — wrapping
- * past midnight when the end is not after the start, and a whole day when the
- * two are equal. A non-flat band without a window is the catch-all of its
- * months and weekdays: it prices every hour no windowed band matches, so it
- * closes the gaps and is not an overlap with the windowed bands. Anything
- * still unmatched is priced by the first band of the season, in the model's
- * order (type, start, id): that is the fallback the warning names.
+ * A band without a window covers unmatched times on its selected days, so it does not conflict
+ * with windowed bands. The engine prices remaining gaps using the season's first band in model
+ * order (type, start, id).
  */
 export type CoverageBand = {
     id?: string

@@ -1,13 +1,21 @@
+from copy import copy
+
 from rest_framework import serializers
 from rest_framework.exceptions import NotFound
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import RegexValidator
 from django.db import transaction
+from django.db.models.manager import BaseManager
 from .geocoding import get_cached_building_footprint
 from .grid_operators import grid_operator_ids
 from django.utils import timezone
 
-from .models import Building, PvPlane, Zev, Participant, Party, PartyKind, PartyTitle, MeteringPoint, MeteringPointAssignment, MeteringPointType, VatMode, PartyRole, ZevPartyRole, normalize_secondary_meter_id, validate_meter_identities
+from .models import (
+    Building, PvPlane, Zev, Participant, Party, PartyKind, PartyTitle, MeteringPoint,
+    MeteringPointAssignment, MeteringPointType, VatMode, PartyRole, ZevPartyRole,
+    normalize_secondary_meter_id, validate_meter_identities, validity_date_errors,
+)
+from .retention import resolve_anonymization_blockers, with_retention
 from .services import (
     account_for_email, create_zev_with_owner_setup, ensure_participant_account, existing_owner_problem,
     lock_participant_account, requires_independent_login,
@@ -217,13 +225,15 @@ class MeteringPointReadingsDeleteSerializer(serializers.Serializer):
 
 
 class MeteringPointAssignmentSerializer(serializers.ModelSerializer):
+    participant_anonymized_at = serializers.DateTimeField(source="participant.anonymized_at", read_only=True)
+
     class Meta:
         model = MeteringPointAssignment
         fields = "__all__"
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def validate(self, attrs):
-        candidate = self.instance or MeteringPointAssignment()
+        candidate = copy(self.instance) if self.instance else MeteringPointAssignment()
         for field_name, value in attrs.items():
             setattr(candidate, field_name, value)
 
@@ -236,6 +246,27 @@ class MeteringPointAssignmentSerializer(serializers.ModelSerializer):
 
         return attrs
 
+
+class ParticipantAssignmentSerializer(serializers.ModelSerializer):
+    meter_id = serializers.CharField(source="metering_point.meter_id")
+    location_description = serializers.CharField(source="metering_point.location_description")
+
+    class Meta:
+        model = MeteringPointAssignment
+        fields = ["id", "meter_id", "location_description", "valid_from", "valid_to", "allocation_mode"]
+
+
+class IssuedContractSerializer(serializers.Serializer):
+    version = serializers.IntegerField()
+    document_number = serializers.CharField()
+    rendered_on = serializers.DateField()
+
+
+class ParticipantHistorySerializer(serializers.Serializer):
+    assignments = ParticipantAssignmentSerializer(many=True)
+    contracts = IssuedContractSerializer(many=True)
+
+
 def current_roles(party) -> list[dict]:
     """``party``'s roles active today or later (#761); reads ``party.roles``
     from a prefetch when there is one."""
@@ -245,14 +276,24 @@ def current_roles(party) -> list[dict]:
     return [{"id": str(row.pk), "role": row.role, "valid_from": row.valid_from, "valid_to": row.valid_to} for row in rows]
 
 
+class ParticipantListSerializer(serializers.ListSerializer):
+    def to_representation(self, data):
+        rows = list(data.all() if isinstance(data, BaseManager) else data)
+        self.child.prime_retention(rows)
+        return super().to_representation(rows)
+
+
 class ParticipantSerializer(serializers.ModelSerializer):
+    has_issued_contract = serializers.BooleanField(read_only=True)
+    deletion_blocker = serializers.CharField(read_only=True, allow_null=True)
+    anonymization_blocker = serializers.CharField(read_only=True, allow_null=True)
     account_username = serializers.CharField(source="user.username", read_only=True)
     full_name = serializers.ReadOnlyField()
     display_name = serializers.ReadOnlyField()
     # Names, contact data and address belong to the participant's party and are
     # written through to it (ADR 0028): every participation of that party shows
     # the change. ``party`` attaches a new participation to an existing party.
-    party = serializers.PrimaryKeyRelatedField(queryset=Party.objects.all(), required=False)
+    party = serializers.PrimaryKeyRelatedField(queryset=Party.available(), required=False)
     kind = serializers.ChoiceField(choices=PartyKind.choices, required=False)
     title = serializers.ChoiceField(choices=PartyTitle.choices, required=False, allow_blank=True)
     first_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
@@ -270,6 +311,28 @@ class ParticipantSerializer(serializers.ModelSerializer):
     onboarding_status = serializers.SerializerMethodField()
     onboarding_link_expires_at = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
+
+    @staticmethod
+    def prime_retention(rows):
+        # Detail and mutation responses can contain unannotated instances.
+        missing = {p.pk: p for p in rows if not hasattr(p, "deletion_blocker")}
+        if missing:
+            for flags in with_retention(Participant.objects.filter(pk__in=missing)).values(
+                "id", "deletion_blocker", "base_anonymization_blocker", "has_charges", "has_issued_contract",
+            ):
+                member = missing.pop(flags["id"])
+                member.deletion_blocker = flags["deletion_blocker"]
+                member.base_anonymization_blocker = flags["base_anonymization_blocker"]
+                member.has_charges = flags["has_charges"]
+                member.has_issued_contract = flags["has_issued_contract"]
+            if missing:
+                raise NotFound
+        resolve_anonymization_blockers(rows)
+
+    def to_representation(self, instance):
+        if isinstance(instance, Participant) and not instance._state.adding and not hasattr(instance, "anonymization_blocker"):
+            self.prime_retention([instance])
+        return super().to_representation(instance)
 
     def get_roles(self, obj):
         return current_roles(obj.party)
@@ -320,8 +383,18 @@ class ParticipantSerializer(serializers.ModelSerializer):
         return self._metering_point_list.to_representation(metering_points)
 
     def validate(self, attrs):
+        if self.instance is not None and self.instance.anonymized_at:
+            raise serializers.ValidationError({"detail": "An anonymised participant is read-only."})
         if "user" in attrs:
             raise serializers.ValidationError({"user": "Participant accounts are created automatically."})
+
+        if "valid_from" in attrs or "valid_to" in attrs:
+            errors = validity_date_errors(
+                attrs.get("valid_from", getattr(self.instance, "valid_from", None)),
+                attrs.get("valid_to", getattr(self.instance, "valid_to", None)),
+            )
+            if errors:
+                raise serializers.ValidationError(errors)
 
         party = attrs.get("party")
         if party is not None:
@@ -392,10 +465,15 @@ class ParticipantSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Participant
+        list_serializer_class = ParticipantListSerializer
         fields = [
             "id",
             "zev",
             "user",
+            "anonymized_at",
+            "deletion_blocker",
+            "anonymization_blocker",
+            "has_issued_contract",
             "account_username",
             "onboarding_status",
             "onboarding_link_expires_at",
@@ -427,6 +505,10 @@ class ParticipantSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id",
             "user",
+            "anonymized_at",
+            "deletion_blocker",
+            "anonymization_blocker",
+            "has_issued_contract",
             "account_username",
             "onboarding_status",
             "onboarding_link_expires_at",
@@ -447,6 +529,26 @@ class PartySerializer(serializers.ModelSerializer):
     participations = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
     accounts = serializers.SerializerMethodField()
+    team = serializers.UUIDField(source="team_id", required=False, allow_null=True)
+    team_name = serializers.CharField(source="team.name", read_only=True, allow_null=True)
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        # A concurrent anonymisation may have reserved this party since validation.
+        try:
+            instance = Party.objects.select_for_update().get(pk=instance.pk)
+        except Party.DoesNotExist as exc:
+            raise NotFound from exc
+        if instance.participations.filter(anonymized_at__isnull=False).exists():
+            raise serializers.ValidationError({"detail": "An anonymised contact is read-only."})
+        if validated_data.get("team_id", instance.team_id) and validated_data.get("kind", instance.kind) != PartyKind.ORGANISATION:
+            raise serializers.ValidationError({"team": "Only an organisation can have a team."})
+        return super().update(instance, validated_data)
+
+    def validate_team(self, value):
+        if value is not None:
+            raise serializers.ValidationError("Offer access to this team through the access form.")
+        return value
 
     def get_accounts(self, obj):
         """The logins that belong to the party: its own, then its participations'.
@@ -482,6 +584,8 @@ class PartySerializer(serializers.ModelSerializer):
             return getattr(self.instance, name, "") if self.instance is not None else ""
 
         kind = current("kind") or PartyKind.PERSON
+        if current("team_id") and kind != PartyKind.ORGANISATION:
+            raise serializers.ValidationError({"team": "Only an organisation can have a team."})
         if kind == PartyKind.ORGANISATION and not current("organisation_name").strip():
             raise serializers.ValidationError({"organisation_name": "An organisation needs a name."})
         if kind == PartyKind.PERSON and not current("last_name").strip():
@@ -493,7 +597,7 @@ class PartySerializer(serializers.ModelSerializer):
         fields = [
             "id", "zev", "kind", "title", "first_name", "last_name", "organisation_name", "name_addition",
             "email", "phone", "address_line1", "address_line2", "postal_code", "city", "notes",
-            "display_name", "participations", "roles", "accounts", "created_at", "updated_at",
+            "display_name", "participations", "roles", "accounts", "team", "team_name", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "display_name", "participations", "roles", "accounts", "created_at", "updated_at"]
 
@@ -565,7 +669,7 @@ class ZevPartyRoleAssignSerializer(serializers.Serializer):
     """``POST /zev/party-roles/``: give a party a role from a date (#761)."""
 
     zev = serializers.PrimaryKeyRelatedField(queryset=Zev.objects.all())
-    party = serializers.PrimaryKeyRelatedField(queryset=Party.objects.all())
+    party = serializers.PrimaryKeyRelatedField(queryset=Party.available())
     role = serializers.ChoiceField(choices=PartyRole.choices)
     valid_from = serializers.DateField()
     valid_to = serializers.DateField(required=False, allow_null=True)
@@ -758,8 +862,8 @@ class ZevDetailSerializer(ZevSerializer):
 class ZevOwnerAccountSerializer(serializers.Serializer):
     """The responsible person: a new account, or ``account`` — the id of an existing one.
 
-    With ``account`` the name and email come from that account, which is left
-    as it is; ``username``, ``first_name``, ``last_name`` and ``email`` are then ignored.
+    With ``account``, use the stored name and email. Ignore any submitted
+    ``username``, ``first_name``, ``last_name`` and ``email``.
     """
 
     account = serializers.IntegerField(required=False, min_value=1)
@@ -775,8 +879,7 @@ class ZevOwnerAccountSerializer(serializers.Serializer):
     city = serializers.CharField(required=False, allow_blank=True, max_length=100)
 
     def to_internal_value(self, data):
-        # An existing account is used as it is, so the new-person checks below
-        # (taken email or username) must not reject what is merely ignored.
+        # Drop ignored fields before checking for duplicate usernames or emails.
         if isinstance(data, dict) and data.get('account') not in (None, ''):
             data = {key: value for key, value in data.items() if key not in {'username', 'first_name', 'last_name', 'email'}}
         return super().to_internal_value(data)
@@ -845,6 +948,10 @@ class ZevCreateWithOwnerSerializer(BankIbanValidationMixin, serializers.Serializ
     )
     bank_iban = serializers.CharField(required=False, allow_blank=True, max_length=34)
     bank_name = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    scor_enabled = serializers.BooleanField(required=False)
+    qr_creditor_number = serializers.CharField(
+        required=False, allow_blank=True, validators=Zev._meta.get_field("qr_creditor_number").validators,
+    )
     vat_mode = serializers.ChoiceField(
         choices=Zev._meta.get_field('vat_mode').choices, required=False
     )

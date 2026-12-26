@@ -1,56 +1,106 @@
 # Roles and Permissions
 
-This guide explains accounts, access and the boundaries between communities
-in OpenZEV.
-
 ## Accounts and Access
 
-Every account has one **platform role**:
+**Admins** operate the platform and can manage every community. Everyone
+else has the **User** platform role. A user can manage one community, view
+another and be a participant in a third. [Accounts without a community](#accounts-without-a-community)
+can still sign in.
 
-| Platform role | Scope | Typical User | Purpose |
-| --- | --- | --- | --- |
-| **Admin** | Global system | Platform operator, IT | Full access to all ZEVs, settings, accounts |
-| **User** | What it has access to | Everyone else | Manages, views or takes part in communities |
+## Access Control Matrix
 
-A **User** account can do nothing on its own. What it may do comes from its
-access to each community, described next. An account with no community yet
-can sign in but sees nothing to manage.
+| Feature | Admin | Manager | Viewer | Participant |
+| --- | --- | --- | --- | --- |
+| **Participants** | Manage across ZEVs | Manage in the ZEV | View in the ZEV | Own account profile only |
+| [**Participant data ZIP**](03-participant-management.md#exporting-participant-data) | Prepare for any community | Prepare in an enabled community | — | — |
+| **Metering Points** | Manage across ZEVs | Manage in the ZEV | View in the ZEV | View own meters |
+| **Metering Data** | Import and view across ZEVs | Import and view in the ZEV | View in the ZEV | View own readings |
+| [**Savings**](06-metering-analysis.md#estimate-your-savings) | Official readings in enabled ZEVs | Official readings in the ZEV, own solar data as a participant | Own participation only | Own participation only |
+| **Tariffs** | Manage across ZEVs | Create/edit in the ZEV | View, download the overview | Prices on invoices and delivered tariff overviews |
+| **Invoices** | Manage across ZEVs | Create, approve, send in the ZEV | View, download PDFs | Delivered copies in My documents |
+| **Email Templates** | Manage defaults | Customize in the ZEV | View | — |
+| **Settings** | Global and ZEV settings | ZEV settings, give access | View | Account profile |
+| **Admin Panel** | Full access | — | — | — |
 
-### Access per community: managers and viewers
+### Granting Access {#access-per-community-managers-and-viewers}
 
-What an account may do in a community comes from its **relation to that
-community**, not from one role for the whole platform. One account can have
-different relations in different communities — for example manage one ZEV and
-rent a flat in another, or be a tenant in two communities.
+Managers and admins give people manager or viewer access under
+[Setup → Settings → People & access](02-zev-setup.md#people-and-access-tab).
+The **issuer** and **representative to the grid operator** also have management
+access while they hold those roles. Landownership alone grants no access.
 
-| Relation | What it allows in that community |
-| --- | --- |
-| **Manager** | Everything in the community: participants, metering, tariffs, invoices, settings, and giving others access |
-| **Issuer** or **representative** | The same as a manager, while the role lasts |
-| **Viewer** | Reads community data and can download reports and transfer archives. Participant data ZIPs require management access. Pages show *Viewer (read only)* next to the community name above the title. |
-| **Participant** | Own consumption, own invoices, annual statement and delivered documents |
-| **Former participant** | Own invoices that were sent, after leaving the community |
+Give reviewers **viewer** access to read the audit log or download reports
+and transfer archives. The page shows *Viewer (read only)* next to the
+community name. A participant data ZIP requires a manager or admin.
 
-Managers and viewers get their access from the community's managers (or an
-admin) under **ZEV settings → People & access** — see
-[People & access tab](02-zev-setup.md#people-and-access-tab). Whoever creates a ZEV is its manager.
-The login of the community's **issuer** and of its **representative toward the
-grid operator** manages it for as long as the role lasts — see
-[People & access tab](02-zev-setup.md#people-and-access-tab); a landowner gets no access by that
-role. Participants get theirs by being linked to a participant entry.
+For a **participant**, [link the membership to an account](#give-a-participant-an-account).
+A participant who also manages or views a community can find their own
+documents under **Personal**.
+
+### Switching Communities {#multi-zev-setups}
+
+Select the community name above the page title to switch. The list shows
+your relationship to each community. The navigation and permissions follow
+your selection. With just one community, the name is plain text.
+
+### Former Participants
+
+After your membership ends, you can still open delivered invoices, credit
+notes, statements, contracts and notices in **My documents** unless the
+community withdraws them. You lose access to the community’s meter readings
+through that membership. See also [disabled communities](#zev-isolation).
+
+## Teams
+
+A team lets several people work for the same communities with their own
+logins. Open **Account → Teams** and choose **Copy link** beside the team ID.
+Share the link with the community manager who will
+[give the team access](02-zev-setup.md#team-access). If you don't see
+your team, ask its admin to add the email address you use to sign in.
+
+![Team membership and community access](screenshots/16d-account-teams.png)
+
+Review the community, sender, level and duration. A team admin can
+**Accept access** or **Decline** by the date shown. Acceptance applies the
+offer to current and future members. An organisation link includes future
+issuer or representative terms. While access is active, community managers
+can see member names and email addresses.
+
+**End team access** withdraws all grants, links and open offers for this
+team in that community. Personal access and other teams remain independent.
+If the community is disabled, you can still decline an offer. Only a
+platform admin can end access until the community is enabled again.
+
+- **Platform admins** can create, rename and delete teams. To create one,
+  enter the name and the email of the first team admin. Choose an active
+  account with its own sign-in. Platform admins cannot join a team.
+- **Team admins** choose **Add member**, enter an email address and select
+  **Member** or **Team admin**. An existing account with its own login
+  joins immediately and gets an email. A new person receives a seven-day invitation. Use
+  the member's menu to resend it or change their role. Ask a platform
+  admin for help with someone who signs in only through participant links.
+- **Members and team admins** get the same community access through the
+  team. Each action is recorded under the person's own name.
+
+To leave, choose **Leave team** beside the team name. Team admins find
+this action in their own row's menu. To remove someone else, choose
+**Remove member** in their menu. Either action immediately ends access
+through this team in every community. Other access stays in place.
+
+The first time your account requires independent sign-in, openZEV signs
+you out on all devices and revokes existing API keys, [price feed tokens](23-price-feed.md)
+and participant sign-in links. Leaving a team does not restore them.
+
+To hand over the last admin role, choose **Make team admin** on another active member's row
+first. A pending invitation does not count. Arrange a replacement manager
+before ending access or deleting a team that is a community's only manager.
+Deleting a team removes its roster. Ended grants remain in access history.
 
 ## Admin Role
 
-**Admins** have unrestricted access to the entire system.
-
-### Admin Capabilities
-
-- **Account Management:** Create, edit, remove user accounts
-- **Access:** Make other accounts admins, and give access to any community
-- **Platform settings:** regional date formats, VAT rate configuration, feature flags, and OAuth providers
-- **Overview hub:** KPIs, multi-ZEV oversight, all invoices, the platform audit log, and system health
-- **Accounts:** user management and platform-wide API keys
-- **Templates:** PDF invoice/contract/statement templates and system-wide email defaults
+Reserve admin access for platform operators. The [Admin Console](14-admin-console.md)
+covers account management, platform settings, templates, system health and
+audit logs.
 
 ### Platform Overview
 
@@ -60,109 +110,30 @@ across all communities.
 
 ![Admin dashboard](screenshots/10-admin-dashboard.png)
 
-### Who Should Be Admin?
-
-- Platform owner or operator
-- IT/system administrator
-- Finance/compliance officer (for audit access)
-
-> **Important:** Give admin access sparingly. It grants unrestricted power.
-
-## Managers
-
-A **manager** runs a community. Its issuer and its representative are
-managers through their role; anyone else — a co-owner, a bookkeeper — gets
-manager access under **ZEV settings → People & access**.
-
-### Manager Capabilities
-
-**Per managed ZEV:**
-- Manage participants (add, edit, view)
-- Configure metering points
-- Import metering data
-- View data quality reports
-- Configure tariffs
-- Generate and approve invoices
-- Send invoices to participants
-- Track email delivery
-- Customize email templates
-- Configure ZEV settings (billing interval, VAT number, etc.)
-- Turn participant invoice access on or off, and revoke a printed access link
-- Give other people access as manager or viewer
-
-**Restrictions:**
-- Cannot access other ZEVs (unless they have access there too)
-- Cannot access admin settings
-- Cannot manage global user accounts
-- Cannot view other ZEV's metering data or invoices
-
-### ZEV Scope
-
-A manager is **scoped** to the ZEVs it has access to:
-
-- **Single ZEV:** the manager sees one community only
-- **Multiple ZEVs:** the community name above the page title opens a list of each one
-- Each ZEV is isolated—data from one ZEV is not visible in another
-
-### Who Should Be a Manager?
-
-- Community president or board representative
-- Energy manager for a specific community
-- Finance officer responsible for invoicing
-- Metering and tariff specialist
-
 ## Participant Role
 
-**Participants** are community members with read-only access to their own data.
+Use [Dashboard → Analysis](06-metering-analysis.md#analysis) to compare
+electricity use by hour, source and period. **My metering points** links to
+your [readings](06-metering-analysis.md). **My energy system** appears when
+the relevant features are available. **Annual statement** shows statements
+and tax overviews issued to you.
 
-### Participant Capabilities
+[Dashboard → Savings](06-metering-analysis.md#estimate-your-savings) compares
+your electricity costs with and without the ZEV. If you also have manager or
+viewer access in that community, open **Energy balance → Savings**.
 
-Participants can set a password or recover a forgotten one in **Account → Security**;
-see [password setup and recovery](03-participant-management.md#a-participant-forgot-their-password).
-
-The participant sidebar shows **Dashboard**, **My documents**, and **Annual statement**; own consumption charts and trends stay reachable through the direct `/metering/chart` route.
-
-- **Dashboard:** View own energy consumption/production overview
-- **My documents:** Read and download what the community delivered to them (invoices with their amounts and payment state, credit notes, statements, contract, notices); a former participant keeps this access. A manager or viewer who is also a participant (in any community) finds **My documents** (and, with a flagged meter of their own, **My metering points**) in a separate **Personal** block of their menu, listing only what was addressed to them
-- **Annual statement:** Read the annual statement and tax overview their community issued to them
-- **Metering Data:** Direct route to own consumption charts and trends
-- **Account Profile:** Update personal information
-
-### Participant Restrictions
-
-- Cannot see other participants' data
-- Cannot see metering data from other ZEVs
-- Cannot modify tariffs, metering points, or settings
-- Cannot generate or approve invoices
-- Cannot access admin features
-
-### Who Are Participants?
-
-- Household members with metering points
-- Small businesses with energy meters
-- Anyone with meter(s) in a ZEV community
+For help signing in, see [password setup and recovery](03-participant-management.md#a-participant-forgot-their-password).
 
 ### Reaching a Participant Without an Account
 
-Participants do not have to hold an account to see their own bill. If the ZEV
-has [participant invoice access](02-zev-setup.md#participant-access-from-the-invoice)
-switched on, the QR code printed on an invoice opens **that one invoice** — no
-username, no password, no session.
+If [participant invoice access](02-zev-setup.md#participant-access-from-the-invoice)
+is enabled, anyone with the printed QR code can open that one invoice.
+Scanning it does not sign them in. A manager or admin can
+[revoke the link](09-invoice-management.md#participant-access-links).
 
-This is not a role. Whoever holds the printed invoice can open the page, and the
-page is limited to what that sheet of paper already shows: the total, whether it
-is paid, the line items, the consumption figures and the charts printed on the
-same insights page. It cannot reach another invoice, and it cannot change
-anything.
-
-From there, **Send me a sign-in link** emails a one-time link to the address on
-file, which does start a normal participant session with the ordinary
-participant scoping above. The requester never names the destination address —
-the invoice identifies who they are — so there is no way to use it to find out
-whether an address has an account.
-
-A manager or admin can revoke any printed link; see
-[Invoice Management → Participant access links](09-invoice-management.md#participant-access-links).
+**Send me a sign-in link** requests a one-time link to the address on file.
+Accounts that [require independent sign-in](#giving-a-participant-independent-access)
+must use their own sign-in method.
 
 ## Admin Impersonation
 
@@ -176,46 +147,23 @@ sign the other account out on other devices.
 While impersonating, you cannot create credentials, rotate tokens, change account security
 settings, or connect a new energy data source. Token creation and rotation buttons and energy-data
 connection buttons stay visible but disabled, with an explanation on hover. You can still
-edit profile names, manage existing energy data, and revoke API keys, analytics tokens, or
-energy data push tokens.
+edit profile names, manage existing energy data, and revoke API keys, analytics tokens,
+[price feed tokens](23-price-feed.md), or energy data push tokens.
 
 ## Accounts Without a Community
 
-An account that is neither a manager, a viewer nor a participant anywhere has
-no access to any community's data. That is the case for an account created on
-**Platform → Accounts** before it is given access, an account whose
-participant link was removed, or a self-registered account that never set up
-its ZEV. Give it access under **ZEV settings → People & access**, or link it to a
-participant. An admin can impersonate it, as any other account that is not an
-admin.
+Without community access, you can still sign in and manage your profile under
+**Account**. Eligible users can [set up their own ZEV](02-zev-setup.md). Otherwise,
+ask a community manager for access under **Setup → Settings → People & access**
+or an admin to link the account to a participant. Unlinking revokes existing
+onboarding links, so the participant may need a new one.
 
-Signing in without a community opens an explanation page with a link to the
-account profile. The sidebar shows only **Account**; bookmarks to other
-protected pages return to the explanation. Ask an administrator to
-give the account community access or link it to a participant. A new
-invitation may be needed, since unlinking revokes onboarding links. Reload
-the page to pick up access changed by an administrator in another session.
-
-## Access Control Matrix
-
-| Feature | Admin | Manager | Viewer | Participant |
-| --- | --- | --- | --- | --- |
-| **Participants** | View all | Manage in the ZEV | View in the ZEV | View self |
-| [**Participant data ZIP**](03-participant-management.md#exporting-participant-data) | Prepare for any community | Prepare in an enabled community | — | — |
-| **Metering Points** | View all | Manage in the ZEV | View in the ZEV | View own meters |
-| **Metering Data** | View all | Import and view in the ZEV | View in the ZEV | View own readings |
-| **Tariffs** | View all | Create/edit in the ZEV | View, download the overview | View only |
-| **Invoices** | View all | Create, approve, send in the ZEV | View, download PDFs | View own only |
-| **Email Templates** | Manage defaults | Customize in the ZEV | View | — |
-| **Settings** | Global settings | ZEV settings, give access | View | Account profile |
-| **Admin Panel** | Full access | — | — | — |
-
-> **Note:** An account without a community has no access in any column above.
+Reload the page after someone changes your access in another session.
 
 ## Managing Accounts
 
 **Only Admins** manage accounts and platform roles. Managers give access to
-their own community under **ZEV settings → People & access**.
+their own community under **Setup → Settings → People & access**.
 
 ### The Accounts list
 
@@ -248,7 +196,7 @@ need access or a participant link.
 
 > **Platform role vs. community access.** The platform role (Admin or User)
 > belongs to the *account*. Which communities an account belongs to, and how,
-> is set in each community — under **ZEV settings → People & access** for managers and
+> is set in each community — under **Setup → Settings → People & access** for managers and
 > viewers, on the **Participants** page for participants — not here.
 
 ### Change an Account's Role
@@ -267,7 +215,7 @@ not tied to any community — a second administrator, a service account, or any
 account you want ready before it is needed. Enter a username, email, first and
 last name, and the platform role, then click **Create account**.
 
-There is no password field: OpenZEV generates one and shows it once, with a
+There is no password field: openZEV generates one and shows it once, with a
 **Copy** button beside it — share it with the account holder however you
 normally would, then select **Saved, remove**. They set their own password the first time they sign in.
 
@@ -278,22 +226,18 @@ Participants page instead — see below.
 
 ### Give a Participant an Account
 
-Accounts are attached to participants from the community that the participant
-belongs to:
+Switch to the community, open **Participants** and select **⋯** on the participant’s row.
 
-1. Switch to the community and open **Participants**
-2. On the participant's row, open **⋯**
-3. Choose **Send onboarding link** or **Copy onboarding link** (gives the
-   participant a sign-in link to the account they got when added), or — as an admin —
-   **Link existing** to attach an existing account — any account except an
-   admin's, also one that is already a participant in another community, so a
-   person who rents in two communities keeps one login
-4. To detach an account again, choose **Unlink** (the account itself stays as it is)
+- Choose **Send onboarding link** or **Copy onboarding link** to give a participant-only
+  account a sign-in link.
+- As an admin, choose **Link existing** to attach a non-admin account. A person who
+  rents in two communities can use the same account in both.
+- As an admin, choose **Unlink** to detach the account and revoke its onboarding link. The account remains.
 
 ### Giving a Participant Independent Access
 
 Independent-access accounts are admins, accounts allowed to create a community,
-and current/former manager/viewer grant or issuer/representative role holders.
+team members and current/former manager/viewer grant or issuer/representative role holders.
 They use their normal login; participant links are refused, including after
 accepted access is revoked or admin/self-setup privileges are removed.
 
@@ -341,7 +285,7 @@ Open **More** on an account row for:
   on your own row (use **Sign out other devices** on your account page).
 - **Deactivate** — the account can no longer sign in, and every session it
   holds ends immediately. Its data and history are kept, and you can
-  **Activate** it again later. Not offered on your own row: OpenZEV refuses to
+  **Activate** it again later. Not offered on your own row: openZEV refuses to
   let you deactivate yourself, since it would sign you out with no way back in
   except another administrator.
 - **Delete** — only available for accounts that do not belong to a community; otherwise
@@ -349,70 +293,48 @@ Open **More** on an account row for:
   Unlink the account from its participant first. An account that is a
   community's last manager cannot be deleted either: give someone else manager
   access first. If the account's relationships change while deletion is waiting,
-  OpenZEV refuses the deletion; review its community access and retry.
+  openZEV refuses the deletion; review its community access and retry.
 
 ## Data Privacy and Scoping
 
-OpenZEV enforces data boundaries:
-
 ### Participant Privacy
 
-- Participants can **only** view their own consumption and invoices
-- They cannot see other participants' data in the same ZEV
-- API access is also scoped—a participant token can only fetch own data
+Participants can see their own readings and delivered documents. API keys
+inherit the account’s permissions. The [analytics endpoint](21-analytics-and-grafana.md#who-sees-what)
+can also show community totals when the privacy threshold is met.
 
 ### ZEV Isolation
 
-Disabled communities remain readable through manager or viewer access;
-participant-only access is suspended. Only admins may modify community data
-or re-enable it, except that managers may revoke invoice access links.
-Bulk import-history deletion is rejected if the selection includes a disabled
-community.
+Managing or viewing one community gives no access to another community’s
+tariffs, meters or invoices. Access is granted separately for each community.
+Admins can view all communities.
 
-- A manager of ZEV A **cannot** see ZEV B's data unless it has access there too
-- Tariffs, metering points, and invoices are entirely isolated by ZEV
-- Admins can view all ZEVs but typically delegate operations to managers
+When a community is disabled, managers and viewers keep read access. Participants
+can still open delivered documents in **My documents** but lose access to other
+community data.
+Only admins can edit its settings or re-enable it. Managers can still revoke invoice
+access links.
+Bulk deletion of import history fails if the selection includes a disabled community.
 
 ### Audit Trail
 
-Security-relevant and billing-relevant user actions are logged:
-- Who did what (action)
-- When (timestamp)
-- What changed (old → new values)
+openZEV records who performed an action, when it happened and, where available,
+what changed. Refused and failed actions carry a status label.
 
-Audit logs are visible to **admins** (all events, **Platform → Overview →
-Audit log**) and to **managers** for their own communities (scoped events,
-**Setup → Settings → Audit log**).
+- **Platform → Overview → Audit log** shows all events to admins.
+- **Setup → Settings → Audit log** shows events for the selected community
+  to admins, managers and viewers.
 
-Each event is named in your language ("Rechnung freigeben", "Dokument zugestellt")
-with what it concerned and who did it; events that were refused or failed carry
-a status label.
-Search, category, actor, status and a date range narrow the list in one
-row. Click an event to see its details; the technical codes, IDs and the stored
-log text are under **Technical details**. Administrators also have **Technical
-filters** (action code, object type, object ID) on the platform log.
+Search or filter by category, actor, status or dates. Select an event to see
+its details. **Technical details** contains codes, IDs and stored log text.
+Admins can also filter the platform log by action code, object type or ID.
 
 ## Best Practices
 
-**Principle of Least Privilege:**
-- Assign the minimum role needed for the job
-- Participants should not be admins
-- Limit admin accounts to platform operators
-
-**Separate Roles:**
-- Use different user accounts for different roles
-- Don't share admin accounts between people
-- Create audit trail by attributing actions to individuals
-
-**Regular Reviews:**
-- Periodically review who has access to what
-- Remove access when people leave the organization
-- Audit role assignments for compliance
-
-**Account Security:**
-- Users should use strong passwords
-- Turn on two-factor authentication under **My Account → Security** (see below)
-- Don't write passwords down
+- Give each person their own account so you can trace actions in the audit log.
+- Grant only the access each person needs. Review it regularly and remove
+  access when responsibilities change.
+- Use a strong password and enable two-factor authentication under **Account → Security**.
 
 ## Two-Factor Authentication
 
@@ -424,7 +346,7 @@ up under **My Account → Security → Two-Factor Authentication**.
 ### Passkeys (no password needed)
 
 A passkey lets you sign in with your fingerprint, face or device PIN — no password. It is
-phishing-resistant: it only works on the real OpenZEV address.
+phishing-resistant: it only works on the real openZEV address.
 
 1. Click **Add a passkey**, give it a name (for example "MacBook Touch ID"), choose **Continue**, and confirm on your device
 2. Add a second one on another device, so a lost phone does not lock you out
@@ -483,7 +405,7 @@ or recover your secrets, and cannot set up a factor on your behalf.
 
 The server needs an encryption key (`MFA_ENCRYPTION_KEYS`) before authenticator apps can be enrolled
 or a requirement can be set, and the passkey domain settings (`WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`)
-must match the address users open OpenZEV on. When the MFA key is missing, the
+must match the address users open openZEV on. When the MFA key is missing, the
 Security settings explain this above the disabled policy controls. See `backend/.env.example` and the Helm chart README.
 
 ## Email Address and Sessions
@@ -494,7 +416,7 @@ Your email address is what you sign in with and where sign-in links are sent, so
 it takes a few extra steps. Under **My Account → Profile → Email address**:
 
 1. Click **Change email** and enter the new address and your **current password**
-2. Open the confirmation link OpenZEV sends to the **new** address (valid for 24 hours)
+2. Open the confirmation link openZEV sends to the **new** address (valid for 24 hours)
 3. Sign in again with the new address — the change signs you out everywhere
 
 The old address is emailed afterwards, so a change you did not make does not go unnoticed. The
@@ -511,7 +433,7 @@ Under **My Account → Security → Sessions**, **Sign out other devices** ends 
 one you are using. Do it if you lost a device or suspect someone else has access. There is no list
 of individual devices — the action always covers all of them.
 
-OpenZEV also emails you whenever how your account is secured changes — a passkey or authenticator
+openZEV also emails you whenever how your account is secured changes — a passkey or authenticator
 app added or removed, recovery codes regenerated, your password changed, or an administrator
 resetting your two-factor authentication or signing you out everywhere. It always goes to your own
 address, says what happened and when, and cannot be turned off — think of it as a smoke detector for
@@ -528,26 +450,6 @@ Sessions on other devices also end automatically when you:
 the one you are using — you will have to sign back in everywhere. API keys are separate
 credentials and stay valid — see [API keys](16-api-keys.md).
 
-## Multi-ZEV Setups
-
-If operating multiple communities:
-
-**Admin perspective:**
-- Can oversee all ZEVs
-- Can give managers and viewers access to specific communities
-- Can monitor cross-ZEV metrics and KPIs
-
-**Manager, viewer and participant perspective:**
-- The community name above the page title opens a list of every community
-  your account relates to, with your relation (Manager, Viewer, Participant, Former
-  participant) under each name
-- The navigation follows the selected community: management pages for a
-  manager or viewer, your dashboard and invoices for a participant, only your
-  invoices for a former participant
-- Each ZEV has isolated data
-- With only one community there is nothing to choose, and the name is plain
-  text
-
 ## Troubleshooting
 
 ### "Cannot access [feature]" (permission error)
@@ -561,38 +463,29 @@ Ask an admin to check your account's **Platform role** and communities under
 in — nothing else.
 
 **If you need access:** ask a manager of that ZEV (or an admin) to give you
-access under **ZEV settings → People & access**.
+access under **Setup → Settings → People & access**.
 
-### "User cannot login"
+### A User Can’t Sign In {#user-cannot-login}
 
-**Possible causes:**
-- The onboarding link was never used, has expired, or was revoked
-- User account deactivated
-- Password forgotten or never set — managers and admins (also those who accepted
-  an invitation but did not choose a password) can request a reset link with
-  **Forgot your password?** on the sign-in page. Participant-only accounts can
-  also recover through a sign-in link in Account → Security within 15 minutes.
+Check whether the account is active under **Platform → Accounts → Users** and
+whether the person has signed in before. For active accounts, choose a recovery
+method based on how they sign in.
 
-**Fix:**
-1. Check the account under **Platform → Accounts → Users**: is it active, and
-   has it ever signed in?
-2. **Participant-only account:** a manager of the community sends or copies the onboarding link
-   again from the **⋯** menu on the participant's row. Sign in and complete
-   two-factor authentication if enabled, then open **My Account → Security**.
-   Choose **Reset password** within 15 minutes and set a new password without
-   entering the old one. After the deadline, request a fresh sign-in link.
-   An account without a password shows the initial password setup instead.
-   Copying a link alone does not change the password.
-3. **Account with a password or an active account with independent access:** choose **Forgot your password?** on the sign-in
-   page and follow the emailed link (requires working
-   [email delivery](10-email-configuration.md)). This proves ownership of the
-   account's mailbox and establishes a password for independent access.
-   If a signup or invitation link activated the account but sign-in failed,
-   use this reset to set the first password.
-   Without email, or for an account that only uses an external sign-in provider,
-   someone with server access verifies the account owner's identity and sets a
-   new password on the command line (the user then signs in with it; the
-   service is `backend` instead of `app` in a two-container source build):
+1. **Participant link.** For a participant-only account, a manager can send or
+   copy an onboarding link from **⋯** on the participant’s row. After signing in
+   and completing any two-factor check, open **Account → Security**.
+   Use **Reset password** within 15 minutes to replace an existing password.
+   If the window expires, sign in through the link again. **Set password**
+   lets someone choose a first password without this time limit.
+2. **Email.** Accounts with a password or independent access can use
+   **Forgot your password?** on the sign-in page. This also works if someone
+   activated an independent account but left before choosing a password.
+   The link requires [email delivery](10-email-configuration.md).
+3. **External provider.** For an external account, use the provider’s password recovery process.
+4. **Operator recovery.** If email and other sign-in methods are unavailable,
+   someone with server access must verify the account holder’s identity before
+   setting a new password. For a two-container source build, replace `app` with
+   `backend` in this command.
 
    ```bash
    docker compose exec app python manage.py recover_password <username>

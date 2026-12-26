@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Review an OpenZEV pull request, a local branch or work in progress before a PR, or new commits since an earlier review. Report verified regressions, in-scope improvements and validation gaps.
+description: Review an openZEV pull request, a local branch or work in progress before a PR, or new commits since an earlier review. Report verified regressions, in-scope improvements and validation gaps.
 ---
 
 # PR review

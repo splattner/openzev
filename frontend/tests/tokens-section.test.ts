@@ -35,6 +35,7 @@ vi.mock('../src/lib/auth', () => ({
 const credentialsApi = vi.hoisted(() => ({
     fetchMyCredentials: vi.fn(),
     createAnalyticsToken: vi.fn(),
+    createPriceFeedToken: vi.fn(),
     revokeCredential: vi.fn(),
 }))
 vi.mock('../src/lib/api/credentials', () => credentialsApi)
@@ -66,7 +67,7 @@ const onRevoke = vi.fn()
 const onRotate = vi.fn()
 
 function respond(credentials: AccessCredential[], canAnalytics = true) {
-    const response: MyCredentialsResponse = { credentials, can_create: { api_key: true, analytics: canAnalytics } }
+    const response: MyCredentialsResponse = { credentials, can_create: { api_key: true, analytics: canAnalytics, price_feed: true } }
     credentialsApi.fetchMyCredentials.mockResolvedValue(response)
 }
 
@@ -94,7 +95,8 @@ beforeEach(() => {
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 
 describe('TokensSection list', () => {
-    it('lists the three kinds with type, access and scope', async () => {
+    it('lists the four kinds with type, access and scope', async () => {
+        respond([row({}), analytics, energy, { ...analytics, kind: 'price_feed', id: 'pf', prefix: 'ozp_1234' }])
         const { container } = await mount()
 
         expect(container.querySelector('[data-testid="credential-api_key"]')!.textContent).toContain('account.tokens.access.read_only')
@@ -102,6 +104,10 @@ describe('TokensSection list', () => {
         expect(analyticsRow).toContain('account.tokens.kind.analytics')
         expect(analyticsRow).toContain('Sonnenhof')
         expect(analyticsRow).toContain('account.tokens.scopeOnlyMine')
+        const priceRow = container.querySelector('[data-testid="credential-price_feed"]')!.textContent!
+        expect(priceRow).toContain('Sonnenhof')
+        expect(priceRow).toContain('ozp_1234')
+        expect(priceRow).not.toContain('account.tokens.scopeOnlyMine')
         const energyRow = container.querySelector('[data-testid="credential-energy_push"]')!.textContent!
         expect(energyRow).toContain('CH-1')
         expect(energyRow).toContain('account.tokens.createdUnknown')
@@ -219,11 +225,11 @@ describe('TokensSection creating', () => {
         auth.isImpersonating = true
         credentialsApi.fetchMyCredentials.mockResolvedValue({
             credentials: [row({}), analytics, { ...energy, actions: ['revoke'] }],
-            can_create: { api_key: canCreate, analytics: canCreate },
+            can_create: { api_key: canCreate, analytics: canCreate, price_feed: canCreate },
         })
         const { container } = await mount()
 
-        for (const label of ['account.tokens.newApiKey', 'account.tokens.newAnalytics', 'account.tokens.rotate']) {
+        for (const label of ['account.tokens.newApiKey', 'account.tokens.newAnalytics', 'account.tokens.newPriceFeed', 'account.tokens.rotate']) {
             const button = buttonWith(container, label)
             expect(button).toBeDefined()
             expect(button.disabled).toBe(true)
@@ -253,6 +259,33 @@ describe('TokensSection creating', () => {
         expect(buttonWith(container, 'account.tokens.newApiKey')).toBeDefined()
     })
 
+    it('creates one price feed per selected community and reveals the secret just once', async () => {
+        credentialsApi.createPriceFeedToken.mockResolvedValue({ token: 'ozp_test_secret' })
+        const { container } = await mount()
+        await click(buttonWith(container, 'account.tokens.newPriceFeed'))
+        expect(container.querySelector('form select')!.textContent).toBe('Sonnenhof')
+        await act(async () => { setInputValue(container.querySelector<HTMLInputElement>('input[type="text"]')!, 'evcc') })
+        await click(buttonWith(container, 'account.tokens.scoped.create'))
+        await waitForCondition(() => container.querySelector('[data-testid="price-feed-token-secret"]') !== null, 'the secret')
+        expect(credentialsApi.createPriceFeedToken.mock.calls[0][0]).toMatchObject({ name: 'evcc', zev: 'z1', participant: null })
+        expect(credentialsApi.createAnalyticsToken).not.toHaveBeenCalled()
+        expect(container.textContent).toContain('/price-feed/current/')
+        expect(container.textContent).toContain('/price-feed/series/?resolution=15m')
+        await click(buttonWith(container, 'secretReveal.dismiss'))
+        expect(container.textContent).not.toContain('ozp_test_secret')
+    })
+
+    it('explains when an administrator has no enabled community for a price feed', async () => {
+        auth.role = 'admin'
+        auth.hasMemberships = false
+        zevApi.fetchZevs.mockResolvedValue([{ id: 'z2', name: 'Disabled', disabled_at: '2026-01-01' }])
+        const { container } = await mount()
+
+        await click(buttonWith(container, 'account.tokens.newPriceFeed'))
+        await waitForCondition(() => container.textContent!.includes('account.tokens.scoped.noCommunities'), 'empty scope')
+        expect(buttonWith(container, 'account.tokens.scoped.create').disabled).toBe(true)
+    })
+
     it('creates an analytics token for the chosen scope and shows a ready-made command', async () => {
         credentialsApi.createAnalyticsToken.mockResolvedValue({ id: 'a2', name: 'Dash', zev: 'z1', participant: null, prefix: 'dddd', expires_at: null, token: 'oza_dddd_secret' })
         const { container } = await mount()
@@ -261,7 +294,7 @@ describe('TokensSection creating', () => {
         const select = container.querySelector<HTMLSelectElement>('select')!
         expect(Array.from(select.options).map((o) => o.value)).toEqual(['zev:z1', 'participant:z1:p1'])
         await act(async () => { setInputValue(container.querySelector<HTMLInputElement>('input[type="text"]')!, 'Dash') })
-        await click(buttonWith(container, 'account.tokens.analytics.create'))
+        await click(buttonWith(container, 'account.tokens.scoped.create'))
         await waitForCondition(() => container.querySelector('[data-testid="analytics-token-secret"]') !== null, 'the secret')
 
         expect(credentialsApi.createAnalyticsToken.mock.calls[0][0]).toMatchObject({ name: 'Dash', zev: 'z1', participant: null })
@@ -280,7 +313,7 @@ describe('TokensSection creating', () => {
             select.dispatchEvent(new Event('change', { bubbles: true }))
         })
         await act(async () => { setInputValue(container.querySelector<HTMLInputElement>('input[type="text"]')!, 'Me') })
-        await click(buttonWith(container, 'account.tokens.analytics.create'))
+        await click(buttonWith(container, 'account.tokens.scoped.create'))
         await waitForCondition(() => credentialsApi.createAnalyticsToken.mock.calls.length > 0, 'the request')
 
         expect(credentialsApi.createAnalyticsToken.mock.calls[0][0]).toMatchObject({ zev: 'z1', participant: 'p1' })
@@ -301,7 +334,7 @@ describe('TokensSection creating', () => {
             select.dispatchEvent(new Event('change', { bubbles: true }))
         })
         await act(async () => { setInputValue(container.querySelector<HTMLInputElement>('input[type="text"]')!, 'Any') })
-        await click(buttonWith(container, 'account.tokens.analytics.create'))
+        await click(buttonWith(container, 'account.tokens.scoped.create'))
         await waitForCondition(() => credentialsApi.createAnalyticsToken.mock.calls.length > 0, 'the request')
 
         expect(credentialsApi.createAnalyticsToken.mock.calls[0][0]).toMatchObject({ zev: 'z2', participant: null })

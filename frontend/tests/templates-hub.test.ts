@@ -44,8 +44,8 @@ describe('templates tab strip', () => {
     it('renders two labelled tab rows and no icon tiles', async () => {
         const container = await render('/admin/templates/pdf?template=contract&source=bookmark')
         const tabs = container.querySelectorAll('[role="tab"]')
-        // 4 PDF templates + 7 email templates.
-        expect(tabs).toHaveLength(11)
+        // 4 PDF templates + 8 email templates.
+        expect(tabs).toHaveLength(12)
         const lists = container.querySelectorAll('[role="tablist"]')
         expect(lists).toHaveLength(2)
         expect(lists[0].getAttribute('aria-labelledby')).toBe('template-tabs-group-pdf')

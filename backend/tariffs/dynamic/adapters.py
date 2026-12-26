@@ -1,6 +1,6 @@
 """Generic request construction for VSE-compatible dynamic tariff APIs.
 
-The public configuration is deliberately protocol-based: OpenZEV stores the
+The public configuration is deliberately protocol-based: openZEV stores the
 API version and capabilities discovered from an endpoint, never the VNB that
 happens to operate it. A conforming endpoint accepts the standard query
 parameters. Some endpoints only serve the URL verbatim; discovery records that

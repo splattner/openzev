@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
+import { groupedReference, invoiceErrorText } from '../features/invoices/paymentReference'
+import { CopyButton } from '../components/CopyButton'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { useTranslation } from 'react-i18next'
 import {
@@ -50,11 +52,12 @@ export function InvoiceDetailPage() {
         queryKey: queryKeys.invoices.detail(invoiceId as string),
         queryFn: () => fetchInvoice(invoiceId as string),
         enabled: !!invoiceId,
-        retry: (count, error) => count < 3 && ![401, 403, 404].includes((error as { response?: { status?: number } })?.response?.status ?? 0),
+        // A credit note's PDF is rendered after the page is told about it.
+        refetchInterval: query => query.state.data?.credits?.some(credit => credit.pdf_status === 'pending') ? 5_000 : false,
     })
 
     const [generating, setGenerating] = useState(false)
-    const [generateError, setGenerateError] = useState(false)
+    const [generateError, setGenerateError] = useState<string | null>(null)
     const [pdfRetryAttempt, setPdfRetryAttempt] = useState(0)
 
     // Whether the invoice has a stored PDF artifact (drives the "PDF exists?" branch).
@@ -135,12 +138,14 @@ export function InvoiceDetailPage() {
     const refreshBillingViews = () => refreshInvoiceViews(queryClient)
     const handleInvoiceChanged = (updated: Invoice) => {
         queryClient.setQueryData(queryKeys.invoices.detail(updated.id), updated)
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(updated.zev) })
         refreshBillingViews()
     }
 
-    // A refund leaves the invoice's own payload alone but changes what its credit notes show.
+    // Neither a refund nor a credit note's PDF changes the invoice itself, only what its credit notes show.
     const handleCreditChanged = () => {
         if (invoiceId) void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.detail(invoiceId) })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(inv.zev) })
         void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.credits() })
         void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.mine() })
     }
@@ -148,13 +153,13 @@ export function InvoiceDetailPage() {
     const handleGeneratePdf = async () => {
         if (!invoiceId) return
         setGenerating(true)
-        setGenerateError(false)
+        setGenerateError(null)
         try {
             await generateInvoicePdf(invoiceId)
             // Re-fetch the invoice so the new `pdf_url` drives the embed.
             await invoiceQuery.refetch()
-        } catch {
-            setGenerateError(true)
+        } catch (error) {
+            setGenerateError(invoiceErrorText(t, error, t('pdf.generateError')))
         } finally {
             setGenerating(false)
         }
@@ -237,14 +242,23 @@ export function InvoiceDetailPage() {
                 </section>
             </div>
 
-            <InvoiceAppliedCreditsCard invoice={inv} />
-            {canWriteInvoice && !inv.needs_data_review && (
-                <InvoiceWorkflowAction key={inv.id} invoice={inv} canManage={canWriteInvoice} onChanged={handleInvoiceChanged} />
+            {inv.payment_reference && amountDueChf(inv) > 0 && (
+                <dl className="m-0">
+                    <dt id="payment-reference-label"><strong>{t('pages.invoiceDetail.paymentReference')}</strong></dt>
+                    <dd className="copy-row m-0">
+                        <code className="grouped-reference">{groupedReference(inv.payment_reference)}</code>
+                        <CopyButton labelId="payment-reference-label" value={inv.payment_reference} />
+                    </dd>
+                </dl>
             )}
+            <InvoiceAppliedCreditsCard invoice={inv} />
             {inv.needs_data_review && (
                 <InvoiceDataReviewNotice invoice={inv} canAct={!!canWriteInvoice} action={canWriteInvoice &&
                     <InvoiceDataReviewActions key={inv.id} invoice={inv} canManage onChanged={handleInvoiceChanged} />
                 } />
+            )}
+            {canWriteInvoice && (
+                <InvoiceWorkflowAction key={inv.id} invoice={inv} canManage={canWriteInvoice} />
             )}
             {inv.status === 'cancelled' && !inv.replaced_by && canWriteInvoice && (
                 <InvoiceDataReviewActions key={inv.id} invoice={inv} canManage onChanged={handleInvoiceChanged} />
@@ -306,7 +320,7 @@ export function InvoiceDetailPage() {
                 ) : (
                     <div className="card pdf-missing">
                         <p className="muted m-0">
-                            {generateError ? <span className="text-error">{t('pdf.generateError')}</span> : t('pdf.noDocument')}
+                            {generateError ? <span className="text-error">{generateError}</span> : t('pdf.noDocument')}
                         </p>
                         {/* PDF generation takes a manager of the invoice's ZEV (#761). */}
                         {canWriteInvoice ? (

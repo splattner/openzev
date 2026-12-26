@@ -76,8 +76,10 @@ for (const { legacy, expected } of cases) {
       await page.screenshot({ path: testInfo.outputPath(`admin-fetch-error-${width}.png`), fullPage: true })
     }
     if (legacy) {
-      await page.locator('summary', { hasText: de.importDiagnostics.technicalDetails }).first().click()
-      await expect(page.getByText(raw, { exact: true }).first()).toBeVisible()
+      const details = page.locator('details', { hasText: de.importDiagnostics.technicalDetails })
+      await details.locator('summary').click()
+      await expect(details).toHaveJSProperty('open', true)
+      await expect(details).toContainText(raw, { useInnerText: true })
     } else {
       await page.setViewportSize({ width: 1440, height: 900 })
       const fetchRequests: string[] = []

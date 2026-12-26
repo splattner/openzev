@@ -16,7 +16,7 @@
 
 ## 1. Problem and outcome
 
-A participant can use more local energy only if they know when it is there. OpenZEV knows only the
+A participant can use more local energy only if they know when it is there. openZEV knows only the
 past: the grid operator's 15-minute data arrives days later, and the participant's own energy data
 ([SPEC-2026-supplementary-energy-data](2026-10-supplementary-energy-data.md)) is synced hourly and
 used for statistics. Nobody can see *now* whether starting the washing machine or charging the car
@@ -376,7 +376,7 @@ Source management stays on `/supplementary/sources/` (supplementary spec §5) wi
   credential, id or consent and returns no token, and it is created like any other source: by the holder of
   a producing metering point (participant-held) or by a manager on one nobody holds (`held_by = zev`). Creating
   it (or adding `provides_forecast` to a forecast.solar source) needs the plant's roof planes and the building's
-  coordinates (`400 {"provides_forecast": ["Add the roof planes ... first."]}`) and a producing, active metering
+  coordinates (`400 {"code": "forecast_setup_missing", "detail": "Add the roof planes ... first."}`) and a producing, active metering
   point (`400` on `metering_point` otherwise). A push source cannot provide a forecast (`400`). A Solar Manager
   source gains `provides_forecast` by `PATCH` with the holder's consent and the stored key, and loses it with
   `{provides_forecast: false}`, which also deletes its forecast points. The forecast needs the live flag
@@ -705,7 +705,7 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
   `building.update` covers the coordinates. No per-sample or per-poll events.
 - **Backups and transfer:** `PvPlane` and the new source fields are covered; `ProductionForecastPoint`
   is in `EXCLUDED_MODELS`; the cache is never backed up.
-- **Deletion:** ZEV, metering point and participant cascades as today; cache keys expire by TTL.
+- **Deletion.** ZEV and metering point cascades remain. The participant API refuses deletion while a source exists. Anonymisation disconnects participant-held sources. Cache keys expire by TTL.
 - **System check:** `metering.W002` when `FEATURE_LIVE_ENERGY_DATA_ENABLED` is forced on in the
   environment while the cache backend is not Redis/Valkey (`LocMemCache` would split live data per
   process). `metering.W003` when `LIVE_PULL_INTERVAL_S >= LIVE_MAX_AGE_S` (a pulled value would expire before
@@ -732,7 +732,7 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
   focus refetch, `404` to `null` and no polling after it) with the pure helpers `forecastRows` (kW, band `[min, max]` or `null`),
   `hasForecast` (a plant with hours), `nextPeakWindow` (the window that is running or next), `peakDayKind` (`today`, `tomorrow`, or `date` by Zurich civil date) and `peakRange`.
 - `frontend/src/lib/myEnergy.ts`: `MyEnergyRange` (`today`, `week`, `period`) with `parseMyEnergyRange`,
-  `shiftIsoDate`/`lastDaysRange`, `showMyEnergyEntry` (the nav rule, §3), `useOwnSeries(params, enabled)`
+  `lastDaysRange`, `showMyEnergyEntry` (the nav rule, §3), `useOwnSeries(params, enabled)`
   (`queryKeys.live.ownSeries(zevId, participantId, from, to, bucket)`, so a source change invalidates it
   with `queryKeys.live.all`), `ownHistoryFromSeries` and `todayRows` (the history/live merge, §5.3).
 - `frontend/src/features/live/LiveEnergyCard.tsx`:
@@ -771,7 +771,7 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
     only confused. `liveCardState` no longer has `reporting`.
 - `LivePointsTable.tsx` (meter or "Grid connection point", holder or "ZEV-operated", kW, age, state)
   for a snapshot that carries `points` (manager, viewer, admin). On My energy system it comes **after the views**
-  (`LiveEnergyView points={false}` above, `LivePointsView` after the tabs, sharing the snapshot query), so a manager's chart is not
+  (`LiveEnergyView` above, `LivePointsView` after the tabs, sharing the snapshot query), so a manager's chart is not
   pushed below nine cards on a phone. It is a card that is **always open**, titled only
   "Live values per metering point" (`live.points.summary`, an `h3` in a `card-header`): no `Disclosure` and no count of the points
   without a value in the title (the rows say it, each with its next step). The rows are read-only, so they have no hover tint and no
@@ -806,7 +806,7 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
   1. *States.* Energy data feature off (`useEnergyDataEligibility().featureOn` false) -> warning
      `Notice` `myEnergy.disabled` and nothing else; eligibility loading -> `PageSkeleton`; failing ->
      error `Notice` with retry (`myEnergy.loadFailed`).
-  2. *Right now.* `LiveEnergyView`: card and, for managers, viewers and admins, the points table. It
+  2. *Right now.* `LiveEnergyView`: the card. It
      polls only while mounted and asks for the snapshot only once `/live/enabled/` answered `true`.
      Failure -> error `Notice` (`pages.live.loadFailed`); live off -> a muted line
      `pages.live.disabled`; loading -> `PageSkeleton`; snapshot `null` -> `Notice` `pages.live.unavailable`;
@@ -982,8 +982,7 @@ Shipped in PR 3b; Solar Manager live arrived with PR 4 and the forecast with PR 
   token screen away. The replace-key form is inline (Cancel then Save); a key typed and not saved is the pane's draft.
 - **`SupplementarySourceModal`** is the one connect flow, taking `holder` (`participant`, `zev`,
   `connection-point`), the point, `available` (what the point offers and does not have yet), `initial`
-  (preselected), the visible `sources` and an optional `frame` (so a host that is already a dialog draws
-  the flow in its own dialog). Step **What**: a checkbox per available capability (skipped when only
+  (preselected) and the visible `sources`. Step **What**: a checkbox per available capability (skipped when only
   one is available; a ZEV-held point and the connection point offer live only). Step **How**: provider
   radios (Solar Manager and push for any choice; a ZEV-operated meter and the connection point are push only, because a Solar Manager key is personal; the Solar Manager hint says whether it syncs history hourly, reads live while the page is open, or both: `solarHintKey`); when the
   point already has an enabled participant-held push source, **Use my existing push source** comes
@@ -1053,7 +1052,7 @@ Shipped in PR 3b; Solar Manager live arrived with PR 4 and the forecast with PR 
   `ForecastConnectDialog` instead of the shared connect flow (forecast.solar needs no credential or consent):
   what the forecast is, what leaves the instance (location rounded to a kilometre and the planes'
   size, tilt and direction), that the roof planes and the building's location must have been entered (the server's refusal
-  "Add the roof planes ..." is replaced by a translated text, `setupMissingManager` or `setupMissingParticipant`, that says
+  `forecast_setup_missing` is replaced by a translated text, `setupMissingManager` or `setupMissingParticipant`, that says
   who adds what; any other refusal is shown as the server words it). **Who adds what follows the user's management rights in
   the plant's community, not who holds the source** (UI review of #1032, #1164): `useCommunityAccess().canManage` with the plant's
   ZEV equal to the selected one (or none selected) gets `needsManager`/`setupMissingManager` and a **Set up roof planes and
@@ -1289,11 +1288,12 @@ pure tier rule), `SnapshotTierTests`, `SnapshotSplitTests`, `ManagerPointsTests`
   outsider `404`/`403`; former participant refused.
 - `metering/live/test_curve.py` — **`CurveTests`**: per-bucket tiers; civil-day boundaries incl. DST;
   retention limit on `date`.
-- `metering/live/test_forecast.py` (PR 5: 43 tests) — **`HourBucketTests`** (5: hourly means, an end-marked key
+- `metering/live/test_forecast.py` (44 tests) — **`HourBucketTests`** (5: hourly means, an end-marked key
   belongs to the hour before, negative power reads as zero, the band only when every value has one, planes add up and
-  the band needs every plane), **`PeakWindowTests`** (3: longest run at half of the top, ties go to the earliest,
-  one window per Swiss day and none for a dark day), **`MapWattsTests`** (3: local keys to UTC, an unreadable
-  answer or timezone, unreadable values skipped), **`SolarManagerForecastMapTests`** (2),
+  the band needs every plane), **`PeakWindowTests`** (4: longest run at half of the top, ties go to the earliest,
+  a missing hour breaks the run, one window per Swiss day and none for a dark day),
+  **`MapWattsTests`** (3: local keys to UTC, an unreadable answer or timezone, unreadable values skipped),
+  **`SolarManagerForecastMapTests`** (2),
   **`ForecastSolarProviderTests`** (8, stubbed host: one call per plane with rounded coordinates and the summed
   result, the key in the path, missing planes or coordinates without a call, the budget defers instead of calling, more
   planes than the budget can allow, `429` backs every source off, a server error carries no vendor text, the

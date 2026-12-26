@@ -1,5 +1,6 @@
 """Check chart routing, transport values, overrides, and development-default guards."""
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -35,12 +36,12 @@ def resource(documents, kind, component):
     return document
 
 
-def backend_environment(documents):
-    deployment = resource(documents, "Deployment", "backend")
-    backend, = [container for container in deployment["spec"]["template"]["spec"]["containers"] if container["name"] == "backend"]
-    names = [entry["name"] for entry in backend["env"]]
-    assert len(names) == len(set(names)), "Backend environment names must be unique."
-    return {entry["name"]: entry.get("value") for entry in backend["env"]}
+def environment(documents, component):
+    deployment = resource(documents, "Deployment", component)
+    container, = [entry for entry in deployment["spec"]["template"]["spec"]["containers"] if entry["name"] == component]
+    names = [entry["name"] for entry in container["env"]]
+    assert len(names) == len(set(names)), f"The {component} environment names must be unique."
+    return {entry["name"]: entry.get("value") for entry in container["env"]}
 
 
 def check_public_routes(documents):
@@ -68,7 +69,227 @@ def reject(options, expected):
     assert expected in result.stderr or slash in result.stderr, result.stderr
 
 
+def check_encryption_keys():
+    """The worker shares the backup and integration keys; only the backend gets the two-factor key."""
+    shared = {"BACKUP_ENCRYPTION_KEYS", "INTEGRATION_ENCRYPTION_KEYS"}
+    settings = {
+        **PRODUCTION, "metrics.enabled": True, "metrics.networkPolicy.enabled": True,
+        "mfaEncryptionKeys.value": "mfa-key", "backupEncryptionKeys.value": "backup-key",
+        "integrationEncryptionKeys.existingSecret.name": "integration-secret",
+    }
+    documents = render(*value_args(settings))
+    for component, expected in (
+        ("backend", {"MFA_ENCRYPTION_KEYS", *shared}), ("worker", shared), ("beat", set()), ("metrics", set()),
+    ):
+        keys = {name for name in environment(documents, component) if name.endswith("_ENCRYPTION_KEYS")}
+        assert keys == expected, f"{component} gets {sorted(keys)}"
+
+
+def check_metrics():
+    disabled = render(*value_args(PRODUCTION))
+    assert all(not doc["metadata"]["name"].endswith("-metrics") for doc in disabled)
+    for key in ("METRICS_ENABLED", "METRICS_PORT", "METRICS_PATH"):
+        reject(value_args({**PRODUCTION, f"backend.extraEnv.{key}": "true"}), f"backend.extraEnv.{key}")
+    enabled = {**PRODUCTION, "metrics.enabled": True}
+    reject(value_args(enabled), "metrics.networkPolicy.enabled")
+    reject(value_args({**PRODUCTION, "metrics.extraEnv.METRICS_ENABLED": "true"}), "metrics.extraEnv")
+    for key in ("worker.extraEnv.CELERY_BROKER_URL", "backend.extraEnv.DATABASE_URL", "beat.extraEnv.CELERY_BROKER_URL"):
+        reject(value_args({**enabled, "metrics.networkPolicy.enabled": True, key: "override"}), key)
+    for key, value in (
+        ("enabled", "false"), ("port", 8000), ("port", 8080), ("port", 65536),
+        ("extraEnv.LOG_LEVEL", "trace"),
+        ("portName", "123"), ("path", "/?token=bad"), ("networkPolicy.monitoringNamespace", ""),
+    ):
+        reject(value_args({**PRODUCTION, f"metrics.{key}": value}), f"metrics.{key}")
+
+    default = render(*value_args({**enabled, "metrics.networkPolicy.enabled": False}))
+    check_public_routes(default)
+    assert [d for d in default if d["kind"] in ("ServiceMonitor", "NetworkPolicy")] == []
+    service = resource(default, "Service", "metrics")["spec"]
+    assert service["ports"] == [{"name": "metrics", "port": 9100, "targetPort": "metrics", "protocol": "TCP"}]
+    for component in ("backend", "worker", "beat", "frontend"):
+        assert resource(default, "Deployment", component) == resource(disabled, "Deployment", component)
+
+    policy_only = render(*value_args({**enabled, "metrics.networkPolicy.enabled": True}))
+    assert resource(policy_only, "NetworkPolicy", "metrics")["spec"]["ingress"][0]["from"] == [
+        {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "monitoring"}}},
+    ]
+    placement = {
+        "nodeSelector": {"workload": "ops"},
+        "tolerations": [{"key": "dedicated", "value": "ops", "effect": "NoSchedule"}],
+        "affinity": {"podAntiAffinity": {"preferredDuringSchedulingIgnoredDuringExecution": []}},
+    }
+    documents = render(*value_args({
+        **enabled, "metrics.port": 9123, "metrics.portName": "scrape",
+        "metrics.path": "/ops/scrape", "metrics.networkPolicy.enabled": True,
+        "metrics.networkPolicy.monitoringNamespace": "observability", "metrics.networkPolicy.podLabels": {"app": "prometheus"},
+        "metrics.extraEnv": {"LOG_LEVEL": "WARNING", "LOG_FORMAT": "plain"},
+        **{f"metrics.{key}": value for key, value in placement.items()},
+        "metrics.serviceMonitor.enabled": True, "metrics.serviceMonitor.interval": "45s",
+        "metrics.serviceMonitor.labels": {"release": "ops"}, "backend.replicaCount": 3,
+        "backend.service.type": "LoadBalancer", "backend.image.tag": "test-tag",
+        "worker.extraEnv.EXPORT_RUNNER_TIMEOUT_S": "600", "redis.url": "redis://queue:6379/5",
+    }))
+    deployment = resource(documents, "Deployment", "metrics")["spec"]
+    assert deployment["replicas"] == 1 and deployment["strategy"]["type"] == "Recreate"
+    pod = deployment["template"]
+    assert all(pod["spec"][key] == value for key, value in placement.items())
+    container, = pod["spec"]["containers"]
+    assert container["image"].endswith(":test-tag")
+    assert container["command"] == ["python", "manage.py", "run_metrics_server"]
+    assert container["securityContext"]["capabilities"]["drop"] == ["ALL"]
+    assert container["resources"]["limits"]["memory"] == "512Mi"
+    assert container["ports"] == [{"name": "scrape", "containerPort": 9123, "protocol": "TCP"}]
+    for probe in ("readinessProbe", "livenessProbe"):
+        assert container[probe] == {"tcpSocket": {"port": "scrape"}}
+    env = {entry["name"]: entry for entry in container["env"]}
+    for key, expected in (
+        ("METRICS_ENABLED", "true"), ("METRICS_PORT", "9123"), ("METRICS_PATH", "/ops/scrape"),
+        ("LOG_LEVEL", "WARNING"), ("LOG_FORMAT", "plain"),
+        ("EXPORT_RUNNER_TIMEOUT_S", "600"), ("CELERY_BROKER_URL", "redis://queue:6379/5"),
+    ):
+        assert env[key]["value"] == expected
+    assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == PRODUCTION["database.existingSecret.name"]
+    assert "EMAIL_HOST_PASSWORD" not in env and "volumeMounts" not in container
+
+    service = resource(documents, "Service", "metrics")
+    assert service["spec"]["type"] == "ClusterIP"
+    assert service["spec"]["ports"] == [{"name": "scrape", "port": 9123, "targetPort": "scrape", "protocol": "TCP"}]
+    selector = service["spec"]["selector"]
+    assert selector == {"app.kubernetes.io/instance": "security-check", "app.kubernetes.io/component": "metrics"}
+    assert selector.items() <= pod["metadata"]["labels"].items()
+    assert selector.items() <= service["metadata"]["labels"].items()
+    monitor = resource(documents, "ServiceMonitor", "metrics")
+    assert monitor["metadata"]["labels"]["release"] == "ops"
+    assert monitor["spec"]["selector"]["matchLabels"] == selector
+    assert monitor["spec"]["endpoints"] == [{"port": "scrape", "path": "/ops/scrape", "interval": "45s"}]
+    policy = resource(documents, "NetworkPolicy", "metrics")["spec"]
+    assert policy["podSelector"]["matchLabels"] == selector
+    assert policy["policyTypes"] == ["Ingress"]
+    assert policy["ingress"] == [{
+        "from": [{
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "observability"}},
+            "podSelector": {"matchLabels": {"app": "prometheus"}},
+        }],
+        "ports": [{"protocol": "TCP", "port": "scrape"}],
+    }]
+    assert [doc for doc in documents if doc["kind"] == "Ingress"] == [d for d in disabled if d["kind"] == "Ingress"]
+    assert [p["name"] for p in resource(documents, "Service", "backend")["spec"]["ports"]] == ["http"]
+
+
+def check_workload_metrics():
+    settings = {
+        **PRODUCTION, "metrics.enabled": True, "metrics.workloads.enabled": True,
+        "metrics.networkPolicy.enabled": True, "metrics.networkPolicy.podLabels": {"app": "prometheus"},
+        "metrics.serviceMonitor.enabled": True, "metrics.portName": "scrape",
+        "metrics.path": "/ops/scrape", "metrics.port": 9123,
+        "backend.replicaCount": 3, "worker.replicaCount": 2,
+    }
+    reject(value_args({**settings, "metrics.enabled": False}), "metrics.workloads.enabled")
+    reject(value_args(settings), "metrics.workloads.backendIngressFrom")
+    reject(value_args({**settings, "metrics.workloads.storageMiB": 1}), "metrics.workloads.storageMiB")
+    reject(value_args({**settings, "metrics.portName": "http"}), "metrics.portName")
+    for key in ("worker.extraEnv.PROMETHEUS_MULTIPROC_DIR", "beat.extraEnv.METRICS_WORKLOADS_ENABLED"):
+        reject(value_args({**settings, key: "override"}), key)
+    peers = [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "ingress"}}}]
+    documents = render(*value_args({**settings, "metrics.workloads.backendIngressFrom": peers}))
+    check_public_routes(documents)
+    check_workload_discovery(documents, peers)
+    check_workload_pods(documents)
+
+    external = render(*value_args({
+        **settings, "metrics.networkPolicy.enabled": False, "beat.enabled": False,
+        "metrics.workloads.storageMiB": 32, "metrics.workloads.resources.requests.memory": "80Mi",
+        "worker.command": ["custom-launcher", "worker"],
+    }))
+    assert not any(doc["kind"] == "NetworkPolicy" for doc in external)
+    assert not any(doc["metadata"]["name"].endswith("-beat") for doc in external)
+    pod = resource(external, "Deployment", "worker")["spec"]["template"]["spec"]
+    writer, reader = pod["containers"]
+    assert writer["command"] == ["/start-web.sh", "--workload"]
+    assert writer["args"] == ["custom-launcher", "worker"]
+    assert reader["resources"]["requests"]["memory"] == "80Mi"
+    assert any(v.get("emptyDir", {}).get("sizeLimit") == "32Mi" for v in pod["volumes"])
+
+    for length in (45, 46, 54):
+        override = "a" * length
+        long = render(*value_args({**settings, "metrics.workloads.backendIngressFrom": peers, "fullnameOverride": override}))
+        service, = [d for d in long if d["kind"] == "Service" and d["spec"].get("clusterIP") == "None"]
+        name = service["metadata"]["name"]
+        assert len(name) <= 63 and re.fullmatch(r"[a-z][-a-z0-9]*-metrics-workloads", name), name
+        assert {d["kind"] for d in long if d["metadata"]["name"] == name} == {"Service", "ServiceMonitor", "NetworkPolicy"}
+
+
+def check_workload_discovery(documents, peers):
+    name = "metrics-workloads"
+    service = resource(documents, "Service", name)
+    selector = service["spec"]["selector"]
+    assert service["spec"]["clusterIP"] == "None"
+    assert service["spec"]["ports"] == resource(documents, "Service", "metrics")["spec"]["ports"]
+    monitor = resource(documents, "ServiceMonitor", name)["spec"]
+    assert monitor["podTargetLabels"] == ["app.kubernetes.io/component"]
+    assert monitor["selector"]["matchLabels"] == selector
+    assert selector.items() <= service["metadata"]["labels"].items()
+    assert monitor["endpoints"] == resource(documents, "ServiceMonitor", "metrics")["spec"]["endpoints"]
+    policy = resource(documents, "NetworkPolicy", name)["spec"]
+    assert policy["podSelector"]["matchLabels"] == selector
+    assert policy["ingress"] == resource(documents, "NetworkPolicy", "metrics")["spec"]["ingress"]
+    http = resource(documents, "NetworkPolicy", "backend-http")["spec"]
+    assert http["podSelector"]["matchLabels"] == {**selector, "app.kubernetes.io/component": "backend"}
+    assert http["ingress"] == [{"from": peers, "ports": [{"protocol": "TCP", "port": "http"}]}]
+
+
+def check_workload_pods(documents):
+    selector = resource(documents, "Service", "metrics-workloads")["spec"]["selector"]
+    for component in ("backend", "worker", "beat", "metrics", "frontend"):
+        pod = resource(documents, "Deployment", component)["spec"]["template"]
+        selected = selector.items() <= pod["metadata"]["labels"].items()
+        assert selected == (component in ("backend", "worker", "beat"))
+        if not selected:
+            assert len(pod["spec"]["containers"]) == 1
+            continue
+        writer, reader = pod["spec"]["containers"]
+        assert {"name": "workload-metrics", "emptyDir": {"medium": "Memory", "sizeLimit": "64Mi"}} in pod["spec"]["volumes"]
+        mount = {"name": "workload-metrics", "mountPath": "/run/openzev-metrics"}
+        assert mount in writer["volumeMounts"]
+        assert reader["volumeMounts"] == [{**mount, "readOnly": True}]
+        assert reader["command"] == ["python", "-m", "metrics_http"]
+        assert reader["resources"]["requests"]["memory"] == "64Mi"
+        assert reader["ports"] == [{"name": "scrape", "containerPort": 9123, "protocol": "TCP"}]
+        directory = {"name": "PROMETHEUS_MULTIPROC_DIR", "value": mount["mountPath"]}
+        assert directory in writer["env"]
+        assert all(not e["name"].startswith("METRICS_") for e in writer["env"])
+        assert {e["name"]: e["value"] for e in reader["env"]} == {
+            directory["name"]: directory["value"], "METRICS_ENABLED": "true", "DEBUG": "false",
+            "METRICS_PORT": "9123", "METRICS_PATH": "/ops/scrape",
+        }
+        if component != "backend":
+            assert writer["command"] == ["/start-web.sh", "--workload"]
+            assert writer["args"] == ["celery", "-A", "config", "--quiet", component]
+
+
+def check_sdat_mounts():
+    documents = render(*value_args({
+        **PRODUCTION, "worker.sdat.credentialsSecret": "pickup-keys", "worker.sdat.gatewayClaim": "incoming",
+    }))
+    for component in ("backend", "beat", "worker", "frontend"):
+        pod = resource(documents, "Deployment", component)["spec"]["template"]["spec"]
+        mounts = [m for c in pod["containers"] for m in c.get("volumeMounts", []) if m["name"].startswith("sdat-")]
+        if component != "worker":
+            assert not mounts
+            continue
+        assert {m["mountPath"] for m in mounts} == {"/run/sdat/credentials", "/run/sdat/gateway"}
+        assert all(m["readOnly"] for m in mounts)
+        volumes = {v["name"]: v for v in pod["volumes"]}
+        assert volumes["sdat-credentials"]["secret"] == {"secretName": "pickup-keys", "defaultMode": 0o440}
+        assert volumes["sdat-gateway"]["persistentVolumeClaim"] == {"claimName": "incoming", "readOnly": True}
+
+
 def main():
+    check_sdat_mounts()
+    check_metrics()
+    check_workload_metrics()
+    check_encryption_keys()
     for key in INLINE_PRODUCTION:
         other_values = {name: value for name, value in INLINE_PRODUCTION.items() if name != key}
         reject(value_args(other_values), key)
@@ -93,13 +314,13 @@ def main():
             "backend.extraEnv.DJANGO_ADMIN_ENABLED": "True",
         }))
         check_public_routes(documents)
-        environment = backend_environment(documents)
-        assert environment["DEBUG"] == str(debug).lower()
-        assert environment["NUM_PROXIES"] == str(proxies)
-        assert environment["SECURE_SSL_REDIRECT"] == str(redirect).lower()
-        assert environment["SECURE_HSTS_SECONDS"] == str(hsts)
-        assert environment["OAUTH_ALLOW_PRIVATE_HOSTS"] == "True"
-        assert environment["DJANGO_ADMIN_ENABLED"] == "True"
+        backend = environment(documents, "backend")
+        assert backend["DEBUG"] == str(debug).lower()
+        assert backend["NUM_PROXIES"] == str(proxies)
+        assert backend["SECURE_SSL_REDIRECT"] == str(redirect).lower()
+        assert backend["SECURE_HSTS_SECONDS"] == str(hsts)
+        assert backend["OAUTH_ALLOW_PRIVATE_HOSTS"] == "True"
+        assert backend["DJANGO_ADMIN_ENABLED"] == "True"
 
     documents = render(*value_args(PRODUCTION))
     for component in ("backend", "worker", "beat", "frontend"):
@@ -123,7 +344,7 @@ def main():
         assert "securityContext" not in pod
         assert "securityContext" not in pod["containers"][0]
         assert "resources" not in pod["containers"][0]
-    print("Helm routing, transport, guard, and override checks passed.")
+    print("Helm routing, private metrics, transport, guard, and override checks passed.")
 
 
 if __name__ == "__main__":

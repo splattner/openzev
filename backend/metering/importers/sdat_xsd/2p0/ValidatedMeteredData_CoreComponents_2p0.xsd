@@ -1,0 +1,657 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Schema agency:      VSE
+Schema version:     2.0.0
+Schema date:        30.07.2026
+
+Copyright (C) VSE (2021). All Rights Reserved.
+
+This document and translations of it may be copied and furnished to others,
+and derivative works that comment on or otherwise explain it or assist
+in its implementation may be prepared, copied, published and distributed,
+in whole or in part, without restriction of any kind, provided that the
+above copyright notice and this paragraph are included on all such copies
+and derivative works. However, this document itself may not be modified in
+any way, such as by removing the copyright notice or the references to
+VSE, except as needed for the purpose of developing specifications
+for VSE, or as required to translate it into languages other than English.
+
+-->
+<xsd:schema xmlns:rsm="http://www.strom.ch" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:clmVSE00014="urn:un:unece:uncefact:data:draft:VSE:CommonTypes:1" xmlns:eCH-0046="http://www.ech.ch/xmlns/eCH-0046/5" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:4" xmlns:idsebIX00012="urn:un:unece:uncefact:identifierlist:draft:ebIX:VersionIdentifier:1" xmlns:clm6Recommendation20="urn:un:unece:uncefact:codelist:standard:6:Recommendation20:5" xmlns:clm63055="urn:un:unece:uncefact:codelist:standard:6:3055:D06B" xmlns:clm63035="urn:un:unece:uncefact:codelist:draft:6:3035:D05A" xmlns:clm61001="urn:un:unece:uncefact:codelist:draft:6:1001:D05A" xmlns:clm54217="urn:un:unece:uncefact:codelist:standard:5:4217:2007-03-08" xmlns:clmebIX00101="urn:un:unece:uncefact:codelist:draft:ebIX:MeteringPointTypeCode:1" xmlns:clmebIX00005="urn:un:unece:uncefact:codelist:draft:ebIX:DocumentAcceptanceReasonCode:3" xmlns:clmebIX00004="urn:un:unece:uncefact:codelist:draft:ebIX:DocumentAcceptanceStatusCode:1" xmlns:clmebIX00007="urn:un:unece:uncefact:codelist:draft:ebIX:BusinessDomainCode:1" xmlns:clmebIX00006="urn:un:unece:uncefact:codelist:draft:ebIX:BusinessReasonCode:11" xmlns:clmVSE00012="urn:un:unece:uncefact:codelist:draft:VSE:BusinessRoleCode:2" xmlns:clmebIX00020="urn:un:unece:uncefact:codelist:draft:ebIX:TemporaryBusinessRoleCode:2" xmlns:clmebIX00008="urn:un:unece:uncefact:codelist:draft:ebIX:BusinessSectorCode:1" xmlns:clmebIX00009="urn:un:unece:uncefact:codelist:draft:ebIX:DocumentFunctionCode:1" xmlns:clmebIX00010="urn:un:unece:uncefact:codelist:draft:ebIX:DocumentTypeCode:2" xmlns:clmebIX00002="urn:un:unece:uncefact:codelist:draft:ebIX:EnergyProductIdentificationCode:1" xmlns:clmVSE00002="urn:un:unece:uncefact:codelist:draft:VSE:EnergyProductIdentificationCode:1" xmlns:clmebIX00003="urn:un:unece:uncefact:codelist:draft:ebIX:EnergyQuantityQualityCode:1" xmlns:clmebIX00021="urn:un:unece:uncefact:codelist:draft:ebIX:MeterReadingOriginCode:1" xmlns:clmebIX00001="urn:un:unece:uncefact:codelist:draft:ebIX:SchemeIdentificationCode:1" xmlns:clmebIX00022="urn:un:unece:uncefact:codelist:draft:ebIX:EnergyPriceTypeCode:1" xmlns:clmebIX00102="urn:un:unece:uncefact:codelist:draft:ebIX:SettlementMethodCode:1" xmlns:clmebIX00103="urn:un:unece:uncefact:codelist:draft:ebIX:MeteringMethodCode:1" xmlns:clmebIX00104="urn:un:unece:uncefact:codelist:draft:ebIX:MeterTimeFrameCode:1" xmlns:clmETSO000x2="urn:un:unece:uncefact:codelist:draft:ETSO:BusinessTypeCode:1" xmlns:clmETSO000x1="urn:un:unece:uncefact:codelist:draft:ETSO:ProcessTypeCode:1" xmlns:clmVSE00001="urn:un:unece:uncefact:codelist:draft:VSE:DocumentTypeCode:2" xmlns:clmVSE00006="urn:un:unece:uncefact:codelist:draft:VSE:BusinessReasonCode:4" xmlns:clmVSE00038="urn:un:unece:uncefact:codelist:draft:VSE:CommunityCode:1" xmlns:clmVSE00039="urn:un:unece:uncefact:codelist:draft:VSE:MeasurementUnitCommonCode:1" targetNamespace="http://www.strom.ch" elementFormDefault="qualified" attributeFormDefault="unqualified" version="2.0.0">
+  <xsd:import namespace="urn:un:unece:uncefact:data:draft:VSE:CommonTypes:1" schemaLocation="VSE_CommonType_20.xsd"/>
+  <xsd:import namespace="http://www.ech.ch/xmlns/eCH-0046/5" schemaLocation="http://www.ech.ch/xmlns/eCH-0046/5/eCH-0046-5-0.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:4" schemaLocation="UNECE_UnqualifiedDataType_4p0.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:identifierlist:draft:ebIX:VersionIdentifier:1" schemaLocation="ebIX_VersionIdentifier_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:standard:6:Recommendation20:5" schemaLocation="UNECE_MeasurementUnitCommonCode_5_ExtVSE.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:standard:6:3055:D06B" schemaLocation="UNECE_AgencyIdentificationCode_D06B.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:6:3035:D05A" schemaLocation="UNECE_BusinessRoleCode_D05A.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:6:1001:D05A" schemaLocation="UNECE_DocumentTypeCode_00.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:standard:5:4217:2007-03-08" schemaLocation="ISO_CurrencyCode_20070308.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:MeteringPointTypeCode:1" schemaLocation="ebIX_MeteringPointTypeCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:DocumentAcceptanceReasonCode:3" schemaLocation="ebIX_DocumentAcceptanceReasonCode_12.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:DocumentAcceptanceStatusCode:1" schemaLocation="ebIX_DocumentAcceptanceStatusCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:BusinessDomainCode:1" schemaLocation="ebIX_BusinessDomainCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:BusinessReasonCode:11" schemaLocation="ebIX_BusinessReasonCode_11.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:VSE:BusinessRoleCode:2" schemaLocation="VSE_BusinessRoleCode_20.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:TemporaryBusinessRoleCode:2" schemaLocation="ebIX_TemporaryBusinessRoleCode_11.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:BusinessSectorCode:1" schemaLocation="ebIX_BusinessSectorCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:DocumentFunctionCode:1" schemaLocation="ebIX_DocumentFunctionCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:DocumentTypeCode:2" schemaLocation="ebIX_DocumentTypeCode_11.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:EnergyProductIdentificationCode:1" schemaLocation="ebIX_EnergyProductIdentificationCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:VSE:EnergyProductIdentificationCode:1" schemaLocation="VSE_EnergyProductIdentificationCode_20.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:EnergyQuantityQualityCode:1" schemaLocation="ebIX_EnergyQuantityQualityCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:MeterReadingOriginCode:1" schemaLocation="ebIX_MeterReadingOriginCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:SchemeIdentificationCode:1" schemaLocation="ebIX_SchemeIdentificationCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:EnergyPriceTypeCode:1" schemaLocation="ebIX_EnergyPriceTypeCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:SettlementMethodCode:1" schemaLocation="ebIX_SettlementMethodCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:MeteringMethodCode:1" schemaLocation="ebIX_MeteringMethodCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:MeterTimeFrameCode:1" schemaLocation="ebIX_MeterTimeFrameCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ETSO:BusinessTypeCode:1" schemaLocation="ETSO_BusinessTypeCode_00.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ETSO:ProcessTypeCode:1" schemaLocation="ETSO_ProcessTypeCode_00.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:VSE:DocumentTypeCode:2" schemaLocation="VSE_DocumentTypeCode_20.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:VSE:BusinessReasonCode:4" schemaLocation="VSE_BusinessReasonCode_20.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:VSE:CommunityCode:1" schemaLocation="VSE_CommunityCode_20.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:VSE:MeasurementUnitCommonCode:1" schemaLocation="VSE_MeasurementUnitCommonCode_20.xsd"/>
+  <xsd:element name="AcceptanceStatus" type="rsm:AcceptanceStatusType"/>
+  <xsd:element name="BusinessScopeProcess" type="rsm:BusinessScopeProcessType"/>
+  <xsd:element name="BusinessService" type="rsm:BusinessServiceType"/>
+  <xsd:element name="DatePeriod" type="rsm:DatePeriodType"/>
+  <xsd:element name="DateTimePeriod" type="rsm:DateTimePeriodType"/>
+  <xsd:element name="Direction" type="rsm:DirectionType"/>
+  <xsd:element name="DocumentReference" type="rsm:DocumentReferenceType"/>
+  <xsd:element name="EnergyAreaLocation" type="rsm:EnergyAreaLocationType"/>
+  <xsd:element name="EnergyCurrencyExchange" type="rsm:EnergyCurrencyExchangeType"/>
+  <xsd:element name="EnergyMeteringPointLocation" type="rsm:EnergyMeteringPointLocationType"/>
+  <xsd:element name="EnergyObservation" type="rsm:EnergyObservationType"/>
+  <xsd:element name="EnergyParty" type="rsm:EnergyPartyType"/>
+  <xsd:element name="EnergyPartyID" type="rsm:EnergyPartyIDType"/>
+  <xsd:element name="EnergyPrice" type="rsm:EnergyPriceType"/>
+  <xsd:element name="EnergyProduct" type="rsm:EnergyProductType"/>
+  <xsd:element name="EnergyStandardBusinessDocumentHeader" type="rsm:EnergyStandardBusinessDocumentHeaderType"/>
+  <xsd:element name="InstanceDocument" type="rsm:InstanceDocumentType"/>
+  <xsd:element name="MeteringData" type="rsm:MeteringDataType"/>
+  <xsd:element name="MPFeature" type="rsm:MPFeatureType"/>
+  <xsd:element name="ReceiverParty" type="rsm:ReceiverPartyType"/>
+  <xsd:element name="SenderParty" type="rsm:SenderPartyType"/>
+  <xsd:element name="ServiceTransaction" type="rsm:ServiceTransactionType"/>
+  <xsd:element name="SwitchDatePeriod" type="rsm:SwitchDatePeriodType"/>
+  <xsd:complexType name="AcceptanceStatusType">
+    <xsd:sequence>
+      <xsd:element name="Status" type="clmebIX00004:DocumentAcceptanceStatusCodeContentType"/>
+      <xsd:element name="Reason" type="clmebIX00005:DocumentAcceptanceReasonCodeContentType" minOccurs="0"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="BusinessDomainCodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmebIX00007:BusinessDomainCodeContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="BusinessProcessCodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmETSO000x1:ProcessTypeCodeContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="305"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="BusinessReasonCodeType">
+    <xsd:choice>
+      <xsd:element name="ebIXCode" type="rsm:BusinessReasonCodeType_ebIXCode"/>
+      <xsd:element name="VSENationalCode" type="rsm:BusinessReasonCodeType_VSENationalCode"/>
+    </xsd:choice>
+    <xsd:attribute name="codeListAgency" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+    <xsd:attribute name="codeListID" type="clmebIX00001:SchemeIdentificationCodeContentType" use="optional" fixed="VSE"/>
+  </xsd:complexType>
+  <xsd:complexType name="BusinessScopeProcessType">
+    <xsd:sequence>
+      <xsd:element name="BusinessReasonType" type="rsm:BusinessReasonCodeType"/>
+      <xsd:element name="ProcessType" type="clmVSE00014:BusinessProcessCodeType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="BusinessDomainType" type="rsm:BusinessDomainCodeType" fixed="E02"/>
+      <xsd:element name="BusinessSectorType" type="rsm:BusinessSectorCodeType"/>
+      <xsd:element name="ReportPeriod" type="rsm:DateTimePeriodType">
+        <xsd:annotation>
+          <xsd:documentation>Period beyond which no information within the business document shall be specified.</xsd:documentation>
+        </xsd:annotation>
+      </xsd:element>
+      <xsd:element name="BusinessService" type="rsm:BusinessServiceType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="BusinessServiceType">
+    <xsd:sequence>
+      <xsd:element name="BusinessServiceName" type="xsd:string" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="ServiceTransaction" type="rsm:ServiceTransactionType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="BusinessTypeCodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmETSO000x2:BusinessTypeCodeContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="305"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="CommunityCodeType">
+    <xsd:choice>
+      <xsd:element name="VSENationalCode" type="rsm:CommunityCodeType_VSENationalCode"/>
+    </xsd:choice>
+    <xsd:attribute name="codeListAgency" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+    <xsd:attribute name="codeListID" type="clmebIX00001:SchemeIdentificationCodeContentType" use="optional" fixed="VSE"/>
+  </xsd:complexType>
+  <xsd:complexType name="CommunityType">
+    <xsd:sequence>
+      <xsd:element name="CommunityID" type="rsm:CommunityIDType"/>
+      <xsd:element name="CommunityType" type="rsm:CommunityCodeType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="ConsumerEnergyPartyType">
+    <xsd:sequence>
+      <xsd:element name="ID" type="rsm:EnergyPartyIDType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="Contact" type="eCH-0046:contactType" minOccurs="0" maxOccurs="0"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="DatePeriodType">
+    <xsd:sequence>
+      <xsd:element name="StartDate" type="clmVSE00014:EnergyDateType"/>
+      <xsd:element name="EndDate" type="clmVSE00014:EnergyDateType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="DateTimePeriodType">
+    <xsd:sequence>
+      <xsd:element name="StartDateTime" type="clmVSE00014:EnergyDateTimeType"/>
+      <xsd:element name="EndDateTime" type="clmVSE00014:EnergyDateTimeType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="DirectionType">
+    <xsd:sequence>
+      <xsd:element name="InArea" type="rsm:EnergyAreaLocationType"/>
+      <xsd:element name="OutArea" type="rsm:EnergyAreaLocationType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="DocumentReferenceType">
+    <xsd:sequence>
+      <xsd:element name="DictionaryAgencyID" type="clm63055:AgencyIdentificationCodeContentType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="VersionID" type="clmVSE00014:VersionIdentifierType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="DocumentID" type="clmVSE00014:DocumentIdentifierType"/>
+      <xsd:element name="DocumentType" type="rsm:DocumentReferenceTypeCodeType"/>
+      <xsd:element name="Creation" type="clmVSE00014:EnergyDateTimeType"/>
+      <xsd:element name="Status" type="rsm:DocumentFunctionCodeType" minOccurs="0" maxOccurs="0"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="DocumentReferenceTypeCodeType">
+    <xsd:choice>
+      <xsd:element name="ebIXCode" type="clmebIX00010:DocumentTypeCodeContentType" minOccurs="0"/>
+      <xsd:element name="VSENationalCode" type="clmVSE00001:DocumentTypeCodeContentType" minOccurs="0"/>
+      <xsd:element name="CefactCode" type="clm61001:DocumentTypeCodeContentType" minOccurs="0"/>
+    </xsd:choice>
+    <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="optional" fixed="260"/>
+    <xsd:attribute name="listID" type="clmebIX00001:SchemeIdentificationCodeContentType" use="optional" fixed="VSE"/>
+  </xsd:complexType>
+  <xsd:complexType name="DocumentTypeCodeType">
+    <xsd:choice>
+      <xsd:element name="ebIXCode" type="clmebIX00010:DocumentTypeCodeContentType" fixed="E66"/>
+      <xsd:element name="VSENationalCode" type="clmVSE00001:DocumentTypeCodeContentType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="CefactCode" type="clm61001:DocumentTypeCodeContentType" minOccurs="0" maxOccurs="0"/>
+    </xsd:choice>
+    <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+    <xsd:attribute name="listID" type="clmebIX00001:SchemeIdentificationCodeContentType" use="prohibited" fixed="VSE"/>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyAreaLocationType">
+    <xsd:choice>
+      <xsd:element name="GS1ID" type="rsm:EnergyGS1AreaIDType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="EICID" type="rsm:EnergyEICAreaIDType"/>
+    </xsd:choice>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyCurrencyExchangeType">
+    <xsd:sequence>
+      <xsd:element name="SourceCurrency" type="clm54217:CurrencyCodeContentType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyEICAreaIDType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:IDType">
+        <xsd:length value="16"/>
+        <xsd:attribute name="schemeID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="305"/>
+        <xsd:attribute name="schemeAgencyName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeVersionID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeDataURI" type="xsd:anyURI" use="prohibited"/>
+        <xsd:attribute name="schemeURI" type="xsd:anyURI" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyEICMeteringPointIDType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:IDType">
+        <xsd:length value="16"/>
+        <xsd:attribute name="schemeID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="305"/>
+        <xsd:attribute name="schemeAgencyName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeVersionID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeDataURI" type="xsd:anyURI" use="prohibited"/>
+        <xsd:attribute name="schemeURI" type="xsd:anyURI" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyEICPartyIDType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:IDType">
+        <xsd:length value="16"/>
+        <xsd:attribute name="schemeID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="305"/>
+        <xsd:attribute name="schemeAgencyName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeVersionID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeDataURI" type="xsd:anyURI" use="prohibited"/>
+        <xsd:attribute name="schemeURI" type="xsd:anyURI" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyGS1AreaIDType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:IDType">
+        <xsd:attribute name="schemeID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="9"/>
+        <xsd:attribute name="schemeAgencyName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeVersionID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeDataURI" type="xsd:anyURI" use="prohibited"/>
+        <xsd:attribute name="schemeURI" type="xsd:anyURI" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyGS1MeteringPointIDType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:IDType">
+        <xsd:length value="18"/>
+        <xsd:attribute name="schemeID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="9"/>
+        <xsd:attribute name="schemeAgencyName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeVersionID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeDataURI" type="xsd:anyURI" use="prohibited"/>
+        <xsd:attribute name="schemeURI" type="xsd:anyURI" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyGS1PartyIDType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:IDType">
+        <xsd:attribute name="schemeID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="9"/>
+        <xsd:attribute name="schemeAgencyName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeVersionID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeDataURI" type="xsd:anyURI" use="prohibited"/>
+        <xsd:attribute name="schemeURI" type="xsd:anyURI" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyMeteringPointLocationType">
+    <xsd:choice>
+      <xsd:element name="GS1ID" type="rsm:EnergyGS1MeteringPointIDType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="EICID" type="rsm:EnergyEICMeteringPointIDType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="VSENationalID" type="rsm:EnergyNationalMeteringPointIDType"/>
+    </xsd:choice>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyNationalMeteringPointIDType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:IDType">
+        <xsd:length value="33"/>
+        <xsd:attribute name="schemeID" type="clmebIX00001:SchemeIdentificationCodeContentType" use="required" fixed="VSE"/>
+        <xsd:attribute name="schemeName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+        <xsd:attribute name="schemeAgencyName" type="xsd:string" use="prohibited"/>
+        <xsd:attribute name="schemeVersionID" type="xsd:token" use="prohibited"/>
+        <xsd:attribute name="schemeDataURI" type="xsd:anyURI" use="prohibited"/>
+        <xsd:attribute name="schemeURI" type="xsd:anyURI" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyObservationType">
+    <xsd:sequence>
+      <xsd:element name="Position" type="rsm:ObservationPositionType"/>
+      <xsd:element name="Volume" type="clmVSE00014:EnergyVolumeType"/>
+      <xsd:element name="Condition" type="rsm:Condition" minOccurs="0"/>
+      <xsd:element name="Origin" type="clmVSE00014:MeterReadingOriginCodeType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="Price" type="rsm:EnergyPriceType" minOccurs="0" maxOccurs="0"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="Condition">
+    <xsd:simpleContent>
+      <xsd:restriction base="rsm:QuantityQualityCodeType">
+        <xsd:pattern value="21"/>
+        <xsd:pattern value="56"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyPartyIDType">
+    <xsd:choice>
+      <xsd:element name="GS1ID" type="rsm:EnergyGS1PartyIDType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="EICID" type="rsm:EnergyEICPartyIDType"/>
+    </xsd:choice>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyPartyType">
+    <xsd:sequence>
+      <xsd:element name="ID" type="rsm:EnergyPartyIDType"/>
+      <xsd:element name="Name" type="clmVSE00014:SimpleTextType" minOccurs="0" maxOccurs="0"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyPriceType">
+    <xsd:sequence>
+      <xsd:element name="Type" type="clmVSE00014:EnergyPriceTypeCodeContentType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="Charge" type="clmVSE00014:AmountType"/>
+      <xsd:element name="NetPrice" type="clmVSE00014:IndicatorType" minOccurs="0" maxOccurs="0"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyProductType">
+    <xsd:sequence>
+      <xsd:element name="ID" type="rsm:ID"/>
+      <xsd:element name="MeasureUnit" type="rsm:MeasureUnit"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="ID">
+    <xsd:choice>
+      <xsd:element name="VSENationalCode" type="rsm:VSENationalCode"/>
+      <xsd:element name="ebIXCode" type="rsm:ebIXCode"/>
+    </xsd:choice>
+  </xsd:complexType>
+  <xsd:complexType name="ebIXCode">
+    <xsd:simpleContent>
+      <xsd:restriction base="rsm:ProductebIXIDType">
+        <xsd:pattern value="8716867000030"/>
+        <xsd:pattern value="8716867000047"/>
+        <xsd:pattern value="8716867000016"/>
+        <xsd:pattern value="8716867000023"/>
+        <xsd:pattern value="8716867000078"/>
+        <xsd:pattern value="8716867000139"/>
+        <xsd:pattern value="8716867000146"/>
+        <xsd:pattern value="5400001000016"/>
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="9"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="VSENationalCode">
+    <xsd:simpleContent>
+      <xsd:restriction base="rsm:ProductVSEIDType">
+        <xsd:pattern value="2404050010123"/>
+        <xsd:pattern value="2404050010124"/>
+        <xsd:pattern value="8716867000099"/>
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyStandardBusinessDocumentHeaderType">
+    <xsd:sequence>
+      <xsd:element name="HeaderVersion" type="clmVSE00014:SimpleTextType" fixed="1.0"/>
+      <xsd:element name="Sender" type="rsm:SenderPartyType"/>
+      <xsd:element name="Receiver" type="rsm:ReceiverPartyType"/>
+      <xsd:element name="InstanceDocument" type="rsm:InstanceDocumentType"/>
+      <xsd:element name="BusinessScopeProcess" type="rsm:BusinessScopeProcessType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyTransactionType">
+    <xsd:sequence>
+      <xsd:element name="DocumentID" type="clmVSE00014:DocumentIdentifierType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="EnergyVolumeType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:QuantityType">
+        <xsd:fractionDigits value="3" fixed="true"/>
+        <xsd:attribute name="unitCode" type="clm6Recommendation20:MeasurementUnitCommonCodeContentType" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="InstanceDocumentType">
+    <xsd:sequence>
+      <xsd:element name="DictionaryAgencyID" type="clm63055:AgencyIdentificationCodeContentType" fixed="260"/>
+      <xsd:element name="VersionID" type="rsm:VersionID">
+        <xsd:annotation>
+          <xsd:documentation>version of the standard ebIX/VSE document schema</xsd:documentation>
+        </xsd:annotation>
+      </xsd:element>
+      <xsd:element name="DocumentID" type="clmVSE00014:DocumentIdentifierType"/>
+      <xsd:element name="DocumentType" type="rsm:DocumentTypeCodeType"/>
+      <xsd:element name="Creation" type="clmVSE00014:EnergyDateTimeType"/>
+      <xsd:element name="Status" type="rsm:Status"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="VersionID">
+    <xsd:simpleContent>
+      <xsd:restriction base="rsm:VersionIdentifierType">
+        <xsd:pattern value="2007B"/>
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="MeteringDataType">
+    <xsd:sequence>
+      <xsd:element name="DocumentID" type="clmVSE00014:DocumentIdentifierType"/>
+      <xsd:element name="RequestedTransaction" type="rsm:AcceptanceStatusType" minOccurs="0"/>
+      <xsd:element name="ReferenceToRequestingDocumentID" type="clmVSE00014:DocumentIdentifierType" minOccurs="0"/>
+      <xsd:element name="Version" type="clmVSE00014:SimpleTextType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="Interval" type="rsm:DateTimePeriodType" minOccurs="0"/>
+      <xsd:element name="BusinessTypeCode" type="rsm:BusinessTypeCodeType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="Resolution" type="rsm:ResolutionType" minOccurs="0"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="MeteringMethodCodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmebIX00103:MeteringMethodCodeContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="MeteringPointTypeCodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmebIX00101:MeteringPointTypeCodeContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="MeterReadingOriginCodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmebIX00021:MeterReadingOriginCodeContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+        <xsd:attribute name="listID" use="prohibited"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="MPFeatureType">
+    <xsd:sequence>
+      <xsd:element name="VoltageLevelCharacteristic" type="clmVSE00014:CodeType" minOccurs="0"/>
+      <xsd:element name="PhysicalStatusCharacteristic" type="clmVSE00014:CodeType" minOccurs="0"/>
+      <xsd:element name="LoadProfileCharacteristic" type="clmVSE00014:CodeType" minOccurs="0"/>
+      <xsd:element name="FlowCharacteristic" type="rsm:MeteringPointTypeCodeType" minOccurs="0"/>
+      <xsd:element name="MeteringMethodCharacteristic" type="rsm:MeteringMethodCodeType" minOccurs="0"/>
+      <xsd:element name="PressureCharacteristic" type="clmVSE00014:CodeType" minOccurs="0"/>
+      <xsd:element name="SettlementMethodCharacteristic" type="rsm:SettlementMethodCodeType" minOccurs="0"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="ObservationPositionType">
+    <xsd:choice>
+      <xsd:element name="Sequence" type="rsm:SequencePositionType"/>
+      <xsd:element name="DateTime" type="clmVSE00014:EnergyDateTimeType" minOccurs="0" maxOccurs="0"/>
+      <xsd:element name="Interval" type="rsm:DateTimePeriodType" minOccurs="0" maxOccurs="0"/>
+    </xsd:choice>
+  </xsd:complexType>
+  <xsd:complexType name="ProductebIXIDType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmebIX00002:EnergyProductIdentificationCodeContentType">
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="9"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="ProductVSEIDType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmVSE00002:EnergyProductIdentificationCodeContentType">
+        <xsd:attribute name="schemeAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="QuantityQualityCodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmebIX00003:EnergyQuantityQualityCodeContentType">
+        <xsd:attribute name="listID" type="clmebIX00001:SchemeIdentificationCodeContentType" use="prohibited"/>
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="prohibited"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="ReceiverPartyType">
+    <xsd:sequence>
+      <xsd:element name="ID" type="rsm:EnergyPartyIDType"/>
+      <xsd:element name="Role" type="rsm:Role"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="ResolutionType">
+    <xsd:sequence>
+      <xsd:element name="Resolution" type="xsd:positiveInteger" fixed="15"/>
+      <xsd:element name="Unit" type="clm6Recommendation20:MeasurementUnitCommonCodeContentType" fixed="MIN"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="SenderPartyType">
+    <xsd:sequence>
+      <xsd:element name="ID" type="rsm:EnergyPartyIDType"/>
+      <xsd:element name="Role" type="rsm:BusinessRoleCodeType"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="ServiceTransactionType">
+    <xsd:attribute name="typeOfServiceTransaction" type="rsm:TypeOfServiceTransaction" use="prohibited"/>
+    <xsd:attribute name="isNonRepudiationRequired" type="xsd:string" use="prohibited"/>
+    <xsd:attribute name="isAuthenticationRequired" type="xsd:string" use="prohibited"/>
+    <xsd:attribute name="isNonRepudiationOfReceiptRequired" type="xsd:string" use="prohibited"/>
+    <xsd:attribute name="isIntelligibleCheckRequired" type="xsd:boolean" use="required" fixed="true"/>
+    <xsd:attribute name="isApplicationErrorResponseRequested" type="xsd:boolean" use="prohibited"/>
+    <xsd:attribute name="timeToAcknowledgeReceipt" type="xsd:string" use="prohibited"/>
+    <xsd:attribute name="timeToAcknowledgeAcceptance" type="xsd:string" use="prohibited"/>
+    <xsd:attribute name="timeToPerform" type="xsd:string" use="prohibited"/>
+    <xsd:attribute name="recurrence" type="xsd:positiveInteger" use="prohibited"/>
+  </xsd:complexType>
+  <xsd:complexType name="SettlementMethodCodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmebIX00102:SettlementMethodCodeContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="SimpleTextType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:TextType">
+        <xsd:maxLength value="70"/>
+        <xsd:attribute name="languageCode" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:complexType name="SwitchDatePeriodType">
+    <xsd:choice>
+      <xsd:element name="StartDate" type="clmVSE00014:EnergyDateType"/>
+      <xsd:element name="EndDate" type="clmVSE00014:EnergyDateType"/>
+    </xsd:choice>
+  </xsd:complexType>
+  <xsd:complexType name="VersionIdentifierType">
+    <xsd:simpleContent>
+      <xsd:extension base="idsebIX00012:VersionIdentifierContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:simpleType name="BusinessReasonCodeType_ebIXCode">
+    <xsd:restriction base="clmebIX00006:BusinessReasonCodeContentType">
+      <xsd:pattern value="E44"/>
+      <xsd:pattern value="E88"/>
+      <xsd:pattern value="E89"/>
+      <xsd:pattern value="E0D"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+  <xsd:simpleType name="BusinessReasonCodeType_VSENationalCode">
+    <xsd:restriction base="clmVSE00006:BusinessReasonCodeContentType">
+      <xsd:pattern value="C12"/>
+      <xsd:pattern value="C23"/>
+      <xsd:pattern value="C37"/>
+      <xsd:pattern value="C38"/>
+      <xsd:pattern value="C40"/>
+      <xsd:pattern value="C87"/>
+      <xsd:pattern value="C89"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+  <xsd:simpleType name="BusinessRoleCodeType">
+    <xsd:union memberTypes="clm63035:BusinessRoleCodeContentType clmebIX00020:TemporaryBusinessRoleCodeContentType clmVSE00012:BusinessRoleCodeContentType"/>
+  </xsd:simpleType>
+  <xsd:simpleType name="BusinessSectorCodeType">
+    <xsd:restriction base="clmebIX00008:BusinessSectorCodeContentType"/>
+  </xsd:simpleType>
+  <xsd:simpleType name="CommunityCodeType_VSENationalCode">
+    <xsd:restriction base="clmVSE00038:CommunityCodeContentType">
+      <xsd:pattern value="CT01"/>
+      <xsd:pattern value="CT02"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+  <xsd:simpleType name="CommunityIDType">
+    <xsd:restriction base="xsd:string">
+      <xsd:pattern value="[0-9]{6}-[0-9A-Z]{6}"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+  <xsd:simpleType name="DocumentFunctionCodeType">
+    <xsd:restriction base="clmebIX00009:DocumentFunctionCodeContentType"/>
+  </xsd:simpleType>
+  <xsd:simpleType name="DocumentIdentifierType">
+    <xsd:restriction base="xsd:string">
+      <xsd:maxLength value="35"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+  <xsd:simpleType name="MeasureUnit">
+    <xsd:restriction base="rsm:MeasurementUnitCodeType">
+      <xsd:pattern value="KWH"/>
+      <xsd:pattern value="K3"/>
+      <xsd:pattern value="KVR"/>
+      <xsd:pattern value="KWT"/>
+      <xsd:pattern value="KW1"/>
+      <xsd:pattern value="KW2"/>
+      <xsd:pattern value="KW3"/>
+      <xsd:pattern value="HM1"/>
+      <xsd:pattern value="HM2"/>
+      <xsd:pattern value="TQH"/>
+      <xsd:pattern value="TQD"/>
+      <xsd:pattern value="VPC"/>
+      <xsd:pattern value="MOL"/>
+      <xsd:pattern value="GP"/>
+      <xsd:pattern value="CEL"/>
+      <xsd:pattern value="BAR"/>
+      <xsd:pattern value="KWN"/>
+      <xsd:pattern value="MTQ"/>
+      <xsd:pattern value="NM3"/>
+      <xsd:pattern value="Q40"/>
+      <xsd:pattern value="ZSZ"/>
+      <xsd:pattern value="KVT"/>
+      <xsd:pattern value="LL"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+  <xsd:simpleType name="Status">
+    <xsd:restriction base="rsm:DocumentFunctionCodeType">
+      <xsd:pattern value="9"/>
+      <xsd:pattern value="5"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+  <xsd:simpleType name="MeasurementUnitCodeType">
+    <xsd:union memberTypes="clm6Recommendation20:MeasurementUnitCommonCodeContentType clmVSE00039:MeasurementUnitCommonCodeContentType"/>
+  </xsd:simpleType>
+  <xsd:simpleType name="Role">
+    <xsd:restriction base="rsm:BusinessRoleCodeType">
+      <xsd:pattern value="CEM"/>
+      <xsd:pattern value="DDQ"/>
+      <xsd:pattern value="DEA"/>
+      <xsd:pattern value="DEC"/>
+      <xsd:pattern value="PQ"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+  <xsd:simpleType name="SequencePositionType">
+    <xsd:restriction base="xsd:positiveInteger">
+      <xsd:totalDigits value="5"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+  <xsd:simpleType name="TypeOfServiceTransaction">
+    <xsd:restriction base="xsd:string"/>
+  </xsd:simpleType>
+</xsd:schema>

@@ -8,6 +8,7 @@ import { useToast } from '../lib/toast'
 import { queryKeys } from '../lib/api/queryKeys'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
 import { ACCOUNT_TABS, resolveAccountTab, type AccountTab } from '../features/account/accountTabs'
+import { TeamsSection } from '../features/account/TeamsSection'
 import { TokensSection } from '../features/account/TokensSection'
 import { LinkedAccountsCard } from '../features/account/LinkedAccountsCard'
 import { PasswordCard } from '../features/account/PasswordCard'
@@ -18,9 +19,10 @@ import { PageHeader } from '../components/PageHeader'
 import { Notice } from '../components/Notice'
 
 /**
- * The signed-in user's own account, in three tabs: Profile (who you are),
- * Security (how you sign in: password, two-factor, linked providers) and
- * Tokens & keys (API keys, analytics tokens, energy data tokens). The tab lives in `?tab=` so a link — the enrolment
+ * The signed-in user's own account, in four tabs: Profile (who you are),
+ * Security (how you sign in), Tokens & keys (API keys, analytics and energy
+ * data tokens) and Teams (membership and administration).
+ * The tab lives in `?tab=` so a link — the enrolment
  * gate's, an OAuth return — can land on the right one.
  */
 export function AccountProfilePage() {
@@ -88,7 +90,12 @@ export function AccountProfilePage() {
                     <AppTabs.Tab value="profile">{t('account.tabs.profile')}</AppTabs.Tab>
                     <AppTabs.Tab value="security">{t('account.tabs.security')}</AppTabs.Tab>
                     <AppTabs.Tab value="tokens">{t('account.tabs.tokens')}</AppTabs.Tab>
+                    <AppTabs.Tab value="teams">{t('teams.title')}</AppTabs.Tab>
                 </AppTabs.List>
+
+                <AppTabs.Panel value="teams">
+                    {activeTab === 'teams' && <TeamsSection key={user?.id} />}
+                </AppTabs.Panel>
 
                 <AppTabs.Panel value="profile">
                     <div style={{ maxWidth: '520px' }}>

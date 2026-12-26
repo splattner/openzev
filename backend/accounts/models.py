@@ -35,7 +35,7 @@ class UserRole(models.TextChoices):
 
 class OpenZevUserManager(UserManager):
     def create_superuser(self, username, email=None, password=None, **extra_fields):
-        # Keep Django superuser flags and OpenZEV role in sync.
+        # Keep Django superuser flags and openZEV role in sync.
         extra_fields.setdefault("role", UserRole.ADMIN)
         if extra_fields.get("role") != UserRole.ADMIN:
             raise ValueError("Superuser must have role='admin'.")
@@ -127,6 +127,7 @@ class User(AbstractUser):
 
             validate_account_login(self, field=self._privilege_field())
 
+    @transaction.atomic
     def save(self, *args, **kwargs):
         # Profile saves must not restore retired credentials or session state.
         # Django sets _password only for an intentional set_password(), not a load.
@@ -142,6 +143,12 @@ class User(AbstractUser):
                 kwargs["update_fields"].extend(["password", "password_from_participant_link"])
         privilege_fields = {"role", "is_superuser", "may_create_zev"}
         update_fields = kwargs.get("update_fields")
+        if not self._state.adding and self.is_admin and (
+            update_fields is None or {"role", "is_superuser"}.intersection(update_fields)
+        ):
+            type(self).objects.locked().get(pk=self.pk)
+            if self.team_memberships.exists():
+                raise ValidationError({"role": "Remove this account from its teams before making it an admin."})
         if not self.independent_login_required and (self.is_admin or self.may_create_zev) and (
             self._state.adding or update_fields is None or privilege_fields.intersection(update_fields)
         ):
@@ -287,17 +294,11 @@ TOTP_VALID_WINDOW = 1
 
 
 class TotpDevice(models.Model):
-    """A user's authenticator-app second factor (RFC 6238 TOTP).
+    """Each account can register one authenticator app (RFC 6238 TOTP)
+    and multiple passkeys (``WebAuthnCredential``).
 
-    One device per user — a second authenticator app is not a meaningfully
-    different factor, and the multi-device handling it would need is not
-    worth the surface. Compare ``WebAuthnCredential`` (spec §4.2, added in a
-    later PR), which deliberately does allow several per user.
-
-    The secret is the one field in this feature that needs *reversible*
-    encryption: verification recomputes the code from it, so it cannot be
-    hashed the way ``ApiKey`` or ``MfaRecoveryCode`` are. See
-    ``accounts.mfa_crypto`` and ADR 0021 for why the key is not ``SECRET_KEY``.
+    Verification recomputes codes from the secret, so it needs reversible
+    encryption. See ``accounts.mfa_crypto`` and ADR 0021 for key separation.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -600,6 +601,7 @@ class FeatureFlag(models.Model):
     PARTICIPANT_GEOCODING_ENABLED = "participant_geocoding_enabled"
     MCP_SERVER_ENABLED = "mcp_server_enabled"
     SUPPLEMENTARY_ENERGY_DATA_ENABLED = "supplementary_energy_data_enabled"
+    PRICE_FEED_ENABLED = "price_feed_enabled"
     ANALYTICS_TOKENS_ENABLED = "analytics_tokens_enabled"
     LIVE_ENERGY_DATA_ENABLED = "live_energy_data_enabled"
 
@@ -805,12 +807,14 @@ class OAuthState(models.Model):
 class OAuthExchangeCode(models.Model):
     """Very short-lived one-time code the frontend exchanges for JWT tokens."""
 
+    TTL = timedelta(seconds=60)
+
     code = models.CharField(max_length=64, unique=True, db_index=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def is_valid(self) -> bool:
-        return timezone.now() < self.created_at + timedelta(seconds=60)
+        return timezone.now() < self.created_at + self.TTL
 
 
 class VatRate(models.Model):
@@ -876,9 +880,17 @@ FeatureFlag.register(
     FeatureFlag.MCP_SERVER_ENABLED,
     default=False,
     description=(
-        "Allow AI assistants to read OpenZEV data through the MCP endpoint (/api/v1/mcp/) "
+        "Allow AI assistants to read openZEV data through the MCP endpoint (/api/v1/mcp/) "
         "using a user's API key. Answers are sent to the assistant's LLM provider, "
         "which may be a third party outside Switzerland."
+    ),
+)
+FeatureFlag.register(
+    FeatureFlag.PRICE_FEED_ENABLED,
+    default=False,
+    description=(
+        "Allow members of every enabled community to issue tokens for its electricity prices. "
+        "Tokens cannot access meter readings."
     ),
 )
 FeatureFlag.register(
@@ -887,7 +899,7 @@ FeatureFlag.register(
     description=(
         "Let managers and participants create read-only analytics tokens, so tools such as "
         "Grafana can read their metering data from /api/v1/analytics/series/. The data leaves "
-        "OpenZEV to wherever that tool runs."
+        "openZEV to wherever that tool runs."
     ),
 )
 

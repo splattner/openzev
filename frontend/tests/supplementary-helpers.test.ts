@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-    connectionPointSource,
     grossRate,
     hasCapability,
     historyEligible,
@@ -111,7 +110,7 @@ describe('live endpoint and eligibility helpers', () => {
         expect(hasCapability({ eligible_capabilities: [] })).toBe(false)
     })
 
-    it('picks the history and the live source of a point, and the connection point source of a ZEV', () => {
+    it('picks the history and the live source of a point', () => {
         const base = { zev: 'z1', target: 'metering_point' as const, provides_history: false, provides_live: false }
         const history = { ...base, id: 'h', metering_point: 'mp-1', provides_history: true }
         const live = { ...base, id: 'l', metering_point: 'mp-1', provides_live: true }
@@ -123,7 +122,5 @@ describe('live endpoint and eligibility helpers', () => {
         expect(sourceFor(sources, 'mp-1', 'live')?.id).toBe('l')
         expect(sourceFor(sources, 'mp-3', 'live')).toBeUndefined()
         expect(sourceFor(undefined, 'mp-1', 'live')).toBeUndefined()
-        expect(connectionPointSource(sources, 'z1')?.id).toBe('c')
-        expect(connectionPointSource(sources, 'z2')).toBeUndefined()
     })
 })

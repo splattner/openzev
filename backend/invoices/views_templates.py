@@ -1,8 +1,4 @@
-"""Admin PDF and email template APIs.
-
-ZEV owners may read the invoice-email fallback; other reads and all mutations
-require admin access. Routes are defined in ``invoices/urls.py``.
-"""
+"""Admin PDF and email template APIs."""
 
 import hashlib
 import logging
@@ -22,30 +18,9 @@ from accounts.permissions import IsAdmin, HasZevAccess
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
 
-from .field_catalog import email_field_catalog, pdf_field_catalog
+from .field_catalog import PDF_SAMPLE_CONTEXTS, email_field_catalog, pdf_field_catalog
 from .models import EMAIL_TEMPLATE_DEFAULTS, INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE, EmailTemplate, PdfTemplate
 from .pdf_render import render_pdf
-from .template_context import (
-    build_sample_annual_statement_context,
-    build_sample_contract_context,
-    build_sample_credit_note_context,
-    build_sample_invoice_context,
-)
-
-# Template type → sample-context builder. The preview endpoint and PATCH
-# validation share this mapping; ``template_type`` is supplied per URL.
-SAMPLE_CONTEXTS = {
-    "contract": build_sample_contract_context,
-    "annual_statement": build_sample_annual_statement_context,
-    "credit_note": build_sample_credit_note_context,
-}
-
-# Preview accepts exactly these template_type values. The PATCH save path
-# keeps the helper's invoice fallback (its template_type arrives from fixed
-# URL routes), but the preview reads template_type from the request body,
-# where an unknown value must not silently render the invoice sample
-# context (nor flow into the Content-Disposition filename).
-PREVIEW_TEMPLATE_TYPES = frozenset(SAMPLE_CONTEXTS) | {"invoice"}
 
 # Shared content cap for the whole-document template endpoints: the stateless
 # preview and the persisted PATCH both feed the same WeasyPrint pipeline, so a
@@ -71,7 +46,7 @@ def _render_with_sample_context(template_type: str, content: str, *, strict: boo
     Used by the PATCH save path (``PdfTemplateView.patch``) so a broken
     template or a context-key drift is rejected at edit time instead of
     failing at document-render time. The preview endpoint validates
-    ``template_type`` against ``PREVIEW_TEMPLATE_TYPES`` before calling this
+    ``template_type`` against ``PDF_SAMPLE_CONTEXTS`` before calling this
     helper, so unknown types never reach here.
 
     In ``strict`` mode (save-time validation) the template renders through the
@@ -89,7 +64,7 @@ def _render_with_sample_context(template_type: str, content: str, *, strict: boo
     failures are not caught at save time. Both surfaces are handled by the
     preview endpoint and at document-render time instead.
     """
-    build_context = SAMPLE_CONTEXTS.get(template_type, build_sample_invoice_context)
+    build_context = PDF_SAMPLE_CONTEXTS[template_type]
     if not strict:
         return Template(content).render(Context(build_context()))
     strict_engine = engines["strict-validation"]
@@ -119,14 +94,7 @@ def _is_stale(record, template_name: str) -> bool:
 
 
 class _AdminTemplateView(APIView):
-    """Base class for admin-only template endpoints.
-
-    ``EmailTemplateView`` overrides :meth:`get_permissions` for invoice-email
-    GET so ZEV owners can read their global fallback. Subclasses that want a DENIED audit
-    event when a non-admin is turned away override :meth:`denial_audit`; the
-    event is then written for them, rather than by a hand-rolled permission
-    check in each handler.
-    """
+    """Require admin access by default. Override denial_audit to log denied requests."""
 
     permission_classes = [IsAdmin]
 
@@ -254,9 +222,6 @@ class PdfTemplatePreviewView(_AdminTemplateView):
     no tenant scoping. Content is capped to bound WeasyPrint work.
     """
 
-    # Content is capped at MAX_TEMPLATE_CHARS (module constant) to bound
-    # WeasyPrint work — same cap as the PATCH save path.
-
     def perform_content_negotiation(self, request, force=False):
         """Fall back to the default renderer instead of answering 406 when the
         client's Accept header matches no DRF renderer (the browser preview
@@ -276,7 +241,7 @@ class PdfTemplatePreviewView(_AdminTemplateView):
 
         if not isinstance(content, str) or not content.strip():
             return Response({"error": "Template content is required."}, status=status.HTTP_400_BAD_REQUEST)
-        if not isinstance(template_type, str) or template_type not in PREVIEW_TEMPLATE_TYPES:
+        if not isinstance(template_type, str) or template_type not in PDF_SAMPLE_CONTEXTS:
             return Response({"error": "Unsupported template type."}, status=status.HTTP_400_BAD_REQUEST)
         if len(content) > MAX_TEMPLATE_CHARS:
             return Response(
@@ -328,12 +293,11 @@ class EmailTemplateListView(_AdminTemplateView):
 
 
 class EmailTemplateView(_AdminTemplateView):
-    """Read, customise or reset a single email template.
+    """Read, customise or reset a global email template.
 
-    GET    — admins may read all global templates; ZEV owners may read the
-             invoice-email fallback and field catalog for their per-ZEV editor.
-    PATCH  — admins save subject/body to the database.
-    DELETE — admins remove the DB override, reverting to the hardcoded default.
+    ZEV managers and viewers can read the invoice email fallback and field
+    catalog. All other reads and all changes require admin access. Deleting
+    an override restores the built-in default.
     """
 
     def get_permissions(self):
@@ -342,9 +306,7 @@ class EmailTemplateView(_AdminTemplateView):
         return super().get_permissions()
 
     def denial_audit(self, request) -> dict | None:
-        # Only the invoice_email GET is open to ZEV owners (see
-        # get_permissions); read denials are expected 403s, not governance
-        # events — unlike the PDF views, which historically audit reads.
+        # For email templates we audit denied changes only. PDF views also audit reads.
         if request.method == "GET":
             return None
         template_key = str(self.kwargs.get("template_key") or "")
@@ -380,10 +342,7 @@ class EmailTemplateView(_AdminTemplateView):
         if error:
             return error
         record = EmailTemplate.objects.filter(template_key=template_key).first()
-        # The invoice email ships in four languages; a ZEV owner's editor asks
-        # for the one its community invoices in (``?language=``) so "use the
-        # platform default" never shows or sends another language. An override
-        # is one text for all of them.
+        # Use the community's invoice language for the default. An override applies to all languages.
         language = request.query_params.get("language")
         if template_key == "invoice_email" and language in INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE:
             defaults = INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE[language]

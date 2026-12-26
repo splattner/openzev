@@ -10,16 +10,9 @@ import { LiveEnergyCard } from './LiveEnergyCard'
 import { LivePointsTable } from './LivePointsTable'
 
 /**
- * The "Right now" part of My energy system: the live card and, for managers, viewers and admins, the
- * per-point table. Polling (the snapshot every 15 s) happens only while this is mounted; the first request
- * does not wait for the flag (the server answers 404 while the feature is off). Without live data it says so compactly and points to the setup; the
- * rest of the page (own history) does not depend on it.
+ * A disabled live feed returns 404 on the first request. Participant history remains available.
  */
-export function LiveEnergyView({ zevId, points = true }: {
-    zevId: string | undefined
-    /** Whether the per-point table follows the card; My energy system puts it after the views (`LivePointsView`). */
-    points?: boolean
-}) {
+export function LiveEnergyView({ zevId }: { zevId: string | undefined }) {
     const { t } = useTranslation()
     const { isZevScope, canManage } = useCommunityAccess()
     const enabledQuery = useLiveEnabled()
@@ -40,8 +33,8 @@ export function LiveEnergyView({ zevId, points = true }: {
     if (enabledQuery.isPending || !zevId || snapshot === undefined) return <PageSkeleton variant="kpiRow" />
     if (snapshot === null) return <Notice tone="warning">{t('pages.live.unavailable')}</Notice>
     if (!state) {
-        // Only who can act gets a button: a manager connects the community's source, a participant their own,
-        // and a viewer is told who can (UI patterns §10.3 rule 1).
+        // Managers connect community sources and participants connect their own. Viewers get
+        // guidance only.
         const role = canManage ? 'manager' : isZevScope ? 'viewer' : 'participant'
         return (
             <EmptyState
@@ -66,7 +59,6 @@ export function LiveEnergyView({ zevId, points = true }: {
                     <Link className="text-link" to="/me/metering-points">{t('myEnergy.connectLive')}</Link>
                 </p>
             )}
-            {points && snapshot.points && snapshot.points.length > 0 && <LivePointsTable points={snapshot.points} />}
         </>
     )
 }

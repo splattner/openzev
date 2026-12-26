@@ -1,24 +1,16 @@
-"""
-Preview and apply endpoints for the VSE/AES tariff import.
+"""Preview and apply VSE/AES tariff imports.
 
-Two steps on purpose. A grid operator's document describes every customer
-group it serves — the example this was built against carries 23 published
-tariffs and yields 35 OpenZEV candidates — of which a given ZEV needs three or
-four. Writing tariffs straight from a URL would quietly reprice every invoice
-the community issues, so nothing is created until the user has seen each
-candidate, its status against what already exists, and what could not be
-represented.
-
-The apply step re-fetches and re-parses the document rather than accepting
-tariff data from the client: the browser sends back only which candidates were
-ticked, plus the digest of the document it was shown, so a document that
-changed between the two steps is refused instead of half-applied.
+An operator publishes tariffs for many customer groups. Preview the
+candidates, conflicts and unsupported entries before writing any tariffs.
+Apply fetches the document again and rejects a changed digest with 409.
+The client selects candidates and options, while prices come from the
+operator's document.
 """
 from __future__ import annotations
 
 import logging
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
@@ -31,6 +23,7 @@ from audit.models import AuditActionCategory
 from audit.services import record_audit_event
 from config.logging import Event
 from zev import access
+from zev.grid_operators import load_grid_operators
 from zev.models import Zev
 from zev.scoping import assert_zev_not_disabled
 
@@ -38,6 +31,7 @@ from .importers.planner import PlannedCandidate, Selection, apply_import, plan_i
 from .importers.remote import TariffFetchError, fetch_tariff_document
 from .errors import TariffErrorResponseMixin, error_detail, exception_detail
 from .importers.vse_json import ParsedDocument, TariffDocumentError, parse_document
+from .reference.elcom import standard_references
 from .serializers import (
     VseTariffImportApplyRequestSerializer,
     VseTariffImportPreviewRequestSerializer,
@@ -119,6 +113,7 @@ def _candidate_payload(planned: PlannedCandidate) -> dict:
         "source_customer_type": candidate.source_customer_type,
         "source_voltage_level": candidate.source_voltage_level,
         "standard_basegroup": candidate.standard_basegroup,
+        "unrestricted_rate": candidate.unrestricted_rate,
         "dynamic_url": candidate.dynamic_url,
         "status": planned.status,
         "detail": planned.detail,
@@ -133,6 +128,29 @@ def _candidate_payload(planned: PlannedCandidate) -> dict:
     }
 
 
+def _preview_references(zev: Zev, url: str, document: ParsedDocument):
+    references = standard_references(zev.grid_operator_elcom_id, zev.postal_code)
+    if not references:
+        return []
+    # VSE dsoNumber and ElCom IDs are unrelated. A registered direct URL
+    # can rule out the saved operator, but cannot establish a site match.
+    try:
+        providers = {
+            op["id"] for op in load_grid_operators()["operators"]
+            if op["tariff_url_is_direct"] and op["tariff_url"] == url
+        }
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if providers and zev.grid_operator_elcom_id not in providers:
+        return []
+    return [
+        ref for ref in references if any(
+            row.valid_from.year <= ref.year and (row.valid_to is None or ref.year <= row.valid_to.year)
+            for row in document.candidates
+        )
+    ]
+
+
 class VseTariffImportPreviewView(TariffErrorResponseMixin, APIView):
     """Fetch the operator's document and report what importing it would do."""
 
@@ -142,7 +160,7 @@ class VseTariffImportPreviewView(TariffErrorResponseMixin, APIView):
 
     @extend_schema(
         request=VseTariffImportPreviewRequestSerializer,
-        responses=VseTariffImportPreviewSerializer,
+        responses={200: VseTariffImportPreviewSerializer},
     )
     def post(self, request):
         payload = VseTariffImportPreviewRequestSerializer(data=request.data)
@@ -162,6 +180,7 @@ class VseTariffImportPreviewView(TariffErrorResponseMixin, APIView):
                 "source_url": url,
                 "document_digest": digest,
                 "candidates": [_candidate_payload(item) for item in planned],
+                "elcom_references": _preview_references(zev, url, document),
                 "errors": document.errors,
             }).data
         )
@@ -176,7 +195,10 @@ class VseTariffImportApplyView(TariffErrorResponseMixin, APIView):
 
     @extend_schema(
         request=VseTariffImportApplyRequestSerializer,
-        responses=VseTariffImportResultSerializer,
+        responses={
+            200: OpenApiResponse(VseTariffImportResultSerializer, description="Import finished without creating tariffs."),
+            201: OpenApiResponse(VseTariffImportResultSerializer, description="Import created one or more tariffs."),
+        },
     )
     def post(self, request):
         payload = VseTariffImportApplyRequestSerializer(data=request.data)

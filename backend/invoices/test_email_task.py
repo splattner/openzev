@@ -1,26 +1,24 @@
-"""Failure-path and EmailLog coverage for ``send_invoice_email_task``.
-
-The existing email tests in ``tests.py`` only cover the happy path (an email
-lands in the outbox). These tests cover the branches that matter operationally:
-the no-recipient skip, the missing-invoice guard, the FAILED branch + retry, the
-EmailLog status records, and the APPROVED→SENT transition.
-"""
+"""Email delivery, skipped sends, failure logs, retries and invoice status transitions."""
 
 from datetime import date
 from decimal import Decimal
 import json
 import logging
+from smtplib import SMTPDataError
 from unittest import mock
 
 import pytest
 from django.core.files.base import ContentFile
+from django.utils import timezone
 
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
 from config.logging import Event, SafeFormatter
 from invoices.models import EmailLog, EmailTemplate, Invoice, InvoiceStatus
 from invoices.pdf import InvoicePdfSupersededError
 from invoices.tasks import send_invoice_email_task
+from invoices.workflow import InvoicePaymentError
 from testing import factories
+from zev.models import Participant
 
 pytestmark = pytest.mark.django_db
 
@@ -95,6 +93,28 @@ def test_deletion_during_pdf_generation_skips_email(mailoutbox):
     assert not EmailLog.objects.filter(invoice=invoice).exists()
 
 
+@pytest.mark.parametrize("archive_at", ["before_task", "during_render", "during_failed_render"])
+def test_archived_membership_skips_retry_without_logging_the_recipient(mailoutbox, archive_at):
+    invoice = factories.InvoiceFactory(status=InvoiceStatus.PAID)
+
+    def archive(*args):
+        Participant.objects.filter(pk=invoice.participant_id).update(anonymized_at=timezone.now(), user=None)
+        if archive_at == "during_failed_render":
+            raise InvoicePaymentError("Invalid payment reference.")
+
+    if archive_at == "before_task":
+        archive()
+    with mock.patch("invoices.pdf.save_invoice_pdf", side_effect=archive):
+        send_invoice_email_task.run(str(invoice.pk), "old@example.com")
+
+    event = AuditEvent.objects.get(action_type="invoice.email_task")
+    assert event.status == AuditEventStatus.DENIED
+    assert event.metadata_json["reason"] == "already_anonymized"
+    assert "old@example.com" not in str((event.summary, event.metadata_json))
+    assert not mailoutbox
+    assert not EmailLog.objects.filter(invoice=invoice).exists()
+
+
 def test_no_recipient_skips_and_logs_failed(mailoutbox):
     participant = factories.ParticipantFactory(email="")
     invoice = factories.InvoiceFactory(
@@ -143,17 +163,21 @@ def test_send_failure_marks_log_failed_and_retries():
 
     # Force the send to fail and the retry to raise so we can assert on it.
     with mock.patch(
-        "invoices.tasks.EmailMessage.send", side_effect=RuntimeError("smtp down")
+        "invoices.tasks.EmailMessage.send", side_effect=SMTPDataError(451, b"smtp down")
     ), mock.patch.object(
         send_invoice_email_task, "retry", side_effect=RuntimeError("retried")
     ) as retry_mock:
         with pytest.raises(RuntimeError):
             send_invoice_email_task.run(str(invoice.pk), "recipient@example.com")
 
-    retry_mock.assert_called_once()
-    log = EmailLog.objects.get(invoice=invoice)
-    assert log.status == EmailLog.Status.FAILED
+    log = EmailLog.objects.get(invoice=invoice, status=EmailLog.Status.FAILED)
     assert "smtp down" in log.error_message
+    # The next attempt is on record while it waits, so a manual send replaces it.
+    waiting = EmailLog.objects.get(invoice=invoice, status=EmailLog.Status.PENDING)
+    assert waiting.send_started_at is None
+    retry_mock.assert_called_once_with(
+        exc=mock.ANY, countdown=60, args=(str(invoice.pk), "recipient@example.com", str(waiting.pk)), kwargs={},
+    )
 
     invoice.refresh_from_db()
     # Status must NOT advance to SENT on failure.

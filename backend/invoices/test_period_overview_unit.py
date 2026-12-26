@@ -23,7 +23,7 @@ def _reading(mp, day_date):
         timestamp=datetime(day_date.year, day_date.month, day_date.day, 0, 0, tzinfo=timezone.utc),
         energy_kwh=Decimal("1.0000"),
         direction=ReadingDirection.IN,
-        resolution=ReadingResolution.FIFTEEN_MIN,
+        resolution=ReadingResolution.DAILY,
     )
 
 
@@ -154,7 +154,6 @@ class ComputePeriodOverviewTests(TestCase):
         mp = self._mp("CH-UNIT-PARTGAP")
         self._assign(mp, p, valid_from=date(2026, 3, 10), valid_to=date(2026, 3, 20))
         _fill_readings(mp, date(2026, 3, 10), date(2026, 3, 20))
-        # Delete March 15 reading
         MeterReading.objects.filter(
             metering_point=mp,
             timestamp__date=date(2026, 3, 15),
@@ -178,6 +177,17 @@ class ComputePeriodOverviewTests(TestCase):
         rows = self._run()
         self.assertIsNotNone(rows[0]["invoice"])
         self.assertEqual(rows[0]["invoice"]["id"], str(inv.id))
+
+    def test_reversed_membership_keeps_the_draft_without_regeneration(self):
+        participant = make_participant(self.zev)
+        draft = make_invoice(self.zev, participant, period=(self.period_start, self.period_end))
+        self.zev.participants.filter(pk=participant.pk).update(
+            valid_from=self.period_end, valid_to=self.period_start,
+        )
+
+        row, = self._run()
+        self.assertEqual(row["invoice"]["id"], str(draft.pk))
+        self.assertIsNone(row["generation_eligibility"])
 
     def test_invoice_not_included_for_different_period(self):
         p = make_participant(self.zev, first="Wrong", last="Period")

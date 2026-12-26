@@ -1,3 +1,4 @@
+import { filenameFromDisposition } from '../downloadBlob'
 import type { TransferSection, TransferSectionName } from '../../features/zev/transferSections'
 import type { ApiDiagnostic, ZevArchiveImportResult } from '../../types/api'
 import { api } from './client'
@@ -65,12 +66,6 @@ export async function importZevArchive(
   }
   const { data } = await api.post<ZevArchiveImportResult>('/zev/zevs/import-archive/', body)
   return data
-}
-
-function filenameFromDisposition(header: unknown): string | null {
-  if (typeof header !== 'string') return null
-  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header)
-  return match ? decodeURIComponent(match[1]) : null
 }
 
 /**

@@ -20,7 +20,8 @@ from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.utils.text import slugify
-from config.net import check_public_host
+from config.logging import Event
+from config.net import ProxyRequiredError, build_pinned_opener, resolve_destination
 from rest_framework import generics, status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -166,12 +167,12 @@ class _NoOAuthRedirects(urllib.request.HTTPRedirectHandler):
 
 def _open_oauth_json(req: urllib.request.Request) -> dict:
     """Validate the endpoint, refuse redirects, and read a bounded JSON object."""
-    check_public_host(
+    req.destination = resolve_destination(
         req.full_url,
         allowed_schemes={"https", "http"} if settings.DEBUG else {"https"},
         allow_private=settings.OAUTH_ALLOW_PRIVATE_HOSTS,
     )
-    opener = urllib.request.build_opener(_NoOAuthRedirects)
+    opener = build_pinned_opener(_NoOAuthRedirects)
     with opener.open(req, timeout=10) as resp:
         payload = resp.read(MAX_OAUTH_RESPONSE_BYTES + 1)
     if len(payload) > MAX_OAUTH_RESPONSE_BYTES:
@@ -434,8 +435,11 @@ def oauth_callback(request, provider_slug: str):
             raise ValueError("OAuth access_token must be a nonempty string.")
         user_info = _fetch_user_info(provider, access_token)
         provider_uid, email, first_name, last_name = _parse_user_info(user_info)
-    except Exception:
-        logger.exception("OAuth token exchange failed for provider %s", provider_slug)
+    except Exception as exc:
+        if isinstance(exc, ProxyRequiredError):
+            logger.error(Event.OAUTH_EXCHANGE_FAILED, extra={"error_code": "proxy_required"})
+        else:
+            logger.exception(Event.OAUTH_EXCHANGE_FAILED)
         _record_login_failure(request, provider_slug, "token_exchange_failed")
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=token_exchange_failed")
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Invoice, InvoicePeriodParticipantRow } from '../src/types/api'
-import { filterInvoiceRows, invoiceRowCounts } from '../src/features/invoices/invoiceRowFilters'
-import { invoiceRowIssues, invoiceRowProgress, repeatedParties } from '../src/features/invoices/invoiceRowState'
+import { createSearch } from '../src/lib/search'
+import { filterInvoiceRows, invoiceRowCounts, searchInvoiceRows } from '../src/features/invoices/invoiceRowFilters'
+import { invoiceRowIssues, invoiceRowProgress } from '../src/features/invoices/invoiceRowState'
+import { repeatedParties } from '../src/lib/participantFormat'
 
 const invoice: Invoice = {
     id: 'i1', invoice_number: 'INV-1', zev: 'z1', zev_name: 'Community A', participant: 'p1', participant_name: 'Anna',
@@ -32,7 +34,50 @@ const ids = (list: InvoicePeriodParticipantRow[]) => list.map((row) => row.parti
 const states = (row: InvoicePeriodParticipantRow) =>
     Object.fromEntries((invoiceRowProgress(row) ?? []).map(({ step, state }) => [step, state]))
 
+const search = (period: InvoicePeriodParticipantRow[], term: string) =>
+    searchInvoiceRows(period, createSearch(term), repeatedParties(period.map(row => row.party_id)))
+
 describe('invoice row filters', () => {
+    it('matches visible names and invoice references in any order, ignoring case and accents', () => {
+        const period = [
+            { ...base, participant_name: 'Léa Müller', participant_name_addition: 'Joël',
+                invoice: { ...invoice, replaces: [{ id: 'replaced', invoice_number: 'R-922' }] } },
+            rows[4],
+        ]
+        expect(search(period, '  ')).toBe(period)
+        expect(ids(search(period, 'joel   INV-1 muller'))).toEqual(['p1'])
+        expect(ids(search(period, 'r-922 lea'))).toEqual(['p1'])
+        expect(ids(search(period, 'old'))).toEqual(['p5'])
+        expect(search(period, 'anna@example.test')).toEqual([])
+    })
+
+    it('distinguishes multiple participations by their meter labels and missing meter IDs', () => {
+        const period = [
+            { ...base, metering_point_labels: ['Wohnung 4'] },
+            { ...rows[3], metering_point_labels: ['Tiefgarage'], missing_meter_ids: ['CH-456'] },
+        ]
+        expect(ids(search(period, 'wohnung'))).toEqual(['p1'])
+        expect(ids(search(period, 'anna garage ch-45'))).toEqual(['p4'])
+    })
+
+    it('only indexes the references and meter information displayed on the row', () => {
+        const row: InvoicePeriodParticipantRow = {
+            ...base,
+            invoice: { ...invoice, replaces: [
+                { id: 'r1', invoice_number: 'FIRST' }, { id: 'r2', invoice_number: 'SECOND' },
+            ] },
+            generation_eligibility: { state: 'blocked', invoice_id: 'other', invoice_number: 'BLOCKER' },
+            metering_point_labels: ['Garage'],
+            missing_meter_details: [{ meter_id: 'CH-123', missing_days: 1, partial_days: 0 }],
+            missing_meter_ids: ['CH-456'],
+        }
+        expect(search([row], 'FIRST CH-123')).toEqual([row])
+        for (const hidden of ['SECOND', 'BLOCKER', 'Garage', 'CH-456']) {
+            expect(search([row], hidden), hidden).toEqual([])
+        }
+        expect(search([{ ...row, invoice: null }], 'BLOCKER')).toHaveLength(1)
+    })
+
     it('keeps reading corrections in Issues even after payment', () => {
         const corrected = { ...base, invoice: { ...invoice, status: 'paid', needs_data_review: true } }
         expect(invoiceRowCounts([corrected]).issues).toBe(1)
@@ -84,6 +129,12 @@ describe('invoice row state', () => {
         const approved = { ...base, invoice: { ...invoice, status: 'approved' } }
         expect(states({ ...approved, invoice: { ...approved.invoice, last_email_status: 'pending' } }).sent).toBe('active')
         expect(states({ ...approved, invoice: { ...approved.invoice, last_email_status: 'failed' } }).sent).toBe('issue')
+        // Delivery unknown asks for a decision until the invoice is marked as sent or sent again.
+        const undecided = { ...approved, invoice: { ...approved.invoice, last_email_status: 'unknown' as const } }
+        expect(states(undecided).sent).toBe('issue')
+        expect(invoiceRowIssues(undecided)).toContain('deliveryUnknown')
+        expect(invoiceRowIssues(undecided, { sending: true })).not.toContain('deliveryUnknown')
+        expect(invoiceRowIssues({ ...undecided, invoice: { ...undecided.invoice, status: 'sent' } })).toEqual([])
         // The annotation wins over older logs; logs answer when it is missing.
         expect(states({ ...base, invoice: { ...invoice, last_email_status: 'failed', email_logs: [{ status: 'sent' } as never] } }).sent).toBe('issue')
         expect(states({ ...base, invoice: { ...invoice, email_logs: [
@@ -180,7 +231,6 @@ describe('invoice step reasons', () => {
 
 describe('repeated parties', () => {
     it('finds the parties holding more than one row', () => {
-        const party = (id: string, partyId: string) => ({ ...base, participant_id: id, party_id: partyId })
-        expect([...repeatedParties([party('a', 'x'), party('b', 'y'), party('c', 'x'), party('d', 'z'), party('e', 'w')])]).toEqual(['x'])
+        expect([...repeatedParties(['x', 'y', 'x', 'z', undefined, undefined])]).toEqual(['x'])
     })
 })

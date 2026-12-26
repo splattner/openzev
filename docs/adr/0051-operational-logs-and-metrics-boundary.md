@@ -1,6 +1,6 @@
 # ADR 0051: Separate correlated application logs from private aggregate metrics
 
-- Status: Accepted
+- Status: Accepted, exporter placement amended by [ADR 0053](0053-instance-metrics-exporter.md)
 - Date: 2026-12-12
 
 ## Context

@@ -173,6 +173,16 @@ describe('ZevEnergySources', () => {
         expect(api.updateSupplementarySource).toHaveBeenCalledWith('src-part', { enabled: false })
     })
 
+    it('keeps an anonymised participant’s source disconnected', async () => {
+        api.listSupplementarySources.mockResolvedValue([participantSource({
+            enabled: false, status: 'disabled', participant_anonymized_at: '2026-07-02T10:00:00Z',
+        })])
+        const view = await mount()
+        await open(view, 'src-part')
+        expect(view.container.textContent).toContain('supplementary.archivedNote')
+        expect(labels(view.container)).toEqual(['supplementary.actions.deleteData', 'supplementary.actions.remove'])
+    })
+
     it('says where participants connect their own, as a link only for a manager who has that page', async () => {
         // No meter of their own: the place is named in plain text, because the manager cannot go there.
         const plain = await mount()

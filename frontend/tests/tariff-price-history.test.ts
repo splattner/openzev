@@ -58,6 +58,16 @@ function series(versions: TariffVersion[], overrides: Partial<TariffSeries> = {}
   }
 }
 
+it('prices a percentage tariff from the first high band in API order, not the one the page lists first', () => {
+  const grid = series([version('2026-01-01', null, { energy_type: 'grid', periods: [
+    { ...period('high', '0.36'), months: '1,2,3,10,11,12' }, { ...period('high', '0.22'), months: '4,5,6,7,8,9' },
+  ] })], { energy_type: 'grid' })
+  const local = series([version('2026-01-01', null, { billing_mode: 'percentage_of_energy', periods: [pctPeriod('flat', '50')] })],
+    { billing_mode: 'percentage_of_energy' })
+
+  expect(buildPriceHistory(local, [grid], TODAY).points[0].values.flat).toBe(0.18)
+})
+
 describe('buildPriceHistory — energy tariffs', () => {
   it('emits one boundary per version plus a terminal point for the last step', () => {
     const history = buildPriceHistory(series([

@@ -85,7 +85,7 @@ class ScheduledRunTests(TestCase):
         a, b = self.destination("a"), self.destination("b")
         self.destination("off", enabled=False)
         result, delay = self.run_it()
-        self.assertEqual(result, {"queued": ["a", "b"], "skipped": []})
+        self.assertEqual(result, {"queued": ["a", "b"], "skipped": [], "failed": []})
         jobs = BackupJob.objects.order_by("destination__name")
         self.assertEqual([(j.destination_id, j.scope, j.trigger, j.status) for j in jobs],
                          [(a.pk, "instance", "scheduled", "queued"), (b.pk, "instance", "scheduled", "queued")])
@@ -97,7 +97,7 @@ class ScheduledRunTests(TestCase):
         BackupJob.objects.create(destination=busy, status=BackupJobStatus.RUNNING)
         self.destination("free")
         result, _ = self.run_it()
-        self.assertEqual(result, {"queued": ["free"], "skipped": ["busy"]})
+        self.assertEqual(result, {"queued": ["free"], "skipped": ["busy"], "failed": []})
 
     def test_a_finished_backup_does_not_block_the_next(self):
         done = self.destination("done")
@@ -110,14 +110,14 @@ class ScheduledRunTests(TestCase):
         self.assertEqual(self.run_it()[0]["queued"], ["d"])
 
     def test_with_nowhere_to_write_it_does_nothing(self):
-        self.assertEqual(self.run_it()[0], {"queued": [], "skipped": []})
+        self.assertEqual(self.run_it()[0], {"queued": [], "skipped": [], "failed": []})
         self.assertFalse(BackupJob.objects.exists())
 
     def test_a_broker_outage_fails_that_job_visibly_instead_of_leaving_it_queued_forever(self):
         self.destination("d")
         with mock.patch.object(tasks.run_backup_job, "delay", side_effect=RuntimeError("broker down")), \
                 self.assertLogs("backups.tasks", "ERROR"):
-            tasks.run_scheduled_backup()
+            self.assertEqual(tasks.run_scheduled_backup(), {"queued": [], "skipped": [], "failed": ["d"]})
         job = BackupJob.objects.get()
         self.assertEqual(job.status, BackupJobStatus.FAILED)
         self.assertNotIn("broker down", job.error_message)
@@ -143,7 +143,7 @@ class ScheduledRunTests(TestCase):
         d = self.destination("d")
         with mock.patch.object(tasks.run_backup_job, "delay"):
             result = tasks.run_scheduled_backup()
-        self.assertEqual(result, {"queued": ["d"], "skipped": []})
+        self.assertEqual(result, {"queued": ["d"], "skipped": [], "failed": []})
         job = BackupJob.objects.get()
         # Execute explicitly so a worker failure is not mistaken for a broker failure.
         with self.assertRaises(crypto.BackupKeysNotConfigured):

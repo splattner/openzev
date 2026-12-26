@@ -1,13 +1,6 @@
 import { formatShortDate } from '../../lib/appSettings'
+import { csvText, formatCsv } from '../../lib/csv'
 import type { AppSettings, MeteringPoint, MeteringPointAssignment } from '../../types/api'
-
-function csvCell(value: string): string {
-    // Quoting escapes delimiters but doesn't stop spreadsheet formula evaluation.
-    // Also guard prefixes hidden behind whitespace or invisible control characters.
-    const dangerous = /^[\s\p{Cc}\p{Cf}]*[=+@＝＋－＠-]|^[\t\r\n]/u.test(value)
-    const text = dangerous ? `'${value}` : value
-    return /[",;\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
-}
 
 export function meteringPointCsv(
     points: MeteringPoint[],
@@ -15,7 +8,7 @@ export function meteringPointCsv(
     participantNameById: Map<string, string>,
     settings: AppSettings,
 ): string {
-    const rows = ['meter_id,type,active,location,current_holder,valid_from,valid_to,allocation_mode']
+    const rows = [['meter_id', 'type', 'active', 'location', 'current_holder', 'valid_from', 'valid_to', 'allocation_mode']]
     for (const point of points) {
         const current = currentByPoint.get(point.id)
         rows.push([
@@ -27,7 +20,7 @@ export function meteringPointCsv(
             current ? formatShortDate(current.valid_from, settings) : '',
             current?.valid_to ? formatShortDate(current.valid_to, settings) : '',
             current?.allocation_mode ?? '',
-        ].map(csvCell).join(','))
+        ].map(csvText))
     }
-    return rows.join('\r\n') + '\r\n'
+    return formatCsv(rows)
 }

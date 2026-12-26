@@ -82,15 +82,13 @@ export function ParticipantTableCard({
     onSelect,
     ownParticipantIds = NO_IDS,
 }: ParticipantTableCardProps) {
-    const { t, i18n } = useTranslation()
-    const collator = useMemo(() => new Intl.Collator(i18n?.language, { numeric: true }), [i18n?.language])
+    const { t } = useTranslation()
     const maxConsumed = participantStats.reduce((max, row) => Math.max(max, row.total_consumed_kwh), 0)
 
     const columns = useMemo<ColumnDef<ParticipantRow, unknown>[]>(() => [
         {
             id: 'participant',
             accessorFn: (participant) => participant.participant_name || '',
-            sortFn: (left, right) => collator.compare(left.original.participant_name || '', right.original.participant_name || ''),
             header: t('pages.dashboard.col.participant'),
             cell: ParticipantNameCell,
         },
@@ -161,7 +159,7 @@ export function ParticipantTableCard({
                     : formatPercent(zevSharePercent(participant))
             },
         },
-    ], [t, collator, maxConsumed])
+    ], [t, maxConsumed])
 
     return (
         <section className="card">

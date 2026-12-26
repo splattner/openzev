@@ -228,7 +228,12 @@ class _Collector:
 def _normalise(detail):
     if isinstance(detail, DjangoValidationError):
         if hasattr(detail, "message_dict"):
-            return detail.message_dict
+            messages = detail.message_dict
+            for field, errors in detail.error_dict.items():
+                for index, error in enumerate(errors):
+                    if error.code == "duplicate_payment_reference":
+                        messages[field][index] = UiNotice(messages[field][index], error.code)
+            return messages
         return {"__all__": list(detail.messages)}
     if isinstance(detail, dict):
         return detail
@@ -278,7 +283,7 @@ def read_manifest(archive):
     manifest = _load_json_document(
         archive,
         MANIFEST_NAME,
-        missing_message=f"This ZIP file is not an OpenZEV export: it has no {MANIFEST_NAME}.",
+        missing_message=f"This ZIP file is not an openZEV export: it has no {MANIFEST_NAME}.",
     )
     if not isinstance(manifest, dict):
         raise ArchiveError(f"{MANIFEST_NAME} must contain a JSON object.")
@@ -768,6 +773,8 @@ def _import_charges(archive, zev, participants_by_archive_id, collector):
         for archive_id in raw.get("participant_ids") or []:
             participant = participants_by_archive_id.get(str(archive_id))
             if participant is None:
+                # A partial split cannot inherit the original settlement evidence.
+                fields.pop("billing_revision", None)
                 collector.warn(UiNotice(
                     f'Charge "{label}" named a participant that was not imported; it was left out.',
                     "charge_participant_omitted",
@@ -794,7 +801,7 @@ def _import_charges(archive, zev, participants_by_archive_id, collector):
     return count
 
 
-def _import_invoices(archive, zev, participants_by_archive_id, collector, *, format_version):
+def _import_invoices(archive, zev, participants_by_archive_id, collector, *, format_version, parties_by_archive_id):
     """Create invoices and their line items, and return the highest number seen.
 
     The caller uses that to push ``Zev.invoice_counter`` past the imported
@@ -817,7 +824,13 @@ def _import_invoices(archive, zev, participants_by_archive_id, collector, *, for
 
         try:
             with transaction.atomic():
+                if format_version >= 16 and not {"reference_type", "payment_reference", "payment_iban"} <= fields.keys():
+                    raise DjangoValidationError({"payment_reference": "Missing reference fields in the invoice archive record."})
                 invoice = Invoice(zev=zev, participant=participant, **fields)
+                if invoice.status == InvoiceStatus.DRAFT and isinstance(invoice.issuer, dict) and parties_by_archive_id:
+                    issuer = parties_by_archive_id.get(str(invoice.issuer.get("party")))
+                    if issuer:
+                        invoice.issuer["party"] = str(issuer.pk)
                 if invoice.approved_at is None and (
                     invoice.sent_at is not None
                     or invoice.status in (InvoiceStatus.APPROVED, InvoiceStatus.SENT, InvoiceStatus.PAID)
@@ -1556,6 +1569,8 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
     zev_fields["name"] = name_override.strip() or zev_fields.get("name") or source_name
     zev_fields.pop("invoice_counter", None)  # set from the imported invoices below
     zev_fields.pop("credit_note_counter", None)  # likewise, from the imported credits
+    # A legacy archive without the setting used unstructured references on ordinary IBANs.
+    zev_fields.setdefault("scor_enabled", False)
 
     # Archives written before vat_mode existed carry only vat_number. Apply the
     # same rule the data migration uses: a number means the source was
@@ -1662,7 +1677,10 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
             )
 
     if SECTION_INVOICES in sections:
-        count, highest = _import_invoices(archive, zev, participants_by_archive_id, collector, format_version=manifest["format_version"])
+        count, highest = _import_invoices(
+            archive, zev, participants_by_archive_id, collector,
+            format_version=manifest["format_version"], parties_by_archive_id=parties_by_archive_id,
+        )
         summary["counts"][SECTION_INVOICES] = count
         # Past the imported history, so the next billing run cannot mint a
         # number this ZEV already carries.

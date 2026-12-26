@@ -11,11 +11,12 @@ from typing import Iterable, Iterator
 from uuid import UUID
 
 from accounts.models import VatRate
-from allocation.validity import civil_date, period_start_dt
+from allocation.validity import civil_date, date_in_window, period_start_dt
 from allocation.validity import is_active_during as is_active_during
 from tariffs.dynamic.models import DynamicPricePoint
-from tariffs.models import EnergyType, FeedInPricingMode, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import resolve_band
+from zev.models import VatMode
 
 _ONE = Decimal("1")
 _UNRESOLVED = object()  # price_at's band was not passed: None means "resolved, no band"
@@ -25,9 +26,8 @@ _UNRESOLVED = object()  # price_at's band was not passed: None means "resolved, 
 
 
 def is_active(item, day: date) -> bool:
-    """Whether a ``valid_from``/``valid_to`` row (a tariff, a VAT rate) is in
-    force on ``day``. Both ends are inclusive; ``valid_to = None`` is open-ended."""
-    return item.valid_from <= day and (item.valid_to is None or item.valid_to >= day)
+    """Whether a tariff or VAT rate is in force on ``day``."""
+    return date_in_window(day, item.valid_from, item.valid_to)
 
 
 # ─── VAT ──────────────────────────────────────────────────────────────────────
@@ -63,6 +63,11 @@ _VAT_BEARING_CATEGORIES = frozenset({
 
 def bears_input_vat(tariff: Tariff) -> bool:
     """Whether this tariff's cost reaches an unregistered ZEV carrying VAT (ADR 0016)."""
+    # Negative export rates still settle at net. Fees can retain a stale energy type.
+    if tariff.energy_type == EnergyType.FEED_IN and tariff.billing_mode in (
+        BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY,
+    ):
+        return False
     if tariff.category in _VAT_BEARING_CATEGORIES:
         return True
     if tariff.category == TariffCategory.ENERGY:
@@ -73,6 +78,18 @@ def bears_input_vat(tariff: Tariff) -> bool:
 def with_input_vat(tariff: Tariff, net: Decimal, rate: Decimal) -> Decimal:
     """``net`` with ``rate`` folded in when the tariff bears input VAT, else ``net``."""
     return net * (_ONE + rate) if bears_input_vat(tariff) else net
+
+
+def gross_price(vat_mode: str, tariff, net: Decimal, rate: Decimal) -> Decimal | None:
+    """What ``net`` becomes once VAT is accounted for, by the ZEV's VAT mode."""
+    if vat_mode == VatMode.REGISTERED:
+        # Feed-in is outside participant VAT (§4.8). Fixed fees still bear VAT.
+        if tariff.billing_mode in (BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY) and tariff.energy_type == EnergyType.FEED_IN:
+            return net
+        return net * (_ONE + rate)
+    if vat_mode == VatMode.INCLUSIVE:
+        return with_input_vat(tariff, net, rate)
+    return None
 
 
 # ─── Percentage-of-energy base ────────────────────────────────────────────────
@@ -90,6 +107,37 @@ def percentage_base(tariff: Tariff, net_base: Decimal, gross_base: Decimal) -> D
 
 
 # ─── Per-kWh price ────────────────────────────────────────────────────────────
+
+
+def fixed_share_inputs(
+    local: Tariff, active: list[Tariff], banded: set[UUID],
+) -> tuple[tuple[Tariff, ...], str | None]:
+    """Check the complete set of active inputs, including zero-price bands."""
+    if sum(t.is_local_energy_base() for t in active) != 1:
+        return (), "fixed_share_local_overlap"
+    bases = [t for t in active if t.is_feed_in_base()]
+    if len(bases) > 1:
+        return (), "fixed_share_feed_in_overlap"
+    if not bases or not (bases[0].dynamic_source_id or bases[0].pk in banded):
+        return (), "fixed_share_feed_in_missing"
+    grid = [t for t in active if t.is_grid_component()]
+    if not grid or any(not t.dynamic_source_id and t.pk not in banded for t in grid):
+        return (), "fixed_share_grid_missing"
+    inputs = tuple(t for t in active if t.is_feed_in_reference_for(local))
+    if any(not t.dynamic_source_id and t.pk not in banded for t in inputs):
+        return (), "fixed_share_add_on_missing"
+    return inputs, None
+
+
+def fixed_share_price(tariff: Tariff, grid: Decimal, feed_in: Decimal) -> Decimal:
+    """Keep the signed spread, then apply the optional floor and finally the optional cap."""
+    price = feed_in + tariff.producer_share_percent / 100 * (grid - feed_in)
+    if tariff.local_zero_floor:
+        price = max(Decimal(0), price)
+    if tariff.grid_price_cap_percent is not None:
+        # A percentage of a negative grid price is higher than the grid price itself.
+        price = min(price, grid, tariff.grid_price_cap_percent / 100 * grid)
+    return price
 
 
 class QuarterlyRmpMissing(ValueError):
@@ -235,6 +283,8 @@ def price_at(
     A static tariff is priced by its band at ``ts`` (``band``, if the caller
     resolved it already) and bills ``Decimal("0")`` without one.
     """
+    if tariff.billing_mode == BillingMode.FIXED_SHARE:
+        raise ValueError("Fixed share requires both resolved grid and feed-in prices.")
     if tariff.dynamic_source_id:
         if series is None:
             raise ValueError("A dynamic tariff is priced from its series.")

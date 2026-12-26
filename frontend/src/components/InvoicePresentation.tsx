@@ -12,19 +12,14 @@ import { amountDueChf, hasCreditApplied } from '../features/invoices/invoiceCred
 import { isPartlyPaid, paymentState } from '../features/invoices/invoiceStatus'
 import { IssueText } from './IssueText'
 
-export function InvoiceLink({ invoice, from, period, children, className }: {
+export function InvoiceLink({ invoice, from, period, children }: {
     invoice: Pick<Invoice, 'id' | 'invoice_number'>
     from: string
     period?: { period_start: string; period_end: string }
     children?: ReactNode
-    className?: string
 }) {
     return (
-        <Link
-            to={`/billing/invoices/${invoice.id}`}
-            state={{ from, ...period }}
-            className={className}
-        >
+        <Link to={`/billing/invoices/${invoice.id}`} state={{ from, ...period }}>
             {children ?? invoice.invoice_number}
         </Link>
     )
@@ -159,17 +154,15 @@ export function InvoiceActionButton({ action, compact = true, variant = 'primary
 }
 
 /** Eligibility and read-only restrictions remain with the caller. */
-export function InvoiceRowActions({ primary, menuItems = [], children, variant }: {
+export function InvoiceRowActions({ primary, menuItems = [], variant }: {
     primary?: InvoiceButtonAction | null
     menuItems?: ActionMenuItem[]
-    children?: ReactNode
     variant?: InvoiceButtonVariant
 }) {
     const { t } = useTranslation()
     return (
         <div className="invoice-row-actions">
             {primary && <InvoiceActionButton action={primary} variant={variant} />}
-            {children}
             {menuItems.length > 0 && (
                 <ActionMenu
                     label={t('pages.invoices.moreActions')}

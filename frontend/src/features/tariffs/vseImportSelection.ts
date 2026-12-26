@@ -1,5 +1,5 @@
 import { formatChfAmount } from '../../lib/numbers'
-import type { VseTariffCandidate } from '../../types/api'
+import type { VseTariffCandidate, VseTariffImportSelection } from '../../types/api'
 
 /**
  * Selection rules for the tariff import wizard.
@@ -57,13 +57,8 @@ export function isValidInYear(candidate: VseTariffCandidate, year: number | null
 }
 
 /**
- * Whether this row's billing mode is still an open question.
- *
- * It is asked once, when the tariff is first imported. Every later version
- * inherits it, because versions of one tariff must agree on how it is billed —
- * so offering the picker again on a `new_version` row would offer a choice
- * whose only outcome is a row the import then refuses. The answer is changed
- * by editing the tariff, not by re-importing it.
+ * Ask for the billing mode only on first import. Later versions inherit it. Changing it requires
+ * editing the tariff.
  */
 export function canChooseBillingMode(candidate: VseTariffCandidate): boolean {
     return candidate.billing_mode_options.length > 0 && candidate.status === 'new'
@@ -86,7 +81,7 @@ export function defaultBillingModes(candidates: VseTariffCandidate[]): Record<st
 export function selectionFor(
     candidate: VseTariffCandidate,
     chosen: string | undefined,
-): { key: string; billing_mode?: string } {
+): VseTariffImportSelection {
     return chosen && chosen !== candidate.billing_mode
         ? { key: candidate.key, billing_mode: chosen }
         : { key: candidate.key }

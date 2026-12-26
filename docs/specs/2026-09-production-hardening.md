@@ -13,8 +13,9 @@
 ## 1. Outcome
 
 Production deployments use HTTPS, omit query strings and Referer from access
-logs, and run containers as UID/GID 10001. Helm rejects empty values and known
-development defaults unless `debug: true`.
+logs, and run containers as UID/GID 10001. Compose stacks recover on their own
+after a crash, a Docker restart or a host reboot. Helm rejects empty values and
+known development defaults unless `debug: true`.
 
 ## 2. Transport settings and proxy trust
 
@@ -65,6 +66,50 @@ copy-on-write. Loading the app opens no cache or broker connection and starts
 no thread, and `config/wsgi.py` closes any database connection before the fork
 (`config/test_worker_warmup.py`), so nothing is shared across it.
 
+### Frontend asset delivery
+
+All three nginx configurations use `docker/nginx-assets.conf`. JS, CSS and
+WOFF2 files matching Vite's eight-character fingerprint convention under
+`/assets/` are public and immutable for one year. Missing assets return 404.
+Only static JS and CSS negotiate gzip, keeping authenticated responses out
+of compression. SPA entry HTML and token routes revalidate with `no-cache`.
+
+### API documentation pages
+
+`config/urls.py` registers Swagger UI (`/api/docs/`) and ReDoc (`/api/redoc/`)
+only with `API_DOCS_ENABLED` (env boolean, default `DEBUG`); otherwise both
+return 404. Enabling them in production is potentially unsafe: their
+drf-spectacular templates load scripts from jsDelivr at `@latest` without an
+integrity check, on the origin that holds the auth cookies. The versions are
+deliberately not pinned. The OpenAPI schema at `/api/schema/` does not depend
+on the setting and is public (`AllowAny`): YAML by default, JSON with
+`?format=json`.
+
+### Outbound HTTP for tariffs and OAuth
+
+Tariff downloads and OAuth token/userinfo calls share `config.net`'s direct
+transport ([ADR 0055](../adr/0055-connect-to-checked-outbound-addresses.md)).
+`resolve_destination` returns a `ResolvedHost` with the host, effective port and
+TCP socket addresses from one lookup. Every address must be global and
+non-multicast unless the OAuth private-provider option applies. The HTTP
+connection's socket factory checks the authority and tries those addresses in
+order, closing failed sockets. It never retries by hostname. urllib supplies
+the original Host header and HTTPS verifies the certificate for the original
+hostname. Each hop requires a checked destination and a finite positive
+timeout. All TCP attempts for that hop share one monotonic deadline (10 s for
+OAuth, 20 s for tariffs). Each attempt gets the remaining time divided by
+the number of addresses still to try, including the current one. DNS precedes
+this budget. The connected socket regains the full timeout for TLS and reads.
+
+`build_pinned_opener` disables automatic proxy handling. Each request checks
+`urllib.request.getproxies()` for the URL scheme and `all`. If either applies,
+`proxy_bypass_environment` must match the authority against `NO_PROXY` or the
+request fails before opening a socket. This also enforces `ALL_PROXY`, which
+urllib's default HTTP handlers previously ignored. A refusal logs
+`proxy_required` without the proxy address or credentials.
+Tariffs repeat the checks on redirects. OAuth refuses redirects, including
+when `OAUTH_ALLOW_PRIVATE_HOSTS` is enabled.
+
 ### Logging
 
 The master, workers and Celery use the [logging contract](2026-09-observability-logging-and-metrics.md)
@@ -87,8 +132,8 @@ need separate configuration.
 
 | Image | User and writable paths | Port |
 |---|---|---|
-| Backend (`backend/Dockerfile`) | UID/GID 10001; `/app/media` writable | 8000 |
-| Fullstack (`Dockerfile.fullstack`) | UID/GID 10001; media and nginx cache/log/lib directories writable | 8080 |
+| Backend (`backend/Dockerfile`) | UID/GID 10001; `/app/media` writable | 8000, optional private 9100 |
+| Fullstack (`Dockerfile.fullstack`) | UID/GID 10001; media and nginx cache/log/lib directories writable | 8080, optional private 9100 |
 | Frontend (`frontend/Dockerfile`) | UID/GID 10001; `/var/cache/nginx` and `/var/log/nginx` writable | 8080 |
 
 Nginx uses `/tmp/nginx.pid`; fullstack removes the Debian default site. Code,
@@ -96,6 +141,48 @@ static assets, and nginx configuration stay root-owned. Python images use
 `XDG_CACHE_HOME=/tmp/openzev-cache` for rendering caches. Backend startup runs
 migrations before Gunicorn. Direct-image SQLite development needs `DEBUG=True`
 and a writable database path.
+
+### Process lifetime
+
+`docker/start-web.sh` migrates, then starts the web processes. An explicit
+command, as in the backend image and the Helm chart, controls the container on
+its own. The fullstack image passes none. The script then supervises gunicorn,
+nginx and, with `RUN_CELERY_IN_APP=1`, a Celery worker.
+
+When one of these stops, with any status, the script logs
+`<program> stopped with status <n>. Stopping the container.`, sends SIGTERM to
+the others, kills what remains after 10 seconds and exits with 1. The worker
+counts because requests still succeed without it, so nobody would notice that
+emails and invoice batches stay queued. The metrics exporter does not count.
+On SIGTERM the script forwards the signal, waits for its children and exits with 0.
+
+### Compose recovery
+
+The three production Compose files set:
+
+| Setting | Services | Value and reason |
+|---|---|---|
+| `restart` | all | `unless-stopped`. Docker skips `on-failure` containers after a daemon restart, and `always` would start a stack the operator had stopped. |
+| `healthcheck` | `app` (port 8080, through nginx), `backend` (port 8000) | Every `1m`, timeout `10s`, `2` retries, start period `5m` because migrations run before gunicorn binds. No `start_interval`: it needs Docker Engine 25. |
+| `stop_grace_period` | `worker` | `5m` for a running invoice batch or backup. An idle worker stops at once. |
+
+A service that starts too early exits and is restarted: `app` or `backend` until
+PostgreSQL accepts connections, `beat` until its tables exist. `depends_on` has no
+`service_healthy` conditions. After a failed first start they would leave the
+worker and beat created but never started, which no restart policy repairs.
+
+The probe is inline Python: the Python images have no curl or wget, and
+`OPENZEV_VERSION` can select an image older than the compose file. It requests the
+public `/api/v1/auth/oauth/providers/` with the first `ALLOWED_HOSTS` entry as
+`Host` and `X-Forwarded-Proto: https`. That view always queries the database,
+unlike `registration-enabled/`, which a `FEATURE_` variable can short-circuit. Any
+answer other than 200 fails. Docker only displays the result. Probes appear in the
+access log and the HTTP request metrics.
+
+A restarted backend can get a new address, so nginx in the two-container stack
+looks `backend` up again after at most 10 seconds. The base image's entrypoint
+renders `frontend/nginx.resolver.conf.template` to `/tmp/resolver.conf` with the
+DNS server from `/etc/resolv.conf`. Only `nginx.compose.conf` includes it.
 
 ## 4. Helm chart
 
@@ -141,22 +228,44 @@ Regression coverage:
   `config.settings_test` accepts it with debug off. Separate tests cover proxy trust.
 - `config/test_transport_behavior.py`: redirects, HSTS, spoofed headers, and
   real Gunicorn parsing into Django middleware, including legacy conflicts.
+- `config/test_api_docs_routes.py` (5 cases): anonymous requests to both
+  documentation pages return 404 with the setting off and 200 with it on.
+  `/api/schema/` returns 200 in both cases. Settings loaded in fresh processes
+  follow `DEBUG` unless `API_DOCS_ENABLED` is set.
 - `config/test_worker_warmup.py`: Gunicorn preloads the app. With debug off and
-  an unused PostgreSQL URL, importing `config.wsgi` loads the views without
-  leaving a connection open or starting a thread.
+  an unused PostgreSQL URL, importing `config.wsgi` loads the views and
+  the compiled SDAT schemas without leaving a connection open or starting a thread.
 - `config/test_proxy_trust_boundary.py`: Compose publication, proxy headers,
   CORS precedence, and Helm proxy defaults/schema.
+- `config/test_compose_recovery.py` (4 cases): restart policy of every production
+  service, the worker's grace period, and the health checks against Django with
+  production transport settings.
+- `config/test_net.py`, `tariffs/test_vse_import.py` and `accounts/test_oauth.py`
+  exercise destination checks, timed fallback, redirects, private IdP access
+  and proxy policy with synthetic DNS and sockets. An in-memory TLS handshake
+  accepts a trusted certificate for its host and refuses a different hostname.
 - `scripts/check-helm-render.py`: structured routing/transport assertions,
-  independent negative cases, debug/production, and map override/removal.
+  independent negative cases, debug/production, map override/removal, and which
+  encryption keys each workload receives.
 - `scripts/check-production-images.py`: production backend and Celery on
   PostgreSQL, debug fullstack and Celery on SQLite, three images as UID/GID 10001,
   immutable code/config, fresh and migrated media/PDF writes, buffered uploads,
   redirects/HSTS, and token-safe success/failure logs for canonical and mixed-case
-  token routes. Proxy checks cover connection refusal and a truncated body
-  after a 200 header. Both Python images start worker and beat as UID/GID
+  token routes. Each nginx variant checks compressed JS and CSS against their
+  original bytes, entry and asset cache headers, and 404s for missing assets
+  with and without a fingerprint. Proxy checks cover connection refusal and
+  a truncated body after a 200 header. Both Python images start worker and beat as UID/GID
   10001. A smoke-only task retries once and queues OAuth-token cleanup.
   A separate cleanup task checks that request context was cleared.
+  The fullstack container exits with 1 when a required process stops, survives a
+  stopped exporter and exits with 0 on `docker stop`. The Compose nginx follows a
+  backend that returns with a new address.
 
-CSP, NetworkPolicy, read-only root filesystems, and object-store smoke tests
-are outside this change. Network policies depend on the deployment's actual
-ingress, database/Valkey, SMTP, and egress requirements.
+The [private exporter](2026-09-observability-logging-and-metrics.md#72-deployment-and-lifetime)
+requires a choice of ingress NetworkPolicy when enabled. Optional workload
+readers mount only the metrics volume read-only and receive no application
+credentials. A chart-managed policy also requires explicit backend HTTP
+peers when workload metrics are enabled. General policies still
+depend on the deployment's ingress, database/Valkey, SMTP and egress
+requirements. CSP, read-only root filesystems and object-store smoke tests
+are outside this change.

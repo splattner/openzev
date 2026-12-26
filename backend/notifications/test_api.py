@@ -5,6 +5,7 @@ from rest_framework.test import APIClient
 from notifications.models import Notification
 from notifications.test_helpers import Community
 from testing.helpers import authenticate
+from testing.openapi import openapi_snapshot, validate_json_response
 
 
 def make(community, recipient, audience="manager", participant=None, **fields):
@@ -29,9 +30,20 @@ class NotificationApiTests(TestCase):
     def test_list_is_paginated_newest_first_and_serialised(self):
         for index in range(25):
             make(self.c, self.c.manager, payload={"n": index})
-        body = self.client.get(self.URL).json()
+        response = self.client.get(self.URL)
+        validate_json_response(response)
+        body = response.json()
         self.assertEqual(body["count"], 25)
         self.assertEqual(len(body["results"]), 20)
+        schema = openapi_snapshot()["components"]["schemas"]["PaginatedNotificationList"]
+        self.assertTrue({"next", "previous"} <= set(schema["required"]))
+        self.assertIsNone(body["previous"])
+        self.assertTrue(body["next"].endswith("?page=2"))
+        response = self.client.get(self.URL, {"page": 2})
+        validate_json_response(response)
+        last_page = response.json()
+        self.assertTrue(last_page["previous"].endswith(self.URL))
+        self.assertIsNone(last_page["next"])
         first = body["results"][0]
         self.assertEqual(first["payload"], {"n": 24})
         self.assertEqual(set(first), {"id", "type", "audience", "zev", "zev_name", "payload",
@@ -41,6 +53,8 @@ class NotificationApiTests(TestCase):
     def test_unread_and_zev_filters(self):
         make(self.c, self.c.manager)
         make(self.c, self.c.manager, read_at=timezone.now())
+        self.assertEqual(self.client.get(self.URL).json()["count"], 2)
+        self.assertEqual(self.client.get(self.URL, {"unread": "false"}).json()["count"], 2)
         self.assertEqual(self.client.get(self.URL, {"unread": "true"}).json()["count"], 1)
         self.assertEqual(self.client.get(self.URL, {"zev": str(self.c.zev.pk)}).json()["count"], 2)
         self.assertEqual(self.client.get(self.URL, {"zev": "2f0c5a0a-0000-4000-8000-000000000000"}).json()["count"], 0)
@@ -51,12 +65,15 @@ class NotificationApiTests(TestCase):
         make(self.c, self.c.manager, read_at=timezone.now())
         other = Community("other")
         make(other, other.manager)
-        self.assertEqual(self.client.get(self.URL + "unread-count/").json(), {"count": 1})
+        response = self.client.get(self.URL + "unread-count/")
+        validate_json_response(response)
+        self.assertEqual(response.json(), {"count": 1})
 
     def test_mark_read_sets_read_at_once(self):
         note = make(self.c, self.c.manager)
         response = self.client.post(f"{self.URL}{note.pk}/read/")
         self.assertEqual(response.status_code, 200)
+        validate_json_response(response, path=self.URL + "{id}/read/")
         note.refresh_from_db()
         stamp = note.read_at
         self.assertIsNotNone(stamp)
@@ -75,6 +92,7 @@ class NotificationApiTests(TestCase):
         mine = [make(self.c, self.c.manager) for _ in range(3)]
         theirs = make(self.c, self.c.login, "participant", self.c.participant)
         response = self.client.post(self.URL + "read-all/")
+        validate_json_response(response)
         self.assertEqual(response.json(), {"updated": 3})
         self.assertTrue(all(Notification.objects.get(pk=n.pk).read_at for n in mine))
         theirs.refresh_from_db()

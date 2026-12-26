@@ -1,21 +1,12 @@
-"""Restore a whole instance from a backup archive (SPEC-2026-09-backup-and-restore §6.5).
+"""Restore a whole instance (backup and restore spec §6.5, ADR 0023).
 
-The one thing this module exists to guarantee is that a failed restore leaves the
-instance exactly as it was: every database write happens in a single
-transaction, the invoice PDFs are written inside that transaction's window and
-removed again if it rolls back, and everything that can be checked *before* the
-first write (integrity, scope, schema, key material, emptiness) is.
+Check integrity, scope, schema, keys and database emptiness before writing.
+Restore rows in one transaction and undo media changes on rollback. Preserve
+primary keys and disable ``auto_now`` and ``auto_now_add`` during ``bulk_create``
+so Django leaves archived timestamps intact. Advance integer sequences past
+restored keys to avoid collisions on the next insert.
 
-Rows are loaded with their original primary keys (ADR 0023). ``bulk_create`` is
-used for speed, with each model's ``auto_now``/``auto_now_add`` switched off for
-the duration: those fields stamp ``timezone.now()`` in ``pre_save``, which would
-overwrite every ``created_at`` in the archive with the moment of the restore.
-Integer-keyed tables then have their sequences moved past the restored maximum,
-or the next insert would collide with a row that came from the backup.
-
-Instance restore is deliberately the only mode here. Restoring one community into
-a running instance is a different operation with different safety rules (ADR
-0023) and lives elsewhere.
+See ``restore_zev`` for restoring one community alongside live data.
 """
 
 from __future__ import annotations
@@ -29,6 +20,7 @@ import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from itertools import takewhile
 from typing import IO, BinaryIO
 
 from django.apps import apps
@@ -42,8 +34,9 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.recorder import MigrationRecorder
 
+from accounts import mfa_crypto
 from audit.models import AuditActionCategory, AuditEventSource
-from audit.services import record_audit_event
+from audit.services import record_audit_event_best_effort
 
 from config.logging import Event
 from . import archive, crypto
@@ -63,6 +56,8 @@ ACTION_RESTORED = "backup.instance_restored"
 _BATCH = 1000
 _COPY_BLOCK = 1024 * 1024
 _AUTO_PK_TYPES = {"AutoField", "BigAutoField", "SmallAutoField"}
+# Creates only excluded tables, so older backups still fit. A restore needs them to clear the inbox.
+_SDAT_MIGRATION = "0014_sdat_reception"
 
 
 class RestoreError(Exception):
@@ -101,35 +96,50 @@ def check_migrations(manifest: dict) -> None:
     the schema lacks (or the reverse) would be silently dropped or defaulted.
     Backups are logical dumps of one schema state; only that state restores
     them. Only the apps that own backed-up tables are compared, so an unrelated
-    library upgrading its own migrations does not block a restore.
+    library upgrading its own migrations does not block a restore. The SDAT
+    inbox tables are never archived but always required.
     """
-    archived = {app: set(names) for app, names in manifest["migrations"].items() if app in _relevant_apps()}
+    apps = _relevant_apps()
+    archived = {app: set(names) for app, names in manifest["migrations"].items() if app in apps}
     current: dict[str, set[str]] = {}
     for app, name in MigrationRecorder(connection).applied_migrations():
-        if app in _relevant_apps():
+        if app in apps:
             current.setdefault(app, set()).add(name)
 
-    known = set(MigrationLoader(connection, ignore_no_migrations=True).graph.nodes)
-    unknown = sorted(f"{app}.{name}" for app, names in archived.items() for name in names if (app, name) not in known)
+    graph = MigrationLoader(connection, ignore_no_migrations=True).graph
+    unknown = sorted(f"{app}.{name}" for app, names in archived.items() for name in names if (app, name) not in graph.nodes)
     if unknown:
         raise RestoreError(
-            "This backup was taken by a newer version of OpenZEV than this one: it contains "
-            f"migrations this code does not have ({_sample(unknown)}). Upgrade OpenZEV first."
+            "This backup was taken by a newer version of openZEV than this one: it contains "
+            f"migrations this code does not have ({_sample(unknown)}). Upgrade openZEV first."
         )
 
-    behind = sorted(f"{app}.{n}" for app, names in archived.items() for n in names - current.get(app, set()))
+    required = {**archived, "metering": archived.get("metering", set()) | {_SDAT_MIGRATION}}
+    # Rolling back any prerequisite (including one in another app) would also
+    # drop the inbox. Migrating it back in would recreate the original mismatch.
+    prerequisites = graph.forwards_plan(("metering", _SDAT_MIGRATION))
+    if any(app in apps and name not in required.get(app, set()) for app, name in prerequisites):
+        raise RestoreError(
+            "This backup predates migrations required by SDAT reception. Rolling back would drop the SDAT inbox "
+            "and its routes. Restore the backup in a separate installation running the openZEV version that "
+            "created it, then upgrade that installation."
+        )
+    behind = sorted(f"{app}.{n}" for app, names in required.items() for n in names - current.get(app, set()))
     if behind:
         raise RestoreError(
-            f"The database has not applied migrations that the backup was taken with ({_sample(behind)}). "
+            f"The database has not applied migrations required for restore ({_sample(behind)}). "
             "Run `python manage.py migrate` first."
         )
 
-    ahead = {app: sorted(names - archived.get(app, set())) for app, names in current.items()}
+    ahead = {app: sorted(names - required.get(app, set())) for app, names in current.items()}
     ahead = {app: names for app, names in ahead.items() if names}
     if ahead:
-        steps = "; ".join(
-            f"python manage.py migrate {app} {sorted(archived[app])[-1]}" for app in sorted(ahead) if archived.get(app)
-        )
+        # The newest state with nothing the backup lacks before it.
+        targets = {
+            app: list(takewhile(required[app].__contains__, sorted(current[app])))[-1]
+            for app in sorted(ahead) if archived.get(app)
+        }
+        steps = "; ".join(f"python manage.py migrate {app} {name}" for app, name in targets.items())
         listed = _sample([f"{app}.{name}" for app, names in sorted(ahead.items()) for name in names])
         raise RestoreError(
             f"The database schema is newer than the backup ({listed}). A backup restores only into the schema it "
@@ -143,25 +153,19 @@ def _sample(items: list[str], limit: int = 5) -> str:
     return f"{shown}, and {len(items) - limit} more" if len(items) > limit else shown
 
 
-def key_warnings(manifest: dict) -> list[str]:
-    """Warnings about secrets the backup carries but this instance cannot use.
+def _mfa_key_warning(unreadable: int, total: int) -> str:
+    unset = "" if settings.MFA_ENCRYPTION_KEYS else " (not set)"
+    return (
+        f"{unreadable} of {total} authenticator (TOTP) secrets cannot be decrypted with this process's "
+        f"MFA_ENCRYPTION_KEYS{unset}. Configure the original keys and check that every entry is valid. Until then, "
+        "these users cannot sign in with their authenticator app and need a recovery code or an administrator's "
+        "MFA reset."
+    )
 
-    A restore proceeds without the MFA key — recovery codes and an administrator's
-    reset are the escapes (ADR 0021) — but the operator must hear it now, not
-    from the first person who cannot log in.
-    """
+
+def key_warnings(manifest: dict) -> list[str]:
+    """Warn about integration keys this instance lacks. ``_load_member`` checks authenticator secrets."""
     warnings: list[str] = []
-    accounts_member = manifest["members"].get("instance/accounts.jsonl", {})
-    totp_devices = accounts_member.get("models", {}).get("accounts.TotpDevice", 0)
-    theirs = set(manifest.get("secret_fingerprints", {}).get("mfa_encryption_keys", []))
-    ours = {crypto.key_fingerprint(key) for key in settings.MFA_ENCRYPTION_KEYS if key}
-    if totp_devices and theirs and not (theirs & ours):
-        warnings.append(
-            f"This backup holds {totp_devices} authenticator (TOTP) secret(s) encrypted under MFA_ENCRYPTION_KEYS "
-            f"fingerprint {', '.join(sorted(theirs))}, and none of this instance's MFA keys match. Those users "
-            "will not be able to pass the authenticator step. Configure the original MFA_ENCRYPTION_KEYS to "
-            "keep them working, or plan to reset their MFA (recovery codes and an administrator reset still work)."
-        )
     sources = sum(
         member.get("models", {}).get("metering.SupplementarySource", 0)
         for member in manifest["members"].values()
@@ -257,6 +261,8 @@ def _clear() -> None:
     """Remove what the restore replaces, dependants first."""
     # Not backed up, but they hold a PROTECT foreign key to a community.
     apps.get_model("exports.ExportJob")._base_manager.all().delete()
+    apps.get_model("metering.SdatIntake")._base_manager.all().delete()
+    apps.get_model("metering.SdatRoute")._base_manager.all().delete()
     for label in _clear_order():
         apps.get_model(label)._base_manager.all().delete()
 
@@ -275,6 +281,7 @@ def _load_member(
     zf, member, allowed, expected, report, referenced_media, *, write: bool, transform: Callable | None = None
 ) -> None:
     per_model: dict[str, int] = {}
+    unreadable_totp = 0
     batch: list = []
     batch_label = ""
 
@@ -292,6 +299,12 @@ def _load_member(
             instance = record.object
             label = instance._meta.label
             per_model[label] = per_model.get(label, 0) + 1
+            if label == "accounts.TotpDevice":
+                try:
+                    mfa_crypto.decrypt_secret(instance.secret_encrypted)
+                except (mfa_crypto.MfaNotConfigured, mfa_crypto.MfaKeyError, ValueError):
+                    # Fernet raises ValueError for a malformed configured key.
+                    unreadable_totp += 1
             if transform is not None:
                 transform(instance)
             if label != batch_label:
@@ -317,6 +330,8 @@ def _load_member(
     recorded = {label: n for label, n in expected.items() if n}
     if per_model != recorded:
         raise RestoreError(f"{member} holds {per_model}, but the manifest recorded {recorded}.")
+    if unreadable_totp:
+        report.warnings.append(_mfa_key_warning(unreadable_totp, per_model["accounts.TotpDevice"]))
     for label, n in per_model.items():
         report.counts[label] = report.counts.get(label, 0) + n
 
@@ -383,7 +398,7 @@ def _restore_media(
     """Copy each invoice PDF back into storage under the exact name the database holds.
 
     Only names an ``Invoice`` row actually references are written, and each is
-    re-checked as a safe relative path: the archive is trusted to be an OpenZEV
+    re-checked as a safe relative path: the archive is trusted to be an openZEV
     backup, not to name where files go.
     """
     for entry in manifest["zevs"]:
@@ -515,25 +530,22 @@ def _verify_database_counts(report: RestoreReport) -> None:
 def _audit(report: RestoreReport, *, force: bool) -> None:
     """Record the restore in the (just restored) trail; never fails a finished restore."""
     manifest = report.manifest
-    try:
-        record_audit_event(
-            action_category=AuditActionCategory.SYSTEM,
-            action_type=ACTION_RESTORED,
-            target_type="instance",
-            target_display=manifest.get("instance_name") or "instance",
-            summary=f"Instance restored from a backup taken {manifest.get('created_at', 'at an unknown time')}.",
-            source=AuditEventSource.MANAGEMENT_COMMAND,
-            metadata={
-                "backup_created_at": manifest.get("created_at"),
-                "backup_instance_name": manifest.get("instance_name"),
-                "openzev_version": manifest.get("openzev_version"),
-                "records": report.records,
-                "communities": len(manifest["zevs"]),
-                "invoice_pdfs": report.media_files,
-                "forced": force,
-                "replaced_existing_rows": sum(report.replaced.values()),
-            },
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception(Event.AUDIT_FAILED)
+    record_audit_event_best_effort(
+        action_category=AuditActionCategory.SYSTEM,
+        action_type=ACTION_RESTORED,
+        target_type="instance",
+        target_display=manifest.get("instance_name") or "instance",
+        summary=f"Instance restored from a backup taken {manifest.get('created_at', 'at an unknown time')}.",
+        source=AuditEventSource.MANAGEMENT_COMMAND,
+        metadata={
+            "backup_created_at": manifest.get("created_at"),
+            "backup_instance_name": manifest.get("instance_name"),
+            "openzev_version": manifest.get("openzev_version"),
+            "records": report.records,
+            "communities": len(manifest["zevs"]),
+            "invoice_pdfs": report.media_files,
+            "forced": force,
+            "replaced_existing_rows": sum(report.replaced.values()),
+        },
+    )
 

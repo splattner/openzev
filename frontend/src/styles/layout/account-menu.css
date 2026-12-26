@@ -36,7 +36,6 @@
   display: none;
 }
 
-/* A segmented control: the chosen language is the raised segment. */
 .language-selector-options {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -1,10 +1,7 @@
-# OpenZEV Helm Chart
+# openZEV Helm Chart
 
-Deploys OpenZEV frontend, backend, Celery worker, and Celery Beat scheduler on Kubernetes.
-
-This chart README is the authoritative reference for installing and configuring
-the chart. See [Example values](#example-values) for a complete production-oriented
-configuration.
+Deploy the openZEV frontend, backend, Celery worker and Beat scheduler on
+Kubernetes. Start with the [example production values](#example-values).
 
 ## Included resources
 
@@ -14,6 +11,7 @@ configuration.
 - Single-replica Beat `Deployment` for periodic tasks
 - Shared media `PersistentVolumeClaim` (for `/app/media`)
 - `Ingress`
+- Optional private Prometheus exporter, ClusterIP Service, ServiceMonitor and NetworkPolicy
 
 ## Not included
 
@@ -47,8 +45,88 @@ See the [hardening spec](../../docs/specs/2026-09-production-hardening.md) for l
 ## Application logs
 
 Set `LOG_LEVEL` and `LOG_FORMAT` in each component’s `extraEnv` (backend,
-worker and beat). Collect stdout and stderr and configure ingress logs
+worker, beat and metrics). Collect stdout and stderr and configure ingress logs
 separately. See the [operator guide](../../docs/user-guide/01-getting-started.md#application-logs).
+
+## Private Prometheus metrics
+
+Metrics are off by default. Enabling the unauthenticated ClusterIP listener
+requires setting `metrics.networkPolicy.enabled` to `true` or `false`.
+**Keep the metrics path out of `ingress.hosts[].backendPaths` and never
+route ingress to the metrics Service.** The chart routes ingress only to
+application Services. Use `false` only if another policy restricts access.
+This example allows matching Prometheus pods in `monitoring`.
+
+```yaml
+metrics:
+  enabled: true
+  port: 9100
+  portName: metrics
+  path: /metrics
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    labels:
+      release: kube-prometheus-stack
+  networkPolicy:
+    enabled: true
+    monitoringNamespace: monitoring
+    podLabels:
+      app.kubernetes.io/name: prometheus
+```
+
+Match `podLabels` to your scraper pods. An empty selector allows **every pod
+in the namespace**. Verify [NetworkPolicy enforcement](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+by testing the metrics port from allowed and denied pods. Other policies
+can also grant access. If egress is restricted, you must allow DNS, database
+and broker connections from the exporter and scraper traffic to the exporter.
+
+The optional ServiceMonitor requires the Prometheus Operator CRD. Match
+its labels and namespace to the [Prometheus selectors](https://prometheus-operator.dev/docs/api-reference/api/#prometheusspec).
+Alternatively, use `metrics.podAnnotations` or scrape
+`http://<fullname>-metrics.<namespace>:9100/metrics` directly.
+
+One dedicated Deployment uses the shared database and broker settings and
+`worker.extraEnv.EXPORT_RUNNER_TIMEOUT_S`. Remove per-component overrides of
+`DATABASE_URL` and `CELERY_BROKER_URL`. Under `metrics`, set `resources`,
+`nodeSelector`, `tolerations`, `affinity`, `podSecurityContext` or
+`securityContext` independently. `extraEnv` accepts only `LOG_LEVEL` and
+`LOG_FORMAT`. TCP probes check the listener without running a scrape. See
+the [operator guide](../../docs/user-guide/01-getting-started.md#private-prometheus-metrics)
+for alerts and troubleshooting.
+
+### Workload metrics
+
+Enable `metrics.workloads.enabled` with the instance exporter for one reader
+per backend, worker and Beat pod. Size readers with `metrics.workloads.resources`.
+The memory-backed volume counts toward writer memory and defaults to 64 MiB
+per pod (`metrics.workloads.storageMiB`). Remove custom Beat `--scheduler`
+overrides to record ticks.
+
+**Enabling the chart's NetworkPolicy isolates application pods for ingress.**
+Allow backend HTTP callers in `backendIngressFrom`. For example, add this to
+the metrics configuration for an ingress controller in `ingress-nginx`:
+
+```yaml
+metrics:
+  workloads:
+    enabled: true
+    backendIngressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+```
+
+For NodePort, LoadBalancer or host-network callers, check which source
+addresses reach the pod. You may need an `ipBlock` peer. Other policies can
+also grant access. Test API traffic and both allowed and denied scrapes.
+
+The ServiceMonitor discovers one target per pod via the headless
+`<fullname>-metrics-workloads` Service and copies the pod component label.
+Names longer than 45 characters get a shortened prefix with a hash.
+Without the operator, scrape each endpoint separately. See the
+[operator guide](../../docs/user-guide/01-getting-started.md#request-task-and-scheduler-metrics)
+for alerts and recovery.
 
 ## Install
 
@@ -196,14 +274,14 @@ worker:
 
 ## Passkeys
 
-Passkeys (WebAuthn) are bound to the domain users open OpenZEV on, so the
+Passkeys (WebAuthn) are bound to the domain users open openZEV on, so the
 relying-party identity must match it:
 
 ```yaml
 webauthn:
   rpId: zev.example.ch          # bare domain: no scheme, no port
   origin: https://zev.example.ch
-  rpName: OpenZEV               # optional, shown by the authenticator
+  rpName: openZEV               # optional, shown by the authenticator
 ```
 
 Left empty, the backend uses `localhost`, which only works for local
@@ -219,6 +297,14 @@ Django admin defaults to `DEBUG` (`DJANGO_ADMIN_ENABLED`); its separate session
 login bypasses the JWT MFA flow, so any production use needs a private backend
 hostname and an ingress allowlist. Keep public `/admin/...` routes pointed at
 the frontend for the platform pages.
+
+## API documentation pages
+
+Swagger UI (`/api/docs/`) and ReDoc (`/api/redoc/`) default to `DEBUG`
+(`API_DOCS_ENABLED`). To turn them on in production, set `API_DOCS_ENABLED: "True"`
+under `backend.extraEnv`. This is potentially unsafe: both pages run the latest
+scripts from a public CDN, which could act as any signed-in user who opens them.
+The OpenAPI schema at `/api/schema/` is always available.
 
 ## OAuth upgrades
 
@@ -239,17 +325,47 @@ backend:
     OAUTH_ALLOW_PRIVATE_HOSTS: "True"
 ```
 
-This setting applies to every provider and still requires HTTPS. URL/DNS checks
-do not bind the connection to the checked address; environment proxies may also
-resolve the destination independently. Restrict egress and use only trusted
-proxies where this is a security boundary.
+This setting applies to every provider and still requires HTTPS.
+
+## Outbound proxies
+
+**Before upgrading**, check direct access from the backend and worker.
+OAuth and tariff requests fail when a scheme proxy or `ALL_PROXY` applies
+unless `NO_PROXY` covers the destination. See [outbound proxies](../../docs/user-guide/01-getting-started.md#outbound-proxies).
+
+Add OAuth token and userinfo hosts to the backend's `NO_PROXY` list.
+Include tariff hosts and their redirect targets on both the backend and
+worker. Keep existing entries because `extraEnv` sets the entire value.
+
+```yaml
+backend:
+  extraEnv:
+    NO_PROXY: "localhost,127.0.0.1,login.example.org,tariffs.example.org,cdn.example.org"
+worker:
+  extraEnv:
+    NO_PROXY: "localhost,127.0.0.1,tariffs.example.org,cdn.example.org"
+```
+
+`NO_PROXY` only controls proxy selection. Network policy must also allow DNS
+and direct access to the approved endpoints on their configured ports.
+
+## SDAT pickup
+
+Configure `worker.extraEnv.SDAT_TRANSPORTS` with the
+[operator settings](../../docs/specs/2026-12-sdat-transport.md#operator-provisioning).
+Keep passwords, SSH keys and known hosts in an existing Secret named by
+`worker.sdat.credentialsSecret`. Reference the mounted files under
+`/run/sdat/credentials`. For gateway pickup, `worker.sdat.gatewayClaim`
+mounts an existing private PVC at `/run/sdat/gateway`. Both mounts are
+optional, read-only and restricted to the worker. Use an owner-only
+subdirectory per gateway endpoint and verify its owner and mode after
+mounting. Keep the gateway separate from public media.
 
 ## Celery Beat
 
-The chart enables one Beat scheduler by default (`beat.enabled: true`) using
-the `django_celery_beat` database scheduler. Keep `beat.replicaCount: 1`:
-running multiple schedulers would enqueue every periodic task more than once.
-Set `beat.enabled: false` only when the release uses an external scheduler.
+The chart runs one Beat scheduler using `django_celery_beat` by default.
+Keep `beat.replicaCount: 1` to avoid scheduling duplicate tasks. Set
+`beat.enabled: false` only if you run an external scheduler.
 
 ## Media PVC
 
@@ -287,7 +403,7 @@ ingress:
       secretName: openzev-tls
 ```
 
-When exposing OpenZEV via a domain, also set Django `ALLOWED_HOSTS`:
+When exposing openZEV via a domain, also set Django `ALLOWED_HOSTS`:
 
 ```yaml
 backend:
@@ -375,6 +491,15 @@ email:
   existingSecret:
     name: openzev-mail-secret
     key: EMAIL_HOST_PASSWORD
+```
+
+For [operator alerts](../../docs/user-guide/10-email-configuration.md#operator-alerts),
+roll out the address to all workers sharing the same `valkey.cacheUrl`.
+
+```yaml
+worker:
+  extraEnv:
+    JOB_FAILURE_ALERT_EMAIL: operations@example.org
 ```
 
 ## Valkey

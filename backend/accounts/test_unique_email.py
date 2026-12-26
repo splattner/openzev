@@ -1,13 +1,13 @@
 """#1005: an email address identifies exactly one account, whatever its case."""
 
 from django.contrib.auth.hashers import make_password
-from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.db import IntegrityError, transaction
+from django.test import TestCase
 from rest_framework.test import APIClient
 
 from accounts.models import User, UserRole
 from testing.helpers import authenticate, make_user
+from testing.migrations import MigrationTestCase
 
 
 class UniqueEmailConstraintTests(TestCase):
@@ -60,25 +60,11 @@ class AdminAccountEmailTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
 
 
-class MergeDuplicateEmailsMigrationTests(TransactionTestCase):
+class MergeDuplicateEmailsMigrationTests(MigrationTestCase):
     """accounts.0026 folds accounts that share an address before 0027 forbids it."""
 
     BEFORE = [("accounts", "0025_backfill_independent_login_required"), ("zev", "0043_report_invalid_invoice_prefixes")]
     AFTER = [("accounts", "0026_merge_duplicate_account_emails")]
-
-    def migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
-    def setUp(self):
-        self.tearDown()
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
 
     def _world(self):
         old = self.migrate(self.BEFORE)
@@ -136,9 +122,7 @@ class MergeDuplicateEmailsMigrationTests(TransactionTestCase):
 
     def test_the_constraint_holds_afterwards(self):
         self._world()
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
+        self.migrate_to_latest()
         User.objects.create_user(username="fresh", email="fresh@example.com")
         with self.assertRaises(IntegrityError), transaction.atomic():
             User.objects.create_user(username="fresher", email="FRESH@example.com")

@@ -3,7 +3,7 @@ import { dynamicFetchMessages, formatDynamicFetchError, formatTariffDiagnostic, 
 import type { AppSettings, ApiDiagnostic } from '../types/api'
 import type { Translate } from './translate'
 import { formatShortDate } from './appSettings'
-import { apiErrorPayload, formatApiError, formatApiErrorRest } from './api/errors'
+import { apiErrorPayload, formatApiError, formatApiErrorRest, requestFailureMessage } from './api/errors'
 import { formatChf } from './numbers'
 
 export const importNoticeParameters: Record<string, string[]> = {
@@ -17,6 +17,7 @@ export const importNoticeParameters: Record<string, string[]> = {
   series_unit_missing: ['tariff_type'], series_fixed_omitted: ['tariff_type', 'units'],
   source_settings_kept: ['name'], source_disabled: ['name'], source_fetch_failed: ['name'],
   source_not_fetched: ['name'], percentage_bands_replaced: ['name'],
+  duplicate_payment_reference: [],
   charge_participant_omitted: ['name'], successor_omitted: [], sources_disconnected: ['count'],
   tariff_new: [], tariff_duplicate: ['date'],
   tariff_conflict: ['name', 'field', 'existing', 'requested'], tariff_mode_conflict: ['name', 'existing', 'requested'],
@@ -100,15 +101,17 @@ export type ImportRequestFailure = { text: string; diagnostic?: unknown; message
 
 /** Keep the safe English detail apart from the translated headline. */
 export function importRequestFailure(error: unknown, t: Translate, settings?: AppSettings): ImportRequestFailure {
+  const status = isAxiosError(error) ? error.response?.status : undefined
+  if (status === 413) return { text: '', message: t('apiErrors.uploadTooLarge') }
+  const translated = requestFailureMessage(error, t)
+  if (translated) return { text: '', message: translated }
   const payload = apiErrorPayload(error)
   if (!payload) return { text: formatApiError(error, '') }
-  const { validation_errors: fieldErrors, diagnostic } = payload
-  const text = formatApiErrorRest(Object.fromEntries(Object.entries(payload)
-    .filter(([key]) => !['validation_errors', 'diagnostic', 'code'].includes(key))), '')
+  const { validation_errors: fieldErrors, diagnostic, ...rest } = payload
+  const text = formatApiErrorRest(rest, '')
   if (formatImportDiagnostic(diagnostic, t, settings)) return { text, diagnostic }
   // Field errors keep their field labels and every entry, as on other tariff forms.
   const message = Array.isArray(fieldErrors) ? formatTariffErrorData({ validation_errors: fieldErrors }, '', t, settings) : ''
   if (message) return { text, message }
-  const status = isAxiosError(error) ? error.response?.status ?? 0 : 0
-  return [401, 403].includes(status) ? { text, diagnostic: { code: 'permission_denied', params: {} } } : { text }
+  return status === 401 || status === 403 ? { text, diagnostic: { code: 'permission_denied', params: {} } } : { text }
 }

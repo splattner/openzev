@@ -1,13 +1,15 @@
 import uuid
 from datetime import date
 from decimal import Decimal
-from django.db import models, transaction
+from django.db import models, router, transaction
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
+from django.db.models.signals import pre_delete
+from django.dispatch import receiver
 from django.utils import timezone
 
-from allocation.validity import active_during
+from allocation.validity import ValidityQuerySet
 from .iban import INVALID_IBAN_MESSAGE, is_valid_iban, normalize_iban
 
 
@@ -74,10 +76,9 @@ class Zev(models.Model):
     start_date = models.DateField(default=timezone.localdate)
     zev_type = models.CharField(max_length=10, choices=ZevType.choices, default=ZevType.VZEV)
     # Postal code of the grid connection (not a participant's address — a ZEV
-    # has one ``grid_connection_point``, so one site postal code). Used only to
-    # look up a grid-operator suggestion from the ElCom register
-    # (``zev.grid_operators.grid_operators_for_postal_code``); never
-    # validated, since a ZEV with no resolvable operator must stay enterable.
+    # has one ``grid_connection_point``, so one site postal code). Used for
+    # ElCom operator suggestions and tariff comparisons. Never require
+    # a match, since sites outside the register must stay enterable.
     postal_code = models.CharField(max_length=10, blank=True)
     grid_operator = models.CharField(max_length=200, blank=True, help_text="Name of the VNB (Verteilnetzbetreiber)")
     # Set when the name was chosen from the official ElCom list, null when it
@@ -123,6 +124,11 @@ class Zev(models.Model):
         help_text="Number of days after invoice generation (issue date) until payment is due",
     )
     bank_iban = models.CharField(max_length=34, blank=True, help_text="IBAN for QR-Rechnung")
+    scor_enabled = models.BooleanField(default=True)
+    qr_creditor_number = models.CharField(
+        max_length=6, blank=True,
+        validators=[RegexValidator(r"\A[0-9]{6}\Z", "Enter the six digits supplied by your bank.")],
+    )
     bank_name = models.CharField(max_length=200, blank=True)
     vat_mode = models.CharField(
         max_length=20,
@@ -190,13 +196,8 @@ class Zev(models.Model):
         blank=True,
         help_text="Additional agreements shown in the participation contract PDF.",
     )
-    # A retired ZEV, not a deleted one: nothing under it is touched. A
-    # timestamp rather than a boolean because *when* is what retention, the
-    # admin list and the audit trail all need, and it is the field a future
-    # purge guardrail keys off ("disabled for at least N days"). Null means
-    # active. Never set directly through ``ZevSerializer`` (see its
-    # ``read_only_fields``) — only through ``ZevViewSet.disable``/``enable``,
-    # so the admin-only rule on ``enable`` cannot be bypassed with a PATCH.
+    # Keep this read-only in ZevSerializer so PATCH cannot bypass the
+    # admin check on re-enabling a ZEV. Disabling preserves its records.
     disabled_at = models.DateTimeField(
         null=True, blank=True, db_index=True,
         help_text="When this ZEV was disabled. Null means active.",
@@ -285,16 +286,72 @@ class Zev(models.Model):
         return num
 
 
-class ParticipantManager(models.Manager):
+def validity_date_errors(start, end):
+    """Field errors for an otherwise well-formed pair of civil dates."""
+    if isinstance(start, date) and isinstance(end, date) and end < start:
+        return {"valid_to": "valid_to must be on or after valid_from."}
+    return {}
+
+
+class ParticipantManager(models.Manager.from_queryset(ValidityQuerySet)):
     """Participants always come with their party: almost every read of a
     participant reads its name or address (ADR 0028)."""
 
     def get_queryset(self):
         return super().get_queryset().select_related("party")
 
-    def for_billing_period(self, start: date, end: date):
-        """Return memberships overlapping the inclusive billing period."""
-        return active_during(self, start, end)
+    def for_billing_period(self, start: date, end: date, *, include_archived=False):
+        """Select invoice recipients, or all bearers for historical allocation."""
+        members = self.active_during(start, end)
+        return members if include_archived else members.filter(anonymized_at__isnull=True)
+
+
+class Team(models.Model):
+    """Cross-community group of independent logins, never a billing identity."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=120)
+    retired_at = models.DateTimeField(null=True, editable=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+
+    def __str__(self):
+        return self.name
+
+
+class TeamMembership(models.Model):
+    class Role(models.TextChoices):
+        ADMIN = "admin", "Admin"
+        MEMBER = "member", "Member"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="memberships")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="team_memberships")
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.MEMBER)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["team", "user"], name="unique_team_member"),
+            models.CheckConstraint(condition=models.Q(role__in=["admin", "member"]), name="valid_team_role"),
+        ]
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        from .services import protect_account_login
+
+        # Joining even an empty team is a promotion. Future grants take
+        # effect immediately, without another opportunity to retire links.
+        Team.objects.select_for_update().get(pk=self.team_id)
+        if self._state.adding:
+            self.user = protect_account_login(self.user)
+            if self.user.is_admin:
+                raise ValidationError({"user": "Platform admins cannot join teams."})
+        elif not TeamMembership.objects.filter(pk=self.pk, team_id=self.team_id, user_id=self.user_id).exists():
+            raise ValidationError("A membership cannot be moved or restored.")
+        super().save(*args, **kwargs)
 
 
 class PartyKind(models.TextChoices):
@@ -373,6 +430,7 @@ class Party(models.Model):
         related_name="parties",
         help_text="The party's own account, when it is not a participant",
     )
+    team = models.ForeignKey(Team, on_delete=models.SET_NULL, null=True, blank=True, related_name="parties")
     # What lists sort by: the organisation's name or the person's last name.
     sort_name = models.CharField(max_length=200, blank=True, editable=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -381,6 +439,16 @@ class Party(models.Model):
     class Meta:
         ordering = ["sort_name", "first_name", "id"]
         verbose_name_plural = "parties"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(team__isnull=True) | models.Q(kind="organisation"), name="team_only_on_organisation",
+            ),
+        ]
+
+    @classmethod
+    def available(cls):
+        """Contact and role selection must never reuse an archived placeholder."""
+        return cls.objects.exclude(participations__anonymized_at__isnull=False)
 
     def clean(self):
         super().clean()
@@ -491,6 +559,7 @@ class Participant(models.Model):
     )
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
+    anonymized_at = models.DateTimeField(null=True, blank=True, editable=False)
     notes = models.TextField(blank=True)
     allocation_weight = models.DecimalField(
         max_digits=12,
@@ -510,6 +579,12 @@ class Participant(models.Model):
     class Meta:
         ordering = ["party__sort_name", "party__first_name", "id"]
         base_manager_name = "objects"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(anonymized_at__isnull=True) | models.Q(user__isnull=True),
+                name="anonymized_participant_unlinked",
+            ),
+        ]
 
     for _name in PARTY_FACADE_FIELDS:
         locals()[_name] = _facade_property(_name)
@@ -550,6 +625,8 @@ class Participant(models.Model):
 
     def clean(self):
         super().clean()
+        if errors := validity_date_errors(self.valid_from, self.valid_to):
+            raise ValidationError(errors)
         if self.party_id is not None and self.zev_id is not None and self.party.zev_id != self.zev_id:
             raise ValidationError({"party": "The party belongs to another ZEV."})
         previous = Participant.objects.filter(pk=self.pk).values("user_id", "party_id").first()
@@ -579,8 +656,19 @@ class Participant(models.Model):
                 pending.setdefault(name, getattr(self._party_or_none(), name, ""))
         with transaction.atomic():
             writes_links = update_fields is None or {"user", "user_id", "party", "party_id"}.intersection(update_fields)
-            if writes_links:
-                previous = lock_participant_account(self, for_save=True, update_fields=update_fields)
+            if not pending and update_fields and update_fields <= {"notes", "valid_from", "valid_to", "allocation_weight"}:
+                # Guard the write itself against a concurrent departure. No need
+                # to load or lock either link for membership-only changes.
+                from . import access
+
+                live = Participant.objects.using(kwargs.get("using") or self._state.db).filter(
+                    pk=self.pk, anonymized_at__isnull=True,
+                )
+                if not live.update(**{name: getattr(self, name) for name in update_fields}):
+                    raise ValidationError({"participant": "A removed or anonymised participant is read-only."})
+                access.bump_generation()  # QuerySet.update bypasses the post_save receiver.
+                return
+            previous = lock_participant_account(self, for_save=True, update_fields=update_fields)
             if self.party_id is None:
                 party = Party(zev_id=self.zev_id, **pending)
                 party.save()
@@ -953,6 +1041,27 @@ class MeteringPoint(models.Model):
         return self.supplementary_sources.filter(provides_history=True).exists()
 
 
+@receiver(pre_delete, sender=MeteringPoint)
+def protect_archived_assignments(sender, instance, origin, using, **kwargs):
+    """Guard instance and bulk meter deletes, leaving the whole-ZEV cascade intact."""
+    if not isinstance(origin, MeteringPoint) and getattr(origin, "model", None) is not MeteringPoint:
+        return
+    assignments = instance.assignments.using(using)
+    holder_ids = set(assignments.order_by().values_list("participant_id", flat=True))
+    if not holder_ids:
+        # A community restore clears assignments before deleting its meters.
+        return
+    # Match assignment edits: a joined FOR UPDATE can lock an assignment first
+    # and deadlock with an editor already holding the participant.
+    holders = Participant.objects.using(using).select_for_update().filter(pk__in=holder_ids).order_by("pk")
+    markers = dict(holders.values_list("pk", "anonymized_at"))
+    current = assignments.select_for_update().order_by("pk").values_list("participant_id", flat=True)
+    if set(current) != markers.keys():
+        raise ValidationError("Meter assignments changed. Refresh and try again.")
+    if any(markers.values()):
+        raise ValidationError("This meter has an assignment to an anonymised participant and must be retained.")
+
+
 class AllocationMode(models.TextChoices):
     """Whether an assignment's costs go to its holder alone or are split.
 
@@ -992,6 +1101,8 @@ class MeteringPointAssignment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = ValidityQuerySet.as_manager()
+
     class Meta:
         ordering = ["-valid_from", "-created_at", "id"]
         constraints = [
@@ -1002,63 +1113,57 @@ class MeteringPointAssignment(models.Model):
         ]
 
     def clean(self):
-        if not self.participant_id or not self.metering_point_id or not self.valid_from:
+        self._validate_assignment_window(check_participant=True)
+
+    def _validate_assignment_window(self, *, check_participant=False, using=None):
+        """Reject reversed dates and overlapping assignments on the same meter."""
+        if not self.metering_point_id or not self.valid_from:
             return
-
-        errors = {}
-
-        if self.participant.zev_id != self.metering_point.zev_id:
-            errors["participant"] = "Participant must belong to the same ZEV as the metering point."
-        if self.valid_to and self.valid_to < self.valid_from:
-            errors["valid_to"] = "valid_to must be on or after valid_from."
-
-        if self.valid_from < self.participant.valid_from:
-            errors["valid_from"] = (
-                f"Assignment valid_from cannot be before the participant's "
-                f"valid_from ({self.participant.valid_from})."
-            )
-        if self.valid_to and self.participant.valid_to and self.valid_to > self.participant.valid_to:
-            errors["valid_to"] = (
-                f"Assignment valid_to cannot be after the participant's "
-                f"valid_to ({self.participant.valid_to})."
-            )
-
+        start = self._meta.get_field("valid_from").to_python(self.valid_from)
+        end = self._meta.get_field("valid_to").to_python(self.valid_to)
+        errors = validity_date_errors(start, end)
+        if check_participant and self.participant_id:
+            if self.participant.zev_id != self.metering_point.zev_id:
+                errors["participant"] = "Participant must belong to the same ZEV as the metering point."
+            if start < self.participant.valid_from:
+                errors["valid_from"] = (
+                    f"Assignment valid_from cannot be before the participant's "
+                    f"valid_from ({self.participant.valid_from})."
+                )
+            if end and self.participant.valid_to and end > self.participant.valid_to:
+                errors["valid_to"] = (
+                    f"Assignment valid_to cannot be after the participant's "
+                    f"valid_to ({self.participant.valid_to})."
+                )
         if errors:
             raise ValidationError(errors)
 
-        self._validate_no_overlap()
-
-    def _validate_no_overlap(self):
-        """Reject assignment windows that overlap another assignment of the
-        same metering point.
-
-        Called from ``clean()`` (full validation on the API/admin paths) and
-        from ``save()`` (single-object ORM writes). Overlapping windows would
-        make per-timestamp holder attribution ambiguous, so they are rejected
-        at write time rather than left for the allocation runtime to refuse
-        (ADR 0013).
-        """
-        if not self.metering_point_id or not self.valid_from:
-            return
-        existing = MeteringPointAssignment.objects.filter(metering_point=self.metering_point)
-        if self.pk:
-            existing = existing.exclude(pk=self.pk)
-        overlap_exists = active_during(
-            existing, self.valid_from, self.valid_to or date.max
-        ).exists()
-        if overlap_exists:
+        existing = MeteringPointAssignment.objects.using(using).filter(metering_point_id=self.metering_point_id)
+        if existing.exclude(pk=self.pk).active_during(start, end).exists():
             raise ValidationError("A metering point can only have one active assignment at a time.")
 
     def save(self, *args, **kwargs):
-        """Enforce the non-overlap rule on single-object ORM writes.
+        """Check the window being written. Full validation also checks the holder."""
+        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        kwargs["using"] = using
+        if kwargs.get("update_fields") is None:
+            self._validate_assignment_window(using=using)
+            return super().save(*args, **kwargs)
 
-        Only the overlap rule runs here: the other ``clean()`` rules
-        (cross-ZEV participant, participant validity containment,
-        ``valid_to >= valid_from``) still require ``full_clean()``, so they
-        are enforced on the API/admin paths.
-        """
-        self._validate_no_overlap()
-        super().save(*args, **kwargs)
+        fields = kwargs["update_fields"] = frozenset(kwargs["update_fields"])
+        changed = fields & {"valid_from", "valid_to", "metering_point_id"}
+        if "metering_point" in fields:
+            changed = changed | {"metering_point_id"}
+        if not changed:
+            return super().save(*args, **kwargs)
+
+        # Unwritten fields may be dirty or stale. Keep the stored bounds stable until the update.
+        with transaction.atomic(using=using):
+            current = type(self).objects.using(using).select_for_update().get(pk=self.pk)
+            for field in changed:
+                setattr(current, field, getattr(self, field))
+            current._validate_assignment_window(using=using)
+            return super().save(*args, **kwargs)
 
     def __str__(self):
         valid_to = self.valid_to.isoformat() if self.valid_to else "open"
@@ -1068,6 +1173,26 @@ class MeteringPointAssignment(models.Model):
 class ZevAccessRole(models.TextChoices):
     MANAGER = "manager", "Manager"
     VIEWER = "viewer", "Viewer"
+
+
+class TeamAccessOffer(models.Model):
+    """One-use terms. Only acceptance creates a grant or links an organisation."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="offers")
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="team_offers")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    role = models.CharField(max_length=10, choices=ZevAccessRole.choices)
+    valid_from = models.DateField(null=True)
+    valid_to = models.DateField(null=True)
+    expires_on = models.DateField()
+    # Snapshots, never live links. Recheck the target under lock on acceptance.
+    replaces_id = models.UUIDField(null=True)
+    organisation_id = models.UUIDField(null=True)
+    organisation_name = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["team", "zev"], name="one_team_offer_per_zev")]
 
 
 class ZevAccessGrant(models.Model):
@@ -1087,7 +1212,10 @@ class ZevAccessGrant(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="access_grants")
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="zev_grants")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="zev_grants",
+    )
+    team = models.ForeignKey(Team, null=True, blank=True, on_delete=models.CASCADE, related_name="zev_grants")
     role = models.CharField(max_length=10, choices=ZevAccessRole.choices)
     valid_from = models.DateField(default=timezone.localdate)
     valid_to = models.DateField(null=True, blank=True)
@@ -1109,6 +1237,14 @@ class ZevAccessGrant(models.Model):
                 condition=models.Q(valid_to__isnull=True),
                 name="one_open_zev_grant_per_user",
             ),
+            models.UniqueConstraint(
+                fields=["zev", "team"], condition=models.Q(valid_to__isnull=True), name="one_open_zev_grant_per_team",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(user__isnull=False, team__isnull=True)
+                           | models.Q(user__isnull=True, team__isnull=False)),
+                name="zev_grant_exactly_one_recipient",
+            ),
             models.CheckConstraint(
                 condition=models.Q(valid_to__isnull=True) | models.Q(valid_to__gte=models.F("valid_from")),
                 name="zev_grant_valid_window",
@@ -1117,7 +1253,7 @@ class ZevAccessGrant(models.Model):
         indexes = [models.Index(fields=["user", "valid_to"], name="zev_grant_user_valid_to")]
 
     def __str__(self):
-        return f"{self.user} {self.role} {self.zev.name}"
+        return f"{self.user or self.team} {self.role} {self.zev.name}"
 
     def clean(self):
         super().clean()
@@ -1128,16 +1264,20 @@ class ZevAccessGrant(models.Model):
 
     @transaction.atomic
     def save(self, *args, **kwargs):
-        if self._state.adding:
-            from .services import protect_account_login
+        if self.team_id:
+            Team.objects.select_for_update().get(pk=self.team_id)
+        elif self.user_id:
+            if self._state.adding:
+                from .services import protect_account_login
 
-            self.user = protect_account_login(self.user)
-        else:
-            type(self.user).objects.locked().get(pk=self.user_id)
-            previous = ZevAccessGrant.objects.filter(pk=self.pk).values("zev_id", "user_id").first()
+                self.user = protect_account_login(self.user)
+            else:
+                type(self.user).objects.locked().get(pk=self.user_id)
+        if not self._state.adding:
+            previous = ZevAccessGrant.objects.filter(pk=self.pk).values("zev_id", "user_id", "team_id").first()
             if previous is None:
                 raise ValidationError("This grant was removed in the meantime.")
-            if previous != {"zev_id": self.zev_id, "user_id": self.user_id}:
+            if previous != {"zev_id": self.zev_id, "user_id": self.user_id, "team_id": self.team_id}:
                 raise ValidationError("A grant cannot change its ZEV or account. Revoke it and create a new grant.")
         super().save(*args, **kwargs)
 
@@ -1151,7 +1291,7 @@ class PartyRole(models.TextChoices):
 # Roles held by at most one party on any day.
 SINGLE_HOLDER_ROLES = (PartyRole.ISSUER, PartyRole.REPRESENTATIVE)
 
-# Roles whose holder manages the ZEV in OpenZEV while it holds them (ADR 0028,
+# Roles whose holder manages the ZEV in openZEV while it holds them (ADR 0028,
 # amended): the party's accounts get manager rights, derived in ``zev.access``
 # rather than stored as grants. A landowner gets nothing by its role.
 MANAGING_ROLES = (PartyRole.ISSUER, PartyRole.REPRESENTATIVE)

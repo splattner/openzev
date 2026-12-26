@@ -20,6 +20,8 @@ import type {
   MeteringPointAssignmentInput,
   MeteringPointInput,
   Participant,
+  ParticipantAnonymization,
+  ParticipantHistory,
   ParticipantInput,
   ParticipantOnboardingLinkResult,
   SelfSetupZevInput,
@@ -54,13 +56,13 @@ export async function updateZev(id: string, payload: Partial<ZevInput>): Promise
   return data
 }
 
-/** Disable a ZEV — reversible, touches nothing under it. The ZEV's own owner or an admin may call this. */
+/** Managers and admins can disable a ZEV without losing its data. */
 export async function disableZev(id: string, reason?: string): Promise<Zev> {
   const { data } = await api.post<Zev>(`/zev/zevs/${id}/disable/`, { reason: reason ?? '' })
   return data
 }
 
-/** Re-enable a disabled ZEV. Admin only — its owner cannot self-serve this. */
+/** Only admins can re-enable a ZEV. */
 export async function enableZev(id: string): Promise<Zev> {
   const { data } = await api.post<Zev>(`/zev/zevs/${id}/enable/`)
   return data
@@ -72,18 +74,19 @@ export interface ZevPurgeResult {
   media_files_deleted: number
 }
 
-/**
- * Permanently delete a disabled ZEV and everything under it. Admin only,
- * irreversible. `confirmName` must match the ZEV's exact name, the same
- * friction the backend requires.
- */
+/** Admins must confirm the disabled ZEV’s exact name. Purging is irreversible. */
 export async function purgeZev(id: string, confirmName: string): Promise<ZevPurgeResult> {
   const { data } = await api.post<ZevPurgeResult>(`/zev/zevs/${id}/purge/`, { confirm_name: confirmName })
   return data
 }
 
-export async function fetchParticipants(): Promise<Participant[]> {
-  return fetchAllPages<Participant>('/zev/participants/')
+export async function fetchParticipants(zevId: string): Promise<Participant[]> {
+  return fetchAllPages<Participant>('/zev/participants/', { zev_id: zevId })
+}
+
+export async function fetchParticipantHistory(zevId: string, id: string, signal: AbortSignal): Promise<ParticipantHistory> {
+  const { data } = await api.get<ParticipantHistory>(`/zev/participants/${id}/history/`, { params: { zev_id: zevId }, signal })
+  return data
 }
 
 export async function createParticipant(payload: ParticipantInput): Promise<Participant> {
@@ -93,6 +96,11 @@ export async function createParticipant(payload: ParticipantInput): Promise<Part
 
 export async function updateParticipant(id: string, payload: Partial<ParticipantInput>): Promise<Participant> {
   const { data } = await api.patch<Participant>(`/zev/participants/${id}/`, payload)
+  return data
+}
+
+export async function anonymizeParticipant(id: string, confirmName: string): Promise<ParticipantAnonymization> {
+  const { data } = await api.post<ParticipantAnonymization>(`/zev/participants/${id}/anonymize/`, { confirm_name: confirmName })
   return data
 }
 
@@ -148,6 +156,13 @@ export async function downloadIssuedParticipantContractPdf(participantId: string
   downloadBlob(response.data as Blob, filename)
 }
 
+export async function fetchContractVersion(zevId: string, id: string, version: number): Promise<Blob> {
+  const { data } = await api.get<Blob>(`/zev/participants/${id}/contract-versions/${version}/`, {
+    params: { zev_id: zevId }, responseType: 'blob',
+  })
+  return data
+}
+
 export type BuildingMapTiles = MapTiles & { host: string }
 
 /** Never guess a provider while settings are unavailable or the map is disabled. */
@@ -169,10 +184,8 @@ export async function fetchGridOperators(): Promise<GridOperatorList> {
 }
 
 /**
- * Operator suggestion(s) for a postal code — zero, one, or a short list.
- * Looked up server-side against the same checked-in fixture as
- * `fetchGridOperators`, so an unrecognised or foreign postal code simply
- * resolves to `{ operators: [] }` rather than an error.
+ * Uses the same data as `fetchGridOperators`. Unknown or foreign postal codes
+ * return `{ operators: [] }`.
  */
 export async function fetchGridOperatorSuggestions(postalCode: string): Promise<GridOperatorSuggestion> {
   const { data } = await api.get<GridOperatorSuggestion>('/zev/grid-operators/suggest/', {
@@ -215,9 +228,11 @@ export async function deleteMeteringPointReadings(
   return data
 }
 
-export async function fetchMeteringPointAssignments(meteringPointId?: string): Promise<MeteringPointAssignment[]> {
-  const params = meteringPointId ? { metering_point: meteringPointId } : {}
-  return fetchAllPages<MeteringPointAssignment>('/zev/metering-point-assignments/', params)
+/** One metering point, or a whole community. */
+export type AssignmentFilter = { metering_point: string } | { zev_id: string }
+
+export async function fetchMeteringPointAssignments(filter: AssignmentFilter): Promise<MeteringPointAssignment[]> {
+  return fetchAllPages<MeteringPointAssignment>('/zev/metering-point-assignments/', filter)
 }
 
 export async function createMeteringPointAssignment(payload: MeteringPointAssignmentInput): Promise<MeteringPointAssignment> {
@@ -251,9 +266,9 @@ export async function createZevAccess(zevId: string, input: ZevAccessGrantInput)
 export async function updateZevAccess(
   zevId: string,
   grantId: string,
-  input: { role?: ZevAccessRole; valid_to?: string | null },
-): Promise<ZevAccessGrant> {
-  const { data } = await api.patch<ZevAccessGrant>(`/zev/zevs/${zevId}/access/${grantId}/`, input)
+  input: { role?: ZevAccessRole; valid_to?: string | null; start_today?: boolean },
+): Promise<ZevAccessGrantCreated> {
+  const { data } = await api.patch<ZevAccessGrantCreated>(`/zev/zevs/${zevId}/access/${grantId}/`, input)
   return data
 }
 
@@ -277,7 +292,7 @@ export async function createParty(input: PartyInput & { zev: string }): Promise<
   return data
 }
 
-export async function updateParty(id: string, input: Partial<PartyInput>): Promise<Party> {
+export async function updateParty(id: string, input: Partial<PartyInput> & { team?: null }): Promise<Party> {
   const { data } = await api.patch<Party>(`/zev/parties/${id}/`, input)
   return data
 }

@@ -6,12 +6,12 @@ import { Badge } from '../../components/Badge'
 import { IssueText } from '../../components/IssueText'
 import { InvoicePaymentState, InvoiceTotal } from '../../components/InvoicePresentation'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
-import { formatChf, formatChfAmount } from '../../lib/numbers'
+import { formatBytes, formatChf, formatChfAmount } from '../../lib/numbers'
 import { downloadInboxDocument } from '../../lib/api/inbox'
 import { downloadBlob } from '../../lib/downloadBlob'
 import { useToast } from '../../lib/toast'
 import type { DeliveredDocument } from '../../types/api'
-import { documentStanding, documentYear, formatFileSize, KIND_ICON } from './documentPresentation'
+import { documentStanding, documentYear, KIND_ICON } from './documentPresentation'
 import './DocumentCards.css'
 
 export function StandingBadge({ document }: { document: DeliveredDocument }) {
@@ -51,10 +51,8 @@ function AmountCell({ document, currency = true }: { document: DeliveredDocument
 }
 
 /**
- * Where a document stands: what a participant needs to know about an invoice (due, overdue, paid, and a
- * warning while a reading correction is open), what is left of a credit note and where it was set off,
- * and for everything else whether it was replaced or withdrawn. Read live from the invoice or credit
- * note; the file itself is the copy that was delivered.
+ * Read invoice status, open reading corrections and remaining credit from live records. The
+ * downloaded file stays as delivered, even after replacement or withdrawal.
  */
 function StatusCell({ document }: { document: DeliveredDocument }) {
   const { t } = useTranslation()
@@ -99,11 +97,7 @@ function hasStatus(document: DeliveredDocument): boolean {
   return !!(document.invoice_figures || document.credit_figures || documentStanding(document))
 }
 
-/**
- * What was delivered to the account: a sheet like the other lists (the same table and header as the
- * manager's *Documents* page), newest first; a small card per document on a phone. Invoices and credit
- * notes carry their amount and where they stand.
- */
+/** List deliveries newest first, with balances and status for invoices and credit notes. */
 export function DocumentsList({ documents, showCommunity }: { documents: readonly DeliveredDocument[]; showCommunity: boolean }) {
   const { t } = useTranslation()
   const { settings } = useAppSettings()
@@ -124,7 +118,7 @@ export function DocumentsList({ documents, showCommunity }: { documents: readonl
       t(`inbox.kind.${document.kind}`),
       documentYear(document),
       document.credit_figures?.source_invoice_number ? `${t('inbox.credit.forInvoice')} ${document.credit_figures.source_invoice_number}` : null,
-      document.size_bytes ? formatFileSize(document.size_bytes) : null,
+      document.size_bytes ? formatBytes(document.size_bytes) : null,
     ].filter(Boolean).join(' · ')
   const downloadButton = (document: DeliveredDocument, compact: boolean) => (
     <button

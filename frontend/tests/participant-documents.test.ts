@@ -22,9 +22,8 @@ vi.mock('../src/lib/managedZev', () => ({
     useOptionalManagedZev: () => mockManagedZev(),
 }))
 
-// The owner's yearly download still goes through the live endpoint; the participant's documents are
-// what was issued to their inbox (#862). The inbox mock below forwards to these two so every document
-// request, and its abort signal, stays observable here.
+// Keep the live yearly download and the delivered inbox copies distinct. Forward inbox requests
+// to these mocks so the tests can inspect abort signals.
 vi.mock('../src/lib/api/invoices', () => ({
     downloadAnnualStatement: vi.fn(() => Promise.resolve(new Blob())),
     downloadFinancialSummary: vi.fn(() => Promise.resolve(new Blob())),
@@ -215,6 +214,7 @@ describe('ReportsPage participant entry', () => {
         expect(container.textContent).toContain('pages.reports.annualStatement.description')
         expect(container.textContent).not.toContain('pages.reports.annualStatement.ownerDescription')
         expect(container.textContent).not.toContain('pages.reports.annualStatement.prepare')
+        expect(container.querySelector('button[aria-label^="pages.reports.annualReport.downloadCsv"]')).toBeNull()
 
         const tabs = Array.from(container.querySelectorAll('[role="tab"]'))
         expect(tabs.map((tab) => tab.textContent)).toEqual([

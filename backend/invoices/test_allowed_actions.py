@@ -15,7 +15,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
-from invoices.models import Credit, CreditApplication, CreditKind, Invoice, InvoiceStatus, Payment
+from invoices.models import Credit, CreditApplication, CreditKind, Invoice, InvoicePdfStatus, InvoiceStatus, Payment
 from invoices.serializers import CreditSerializer
 from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev
 from invoices.views import InvoiceViewSet
@@ -66,7 +66,7 @@ class _Fixture(TestCase):
         return Credit.objects.create(
             zev=self.zev, participant=self.participant, kind=CreditKind.ADJUSTMENT, source_invoice=source,
             credit_number=f"CN-AA{Credit.objects.count() + 1:03d}", reason="Test",
-            amount_chf=Decimal(amount), vat_mode=VatMode.NOT_REGISTERED,
+            amount_chf=Decimal(amount), vat_mode=VatMode.NOT_REGISTERED, pdf_status=InvoicePdfStatus.PENDING,
         )
 
     def disable_zev(self):
@@ -287,6 +287,15 @@ class CreditAllowedActionsTests(_Fixture):
         for credit in (used, refunded):
             fresh = Credit.objects.select_related("zev").prefetch_related("applications").get(pk=credit.pk)
             self.assertEqual(credit_allowed_actions(fresh, self.manager), [])
+
+    def test_a_missing_document_can_be_generated_unless_one_is_on_its_way(self):
+        credit = self.credit("10.00")
+        credit.pdf_status = InvoicePdfStatus.FAILED
+        self.assertEqual(credit_allowed_actions(credit, self.manager), ["generate_pdf", "refund"])
+        self.assertEqual(credit_allowed_actions(credit, self.viewer), [])
+        self.assertEqual(credit_allowed_actions(credit, self.member), [])
+        credit.pdf_file.name = "credits/stored.pdf"
+        self.assertEqual(credit_allowed_actions(credit, self.manager), ["refund"])
 
     def test_not_for_the_manager_of_a_disabled_zev(self):
         credit = self.credit("10.00")

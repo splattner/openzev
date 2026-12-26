@@ -17,11 +17,12 @@ import { formatShortDate } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
 import type { AppSettings, TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName } from './bands'
-import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
+import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
 import { bandPriceFigures, formatBandSchedule } from './rateLines'
 import { CHF_PREFIX, formatChf } from '../../lib/numbers'
 import { useTariffDisplay } from './useTariffDisplay'
-import { listedVersion, validityState } from './validity'
+import { listedVersion, validityState, versionBefore } from './validity'
+import { validityRange } from './datePresentation'
 import { deltaSummary, formatDelta, versionDeltas, type PriceDelta } from './priceDelta'
 import { bandCoverage, type BandSeed } from './bandCoverage'
 import { TariffPriceHistoryChart } from './TariffPriceHistoryChart'
@@ -59,7 +60,7 @@ type TariffDetailPaneProps = {
     editor?: { label: string, content: ReactNode, version?: Pick<TariffVersion, 'valid_from' | 'valid_to'> }
 }
 
-function TariffBandPrices({ periods }: { periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[] }) {
+function TariffBandPrices({ periods }: { periods: readonly TariffPeriod[] }) {
     const { t } = useTranslation()
     const figures = bandPriceFigures(periods)
     const firstPricedBand = figures.findIndex(figure => figure !== '—')
@@ -74,11 +75,8 @@ function TariffBandPrices({ periods }: { periods: readonly Pick<TariffPeriod, 'p
 }
 
 /**
- * The detail view for one tariff series, beside its list: the shown version's
- * price and validity, the dynamic source, the bands, the versions (current,
- * then scheduled, then past) and the price history. In flow, not an overlay:
- * the list keeps its space, nothing is dimmed, locked or trapped
- * (SPEC-2026-10-ui-patterns §6.2, SPEC-2026-10-tariff-split-view §5).
+ * Show one tariff series beside its list. Keep the list interactive while the pane is open (UI
+ * patterns §6.2, tariff split view §5).
  */
 export function TariffDetailPane({
     series,
@@ -307,7 +305,7 @@ export function TariffDetailPane({
                             <p className="muted tariff-period-empty">{t('pages.tariffs.noPeriods')}</p>
                         ) : (
                             <div className="tariff-period-list">
-                                {version.periods.map((period) => {
+                                {bandsForDisplay(version.periods).map((period) => {
                                     const periodChange = deltas?.bands.get(period.id)
                                     const name = bandName(period, t(`pages.tariffs.periodTypes.${period.period_type}` as Parameters<typeof t>[0], { defaultValue: period.period_type }))
                                     return (
@@ -438,17 +436,36 @@ export function TariffDetailPane({
                     <div className="tariff-gap-warning">
                         <FontAwesomeIcon icon={faTriangleExclamation} fixedWidth />
                         <div>
-                            <strong>{t('pages.tariffs.versions.gapWarningTitle')}</strong>
-                            <p>
-                                {series.gaps.map((gap) => (
-                                    `${formatShortDate(gap.start, settings)} – ${formatShortDate(gap.end, settings)}`
-                                )).join(', ')}
+                            <strong>{t('pages.tariffs.versions.gapBadge', { count: series.gaps.length })}</strong>
+                            <p className="muted">
+                                {t('pages.tariffs.versions.gapWarningBody')}
+                                {!readOnly && <> {t('pages.tariffs.versions.gapRemedy')}</>}
                             </p>
-                            <p className="muted">{t('pages.tariffs.versions.gapWarningBody')}</p>
+                            <ul>
+                                {series.gaps.map(gap => {
+                                    const previous = versionBefore(versions, gap.start)
+                                    const actionKey = `edit-before-gap-${gap.start}`
+                                    return (
+                                        <li key={gap.start} className="actions-row actions-row-wrap">
+                                            {validityRange(gap.start, gap.end, settings)}
+                                            {!readOnly && previous && (
+                                                <button type="button" className="button button-secondary button-compact"
+                                                    data-action-key={actionKey} onClick={() => onEditTariff(previous, actionKey)}>
+                                                    {t('pages.tariffs.versions.editPrevious')}
+                                                    <span className="visually-hidden"> · {dateWindow(previous)}</span>
+                                                </button>
+                                            )}
+                                        </li>
+                                    )
+                                })}
+                            </ul>
                         </div>
                     </div>
                 )}
 
+                {series.billing_mode === 'fixed_share' && (
+                    <p className="muted">{t('pages.tariffs.form.shareHint')} {t('pages.tariffs.form.shareBounds')}</p>
+                )}
                 {inForceAndNext.map(versionCard)}
 
                 {pastVersions.length > 0 && (

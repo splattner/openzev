@@ -1,5 +1,7 @@
 """Smoke-test the three locally built openzev-smoke-* images with Docker."""
+import gzip
 import json
+import re
 import subprocess
 import time
 import uuid
@@ -38,6 +40,7 @@ def fingerprint(key):
 def ecs_records(container, private_ids=()):
     output = logs(container)
     assert CANARY not in output, f"Secret leaked by {container}"
+    assert "metrics-record-failed" not in output, f"Workload instrumentation failed in {container}"
     assert all(key not in output for key in private_ids), f"Client ID leaked by {container}"
     # Startup commands can also write ordinary text.
     records = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
@@ -61,9 +64,11 @@ def ecs_records(container, private_ids=()):
     return records
 
 
-def request(container, path="/", body=None, https=True, referer=False, request_id=None):
+def request(container, path="/", body=None, https=True, referer=False, request_id=None, accept_gzip=False):
     port = docker("port", container, "8000" if container.endswith("backend") else "8080").rsplit(":", 1)[1]
     headers = {"Host": "localhost"}
+    if accept_gzip:
+        headers["Accept-Encoding"] = "gzip"
     if referer:
         headers["Referer"] = f"https://localhost/signin/{CANARY}"
     if request_id:
@@ -82,6 +87,47 @@ def request(container, path="/", body=None, https=True, referer=False, request_i
         response = error
     with response:
         return response.status, response.headers, response.read()
+
+
+def check_frontend_assets(name):
+    for path in ("/", "/login"):
+        status, headers, html = request(name, path)
+        assert status == 200 and headers.get("Cache-Control") == "no-cache", (name, path, status, dict(headers))
+
+    for extension in ("js", "css"):
+        paths = re.findall(rf'(?:src|href)="(/assets/[^"]+\.{extension})"', html.decode())
+        assert paths, (name, "no entry asset", extension)
+        for path in paths:
+            status, headers, plain = request(name, path)
+            assert status == 200 and not headers.get("Content-Encoding"), (name, path, status, dict(headers))
+            if len(plain) < 1024:
+                continue
+            status, headers, compressed = request(name, path, accept_gzip=True)
+            details = (name, path, status, dict(headers))
+            assert status == 200 and headers.get("Content-Encoding") == "gzip", details
+            assert "Accept-Encoding" in headers.get("Vary", ""), details
+            assert headers.get("Cache-Control") == "public, max-age=31536000, immutable", details
+            assert len(compressed) < len(plain) and gzip.decompress(compressed) == plain, details
+            break
+        else:
+            raise AssertionError((name, "no gzip-eligible entry asset", paths))
+
+    for path, expected in (("/favicon.svg", 200), ("/assets/missing.js", 404), ("/assets/missing-12345678.js", 404)):
+        status, headers, _ = request(name, path)
+        assert status == expected and "immutable" not in headers.get("Cache-Control", ""), (name, path, status, dict(headers))
+
+
+def wait_for(container, path, status, timeout=60):
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            actual = request(container, path, referer=True)[0]
+        except (URLError, TimeoutError, ConnectionError):
+            actual = None
+        if actual == status:
+            return
+        assert time.monotonic() < deadline, f"{container} answered {actual}, not {status}:\n{logs(container)}"
+        time.sleep(0.5)
 
 
 def check_worker_logs(worker, key, parent, child, unrelated):
@@ -108,7 +154,7 @@ def check_worker_logs(worker, key, parent, child, unrelated):
 
 
 def check_truncated_response(proxy):
-    # Replace the stopped Gunicorn with a one-shot upstream. Send more than
+    # Stand in for the missing Gunicorn with a one-shot upstream. Send more than
     # nginx's buffer before closing short of the advertised Content-Length.
     docker("exec", "-d", proxy, "python", "-c", """
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -136,7 +182,116 @@ with HTTPServer(('127.0.0.1', 8000), Truncated) as server:
         raise AssertionError("Expected a truncated HTTP response")
 
 
+def check_metrics(network, name, port=9100, path="/metrics", role="instance"):
+    # Scrape from a peer on the private network. No host mapping, even in tests.
+    assert f"{port}/tcp" not in docker("port", name)
+    readings = docker(
+        "run", "--rm", "--network", network, "-v", f"{ROOT / 'scripts/metrics_probe.py'}:/metrics_probe.py:ro",
+        "openzev-smoke-backend", "python", "/metrics_probe.py", f"http://{name}:{port}", path, CANARY, role,
+    )
+    assert CANARY not in logs(name)
+    return json.loads(readings)
+
+
+def stop_cleanly(name):
+    docker("stop", name)
+    assert docker("inspect", "-f", "{{.State.ExitCode}}", name) == "0", logs(name)
+
+
+STOP_CHILD = """
+import os, signal, sys, time
+from pathlib import Path
+
+pid, = [pid for pid in Path("/proc/1/task/1/children").read_text().split()
+        if int(pid) != os.getpid() and sys.argv[1].encode() in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\\0")]
+os.kill(int(pid), signal.SIGTERM)
+deadline = time.monotonic() + 30
+while Path(f"/proc/{pid}").exists():
+    assert time.monotonic() < deadline, "Child did not stop"
+    time.sleep(0.1)
+"""
+
+
+def stop_exporter(name):
+    docker("exec", name, "python", "-c", STOP_CHILD, "run_metrics_server")
+    assert request(name, "/api/v1/auth/token/")[0] == 405, logs(name)
+
+
+def check_required_process(name, argument, program):
+    # Even a clean exit must fail the container, or nothing would restart it.
+    # Detached, because the container can stop before the command returns.
+    docker("exec", "-d", name, "python", "-c", STOP_CHILD, argument)
+    assert docker("wait", name) == "1", logs(name)
+    assert f"{program} stopped with status 0. Stopping the container." in logs(name), logs(name)
+    docker("start", name)
+    wait_for(name, "/api/v1/auth/token/", 405)
+
+
+def address(name):
+    return docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", name)
+
+
+def check_writer_startup():
+    image = "openzev-smoke-backend"
+    # The original web invocation must still migrate a fresh database.
+    docker("run", "--rm", "-e", "DEBUG=True", "-e", "SECRET_KEY=smoke", "-e", "DATABASE_URL=sqlite:////tmp/test.db",
+           image, "/start-web.sh", "python", "manage.py", "migrate", "--check")
+    for capacity in (64, 2):
+        print(docker("run", "--rm", "--tmpfs", f"/run/openzev-metrics:rw,size={capacity}m,mode=1777",
+                     "-e", "PROMETHEUS_MULTIPROC_DIR=/run/openzev-metrics",
+                     "-v", f"{ROOT / 'scripts/workload_storage_probe.py'}:/app/workload_storage_probe.py:ro",
+                     "--entrypoint", "/start-web.sh", image, "--workload", "python", "workload_storage_probe.py",
+                     str(capacity)))
+
+
+def start_reader(cleanup, prefix, network):
+    shards = docker("volume", "create", f"{prefix}-shards")
+    cleanup.callback(docker, "volume", "rm", shards)
+    mount = f"{shards}:/run/openzev-metrics"
+    directory = "PROMETHEUS_MULTIPROC_DIR=/run/openzev-metrics"
+    image = "openzev-smoke-backend"
+    docker("run", "--rm", "--user", "root", "-v", mount, image, "sh", "-c",
+           "chown 10001:10001 /run/openzev-metrics && touch /run/openzev-metrics/counter_123.db")
+    # Even failed cleanup must launch the application as the normal image user.
+    docker("run", "--rm", "-v", f"{mount}:ro", "-e", directory, "--entrypoint", "/start-web.sh",
+           image, "--workload", "sh", "-c", 'test "$(id -u)" = 10001 && test -z "$PROMETHEUS_MULTIPROC_DIR"')
+    sidecar = f"{prefix}-reader"
+    docker("run", "-d", "--name", sidecar, "--network", network, "-e", "METRICS_ENABLED=true",
+           "-e", directory, "-v", f"{mount}:ro", image, "python", "-m", "metrics_http")
+    cleanup.callback(docker, "rm", "-f", sidecar)
+    return sidecar, ["-v", mount, "-e", directory]
+
+
+def check_writer_restart(network, sidecar, mount):
+    # The same reader survives the writer. Stale counters must never look live.
+    scrape = ("from http.client import HTTPConnection; "
+              f"c = HTTPConnection('{sidecar}', 9100, timeout=10); c.request('GET', '/metrics'); r = c.getresponse(); ")
+    docker("exec", sidecar, "python", "-c", scrape + "assert r.status == 503")
+    docker("run", "--rm", "--network", network, *mount, "--entrypoint", "/start-web.sh", "openzev-smoke-backend",
+           "--workload", "python", "-c", scrape + "assert r.status == 200 and r.read() == b''")
+
+
+def start_celery(cleanup, image, name, role, options):
+    command = ["celery", "-A", "config", "--quiet", role]
+    flags = ["-e", "METRICS_ENABLED=true"]
+    if role == "worker":
+        command += ["--concurrency=1", f"--hostname={name}", "--include=logging_probe"]
+        flags += ["-v", f"{ROOT / 'scripts/logging_probe.py'}:/app/logging_probe.py:ro"]
+    docker("run", "-d", "--name", name, *options, *flags, f"openzev-smoke-{image}", *command)
+    cleanup.callback(docker, "rm", "-f", name)
+    deadline = time.monotonic() + 60
+    marker = "Worker ready" if role == "worker" else "Scheduler ready"
+    while marker not in logs(name):
+        assert docker("inspect", "-f", "{{.State.Running}}", name) == "true", logs(name)
+        assert time.monotonic() < deadline, f"{name} did not start:\n{logs(name)}"
+        time.sleep(0.5)
+    assert docker("exec", name, "id", "-u") == "10001"
+    assert docker("exec", name, "id", "-g") == "10001"
+    docker("exec", name, "sh", "-c", "test ! -w /app/config/settings.py")
+
+
 def main():
+    check_writer_startup()
     prefix = f"openzev-smoke-{uuid.uuid4().hex[:10]}"
     with ExitStack() as cleanup:
         network = docker("network", "create", prefix)
@@ -182,7 +337,6 @@ def main():
                     "NUM_PROXIES": "1", "SECURE_SSL_REDIRECT": "True", "SECURE_HSTS_SECONDS": "31536000",
                     "LOG_FORMAT": "json", "SECRET_KEY": CANARY,
                     "GUNICORN_WORKERS": "1", "ALLOWED_HOSTS": "localhost,127.0.0.1",
-                    "GUNICORN_CMD_ARGS": "--pid=/tmp/smoke-gunicorn.pid",
                     "CACHE_URL": "redis://valkey:6379/1",
                     "CELERY_BROKER_URL": "redis://valkey:6379/0",
                 }
@@ -204,28 +358,26 @@ def main():
                 env_args = [arg for key, value in environment.items() for arg in ("-e", f"{key}={value}")]
                 options += env_args
                 celery_options[component] = ["--network", network, "-v", f"{volume}:/app/media", *env_args]
+                if component == "backend":
+                    options += ["-e", "METRICS_ENABLED=true", "-e", "METRICS_WORKLOADS_ENABLED=true"]
+                else:
+                    fullstack_options = options
             if component == "compose":
                 options += ["-v", f"{ROOT / 'frontend/nginx.compose.conf'}:/etc/nginx/conf.d/default.conf:ro"]
             docker("run", "-d", "--name", name, *options, image)
             cleanup.callback(docker, "rm", "-f", name)
             containers.append(name)
-            deadline = time.monotonic() + 90
-            while True:
-                try:
-                    status, _, _ = request(name, "/" if component == "frontend" else "/api/v1/auth/token/")
-                    if status in (200, 405):
-                        break
-                except (URLError, TimeoutError, ConnectionError):
-                    pass
-                if time.monotonic() >= deadline:
-                    raise AssertionError(f"{name} did not start:\n{logs(name)}")
-                time.sleep(0.2)
+            if component == "frontend":
+                wait_for(name, "/", 200, timeout=90)
+            else:
+                wait_for(name, "/api/v1/auth/token/", 405, timeout=90)
             assert docker("exec", name, "id", "-u") == "10001"
             assert docker("exec", name, "id", "-g") == "10001"
             immutable = "/app/config/settings.py" if component in ("backend", "fullstack") else "/usr/share/nginx/html/index.html"
             docker("exec", name, "sh", "-c", f"test ! -w {immutable}")
             if component != "backend":
                 docker("exec", name, "sh", "-c", "test ! -w /etc/nginx/conf.d/default.conf")
+                check_frontend_assets(name)
                 token_paths = [
                     f"/signin/{CANARY}", f"/SIGNIN/{CANARY}", f"/SiGnIn/{CANARY}",
                     f"/i/invoice?s={CANARY}", f"/I/invoice?s={CANARY}", f"/JoIn/participant?token={CANARY}",
@@ -237,6 +389,7 @@ def main():
                     status, headers, _ = request(name, path)
                     assert status == 200
                     assert headers["Referrer-Policy"] == "no-referrer"
+                    assert headers["Cache-Control"] == "no-cache"
                 docker("exec", "--user", "root", name, "mv", "/usr/share/nginx/html/index.html", "/tmp/smoke-index.html")
                 try:
                     for path in token_paths:
@@ -267,57 +420,74 @@ def main():
                        "default_storage.save('smoke.pdf', ContentFile(render_pdf('<p>Smoke</p>')))")
                 if component == "fullstack":
                     assert docker("exec", name, "cat", "/app/media/existing.txt") == "existing"
+                    docker("exec", name, "python", "-c",
+                           "import socket; s = socket.socket(); assert s.connect_ex(('127.0.0.1', 9100)) != 0")
+                else:
+                    # Only the test producer creates a queue. Exercise a non-default priority.
+                    assert check_metrics(network, name, role="web") == {"workers_responding": 0, "queue_depth": 0}
+                    pending = docker("exec", name, "python", "-c",
+                                     "import django; django.setup(); from accounts.tasks import cleanup_expired_oauth_tokens; "
+                                     "print(cleanup_expired_oauth_tokens.apply_async(priority=6).id)")
+                    assert check_metrics(network, name, role="web") == {"workers_responding": 0, "queue_depth": 1}
 
         # A proxy can serve the SPA at this URL. It must never return the ZIP.
         for name in containers:
             assert b"private-archive" not in request(name, "/media/exports/private.zip")[2], name
+            status, _, body = request(name, "/metrics")
+            assert b"openzev_invoice_emails" not in body and b"# HELP" not in body, name
+            assert status == (404 if name.endswith("backend") else 200), name
 
         for image in ("backend", "fullstack"):
             worker = f"{prefix}-{image}-worker"
+            if image == "fullstack":
+                sidecar, mount = start_reader(cleanup, prefix, network)
             for role in ("worker", "beat"):
                 name = f"{prefix}-{image}-{role}"
-                command = ["celery", "-A", "config", "--quiet", role]
-                command += (["--concurrency=1", f"--hostname={worker}", "--include=logging_probe"] if role == "worker" else
-                            ["--scheduler", "django_celery_beat.schedulers:DatabaseScheduler"])
-                mount = ["-v", f"{ROOT / 'scripts/logging_probe.py'}:/app/logging_probe.py:ro"] if role == "worker" else []
-                docker("run", "-d", "--name", name, *celery_options[image], *mount, f"openzev-smoke-{image}", *command)
-                cleanup.callback(docker, "rm", "-f", name)
-                deadline = time.monotonic() + 60
-                marker = "Worker ready" if role == "worker" else "Scheduler ready"
-                while marker not in logs(name):
-                    assert docker("inspect", "-f", "{{.State.Running}}", name) == "true", logs(name)
-                    assert time.monotonic() < deadline, f"{name} did not start:\n{logs(name)}"
-                    time.sleep(0.5)
-                assert docker("exec", name, "id", "-u") == "10001"
-                assert docker("exec", name, "id", "-g") == "10001"
-                docker("exec", name, "sh", "-c", "test ! -w /app/config/settings.py")
+                flags = ["-e", "METRICS_WORKLOADS_ENABLED=true"] if image == "backend" else []
+                if image == "fullstack" and role == "worker":
+                    flags = mount
+                start_celery(cleanup, image, name, role, [*celery_options[image], *flags])
+                if image == "backend" and role == "worker":
+                    docker("exec", worker, "python", "-c",
+                           "import django, sys; django.setup(); from accounts.tasks import cleanup_expired_oauth_tokens; "
+                           "cleanup_expired_oauth_tokens.AsyncResult(sys.argv[1]).get(timeout=20)", pending)
+                    assert check_metrics(network, containers[0], role="web") == {"workers_responding": 1, "queue_depth": 0}
             key = str(uuid.uuid4())
             ids = docker("exec", worker, "python", "-c",
                          "import django, json; django.setup(); from logging_probe import publish; "
                          f"print(json.dumps(publish('{key}', '{CANARY}')))")
             for role in ("beat", "worker"):
-                docker("stop", f"{prefix}-{image}-{role}")
+                name = f"{prefix}-{image}-{role}"
+                if image == "backend":
+                    check_metrics(network, name, role=role)
+                    stop_cleanly(name)
+                else:
+                    if role == "worker":
+                        check_metrics(network, sidecar, role=role)
+                    docker("exec", name, "python", "-c",
+                           "import socket; s = socket.socket(); assert s.connect_ex(('127.0.0.1', 9100)) != 0")
+                    docker("stop", name)
+            if image == "fullstack":
+                check_writer_restart(network, sidecar, mount)
+                stop_cleanly(sidecar)
             assert any(row["event"].get("action") == "beat-ready" for row in ecs_records(f"{prefix}-{image}-beat"))
             check_worker_logs(worker, key, *json.loads(ids.splitlines()[-1]))
 
         # Keep nginx running while its upstream fails; ordinary errors must remain visible.
-        backend = containers[0]
-        docker("stop", backend)
-        fullstack = containers[1]
-        docker("exec", fullstack, "sh", "-c", 'kill -TERM "$(cat /tmp/smoke-gunicorn.pid)"')
-        for proxy in (fullstack, containers[-1]):
-            deadline = time.monotonic() + 60
-            while True:
-                try:
-                    status = request(proxy, f"/api/v1/public/invoices/prefix/?s={CANARY}", referer=True)[0]
-                except (URLError, TimeoutError, ConnectionError):
-                    status = None
-                if status == 502:
-                    break
-                assert time.monotonic() < deadline, "Upstream did not stop."
-                time.sleep(0.5)
-            assert request(proxy, f"/api/v1/auth/token/?s={CANARY}", referer=True)[0] == 502
-        check_truncated_response(fullstack)
+        # The fullstack container stops with its Gunicorn, so run its nginx alone.
+        backend, fullstack, _, compose = containers
+        backend_address = address(backend)
+        stop_cleanly(backend)
+        proxy = f"{prefix}-fullstack-proxy"
+        docker("run", "-d", "--name", proxy, "--network", network, "-p", "127.0.0.1::8080",
+               "openzev-smoke-fullstack", "nginx", "-g", "daemon off;")
+        cleanup.callback(docker, "rm", "-f", proxy)
+        containers.append(proxy)
+        wait_for(proxy, "/", 200)
+        for name in (proxy, compose):
+            wait_for(name, f"/api/v1/public/invoices/prefix/?s={CANARY}", 502)
+            assert request(name, f"/api/v1/auth/token/?s={CANARY}", referer=True)[0] == 502
+        check_truncated_response(proxy)
         for name in containers:
             access = [row for row in ecs_records(name, access_ids) if row["event"].get("action") == "access"]
             for key, target in access_ids.items():
@@ -331,16 +501,59 @@ def main():
                 assert any(row["http"]["response"]["status_code"] == 200
                            and row["openzev"]["completed"] and type(row["event"]["duration"]) is int
                            for row in nginx)
-            if name == fullstack:
+            if name == proxy:
                 incomplete = [row for row in nginx if not row["openzev"]["completed"]]
                 assert any(row["http"]["response"]["status_code"] == 200
                            and row["http"]["response"]["body"]["bytes"] == 131072
                            and row["log"]["level"] == "WARNING" for row in incomplete), incomplete
-            if name in (fullstack, containers[-1]):
+            if name in (proxy, compose):
                 assert any(row["http"]["response"]["status_code"] == 502
                            and row["log"]["level"] == "ERROR" for row in nginx)
                 assert not any(row["http"]["response"]["status_code"] == 405 for row in nginx)
-    print("Non-root HTTP/worker/beat startup, task execution, media migration/PDF writes, transport, uploads, and logging checks passed.")
+
+        # The backend returns with another address. The running nginx must follow it.
+        docker("start", backend)
+        wait_for(backend, "/api/v1/auth/token/", 405)
+        assert address(backend) != backend_address
+        wait_for(compose, "/api/v1/auth/token/", 405)
+
+        # Reuse the fullstack SQLite database for the opt-in and bind checks.
+        check_required_process(fullstack, "config.wsgi:application", "gunicorn")
+        stop_cleanly(fullstack)
+        name = f"{prefix}-metrics-fullstack"
+        docker("run", "-d", "--name", name, *fullstack_options, "-e", "METRICS_ENABLED=1",
+               "-e", "METRICS_PORT=9123", "-e", "METRICS_PATH=/ops/scrape", "-e", "RUN_CELERY_IN_APP=1",
+               "openzev-smoke-fullstack")
+        cleanup.callback(docker, "rm", "-f", name)
+        check_metrics(network, name, 9123, "/ops/scrape")
+        assert b"# HELP" not in request(name, "/ops/scrape")[2]
+        stop_exporter(name)
+        check_required_process(name, "worker", "celery")
+        check_required_process(name, "config.wsgi:application", "gunicorn")
+        stop_cleanly(name)
+
+        # Occupy the configured port before starting the real web entry point.
+        name = f"{prefix}-metrics-conflict"
+        docker("run", "-d", "--name", name, *fullstack_options, "-e", "METRICS_ENABLED=true",
+               "openzev-smoke-fullstack", "sh", "-c", "python -m http.server 9100 & exec /start-fullstack.sh")
+        cleanup.callback(docker, "rm", "-f", name)
+        deadline = time.monotonic() + 60
+        while "Cannot bind the metrics listener" not in logs(name):
+            assert time.monotonic() < deadline, logs(name)
+            time.sleep(0.25)
+        wait_for(name, "/api/v1/auth/token/", 405)
+        stop_cleanly(name)
+
+        # The standalone exporter uses the production backend's PostgreSQL settings.
+        name = f"{prefix}-metrics"
+        docker("run", "-d", "--name", name, *celery_options["backend"],
+               "-e", "METRICS_ENABLED=true", "openzev-smoke-backend", "python", "manage.py", "run_metrics_server")
+        cleanup.callback(docker, "rm", "-f", name)
+        check_metrics(network, name)
+        docker("stop", cache)
+        assert check_metrics(network, name) == {"workers_responding": None, "queue_depth": None}
+        stop_cleanly(name)
+    print("Non-root startup, task execution, media migration/PDF writes, transport, uploads, logging and private metrics checks passed.")
 
 
 if __name__ == "__main__":

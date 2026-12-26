@@ -1,6 +1,7 @@
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { useAppSettings } from '../../lib/appSettings'
+import { csvBlob } from '../../lib/csv'
 import { downloadBlob } from '../../lib/downloadBlob'
 import type { MeteringPoint, MeteringPointAssignment, Participant } from '../../types/api'
 import { meteringPointCsv } from './meteringPointCsv'
@@ -52,7 +53,7 @@ export function useMeteringPointExport({
         download() {
             if (!canDownload()) return
             const csv = meteringPointCsv(points, currentByPoint, participantNameById, settings)
-            downloadBlob(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }), 'metering-points-' + todayIso + '.csv')
+            downloadBlob(csvBlob(csv), 'metering-points-' + todayIso + '.csv')
         },
     }
 }

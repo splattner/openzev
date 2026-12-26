@@ -45,7 +45,7 @@ type Props = {
 }
 
 function decimalsFor(unit: PriceUnit): number {
-    return unit === 'chf' ? 2 : 5
+    return unit === 'chf_per_kwh' ? 5 : 2
 }
 
 export function TariffPriceHistoryChart({ series, allSeries, settings, titled = true }: Props) {
@@ -80,7 +80,7 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
         <div className="tariff-price-history">
             <div className="tariff-price-history-header">
                 {titled && <h4>{t('pages.tariffs.priceHistory.title')}</h4>}
-                <span className="muted">{unitLabel}</span>
+                <span className="muted">{history.unit === 'percent' ? t('pages.tariffs.form.producerShare') : unitLabel}</span>
             </div>
 
             {history.derived && (
@@ -92,8 +92,6 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
             <ResponsiveContainer width="100%" height={220}>
                 <LineChart data={data} margin={{ top: 8, right: 16, left: 4, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRIDLINE} />
-                    {/* Shade uncovered stretches: nothing was billed there, and the
-                        broken line alone does not say why. */}
                     {history.gaps.map((gap) => (
                         <ReferenceArea
                             key={gap.from}

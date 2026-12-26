@@ -1,3 +1,4 @@
+import { createSearch } from '../../lib/search'
 import type { AdminUser, UserRole } from '../../types/api'
 
 export type AccountFilters = {
@@ -25,24 +26,16 @@ export function accountDisplayName(account: Pick<AdminUser, 'first_name' | 'last
 }
 
 /**
- * Accounts matching the filters, ordered by name.
- *
- * The community filter matches *any* membership, owner or participant: "who
- * is in this community" is the question it answers, and an owner is in it.
- * Search is a case-insensitive substring over the name, username and email.
+ * Match any community membership and search names, usernames and email addresses.
+ * Sort matches by name.
  */
 export function filterAccounts(accounts: AdminUser[], filters: AccountFilters): AdminUser[] {
-    const needle = filters.search.trim().toLowerCase()
+    const search = createSearch(filters.search)
     return accounts
         .filter((account) => filters.role === 'all' || account.role === filters.role)
         .filter((account) => filters.zevId === 'all' || account.memberships.some((m) => m.zev === filters.zevId))
         .filter((account) => filters.mfaCompliance === 'all' || needsTwoFactor(account))
-        .filter((account) => {
-            if (!needle) return true
-            return [accountDisplayName(account), account.username, account.email].some((value) =>
-                value.toLowerCase().includes(needle),
-            )
-        })
+        .filter((account) => search.matches(accountDisplayName(account), account.username, account.email))
         .sort((left, right) => accountDisplayName(left).localeCompare(accountDisplayName(right)))
 }
 

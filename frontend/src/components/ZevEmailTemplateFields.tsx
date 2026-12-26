@@ -20,7 +20,6 @@ type ZevEmailTemplateFieldsProps = {
     onSubjectTemplateChange: (value: string) => void
     onBodyTemplateChange: (value: string) => void
     fieldErrors?: Record<string, string>
-    /** Disabled-ZEV owner view: values stay visible but nothing is editable. */
     readOnly?: boolean
     /** The community's invoice language: the shipped default is shown, and sent, in it. */
     language?: string
@@ -51,7 +50,7 @@ export function ZevEmailTemplateFields({
         setEditingDefaultBody(false)
     }, [resetRevision])
 
-    // Owner-readable fallback; a failed fetch never blocks editing or saving.
+    // A missing platform default must not block editing or saving a community override.
     const globalTemplateQuery = useQuery({
         queryKey: queryKeys.admin.emailTemplate('invoice_email', language),
         queryFn: () => fetchEmailTemplate('invoice_email', language),

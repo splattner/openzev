@@ -3,14 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 /**
- * Class names retired by the UI redesign. They have no rule in any stylesheet,
- * so markup still carrying them silently gets no styling at all — the failure
- * mode is a page that looks *almost* right, which is why they survived several
- * cleanup passes (#486, then #491).
- *
- * Not a general "every class has a rule" check: `.button-primary` alone is on
- * 52 call sites and is a deliberate readability marker rather than an
- * oversight, since `.button` already carries the primary appearance.
+ * Check only known retired classes (#486, #491). Some classes deliberately document intent
+ * without separate rules, such as button-primary on an already primary button.
  */
 const RETIRED_CLASSES = [
     'form-group',

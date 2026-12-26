@@ -13,13 +13,12 @@ import {
 } from '../live/forecastChartParts'
 
 const LIVE_DASH = '5 3'
-/** The own lines move to a right-hand axis when they would be this many times smaller than everything else on the left one. */
+/** Move participant traces to the right axis when the difference in scale reaches this factor. */
 const OWN_AXIS_RATIO = 4
 
 /**
- * Today in kW (SPEC-2026-live-energy-data §7.2). The ZEV's production and consumption are live
- * 5-minute means only. "Your" lines are one merged series: stored history of the own system up to the
- * hand-over (solid), live values after it (dashed). A gap stays a gap, nothing is interpolated.
+ * Show five-minute live means for the community. For the participant, join solid history to
+ * dashed live readings without interpolating missing values (live energy spec §7.2).
  */
 export function TodayChart({ date, rows, through, hasLive, isOwn = true, peakWindows = [] }: {
     date: string

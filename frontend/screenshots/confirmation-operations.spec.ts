@@ -100,7 +100,8 @@ for (const dismiss of [false, true]) {
     await dialog.getByRole('textbox').fill('Disabled ZEV')
     await dialog.getByRole('button', { name: 'Permanently delete', exact: true }).click()
     await operation.started
-    await dialog.getByRole('textbox').fill('Changed after submission')
+    await expect(dialog.getByRole('textbox')).toBeDisabled()
+    await expect(dialog.getByRole('textbox')).toHaveValue('Disabled ZEV')
     if (dismiss) await page.keyboard.press('Escape')
     await expect(trigger).toBeDisabled()
     expect(operation.request.postDataJSON()).toEqual({ confirm_name: 'Disabled ZEV' })
@@ -151,7 +152,8 @@ for (const dismiss of [false, true]) {
       await dialog.getByRole('textbox').fill('Operator source')
       await dialog.getByRole('button', { name: action, exact: true }).click()
       await operation.started
-      await dialog.getByRole('textbox').fill('Changed after submission')
+      await expect(dialog.getByRole('textbox')).toBeDisabled()
+      await expect(dialog.getByRole('textbox')).toHaveValue('Operator source')
       if (dismiss) {
         await dialog.getByRole('button', { name: 'Close', exact: true }).click()
         await trigger.click()

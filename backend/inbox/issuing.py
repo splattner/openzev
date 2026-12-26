@@ -20,6 +20,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from allocation.read_model import community_totals_by_timestamp, eligible_participant_shares
+from allocation.validity import period_window
 from invoices.annual_statement import ANNUAL_TRANSLATIONS, generate_annual_statement_pdf
 from invoices.financial_summary import FINANCIAL_SUMMARY_TRANSLATIONS, generate_financial_summary_pdf
 from invoices.models import InvoiceItem, billed_invoices, sent_to_participant
@@ -29,7 +31,7 @@ from zev.access import live_participant_q
 from zev.models import Participant
 
 from .models import DocumentKind
-from .services import StoredFile, deliver, discard_file, store_file
+from .services import StoredFile, deliver, discard_file, lock_recipients, store_file
 
 
 @dataclass
@@ -51,7 +53,7 @@ def _title(translations: dict, zev, key: str, suffix: str = "") -> str:
 
 def current_participants(zev):
     """Participants whose link is current today, the audience of a broadcast."""
-    return Participant.objects.filter(live_participant_q(), zev=zev).select_related("zev", "user")
+    return Participant.objects.filter(live_participant_q(), zev=zev, anonymized_at__isnull=True).select_related("zev", "user")
 
 
 def one_per_person(participants) -> list:
@@ -87,7 +89,8 @@ def summary_participant_ids(zev, year: int) -> set:
     invoices = billed_invoices(zev, date(year, 1, 1), date(year, 12, 31))
     produced = InvoiceItem.objects.filter(invoice__in=invoices).filter(
         Q(item_type=InvoiceItem.ItemType.FEED_IN)
-        | Q(item_type=InvoiceItem.ItemType.LOCAL_ENERGY, total_chf__lt=0)
+        | Q(item_type=InvoiceItem.ItemType.LOCAL_ENERGY, is_local_sale=True)
+        | Q(item_type=InvoiceItem.ItemType.LOCAL_ENERGY, is_local_sale=None, total_chf__lt=0)
     )
     return set(produced.values_list("invoice__participant_id", flat=True))
 
@@ -117,6 +120,9 @@ def issue_per_participant(zev, participants, *, kind, year, render, user) -> Del
     batch_id = uuid.uuid4()
     results = []
     with transaction.atomic():
+        # A late refusal must not orphan another recipient's already stored file.
+        if len(rendered) > 1:
+            lock_recipients(zev.pk, [participant.pk for participant, _ in rendered])
         for participant, body in rendered:
             results.append(
                 deliver(
@@ -129,9 +135,15 @@ def issue_per_participant(zev, participants, *, kind, year, render, user) -> Del
 
 
 def issue_annual_statements(zev, participants, year: int, user) -> Delivery:
+    period = (date(year, 1, 1), date(year, 12, 31))
+    shares_by_date = eligible_participant_shares(zev, *period)
+    zev_totals_by_ts = community_totals_by_timestamp(zev, *period_window(*period))
     return issue_per_participant(
         zev, participants, kind=DocumentKind.ANNUAL_STATEMENT, year=year, user=user,
-        render=lambda participant: generate_annual_statement_pdf(participant, zev, year, sent_only=True),
+        render=lambda participant: generate_annual_statement_pdf(
+            participant, zev, year,
+            shares_by_date=shares_by_date, zev_totals_by_ts=zev_totals_by_ts, sent_only=True,
+        ),
     )
 
 

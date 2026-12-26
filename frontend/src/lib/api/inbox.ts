@@ -23,26 +23,9 @@ export async function listInboxDocuments(filters: InboxFilters = {}): Promise<De
   })
 }
 
-export async function getInboxDocument(id: string): Promise<DeliveredDocument> {
-  const { data } = await api.get<DeliveredDocument>(`/inbox/documents/${id}/`)
-  return data
-}
-
 export async function downloadInboxDocument(id: string, signal?: AbortSignal): Promise<Blob> {
   const { data } = await api.get<Blob>(`/inbox/documents/${id}/file/`, { responseType: 'blob', signal })
   return data
-}
-
-/** Open the delivered PDF in a new tab via an object URL; nothing is cached by the server. */
-export async function openInboxDocument(id: string): Promise<void> {
-  const blob = await downloadInboxDocument(id)
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.target = '_blank'
-  anchor.rel = 'noreferrer'
-  anchor.click()
-  setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
 export interface UploadInboxDocumentInput {

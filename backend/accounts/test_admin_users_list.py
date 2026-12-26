@@ -79,7 +79,7 @@ class AdminUserListTests(TestCase):
             self._rows()["ual_owner2"]["memberships"],
             [{
                 "zev": str(zev.pk), "zev_name": "Alpenblick", "zev_disabled": False,
-                "zev_billing_interval": "monthly", "access": "manager",
+                "zev_billing_interval": "monthly", "access": "manager", "direct_access": "manager",
                 "roles": [],
                 "participants": [{"id": str(participant.pk), "valid_from": "2026-01-01", "valid_to": None, "live": True}],
             }],

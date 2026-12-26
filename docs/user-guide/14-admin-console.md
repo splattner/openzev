@@ -1,14 +1,11 @@
 # Platform Administration
 
-> This guide retains its historical filename (`14-admin-console.md`) and old
-> anchor links; the product term is now **Platform**.
-
-This guide covers all administration features available to users with the **Admin** role. The platform tooling lives in the sidebar under **Platform** (routes `/admin/*`). While there, every page shows **Platform administration** above its title and no community is displayed or chosen — re-enter a community via **Overview → ZEVs → Manage** (your previously selected community is preserved).
-
-The Platform group has four entries (hubs with tabs-as-routes):
+Admins can open **Platform** in the sidebar. These pages apply across communities.
+To resume work in a community, choose **Overview → ZEVs → Manage**.
+openZEV remembers your previous selection.
 
 - **Overview** (`/admin`) — Overview · ZEVs · Invoices · Dynamic prices · Audit Logs · System health
-- **Accounts** (`/admin/accounts`) — Users · API keys
+- **Accounts** (`/admin/accounts`) — Users · Tokens & keys
 - **Templates** (`/admin/templates`) — PDF templates · Email templates
 - **Settings** (`/admin/system-settings`) — Regional Settings · Functions · OAuth · Security · Privacy · VAT · Backup
 
@@ -19,16 +16,15 @@ Overview tabs. Legacy routes (`/admin/audit-logs`, `/admin/api-keys`,
 For general role information, see [Roles and Permissions](11-roles-and-permissions.md).
 
 **Overview** shows totals across all communities. Each invoice status shows
-its count and share of all invoices, including cancelled ones. Open
-**Invoices** for individual records or **System health** to investigate
-email delivery issues.
+its count and share of all invoices, including cancelled ones. Email statistics
+count each attempt separately. **Delivery unknown** appears when at least one
+attempt may have reached the recipient without confirmation. Open **Invoices**
+for individual records or **System health** to investigate email delivery issues.
 
 In the ZEV, account, OAuth-provider and VAT-rate lists, the pencil is **Edit**
 and the bin is **Delete** where deletion is offered. Use **⋯** for more actions.
 
 ## ZEV Management
-
-Admins can view and manage all ZEVs in the system.
 
 1. Go to **Platform → Overview → ZEVs**
 2. The list shows all ZEVs with their name, type, responsible person, and status. A
@@ -39,30 +35,34 @@ Admins can view and manage all ZEVs in the system.
 
 ### Creating a ZEV (with Responsible Person Wizard)
 
-Admins can create a ZEV together with a new responsible-person account in one wizard:
+Create a ZEV and assign a new or existing account to manage it.
 
 1. Click **New ZEV**
 2. **Step 1** — fill in ZEV details (name, start date, type, billing interval, etc.).
 3. **Step 2** — fill in the responsible person details (name, address, email),
    or choose **Existing account** to make someone who already has an account
-   the responsible person. That account keeps its password, email and name; it
-   needs a sign-in method or a pending invitation, and admin accounts cannot be
-   chosen.
+   the responsible person. Choose a non-admin account with an independent
+   sign-in method or a pending invitation.
    The payment section belongs with this person because the participant record
    supplies the creditor name and address on QR-Rechnungen. Enter the optional
    **Bank Name** and **Bank IBAN** for the account receiving participant payments.
    Skipping the IBAN leaves the **Missing or invalid IBAN** list
    badge and the Overview QR warning until the fields are filled under
    ZEV Settings → Billing & payment
-4. **Step 3** — optionally add initial metering points for the responsible person
+4. **Step 3** — add at least one metering point for the responsible person
 5. **Step 4** — review, then click **Create ZEV**
 
-The system creates the ZEV, the responsible-person account — the ZEV's manager —
-with a temporary password, its participant record (the issuer of the ZEV's
-invoices and contracts), and the listed metering points. The temporary password is shown once at the end — pass it on
-to the responsible person, who sets their own password at first sign-in. For an
-existing account nothing is created, so no password is shown: the person signs
-in as before.
+openZEV creates the community, a participant record for the issuer and the listed
+metering points. The issuer’s account can manage the community.
+
+For a **new account**, copy the temporary password shown once at the end and pass it
+to the responsible person. They choose their own password at first sign-in.
+An **existing account** keeps its name and email address and receives no
+temporary password. A pending invitation must still be accepted.
+When openZEV first protects an account for management
+access, it keeps independent sign-in methods, removes credentials set up through
+participant links, ends sessions and revokes API keys, [price feed tokens](23-price-feed.md)
+and participant sign-in links.
 
 Admins can also create a bare ZEV (without the wizard) through the API. Nobody
 manages it until an admin grants access in **ZEV Settings → People & access**.
@@ -85,10 +85,11 @@ Use **New source** in the empty list to add the first source. Once a source
 exists, the same action appears above the table. If any fetch failed, a count
 appears above the affected list. The table lists every
 source with its protocol version, billed component/product, current fetch
-status, last fetch time, stored point count, and how many tariffs/ZEVs
-reuse it.
-Click **Platform usage** to sort by the combined number of tariff and
-community links, largest first; equal totals keep their existing order.
+status, last fetch time, stored point count and usage. **Platform usage**
+counts every tariff version that uses the source, including those that use
+it as a quarterly reference price. Each community counts once, even when
+several versions use the same source. Click the column heading to sort by
+the combined count, largest first.
 
 From a tariff's details, **Manage source in platform admin**
 opens this tab filtered to that source. **Show all sources** returns to the
@@ -113,7 +114,7 @@ Each row's menu offers:
 - **Fetch now** / **Fetch available history** — queue an immediate refresh,
   or a backfill of everything the endpoint still has. **Fetch available
   history** only appears when the endpoint supports ranged history requests.
-- **Re-check capabilities** — re-probes the endpoint to correct how OpenZEV
+- **Re-check capabilities** — re-probes the endpoint to correct how openZEV
   talks to it (in particular, whether it supports ranged/history requests)
   without changing the source's URL, protocol version, or billed component.
   Useful if backfill looked unsupported at creation (so **Fetch available
@@ -133,7 +134,7 @@ off the row you are about to affect, which is what actually prevents picking
 the wrong one. Both are refused while a fetch for that source is already
 running, and clearing is refused while a non-cancelled invoice was billed
 from a tariff linked to that source — the fetched prices are that invoice's
-supporting evidence and OpenZEV does not let you remove it out from under
+supporting evidence and openZEV does not let you remove it out from under
 one.
 
 ![Admin dynamic price sources](screenshots/17b-admin-dynamic-sources.png)
@@ -190,25 +191,25 @@ but omits the claim. Leave it off unless that guarantee has been verified.
 An explicit false claim is always refused, and the option never enables
 email-based matching to an existing account. Users can instead register or
 sign in through email first and link the provider from their account page.
-Token and userinfo endpoints require HTTPS in production and public addresses
-(operators of an in-cluster identity provider can set `OAUTH_ALLOW_PRIVATE_HOSTS=true`);
-configure their final URLs because redirects are refused. The address check
-happens when the request is made and cannot rule out DNS rebinding, so restrict
-outbound traffic at the network level as well.
+
+Use the final HTTPS URLs for token and userinfo. openZEV refuses redirects,
+checks every address for each endpoint and connects directly to a checked
+address. It verifies the TLS certificate against the provider hostname.
+Production requires public addresses by default.
 
 **When upgrading:** these rules can stop new provisioning through providers
 that omit the verification claim, and stop login through private, HTTP, or
 redirecting endpoints. Already-linked identities bypass the provisioning claim
 check, but still need reachable, allowed endpoints. Review the provider's final
 HTTPS URLs and the trust option before upgrading, and verify that an admin has
-a working alternative login. Compose deployments pass
-`OAUTH_ALLOW_PRIVATE_HOSTS=True` through `backend/.env`; Helm deployments use
+a working alternative login. For a trusted private provider, Compose deployments
+pass `OAUTH_ALLOW_PRIVATE_HOSTS=True` through the release `.env` file
+(`backend/.env` for source builds). Helm deployments use
 `backend.extraEnv.OAUTH_ALLOW_PRIVATE_HOSTS: "True"`. The private-host option
 applies to every provider and does not permit production HTTP.
 
-The address check uses the application's DNS; an environment-configured proxy
-can resolve the destination again. Use a trusted proxy and restrict outbound
-traffic rather than relying on the address check alone.
+Check [outbound proxy settings](01-getting-started.md#outbound-proxies) for both
+the token and userinfo hosts, including private providers.
 
 > **Note:** The legacy routes `/admin/features`, `/admin/oauth`, and `/admin/settings/vat` redirect to
 > the matching tab on the Settings page.
@@ -240,7 +241,7 @@ safeguards or exceptions.
 
 Enter up to 4,000 characters of plain text per language and choose **Save**.
 Invitations use the reader's language and invoices use the invoice language.
-If a translation is missing, OpenZEV tries English, German, French, then Italian.
+If a translation is missing, openZEV tries English, German, French, then Italian.
 If all fields are empty, readers see that the operator has yet to publish a notice.
 Review each translation via **Privacy notice** in the login footer or account menu.
 
@@ -286,7 +287,7 @@ billing-relevant, and destructive actions.
 **Technical filters** disclosure below the toolbar for action type, target type
 and target ID. Search matches summary, target and action type, ignoring case. Use up to
 50 characters. All text filters apply with **Enter** or by leaving the field.
-Switching communities in **Community → Settings → Audit log** clears search;
+Switching communities in **Setup → Settings → Audit log** clears search;
 the platform community filter preserves it. **Clear filters** discards unfinished
 text. Events are read-only.
 If the list is rate-limited, wait for the indicated time before retrying; see
@@ -314,7 +315,24 @@ should monitor these events and the registration issuance/send/cleanup error
 logs, since public confirmation responses deliberately do not report mail failure.
 Alert on registration cache-unavailable `503` responses as well.
 
-The API is `GET /api/v1/audit/events/` (list) and
+### Download a filtered audit log
+
+Set **From** and **To** for whole Swiss calendar days, including both dates.
+Leave either end open if needed. Apply your filters and choose **Download JSON**.
+The file contains all matching events, newest first. The community view exports
+only the selected community. In the platform view, select a ZEV to do the same.
+
+If more than **5,000 events** match, shorten the date range or add filters.
+You won't receive a partial file. Download is disabled while filters are
+pending or when nothing matches.
+
+The file includes event, account and community IDs, timestamps, roles and codes.
+It omits names, object IDs, free text, network details, changes and metadata.
+Treat the identifiers as confidential. openZEV records each nonempty export
+when it prepares the file.
+
+The API provides `GET /api/v1/audit/events/` (list),
+`GET /api/v1/audit/events/export/` (JSON download) and
 `GET /api/v1/audit/events/{id}/` (detail). See the access spec
 [2026-05-audit-log-and-operational-traceability.md](../specs/2026-05-audit-log-and-operational-traceability.md)
 for the data model and redaction rules.
@@ -353,9 +371,9 @@ snapshot of platform infrastructure:
 
 - **Database** — engine (PostgreSQL/SQLite) and size; `degraded` if the probe
   fails
-- **Celery** — number of workers responding to a ping and the broker queue
-  depth; `unknown` means no broker is reachable (local development without a
-  broker reports unknown, which is a valid state, not an outage)
+- **Celery** — workers responding to a ping and messages waiting in the
+  default queue. Zero queued means the queue is empty. A missing count means
+  the depth could not be read. The status is `unknown` if the ping fails.
 - **Email** — the configured backend mode (SMTP, console, in-memory, custom)
 - **Energy data** — whether participants' [own energy data](20-energy-data.md) is
   switched on, how many sources are configured (disconnected ones included),
@@ -367,6 +385,30 @@ The snapshot is taken when the tab is opened (no auto-refresh). Probes are
 best-effort — a failing probe never breaks the page.
 
 ![System health](screenshots/10b-admin-health.png)
+
+### Critical job alerts
+
+[Enable operator email](10-email-configuration.md#operator-alerts) for terminal
+failures in backups, restores, billing, mail, exports, privacy cleanup and data
+source updates and SDAT reception. [Job coverage](https://github.com/splattner/openzev/blob/main/docs/specs/2026-09-observability-logging-and-metrics.md#61-critical-job-alerts)
+includes failed backup and export file cleanup and malformed price feeds.
+Skips and refusals to overwrite billed prices stay quiet.
+
+Each email gives the UTC time, job type, task ID for the worker logs and a
+suggested check. It omits arguments, error text, customer details and files.
+Before rerunning billing, check the [audit log](#audit-logs), saved drafts,
+PDFs and delivery history. A recipient may already have received the invoice.
+
+Workers sharing a cache publish at most one alert per job type every 15 minutes
+(24 hours for tariff, energy source and SDAT pickup jobs). A failed publish holds the slot
+for one minute. Delivery is attempted once per task ID and job type in 24 hours.
+Cache eviction can reset these limits. Mail may arrive late. There is no replay.
+
+**If no email arrives**, check the recipient, shared cache, broker and SMTP.
+Search worker logs for `Could not queue job failure alert` or
+`Could not deliver job failure alert`. A surviving worker parent can report a
+lost child. If the whole worker stops, only later recovery of stalled jobs can
+alert. Monitor these services independently.
 
 ## API Keys
 
@@ -428,6 +470,9 @@ On narrow screens, PDF and email editors place the field reference below the
 editor. PDF previews are shorter to keep the reference within easier reach.
 
 Open the preview PDF at 100% zoom to check the A4 layout.
+The preview omits the QR slip. To warn users when a draft has incomplete
+payment details, include `{% if draft_payment_warning %}{{ tr.draft_payment_warning }}{% endif %}`
+in custom invoice templates.
 
 The default invoice PDF includes the recipient's optional second address line.
 For custom templates, insert this after the first address line, or reset the
@@ -469,7 +514,7 @@ Admins manage system-wide default email templates in **Platform → Templates �
 
 ### Overview
 
-OpenZEV uses seven email templates:
+openZEV uses eight email templates.
 
 | Template | Purpose |
 | --- | --- |
@@ -477,16 +522,19 @@ OpenZEV uses seven email templates:
 | **Onboarding Email** | Sent when a manager chooses **Send onboarding link** on a participant, with a reusable onboarding link |
 | **Verification Email** | Sent for email address verification |
 | **Sign-in Link Email** | Sent when a participant asks for a sign-in link from the QR code on their invoice (see [Participant Access from the Invoice](02-zev-setup.md#participant-access-from-the-invoice)) |
+| **Team invitation** | Invites a new member to set up their account. Use `{team_name}`, `{link_url}` and `{valid_days}`. |
 | **ZEV Access Invitation Email** | Sent when someone is given access to a community (as manager or viewer) and has no account yet; its link, valid for 7 days, activates the account and asks for a password |
 | **ZEV Access Notice Email** | Sent when an existing account is given access to a community |
 | **Document Delivered Email** | Sent when a manager ticks **Also notify participants by email** while delivering a document (see [Delivered documents](09-invoice-management.md#delivered-documents)); a link to **My documents**, without the file |
 
 The sign-in link, the two access emails and the document email are sent in each community's invoice
 language until you save your own text, which then replaces all four languages.
+Team invitations follow the sender’s browser language by default. One custom
+template replaces all four translations.
 
 The **Sign-in Link Email** is the one template whose recipient never sees a copy
 of anything else you send — it exists only to carry `{link_url}`. If your edit
-uses a placeholder that does not exist, OpenZEV sends the shipped default
+uses a placeholder that does not exist, openZEV sends the shipped default
 instead, so the link always works even when the wording is not yours.
 
 Administrators can edit the default subject and body for each template. Managers can override the invoice-email subject and body independently for their community.
@@ -620,11 +668,12 @@ The backend and frontend both read the same feature flag state.
 | `feasibility_calculator_enabled` | `false` | Shows the [feasibility calculator](13-feasibility-calculator.md) to admins and managers |
 | `participant_geocoding_enabled` | `false` | Looks up building outlines on OpenStreetMap for the [participants map](03-participant-management.md#map); sends building addresses to the public Nominatim service |
 | `supplementary_energy_data_enabled` | `true` once `INTEGRATION_ENCRYPTION_KEYS` is set, otherwise `false` | Lets participants with a PV system behind their meter connect their [own energy data](20-energy-data.md) (Solar Manager, push or file) for statistics, never for billing; Solar Manager sources call the vendor's cloud and need `INTEGRATION_ENCRYPTION_KEYS`. Switching it off here stays off, whatever the key |
-| `mcp_server_enabled` | `false` | Lets AI assistants read OpenZEV data through the [MCP endpoint](19-ai-assistants.md) using a user's API key; answers are sent to the assistant's LLM provider |
+| `price_feed_enabled` | `false` | Lets members of every enabled community issue read-only [price feed tokens](23-price-feed.md) for one community. Switching it off blocks creation and use. Existing tokens remain visible and revocable. |
+| `mcp_server_enabled` | `false` | Lets AI assistants read openZEV data through the [MCP endpoint](19-ai-assistants.md) using a user's API key; answers are sent to the assistant's LLM provider |
 
 ### How State Is Resolved
 
-For each flag, OpenZEV resolves the final state in this order:
+For each flag, openZEV resolves the final state in this order:
 
 1. Environment variable `FEATURE_<FLAG_NAME_IN_UPPERCASE>`
 2. Value stored in database (set via Platform → Settings → Functions)
@@ -647,7 +696,7 @@ Each flag has:
 - Description
 - Toggle switch (On/Off)
 
-When you toggle a flag, OpenZEV applies the new value immediately.
+When you toggle a flag, openZEV applies the new value immediately.
 
 ### Environment Variable Override
 
@@ -669,7 +718,7 @@ docker compose restart backend frontend
 
 If `zev_self_registration_enabled` is disabled:
 
-- The login page hides the "New to OpenZEV" panel
+- The login page hides the "New here?" panel
 - The registration button/modal is not shown
 - `POST /api/v1/auth/register/` is blocked by the backend (HTTP 403)
 

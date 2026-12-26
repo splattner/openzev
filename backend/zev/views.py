@@ -5,8 +5,9 @@ from django.conf import settings as django_settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Count, Exists, OuterRef, Prefetch, ProtectedError, Q, Subquery
 from django.db.models.functions import Coalesce
+from django.shortcuts import get_object_or_404
 from django.http import FileResponse, Http404, HttpResponse
 from config.http import content_disposition, sanitize_filename
 from config.query_params import parse_optional_uuid
@@ -17,7 +18,8 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from config.ui_notices import UiNotice, notice_data
 from accounts.permissions import IsAdmin
 from accounts.throttling import ApiKeyRateThrottle, TransferArchiveThrottle
@@ -29,8 +31,9 @@ from .locks import lock_billing_inputs, lock_meter_identities, lock_participant_
 from .models import MANAGING_ROLES, Building, PvPlane, Zev, Participant, Party, PartyRole, MeteringPoint, MeteringPointAssignment, ZevPartyRole
 from .buildings import ensure_initial_building
 from .geocoding import footprint_centroid, geocode_building_footprint
-from .parties import assign_role, end_role, lock_role_assignment, lock_role_end, set_landowner_building
+from .parties import assign_role, end_role, lock_role_assignment, lock_role_end, participant_sort_name, set_landowner_building
 from .purge import ZevPurgeError, purge_zev
+from .retention import REFUSALS, anonymize_locked, resolve_anonymization_blockers, with_retention
 from .scoping import ZevScopedQuerySetMixin
 from .serializers import (
     PvPlaneSerializer,
@@ -41,6 +44,7 @@ from .serializers import (
     ZevDetailSerializer,
     ZevCreateWithOwnerSerializer,
     SelfSetupOwnerAddressSerializer,
+    ParticipantHistorySerializer,
     ParticipantSerializer,
     PartySerializer,
     BuildingSerializer,
@@ -98,56 +102,34 @@ def _archive_error(exc_or_notice):
 class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, ZevManagementPermission]
     zev_lookup = ""
-    # No participant path: a ZEV record (settings, bank details, templates) is
-    # only ever readable through a grant. Participants were always refused here
-    # (ZevManagementPermission), and an account that manages one ZEV and rents
-    # in another must not read the other's record through its participant link
-    # (#761). Its name reaches the frontend through /auth/me instead.
+    # A participant link must never expose bank details or settings (#761).
     participant_path = None
-    # No DELETE: a bare instance.delete() collides with Invoice.zev's
-    # on_delete=PROTECT the moment a ZEV has any invoice (see zev/purge.py's
-    # docstring), and it also skips the disable-first safety step the
-    # lifecycle is built around. The only supported path to permanently
-    # remove a ZEV is disable, then the ``purge`` action below, which deletes
-    # the PROTECT-guarded rows in the right order and requires typing the
-    # ZEV's name back to confirm.
+    # Deletion requires a disabled ZEV, name confirmation and ordered cleanup
+    # of protected rows. Only purge handles all three.
     http_method_names = [name for name in viewsets.ModelViewSet.http_method_names if name != "delete"]
 
     def get_permissions(self):
-        # self_setup is a POST by non-admins — skip ZevManagementPermission
         if self.action == "self_setup":
             return [IsAuthenticated()]
-        # disable is a POST too, but not a creation — ZevManagementPermission
-        # would otherwise sweep it into its admin-only POST rule. Object-level
-        # ownership (admin, or the ZEV's own owner) is enforced by
-        # get_object() via ZevDisablePermission.has_object_permission — a
-        # variant of BaseZevScopedPermission without its disabled-ZEV write
-        # block, which would otherwise turn "already disabled" from this
-        # view's own 400 into a 403 from the permission layer instead.
+        # Managers may disable a ZEV even though POST normally requires an admin.
         if self.action == "disable":
             return [IsAuthenticated(), ZevDisablePermission()]
-        # enable reverses disable and is deliberately admin-only, unlike
-        # disable itself — an owner cannot re-enable their own ZEV.
         if self.action == "enable":
             return [IsAuthenticated(), IsAdmin()]
-        # purge is irreversible and admin-only, same as enable.
         if self.action == "purge":
             return [IsAuthenticated(), IsAdmin()]
         return super().get_permissions()
 
     def get_queryset(self):
-        # No disabled-state filtering needed here: ZevManagementPermission
-        # already blocks accounts without a grant from every method on this
-        # viewset regardless of a ZEV's state, and the grant branch of the
-        # scoped queryset already includes a disabled ZEV for its managers and
-        # viewers — which is what gives them read-only visibility of it (see
-        # has_object_permission).
         issuer_roles = Prefetch(
             "party_roles",
             queryset=ZevPartyRole.objects.filter(role=PartyRole.ISSUER).select_related("party"),
             to_attr="issuer_roles",
         )
-        return self.scope_queryset(Zev.objects.prefetch_related(issuer_roles))
+        queryset = Zev.objects.prefetch_related(issuer_roles)
+        if self.action == "retrieve":
+            queryset = queryset.prefetch_related(Prefetch("participants", queryset=participant_queryset(for_list=True)))
+        return self.scope_queryset(queryset)
 
     def get_serializer_class(self):
         if self.action == "create_with_owner":
@@ -199,10 +181,7 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
         # Self-registration grants this; it is not a role (#761).
         if not (user.is_admin or user.may_create_zev):
             return Response({"detail": "This account cannot create a ZEV."}, status=status.HTTP_403_FORBIDDEN)
-        # Excludes disabled ZEVs: without this, an owner who disables their
-        # only community would be permanently locked out of ever creating a
-        # replacement through this endpoint — the guard exists to stop a
-        # second *active* community, not to freeze the owner out forever.
+        # Allow a replacement once the last managed community is disabled.
         if Zev.objects.filter(pk__in=access.managed_zev_ids(user), disabled_at__isnull=True).exists():
             return Response({"detail": "You already have a ZEV."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -241,22 +220,9 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
         )
         return Response(result, status=status.HTTP_201_CREATED)
 
-    # ── Lifecycle: disable and enable ───────────────────────────────────────
-    #
-    # Disable is not delete: nothing under the ZEV is touched, and it is
-    # reversible. It is the first half of the ZEV lifecycle issue — this
-    # change lands the state and its two safe entry points only. Still open,
-    # tracked on the issue and deliberately not done here: participants and
-    # non-owner reads of Participant/MeteringPoint/Tariff/Invoice rows under a
-    # disabled ZEV are not yet cut off; the public unauthenticated routes
-    # (invoice access links, onboarding links) do not yet reject a disabled
-    # ZEV; and the dynamic-tariff/invoice Celery tasks do not yet skip one.
-    # Nothing in the frontend calls either action yet, so this is inert until
-    # those follow-ups (and the UI) ship.
-
     @action(detail=True, methods=["post"], url_path="disable")
     def disable(self, request, pk=None):
-        """Disable this ZEV. Its owner or an admin may do this."""
+        """Managers and admins can disable a ZEV without deleting its data."""
         zev = self.get_object()
         if zev.disabled_at is not None:
             return Response({"detail": "This ZEV is already disabled."}, status=status.HTTP_400_BAD_REQUEST)
@@ -286,7 +252,7 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="enable")
     def enable(self, request, pk=None):
-        """Re-enable a disabled ZEV. Admin-only — its owner cannot self-serve this."""
+        """Only admins can re-enable a disabled ZEV."""
         zev = self.get_object()
         if zev.disabled_at is None:
             return Response({"detail": "This ZEV is not disabled."}, status=status.HTTP_400_BAD_REQUEST)
@@ -311,14 +277,10 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="purge")
     def purge(self, request, pk=None):
-        """Permanently delete a disabled ZEV and everything under it.
+        """Permanently delete a disabled ZEV (admin only).
 
-        Admin only, irreversible — the ZEV lifecycle's terminal transition
-        (``disabled -> gone``). Requires ``{"confirm_name": "<exact name>"}``
-        in the body, the same friction typing out a destructive SQL
-        statement by hand would carry. See ``zev.purge`` for what is deleted,
-        what survives (``SET_NULL``), and what is deliberately not done yet
-        (an automatic pre-purge safety backup).
+        Supply the exact ZEV name in ``confirm_name``. This action is irreversible
+        and takes no automatic backup. See ``zev.purge`` for retained records.
         """
         zev = self.get_object()
         confirm_name = (request.data.get("confirm_name") or "").strip()
@@ -353,15 +315,8 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
             "media_files_deleted": result.media_files_deleted,
         })
 
-    # ── Transfer: whole-ZEV export and import ──────────────────────────────
-    #
-    # Who may do what follows the rules already in force rather than inventing
-    # new ones. Export is a detail action, so ``get_object()`` scopes it: an
-    # admin exports any ZEV, an owner only their own. Import is a POST, which
-    # ``ZevManagementPermission`` restricts to admins — the same rule as
-    # ``create()``, because importing an archive *is* creating a ZEV and a ZEV
-    # owner going through this endpoint would otherwise sidestep ``self_setup``
-    # and its "you already have a ZEV" guard.
+    # Exports use the read scope of get_object(). Import creates a ZEV
+    # and therefore requires an admin.
 
     @action(detail=False, methods=["get"], url_path="transfer-sections")
     def transfer_sections(self, request):
@@ -399,11 +354,7 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
         zev = self.get_object()
         sections = self._parse_sections(request.query_params.getlist("sections"))
 
-        # Spooled: a structure-only export never touches the disk, while a
-        # community with years of readings rolls over instead of being held in
-        # memory. Building the archive off the request path is a matter of
-        # calling ``build_archive`` from a task and handing back an artefact
-        # URL — the builder streams either way.
+        # Spool small archives in memory and let large ones spill to disk.
         buffer = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
         try:
             manifest = build_archive(
@@ -579,6 +530,18 @@ def metering_points_with_stats():
     )
 
 
+def participant_queryset(*, for_list):
+    queryset = Participant.objects.select_related("user").prefetch_related(
+        Prefetch("metering_point_assignments", MeteringPointAssignment.objects.order_by("metering_point__meter_id")),
+        Prefetch("metering_point_assignments__metering_point", queryset=metering_points_with_stats()),
+        "party__roles",
+    )
+    if for_list:
+        # Detail actions can mint or revoke links before serializing the response.
+        return with_retention(queryset).prefetch_related("onboarding_tokens")
+    return queryset
+
+
 class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):
     serializer_class = ParticipantSerializer
     permission_classes = [IsAuthenticated, BaseZevScopedPermission]
@@ -595,16 +558,9 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         return instance.full_name
 
     def get_queryset(self):
-        prefetches = [
-            # Ordered by meter so the serializer lists each participant's meters without a query.
-            Prefetch("metering_point_assignments", MeteringPointAssignment.objects.order_by("metering_point__meter_id")),
-            Prefetch("metering_point_assignments__metering_point", queryset=metering_points_with_stats()),
-            "party__roles",
-        ]
-        if self.action == "list":
-            # Not on detail actions: they mint or revoke a link, then serialize, and must read it afresh.
-            prefetches.append("onboarding_tokens")
-        return self.scope_queryset(Participant.objects.select_related("user").prefetch_related(*prefetches))
+        if self.action in {"history", "contract_version"}:
+            return self.scope_queryset(Participant.objects.select_related("zev"))
+        return self.scope_queryset(participant_queryset(for_list=self.action == "list"))
 
     def get_audit_create_summary(self, instance):
         return f"Created participant {instance.full_name}."
@@ -619,22 +575,109 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         return {"zev_id": str(instance.zev_id)}
 
     def destroy(self, request, *args, **kwargs):
+        return self._remove(request, anonymize=False)
+
+    @extend_schema(
+        request=inline_serializer("AnonymizeParticipant", fields={"confirm_name": serializers.CharField()}),
+        responses={200: inline_serializer("ParticipantAnonymization", fields={
+            "id": serializers.UUIDField(),
+            "anonymized_at": serializers.DateTimeField(),
+            "shared_party_preserved": serializers.BooleanField(),
+            "account_unlinked": serializers.BooleanField(),
+            "onboarding_links_revoked": serializers.IntegerField(),
+            "invoice_links_revoked": serializers.IntegerField(),
+            "participant_exports_revoked": serializers.IntegerField(),
+            "sources_disconnected": serializers.IntegerField(),
+            "retained": serializers.CharField(),
+        })},
+    )
+    @action(detail=True, methods=["post"])
+    def anonymize(self, request, pk=None):
+        """Remove an ended membership's contact details and revoke its access."""
+        return self._remove(request, anonymize=True)
+
+    def _remove(self, request, *, anonymize):
         participant = self.get_object()
+
+        def refuse(code):
+            return Response({"code": code, "detail": REFUSALS[code]}, status=status.HTTP_400_BAD_REQUEST)
+
         try:
             # The issuer's or representative's participant may carry the ZEV's only manager.
             with access.keeping_a_manager(participant.zev_id):
-                lock_participant_account(participant)
-                participant.refresh_from_db()
+                lock_participant_account(participant, for_retention=True)
+                if anonymize:
+                    # Payment corrections can reopen an invoice. Recheck status
+                    # in a fresh statement after any in-flight correction finishes.
+                    list(participant.invoices.select_for_update().order_by("pk").values_list("pk", flat=True))
+                participant = with_retention(Participant.objects.all()).get(pk=participant.pk, zev_id=participant.zev_id)
                 access.refresh_write_access(request.user, participant.zev)
                 self.check_object_permissions(request, participant)
-                self.perform_destroy(participant)
+                if not anonymize:
+                    if participant.deletion_blocker:
+                        return refuse(participant.deletion_blocker)
+                    self.perform_destroy(participant)
+                    return Response(status=status.HTTP_204_NO_CONTENT)
+
+                resolve_anonymization_blockers([participant])
+                if participant.anonymization_blocker:
+                    return refuse(participant.anonymization_blocker)
+                return self._anonymize_confirmed(request, participant)
+        except ProtectedError:
+            return refuse("accounting_history")
         except Participant.DoesNotExist as exc:
             raise Http404 from exc
         except DjangoValidationError as exc:
             raise django_validation_error(exc) from exc
         except access.NoManagerLeft:
             return Response({"detail": access.NO_MANAGER_LEFT}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @staticmethod
+    def _anonymize_confirmed(request, participant):
+        name = request.data.get("confirm_name") if hasattr(request.data, "get") else None
+        name = name.strip() if isinstance(name, str) else ""
+        if not name or name != participant.full_name.strip():
+            code = "confirmation_mismatch"
+            return Response({"code": code, "detail": REFUSALS[code]}, status=status.HTTP_400_BAD_REQUEST)
+        result = anonymize_locked(participant)
+        record_audit_event(
+            request=request,
+            action_category=AuditActionCategory.PARTICIPANT,
+            action_type="participant.anonymize",
+            target_type="zev.Participant",
+            target=participant,
+            target_id=str(participant.pk),
+            target_display=participant.full_name,
+            summary="Membership archived. Original PDFs and operator titles may still identify the participant.",
+            metadata=result,
+        )
+        return Response(result)
+
+    # A participant link alone grants access only to the latest PDF via contract_pdf.
+    @extend_schema(responses=ParticipantHistorySerializer)
+    @action(detail=True, methods=["get"])
+    def history(self, request, pk=None):
+        participant = self.get_object()
+        assignments = participant.metering_point_assignments.filter(
+            metering_point__zev_id=participant.zev_id,
+        ).select_related("metering_point")
+        contracts = participant.contract_issues.filter(zev_id=participant.zev_id).values(
+            "version", "document_number", "rendered_on",
+        )
+        return Response(ParticipantHistorySerializer({"assignments": assignments, "contracts": contracts}).data)
+
+    @extend_schema(
+        parameters=[OpenApiParameter("version", int, OpenApiParameter.PATH)],
+        responses={(200, "application/pdf"): OpenApiTypes.BINARY},
+    )
+    @action(detail=True, methods=["get"], url_path=r"contract-versions/(?P<version>[1-9][0-9]{0,9})")
+    def contract_version(self, request, pk=None, version=None):
+        participant = self.get_object()
+        issue = participant.contract_issues.filter(zev_id=participant.zev_id, version=version).first()
+        if issue is None:
+            raise Http404
+        self._audit_contract_download(request, participant, issue)
+        return self._stream_contract_issue(participant, issue)
 
     def _contract_pdf_access_denied(self, request, participant):
         """True when the caller may not reach this participant's contract.
@@ -648,7 +691,7 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
 
     @staticmethod
     def _stream_contract_issue(participant, issue):
-        filename = f"contract_{participant.last_name}_{participant.first_name}_v{issue.version}.pdf"
+        filename = f"contract_{participant_sort_name(participant, '_')}_v{issue.version}.pdf"
         response = HttpResponse(issue.pdf, content_type="application/pdf")
         response["Content-Disposition"] = content_disposition("attachment", filename)
         return response
@@ -713,7 +756,10 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         from invoices.contract_pdf import issue_contract_pdf
 
         self.assert_target_not_disabled(participant)
-        issue, created = issue_contract_pdf(participant, issued_by=request.user)
+        try:
+            issue, created = issue_contract_pdf(participant, issued_by=request.user)
+        except DjangoValidationError as exc:
+            raise django_validation_error(exc) from exc
         if created:
             record_audit_event(
                 request=request,
@@ -1145,6 +1191,38 @@ class MeteringPointAssignmentViewSet(AuditedCreateDestroyMixin, AuditedUpdateMix
 
         return qs
 
+    @staticmethod
+    def _lock_holders(*ids):
+        rows = Participant.objects.select_for_update().filter(pk__in=ids).order_by("pk")
+        markers = list(rows.values_list("anonymized_at", flat=True))
+        if len(markers) != len(set(ids)) or any(markers):
+            raise serializers.ValidationError({"participant": "A removed or anonymised participant cannot be assigned."})
+
+    def _lock_assignment(self, instance, new_holder=None):
+        # A move may have committed since validation. Never overwrite or delete
+        # an assignment unless its current holder is among the locked rows.
+        self._lock_holders(instance.participant_id, new_holder or instance.participant_id)
+        current = MeteringPointAssignment.objects.select_for_update().filter(pk=instance.pk).first()
+        if current is None or current.participant_id != instance.participant_id:
+            raise serializers.ValidationError({"detail": "The assignment changed. Refresh and try again."})
+        return current
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        self._lock_holders(serializer.validated_data["participant"].pk)
+        return super().perform_create(serializer)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        participant = serializer.validated_data.get("participant")
+        serializer.instance = self._lock_assignment(serializer.instance, participant.pk if participant else None)
+        serializer.validate(serializer.validated_data)
+        return super().perform_update(serializer)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        return super().perform_destroy(self._lock_assignment(instance))
+
     def get_audit_create_summary(self, instance):
         return f"Created metering point assignment for {instance.metering_point.meter_id}."
 
@@ -1179,7 +1257,7 @@ class PartyViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuery
 
     def get_queryset(self):
         return self.scope_queryset(
-            Party.objects.select_related("zev", "user").prefetch_related(
+            Party.available().select_related("zev", "user", "team").prefetch_related(
                 Prefetch("participations", queryset=Participant.objects.select_related(None).select_related("user")),
                 "roles",
             )
@@ -1189,13 +1267,36 @@ class PartyViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuery
         return instance.display_name
 
     def get_audit_create_metadata(self, instance):
-        return {"zev_id": str(instance.zev_id)}
+        return {"zev_id": str(instance.zev_id), "team": str(instance.team_id) if instance.team_id else None}
 
     def get_audit_destroy_metadata(self, instance):
-        return {"zev_id": str(instance.zev_id)}
+        return self.get_audit_create_metadata(instance)
 
+    def perform_update(self, serializer):
+        if "team_id" not in serializer.validated_data:
+            return super().perform_update(serializer)
+        zev = serializer.instance.zev
+        try:
+            with access.keeping_a_manager(zev):
+                party = get_object_or_404(Party.objects.select_for_update(), pk=serializer.instance.pk)
+                access.refresh_write_access(self.request.user, zev)
+                self.assert_within_scope({"zev": zev})
+                if party.team_id != serializer.instance.team_id:
+                    raise serializers.ValidationError({"team": "Team changed. Refresh and try again."})
+                return super().perform_update(serializer)
+        except access.NoManagerLeft as exc:
+            raise serializers.ValidationError({"team": access.NO_MANAGER_LEFT}) from exc
+
+    @transaction.atomic
     def destroy(self, request, *args, **kwargs):
         party = self.get_object()
+        access.lock_zevs(party.zev)
+        access.refresh_write_access(request.user, party.zev)
+        self.check_object_permissions(request, party)
+        try:
+            party.refresh_from_db(from_queryset=Party.objects.select_for_update())
+        except Party.DoesNotExist as exc:
+            raise Http404 from exc
         if party.participations.exists() or party.roles.exists():
             return Response(
                 {"detail": "This party is still a participant or holds a role."},
@@ -1358,6 +1459,7 @@ class ZevPartyRoleViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
                 "valid_from": row.valid_from.isoformat(),
                 "valid_to": row.valid_to.isoformat() if row.valid_to else None,
                 "manager_accounts": accounts,
+                "manager_team": str(row.party.team_id) if managing and row.party.team_id else None,
                 "building": str(row.building_id) if row.building_id else None,
             },
         )

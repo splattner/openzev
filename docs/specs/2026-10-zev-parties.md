@@ -97,6 +97,7 @@ is read-only for non-admins (unchanged rule). Frontend: the People & access tab 
 | `postal_code` | `CharField(10)` | `""` | blank |
 | `city` | `CharField(100)` | `""` | blank |
 | `notes` | `TextField` | `""` | blank |
+| `team` | FK → `Team`, null | `null` | `SET_NULL`, `related_name="parties"`, organisation only |
 | `user` | FK → `User`, null | `null` | `SET_NULL`, `related_name="parties"`; the party's own login when it is not a participant (migration `zev.0038_party_user`). A participant's login stays on `Participant.user` |
 | `sort_name` | `CharField(200)`, indexed, not editable | `""` | `organisation_name` (organisation) or `last_name` (person), set by `save()` |
 | `created_at`, `updated_at` | `DateTimeField` | auto | |
@@ -324,13 +325,20 @@ adds (one query for the list). Self-setup grants the caller a manager role expli
 `MANAGING_ROLES = (issuer, representative)` there on that day. A party's accounts
 (`zev.access.party_accounts(party)`): `party.user`, then the users of its participations (latest
 `valid_from` first), without duplicates. The `landowner` role and plain contacts give nothing.
+An organisation's linked team also gives every current member access
+through these roles. `party_accounts` keeps returning individual logins only,
+so granting access by party cannot select a team member by accident.
 Access is derived from the role rows, never stored as `ZevAccessGrant`s.
+`PartySerializer` returns nullable `team` and `team_name`. Accepting a specific
+organisation offer sets the link. PATCH can only clear the team, subject to
+the last-manager check under lock.
+See [team access](2026-12-access-teams.md).
 
 **`zev/access.py`.**
 
 | Function | Behaviour |
 |---|---|
-| `role_holdings(user, day=None)` | The account's managing role rows active on `day` (party via `Party.user` or `participations__user`), distinct |
+| `role_holdings(user, day=None)` | The account's managing role rows active on `day` (party via `Party.user` or `participations__user` or team membership), distinct |
 | `_grant_sets(user)` | Managed and viewable ZEV ids from grants, each joined with the ZEV ids of `role_holdings` (memoised; one grant query + one role query per request) |
 | `holds_managing_role_ever(user)` | Any managing role row, at any time — `services.requires_independent_login` counts it, so a non-admin cannot rewrite the login of an issuer's participant row |
 | `party_accounts(party)` | As above |
@@ -338,7 +346,7 @@ Access is derived from the role rows, never stored as `ZevAccessGrant`s.
 | `has_manager(zev, *, exclude_grant=None, day=None)` | A manager grant (other than `exclude_grant`) or any `role_managers` entry whose account is active (access-grants §5) |
 | `is_last_manager(grant)` | A manager grant whose ZEV has a manager and would have none without it (`has_manager(..., exclude_grant=grant)`) |
 | `keeping_a_manager(*zevs, account=None)` | Locks affected ZEVs, then rolls back a change that removes a ZEV's last manager today; account relationship locking: access-grants §7.1 |
-| `role_holdings_by_account(day=None)` | `{account_id: [role rows]}` for the admin accounts list, in a fixed number of queries |
+| `role_holdings_by_account(day=None)` | `{account_id: [(role row, direct, via_team)]}` for the admin accounts list, in a fixed number of queries |
 | `build_memberships(grants, participants, *, roles=())` | Each entry gains `roles` (managing role names held today); a role sets `access` to `manager` |
 
 `bump_generation` is also connected to `Party` and `ZevPartyRole` saves and deletes, so the memo
@@ -367,6 +375,12 @@ manager access first."` lives in `zev/access.py` (re-exported by `zev/parties.py
 - The changes that take a role manager's account away run inside `keeping_a_manager`:
   - `POST /zev/participants/{id}/unlink-account/` → 400 `{"detail": NO_MANAGER_LEFT}`, the link
     stays;
+  - `POST /zev/participants/{id}/anonymize/` detaches an ended participation
+    to a new placeholder if the original party has another participation, any
+    role or a direct account link. Where a current or future managing role
+    relies on this participation for that login, handover is required first
+    (400 `managing_role`). Reserved placeholder parties are excluded from party
+    selection, edits, new roles and invitations ([retention](2026-12-participant-retention.md)).
   - `DELETE /zev/participants/{id}/` (`ParticipantViewSet.destroy`) → 400 `{"detail":
     NO_MANAGER_LEFT}`, the row stays;
   - `DELETE /auth/users/{id}/` over every ZEV the account manages (`managed_zev_ids`): its manager
@@ -380,15 +394,16 @@ manager access first."` lives in `zev/access.py` (re-exported by `zev/parties.py
 
 - `PartySerializer` gains read-only `accounts: [{id, email, full_name, is_active}]` (from the
   `select_related("user")` / prefetched `participations__user`).
-- Role audit events (`party_role.assign` / `.end`) carry `metadata.manager_accounts`: the logins
-  the role makes managers (empty for a landowner).
-- Zugang `GET /zev/zevs/{id}/access/` appends, after the grants, one read-only entry per
-  `role_managers(zev)`: `{id: "role-<role id>-<user id>", zev, role: "manager", valid_from,
-  valid_to, is_active, granted_by: null, created_at, user, source: "role", party_role: {role,
-  party, party_display_name}}`; grant entries carry `source: "grant"`. PATCH/DELETE address grant
-  ids only.
-- Zugang `POST` takes `email` **or** `party` (`{"email": ["Give either an email address or a
-  party."]}` otherwise). For a party of the ZEV (else 400 on `party`): its first account gets the
+- Role audit events (`party_role.assign` / `.end`) carry the individual
+  logins in `metadata.manager_accounts` and the linked team ID in
+  `metadata.manager_team` (empty list and null for a landowner).
+- Zugang `GET /zev/zevs/{id}/access/` appends one read-only entry for each
+  individual login and one for the team of each managing party, after grants.
+  The shape is `{id: "role-<role id>-<user or team id>", zev, role: "manager",
+  valid_from, valid_to, is_active, granted_by: null, created_at, user, team,
+  source: "role", party_role: {role, party, party_display_name}}`.
+  Exactly one of `user` and `team` is set. PATCH/DELETE address grant IDs only.
+- Zugang `POST` takes exactly one of `email`, `party` and `team`. For a party of the ZEV (else 400 on `party`): its first account gets the
   grant; without one, its `email` is used like an address (an existing account with that email,
   else an invitation); a party without either → 400 `{"party": ["This party has no email address
   to send an invitation to. Add one first."]}`. A party without an account is linked to the
@@ -516,23 +531,29 @@ participants), `Party`, `PartyInput` (its editable fields), `ZevPartyRole` (with
 Tab `people` after General (`ZevSettingsTab = 'general' | 'people' | 'billing' | 'documents' |
 'audit' | 'export'`); `/zev-settings/parties` and `/zev-settings/access` redirect to it
 (`MERGED_INTO_PEOPLE` in `ZevSettingsTabRoute`, `<Navigate replace>`). The save bar treats it
-like Audit and Export (`OUTSIDE_THE_FORM`). `ZevPeopleSection` renders `ZevPartiesSection`: two cards, **Roles** and **Other people**,
-with access shown and changed **on each person's row** — there is no separate access list.
+like Audit and Export (`OUTSIDE_THE_FORM`). `ZevPeopleSection` renders `ZevPartiesSection`: **Roles** and **Other people** with individual access on each person's row.
+Between them, `TeamAccessSection` groups grant and role sources by team,
+with one read-only roster for managers and the effective level for overlapping
+sources. Managers offer access in the same form as personal grants.
+Grant changes and confirmed unlinking are separate actions. See the
+[team picker and link flows](2026-12-access-teams.md#7-frontend).
 
 - Access per row: `describeAccess` (`features/zev/PartyAccess.tsx`) takes the access list rows
   (`fetchZevAccess`, `queryKeys.zev.access(zevId, false)`) of the row's logins
   (`Party.accounts`) and splits them for the row into **status** (text), **primary** (the one
   visible action) and **menuItems** (the row's "…" menu). Status: a role-derived entry →
-  "Manages in OpenZEV" tag + login (the tag is dropped on the issuer's and representative's own
+  "Manages in openZEV" tag + login (the tag is dropped on the issuer's and representative's own
   rows); a grant → `badge-tag` "Manage" / "Read only" (+ "Invitation pending" as `IssueText`,
-  "until …"); no access → "No access to OpenZEV"; neither login nor email → "No login and no
+  "until …"); no access → "No access to openZEV"; neither login nor email → "No login and no
   email address". Primary: only without access and with a login or an email — "Give access" (a
   login exists) or "Invite" (only an email), which open the give-access dialog with
   the person preselected. The issuer and
   representative holder rows pass `managingRole`: without a login they say an invited login will
   manage and "Invite" sends it at once (as manager). Menu, per grant: Make manager / Make viewer
   (viewer through `ConfirmDialog`), Resend invitation, Remove access (danger, `ConfirmDialog`).
-  Mutations, toasts and confirmations live in `useAccessActions(zevId)`, shared by all rows.
+  Mutations, toasts and confirmations live in `useAccessActions(zevId, canManage)`, shared by all rows.
+  Level changes preserve a planned end. A future start is shown on the row
+  and triggers confirmation that changing the level starts access today.
 - Rows: the current issuer and representative holders, every listed landowner, and in
   **Other people** the contacts (parties without participations), the parties with access not
   shown elsewhere (e.g. a participant given read-only access, with a "Participant" badge) and
@@ -543,8 +564,8 @@ with access shown and changed **on each person's row** — there is no separate 
   [sorting contract](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
   Row actions keep the associated person selected when opened.
 - **Other people** header (`.people-rows-header`): the title and hint, "Give access" (secondary) and
-  "Add contact" (primary), the only primary action of the tab. "Give access" opens `GiveAccessModal`
-  with email (the header default) or an existing party of the ZEV, role, and an optional end
+  "Add contact" (primary). "Give access" opens `GiveAccessModal`
+  with email (the header default), a team or an existing party of the ZEV, role, and an optional end
   date using `CivilDateInput`. A row action opens the same dialog with that person selected.
   Missing values and API field errors appear by the field, and non-field save errors remain
   visible inside the dialog. The modal and Settings draft share a navigation
@@ -588,7 +609,7 @@ addition, email, phone, address, notes); delete (with `ConfirmDialog`) only whil
 role. Every change invalidates parties, roles, access, the ZEV list (issuer) and participants.
 Access tags (`describeAccess`): the access level is a quiet `badge-tag`; a pending invitation is
 `IssueText` (warning), with "Resend invitation" in the row menu; the issuer's and representative's own rows show
-the managing login without the "Manages in OpenZEV" tag (their heading says it), contact and
+the managing login without the "Manages in openZEV" tag (their heading says it), contact and
 landowner rows keep the tag; a login whose address the row already shows (the contact's email, or
 the name of a login without one) is not repeated (`shownEmail`).
 
@@ -762,11 +783,12 @@ through the participant endpoints keep the existing participant audit events.
   gets no parties, today's issuer's does. Query budgets: `/auth/me` 3 → 4, the access memo 1 → 2
   queries. Frontend: `zev-access-section.test.ts` +2 (access to a party; role entries without
   actions), `zev-parties-section.test.ts` (setting a representative confirms the login first).
-- **PR 8** (shipped): frontend `tests/zev-people-section.test.ts` (5: two cards and the issuer
-  row says it manages; a landowner gets read-only access from its row; a contact is invited as
-  manager; a login given access by email is listed with its actions; a viewer gets no access
-  controls). `ZevAccessSection` and its test are removed. `zev-parties-section.test.ts` mocks the
-  access list and auth. No backend change.
+- `tests/zev-people-section.test.ts` (21) covers issuer login, landowner
+  access, contact invitations, bare logins, empty input, duplicate email
+  display, pending invitations, contact removal, team offers by link or name,
+  late responses after navigation, duration, withdrawal, stale offer refresh and unlinking, simultaneous direct and derived
+  team access, role changes on dated team and individual grants, and
+  explicit early starts and restricted viewer actions.
 - **Review follow-up** (QR readiness and last-manager guards): `zev/test_role_access.py`
   `LastManagerOutsideRolesTests` (7: unlinking the issuer's account and deleting its participant
   are refused, also while only a pending manager invitation remains; with a manager grant both

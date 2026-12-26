@@ -13,6 +13,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from accounts.models import AppSettings
 from allocation.read_model import (
     CONSUMPTION_METER_TYPES,
+    METER_DIRECTION_Q,
     PRODUCTION_METER_TYPES,
     ParticipantSharesByDate,
     community_totals_by_timestamp,
@@ -38,6 +39,7 @@ from .generated_chart_tokens import (
 from .document_parties import issuer_context
 from .models import Credit, CreditKind, billed_invoices, sent_to_participant
 from .pdf import _format_date_value, _render_template
+from .pdf_stats import format_savings, local_savings
 
 ANNUAL_STATEMENT_TEMPLATE = "invoices/annual_statement_pdf.html"
 
@@ -303,13 +305,9 @@ def _compute_monthly_data(
     if shares_by_date is None:
         shares_by_date = eligible_participant_shares(zev, year_start, year_end)
 
-    # Net-metered: this participant personally held a metering point with
-    # generation behind it (PV behind a bidirectional/production meter) for
-    # at least one reading this year. ``windows`` only carries this
-    # participant's own assignments plus community ones, so any personally
-    # held id it resolves is this participant's. Short-circuits with no
-    # extra queries when the ZEV has no flagged meter.
+    # Use the same eligible readings as the annual report for the generation flag.
     net_metered_readings_qs = MeterReading.objects.filter(
+        METER_DIRECTION_Q,
         metering_point_id__in=set(cons_mp_ids) | set(prod_mp_ids),
         timestamp__gte=year_start_dt,
         timestamp__lt=year_end_dt,
@@ -448,43 +446,9 @@ def _apply_gross_self_sufficiency(participant, year: int, monthly_data: list[dic
 
 
 def compute_savings(invoices) -> dict | None:
-    """Compute annual savings from local energy vs grid rates for the
-    selected participant/year's non-cancelled invoices."""
-    from .models import InvoiceItem
-
-    total_local_kwh = float(sum(inv.total_local_kwh for inv in invoices))
-    total_grid_kwh = float(sum(inv.total_grid_kwh for inv in invoices))
-
-    if total_local_kwh <= 0 or total_grid_kwh <= 0:
-        return None
-
-    local_chf = 0.0
-    grid_chf = 0.0
-    for inv in invoices:
-        items = list(inv.items.all())
-        local_chf += sum(float(i.total_chf) for i in items if i.item_type == InvoiceItem.ItemType.LOCAL_ENERGY)
-        grid_chf += sum(float(i.total_chf) for i in items if i.item_type == InvoiceItem.ItemType.GRID_ENERGY)
-
-    if local_chf <= 0 or grid_chf <= 0:
-        return None
-
-    avg_local_rp = local_chf / total_local_kwh * 100
-    avg_grid_rp = grid_chf / total_grid_kwh * 100
-
-    if avg_local_rp >= avg_grid_rp:
-        return None
-
-    hypothetical_chf = total_local_kwh * avg_grid_rp / 100
-    saved_chf = hypothetical_chf - local_chf
-
-    return {
-        "local_kwh": f"{total_local_kwh:.2f}",
-        "local_chf": f"{local_chf:.2f}",
-        "local_rp": f"{avg_local_rp:.2f}",
-        "grid_rp": f"{avg_grid_rp:.2f}",
-        "hypothetical_chf": f"{hypothetical_chf:.2f}",
-        "saved_chf": f"{saved_chf:.2f}",
-    }
+    """Savings from local purchases across one participant's non-cancelled invoices of a year."""
+    savings = local_savings(invoices)
+    return format_savings(savings) if savings else None
 
 
 def _build_monthly_chart_svg(monthly_data: list[dict], tr: dict) -> str | None:

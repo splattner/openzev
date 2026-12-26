@@ -11,7 +11,7 @@ from .permissions import IsAdmin
 
 
 class MyCredentialsView(APIView):
-    """The signed-in account's API keys, analytics tokens and energy data push tokens, as one list.
+    """The signed-in account's API keys, analytics, price feed and energy data push tokens, as one list.
 
     Session only: a credential cannot enumerate credentials (the view is in
     ``accounts``, which API keys cannot reach, and it lists no token

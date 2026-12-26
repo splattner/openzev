@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-26
+- Amended by: [ADR 0059](0059-recover-interrupted-invoice-jobs.md) (batches whose worker was killed)
 
 ## Context
 

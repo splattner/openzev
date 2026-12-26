@@ -49,33 +49,36 @@ def curve_url(zev) -> str:
 class LiveTestCase(TestCase):
     zev_type = ZevType.ZEV
 
-    def setUp(self):
-        cache.clear()
+    @classmethod
+    def setUpTestData(cls):
         enable_live()
-        self.now = datetime.now(dt_timezone.utc).replace(microsecond=0)
-        self.admin = make_user("live_admin", UserRole.ADMIN)
-        self.manager = make_user("live_manager", UserRole.USER)
-        self.viewer = make_user("live_viewer", UserRole.USER)
-        self.user1 = make_user("live_user1", UserRole.USER)
-        self.user2 = make_user("live_user2", UserRole.USER)
-        self.quiet_user = make_user("live_quiet", UserRole.USER)
-        self.outsider = make_user("live_outsider", UserRole.USER)
+        cls.admin = make_user("live_admin", UserRole.ADMIN)
+        cls.manager = make_user("live_manager", UserRole.USER)
+        cls.viewer = make_user("live_viewer", UserRole.USER)
+        cls.user1 = make_user("live_user1", UserRole.USER)
+        cls.user2 = make_user("live_user2", UserRole.USER)
+        cls.quiet_user = make_user("live_quiet", UserRole.USER)
+        cls.outsider = make_user("live_outsider", UserRole.USER)
 
-        self.zev = factories.ZevFactory(owner=self.manager, zev_type=self.zev_type)
-        ZevAccessGrant.objects.create(zev=self.zev, user=self.viewer, role=ZevAccessRole.VIEWER)
+        cls.zev = factories.ZevFactory(owner=cls.manager, zev_type=cls.zev_type)
+        ZevAccessGrant.objects.create(zev=cls.zev, user=cls.viewer, role=ZevAccessRole.VIEWER)
 
-        self.p1 = factories.ParticipantFactory(zev=self.zev, user=self.user1, valid_from=VALID_FROM)
-        self.p2 = factories.ParticipantFactory(zev=self.zev, user=self.user2, valid_from=VALID_FROM)
-        self.quiet = factories.ParticipantFactory(zev=self.zev, user=self.quiet_user, valid_from=VALID_FROM)
+        cls.p1 = factories.ParticipantFactory(zev=cls.zev, user=cls.user1, valid_from=VALID_FROM)
+        cls.p2 = factories.ParticipantFactory(zev=cls.zev, user=cls.user2, valid_from=VALID_FROM)
+        cls.quiet = factories.ParticipantFactory(zev=cls.zev, user=cls.quiet_user, valid_from=VALID_FROM)
 
-        self.pv = factories.MeteringPointFactory(zev=self.zev, meter_type=MeteringPointType.PRODUCTION)
-        self.flat1 = factories.MeteringPointFactory(zev=self.zev, meter_type=MeteringPointType.CONSUMPTION)
-        self.flat2 = factories.MeteringPointFactory(zev=self.zev, meter_type=MeteringPointType.CONSUMPTION)
-        self.flat3 = factories.MeteringPointFactory(zev=self.zev, meter_type=MeteringPointType.CONSUMPTION)
-        for point, participant in ((self.flat1, self.p1), (self.flat2, self.p2), (self.flat3, self.quiet)):
+        cls.pv = factories.MeteringPointFactory(zev=cls.zev, meter_type=MeteringPointType.PRODUCTION)
+        cls.flat1 = factories.MeteringPointFactory(zev=cls.zev, meter_type=MeteringPointType.CONSUMPTION)
+        cls.flat2 = factories.MeteringPointFactory(zev=cls.zev, meter_type=MeteringPointType.CONSUMPTION)
+        cls.flat3 = factories.MeteringPointFactory(zev=cls.zev, meter_type=MeteringPointType.CONSUMPTION)
+        for point, participant in ((cls.flat1, cls.p1), (cls.flat2, cls.p2), (cls.flat3, cls.quiet)):
             factories.MeteringPointAssignmentFactory(
                 metering_point=point, participant=participant, valid_from=VALID_FROM
             )
+
+    def setUp(self):
+        cache.clear()
+        self.now = datetime.now(dt_timezone.utc).replace(microsecond=0)
 
     # -- sources and samples ---------------------------------------------------------------------
 

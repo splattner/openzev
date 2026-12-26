@@ -7,7 +7,7 @@
 
 Invoice generation can be repeated as metering/tariff data evolves, but once invoices are approved/sent/paid, uncontrolled regeneration or deletion creates audit and accounting risk.
 
-OpenZEV currently exposes explicit invoice states and transition endpoints.
+openZEV currently exposes explicit invoice states and transition endpoints.
 
 ## Decision
 

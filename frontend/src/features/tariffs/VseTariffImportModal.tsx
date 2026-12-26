@@ -14,8 +14,9 @@ import { FormModal } from '../../components/FormModal'
 import { applyVseTariffImport, previewVseTariffImport } from '../../lib/api/tariffs'
 import { useToast } from '../../lib/toast'
 import { invalidateTariffQueries } from './invalidate'
+import { VseComparison } from './VseComparison'
 import { bandName } from './bands'
-import { MONTH_KEYS, formatSeason } from './recurrence'
+import { MONTH_KEYS, bandsForDisplay, formatSeason } from './recurrence'
 import {
     candidateYears,
     defaultBillingModes,
@@ -262,6 +263,15 @@ export function VseTariffImportModal({ isOpen, onClose, zevId, initialUrl }: Vse
                         </button>
                     </div>
 
+                    {preview.elcom_references.filter(ref => year === null || ref.year === year).map(ref => (
+                        <VseComparison
+                            key={ref.year}
+                            reference={ref}
+                            candidates={visible}
+                            selected={selected}
+                        />
+                    ))}
+
                     <p className="muted m-0">
                         {t('pages.tariffs.import.billingModeHint')}
                     </p>
@@ -304,7 +314,7 @@ export function VseTariffImportModal({ isOpen, onClose, zevId, initialUrl }: Vse
                         </section>
                     ))}
 
-                    <label className="actions-row">
+                    <label className="checkbox-row">
                         <input
                             type="checkbox"
                             checked={rememberUrl}
@@ -413,13 +423,15 @@ function CandidateRow({
     return (
         <tr>
             <td>
-                <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={!selectable}
-                    onChange={onToggle}
-                    aria-label={candidate.name}
-                />
+                <label className="checkbox-target">
+                    <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!selectable}
+                        onChange={onToggle}
+                        aria-label={candidate.name}
+                    />
+                </label>
             </td>
             <td>
                 <div>
@@ -524,7 +536,7 @@ function CandidatePrice({ candidate }: { candidate: VseTariffCandidate }) {
     }
     return (
         <span>
-            {candidate.periods.map((period, index) => {
+            {bandsForDisplay(candidate.periods).map((period, index) => {
                 const season = formatSeason(period.months, monthNames)
                 return (
                     <span key={`${period.period_type}-${period.time_from}-${index}`} className="vse-import-rate">

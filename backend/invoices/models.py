@@ -2,12 +2,14 @@ import uuid
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import DecimalField, OuterRef, Subquery, Sum
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, Round
 from django.utils import timezone
 from zev.models import Zev, Participant, VatMode
 from tariffs.models import SplitKey, TariffCategory
+from .payment_reference import validate_reference
 
 
 class InvoiceStatus(models.TextChoices):
@@ -37,7 +39,7 @@ def issued() -> models.Q:
     """Invoices that were ever approved (ADR 0037).
 
     ``approved_at`` is stamped on approval and never cleared, so it survives a
-    later cancellation: an issued invoice may have left OpenZEV (its PDF can be
+    later cancellation: an issued invoice may have left openZEV (its PDF can be
     downloaded from approval on) and is never deleted by regeneration. The
     status clause covers an approved/sent/paid row whose ``approved_at`` was
     never stamped, as ``sent_to_participant`` does for ``sent_at``.
@@ -82,8 +84,15 @@ class Invoice(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     # Unique per ZEV, not globally — see the Meta constraint below.
     invoice_number = models.CharField(max_length=50)
+    # Structured Swiss QR slips use a 21-character CH/LI account.
+    payment_iban = models.CharField(max_length=21, blank=True, editable=False)
+    payment_reference = models.CharField(max_length=27, blank=True, editable=False)
+    reference_type = models.CharField(
+        max_length=4, choices=[("NON", "NON"), ("QRR", "QRR"), ("SCOR", "SCOR")],
+        default="NON", editable=False,
+    )
     zev = models.ForeignKey(Zev, on_delete=models.PROTECT, related_name="invoices")
-    participant = models.ForeignKey(Participant, on_delete=models.CASCADE, related_name="invoices")
+    participant = models.ForeignKey(Participant, on_delete=models.PROTECT, related_name="invoices")
     period_start = models.DateField()
     period_end = models.DateField()
     status = models.CharField(max_length=20, choices=InvoiceStatus.choices, default=InvoiceStatus.DRAFT)
@@ -146,6 +155,9 @@ class Invoice(models.Model):
         choices=InvoicePdfStatus.choices,
         default=InvoicePdfStatus.NONE,
     )
+    # While pending: when the render counts as lost (invoices.job_recovery).
+    # Queueing sets it and the worker keeps moving it. Meaningless otherwise.
+    pdf_pending_until = models.DateTimeField(null=True, blank=True, editable=False)
     sent_at = models.DateTimeField(null=True, blank=True)
     # Stamped on approval and never cleared, not even on cancellation: from
     # here on the invoice counts as issued and is never deleted (ADR 0037).
@@ -162,6 +174,16 @@ class Invoice(models.Model):
     class Meta:
         ordering = ["-period_end", "participant", "id"]
         constraints = [
+            models.UniqueConstraint(
+                fields=["zev", "payment_reference"], condition=~models.Q(payment_reference=""),
+                name="unique_payment_reference_per_zev",
+            ),
+            models.UniqueConstraint(
+                fields=["payment_iban", "payment_reference"], condition=~models.Q(payment_reference=""),
+                name="unique_reference_per_creditor_account",
+                violation_error_code="duplicate_payment_reference",
+                violation_error_message="An invoice already uses this payment reference on this creditor account.",
+            ),
             # Numbering is per-ZEV: each community counts its invoices from 1,
             # so the number only needs to be unique within the ZEV.
             models.UniqueConstraint(
@@ -169,6 +191,13 @@ class Invoice(models.Model):
                 name="unique_invoice_number_per_zev",
             ),
         ]
+
+    def clean(self):
+        validate_reference(self.reference_type, self.payment_reference, self.payment_iban)
+        if self.payment_reference and (
+            not isinstance(self.issuer, dict) or self.issuer.get("iban") != self.payment_iban
+        ):
+            raise ValidationError({"payment_iban": "The creditor account must match the invoice issuer copy."})
 
     def __str__(self):
         return f"Invoice {self.invoice_number} - {self.participant.full_name} ({self.period_start} – {self.period_end})"
@@ -256,10 +285,15 @@ class CreditQuerySet(models.QuerySet):
             .values("total")
         )
         money = DecimalField(max_digits=10, decimal_places=2)
+        # SQLite uses floating point for the subtraction. A fraction of a
+        # centime must not leave a settled credit open and block contact removal.
         return self.annotate(
-            remaining_chf=models.F("amount_chf")
-            - Coalesce(Subquery(applied, output_field=money), Decimal("0"), output_field=money)
-            - models.F("refunded_chf")
+            remaining_chf=Round(
+                models.F("amount_chf")
+                - Coalesce(Subquery(applied, output_field=money), Decimal("0"), output_field=money)
+                - models.F("refunded_chf"),
+                precision=2,
+            )
         )
 
     def with_status(self, status: str):
@@ -287,9 +321,9 @@ class Credit(models.Model):
     credit_number = models.CharField(max_length=50)
     # PROTECT like Invoice.zev; ``zev/purge.py`` deletes credits first.
     zev = models.ForeignKey(Zev, on_delete=models.PROTECT, related_name="credits")
-    participant = models.ForeignKey(Participant, on_delete=models.CASCADE, related_name="credits")
+    participant = models.ForeignKey(Participant, on_delete=models.PROTECT, related_name="credits")
     kind = models.CharField(max_length=20, choices=CreditKind.choices)
-    # Required for now; nullable so a goodwill credit can come later.
+    # Corrections require a source invoice. The schema allows future standalone credits.
     source_invoice = models.ForeignKey(
         Invoice, on_delete=models.PROTECT, null=True, blank=True, related_name="credits"
     )
@@ -306,8 +340,7 @@ class Credit(models.Model):
     vat_chf = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     # Non-recoverable VAT contained in ``amount_chf`` (inclusive mode).
     embedded_vat_chf = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
-    # Paid out instead of set against an invoice (phase 3). Booked once, for
-    # whatever remained at that moment (``workflow.refund_credit``).
+    # A refund pays out the remaining balance once (workflow.refund_credit).
     refunded_chf = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     refunded_on = models.DateField(null=True, blank=True)
     refund_note = models.CharField(max_length=500, blank=True, default="")
@@ -315,6 +348,7 @@ class Credit(models.Model):
     pdf_status = models.CharField(
         max_length=20, choices=InvoicePdfStatus.choices, default=InvoicePdfStatus.NONE,
     )
+    pdf_pending_until = models.DateTimeField(null=True, blank=True, editable=False)  # as on Invoice
     issuer = models.JSONField(default=dict, blank=True)
     recipient = models.JSONField(default=dict, blank=True)
     created_by = models.ForeignKey(
@@ -457,6 +491,15 @@ class InvoiceItem(models.Model):
     unit_price_chf = models.DecimalField(max_digits=13, decimal_places=5, default=0)
     total_chf = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     sort_order = models.PositiveSmallIntegerField(default=0)
+    # Physical direction survives negative and zero rates. NULL for older and non-local lines.
+    is_local_sale = models.BooleanField(null=True, blank=True, editable=False)
+    # Immutable billing evidence. Draft charges can change or disappear independently.
+    charge_revision = models.UUIDField(null=True, blank=True, editable=False)
+
+    @property
+    def sold(self) -> bool:
+        """Whether a local line is a producer's sale. Older lines have no direction, so a negative total decides."""
+        return self.total_chf < 0 if self.is_local_sale is None else self.is_local_sale
 
     class Meta:
         ordering = ["sort_order", "item_type", "description", "id"]
@@ -489,6 +532,7 @@ class Charge(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="charges")
     description = models.CharField(max_length=200)
+    billing_revision = models.UUIDField(default=uuid.uuid4, editable=False)
     # The total passed on, before it is split between the participants.
     amount_chf = models.DecimalField(max_digits=10, decimal_places=2)
     charge_date = models.DateField()
@@ -508,6 +552,7 @@ class Charge(models.Model):
         indexes = [models.Index(fields=["zev", "charge_date"], name="charge_zev_date_idx")]
         constraints = [
             models.CheckConstraint(condition=models.Q(amount_chf__gt=0), name="charge_amount_positive"),
+            models.UniqueConstraint(fields=["zev", "billing_revision"], name="charge_revision_per_zev"),
         ]
 
     def __str__(self):
@@ -714,30 +759,30 @@ DOCUMENT_EMAIL_DEFAULTS_BY_LANGUAGE = {
     },
 }
 
-DEFAULT_ONBOARDING_EMAIL_SUBJECT = "You have been added to {zev_name} on OpenZEV"
+DEFAULT_ONBOARDING_EMAIL_SUBJECT = "You have been added to {zev_name} on openZEV"
 DEFAULT_ONBOARDING_EMAIL_BODY = (
     "Hello {participant_name},\n\n"
-    "{inviter_name} added you as a participant of {zev_name} on OpenZEV. "
+    "{inviter_name} added you as a participant of {zev_name} on openZEV. "
     "Use the link below to access your account — no password needed:\n\n"
     "{link_url}\n\n"
     "This link is valid until {expiry_date} and you can reuse it until then "
     "to check your statements or consumption. If you would rather sign in "
     "with a password, you can set one after opening the link.\n\n"
-    "Best regards,\nOpenZEV"
+    "Best regards,\nopenZEV"
 )
 
-DEFAULT_VERIFICATION_EMAIL_SUBJECT = "Verify your OpenZEV account"
+DEFAULT_VERIFICATION_EMAIL_SUBJECT = "Verify your openZEV account"
 DEFAULT_VERIFICATION_EMAIL_BODY = (
     "Hello,\n\n"
-    "Thank you for registering with OpenZEV.\n"
+    "Thank you for registering with openZEV.\n"
     "Please verify your email address by clicking the link below:\n\n"
     "{verify_url}\n\n"
     "This link is valid for 24 hours.\n\n"
-    "If you did not register for OpenZEV, please ignore this email.\n\n"
-    "Best regards,\nOpenZEV"
+    "If you did not register for openZEV, please ignore this email.\n\n"
+    "Best regards,\nopenZEV"
 )
 
-DEFAULT_MAGIC_LINK_EMAIL_SUBJECT = "Your OpenZEV sign-in link"
+DEFAULT_MAGIC_LINK_EMAIL_SUBJECT = "Your openZEV sign-in link"
 DEFAULT_MAGIC_LINK_EMAIL_BODY = (
     "Hello {participant_name},\n\n"
     "Here is your sign-in link for {zev_name}. It opens your statements and "
@@ -746,7 +791,7 @@ DEFAULT_MAGIC_LINK_EMAIL_BODY = (
     "The link is valid for {valid_minutes} minutes and can be used once.\n\n"
     "If you did not ask for it, you can ignore this email — nothing has "
     "changed on your account.\n\n"
-    "Best regards,\nOpenZEV"
+    "Best regards,\nopenZEV"
 )
 
 # The sign-in mail is the one template whose recipient's language is known:
@@ -766,7 +811,7 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
         "body": DEFAULT_MAGIC_LINK_EMAIL_BODY,
     },
     "de": {
-        "subject": "Ihr OpenZEV-Anmeldelink",
+        "subject": "Ihr openZEV-Anmeldelink",
         "body": (
             "Guten Tag {participant_name}\n\n"
             "Hier ist Ihr Anmeldelink für {zev_name}. Er öffnet Ihre "
@@ -776,11 +821,11 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "verwendet werden.\n\n"
             "Falls Sie ihn nicht angefordert haben, können Sie diese E-Mail "
             "ignorieren — an Ihrem Konto hat sich nichts geändert.\n\n"
-            "Freundliche Grüsse\nOpenZEV"
+            "Freundliche Grüsse\nopenZEV"
         ),
     },
     "fr": {
-        "subject": "Votre lien de connexion OpenZEV",
+        "subject": "Votre lien de connexion openZEV",
         "body": (
             "Bonjour {participant_name},\n\n"
             "Voici votre lien de connexion pour {zev_name}. Il ouvre vos "
@@ -790,11 +835,11 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "utilisé qu'une seule fois.\n\n"
             "Si vous ne l'avez pas demandé, vous pouvez ignorer cet e-mail — "
             "rien n'a changé sur votre compte.\n\n"
-            "Cordialement,\nOpenZEV"
+            "Cordialement,\nopenZEV"
         ),
     },
     "it": {
-        "subject": "Il suo link di accesso OpenZEV",
+        "subject": "Il suo link di accesso openZEV",
         "body": (
             "Buongiorno {participant_name},\n\n"
             "Ecco il suo link di accesso per {zev_name}. Apre i suoi "
@@ -804,7 +849,7 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "sola volta.\n\n"
             "Se non l'ha richiesto, può ignorare questa e-mail — sul suo "
             "account non è cambiato nulla.\n\n"
-            "Cordiali saluti\nOpenZEV"
+            "Cordiali saluti\nopenZEV"
         ),
     },
 }
@@ -822,25 +867,45 @@ ZEV_ACCESS_ROLE_NAMES_BY_LANGUAGE = {
     "it": {"manager": "gestione", "viewer": "consultazione (sola lettura)"},
 }
 
+TEAM_INVITATION_DEFAULTS = {
+    "en": {
+        "subject": "Join {team_name} on openZEV",
+        "body": "You are invited to join {team_name}. Set up your account within {valid_days} days.\n\n{link_url}",
+    },
+    "de": {
+        "subject": "Einladung zum Team {team_name} auf openZEV",
+        "body": "Sie sind zum Team {team_name} eingeladen. Richten Sie Ihr Konto innerhalb von {valid_days} Tagen ein.\n\n{link_url}",
+    },
+    "fr": {
+        "subject": "Invitation à rejoindre {team_name} sur openZEV",
+        "body": "Vous êtes invité à rejoindre {team_name}. Créez votre compte dans les {valid_days} jours.\n\n{link_url}",
+    },
+    "it": {
+        "subject": "Invito al team {team_name} su openZEV",
+        "body": "Ti invitiamo a entrare nel team {team_name}. Configura il tuo account entro {valid_days} giorni.\n\n{link_url}",
+    },
+}
+
+
 ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
     "en": {
-        "subject": "You have been given access to {zev_name} on OpenZEV",
+        "subject": "You have been given access to {zev_name} on openZEV",
         "body": (
             "Hello,\n\n"
-            "{inviter_name} has given you access to {zev_name} on OpenZEV, "
+            "{inviter_name} has given you access to {zev_name} on openZEV, "
             "as {role_name}.\n\n"
             "Open this link to set up your account and choose a password:\n\n"
             "{link_url}\n\n"
             "The link is valid for {valid_days} days and can be used once.\n\n"
             "If you were not expecting this, you can ignore this email.\n\n"
-            "Kind regards\nOpenZEV"
+            "Kind regards\nopenZEV"
         ),
     },
     "de": {
-        "subject": "Zugang zu {zev_name} auf OpenZEV",
+        "subject": "Zugang zu {zev_name} auf openZEV",
         "body": (
             "Guten Tag\n\n"
-            "{inviter_name} hat Ihnen Zugang zu {zev_name} auf OpenZEV "
+            "{inviter_name} hat Ihnen Zugang zu {zev_name} auf openZEV "
             "gegeben, mit der Rolle {role_name}.\n\n"
             "Öffnen Sie diesen Link, um Ihr Konto einzurichten und ein "
             "Passwort zu wählen:\n\n"
@@ -849,14 +914,14 @@ ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "werden.\n\n"
             "Falls Sie diese E-Mail nicht erwartet haben, können Sie sie "
             "ignorieren.\n\n"
-            "Freundliche Grüsse\nOpenZEV"
+            "Freundliche Grüsse\nopenZEV"
         ),
     },
     "fr": {
-        "subject": "Accès à {zev_name} sur OpenZEV",
+        "subject": "Accès à {zev_name} sur openZEV",
         "body": (
             "Bonjour,\n\n"
-            "{inviter_name} vous a donné accès à {zev_name} sur OpenZEV, "
+            "{inviter_name} vous a donné accès à {zev_name} sur openZEV, "
             "avec le rôle {role_name}.\n\n"
             "Ouvrez ce lien pour créer votre compte et choisir un mot de "
             "passe :\n\n"
@@ -865,14 +930,14 @@ ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "qu'une seule fois.\n\n"
             "Si vous ne vous attendiez pas à cet e-mail, vous pouvez "
             "l'ignorer.\n\n"
-            "Cordialement,\nOpenZEV"
+            "Cordialement,\nopenZEV"
         ),
     },
     "it": {
-        "subject": "Accesso a {zev_name} su OpenZEV",
+        "subject": "Accesso a {zev_name} su openZEV",
         "body": (
             "Buongiorno,\n\n"
-            "{inviter_name} le ha dato accesso a {zev_name} su OpenZEV, con "
+            "{inviter_name} le ha dato accesso a {zev_name} su openZEV, con "
             "il ruolo {role_name}.\n\n"
             "Apra questo link per creare il suo account e scegliere una "
             "password:\n\n"
@@ -880,52 +945,52 @@ ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "Il link è valido {valid_days} giorni e può essere usato una sola "
             "volta.\n\n"
             "Se non si aspettava questa e-mail, può ignorarla.\n\n"
-            "Cordiali saluti\nOpenZEV"
+            "Cordiali saluti\nopenZEV"
         ),
     },
 }
 
 ZEV_ACCESS_GRANTED_EMAIL_DEFAULTS_BY_LANGUAGE = {
     "en": {
-        "subject": "You now have access to {zev_name} on OpenZEV",
+        "subject": "You now have access to {zev_name} on openZEV",
         "body": (
             "Hello,\n\n"
-            "{inviter_name} has given you access to {zev_name} on OpenZEV, "
+            "{inviter_name} has given you access to {zev_name} on openZEV, "
             "as {role_name}. Sign in with your existing account:\n\n"
             "{link_url}\n\n"
-            "Kind regards\nOpenZEV"
+            "Kind regards\nopenZEV"
         ),
     },
     "de": {
-        "subject": "Sie haben jetzt Zugang zu {zev_name} auf OpenZEV",
+        "subject": "Sie haben jetzt Zugang zu {zev_name} auf openZEV",
         "body": (
             "Guten Tag\n\n"
-            "{inviter_name} hat Ihnen Zugang zu {zev_name} auf OpenZEV "
+            "{inviter_name} hat Ihnen Zugang zu {zev_name} auf openZEV "
             "gegeben, mit der Rolle {role_name}. Melden Sie sich mit Ihrem "
             "bestehenden Konto an:\n\n"
             "{link_url}\n\n"
-            "Freundliche Grüsse\nOpenZEV"
+            "Freundliche Grüsse\nopenZEV"
         ),
     },
     "fr": {
-        "subject": "Vous avez désormais accès à {zev_name} sur OpenZEV",
+        "subject": "Vous avez désormais accès à {zev_name} sur openZEV",
         "body": (
             "Bonjour,\n\n"
-            "{inviter_name} vous a donné accès à {zev_name} sur OpenZEV, "
+            "{inviter_name} vous a donné accès à {zev_name} sur openZEV, "
             "avec le rôle {role_name}. Connectez-vous avec votre compte "
             "existant :\n\n"
             "{link_url}\n\n"
-            "Cordialement,\nOpenZEV"
+            "Cordialement,\nopenZEV"
         ),
     },
     "it": {
-        "subject": "Ora ha accesso a {zev_name} su OpenZEV",
+        "subject": "Ora ha accesso a {zev_name} su openZEV",
         "body": (
             "Buongiorno,\n\n"
-            "{inviter_name} le ha dato accesso a {zev_name} su OpenZEV, con "
+            "{inviter_name} le ha dato accesso a {zev_name} su openZEV, con "
             "il ruolo {role_name}. Acceda con il suo account esistente:\n\n"
             "{link_url}\n\n"
-            "Cordiali saluti\nOpenZEV"
+            "Cordiali saluti\nopenZEV"
         ),
     },
 }
@@ -947,6 +1012,7 @@ EMAIL_TEMPLATE_DEFAULTS = {
         "subject": DEFAULT_MAGIC_LINK_EMAIL_SUBJECT,
         "body": DEFAULT_MAGIC_LINK_EMAIL_BODY,
     },
+    "team_invitation": TEAM_INVITATION_DEFAULTS["en"],
     "zev_access_invitation": ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE["en"],
     "zev_access_granted": ZEV_ACCESS_GRANTED_EMAIL_DEFAULTS_BY_LANGUAGE["en"],
     "document_delivered": DOCUMENT_EMAIL_DEFAULTS_BY_LANGUAGE["en"],
@@ -959,7 +1025,7 @@ class EmailTemplate(models.Model):
 
     Each template_key maps to a specific email type (invoice_email,
     participant_onboarding, email_verification, participant_magic_link,
-    zev_access_invitation, zev_access_granted).
+    team_invitation, zev_access_invitation, zev_access_granted, document_delivered).
     Hardcoded defaults
     are defined in EMAIL_TEMPLATE_DEFAULTS.  Deleting the DB row
     reverts to the hardcoded default.
@@ -975,12 +1041,21 @@ class EmailTemplate(models.Model):
 
 
 class EmailLog(models.Model):
-    """Audit log for invoice emails."""
+    """One attempt to email an invoice, recorded when it is queued (invoices.email_attempts)."""
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         SENT = "sent", "Sent"
         FAILED = "failed", "Failed"
+        # Handed to the mail server, but its answer never came: the worker died or the connection broke.
+        # Never resent automatically: the participant may already have it.
+        UNKNOWN = "unknown", "Delivery unknown"
+
+    class ErrorCode(models.TextChoices):
+        """Failures the UI words itself. Neither attempt reached the mail server."""
+
+        INTERRUPTED = "interrupted", "Interrupted before sending"
+        REPLACED = "replaced", "Replaced by a newer attempt"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="email_logs")
@@ -992,56 +1067,59 @@ class EmailLog(models.Model):
         default=Status.PENDING,
     )
     error_message = models.TextField(blank=True)
+    payment_error = models.JSONField(null=True, blank=True, editable=False)
+    # The database default serves workers of the previous version during an upgrade.
+    error_code = models.CharField(
+        max_length=20, choices=ErrorCode.choices, blank=True, default="", db_default="", editable=False,
+    )
+    # Set by the one worker allowed to send this attempt, just before SMTP.
+    # Empty on a row that has a deadline means: certainly not sent.
+    send_started_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # While pending: when the job counts as lost. Null only on rows from before it existed.
+    pending_until = models.DateTimeField(null=True, blank=True, editable=False)
     sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at", "id"]
 
+    @classmethod
+    def newest_first(cls, invoice_id):
+        return cls.objects.filter(invoice_id=invoice_id).order_by("-created_at", "-id")
+
+    @classmethod
+    def latest_invoice_annotations(cls):
+        latest = cls.newest_first(OuterRef("pk"))
+        return {
+            "last_email_status": Subquery(latest.values("status")[:1]),
+            "last_email_log_id": Subquery(latest.values("id")[:1]),
+        }
+
+
+class InvoiceGenerationRun(models.Model):
+    """An unfinished ``generate-all``. The job deletes its row when it ends, so
+    one left past ``alive_until`` belongs to a worker that died."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="+")
+    period_start = models.DateField()
+    period_end = models.DateField()
+    alive_until = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
 
 class InvoiceAccessToken(models.Model):
-    """A bearer credential printed on one invoice, granting that invoice only.
+    """A printed link grants read access to one invoice without signing in.
 
-    Shaped after ``accounts.ApiKey``: the prefix is stored in clear because it
-    identifies the row rather than authorising it, and only the hash of the
-    secret is kept.
-
-    Two properties matter and are easy to lose:
-
-    **It is per-invoice, not per-participant.** The security argument for
-    serving this without a login is that a link showing only the invoice it is
-    printed on tells the bearer nothing the paper in their hand does not — see
-    the spec's §9. That argument dies the moment this resolves to anything
-    wider, so the token deliberately has no route to the participant's other
-    invoices.
-
-    **It has no expiry.** It is printed on a document that stays in a folder
-    for years, and a link that dies underneath it is a support ticket rather
-    than a security control. Revocation is the control.
+    The token has no expiry. Re-enabling participant access restores
+    suspended links. Revoked tokens stay invalid.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="access_tokens")
-    # In clear and indexed: one lookup by prefix, then one constant-time
-    # comparison of the secret, rather than hashing every row.
     prefix = models.CharField(max_length=32, unique=True, db_index=True)
-    # Stored in clear, unlike ApiKey.hashed_key, and that is deliberate.
-    #
-    # An API key is hashed because its blast radius exceeds the database it
-    # lives in: it authenticates actions across the whole API, so a leaked key
-    # table would hand an attacker capabilities they could not otherwise reach.
-    # This token grants read access to exactly one invoice — a row in the same
-    # database as the token. Anyone who can read this table can already read
-    # what it protects, so hashing defends nothing that is not already open.
-    #
-    # What hashing would cost is the property the printed link depends on: a
-    # secret that cannot be recovered cannot be reprinted, and a regenerated
-    # PDF must carry the same QR as the copy already in the post.
-    #
-    # The alternative — deriving the secret from SECRET_KEY by HMAC, storing
-    # nothing — was rejected because rotating SECRET_KEY is ordinary practice
-    # and would silently kill every QR ever printed, with no signal that it
-    # had happened.
+    # Store the secret in plaintext to reproduce the same QR on a reprint,
+    # even after SECRET_KEY rotation. Together these fields grant access.
     secret = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)
     revoked_at = models.DateTimeField(null=True, blank=True)

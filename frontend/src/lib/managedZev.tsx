@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { fetchZevs } from './api/zev'
 import { queryKeys } from './api/queryKeys'
 import { useAuth } from './auth'
-import type { User, Zev } from '../types/api'
+import type { Membership, User, Zev } from '../types/api'
 import { relationOf, type CommunityRelation } from './membership'
 
 /** One community the account can switch to. */
@@ -11,10 +11,12 @@ export interface CommunityEntry {
     id: string
     name: string
     relation: CommunityRelation
+    viaTeams?: Membership['via_teams']
+    direct?: Membership['direct_access']
 }
 
 interface ManagedZevContextValue {
-    /** Communities whose ZEV record the account may read: every one for an admin, else those it holds a grant for. */
+    /** All ZEVs for admins. Other accounts need a grant or an active issuer or representative role. */
     managedZevs: Zev[]
     /** Selectable communities, sorted by name; loaded records reconcile management memberships. */
     entries: CommunityEntry[]
@@ -33,11 +35,8 @@ interface ManagedZevContextValue {
 }
 
 interface ManagedSelection {
-    /** User may switch between managed ZEVs. */
     isSelectable: boolean
-    /** Reconciled selection: explicit pick if still managed, else account preference, else first managed ZEV. */
     selection: string
-    /** Whether a user-initiated selection request targets a managed ZEV. */
     isAllowedId: (zevId: string) => boolean
 }
 
@@ -50,9 +49,8 @@ interface CommunitySelectionInput {
 }
 
 /**
- * Selection among the communities the account relates to (#761): explicit
- * pick if still listed → account preference if listed → first by name. An
- * admin may always switch; anyone else once there is more than one entry.
+ * Prefer a valid explicit selection, then a valid account preference, then the first entry by
+ * name. Admins can always switch. Other accounts need multiple entries.
  */
 export function resolveCommunitySelection({
     isAdmin,
@@ -83,6 +81,7 @@ export function communityEntries(user: User | null | undefined, zevs: ReadonlyAr
         id: membership.zev,
         name: membership.zev_name,
         relation: relationOf(membership),
+        ...(membership.via_teams?.length ? { viaTeams: membership.via_teams, direct: membership.direct_access } : {}),
     }))
 }
 
@@ -92,7 +91,7 @@ export function ManagedZevProvider({ children }: { children: ReactNode }) {
     const { user, updatePreferredZev } = useAuth()
     const isAdmin = user?.role === 'admin'
     const holdsAGrant = (user?.memberships ?? []).some((membership) => membership.access !== null)
-    // ZEV records are readable through a grant, or as an admin.
+    // Membership access includes management through issuer and representative roles.
     const mayReadZevs = isAdmin || holdsAGrant
 
     const zevsQuery = useQuery({

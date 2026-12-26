@@ -329,8 +329,6 @@ class SourceCreationRightsTests(CapabilityTestCase):
         response = self.connection_point(self.manager, zev, consent=False)
         self.assertEqual(response.status_code, 400)
 
-    # ---- rollout restrictions of this release ----
-
     def test_a_push_source_cannot_provide_a_forecast(self):
         response = self.post(self.holder_user, self.point, provides_forecast=True, **LIVE_ONLY)
         self.assertEqual(response.status_code, 400)
@@ -478,6 +476,17 @@ class OrphanTaskTests(CapabilityTestCase):
         self.assertFalse(source.enabled)
         event = AuditEvent.objects.get(action_type="supplementary_source.disconnect")
         self.assertEqual(event.metadata_json["reason"], "assignment_ended")
+
+    def test_a_failed_audit_write_does_not_undo_the_disconnect(self):
+        source = SupplementarySource.objects.create(
+            metering_point=self.plain, participant=self.holder, provider="push", **LIVE_ONLY
+        )
+        self.plain.assignments.update(valid_to=timezone.localdate() - timedelta(days=1))
+        broken = {"actor_user": None, "actor_role_snapshot": None, "actor_display": ""}  # NOT NULL in the database
+        with mock.patch("audit.services.snapshot_actor", return_value=broken):
+            self.assertEqual(tasks.disable_orphaned_supplementary_sources(), {"disabled": 1})
+        source.refresh_from_db()
+        self.assertFalse(source.enabled)
 
 
 class EligibleTests(CapabilityTestCase):

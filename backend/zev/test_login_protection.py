@@ -11,7 +11,7 @@ from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
+from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -23,6 +23,7 @@ from accounts.jwt_utils import is_participant_link_session
 from accounts.models import ApiKey, EmailVerificationToken, OAuthProvider, SocialAccount, TotpDevice, User
 from testing.passkeys import SoftAuthenticator, register_passkey, sign_in_with
 from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.migrations import MigrationTestCase
 from zev import access, onboarding
 from zev.models import Participant, Party, PartyRole, ZevAccessGrant
 from zev.parties import assign_role
@@ -32,14 +33,9 @@ from zev.services import (
 from zev.views_access import _ZevAccessBase
 
 
-class LoginProtectionUpgradeTests(TransactionTestCase):
-    def migrate_to_latest(self):
-        executor = MigrationExecutor(connection)
-        executor.migrate(executor.loader.graph.leaf_nodes())
-
+class LoginProtectionUpgradeTests(MigrationTestCase):
     def setUp(self):
-        self.migrate_to_latest()
-        self.addCleanup(self.migrate_to_latest)
+        super().setUp()
         executor = MigrationExecutor(connection)
         targets = [
             (app, "0023_featureflag_follows_default") if app == "accounts" else (app, name)

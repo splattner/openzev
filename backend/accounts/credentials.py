@@ -1,9 +1,10 @@
 """One normalized list of the account's bearer credentials (SPEC-2026-tokens-and-keys).
 
-There are three kinds, each with its own model, prefix and lifecycle:
+Each kind has its own model, prefix and lifecycle:
 
 - ``api_key`` (``ozv_``): acts as its owner, read-only if so created;
 - ``analytics`` (``oza_``): reads the analytics series of one ZEV or participant;
+- ``price_feed`` (``ozp_``): reads the rates of one ZEV, optionally bound to a participant link;
 - ``energy_push`` (``ozs_``): delivers readings into one energy data source.
 
 This module only *reads* them into one row shape. Creating, revoking and
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 from django.utils import timezone
 
-KINDS = ("api_key", "analytics", "energy_push")
+KINDS = ("api_key", "analytics", "price_feed", "energy_push")
 STATUSES = ("active", "expired", "revoked")
 
 
@@ -74,26 +75,43 @@ def _analytics_rows(users=None):
 
     if not tokens_enabled():
         return
-    tokens = AnalyticsToken.objects.select_related("zev", "participant", "participant__party", "created_by")
+    tokens = AnalyticsToken.objects.select_related("zev", "created_by", "participant__party")
     if users is not None:
         tokens = tokens.filter(created_by=users)
     for token in tokens:
-        yield token.created_by, {
-            "kind": "analytics",
-            "id": str(token.pk),
-            "name": token.name,
-            "prefix": f"{TOKEN_NAMESPACE}_{token.prefix}",
-            "access": "read",
-            "held_by": "account",
-            "scope": _scope(zev=token.zev, participant=token.participant),
-            "created_at": token.created_at,
-            "expires_at": token.expires_at,
-            "last_used_at": token.last_used_at,
-            "revoked_at": token.revoked_at,
-            "status": _status(token.expires_at, token.revoked_at),
-            "actions": ["revoke"],
-            "manage_url": None,
-        }
+        scope = _scope(zev=token.zev, participant=token.participant)
+        yield _read_token_row(token, TOKEN_NAMESPACE, "analytics", scope)
+
+
+def _price_feed_rows(users=None):
+    from tariffs.models import PRICE_FEED_NAMESPACE, PriceFeedToken
+
+    # Keep the community visible for revocation even when the feed is off.
+    # The participant binding is private and never changes the published rate.
+    tokens = PriceFeedToken.objects.select_related("zev", "created_by")
+    if users is not None:
+        tokens = tokens.filter(created_by=users)
+    for token in tokens:
+        yield _read_token_row(token, PRICE_FEED_NAMESPACE, "price_feed", _scope(zev=token.zev))
+
+
+def _read_token_row(token, namespace, kind, scope):
+    return token.created_by, {
+        "kind": kind,
+        "id": str(token.pk),
+        "name": token.name,
+        "prefix": f"{namespace}_{token.prefix}",
+        "access": "read",
+        "held_by": "account",
+        "scope": scope,
+        "created_at": token.created_at,
+        "expires_at": token.expires_at,
+        "last_used_at": token.last_used_at,
+        "revoked_at": token.revoked_at,
+        "status": _status(token.expires_at, token.revoked_at),
+        "actions": ["revoke"],
+        "manage_url": None,
+    }
 
 
 def _energy_rows(users=None):
@@ -151,7 +169,10 @@ def list_credentials(user=None, *, kind=None, status=None, owner_id=None) -> lis
     ``owner_id`` narrows the admin list to one account. A ZEV-held push token has no
     owner (``owner`` is ``None``), so an ``owner_id`` filter leaves it out.
     """
-    builders = {"api_key": _api_key_rows, "analytics": _analytics_rows, "energy_push": _energy_rows}
+    builders = {
+        "api_key": _api_key_rows, "analytics": _analytics_rows,
+        "price_feed": _price_feed_rows, "energy_push": _energy_rows,
+    }
     rows: list[dict] = []
     for name, build in builders.items():
         if kind and kind != name:
@@ -177,8 +198,14 @@ def can_create(user) -> dict:
     """What the account may create from the Tokens & keys screen."""
     from analytics.authentication import tokens_enabled
     from zev import access
+    from zev.models import Zev
 
-    analytics = tokens_enabled() and bool(
-        user.is_admin or access.viewable_zev_ids(user) or access.participant_zev_ids(user)
-    )
-    return {"api_key": True, "analytics": analytics}
+    from .models import FeatureFlag
+
+    analytics = tokens_enabled()
+    price_feed = FeatureFlag.is_enabled(FeatureFlag.PRICE_FEED_ENABLED)
+    if (analytics or price_feed) and not user.is_admin:
+        communities = access.viewable_zev_ids(user) | access.participant_zev_ids(user)
+        analytics = analytics and bool(communities)
+        price_feed = price_feed and Zev.objects.filter(pk__in=communities, disabled_at__isnull=True).exists()
+    return {"api_key": True, "analytics": analytics, "price_feed": price_feed}

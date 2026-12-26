@@ -15,7 +15,7 @@
 
 ## 1. Problem and outcome
 
-Things happen in OpenZEV that the people involved only learn about by looking: new metering data arrives,
+Things happen in openZEV that the people involved only learn about by looking: new metering data arrives,
 an invoice is sent or paid, an import fails. Participants have to come back and check. Managers have the
 readiness/attention cockpit (`2026-03-invoice-lifecycle-and-communication.md` §5.6a), which shows what is
 wrong *now* but not what *happened* since they last looked. Email covers some of this, nothing in the web UI does.
@@ -93,7 +93,7 @@ Frontend: the bell renders for every signed-in account in a scoped shell; no `Pr
 | `audience` | char(12) | | `NotificationAudience`: `manager`, `participant` |
 | `type` | char(40) | | a key of the registry, e.g. `invoice.sent` |
 | `payload` | JSON | `{}` | small, ids and the minimum needed to render the line; never amounts or names |
-| `target_type` | char(40) | `""` | what the link points at: `invoice`, `metering_point`, `import_log`, `period`, or empty |
+| `target_type` | char(40) | `""` | `invoice`, `document`, `metering_point`, `import_log`, `period`, or empty |
 | `target_id` | char(64) | `""` | id of the target |
 | `dedupe_key` | char(120) | `""` | see §4.2 |
 | `created_at` | datetime | `now` | refreshed when a notification is coalesced |
@@ -139,7 +139,7 @@ A `dedupe_key` has two meanings, chosen by the registry's `coalesce` flag:
 - `recipients` is an iterable of accounts, or of `(account, participant)` pairs for the participant audience;
   the resolvers `manager_accounts(zev)` and `participant_account(participant)` (in
   `notifications/recipients.py`) build them. `manager_accounts` is the accounts with an active manager grant
-  plus the accounts of a managing party role (`zev.access.role_managers`), de-duplicated.
+  directly or through a team, plus individual and team accounts of a managing party role (`zev.access.role_managers`), de-duplicated.
 - It validates the type and payload keys against the registry (an unknown type or key raises, so tests
   catch it), then runs inside `transaction.on_commit`, so a rolled-back business transaction notifies
   nobody.
@@ -160,28 +160,32 @@ A `dedupe_key` has two meanings, chosen by the registry's `coalesce` flag:
 | `invoice.sent` | `invoices.workflow.record_email_delivery` and `mark_invoice_sent` | only when `sent_at` was empty before (first delivery, not a resend), and the invoice status is `sent` afterwards; recipient is the invoice's participant account. Raised after the inbox delivery so the payload can carry `document_id` |
 | `document.delivered` | `inbox.views.delivery_response`, through `notifications.producers.notify_documents_delivered(delivery.fresh)` | every route that delivers (upload, the three issue endpoints, deliver-contract), for the rows that call wrote (a repeat of an idempotent delivery writes none); an invoice is announced by `invoice.sent` and skipped here; recipients are the participants with a login |
 | `invoice.paid` | `workflow.record_payment` and `workflow.mark_invoice_paid` | when the status becomes `paid` |
-| `metering.data` | `metering.views.ImportView._do_import`, through `notifications.producers.notify_metering_data(log)` | per metering point that received readings of the batch (`MeterReading.import_batch == log.batch_id`); recipients are accounts of participants with an assignment on that point that overlaps the covered days |
+| `metering.data` | `metering.views.ImportView._do_import` and [SDAT readings reception](2026-12-sdat-reception.md#consumer-transactions) after commit, through `notifications.producers.notify_metering_data(log)` | per metering point that received readings of the batch (`MeterReading.import_batch == log.batch_id`); recipients are accounts of participants whose assignment overlaps the covered days. Reversed assignments have no recipients |
 | `import.finished` / `import.failed` | the same place | `import.failed` when no row was imported and the log has errors or `result_status == "rejected"`; otherwise `import.finished` (its `rows_skipped` and `issues` tell a partial failure). The importing account is excluded |
-| `invoices.generated` / `invoices.generation_failed` | `invoices.tasks.generate_zev_invoices_task` | `generated` at the end (with `failed` = participants that failed); `generation_failed` where the task records an aborted batch |
+| `invoices.generated` / `invoices.generation_failed` | `invoices.tasks.generate_zev_invoices_task` | `generated` at the end (with `failed` = participants that failed); `generation_failed` where the task records an aborted batch, or from `invoices.job_recovery` when its worker was killed |
 
-Imports that are not an upload by a person (ZEV transfer archive restore, seeding, backups) do not notify.
+Central SDAT pickup has no uploader to exclude. Transfer archive restore, seeding and backups do not notify.
 
 ## 5. API contracts
 
 Router `notifications/urls.py`, mounted at `/api/v1/notifications/` (`config/urls.py`). Permission:
 `IsAuthenticated`. Querysets are built by `notifications.visibility.visible_to(user)`, the one place that
-implements §3.
+implements §3. All four endpoints support an optional `?zev=<uuid>` filter and are covered by the
+[checked OpenAPI contract](../../backend/openapi.yaml) ([ADR 0056](../adr/0056-generate-api-contract-from-drf.md)).
 
 | Endpoint | Method | Behaviour |
 |---|---|---|
-| `/api/v1/notifications/` | GET | Paginated list (`PageNumberPagination`, 20 per page), newest first. `?unread=true` filters to unread, `?zev=<id>` to one ZEV. |
+| `/api/v1/notifications/` | GET | Paginated list (`PageNumberPagination`, 20 per page), newest first. `?unread=true` filters to unread. False or omission includes both read and unread notifications. |
 | `/api/v1/notifications/unread-count/` | GET | `{"count": n}`, same visibility rules. Cheap: polled. |
 | `/api/v1/notifications/<id>/read/` | POST | Sets `read_at` if empty; returns the notification. 404 for another account's or an invisible one. |
-| `/api/v1/notifications/read-all/` | POST | Marks every visible unread notification read, optionally limited by `?zev=`. Returns `{"updated": n}`. |
+| `/api/v1/notifications/read-all/` | POST | Marks every visible unread notification read. Returns `{"updated": n}`. |
 
 **Serializer `NotificationSerializer`** — `id`, `type`, `audience`, `zev` (id), `zev_name`, `payload`,
 `target_type`, `target_id`, `created_at`, `read_at`; all read-only. `zev_name` is shown so that an account in
 several communities can tell them apart.
+
+List responses always include `next` and `previous`, with `null` when there is
+no page in that direction.
 
 ## 6. Async and integration behavior
 
@@ -218,7 +222,7 @@ several communities can tell them apart.
 
 | `target_type` | Link |
 |---|---|
-| `invoice` | `/billing/invoices/<id>` for the manager audience; for the participant audience `/me/documents` when the payload has a `document_id`, else `/me/invoices` (a notification raised before the invoice reached the inbox) |
+| `invoice` | `/billing/invoices/<id>` for managers and `/me/documents` for participants, even if the payload has no `document_id` |
 | `document` | `/me/documents` |
 | `metering_point` | `/me/metering-points` |
 | `import_log` | `/metering/imports` |
@@ -229,8 +233,11 @@ Strings live in all four locale files (`de`, `en`, `fr`, `it`) under `notificati
 
 ### TypeScript types
 
-**File:** `frontend/src/types/api.ts` — `Notification`, `NotificationType` (union of §4.2 keys),
-`NotificationAudience`, `NotificationPayload` (record of string, number or null).
+The client uses generated query and response types. `NotificationAudience`
+and `NotificationPayload` come from the generated `Notification` type. Payload
+values are strings, numbers or null. The wire field `type` remains a string so
+a new server event can reach the fallback. `NotificationType` lists the keys
+this UI knows how to render (§4.2).
 
 ### API client functions
 
@@ -265,12 +272,13 @@ Strings live in all four locale files (`de`, `en`, `fr`, `it`) under `notificati
 - `test_service.py`: unknown type and payload key raise; `on_commit` (nothing on rollback); a failing write
   does not raise into the caller; "once" dedupe; coalescing updates an unread row and starts a new one
   after it was read; `exclude`; disabled ZEV notifies nobody; participants without an account get nothing.
-- `test_api.py`: list pagination, `unread`, `zev` filter, unread count, mark read (own, other account's →
+- `test_api.py`: OpenAPI responses for all four endpoints, list pagination, `unread`, `zev` filter, unread count, mark read (own, other account's →
   404, invisible → 404), read all, unauthenticated 401.
 - `test_producers.py`: `invoice.sent` on first delivery only, not on resend, not for a draft; `invoice.paid`
   from mark-paid and from the closing partial payment; `metering.data` per point, per day, only for
-  participants whose assignment overlaps; an import excludes its uploader; `import.failed` vs
-  `import.finished`; generation task success and abort; transfer import notifies nobody.
+  participants whose assignment overlaps, including a regression for reversed dates.
+  An import excludes its uploader. The tests distinguish `import.failed` from
+  `import.finished`, cover task success and abort, and check that transfers notify nobody.
 - `privacy/test_sweep.py`: the notification step (windows, `0` off, idempotent, dry run).
 - `backups/test_archive.py` coverage tests keep passing with the model excluded.
 
@@ -278,6 +286,7 @@ Strings live in all four locale files (`de`, `en`, `fr`, `it`) under `notificati
 
 - `tests/notification-bell.test.ts`: badge count and accessible name, empty state, mark read and navigate,
   no second mark for a read one, mark all read, community name only across communities, Escape.
+- `tests/api-notifications.test.ts` checks the query string with `unread` true, false and omitted.
 - `tests/notifications.test.ts`: translation key and payload, links per target, unknown type fallback.
 - `screenshots/notification-bell-layout.spec.ts`: wrapped scope alignment, desktop and mobile
   placement, mouse and keyboard access, and panel dismissal on Tab and Escape.

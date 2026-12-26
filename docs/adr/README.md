@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADR)
 
-This directory captures key architectural decisions for OpenZEV.
+This directory captures key architectural decisions for openZEV.
 
 ## Index
 
@@ -56,6 +56,14 @@ This directory captures key architectural decisions for OpenZEV.
 - [0050: Bind a participant export to one membership and its requester](0050-participant-data-export.md)
 - [0051: Separate correlated application logs from private aggregate metrics](0051-operational-logs-and-metrics-boundary.md)
 - [0052: Emit operational JSON Lines using Elastic Common Schema](0052-ecs-json-lines.md)
+- [0053: Collect instance metrics once per deployment](0053-instance-metrics-exporter.md) (amends 0051)
+- [0054: Scrape counters where the work runs](0054-workload-metrics.md)
+- [0055: Connect to the addresses checked for each outbound request](0055-connect-to-checked-outbound-addresses.md)
+- [0056: Generate the API contract from DRF](0056-generate-api-contract-from-drf.md)
+- [0057: API error codes with client-side localization](0057-api-error-codes.md)
+- [0058: Grant ZEV access to teams of independent accounts](0058-team-access.md) (extends 0027 and 0028)
+- [0059: Recover interrupted invoice jobs with deadlines, never with a resend](0059-recover-interrupted-invoice-jobs.md) (amends 0004 and 0011)
+- [0060: Separate SDAT custody, tenant delivery and consumption](0060-private-sdat-reception.md)
 
 ## Conventions
 

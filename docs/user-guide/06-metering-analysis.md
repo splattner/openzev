@@ -1,16 +1,156 @@
 # Metering Analysis
 
-This guide covers analyzing metering data through charts and data quality views.
+Use **Analysis** to spot consumption patterns and compare periods. Use **Metering**
+to inspect individual meters or check data quality.
+
+## Analysis
+
+Open **Energy balance → Analysis** as an admin, manager or viewer. Select
+a participant to focus on their metered consumption. As a participant, open
+**Dashboard → Analysis** to see your own readings, including your share of
+common meters. Electricity used directly behind the meter is excluded.
+
+![Analysis with the matched comparison, ZEV feed-in and weekday heatmap](screenshots/02e-analysis.png)
+
+### Compare the same weekdays
+
+Analysis starts with the **last 28 days** ending yesterday, unless you have
+already selected dates. Both tabs share your date selection and participant
+filter. Changing community resets them. Use the calendar for 1–100 days or
+choose the **7**, **28** or **91** day shortcut.
+
+For whole weeks, Analysis compares the days immediately before your dates.
+For other ranges it starts with the nearest earlier range that matches
+the weekdays without overlapping. Both date ranges appear above the result.
+
+For example, if you select **1–30 November**, each comparison covers 30 days.
+
+- **5 weeks earlier** compares 27 September–26 October by default. Each
+  Monday is compared with a Monday.
+- **Previous 30 days** compares 2–31 October. The weekdays can differ.
+- **52 weeks earlier** keeps weekdays aligned across seasons.
+
+### When do I draw from the grid?
+
+Your personal view starts with your average day. Compare grid use with the
+hours you drew from the ZEV. The bars use all recorded hours in the selected
+period, even if the comparison period is empty. The time with the highest
+mean grid use includes its sample size.
+
+In a community view, **Grid feed-in · whole ZEV** ranks hours by median
+feed-in, including measured zeros. It always covers the whole community,
+even when one participant is selected. Hours with production but no
+consumption reading are listed as exclusions. These patterns cannot tell
+you how much extra demand could be covered or what it would cost.
+
+### What changed in my grid use?
+
+Check both date ranges and the matched hours in the headline. A single
+reading counts for that hour, even if other meters or intervals are missing.
+Unmatched hours are excluded. The calendar includes days outside a
+participant’s membership. With very few pairs, open **Change** to inspect
+the available dates.
+
+In the community view, the summary separates changes in demand and supply
+mix. For example, if consumption falls from 100 to 80 kWh, a steady 60%
+grid share gives a drop of 12 kWh. If the mix adds 8 kWh, the net change
+is **4 kWh less** from the grid.
+
+Select a time under **Largest grid-use changes** to see the dates, both
+values and each difference. The list shows **totals**. The heatmap shows
+**averages** by weekday and hour. Select an hour or use Tab, the arrow keys
+and Enter. Escape returns to your selection. A table is available below the map.
+
+If three Mondays at 08:00 have readings of 2, 4 and 0 kWh and the fourth has
+no reading, the average is **2 kWh**. Stripes and dashes indicate gaps. The
+Swiss spring clock change skips an hour. The second autumn 02:00 can pair
+only with another second 02:00.
+
+Open **Compare hourly profiles** for matched hours or **Last 12 complete
+months** for the longer trend. Check how many days had readings before
+interpreting low totals.
+
+## Estimate your savings
+
+Open **Dashboard → Savings** or, if you also manage the community,
+**Energy balance → Savings**. The previous billing period opens by default.
+You can also choose last year, the last 12 complete months or a custom
+period of up to 366 days. If you pay separately for a flat and a parking
+space, for example, choose which **Consumption site** to compare. The
+estimate includes all its personal meters and its share of common meters.
+
+1. Choose the **Price without the ZEV**. Check the suggested price and
+   year, or choose **My own price**. If no reference matches the location
+   and period, enter the price directly. Include variable grid charges,
+   levies and VAT. Leave out fixed fees. For 32 cents per kWh, enter **0.32**.
+2. Choose how many percentage points to add to your local share. The default
+   of **20** raises a 25% share to 45% and caps a 95% share at 100%.
+   This assumes extra local energy is available even at night.
+3. Select **Estimate savings**. After changing the dates or a field,
+   select **Estimate savings** again.
+
+![Savings estimate at CHF 0.32 per kWh comparing the recorded ZEV mix, grid purchases and 20 extra percentage points of local energy](screenshots/02f-participant-savings.png)
+
+Each row shows one month. For longer periods, the last row shows the total.
+In this example the estimated cost with the ZEV is CHF 230.93. Buying the same electricity
+at the grid rate would have cost CHF 292.20, so you saved **CHF 61.27**.
+With more local energy the estimated cost falls to CHF 213.50, an additional
+saving of **CHF 17.43**. A negative saving means higher costs.
+
+On a phone, open **With more local energy** to see the monthly comparison.
+Enter **0** extra percentage points to compare only the costs with and
+without the ZEV. Open **Electricity purchases in kWh** to see how much
+electricity came from the grid and how much came from the ZEV.
+
+If readings are missing, the estimate lists the affected months. It only
+counts recorded purchases. Fixed fees, capacity charges, one-off costs and
+export credits can make your invoice differ.
+
+### Choosing a reference price
+
+Open **Price without the ZEV** to see each year's rate in CHF/kWh.
+The Swiss electricity regulator [ElCom](https://energy.ld.admin.ch/elcom/electricityprice)
+compares prices for example households (H1–H8) and businesses (C1–C7).
+For example, **C1** is a microbusiness using 8,000 kWh a year.
+
+Look for a similar annual consumption and check the description. **H3**
+and **H4** both use 4,500 kWh per year. H3 assumes electric water heating
+and H4 assumes a tumble dryer without electric water heating. The estimate
+uses your recorded purchases even if the example uses more or less.
+
+openZEV suggests **H4** when available. Choose **My own price** for your
+actual rate. Only profiles covering the entire period appear. Each month
+uses its year's rate, including VAT and excluding fixed, metering and
+capacity fees. The rates shown are rounded for readability.
+
+### Comparing costs for a participant
+
+Admins and managers can open **Energy balance → Savings** and select a
+participant by name and consumption site. The estimate uses official meter
+readings only. If you also participate in the ZEV, select your own entry
+marked **You** to see your solar data.
+
+![Admin comparing Ben's flat with the ElCom H4 profile](screenshots/02g-managed-savings.png)
+
+### If you have your own solar panels
+
+**Without ZEV** keeps your solar self-use unchanged. It prices the electricity
+you still bought at your grid rate. With [your own energy data](20-energy-data.md),
+you can also estimate the grid purchases avoided by using solar power directly.
+For longer periods, open **Solar self-use** to check each month's dates and
+coverage when solar data is available. Your solar readings may cover different
+intervals from the official meter, so the two estimates are shown separately.
+
+The default minimum coverage is 95% of the expected intervals in each
+source window. Missing or insufficient data replaces the monthly solar
+value and the solar total with a dash.
+You can still compare purchases and check other months.
 
 ## Data Visualization
 
-OpenZEV provides charts of consumption and production per metering point.
+Open **Metering** to chart consumption and production for each metering point.
 
 ![Metering data charts](screenshots/05-metering-data.png)
-
-### Accessing Metering Charts
-
-Navigate to **Metering** to see charts.
 
 ### Filtering Your View
 
@@ -18,19 +158,21 @@ Use the selectors above the chart:
 
 | Selector | Purpose | Default |
 | --- | --- | --- |
-| **Metering Point** | Single meter, or (admins, managers and viewers) **Whole ZEV total** to sum every meter in the selected ZEV into one series | **Whole ZEV total** for admins, managers and viewers; a participant's only meter; none when a participant has several |
+| **Metering Point** | One meter or **Community total (all meters)** | Community total for admins, managers and viewers. Participants with one meter see it automatically. |
 | **Date Range** | Period to display | Current billing period (matches the ZEV's billing interval) |
 | **Resolution** | Aggregation level (`Hourly`, `Daily`, `Monthly`) | Daily |
 
-Admins, managers and viewers start on **Whole ZEV total**. Choose a
-metering point to see its readings below the chart. If the community has
-none yet, follow the **Metering points** link.
-
 Participants with one meter see its ID and type under **Metering point**.
-Those with several can select one.
+Participants with several meters must select one. If the community has no
+meters yet, admins, managers and viewers see a link to **Metering points**.
+The raw readings table appears only for individual meters.
 
-Bookmark or share the chart URL to retain its exact date range and selected
-meter, including **Whole ZEV total** while the community is loading. Links use
+Individual charts show all stored readings. Like billing, the community
+total, dashboards and annual report exclude readings in the wrong direction.
+If totals differ, check the meter type and the recorded directions.
+
+Bookmark or share the chart URL to keep the date range and meter selection,
+including the community total. Links use
 `period_start` and `period_end`; older `from`/`to` links still
 open, and choosing a new period updates them to the current format. Custom
 ranges survive reload, browser Back, and changes between Chart and Data
@@ -49,6 +191,9 @@ The date range picker offers:
 - **This quarter** / **Last quarter**
 - **This year** / **Last year**
 - A calendar to pick a custom start/end date
+
+Scroll inside the picker to reach the calendar. Press **Escape** to close
+the picker without changing the dates.
 
 Selecting a period updates the page's URL, so a link to a specific
 metering point and period can be shared or bookmarked.
@@ -87,21 +232,27 @@ Changing the meter, period or resolution resets zoom.
 
 ### Raw Readings Table
 
-Below the chart (single meter only — not shown for a whole-ZEV total), the
-**Raw Data by Day** table shows one row per day in the selected period — day,
-consumption total, feed-in/production total (when the meter exports), and the
-number of readings. Bars show each day's total relative to the largest total
-for that direction in the selected period, so an outlier stands out without
-reading every value. Long periods are paginated a month
-(31 days) at a time.
+Select one meter to see **Raw Data by Day**. Each row shows consumption,
+any production or feed-in, and the reading count. Bars compare each total
+with the period maximum for that direction. Each page covers up to 31 days.
 
-**Download daily totals (CSV)** saves one row per day with readings for the
-whole selected period, not just the page you are on: date, consumption,
-feed-in/production and number of readings. Individual readings are not
-included; for 15-minute values, use the
+Both CSV downloads cover all pages for the selected meter and dates.
+Participants see only readings from their assignment periods.
+
+- **Download daily totals (CSV)** saves the date, consumption, feed-in or
+  production and reading count for each day with readings.
+- **Download readings (CSV)** saves one row per accepted reading for up to
+  3,660 days at a time. Each row includes the interval start in Swiss time
+  with its UTC offset, direction (`in` for consumption, `out` for feed-in or
+  production), kWh, original resolution, import source and condition.
+  Condition `56` means estimated. A blank means unflagged.
+  [Held observations](#held-observations) are excluded.
+
+If Excel puts all values in one column, use **Data → From Text/CSV** and
+select the comma delimiter.
+
+For the split between local and grid energy, use the
 [analytics data](21-analytics-and-grafana.md) CSV.
-In Excel, open the file with **Data → From Text/CSV**: a double-click may put
-every value in one column.
 
 Two flags can appear next to a day's date:
 
@@ -112,6 +263,19 @@ Two flags can appear next to a day's date:
   show it.
 - **Negative total** — the day's consumption or feed-in total is below zero,
   which should not happen for a normal reading.
+
+Totals far outside the meter's usual range appear in **bold**. On phones,
+**High** or **Low** appears below the total in place of the bar. The list
+above the table covers all pages. If more than three days stand out, expand
+the count to see them. Select a date to jump to its readings and see the
+median for each flagged value.
+
+Consumption and feed-in (or production) are compared separately. The flags
+do not change how readings are billed or what appears in CSV downloads.
+Each comparison needs at least 14 days with positive totals and similar
+reading counts. Zero and negative totals are skipped. Counts cannot reveal
+every gap. Changing the dates can change the flags, especially if the
+period spans seasons with different usage or production.
 
 Click a date to open that day; several days can be open at once. An open day
 shows an intraday chart and a readings table with one row per hour. For
@@ -162,7 +326,7 @@ and period. The collapsed section is hidden when the list is empty:
 | **Current accepted reading** | The current accepted value for the same interval, or **No accepted reading**. An accepted `0.0000` is shown as zero, not as missing |
 | **Delivery purpose** | Billing energy (`E88`) or information-only delivery (`C38`); quality is shown separately |
 | **Source** | Delivery and document identities, where available, and when the delivery was created |
-| **Recorded** | When OpenZEV created the held record; retained when a later delivery updates it |
+| **Recorded** | When openZEV created the held record; retained when a later delivery updates it |
 
 Held values never count toward the accepted consumption, feed-in or billing
 totals, and a held value does not replace an accepted reading for the same
@@ -181,16 +345,15 @@ leave it blank to see every metering point you can access.
 
 At the top, three cards summarize the selected period:
 
-| Card | Meaning | Ideal |
-| --- | --- | --- |
-| 🟢 Complete | Metering points with a reading on every day in the period | High |
-| 🟡 Partial | Points with at least one reading, but missing some days | Medium |
-| 🔴 Missing | Points with no readings in the period at all | Zero |
+| Card | Share of complete days |
+| --- | --- |
+| 🟢 Complete | 100% |
+| 🟡 Some gaps | At least 50% but below 100% |
+| 🔴 Major gaps | Below 50%, including meters with no readings |
 
-**Coverage is day-level, not reading-level**: a metering point counts a day
-as covered if it has *any* reading that day, regardless of the meter's
-resolution or how many readings were expected. A meter that has never
-received a single reading still appears here — as Missing at 0%.
+The percentage measures **complete days**. A meter that sends 95 of 96
+expected readings every day has 0% complete days. **Data gaps** shows each
+of those days as partial.
 
 Each card is also a filter: click one to narrow the table below to only that
 severity, and click the active card again to clear the filter. The number's
@@ -199,29 +362,28 @@ reach a card and **Enter** or **Space** to toggle it.
 
 If the selection contains no metering points, use the **Metering Points** link
 to inspect them. Managers can add points there; viewers can ask a manager to
-add them. A point with no readings appears in the **Missing** group.
+add them. A point with no readings appears under **Major gaps**.
 
 ### Status Table
 
-Below the summary cards, a table shows per-metering-point details. With at
-least two rows in the filtered result, click a column header to sort. Status
-sorts worst severity first; Missing Days sorts by total missing days, largest
-first. Filtering down to one row hides the sort controls and preserves the
-order for when the filter is cleared.
+With at least two rows, click a column header to sort. **Status** shows the
+worst severity first. **Data gaps** sorts by the combined number of missing
+and partial days, largest first. Filtering down to one row hides the sort
+controls and preserves the order for when the filter is cleared.
 
 | Column | Shows |
 | --- | --- |
 | **Meter ID** | Equipment identifier — click it to jump to that meter's Chart tab with the same period |
 | **Participant** | The most recent holder within the selected period, or **No assignment** if nobody held the point during that period |
-| **Data Completeness** | Percentage of days in the period with at least one reading |
-| **Status** | 🟢 Complete, 🟡 Partial, 🔴 Missing |
-| **Missing Days** | The number of missing days; click it to open a dialog with the missing date ranges and their duration |
+| **Complete days** | Percentage of days with enough readings, rounded down |
+| **Status** | 🟢 Complete, 🟡 Some gaps, 🔴 Major gaps |
+| **Data gaps** | Click the counts to see which dates are missing or partial |
 
 The dialog identifies the meter and holder for the selected period. It shows
-the first three gap ranges; click **And N more gaps** to reveal the rest.
+the first three gap ranges. Click **N more gaps** to reveal the rest.
 **Go to imports** opens the **Import history** tab with the current period and
-filters preserved. Managers can import a metering file covering the missing
-dates; files may contain readings for several meters. Viewers can inspect import
+filters preserved. Managers can import a metering file covering the affected
+dates for several meters at once. Viewers can inspect import
 history and ask a manager to import the data.
 
 Two additional warnings can appear under a meter's status, independent of
@@ -236,36 +398,48 @@ its coverage:
 
 ### How Gaps Are Detected
 
-A gap is a **calendar day** in the selected period with zero readings for
-that metering point — detection does not look at hours, and does not
-consider whether the meter had an assignment on that day (that's the
-separate "unassigned readings" warning above, not a gap).
+Data Quality checks every selected Swiss calendar day, including unassigned
+days. A **missing day** has no accepted readings. A **partial day** has too
+few readings or a mix of intervals. A measured zero counts as a reading.
+Coverage is based on counts. An extra reading at an unexpected time can
+hide a missing interval.
 
-Example, for a metering point importing daily readings:
+| Stored interval | Normal day | Spring clock change | Autumn clock change |
+| --- | ---: | ---: | ---: |
+| 15 minutes | 96 | 92 | 100 |
+| 1 hour | 24 | 23 | 25 |
+| 1 day | 1 | 1 | 1 |
 
-| Date | Status | Reason |
-| --- | --- | --- |
-| Jan 1–5 | ✓ Covered | At least one reading each day |
-| Jan 6 | ✗ Gap | No reading at all that day |
-| Jan 7–31 | ✓ Covered | At least one reading each day |
+For example, if a quarter-hour meter sends 48 readings on 6 January and none
+on 7 January, with all other days complete, January shows **93%** (29 of 31
+days). Open **Data gaps** to see 6 January as partial and 7 January as missing.
 
-This period would show 96% data completeness (30 of 31 days) and a single
-one-day gap on Jan 6.
+A bidirectional meter can report one value per interval, with the direction
+changing as the flow reverses. When both directions have a reading at the
+same time on a day, each direction needs its full count for that day. If
+only one direction appears all day, openZEV cannot tell whether another
+stream was expected. Check the original file if you expect both.
+
+**Hourly CSV imports** stored with a 15-minute interval appear as partial
+days (24 of 96 on a normal day). Select the meter, choose
+[Download readings (CSV)](#raw-readings-table) and compare the `resolution`
+column with the source file. If the interval is wrong, see
+[Repairing older hourly imports](05-metering-import.md#repairing-older-hourly-imports).
 
 ## Data Quality Troubleshooting
 
-### High percentage of "Missing" meters
+### Many meters with major gaps
 
 **Causes:**
 - Metering data not yet imported
 - The meter has never received a reading (e.g. newly created, not yet wired
   into an import)
-- Assignment validity period doesn't overlap billing period
+- Readings stored with the wrong interval
 
 **Fixes:**
 1. Check **Metering Points** — is the meter defined and active?
 2. Check [import status](05-metering-import.md) — were readings imported?
-3. Review participant [validity dates](03-participant-management.md) — is the member active?
+3. Compare the interval in the raw readings with the original file.
 
 ### Partial coverage with gaps
 
@@ -281,23 +455,22 @@ one-day gap on Jan 6.
 
 ### Sudden spikes or drops
 
-OpenZEV does not run general anomaly detection (no statistical outlier
-scoring) — the Raw Readings Table flags a fixed set of known problem
-patterns instead (zero consumption with an assignment holder, negative
-totals or individual readings, duplicate timestamps; see
-[Raw Readings Table](#raw-readings-table)), which won't catch every kind of
-spike or drop. To investigate one that isn't flagged, review the raw
-readings on the chart and confirm the value with the metering source.
+Open the date in the [Raw Readings Table](#raw-readings-table) and compare
+the intervals with nearby days. A flagged total can reflect a
+real change, such as charging a car or a sunny day. A short peak can also
+disappear in a daily total. Check unexpected readings against the metering
+source before making corrections.
 
 ## Billing Impact of Data Quality Issues
 
-OpenZEV generates invoices even if some metering data is incomplete. The period
-overview reports data quality with a severity indicator (green / yellow / red)
-and coverage percentage, so you can see which metering points were incomplete
-for the period.
+Missing readings trigger a warning. You can still generate invoices.
+**Mixed intervals block billing** until all consumption and production readings
+used for the period have the same interval. Readiness and the invoice table
+check only assigned days for gaps. Data Quality checks the whole date range.
 
-Participants affected by incomplete data should be informed which meters were
-affected and how billing was handled for those readings.
+Check the gaps before approval. Missing consumption can lower a participant’s
+bill. Missing production can reduce the share of local energy allocated to
+everyone. If you import corrections, review the affected invoices.
 
 ## Next Steps
 

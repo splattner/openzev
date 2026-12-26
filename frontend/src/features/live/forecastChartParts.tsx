@@ -4,9 +4,8 @@ import { formatBusinessWeekday } from '../../lib/dates'
 import { formatClockMinutes, kwFigure } from '../../lib/live'
 
 /**
- * The expected production is drawn the same way on the Today and the Tomorrow tab: one light bar per hour (past hours
- * paler still), the forecast's band as a min–max whisker over it, and the same tooltip. Both charts use these parts so the
- * two cannot drift apart. The bars stay light: what is expected must not outweigh what was measured.
+ * Share hourly bars, min–max whiskers and tooltips between Today and Tomorrow. Keep forecasts
+ * lighter than measurements and fade past hours further.
  */
 
 export const HOUR_MS = 3_600_000

@@ -36,10 +36,6 @@ STATE_INSUFFICIENT = "insufficient"
 ZERO = Decimal(0)
 
 
-def _series(rows) -> dict[datetime, Decimal]:
-    return {timestamp: value for timestamp, value in rows}
-
-
 def _deviation_pct(source_total: Decimal, meter_total: Decimal) -> float:
     return round(float(abs(source_total - meter_total) / max(meter_total, Decimal(1)) * 100), 1)
 

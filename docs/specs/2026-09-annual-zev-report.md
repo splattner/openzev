@@ -52,7 +52,7 @@ the report agrees with both.
 | Backend — report | New `invoices/annual_report.py` with `build_annual_report(zev, year)`; year energy aggregated in SQL by `metering/annual_balance.py` (see §5) |
 | Backend — savings | `invoices/annual_statement.py`: `_compute_savings` renamed to public `compute_savings` (behaviour unchanged) |
 | Backend — API | `AnnualReportView` in `invoices/views_reports.py`, `GET /api/v1/invoices/invoices/annual-report/` |
-| Frontend — report | New `features/reports/AnnualReportSection.tsx` on the owner/admin branch of `ReportsPage` |
+| Frontend — report | `AnnualReportSection` on the ZEV branch of `ReportsPage` for admins, managers and viewers |
 | Frontend — move | `AnnualStatementsExportCard` moved from the Billing hub to `ReportsPage`; `BillingStatementsPage.tsx` deleted; `/billing/statements` → alias to `/reports` |
 | Docs | User guide chapter 09 and 01; route tables in the community-and-access, invoice-lifecycle, and UI-redesign specs |
 
@@ -74,8 +74,8 @@ the report agrees with both.
 
 - Backend: `permission_classes = [IsAuthenticated, HasZevAccess]`, then
   `_get_authorised_zev(request, zev_id)` (shared with the other report views):
-  unknown or malformed id → `404 {"error": "ZEV not found."}`, a ZEV owned by
-  someone else → `403 {"error": "Permission denied."}`.
+  unknown or malformed id → `404 {"error": "ZEV not found."}`, a ZEV outside
+  the caller's read access → `403 {"error": "Permission denied."}`.
 - Frontend: `/reports` stays open to any authenticated user. The report and
   both document cards render on the admin/manager/viewer branch, gated by
   the [ScopeGuard contract](2026-04-frontend-management-page-design.md#41-shared-components).
@@ -141,13 +141,13 @@ that month). A month without readings has zero kWh and `null` rates.
 
 **Behind-the-meter generation** (`SPEC-2026-behind-the-meter-generation`): a
 participant who personally held a metering point with
-`has_behind_meter_generation=True` for at least one reading in the year gets
+`has_behind_meter_generation=True` for at least one eligible reading in the year gets
 `has_behind_meter_generation: true` and `self_sufficiency_rate: null` — their
 `consumed_kwh`/`produced_kwh`/`from_zev_kwh`/`from_grid_kwh` and `savings` are
 unaffected. A participant added only because they have savings but no
 readings that year always gets `has_behind_meter_generation: false`. Top-level
 `has_behind_meter_generation` is true when any metering point with generation
-behind it had readings in the year (`YearEnergy.has_behind_meter_generation`).
+behind it had eligible readings in the year (`YearEnergy.has_behind_meter_generation`).
 ZEV-wide `totals`, `previous_totals`, and `months` are never affected by the flag.
 
 ### Definitions
@@ -173,29 +173,32 @@ timestamp, then summed, in both the dashboard and the annual report.
   `YearEnergy` for the monthly balance and participant energy columns.
 - **Previous year**: `year_energy(zev, year - 1)` with monthly buckets only
   (no participant query). `previous_totals` is `null` when that year has no
-  readings.
+  eligible readings.
 - **`has_data`**: `YearEnergy.has_data` — at least one monthly bucket for the
   selected year.
 - **Savings**: invoices of the ZEV with `period_start >= Jan 1`,
   `period_end <= Dec 31`, excluding `CANCELLED`, grouped by participant, each
   group passed to `compute_savings` (the annual statement's function, same
   invoice filter). That function returns `null` unless local and grid kWh and
-  CHF are all positive and the average local rate is below the average grid
-  rate. Otherwise it returns strings:
+  the grid CHF are positive, there is a local purchase, and the average local
+  rate is below the average grid rate. Producer credits do not count as
+  purchases. Free or negatively priced local energy does. Otherwise it returns strings:
   `{local_kwh, local_chf, local_rp, grid_rp, hypothetical_chf, saved_chf}`,
   where `hypothetical_chf = local_kwh × grid_rp / 100` and
   `saved_chf = hypothetical_chf − local_chf`.
 - **Participants**: everyone in `YearEnergy.participants`, plus anyone with
   savings but no readings that year (still a participant of the ZEV), with
-  zero energy and `null` rate. Historical cross-ZEV assignments retain the
-  attributed participant's name, matching the dashboard.
+  zero energy and `null` rate. Use the organisation name or a person's first
+  and last name without a title, including for historical cross-ZEV assignments.
 - **`savings_total_chf`**: sum of `saved_chf` over rows with savings, two
   decimals, or `null` when no row has savings.
 
 ### SQL aggregation (`metering/annual_balance.py`)
 
-- Readings are netted per timestamp (`in` = consumed, `out` = produced)
-  before the monthly sums.
+- Both years apply [billing's meter and direction rules](2026-03-metering-import-and-quality.md)
+  (§4.1) before timestamp netting and participant attribution. Unassigned
+  meters still feed the physical pool. Mismatches create no monthly buckets
+  or participant shares.
 - Any negative source `energy_kwh` in the selected or previous civil year
   raises `InvalidAllocationInputError`, including unassigned readings and
   negatives offset by positive readings at the same timestamp. The minimum
@@ -208,10 +211,8 @@ timestamp, then summed, in both the dashboard and the annual report.
 - A consumer's local part is
   `energy × min(produced, consumed) / consumed` at its own timestamp
   (`split_consumption`'s formula).
-- A participant is net-metered only when a **personal** assignment attributes
-  a reading of a flagged metering point to them; community assignments never
-  do. The top-level flag is true when any flagged metering point had a reading
-  in the year.
+- Only a **personal** assignment on a flagged meter with an eligible reading
+  makes a participant net-metered. The ZEV flag is independent of assignment.
 
 The query uses Django's backend month/date SQL hooks for PostgreSQL and SQLite.
 The year's readings are read once, in one index scan over the ZEV's metering points, with the civil day computed per timestamp and community shares inline; see ADR 0043.
@@ -228,7 +229,7 @@ export-job flow (ADR 0017); only its location in the UI changed.
 
 The participant-savings and producer-uplift tables sort by raw names and numeric figures, with missing figures last. Totals remain in the footer and are not reordered. They follow the shared sorting contract in [management-page design §7.2](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
 
-### 7.1 ReportsPage (owner/admin branch)
+### 7.1 ReportsPage (admin, manager and viewer)
 
 **File:** `frontend/src/pages/ReportsPage.tsx`, route `/reports`.
 
@@ -278,9 +279,9 @@ aborts/disposes old document state and generates only the active document.
   inside `.table-scroll`, with columns participant, consumption, from ZEV,
   self-sufficiency, ZEV electricity cost (`savings.local_chf`), cost at grid
   rate (`savings.hypothetical_chf`), savings (`savings.saved_chf`). Missing
-  values show `—` — `self_sufficiency_rate` is already `null` for a
-  net-metered participant, so it renders `—` here too; that row's name cell
-  also gets a `BehindMeterBadge` (`behindMeter.participantHint`). A `tfoot`
+  values show `—`. For net-metered participants, `NetMeteredRate` shows
+  the own-system rate when available and `—` otherwise. The name cell
+  also gets a `BehindMeterBadge`. A `tfoot`
   total row appears when `savings_total_chf` is set, followed by an
   explanatory note (`participants.note`). A year with data but no
   participant rows shows an `EmptyState` titled `participants.emptyTitle`:
@@ -294,6 +295,34 @@ aborts/disposes old document state and generates only the active document.
 
 CSS (`styles/components/table.css`): `.participant-table--static tbody tr { cursor: default }`
 and `.participant-table tfoot td` (bold, top border).
+
+#### Section CSV downloads
+
+On a successful report with `has_data`, admins, managers and viewers see a
+download icon beside the chart title and each nonempty table title.
+Its accessible name and hover/focus tooltip identify the CSV and section.
+A failed refresh hides the icons until the report loads successfully.
+
+The browser saves `annual-report-{year}-{section}-{zev_id}.csv` from the
+loaded report. Table exports follow the current sort order and omit totals.
+
+| Section | Rows | Columns after `year`, in order |
+|---|---|---|
+| `monthly-energy` | The 12 months in calendar order | `month` (1–12), `produced_kwh`, `consumed_kwh`, `imported_kwh`, `exported_kwh`, `self_consumed_kwh`, `self_consumption_pct`, `self_sufficiency_pct`, `previous_self_consumption_pct`, `previous_self_sufficiency_pct` |
+| `participant-savings` | All report participants | `participant_id`, `participant_name`, `consumed_kwh`, `from_zev_kwh`, `self_sufficiency_pct`, `self_sufficiency_source`, `local_cost_chf`, `cost_at_grid_rate_chf`, `savings_chf` |
+| `producer-uplift` | Producers, including those with unknown comparisons | `participant_id`, `participant_name`, `local_sold_kwh`, `local_revenue_chf`, `revenue_at_feed_in_tariff_chf`, `uplift_chf` |
+
+Round metered kWh to four decimal places. Preserve the report's decimal
+strings for sold kWh and CHF, including negative uplift. Rates are percentages.
+Missing figures are blank. `self_sufficiency_source` is `metering` or
+`own_system` and stays blank when the rate is missing or withheld.
+
+Use UTF-8 with a BOM, commas, decimal points and CRLF after every record.
+Quote fields containing commas, semicolons, quotes or line breaks and double
+embedded quotes. Prefix formula-like names (including hidden or full-width
+operators) and names starting with a tab, CR or LF with an apostrophe.
+This precaution targets initial import. A spreadsheet may remove the prefix
+when [saving and reopening the CSV](https://owasp.org/www-community/attacks/CSV_Injection).
 
 ### 7.3 Billing hub
 
@@ -343,7 +372,7 @@ export interface AnnualReportParticipant {
     from_zev_kwh: number
     from_grid_kwh: number
     self_sufficiency_rate: number | null
-    /** Personally holds a metering point with generation behind it for at least one reading in the year: `self_sufficiency_rate` is null. */
+    /** A personal assignment covers an eligible reading on a flagged meter this year. */
     has_behind_meter_generation: boolean
     savings: AnnualReportSavings | null
 }
@@ -352,7 +381,7 @@ export interface AnnualReport {
     zev_id: string
     year: number
     has_data: boolean
-    /** Any metering point with generation behind it had readings in the year. */
+    /** A flagged meter had an eligible reading in the year. */
     has_behind_meter_generation: boolean
     totals: AnnualReportBalance
     previous_totals: AnnualReportBalance | null
@@ -377,10 +406,11 @@ Query key: `queryKeys.invoices.annualReport(zevId, year)` →
 
 All four locales, under `pages.reports`: `documentsTitle`, and
 `annualReport.{title, error, noData, noDataHint, importAction}`,
+`annualReport.downloadCsv.{trend, participants, uplift}`,
 `annualReport.stats.{selfConsumptionRate, selfSufficiencyRate, produced, consumed, savings}`,
 `annualReport.hints.{previousYear, savings}`,
 `annualReport.trend.{title, description, selfConsumption, selfSufficiency}`,
-`annualReport.participants.{title, description, empty, total, note}`,
+`annualReport.participants.{title, description, emptyTitle, emptyDescription, total, note}`,
 `annualReport.col.{participant, consumption, fromZev, selfSufficiency, localCost, gridCost, savings}`.
 Behind-the-meter generation reuses the shared top-level namespace
 `behindMeter.{badge, participantHint, zevNote}` (`SPEC-2026-behind-the-meter-generation` §7.5), not a `pages.reports`-scoped key.
@@ -400,7 +430,7 @@ Behind-the-meter generation reuses the shared top-level namespace
 
 ### Backend — `backend/invoices/test_annual_report.py`
 
-**`AnnualReportContentTests`** (22 tests; producer uplift cases are covered below):
+**`AnnualReportContentTests`** (23 tests including the producer uplift cases below):
 
 | Test | Asserts |
 |---|---|
@@ -411,6 +441,7 @@ Behind-the-meter generation reuses the shared top-level namespace
 | `test_previous_totals_are_null_without_previous_year_readings` | `previous_totals` null, all previous month rates null |
 | `test_year_follows_swiss_civil_time` | local-midnight reading in January of the new year; 23:45 on 31 Dec in the previous year |
 | `test_participants_carry_their_split_and_rate` | consumer split and rate; producer rate `null` |
+| `test_organisation_names_with_and_without_a_contact` | organisation name on metered and invoice-only rows |
 | `test_participant_from_another_zev_keeps_their_name` | cross-ZEV/historical assignment's name resolved from the global participant |
 | `test_net_metered_participant_has_null_rate_and_flag` | flagged holder's `self_sufficiency_rate` null and `has_behind_meter_generation` true; kWh/savings unchanged; top-level flag true (SPEC-2026-behind-the-meter-generation) |
 | `test_totals_are_unchanged_by_the_flag` | `totals` identical with the flag toggled on an otherwise-unchanged reading set |
@@ -427,7 +458,8 @@ checks both directions in the selected and previous year;
 `test_negative_readings_outside_the_zev_and_report_years_are_ignored` checks
 ZEV scoping and the Swiss civil-year boundaries.
 
-**`AnnualReportAccessTests`** (7 tests): `test_admin_can_read_any_zev`,
+**`AnnualReportAccessTests`** (8 tests): `test_admin_can_read_any_zev`,
+`test_viewer_can_only_read_the_granted_zev` (same rows as the manager, 403 outside the grant),
 `test_owner_cannot_read_another_owners_zev` (403),
 `test_participant_is_forbidden` (403), `test_anonymous_is_rejected` (401),
 `test_zev_id_is_required` (400), `test_year_is_required_and_bounded` (400 for
@@ -456,6 +488,12 @@ selected-producer exports, mixed personal/community energy and separate ZEV pool
   state per audience; and (SPEC-2026-behind-the-meter-generation) a net-metered
   participant's row rendering `—` plus the `behindMeter.badge`, and the
   `behindMeter.zevNote` note under the KPI row when the top-level flag is set.
+  CSV checks cover year selection by a viewer, downloads without refetching,
+  table order, empty states and recovery after a failed refresh.
+- `tests/annual-report-csv.test.ts` covers filenames, encoding, column order,
+  precision, name escaping, missing figures, rate sources and negative uplift.
+- `tests/participant-documents.test.ts` checks that participant document tabs
+  omit the report downloads.
 - `tests/annual-statements-export.test.ts`: the page-level export tests render
   `ReportsPage` instead of the deleted `BillingStatementsPage`.
 - `tests/billing-hub-order.test.ts`: two tabs.
@@ -491,11 +529,10 @@ For a producer's locally sold kWh (`split_production`'s `local_sold_kwh`, the
 part of production consumed in the ZEV at the same timestamp):
 
 - **ZEV revenue** — what the invoices credited for them (`local_sale_chf`).
-- **Feed-in benchmark** — what the same kWh would have earned at the feed-in
-  tariff, **interval by interval**, through `TariffResolver.price_at`, so a
-  fetched series (BFE reference price) and its contractual minimum apply
-  exactly as they do to real exports (`SPEC-2026-bfe-reference-market-price`).
-  `local_sale_feed_in_chf`.
+- **Feed-in benchmark** — `local_sale_feed_in_chf` prices those kWh per interval
+  through `TariffResolver.feed_in_rates` ([billing spec](2026-03-tariffs-and-billing-engine.md)
+  §4.5.2). Under inclusive VAT, percentage feed-in rates use the gross grid
+  base. The benchmark adds no further VAT, even when the rate is negative.
 - **Uplift** — revenue minus benchmark. Signed: a ZEV price below the feed-in
   tariff gives a negative uplift, which the report shows rather than hides
   (unlike `compute_savings`, which returns `null` when local is not cheaper).
@@ -513,10 +550,11 @@ and the participant's share of community production (migration
 | `local_sale_feed_in_chf` | `Decimal(10,2)`, nullable | The benchmark, `ROUND_HALF_UP` to 0.01. `0.00` when nothing was sold locally; `null` when it cannot be priced |
 
 A single unpriced local sale makes the entire comparison `null`. A partial
-sum would inflate the uplift. For local-only sales, a missing tariff or
+sum would inflate the uplift. A configured 0% band contributes zero.
+For local-only sales, a missing tariff, bandless percentage tariff or
 `DynamicTariffError` leaves the local credit intact. If the same reading
 also includes exports, `TariffResolver.feed_in_rates` supplies both values
-and a gap in an active dynamic tariff stops generation.
+and a dynamic price gap or missing required grid base stops generation.
 
 Invoices issued before these columns existed keep a null comparison.
 Regenerating a draft recalculates it.

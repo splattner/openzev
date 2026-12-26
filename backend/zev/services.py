@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Exists
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -96,7 +97,11 @@ def requires_independent_login(user) -> bool:
         user.independent_login_required
         or user.is_admin
         or user.may_create_zev
-        or ZevAccessGrant.objects.filter(user=user).exists()
+        # Both current memberships and direct grants (even ended ones)
+        # disallow participant sign-in. Keep this to one indexed lookup per source.
+        or User.objects.filter(pk=user.pk).filter(
+            Exists(user.team_memberships.all()) | Exists(ZevAccessGrant.objects.filter(user=user))
+        ).exists()
         or holds_managing_role_ever(user)
     )
 
@@ -123,6 +128,8 @@ def ensure_participant_account(participant):
     account preserves its password and pending password-change requirement.
     Accounts with their own login keep their password, email and name.
     """
+    if participant.anonymized_at:
+        raise ValidationError({"user": "An anonymised participant cannot have an account."})
     user = User.objects.locked().get(pk=participant.user_id) if participant.user_id else None
     if user is not None:
         participant.user = user
@@ -191,7 +198,7 @@ class LinkRefused(Exception):
         super().__init__(message)
 
 
-def lock_participant_account(participant, *, for_save=False, update_fields=None):
+def lock_participant_account(participant, *, for_save=False, update_fields=None, for_retention=False):
     """Lock old/new parties, old/new users, then the participant; return its previous links.
 
     Lookups reload both related objects. Saves reload links outside update_fields
@@ -219,13 +226,20 @@ def lock_participant_account(participant, *, for_save=False, update_fields=None)
     users = {u.pk: u for u in User.objects.locked().filter(
         pk__in={user_id, (previous or {}).get("user_id")} - {None},
     ).order_by("pk")}
-    locked = rows.select_for_update().first()
+    locked = rows.select_for_update().values("party_id", "user_id", "anonymized_at").first()
+    if locked is not None:
+        archived = locked.pop("anonymized_at")
+        if archived and not for_retention:
+            raise ValidationError({"participant": "An anonymised participant is read-only."})
     if locked is None and previous is not None:
         raise Participant.DoesNotExist("This participant no longer exists.")
     if locked != previous:
         raise ValidationError("This participant changed during locking. Please try again.", code="participant_changed")
     if party_id is not None and party_id not in parties:
         raise ValidationError({"party": "This party no longer exists."})
+    if for_save and party_id and (not previous or party_id != previous["party_id"]):
+        if parties[party_id].participations.filter(anonymized_at__isnull=False).exists():
+            raise ValidationError({"party": "This contact is reserved for an anonymised participant."})
     if user_id is not None and user_id not in users:
         raise ValidationError({"user": "This account no longer exists."})
     if not for_save or participant.party_id != party_id:
@@ -284,6 +298,7 @@ def protect_account_login(user, *, credential_field="user"):
     """
     from accounts.models import ApiKey, MagicLinkToken, TotpDevice
     from accounts.session_revocation import revoke_sessions
+    from tariffs.models import PriceFeedToken
     from .onboarding import revoke_active_for_user
 
     locked = User.objects.locked().get(pk=user.pk)
@@ -301,6 +316,7 @@ def protect_account_login(user, *, credential_field="user"):
     TotpDevice.objects.filter(user=locked, from_participant_link=True).delete()
     revoke_sessions(locked)
     ApiKey.objects.filter(user=locked, revoked_at__isnull=True).update(revoked_at=timezone.now())
+    PriceFeedToken.objects.filter(created_by=locked, revoked_at__isnull=True).update(revoked_at=timezone.now())
     revoke_active_for_user(locked)
     MagicLinkToken.objects.filter(user=locked, consumed_at__isnull=True).update(consumed_at=timezone.now())
     if not is_pending_invitation(locked):
@@ -361,9 +377,9 @@ def get_participant_onboarding_link(participant) -> tuple[str, ParticipantOnboar
 def create_zev_with_owner_setup(*, zev_data: dict, owner_data: dict, metering_points_data: list[dict]) -> dict:
     """Create a ZEV, its owner and metering points.
 
-    ``owner_data['account']`` names an existing account to make the owner: it is
-    linked as it is, so its password, email and name stay untouched and no
-    temporary password is returned. Otherwise a new account is created.
+    With ``owner_data['account']``, reuse the account. Assigning the issuer
+    role protects its login and can retire participant credentials.
+    Only a new account receives a temporary password.
     """
     from .models import MeteringPoint, MeteringPointAssignment, Participant, Zev
     from .access import grant_manager_until_role
@@ -451,7 +467,6 @@ def create_zev_with_owner_setup(*, zev_data: dict, owner_data: dict, metering_po
         'owner': {
             'id': owner_user.id,
             'username': owner_user.username,
-            # None for an existing account: nothing was created or changed.
             'temporary_password': temporary_password,
             'existing_account': existing_account is not None,
         },

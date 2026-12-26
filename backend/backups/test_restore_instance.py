@@ -12,12 +12,14 @@ import json
 import tempfile
 import uuid
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 from unittest import mock
 
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.apps import apps
 from django.conf import settings
 from django.core.files.storage import default_storage
@@ -25,19 +27,21 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError, connection
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
-from accounts.models import User, VatRate
+from accounts.models import TotpDevice, User, VatRate
 from audit.models import AuditEvent, AuditEventSource
 from backups import archive, crypto, restore, storage
-from backups.fixtures import PDF_BYTES, build_world
+from backups.fixtures import PDF_BYTES, SUPPLEMENTARY_KEY, build_world
 from backups.registry import backed_up_labels
 from backups.test_archive import KEY, build
+from config.logging import Event
 from exports.models import ExportJob
 from invoices.models import Invoice
-from metering.models import MeterReading
+from metering.models import MeterReading, SdatRoute
 from zev.models import Zev
 from zev.transfer import build_archive as build_transfer_archive
-from testing.helpers import create_managed_zev
+from testing.helpers import create_managed_zev, make_user
 
 
 def snapshot() -> dict[str, list[dict]]:
@@ -112,6 +116,24 @@ def put_lines(members, name, records):
     members[name] = ("\n".join(json.dumps(r) for r in records) + "\n").encode()
 
 
+def before_sdat_reception(members, manifest):
+    # No archived model changed in this migration.
+    manifest["migrations"]["metering"].remove(restore._SDAT_MIGRATION)
+
+
+def create_sdat_mandate(zev):
+    now = timezone.now()
+    route = SdatRoute.objects.create(
+        endpoint="inbox", sender="12X-PARTY-A-000K", receiver="12X-PARTY-C-0008",
+        sender_role="MDR", receiver_role="DEC", document_type="E66", process="E88", profile="1p6",
+        valid_from=now, valid_to=now + timedelta(days=1),
+    )
+    return route.mandates.create(
+        zev=zev, reference="test", source="CH9999901234500000000000000000001", direction="consumption",
+        valid_from=route.valid_from, valid_to=route.valid_to, supply_from=now.date(), supply_to=now.date(),
+    )
+
+
 class RestoreTestCase(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -133,6 +155,32 @@ class RestoreTestCase(TestCase):
 
 
 class RoundTripTests(RestoreTestCase):
+    def test_teams_and_grants_survive_whole_instance_restore(self):
+        from zev import access
+        from zev.models import Team, TeamAccessOffer, TeamMembership, ZevAccessGrant
+
+        user = make_user("team_backup")
+        team = Team.objects.create(name="Agency")
+        offer = TeamAccessOffer.objects.create(
+            team=team, zev=self.world.alpha, requested_by=user, role="manager", expires_on=self.world.alpha.start_date,
+        )
+        TeamMembership.objects.create(team=team, user=user, role="admin")
+        ZevAccessGrant.objects.create(team=team, zev=self.world.alpha, role="manager")
+        raw, _ = build()
+        wipe()
+        restore_from(raw)
+        self.assertTrue(access.can_manage(User.objects.get(pk=user.pk), self.world.alpha))
+        self.assertTrue(TeamAccessOffer.objects.filter(pk=offer.pk, requested_by=user).exists())
+
+    def test_backup_from_before_sdat_restores_and_clears_live_routes(self):
+        raw = tamper(self.raw, before_sdat_reception)
+        mandate = create_sdat_mandate(self.world.alpha)
+        restore_from(raw, dry_run=True, force=True)
+        self.assertTrue(SdatRoute.objects.filter(pk=mandate.route_id).exists())
+        restore_from(raw, force=True)
+        self.assertFalse(SdatRoute.objects.exists())
+        self.assertEqual(snapshot(), self.original)
+
     def test_a_fresh_instance_gets_every_row_back_exactly(self):
         wipe()
         self.assertEqual(User.objects.count(), 0)
@@ -215,12 +263,44 @@ class RoundTripTests(RestoreTestCase):
         self.assertFalse(User.objects.filter(username="bootstrap").exists())
         self.assertEqual(snapshot()["accounts.User"], self.original["accounts.User"])
 
-    def test_an_encrypted_backup_restores_with_its_key(self):
+    def test_an_ozbk2_backup_restores_after_key_rotation(self):
         with override_settings(BACKUP_ENCRYPTION_KEYS=[KEY]):
             sealed = io.BytesIO()
             crypto.encrypt_stream(io.BytesIO(self.raw), sealed)
+        self.assertTrue(sealed.getvalue().startswith(b"OZBK2"))
+        with override_settings(BACKUP_ENCRYPTION_KEYS=["N" * 40, KEY]):
             wipe()
             restore_from(sealed.getvalue())
+        self.assertEqual(snapshot(), self.original)
+
+    @override_settings(BACKUP_ENCRYPTION_KEYS=["N" * 40, KEY])
+    def test_an_ozbk1_backup_verifies_and_restores_after_key_rotation(self):
+        # Wrap a ZIP with today's schema in one original-format frame. The
+        # synthetic KEY's v1 HKDF output and fingerprint were computed with
+        # OpenSSL, independently of the application's derivation and writer.
+        raw, manifest = build(fingerprint="063c3b3c94c509b1")
+        key = bytes.fromhex("4f2be7c2d814a1523af13670e50f1a28a22483ee09331e8d60ed3d72ed326587")
+        header = (
+            b'{"algorithm": "AES-256-GCM", "chunk_size": 1048576, '
+            b'"key_fingerprint": "063c3b3c94c509b1", "nonce_prefix": "01020304"}'
+        )
+        nonce = bytes.fromhex("01020304") + bytes(8)
+        aad = hashlib.sha256(header).digest() + bytes(8) + b"\x01"
+        frame = AESGCM(key).encrypt(nonce, raw, aad)
+        legacy = b"OZBK1" + len(header).to_bytes(4, "big") + header + len(frame).to_bytes(4, "big") + frame
+
+        verified = archive.verify_archive(io.BytesIO(legacy))
+        self.assertEqual(verified["manifest"]["encryption"], manifest["encryption"])
+        wipe()
+        restore_from(legacy)
+        self.assertEqual(snapshot(), self.original)
+
+    @override_settings(BACKUP_ENCRYPTION_KEYS=[], BACKUP_REQUIRE_ENCRYPTION=True)
+    def test_plain_backups_remain_readable_but_unknown_envelopes_never_fall_back_to_zip(self):
+        self.assertEqual(archive.verify_archive(io.BytesIO(self.raw))["manifest"]["scope"], "instance")
+        # ZIP allows prepended bytes, so passing this on as plaintext would succeed.
+        with self.assertRaises(crypto.BackupEnvelopeError):
+            restore_from(b"OZBK9" + self.raw, force=True)
         self.assertEqual(snapshot(), self.original)
 
     def test_an_encrypted_backup_without_its_key_is_refused_before_anything_changes(self):
@@ -265,6 +345,34 @@ class DryRunTests(RestoreTestCase):
 
 
 class RefusalTests(RestoreTestCase):
+    def test_dry_run_requires_sdat_tables_even_for_an_old_backup(self):
+        applied = restore.MigrationRecorder(connection).applied_migrations()
+        without = {key: value for key, value in applied.items() if key[1] != restore._SDAT_MIGRATION}
+        with (
+            mock.patch.object(restore.MigrationRecorder, "applied_migrations", return_value=without),
+            self.assertRaisesMessage(restore.RestoreError, "python manage.py migrate"),
+        ):
+            restore_from(tamper(self.raw, before_sdat_reception), dry_run=True, force=True)
+
+    def test_old_backup_cannot_require_rolling_back_inbox_dependencies(self):
+        def drop(app, *names):
+            def edit(members, manifest):
+                before_sdat_reception(members, manifest)
+                for name in names:
+                    manifest["migrations"][app].remove(name)
+            return tamper(self.raw, edit)
+
+        for app, name in (("metering", "0013_production_forecast"), ("zev", "0048_production_forecast")):
+            with self.subTest(app=app), self.assertRaisesMessage(restore.RestoreError, "separate installation") as error:
+                restore_from(drop(app, name), force=True)
+            self.assertNotIn("manage.py migrate", str(error.exception))
+        self.assertEqual(snapshot(), self.original)
+        # Later, unrelated migrations can still be rolled back.
+        with self.assertRaises(restore.RestoreError) as error:
+            restore_from(drop("zev", "0052_access_teams"), force=True)
+        self.assertIn("migrate zev", str(error.exception))
+        self.assertNotIn("SDAT", str(error.exception))
+
     def test_a_populated_instance_is_refused_without_force_and_left_alone(self):
         with self.assertRaisesMessage(restore.RestoreError, "--force"):
             restore_from(self.raw)
@@ -393,8 +501,9 @@ class IntegrityTests(RestoreTestCase):
             put_lines(members, name, records)
 
         wipe()
-        with self.assertRaises(restore.RestoreError) as caught:
+        with self.assertLogs(restore.logger, "ERROR") as logs, self.assertRaises(restore.RestoreError) as caught:
             restore_from(tamper(self.raw, edit))
+        self.assertEqual([record.msg for record in logs.records], [Event.RESTORE_READ_FAILED])
         self.assertIn("participants.jsonl", str(caught.exception))
         self.assertNotIn("Secret Personal Name", str(caught.exception))
         self.assertEqual(Zev.objects.count(), 0)
@@ -460,7 +569,7 @@ class RollbackTests(RestoreTestCase):
 
     def test_an_audit_failure_does_not_undo_a_finished_restore(self):
         wipe()
-        with mock.patch.object(restore, "record_audit_event", side_effect=RuntimeError("audit down")):
+        with mock.patch("audit.services.record_audit_event", side_effect=RuntimeError("audit down")):
             restore_from(self.raw)
         self.assertEqual(snapshot(), self.original)
 
@@ -497,27 +606,53 @@ class MediaTests(RestoreTestCase):
         self.assertFalse((Path(settings.MEDIA_ROOT).parent / "escape.txt").exists())
 
 
-class KeyWarningTests(SimpleTestCase):
-    def manifest(self, fingerprints, totp=1):
-        return {
-            "members": {"instance/accounts.jsonl": {"models": {"accounts.TotpDevice": totp}}},
-            "secret_fingerprints": {"mfa_encryption_keys": fingerprints, "secret_key": "x"},
-        }
+MFA_KEY = Fernet.generate_key().decode()
+OTHER_MFA_KEY = Fernet.generate_key().decode()
+TOTP_SECRET = "JBSWY3DPEHPK3PXP"
 
-    @override_settings(MFA_ENCRYPTION_KEYS=["M" * 44])
-    def test_a_backup_from_an_instance_with_other_mfa_keys_warns_and_names_the_fingerprint(self):
-        warnings = restore.key_warnings(self.manifest(["9f8e7d6c5b4a3928"]))
-        self.assertEqual(len(warnings), 1)
-        self.assertIn("9f8e7d6c5b4a3928", warnings[0])
-        self.assertIn("1 authenticator", warnings[0])
 
-    @override_settings(MFA_ENCRYPTION_KEYS=["M" * 44])
-    def test_a_matching_key_is_silent(self):
-        self.assertEqual(restore.key_warnings(self.manifest([crypto.key_fingerprint("M" * 44)])), [])
+def add_authenticator(user, key):
+    device = TotpDevice(user=user)
+    with override_settings(MFA_ENCRYPTION_KEYS=[key]):
+        device.set_secret(TOTP_SECRET)
+    device.save()
 
-    @override_settings(MFA_ENCRYPTION_KEYS=["M" * 44])
+
+class MfaKeyWarningTests(TestCase):
+    def warnings_for(self, *, backup_keys, restore_keys):
+        with override_settings(MFA_ENCRYPTION_KEYS=backup_keys):
+            raw, _ = build()
+        with override_settings(MFA_ENCRYPTION_KEYS=restore_keys):
+            return restore_from(raw, dry_run=True, force=True).warnings
+
     def test_no_authenticators_means_nothing_to_warn_about(self):
-        self.assertEqual(restore.key_warnings(self.manifest(["9f8e7d6c5b4a3928"], totp=0)), [])
+        self.assertEqual(self.warnings_for(backup_keys=[MFA_KEY], restore_keys=[]), [])
+
+    def test_readable_secrets_are_silent_even_with_an_unrelated_fingerprint(self):
+        add_authenticator(make_user("member"), MFA_KEY)
+        self.assertEqual(self.warnings_for(backup_keys=[OTHER_MFA_KEY], restore_keys=[MFA_KEY]), [])
+
+    def test_partial_key_rotation_warns_once_with_the_number_affected(self):
+        add_authenticator(make_user("first"), MFA_KEY)
+        add_authenticator(make_user("second"), OTHER_MFA_KEY)
+        add_authenticator(make_user("third"), OTHER_MFA_KEY)
+        warnings = self.warnings_for(backup_keys=[MFA_KEY, OTHER_MFA_KEY], restore_keys=[MFA_KEY])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("2 of 3 authenticator", warnings[0])
+        self.assertIn("recovery code", warnings[0])
+
+    def test_an_unset_key_is_named(self):
+        add_authenticator(make_user("member"), MFA_KEY)
+        warnings = self.warnings_for(backup_keys=[], restore_keys=[])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("MFA_ENCRYPTION_KEYS (not set)", warnings[0])
+
+    def test_a_malformed_key_warns_instead_of_failing(self):
+        add_authenticator(make_user("member"), MFA_KEY)
+        warnings = self.warnings_for(backup_keys=[MFA_KEY], restore_keys=[MFA_KEY, "M" * 44])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("1 of 1 authenticator", warnings[0])
+        self.assertNotIn("not set", warnings[0])
 
 
 class SourceUrlTests(SimpleTestCase):
@@ -640,11 +775,30 @@ class CommandTests(RestoreTestCase):
         ):
             self.run_command("s3://bkt/k")
 
-    def test_a_warning_from_preflight_is_printed_on_stderr(self):
+    def test_an_integration_key_mismatch_is_printed_on_stderr(self):
+        with override_settings(INTEGRATION_ENCRYPTION_KEYS=[SUPPLEMENTARY_KEY]):
+            raw, _ = build()
+        with override_settings(INTEGRATION_ENCRYPTION_KEYS=["O" * 44]):
+            _, err = self.run_command(self.backup_file(raw), "--dry-run", "--force")
+        self.assertIn("WARNING: This backup holds 1 energy data source", err)
+
+    def test_a_worker_backup_warns_on_stderr_and_the_original_key_still_works_afterwards(self):
+        add_authenticator(self.world.member, MFA_KEY)
+        with override_settings(MFA_ENCRYPTION_KEYS=[]):
+            raw, manifest = build()
+        self.assertEqual(manifest["secret_fingerprints"]["mfa_encryption_keys"], [])
+        source = self.backup_file(raw)
+        private = (MFA_KEY, OTHER_MFA_KEY, TOTP_SECRET, self.world.member.username)
         wipe()
-        with mock.patch.object(restore, "key_warnings", return_value=["The MFA key does not match."]):
-            _, err = self.run_command(self.backup_file())
-        self.assertIn("WARNING: The MFA key does not match.", err)
+        with override_settings(MFA_ENCRYPTION_KEYS=[OTHER_MFA_KEY]), self.assertNoLogs(restore.logger):
+            for options in [("--dry-run",), ()]:
+                with self.subTest(options=options):
+                    out, err = self.run_command(source, *options)
+                    self.assertEqual(err.count("WARNING:"), 1)
+                    self.assertIn("1 of 1 authenticator", err)
+                    self.assertFalse(any(value in out + err for value in private))
+        with override_settings(MFA_ENCRYPTION_KEYS=[MFA_KEY]):
+            self.assertEqual(TotpDevice.objects.get().secret, TOTP_SECRET)
 
 
 class SequenceTests(RestoreTestCase):

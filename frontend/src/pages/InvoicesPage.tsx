@@ -1,14 +1,15 @@
-import { useQuery } from '@tanstack/react-query'
+import { useIsFetching, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { InvoicePeriodRowsTable } from '../features/invoices/InvoicePeriodRowsTable'
-import { repeatedParties } from '../features/invoices/invoiceRowState'
 import { InvoiceBatchActions } from '../features/invoices/InvoiceBatchActions'
-import { InvoiceRowFilterTabs } from '../features/invoices/InvoiceRowFilterTabs'
+import { downloadInvoiceLines, invoiceLinesForExport } from '../features/invoices/invoiceLinesCsv'
+import { InvoiceRowToolbar } from '../features/invoices/InvoiceRowToolbar'
 import { InvoiceDeleteModal } from '../features/invoices/InvoiceDeleteModal'
 import { RecordPaymentModal, type RecordPaymentValues } from '../features/invoices/RecordPaymentModal'
 import { InvoicesEmptyState } from '../features/invoices/InvoicesEmptyState'
+import { paymentErrorText } from '../features/invoices/paymentReference'
 import { useInvoiceActions } from '../features/invoices/useInvoiceActions'
 import {
     pendingInvoiceWork,
@@ -18,6 +19,7 @@ import {
 } from '../features/invoices/pdfWatch'
 import { PeriodCharges } from '../features/charges/PeriodCharges'
 import { PeriodSelector } from '../components/PeriodSelector'
+import { EmailLogsModal } from '../components/EmailLogsModal'
 import {
     billingPeriodName,
     alignedPeriodEndingWith,
@@ -26,18 +28,20 @@ import {
     type BillingInterval,
 } from '../lib/billingPeriod'
 import { useBillingPeriodParams } from '../lib/useBillingPeriodParams'
-import { filterInvoiceRows, type InvoiceRowFilter } from '../features/invoices/invoiceRowFilters'
+import { createSearch } from '../lib/search'
+import { filterInvoiceRows, searchInvoiceRows, type InvoiceRowFilter } from '../features/invoices/invoiceRowFilters'
 import { fetchInvoicePeriodOverview } from '../lib/api/invoices'
 import { queryKeys } from '../lib/api/queryKeys'
 import { useAuth } from '../lib/auth'
 import { useManagedZev } from '../lib/managedZev'
+import { repeatedParties } from '../lib/participantFormat'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 import { PageHeader } from '../components/PageHeader'
 import { Notice } from '../components/Notice'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { ScopeGuard } from '../components/ScopeGuard'
 
-const READ_ONLY_ROW_ITEMS = new Set(['review-conflict', 'review-corrections', 'review-draft', 'open-pdf'])
+const READ_ONLY_ROW_ITEMS = new Set(['review-conflict', 'review-corrections', 'review-draft', 'open-pdf', 'email-history'])
 /** Actions that create invoices: offered for whole billing periods only. */
 const GENERATING_ITEMS = new Set(['generate', 'generate-again', 'generate-all'])
 
@@ -87,30 +91,33 @@ export function InvoicesContent() {
     const enclosingPeriod = wholePeriod ? null : alignedPeriodEndingWith(range, interval)
 
     // The watch controls the overview refetch interval.
-    const { pdfWatch, pdfWatchExpired, startPdfWatch, stopPdfWatch, expirePdfWatch } = usePdfWatch()
+    const { pdfWatch, watchTimeout, startPdfWatch, stopPdfWatch, expirePdfWatch, dismissTimeout } = usePdfWatch()
     useEffect(() => {
         stopPdfWatch()
     }, [user?.id, selectedZevId, period.period_start, period.period_end, stopPdfWatch])
 
     const [deleteModalInvoiceId, setDeleteModalInvoiceId] = useState<string | null>(null)
     const [recordPaymentInvoiceId, setRecordPaymentInvoiceId] = useState<string | null>(null)
-    // Row filters narrow one period of one community: never let a filter leak
-    // into another period, community or account.
+    const [historyId, setHistoryId] = useState<string | null>(null)
     const [rowFilter, setRowFilter] = useState<InvoiceRowFilter>(null)
+    const [searchTerm, setSearchTerm] = useState('')
 
     // A dialog targets one community's invoice: reset it on scope change.
     const { isZevScope: isManagedScope, canWriteSelectedCommunity } = useCommunityAccess()
     useEffect(() => {
         setDeleteModalInvoiceId(null)
         setRecordPaymentInvoiceId(null)
+        setHistoryId(null)
     }, [user?.id, selectedZevId, canWriteSelectedCommunity, period.period_start, period.period_end])
 
     useEffect(() => {
         setRowFilter(null)
+        setSearchTerm('')
     }, [user?.id, selectedZevId, period.period_start, period.period_end])
 
+    const overviewKey = queryKeys.invoices.periodOverview(selectedZevId, period.period_start, period.period_end)
     const periodOverviewQuery = useQuery({
-        queryKey: queryKeys.invoices.periodOverview(selectedZevId, period.period_start, period.period_end),
+        queryKey: overviewKey,
         queryFn: () =>
             fetchInvoicePeriodOverview({
                 zev_id: selectedZevId,
@@ -129,32 +136,35 @@ export function InvoicesContent() {
         (row) => row.invoice !== null && row.invoice.status !== 'draft' && row.invoice.status !== 'cancelled',
     )
     const { pendingGeneration, count: pendingWorkCount } = pendingInvoiceWork(rows, pdfWatch)
+    const generationPending = pendingGeneration.size > 0
     const isWaitingForPdfs = pdfWatch !== null && pendingWorkCount > 0
-
-    const pendingWorkRef = useRef(pendingWorkCount)
-    useEffect(() => {
-        pendingWorkRef.current = pendingWorkCount
-    }, [pendingWorkCount])
 
     // End the watch when every invoice has its document. A deadline that
     // passes first is reported: the work may still finish, or never will.
     useEffect(() => {
         if (!pdfWatch) return
-        if (pdfWatchIsFinished(pdfWatch, pendingWorkCount, Date.now())) {
-            if (pendingWorkCount > 0) expirePdfWatch()
+        const finish = () => {
+            if (pendingWorkCount > 0) expirePdfWatch(generationPending)
             else stopPdfWatch()
-            return
         }
-        const timer = window.setTimeout(() => (pendingWorkRef.current > 0 ? expirePdfWatch() : stopPdfWatch()), pdfWatch.until - Date.now())
+        if (pdfWatchIsFinished(pdfWatch, pendingWorkCount, Date.now())) return finish()
+        const timer = window.setTimeout(finish, pdfWatch.until - Date.now())
         return () => window.clearTimeout(timer)
-    }, [pdfWatch, pendingWorkCount, stopPdfWatch, expirePdfWatch])
+    }, [pdfWatch, pendingWorkCount, generationPending, stopPdfWatch, expirePdfWatch])
+
+    const retryOverview = () => {
+        void periodOverviewQuery.refetch().then(result => {
+            if (result.isSuccess) dismissTimeout()
+        })
+    }
 
     const {
         deleteMutation,
         paymentPending,
         recordPayment,
-        downloadAllPdfsMutation,
+        downloadPdfs,
         anyBatchPending,
+        invoiceChangesPending,
         rowCounts,
         recommendedBatchAction,
         batchMenuItems,
@@ -162,6 +172,8 @@ export function InvoicesContent() {
         getRowMenuItems,
         getRowWork,
         tariffProblem,
+        blockedApprovals,
+        approvedCount,
     } = useInvoiceActions({
         selectedZevId,
         period,
@@ -170,6 +182,7 @@ export function InvoicesContent() {
         canWrite: canWriteSelectedCommunity,
         canGenerate: wholePeriod,
         pendingGeneration,
+        onEmailHistory: setHistoryId,
         onDeleteClick: (invoiceId) => setDeleteModalInvoiceId(invoiceId),
         onRecordPaymentClick: setRecordPaymentInvoiceId,
         onPdfQueued: startPdfWatch,
@@ -186,7 +199,6 @@ export function InvoicesContent() {
         return () => cancelAnimationFrame(frame)
     }, [tariffProblemMessage])
 
-    // Read-only accounts can review invoices and open PDFs.
     const offered = (item: { key: string }) =>
         (canWriteSelectedCommunity || READ_ONLY_ROW_ITEMS.has(item.key)) && (wholePeriod || !GENERATING_ITEMS.has(item.key))
     const primaryRowAction = (row: typeof rows[number]) => {
@@ -196,10 +208,30 @@ export function InvoicesContent() {
     const rowMenuItems = (row: Parameters<typeof getRowMenuItems>[0]) => getRowMenuItems(row).filter(offered)
     const batchAction = recommendedBatchAction && offered(recommendedBatchAction) ? recommendedBatchAction : null
     const batchItems = batchMenuItems.filter(offered)
+    const lines = isManagedScope && periodReady && periodOverviewQuery.isSuccess
+        ? invoiceLinesForExport(periodOverviewQuery.data, { zev_id: selectedZevId, ...period })
+        : null
+    // PDF polling can reuse the displayed lines. An invalidation still requires fresh data.
+    const refreshingOverview = useIsFetching({
+        queryKey: overviewKey,
+        predicate: query => !isWaitingForPdfs || query.state.isInvalidated,
+    }) > 0
+    const linesDisabled = invoiceChangesPending || generationPending || watchTimeout?.generationPending
+        || periodOverviewQuery.isPaused || refreshingOverview
+    const showBatchActions = isManagedScope && rows.length > 0
+        && Boolean(batchAction || batchItems.length || rowCounts.pdfs || lines?.state === 'ready')
 
-    // The filter narrows what the table shows. Batch actions keep reading the
-    // whole period (`rows`), so narrowing the view never narrows an operation.
-    const visibleRows = filterInvoiceRows(rows, rowFilter, getRowWork)
+    // Search and status affect visible rows only. Batch actions use the full period.
+    const repeatedPartyIds = repeatedParties(rows.map(row => row.party_id))
+    const search = createSearch(searchTerm)
+    const filtered = rowFilter !== null || !!search.text
+    const matchingRows = searchInvoiceRows(rows, search, repeatedPartyIds)
+    const visibleRows = filterInvoiceRows(matchingRows, rowFilter, getRowWork)
+    const historyInvoice = historyId && rows.find(row => row.invoice?.id === historyId)?.invoice
+    useEffect(() => {
+        if (historyId && !historyInvoice) setHistoryId(null)
+    }, [historyId, historyInvoice])
+
     const recordPaymentInvoice = recordPaymentInvoiceId
         ? rows.find((row) => row.invoice?.id === recordPaymentInvoiceId)?.invoice ?? null
         : null
@@ -227,16 +259,26 @@ export function InvoicesContent() {
                     compact
                 />
 
-                {isManagedScope && rows.length > 0 && (
+                {showBatchActions && (
                     <InvoiceBatchActions
                         recommendedAction={batchAction}
                         menuItems={batchItems}
                         pdfCount={rowCounts.pdfs}
                         anyBatchPending={anyBatchPending}
-                        onDownloadAll={() => downloadAllPdfsMutation.mutate()}
+                        onDownloadAll={downloadPdfs}
+                        lineDownload={lines?.state === 'ready' ? {
+                            onClick: () => downloadInvoiceLines(lines),
+                            disabled: linesDisabled,
+                        } : undefined}
                     />
                 )}
             </div>
+
+            {lines?.state === 'incomplete' && (
+                <Notice tone="warning" onRetry={retryOverview} isRetrying={periodOverviewQuery.isFetching}>
+                    {t('pages.invoices.batch.linesIncomplete')}
+                </Notice>
+            )}
 
             {enclosingPeriod && (
                 <Notice tone="warning">
@@ -255,6 +297,23 @@ export function InvoicesContent() {
                 </Notice>
             )}
 
+            {!!blockedApprovals?.length && (
+                <Notice tone="warning">
+                    <strong>
+                        {approvedCount > 0 && t('pages.invoices.batch.approvedAll', { count: approvedCount })}{' '}
+                        {t('pages.invoices.batch.approvalBlocked', { count: blockedApprovals.length })}
+                    </strong>
+                    {blockedApprovals.map(item => (
+                        <div key={item.invoice_number}>
+                            {t('pages.invoices.batch.blockedReason', {
+                                number: item.invoice_number,
+                                reason: paymentErrorText(t, item) ?? t('pages.invoices.paymentError.invalid'),
+                            })}
+                        </div>
+                    ))}
+                </Notice>
+            )}
+
             {tariffProblem && (
                 <div ref={tariffProblemRef}>
                     <Notice tone="error">
@@ -268,33 +327,34 @@ export function InvoicesContent() {
                 </div>
             )}
 
-            {pdfWatchExpired && <Notice tone="warning" onRetry={() => void periodOverviewQuery.refetch()} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.workUnresolved')}</Notice>}
+            {watchTimeout && periodOverviewQuery.isSuccess && lines?.state !== 'incomplete' && (
+                <Notice tone="warning" onRetry={retryOverview} isRetrying={periodOverviewQuery.isFetching}>
+                    {watchTimeout.generationPending && lines?.state === 'ready'
+                        ? t('pages.invoices.batch.linesRefresh')
+                        : t('pages.invoices.workUnresolved')}
+                </Notice>
+            )}
 
             {periodOverviewQuery.isError && periodOverviewQuery.data && (
-                <Notice tone="warning" onRetry={() => void periodOverviewQuery.refetch()} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.failed')}</Notice>
+                <Notice tone="warning" onRetry={retryOverview} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.failed')}</Notice>
             )}
             {!period.period_start || !period.period_end || periodOverviewQuery.isLoading ? (
                 <PageSkeleton variant="table" />
             ) : periodOverviewQuery.isError && !periodOverviewQuery.data ? (
-                <Notice tone="error" onRetry={() => void periodOverviewQuery.refetch()} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.failed')}</Notice>
-            ) : rows.length === 0 && rowFilter === null ? (
+                <Notice tone="error" onRetry={retryOverview} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.failed')}</Notice>
+            ) : rows.length === 0 && !filtered ? (
                 <InvoicesEmptyState canManage={canWriteSelectedCommunity && !!selectedZevId} />
             ) : (
                 <>
-                    <InvoiceRowFilterTabs
+                    <InvoiceRowToolbar
                         counts={rowCounts}
                         activeFilter={rowFilter}
                         onFilterChange={setRowFilter}
-                        summary={rowFilter !== null && (
-                            <p className="muted" role="status">
-                                {visibleRows.length > 0
-                                    ? t('pages.invoices.filters.showing', { shown: visibleRows.length, total: rows.length })
-                                    : t('pages.invoices.filters.noMatches')}{' '}
-                                <button type="button" className="table-inline-link" onClick={() => setRowFilter(null)}>
-                                    {t('pages.invoices.filters.clear')}
-                                </button>
-                            </p>
-                        )}
+                        searchTerm={searchTerm}
+                        onSearchTermChange={setSearchTerm}
+                        shown={filtered ? visibleRows.length : null}
+                        hasSearchMatches={!!search.text && matchingRows.length > 0}
+                        hasBatchActions={showBatchActions}
                     />
 
                     {/* One announcement for all pending rows. */}
@@ -309,7 +369,7 @@ export function InvoicesContent() {
                             getPrimaryRowAction={primaryRowAction}
                             getRowMenuItems={rowMenuItems}
                             getRowWork={getRowWork}
-                            repeatedPartyIds={repeatedParties(rows)}
+                            repeatedPartyIds={repeatedPartyIds}
                         />
                     )}
                 </>
@@ -323,6 +383,15 @@ export function InvoicesContent() {
                     periodLocked={periodHasIssuedInvoice}
                 />
             ) : null}
+
+            {historyInvoice && (
+                <EmailLogsModal
+                    invoiceNumber={historyInvoice.invoice_number}
+                    emailLogs={historyInvoice.email_logs ?? []}
+                    deliveryLink={<EmailDeliveryLink invoiceId={historyInvoice.id} period={period} />}
+                    onClose={() => setHistoryId(null)}
+                />
+            )}
 
             <InvoiceDeleteModal
                 isOpen={deleteModalInvoiceId !== null}
@@ -348,4 +417,26 @@ export function InvoicesContent() {
     )
 
     return <ScopeGuard skeleton="tableRows">{content}</ScopeGuard>
+}
+
+function EmailDeliveryLink({ invoiceId, period }: {
+    invoiceId: string
+    period: { period_start: string; period_end: string }
+}) {
+    const { t } = useTranslation()
+    const { search, hash, state } = useLocation()
+    const params = new URLSearchParams(search)
+    params.set('invoice_id', invoiceId)
+    params.set('period_start', period.period_start)
+    params.set('period_end', period.period_end)
+    return (
+        <Link
+            className="button button-secondary"
+            to={{ pathname: '/billing/emails', search: params.toString(), hash }}
+            replace
+            state={state}
+        >
+            {t('pages.invoices.emailLogs.openDelivery')}
+        </Link>
+    )
 }

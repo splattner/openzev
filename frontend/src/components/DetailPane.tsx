@@ -2,6 +2,7 @@ import { useId, useRef, type FocusEvent, type KeyboardEvent, type ReactNode, typ
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
+import { ActionTooltip } from './ActionTooltip'
 
 type DetailPaneProps = {
     title: string
@@ -28,13 +29,14 @@ export function DetailPane({ title, subtitle, notice, onClose, tone, titleRef, c
     const { t } = useTranslation()
     const titleId = useId()
     const headerRef = useRef<HTMLElement>(null)
+    const closeLabel = t('common.close')
 
     function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-        // A menu or picker inside the pane takes the Escape that dismisses it.
-        if (event.key === 'Escape' && !event.defaultPrevented) {
-            event.preventDefault()
-            onClose()
-        }
+        if (event.key !== 'Escape' || event.defaultPrevented) return
+        // React bubbles Escape from portalled popups here. Leave it to them.
+        if (!event.nativeEvent.composedPath().includes(event.currentTarget)) return
+        event.preventDefault()
+        onClose()
     }
 
     function revealBodyFocus({ currentTarget, target }: FocusEvent<HTMLElement>) {
@@ -58,14 +60,16 @@ export function DetailPane({ title, subtitle, notice, onClose, tone, titleRef, c
                     {subtitle && <p className="detail-pane-meta">{subtitle}</p>}
                     {notice}
                 </div>
-                <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={onClose}
-                    aria-label={t('common.close')}
-                >
-                    <FontAwesomeIcon icon={faXmark} fixedWidth />
-                </button>
+                <ActionTooltip label={closeLabel}>
+                    <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={onClose}
+                        aria-label={closeLabel}
+                    >
+                        <FontAwesomeIcon icon={faXmark} fixedWidth />
+                    </button>
+                </ActionTooltip>
             </header>
             {children}
         </section>

@@ -32,6 +32,19 @@ class AuditEventSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class AuditEventExportSerializer(serializers.ModelSerializer):
+    """Fields allowed in audit exports."""
+
+    class Meta:
+        model = AuditEvent
+        # Even target_id can contain untrusted text from a rejected request.
+        fields = [
+            "id", "created_at", "actor_user", "actor_role_snapshot", "zev",
+            "action_category", "action_type", "target_type", "status", "source",
+        ]
+        read_only_fields = fields
+
+
 class AuditFilterZevOptionSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     name = serializers.CharField()

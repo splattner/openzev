@@ -6,7 +6,7 @@
 - Type: Change
 - Owners: Core maintainers
 - Created: 2026-04-05
-- Updated: 2026-12-05
+- Updated: 2026-12-19
 - Target Release: Ongoing baseline
 - Related Issues: n/a
 - Related ADRs: n/a
@@ -16,7 +16,7 @@
 
 ## 1. Problem and outcome
 
-The OpenZEV frontend had started to drift across management pages: similar CRUD
+The openZEV frontend had started to drift across management pages: similar CRUD
 surfaces used different action hierarchies, some pages overloaded dense tables,
 icon usage was inconsistent, and translated labels sometimes encoded visual
 symbols such as leading `+` characters.
@@ -100,15 +100,15 @@ defined by shared frontend primitives and CSS contracts.
 | `frontend/src/components/FormModal.tsx` | `FormModal`, `useFormModalGuard` | Modal shell with named sizes and [shared dialog behavior](#dialog-behavior). |
 | `frontend/src/components/FormModalFooter.tsx` | `FormModalFooter`, `FormModalCancelButton` | Cancel (`button-secondary`, `type="button"`) then the primary submit (`formId` when the footer sits outside its form); `compact`, icons and labels optional. Cancel goes through the surrounding `FormModal`'s dirty guard; in the tariff pane the page's own guard wraps `onCancel`. |
 | `frontend/src/components/Disclosure.tsx` | `Disclosure` | Native `details/summary` with `.disclosure` styling (+/− marker, muted summary, focus ring): props `summary`, `children`, `defaultOpen`, controlled `open`/`onOpenChange` (fired only on a real change), `lazy` (body mounted only while open) and a host `className` modifier (`overview-period-details`, `tariff-overview-history`, `disclosure-sm`). Used by the billing period cards and history, the tariff list history and pane sections, and the import protocol's technical details. |
-| `.disclosure-toggle` (+ `.disclosure-toggle-icon`) | show-more and row-expansion buttons | Shared style for a `button button-ghost button-compact` (or the host's row style) that carries `aria-expanded`; its chevron turns over while expanded. Used by `HeldReadingsPanel`, `ZevEmailTemplateFields`, `MeteringPointRow` and the tariff pane's folded versions. |
-| `frontend/src/components/EmailLogsModal.tsx` | `EmailLogsModal` | Uses `FormModal` for delivery history with retry actions and semantic status badges. |
-| `frontend/src/components/PeriodSelector.tsx` | `PeriodSelector` | Billing-interval navigation and optional custom ranges. Callers own period URL state and the aligned navigation floor. `compact` (whole periods) renders labelled chevron buttons around a one-line trigger naming the period via `billingPeriodName` (`lib/billingPeriod.ts`), with the exact dates in its tooltip and menu; the year's other names sit invisibly in the same cell so the trigger keeps a stable width. A whole-period selector (`allowCustomRange={false}`) steps from any range to the nearest whole periods (`adjacentBillingPeriod`); in `compact` mode a range that is not a whole period keeps its dates under a warning badge (`common.periodSelector.notBillingPeriod`), elsewhere under the **Custom** info badge. |
+| `.disclosure-toggle` (+ `.disclosure-toggle-icon`) | show-more and row-expansion buttons | The chevron turns over when `aria-expanded` is true. Participants uses `RowExpansionButton`. Its rows and Metering Points in selection mode share `toggleOnRowClick`. Other uses include `HeldReadingsPanel`, `ZevEmailTemplateFields` and the tariff pane's folded versions. |
+| `frontend/src/components/EmailLogsModal.tsx` | `EmailLogsModal` | Uses `FormModal` for read-only invoice history or delivery history with permitted retries on Emails. |
+| `frontend/src/components/PeriodSelector.tsx` | `PeriodSelector` | Billing-interval navigation and optional custom ranges. Callers own period URL state and the aligned navigation floor. `compact` (whole periods) renders labelled chevron buttons around a one-line trigger naming the period via `billingPeriodName` (`lib/billingPeriod.ts`), with the exact dates in its tooltip and menu; the year's other names sit invisibly in the same cell so the trigger keeps a stable width. A whole-period selector (`allowCustomRange={false}`) steps from any range to the nearest whole periods (`adjacentBillingPeriod`); in `compact` mode a range that is not a whole period keeps its dates under a warning badge (`common.periodSelector.notBillingPeriod`), elsewhere under the **Custom** info badge. A calendar can take `shortcuts` (show the matching shortcut label) and `stepRange` for stepping unaligned dates. |
 | `frontend/src/components/YearPicker.tsx` | `YearPicker` | Native year control with `years`, `value`, `onChange`, optional `disabled`, required translated `label`, optional `id`, `visibleLabel` (default true), and `className`. It generates an associated id when omitted; hidden labels use `aria-label`. Range/default/rollover policy stays with the caller. |
 | `frontend/src/components/tableSorting.tsx` | `SortableHeader`, `ResponsiveTableHead`, `useTableSorting` | Shared accessible headings and raw-value TanStack sorting for record tables with custom row/card markup; contract and coverage in §7.2. |
 | `frontend/src/components/TablePaginationFooter.tsx` | `TablePaginationFooter` | Shared by `DataTable`, `RawMeteringTable`, `HeldReadingsPanel` and `CorrectionHistory`. Props are `pageIndex` (zero-based), `pageSize`, `rowCount`, `onPageChange(index)` and optional `loading` (default false). Held readings convert between zero-based indices and one-based server pages. See §7.2. |
 | `frontend/src/components/ListFilterFeedback.tsx` | `FilterSummary`, `NoMatches` | `FilterSummary` pairs a live result summary with a reset. `NoMatches` uses `EmptyState` for filtered lists, with an optional action that keeps a search and relaxes other filters when doing so reveals a match. |
 | `frontend/src/components/InvoicePresentation.tsx` | `InvoiceLink`, `InvoiceStatusBadge`, `InvoiceAmount`, `InvoicePdfCell`, `InvoiceActionButton`, `InvoiceRowActions` | Typed invoice cells/actions shared by period rows, own invoices, and the admin DataTable. `InvoiceStatusBadge` supports `variant="plain"` for the detail header; its default badge presentation remains for tables. `InvoiceActionButton`/`InvoiceRowActions` take `variant` (`primary` default, `secondary` outlined where a page-level primary action leads). `InvoiceAmount` takes `currency` (default true); `false` drops "CHF" for a column whose header names it. Callers own row models, eligibility and permission checks, and page state. |
-| `frontend/src/components/PageHeader.tsx` | `PageHeader` | Page title (`h1`, `tabIndex={-1}`: the focus target after navigation, not a tab stop), a plain-text `title`, optional `eyebrow`, `scopeNote` (access label after the eyebrow, e.g. a viewer's read-only access; not in the tab title), `description` and `actions`. Sets `document.title` through `useDocumentTitle` (`frontend/src/lib/useDocumentTitle.ts`): `app.documentTitleScoped` ("Billing · Muster ZEV – OpenZEV") when the eyebrow is text, else `app.documentTitle`. Keep it outside data/scope state branches. Embedded pages use the host page title. |
+| `frontend/src/components/PageHeader.tsx` | `PageHeader` | Page title (`h1`, `tabIndex={-1}`: the focus target after navigation, not a tab stop), a plain-text `title`, optional `eyebrow`, `scopeNote` (access label after the eyebrow, e.g. a viewer's read-only access; not in the tab title), `description` and `actions`. Sets `document.title` through `useDocumentTitle` (`frontend/src/lib/useDocumentTitle.ts`): `app.documentTitleScoped` ("Billing · Muster ZEV – openZEV") when the eyebrow is text, else `app.documentTitle`. Keep it outside data/scope state branches. Embedded pages use the host page title. |
 | `frontend/src/components/Notice.tsx` | `Notice` | Errors use `alert`, warnings use `status`; optional role override and retry with busy feedback. |
 | `frontend/src/components/PageState.tsx` | `PageState` | Blocking error → skeleton → content, with translated fallback error text and optional retry. |
 | `frontend/src/components/ScopeGuard.tsx` | `ScopeGuard` | Community state handling for management views; see the scope rules below. |
@@ -224,9 +224,12 @@ present. Dates must be real ISO calendar days with `from <= to`.
   `__zev_total__` sentinel resolves from community scope alone; initial scope
   loading or failure preserves it until scope resolves. Confirmed participant
   scope or confirmed absence of a community clears it.
-- `DashboardPage`: `fallback: 'current'`, no legacy reads or minimum range,
+- `DashboardPage` defaults to the current billing period on Balance / Overview.
+  Analysis supplies a `BillingRange` fallback for 28 complete Swiss days ending yesterday.
+  Savings defaults to the previous complete billing period.
+  All three tabs use the same explicit dates, no legacy reads or minimum range,
   `scopeChange: 'reset'`. Deep links are honoured on entry, reload and history
-  navigation; a community/interval change resets to the current period and
+  navigation. A community/interval change resets to the active tab’s default and
   replaces the URL. The reset remains in effect until that URL update commits,
   preventing a transient old-range request in the new scope. Participant
   selection clears before a new-scope request. Consumers combining reset with
@@ -288,10 +291,11 @@ language and should be reused instead of ad hoc page-local CSS when possible:
 | `.skeleton-block` | Skeleton item radius/spacing bound to tokens, capped at `max-width: 100%` so fixed-width placeholders shrink with the page; `prefers-reduced-motion: reduce` disables Mantine shimmer via `useReducedMotion() → animate={false}` + `.skeleton-block` CSS |
 | `.skeleton-table-rows` | Grid for `PageSkeleton` table rows (`display:grid; gap:0.6rem`); shared by `table` and `tableRows` variants |
 | `.skeleton-lines` | Grid for the `PageSkeleton` `lines` variant (`display:grid; gap:0.5rem`) |
-| `.checkbox-row` | Flex row for a checkbox and its label (`display:flex; align-items:center; gap:0.6rem`) |
-| `.checkbox-row.align-start`, `.checkbox-row-text` | Checkbox with its label and hint stacked |
+| `.checkbox-row` | Clickable label at least 1.5rem high, with the checkbox aligned to the first text line |
+| `.checkbox-row-text` | Stacked text and hint beside the checkbox |
+| `.checkbox-target` | 1.5rem square label around a centred table checkbox whose accessible name identifies the row |
 | `.form-grid` | Two columns with a `1rem` gap. Stacks at viewport widths up to `768px`. |
-| `.form-grid.form-grid--fit` | Top-aligned fields wrap to fit the form. Minimum column width is `12.5rem` (`11.25rem` with `.form-grid--fit-compact`, `13.75rem` with `.form-grid--fit-wide`), capped at the form width. |
+| `.form-grid.form-grid--fit` | Fields wrap to fit the form. Other items start at the top. Minimum column width is `12.5rem` (`11.25rem` with `.form-grid--fit-compact`, `13.75rem` with `.form-grid--fit-wide`), capped at the form width. |
 | `.inline-form--narrow` | Caps an `.inline-form` holding one short control at 320px |
 | `.grid-span-full` | Full-width row inside `.form-grid` and other grids |
 | `.m-0`, `.mt-0`, `.mt-05`, `.mt-1`, `.mb-1`, `.mb-15` | Margin utilities; suffix is rem (`05` = 0.5, `15` = 1.5) |
@@ -324,6 +328,11 @@ type at 1.5 line height (native selects retain platform line-height behavior),
 (`[class*='mantine-']`, plus the input-type exclusions in `:where()`) so their state and section rules keep working. Native helpers (`label > small.muted`) use the shared
 helper size and line height.
 
+Adjacent single-line fields share rows for the label, control and messages.
+Wrap label text in a `span` and group multiple hints or errors in one
+`.field-messages` span. Use `.aligned-fields` on custom grids. Checkboxes,
+actions and multiline fields keep their own layout.
+
 Mantine defaults live in `frontend/src/lib/mantineTheme.ts`: `Input` box vars
 and `InputWrapper` label → input → description → error order, label/help type,
 label bottom margin, and conditional input offsets for descriptions/errors.
@@ -340,12 +349,11 @@ narrowly scoped; do not build a speculative size/variant framework.
 
 The base field rule sets `width: 100%`, which is written for text fields.
 Checkboxes, radios, file/range/color inputs, hidden inputs, input buttons, and
-multiple selects are excluded. Checkboxes and radios additionally have an
-explicit `width: auto` guard — without that guard a checkbox
-stretches across its flex row and pushes its own label to the far right, where
-it wraps (#490). Guarded by
-`frontend/tests/form-control-widths.test.ts`, which resolves the cascade in
-jsdom.
+multiple selects are excluded. Radios retain `width: auto`. Native checkboxes
+are 1.125rem squares with zero default margin and `flex: none` so the label
+cannot resize them (#490). Mantine inputs keep their own sizing. Preserve
+native states, keyboard operation and the global focus ring. Clicking anywhere
+in a row's `.checkbox-target` toggles only the checkbox.
 
 Tables additionally follow the operational contract introduced by the UI
 redesign: sticky `thead` with uppercase white kicker labels on `--brand-deep`, 44px row rhythm, row-hover on `var(--surface)`, and
@@ -377,6 +385,12 @@ scroll the table instead of squeezing its dates into tall rows.
 - Familiar Edit and Delete controls use a pencil or trash icon. The tooltip and
   accessible name match and identify the record when needed. Task-specific actions
   such as Test, Manage and Add metering point keep visible text.
+- Keep the translated name on the button or link. `ActionTooltip` shows a
+  visual copy on visible focus or non-touch hover without duplicating the
+  name or replacing a separate accessible description. The pointer can move
+  onto the label. Hovering a neighbour temporarily replaces the focused
+  label. F2 dismisses the label in place. Escape also dismisses it and stays
+  available to the enclosing control. Open menus suppress their trigger label.
 - Do not embed symbols such as `+` in translated button labels when the button already renders an icon.
 - Enabled Delete/Remove controls use the shared danger color in both rows and
   menus.
@@ -397,19 +411,22 @@ No Celery, integration, or backend workflow changes are introduced here.
 Frontend interaction rules relevant to async work:
 
 - `frontend/src/lib/useWriteScope.ts` owns the shared write lifetime for
-  Participants, Imports, tariff CRUD/versioning, metering-point actions and
-  billing-period invoice actions. `scope` identity changes with account ID,
-  selected community, write capability or the optional `scopeKey` (billing
-  passes the period); layout-effect cleanup revokes it on replacement/unmount.
+  Participants, Imports, tariff CRUD/versioning, metering-point actions,
+  community enable/disable in Settings and billing-period invoice actions.
+  `scope` identity changes with account ID, selected community, write capability
+  or the optional `scopeKey` (the billing period or the available Settings action).
+  Layout-effect cleanup revokes it on replacement/unmount.
   `isCurrent(scope)` gates local completion effects and retained callbacks;
   `assertWritable(scope)` rejects obsolete, read-only or unresolved-community
-  writes immediately before API dispatch, including queued mutations. Each
-  mutation carries the submitting scope in its variables; dispatch/error
-  callbacks read that scope rather than their latest render closure, because
-  React Query can replace pending mutation options on re-render. Only
-  operations that support an all-community context pass `false` as its second
-  argument (import deletion and unscoped metering management). Page-specific
+  writes immediately before API dispatch, including queued mutations. Guarded
+  writes carry the submitting scope in their variables. Dispatch and error
+  callbacks use that scope because React Query can replace pending mutation
+  options on re-render. Only import deletion and unscoped metering management
+  use `assertWritable(scope, false)` to allow an all-community context. Page-specific
   dialog resets and successful cache invalidation remain in the consumers.
+  Viewers can download invoice ZIPs. Within the same session, downloads keep
+  the original community and period and use the period start in the filename.
+  Download errors still surface after navigation.
 
 - A mutation must invalidate the page’s canonical query key(s) after success.
   Metering mutations retain their submitting community in mutation context:
@@ -454,9 +471,9 @@ URL edits preserve the hash). After a pathname change, `useRouteFocus`
 - it is a `REPLACE` before any user input or other navigation — a redirect while
   loading, such as a former participant's `/` → `/me/documents`.
 
-It runs in the shell after the page's own effects. Navigations run as
-transitions, so a lazy page's `h1` is present in the same commit. The `h1` is
-described by the eyebrow (`aria-describedby`), so focus also announces the
+Route focus runs after the page's own effects and waits for the mobile drawer
+to close. Navigations run as transitions, so a lazy page's `h1` is present in
+the same commit. The `h1` is described by the eyebrow (`aria-describedby`), so focus also announces the
 community and any scope note. The skip link also closes an open mobile drawer, then focuses `main`.
 `main` and the page `h1` show no outline when focused programmatically.
 
@@ -465,7 +482,7 @@ Every routed page names the browser tab: shell pages through `PageHeader`,
 verification and change, OAuth callback, magic-link and onboarding sign-in,
 public invoice, not found) by calling `useDocumentTitle` with the heading of
 their current state. The title is not reset on unmount; `index.html` keeps
-`OpenZEV` as the initial value.
+`openZEV` as the initial value.
 
 ### 7.2 Information architecture rules
 
@@ -504,7 +521,8 @@ use `scope="col"`. Interactive cells preserve focus and local state across reren
 Custom record tables use `components/tableSorting.tsx` for the same header,
 ARIA and focus behavior. `useTableSorting(data, accessors)` sorts raw numbers
 numerically and text with the UI locale's `Intl.Collator`, including natural
-number order (`Group 2` before `Group 10`). Missing/non-finite values stay last
+number order (`Group 2` before `Group 10`); `DataTable` columns use the same
+order by default (`useColumnSort`). In custom tables, missing/non-finite values stay last
 in either direction. Directional arrows appear only for active sorts and are
 hidden from accessible names; unsorted headings have no icon.
 Custom tables cycle through both directions and source order, one column at a
@@ -581,7 +599,7 @@ Current application:
   actions use text labels without decorative arrows.
 - `TariffsPage` uses category sections for `energy`, `grid_fees`, `levies`, and `metering`.
 - `MeteringChartPage` uses routed Chart, Quality and Import history tabs sharing one page instance (`/metering/chart`, `/metering/quality`, `/metering/imports`). Chart and Quality share the period selection; Imports hides these controls and does not request chart data. See `2026-03-community-and-access.md` §9.2.
-- The Templates hub renders all seven template editors as one standard tab strip with two labelled rows: PDF on one line, Email on the next, both left-bound via a fixed tag column — with no icons and no nested category/document tab bars. The active tab identifies the document; the editor does not repeat it as a heading.
+- The Templates hub renders the template editors as one standard tab strip with two labelled rows: PDF on one line, Email on the next, both left-bound via a fixed tag column — with no icons and no nested category/document tab bars. The active tab identifies the document; the editor does not repeat it as a heading.
 - Template editors use a shared source/status presentation. The persisted source badge and local unsaved cue are separate; platform resets require confirmation and ZEV email inheritance changes wait for the settings save.
 - Tab strips use `AppTabs` (the `.app-tabs` contract) and render their content as `AppTabs.Panel` inside the same root; hand-rolled tab strips and a raw Mantine `Tabs` import are not permitted.
 - `AdminSystemSettingsPage` uses the standard tab strip with panels in the same root; its tab remains query-based.
@@ -631,8 +649,9 @@ Rules:
 - Query keys: `queryKeys.tariffs.series(selectedZevId)` and `queryKeys.tariffs.dynamicSources()`; versions and periods are nested in the series response.
 - Structure:
   - the page actions in the header (`TariffActions`: import, overview PDF, the one primary New tariff)
-  - Current, Upcoming and a folded History, each a sheet with a table per category, in the order `energy`, `grid_fees`, `levies`, `metering`, the category named in the table's band
+  - Current, Upcoming and a folded Ended tariffs, each a sheet with a table per category, in the order `energy`, `grid_fees`, `levies`, `metering`, the category named in the table's band
   - a rate card like the tariff overview PDF: one row per tariff series with the name, energy type and note, a line per price band (applicability, price and unit) and its validity; narrow cards repeat each band as one unit with its own CHF; pricing explanations remain on the narrow bands, and partial percentage bases visibly say “incomplete base average”; the combined band column has a visually hidden header associated through `headers`; the row opens the detail pane on its displayed version
+  - [Validity by billing period](2026-10-tariff-split-view.md#41-validity-by-billing-period) below the tariff list
   - tariff periods, versions and actions (Edit included) in the detail pane, which also holds the forms: create, edit a version, schedule a price change, rename, duplicate, add or edit a band (no dialog opens over it; the dynamic source form is an inline section). Unsaved input is guarded for X, Cancel, Escape, Back, selecting another tariff or version, and reload (`useDraftGuard`)
 - Badges beside a tariff name are reserved for warnings (a gap, a failed price fetch); validity is plain text in the Valid column, and in the pane a version's standing and a band's name are plain text too, and a row whose version has ended sits on a grey ground. `tariffOverview` groups the series (the version in force; the nearest upcoming one; the newest ended one). `listedVersion` consumes the API’s newest-first order, choosing the current version, otherwise the nearest upcoming version, otherwise the newest expired version; the pane uses the same default when the URL has no explicit version. The `tariff` and `version` query parameters select the pane: opening from the list adds one history step, switching tariff or version replaces it, X takes the step back (or returns in place for a direct link), and a link to a tariff that no longer exists opens the list. A tariff's billing mode is told by its Applies and Unit cells rather than named (SPEC-2026-08 §15.3).
 - Tariff periods remain nested under the parent tariff rather than in a separate global table.
@@ -654,10 +673,11 @@ These pages define the current management-page reference set.
 
 - File: `frontend/src/pages/MeteringPointsPage.tsx`
 - Route: `/metering/points` (`/metering-points` stays as alias)
-- Query keys: `queryKeys.zev.participants(selectedZevId)`, `queryKeys.metering.points(selectedZevId)`, `queryKeys.metering.pointAssignments()` and `queryKeys.metering.qualityStatus(...)`.
+- Query keys: `queryKeys.zev.participants(selectedZevId)`, `queryKeys.metering.points(selectedZevId)`, `queryKeys.metering.pointAssignments({ zev_id: selectedZevId })` and `queryKeys.metering.qualityStatus(...)`.
 - Pattern: `ScopeGuard` mounts the query-owning view. `PageState` handles initial
   loading and errors. Cached list failures show a warning. The toolbar filters
-  meter cards with nested assignment rows. See [search and empty lists](2026-03-metering-point-management.md#88-search-and-empty-lists).
+  a table of meters with inline readings. A single earlier assignment stays
+  inline. Two or more use a searchable detail pane. See [search and empty lists](2026-03-metering-point-management.md#88-search-and-empty-lists).
 
 #### `InvoicesPage`
 
@@ -665,8 +685,8 @@ These pages define the current management-page reference set.
 - Route: `/billing/invoices` (`/invoices` stays as alias)
 - Query key: `['invoices', 'period-overview', selectedZevId, period.period_start, period.period_end]`
 - Pattern: compact period navigation and whole-period batch actions, followed
-  by counted row filters and four-column workflow rows. Narrow containers use
-  cards. Row actions are outlined; billing overflow triggers opt into
+  by search, counted workflow filters and four-column rows. Narrow containers
+  use cards. Row actions are outlined; billing overflow triggers opt into
   icon-only presentation. Shared billing behavior, URL reconciliation, async
   lifetime and read-only contracts are defined in
   [Invoice lifecycle §Frontend](2026-03-invoice-lifecycle-and-communication.md#frontend).
@@ -678,9 +698,9 @@ These pages define the current management-page reference set.
 - Query keys: readiness, readiness list, and attention
 - Pattern: setup guidance followed by period cards with primary actions and
   invoice alerts. Running periods are informational (`ended: false`). Native
-  period disclosures show issue text and one linked title per actionable
-  step. A separate, initially collapsed **Checked and complete**
-  disclosure holds the compact vertical OK/done checklist.
+  disclosures show [period details](2026-03-invoice-lifecycle-and-communication.md#94-manager-overview-and-billing-email-delivery)
+  without repeating actions from the summary. A separate, initially collapsed
+  **Checked and complete** disclosure holds the compact vertical OK/done checklist.
   Completed history uses exact-date rows with explicit
   **Open invoices** buttons, without repeated completed labels.
 
@@ -688,11 +708,13 @@ These pages define the current management-page reference set.
 
 - File: `frontend/src/pages/BillingEmailsPage.tsx`
 - Route: `/billing/emails`
-- Query key: selected-ZEV invoice list filtered to `approved,sent,paid`
-- Pattern: one labelled delivery-status select, latest-state badges, secondary **View
-  history** buttons, primary failed-delivery retry, and on-demand
-  `EmailLogsModal` history. Empty states are `EmptyState`: none emailed yet
-  (filter hidden), or none matching the filter (with **Show all**).
+- Query key: `queryKeys.invoices.list(selectedZevId, filters)` with
+  `{ status: 'approved,sent,paid' }` or `{ invoice_id }` for one invoice.
+- **View history** opens delivery attempts and offers **Retry** under the
+  [invoice retry rules](2026-03-invoice-lifecycle-and-communication.md#73-email-retry).
+  Hide the status select on an empty list and offer **Show all** for no
+  matches. For a single invoice show **Clear invoice filter** instead of
+  the select, even if the invoice is unavailable.
 
 #### `ImportsPage`
 
@@ -736,6 +758,8 @@ These pages define the current management-page reference set.
 
 ### Frontend
 
+- Browser CI runs mocked regressions against the production preview and
+  source fixtures against Vite dev. Seeded tests run separately.
 - Build and type checks: `npm run build`
 - Lint: `npm run lint`
 - `frontend/tests/data-table.test.ts`: zero/one-row headers, accessor sorting,
@@ -751,22 +775,25 @@ These pages define the current management-page reference set.
   `screenshots/table-sorting.spec.ts` exercises dashboard, invoice, document and
   numeric tariff sorting, plus metering-point URL sorting within the first building
   at 1440px and 400px, including console errors and page overflow.
+- `frontend/tests/form-control-widths.test.ts` checks native sizing and Mantine exclusions.
+- Browser checks cover read-only checkbox alignment (`page-anatomy.spec.ts`),
+  row selection and select-all (`metering-points.spec.ts`), and tariff import
+  targets (`import-language.spec.ts`).
 - `frontend/screenshots/field-geometry.spec.ts`: real-browser geometry, neutral
   border and label/helper spacing parity, native checkbox sizing, VAT and modal
   fields, calendar/autocomplete interaction above modals, keyboard focus,
   error/success/disabled states, icon insets, multiline height, and 400px layouts
   in English and German. The test-only `fixtures/field-states.tsx` mounts real
-  Mantine components with state props; it adds no product route. Run via
-  `npm run test:browser` against the development stack. Browser checks are
-  local validation; `pr-quality.yml` runs lint, tokens, unit tests and build.
+  Mantine components with state props and adds no product route. This spec
+  needs a seeded development stack and runs locally via `npm run test:browser`.
 - Locale parity: `npx vitest run tests/locale-parity.test.ts` — en/de/fr/it key-structure equality, no empty values, all leaves are strings, interpolation placeholders match
 - Dead i18n keys: `npx vitest run tests/dead-i18n-keys.test.ts` — every locale leaf is still referenced by source or tests
 - Retired scope copy: `npx vitest run tests/retired-scope-copy.test.ts` — prevents retired selection advice from returning.
 - Page primitives: `npx vitest run tests/page-primitives.test.ts` — notice roles, loading/error precedence and fallback text, initial/cached scope failures and retry, toolbar clusters, and toggle markup.
-- Browser behavior: `frontend/screenshots/page-anatomy.spec.ts`, via `npm run test:browser`, covers page states, scope transitions, retained drafts, keyboard filtering and narrow layouts. Fixtures validate scoped requests; removal scenarios explicitly allow old-scope requests during reconciliation, then require the remaining scope. Captured images are manual-review artifacts, not baseline comparisons.
+- Browser behavior: `frontend/screenshots/page-anatomy.spec.ts` covers page states, scope transitions, retained drafts, keyboard filtering and narrow layouts. Fixtures validate scoped requests; removal scenarios explicitly allow old-scope requests during reconciliation, then require the remaining scope. `page-layout.spec.ts` checks long German headers and narrow tile containers. Captures support manual review.
 - Shared pieces (UI patterns phase 2): `frontend/tests/form-modal.test.ts` (size classes, the dirty guard on X, Escape, scrim and footer Cancel, keep/discard, undone change, explicit `dirty`, `beforeunload`, router blocker), `tariff-draft-guard.test.ts` (the router-free and router halves of `useDraftGuard`), `disclosure.test.ts` and `app-tabs.test.ts` (class mapping, keyboard, refs, scrolling and observer cleanup); browser: `screenshots/app-shell.spec.ts` covers tab scrolling, template rows, bell placement and backdrop gutters. `screenshots/dialog-modality.spec.ts` asserts the guard over Mantine select and calendar controls.
 - Meter drafts: `frontend/tests/metering-draft-scope.test.ts` — dialog retention/reset, original-community cache invalidation after remount or navigation, and suppression after account/session cache resets.
-- Email history/retry: `frontend/tests/billing-email-history.test.ts` — request ordering, close/reopen, obsolete read/write completions across account/community changes, and the two empty states (nothing emailed yet, no match with **Show all**).
+- `frontend/tests/billing-email-history.test.ts` covers scope changes, stale responses, invoice filters, empty states and delayed retries.
 - Dialogs and paired charts: unit tests cover ownership and focus; browser tests cover inertness, popups, operation feedback, and chart sizing (`confirm-dialog`, `modal-stack`, `form-modal`, `typed-confirmation`, `dialog-behavior`, `dialog-modality`, `confirmation-operations`, `balance-chart-layout`).
 - Write lifetime: `frontend/tests/write-scope.test.ts` covers stable identity, StrictMode replay, account/community/capability changes and return transitions, unmount and explicit all-community writes. Consumer tests retain coverage for dialog resets and delayed completions; `imports-wizard.test.ts` also rejects queued upload/single-delete/bulk-delete dispatch after scope replacement.
 - Shared behavior: `billing-period-params.test.ts` covers calendar validation, canonical/legacy precedence, page defaults/minima, readiness, scope/interval reconciliation (including `align`: a carried-over range becomes the new community's whole period, a deep link within one community stays, a rejected link is replaced by the period shown), reload/back navigation, query/hash preservation and history policy. `invoice-presentation.test.ts` covers PDF states, missing-invoice rows, delivery annotation precedence, read-only rows, return context, cached failures and admin sorting/filtering/pagination. `screenshots/shared-page-behavior.spec.ts` checks period deep links, reload/back navigation, delayed interval data, routed tabs, Participants/Tariffs scope loading/failure/empty and cached-refresh states, console errors and desktop/400px layouts through the real app.
@@ -775,17 +802,19 @@ These pages define the current management-page reference set.
 
   | Test | Contract |
   |---|---|
-  | `invoice-row-filters.test.ts` | Shared issues, progress, local work and filter populations |
-  | `invoice-batch-bar.test.ts`, `invoices-page-filters.test.ts` | Filters, allowed recommendations and whole-period actions |
+  | `invoice-row-filters.test.ts` | Shared issues, progress, local work, searchable fields and filter populations |
+  | `invoice-batch-bar.test.ts`, `invoices-page-filters.test.ts` | Search and filter resets, focus, allowed recommendations and whole-period requests |
   | `invoice-row-layout.test.ts`, `invoice-actions-hook.test.ts` | Billing identity, navigation, menu and workflow actions; stale acceptance after period, community, account, write-access and A→B→A changes in one hook instance; queued-generation locking and Send all delivery polling |
+  | `invoice-actions-offline.test.ts` | Offline batch dispatch, pending row locks, approval feedback and cache refreshes, viewer ZIP downloads across period and session changes |
   | `invoice-email-lock.test.ts` | Real mutations with held-open requests: row and batch sends lock each other; a row send is followed through the overview, announced once, and dropped on a period change |
   | `billing-period-params.test.ts`, `billing-period-alignment.test.ts` | URL rejection, historical ranges and interval reconciliation |
   | `period-selector-compact.test.ts` | Named periods, accessible chevrons and exact dates |
-  | `screenshots/billing-presentation.spec.ts` | Four-language desktop/400px geometry, permissions, Issues filtering during a PDF retry, long identities with every issue, queued lifetimes, polling and the unfinished-work deadline notice (test-driven fake timers); run locally via `test:browser` |
+  | `screenshots/billing-email-history.spec.ts` | Focus, navigation, retry completion and read-only access with a mocked API in CI |
+  | `screenshots/billing-presentation.spec.ts` | Four-language desktop/400px geometry, permissions, batch approval during search, Issues filtering during a PDF retry, long identities with every issue, queued lifetimes, polling and the unfinished-work deadline notice (test-driven fake timers). |
 
 - Route accessibility: `npx vitest run tests/route-accessibility.test.ts` — skip link first and focusing `main` without a location change, one `main` without the top bar, no focus move on first render, query edits or a loading redirect, focus to the new `h1` after sidebar/in-page navigation, a first navigation that replaces history, Back and alias redirects, and retained focus on routed hub tabs, page-placed focus and open dialogs.
 - Document titles: `npx vitest run tests/document-title.test.ts` — page and scope format from the English templates, the scope note kept out of the title, no reset between pages. `tests/page-anatomy.test.ts` requires every routed page outside the embedded bodies and the `HomePage` dispatcher to render `PageHeader` or call `useDocumentTitle`.
-- Defaults and navigation accessibility in the browser: `frontend/screenshots/defaults-accessibility.spec.ts`, via `npm run test:browser` — skip link as the first tab stop (also from an open 400px drawer), focus and browser title after sidebar, lazy-page and Back navigation, routed Billing tabs keeping focus, 400px drawer navigation, the metering default (viewer total; participant with one, several or no meters) and the selected-community eyebrow for a multi-membership participant; the lazy-page case holds the page module until released. The shared fixture's `meterCount` sets metering points per community.
+- Defaults and navigation accessibility in the browser: `frontend/screenshots/defaults-accessibility.spec.ts` — skip link as the first tab stop (also from an open 400px drawer), focus and browser title after sidebar, lazy-page and Back navigation, routed Billing tabs keeping focus, 400px drawer navigation and focus return on Escape, the metering default (viewer total; participant with one, several or no meters) and the selected-community eyebrow for a multi-membership participant; the lazy-page case holds the page module until released. The shared fixture's `meterCount` sets metering points per community.
 - Raw readings access: `npx vitest run tests/raw-metering-table-access.test.ts` — without assignment access the table neither requests nor uses (cached) assignments, so no holder-dependent zero-consumption flag appears.
 - Retired CSS classes: `npx vitest run tests/retired-css-classes.test.ts` — classes with no rule must not survive in markup
 - Manual verification on the reference pages:

@@ -17,10 +17,11 @@ from invoices.models import (
     ContractIssue, Credit, CreditApplication, EmailLog, Invoice, InvoiceAccessToken, InvoiceItem, Payment,
 )
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
-from zev.models import AllocationMode, MeteringPointAssignment, Participant
+from zev.models import AllocationMode, MeteringPointAssignment
 
 from .exporters import ExportNotPossibleError, ExportResult
 from .participant_archive import MAX_DOCUMENTS, MAX_PDF_BYTES, ParticipantArchive, size_limit
+from .scope import exportable_participants
 
 MAX_ASSIGNMENTS = 500
 _CONTACT = (
@@ -44,7 +45,7 @@ _READINGS = ("assignment_id", "id", "metering_point_id", "timestamp", "energy_kw
 # Do not copy a pasted invitation, invoice link or credential from a plain text
 # field. Arbitrary JSON, party notes and mail templates/errors are excluded.
 _CREDENTIAL = re.compile(
-    r"https?://|/(?:join|i)/|[?&](?:s|token)=|\boz[vas]_[\w-]+|\bbearer\s+\S+"
+    r"https?://|/(?:join|i)/|[?&](?:s|token)=|\boz[a-z]_[\w-]+|\bbearer\s+\S+"
     r"|(?:password|passwort|mot de passe|secret|token|api[_ -]?key|authorization)\s*[:=]",
     re.I,
 )
@@ -305,9 +306,8 @@ def _documents(out, participant, own_invoice_ids, protected, protected_credits, 
 
 
 def _write(out, job):
-    participants = Participant.objects.filter(
-        pk=job.participant_id, zev_id=job.zev_id, party__zev_id=job.zev_id,
-    )
+    # Anonymisation may have committed between the worker check and this snapshot.
+    participants = exportable_participants(job.zev_id).filter(pk=job.participant_id)
     if participants.alias(size=Length("notes")).filter(size__gt=65_536).exists():
         raise size_limit()
     participant = participants.defer("party__notes").first()

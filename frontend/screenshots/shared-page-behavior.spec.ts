@@ -1,25 +1,35 @@
-import { expect, test } from '@playwright/test'
-import { mockApi, type ApiState } from './page-anatomy-fixtures'
+import { expect, test, type Page } from '@playwright/test'
+import { mockApi, refetchOnFocus, type ApiState } from './page-anatomy-fixtures'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
 
+function periodResponse(page: Page, endpoint: string, [from, to]: [string, string], scope: Record<string, string>) {
+  return page.waitForResponse(response => {
+    const { pathname, searchParams } = new URL(response.url())
+    return response.ok() && pathname.endsWith(endpoint) &&
+      searchParams.get('date_from') === from && searchParams.get('date_to') === to &&
+      Object.entries(scope).every(([key, value]) => searchParams.get(key) === value)
+  }).then(response => response.finished())
+}
+
 test('dashboard custom period links survive reload/back and edits retain query/hash', async ({ page }, testInfo) => {
-  const state: ApiState = { period: ['2026-02-12', '2026-03-14'] }
+  const state = { period: ['2026-02-12', '2026-03-14'] } satisfies ApiState
   const errors = await mockApi(page, state)
   const first = '/dashboard?period_start=2026-02-12&period_end=2026-03-14&source=bookmark#balance'
-  await page.goto(first)
+  const summary = () => periodResponse(page, '/dashboard-summary/', state.period, { zev_id: '42' })
+  await Promise.all([summary(), page.goto(first)])
   await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 → 14.03.2026')
-  await page.reload()
+  await Promise.all([summary(), page.reload()])
   await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 → 14.03.2026')
   state.period = ['2026-04-01', '2026-04-30']
-  await page.goto('/dashboard?period_start=2026-04-01&period_end=2026-04-30')
+  await Promise.all([summary(), page.goto('/dashboard?period_start=2026-04-01&period_end=2026-04-30')])
   await expect(page.locator('.period-selector-range')).toHaveText('01.04.2026 → 30.04.2026')
   state.period = ['2026-02-12', '2026-03-14']
-  await page.goBack()
+  await Promise.all([summary(), page.goBack()])
   await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 → 14.03.2026')
   await page.locator('.period-selector-trigger').click()
   state.period = ['2026-10-01', '2026-10-31']
-  await page.getByRole('button', { name: 'Current period', exact: true }).click()
+  await Promise.all([summary(), page.getByRole('button', { name: 'Current period', exact: true }).click()])
   await expect(page).toHaveURL(/period_start=2026-10-01&period_end=2026-10-31&source=bookmark#balance$/)
   for (const width of [1440, 400]) {
     await page.setViewportSize({ width, height: 900 })
@@ -32,27 +42,31 @@ test('dashboard custom period links survive reload/back and edits retain query/h
 })
 
 test('legacy chart links resolve their meter before requesting data and survive tabs', async ({ page }) => {
-  const state: ApiState = { populated: true, period: ['2026-02-12', '2026-03-14'], qualityPeriod: ['2026-02-12', '2026-03-14'] }
+  const state = { populated: true, period: ['2026-02-12', '2026-03-14'], qualityPeriod: ['2026-02-12', '2026-03-14'] } satisfies ApiState
   const errors = await mockApi(page, state)
-  await page.goto('/metering/chart?from=2026-02-12&to=2026-03-14&metering_point=mp42&quality_severity=red#readings')
+  const readings = () => Promise.all(['/chart-data/', '/raw-data/', '/held-readings/'].map(endpoint =>
+    periodResponse(page, endpoint, state.period, { metering_point: 'mp42' })))
+  const link = '/metering/chart?from=2026-02-12&to=2026-03-14&metering_point=mp42&quality_severity=red#readings'
+  await Promise.all([readings(), page.goto(link)])
   const meter = page.getByRole('combobox', { name: 'Metering Point *', exact: true })
   await expect(meter).toHaveValue('mp42')
   await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 → 14.03.2026')
   await page.getByRole('tab', { name: 'Data Quality', exact: true }).click()
   await expect(page).toHaveURL(/\/metering\/quality\?from=2026-02-12&to=2026-03-14&metering_point=mp42&quality_severity=red#readings$/)
-  await page.getByRole('tab', { name: 'Charts', exact: true }).click()
+  await Promise.all([readings(), page.getByRole('tab', { name: 'Charts', exact: true }).click()])
   await expect(meter).toHaveValue('mp42')
   await page.locator('.period-selector-trigger').click()
   state.period = ['2026-10-01', '2026-10-31']
-  await page.getByRole('button', { name: 'Current period', exact: true }).click()
+  await Promise.all([readings(), page.getByRole('button', { name: 'Current period', exact: true }).click()])
   const url = new URL(page.url())
   expect(url.searchParams.has('from')).toBe(false)
   expect(url.searchParams.has('to')).toBe(false)
   expect(url.searchParams.get('metering_point')).toBe('mp42')
   expect(url.searchParams.get('quality_severity')).toBe('red')
   expect(url.hash).toBe('#readings')
-  await page.reload()
+  await Promise.all([readings(), page.reload()])
   await expect(meter).toHaveValue('mp42')
+  await expect(page.locator('.period-selector-range')).toHaveText('01.10.2026 → 31.10.2026')
   expect(errors).toEqual([])
 })
 
@@ -73,7 +87,8 @@ test('invoices await interval data and keep historical periods below the aligned
   await expect(page.locator('.skeleton-block').first()).toBeVisible()
   expect(overviewCalls).toEqual([])
   release()
-  await expect(page.locator('tbody tr')).toHaveCount(1)
+  const invoiceRows = page.locator('.invoice-rows tbody tr')
+  await expect(invoiceRows).toHaveCount(1)
   await expect(page.locator('.period-selector-range')).toHaveText('15.02.2026 → 28.02.2026')
   await expect(page.getByRole('button', { name: 'Previous period', exact: true })).toBeDisabled()
   await page.getByRole('tab', { name: 'Emails', exact: true }).click()
@@ -83,7 +98,7 @@ test('invoices await interval data and keep historical periods below the aligned
   await expect(page.locator('main h1')).toHaveCount(1)
   for (const width of [1440, 400]) {
     await page.setViewportSize({ width, height: 900 })
-    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await expect(invoiceRows).toHaveCount(1)
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: testInfo.outputPath(`billing-historical-${width}.png`), fullPage: true, animations: 'disabled' })
   }
@@ -112,14 +127,16 @@ test('scope switches clear invalid meters and participants before their next req
   state.preferred = '42'
   state.expectedScope = '42'
   await page.goto('/dashboard?period_start=2026-02-12&period_end=2026-03-14#balance')
-  const participant = page.getByRole('combobox', { name: 'Participant', exact: true })
-  await participant.selectOption('p42')
-  await expect(participant).toHaveValue('p42')
+  const participant = page.getByRole('group', { name: 'Participant', exact: true })
+  const selected = participant.getByRole('radio', { name: 'Participant 42' })
+  await participant.getByText('Participant 42', { exact: true }).click()
+  await expect(selected).toBeChecked()
   await page.locator('main .community-switch').click()
   state.period = ['2026-10-01', '2026-10-31']
   state.expectedScope = '43'
   await page.getByRole('menuitem', { name: 'Other ZEV' }).click()
-  await expect(participant).toHaveValue('')
+  await expect(participant.getByRole('radio', { name: 'All participants' })).toBeChecked()
+  await expect(selected).toHaveCount(0)
   await expect(page.locator('.period-selector-range')).toHaveText('01.10.2026 → 31.10.2026')
   await expect(page.locator('main .eyebrow').first()).toHaveText('Other ZEV')
   expect(new URL(page.url()).hash).toBe('#balance')
@@ -179,12 +196,7 @@ test('the meter-list retry disables while a cached list refetches', async ({ pag
   await expect(meter).toHaveValue('__zev_total__')
   state.endpoint = '/zev/metering-points/'
   state.failed = true
-  await page.evaluate(() => {
-    for (const value of ['hidden', 'visible']) {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-      window.dispatchEvent(new Event('visibilitychange'))
-    }
-  })
+  await refetchOnFocus(page)
   const warning = page.locator('main .warning-banner')
   await expect(warning).toBeVisible({ timeout: 20_000 })
   let release!: () => void
@@ -198,10 +210,12 @@ test('the meter-list retry disables while a cached list refetches', async ({ pag
 })
 
 test('a quality row jumps to its meter chart with consistent identities', async ({ page }) => {
-  const state: ApiState = { populated: true, period: ['2026-10-01', '2026-10-31'], qualityPeriod: ['2026-10-01', '2026-10-31'] }
+  const state = { populated: true, period: ['2026-10-01', '2026-10-31'], qualityPeriod: ['2026-10-01', '2026-10-31'] } satisfies ApiState
   const errors = await mockApi(page, state)
   await page.goto('/metering/quality?period_start=2026-10-01&period_end=2026-10-31')
+  const raw = periodResponse(page, '/raw-data/', state.period, { metering_point: 'mp42' })
   await page.getByRole('button', { name: 'MP-42', exact: true }).click()
+  await raw
   await expect(page).toHaveURL(/\/metering\/chart\?.*metering_point=mp42/)
   const meter = page.getByRole('combobox', { name: 'Metering Point *', exact: true })
   await expect(meter).toHaveValue('mp42')
@@ -215,27 +229,34 @@ test('an invoice deletion dialog does not survive a community switch', async ({ 
     preferred: '42',
     zevs: [{ id: '42', name: 'Review ZEV' }, { id: '43', name: 'Other ZEV' }],
     invoicePeriod: ['2026-09-01', '2026-09-30'],
+    periodRows: [{
+      participant_id: 'p42', participant_name: 'Participant A', participant_kind: 'person', participant_name_addition: '',
+      participant_valid_from: '2026-01-01', participant_valid_to: null, party_id: 'party-42', metering_point_labels: [],
+      invoice: {
+        id: '1', invoice_number: 'R-1', zev: '42', zev_name: 'Review ZEV', participant: 'p42', participant_name: 'Participant A',
+        period_start: '2026-09-01', period_end: '2026-09-30', status: 'draft', total_chf: '10.00',
+        pdf_url: null, allowed_actions: ['approve', 'delete'],
+      },
+      generation_eligibility: null, metering_data_complete: true,
+      metering_points_total: 1, metering_points_with_data: 1, missing_meter_ids: [],
+    }],
   }
   const errors = await mockApi(page, state)
   await page.goto('/billing/invoices?period_start=2026-09-01&period_end=2026-09-30')
-  await expect(page.locator('tbody tr')).toHaveCount(1)
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(1)
+  await page.locator('.invoice-rows').getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Delete invoice', exact: true }).click()
   await expect(page.getByText('Delete Invoice', { exact: true })).toBeVisible()
   // The modal overlay blocks the sidebar, so reconcile by removing the
   // selected community and refetching on focus — the dialog must not survive.
+  state.periodRows = undefined
   state.transitionScope = '42'
   state.zevs = [{ id: '43', name: 'Other ZEV' }]
   const loaded = page.waitForResponse(response =>
     new URL(response.url()).pathname.endsWith('/invoices/invoices/period-overview/') &&
     response.status() === 200 &&
     new URL(response.url()).searchParams.get('zev_id') === '43', { timeout: 30_000 })
-  await page.evaluate(() => {
-    for (const value of ['hidden', 'visible']) {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-      window.dispatchEvent(new Event('visibilitychange'))
-    }
-  })
+  await refetchOnFocus(page)
   await loaded
   await expect(page.locator('main .eyebrow').first()).toHaveText('Other ZEV')
   await expect(page.getByText('Delete Invoice', { exact: true })).toHaveCount(0)
@@ -287,13 +308,7 @@ test('my documents keep narrow keyboard focus when the selected type disappears'
   await expect(page.locator('.doc-card')).toHaveText(/Contrat solaire/)
 
   documents = [notice]
-  await page.evaluate(() => {
-    // Trigger the refetch that TanStack Query runs when the user returns to the page.
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
-    window.dispatchEvent(new Event('visibilitychange'))
-    Reflect.deleteProperty(document, 'visibilityState')
-    window.dispatchEvent(new Event('visibilitychange'))
-  })
+  await refetchOnFocus(page)
   const all = page.getByRole('button', { name: 'Tous 1', exact: true })
   await expect(contractTab).toHaveCount(0)
   await expect(all).toBeFocused()
@@ -317,16 +332,13 @@ for (const [path, button, title] of [
     const errors = await mockApi(page, state)
     await page.goto(path)
     await page.getByRole('button', { name: button, exact: true }).click()
-    await expect(page.getByRole('dialog')).toContainText(title)
+    const draft = page.getByRole(path === '/tariffs' ? 'region' : 'dialog', { name: title, exact: true })
+    await expect(draft).toBeVisible()
     state.transitionScope = '42'
     state.zevs = [{ id: '43', name: 'Other ZEV' }]
-    await page.evaluate(() => {
-      for (const value of ['hidden', 'visible']) {
-        Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-        window.dispatchEvent(new Event('visibilitychange'))
-      }
-    })
+    await refetchOnFocus(page)
     await expect(page.locator('main .eyebrow').first()).toHaveText('Other ZEV')
+    await expect(draft).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('button', { name: button, exact: true })).toBeEnabled()
     for (const width of [1440, 400]) {
@@ -446,16 +458,11 @@ for (const [path, endpoint, body] of [
     await page.goto(path)
     await expect(page.locator(body)).toBeVisible()
     await page.getByRole('button', { name: path === '/participants' ? 'New Participant' : 'New Tariff', exact: true }).click()
-    const draft = page.getByRole('dialog')
+    const draft = path === '/tariffs' ? page.getByRole('region', { name: 'Create Tariff' }) : page.getByRole('dialog')
     const name = draft.getByRole('textbox').first()
     await name.fill('Retained draft')
     state.scopeFailed = true
-    await page.evaluate(() => {
-      for (const value of ['hidden', 'visible']) {
-        Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-        window.dispatchEvent(new Event('visibilitychange'))
-      }
-    })
+    await refetchOnFocus(page)
     await expect(page.locator('main .warning-banner')).toBeVisible({ timeout: 20_000 })
     await expect(page.locator(body)).toBeVisible()
     await expect(name).toHaveValue('Retained draft')

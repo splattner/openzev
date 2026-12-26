@@ -1,9 +1,10 @@
 """
-OpenZEV Django settings.
+openZEV Django settings.
 All sensitive values are read from environment variables (or a .env file).
 """
 from pathlib import Path
 import environ
+from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
 from config.logging import logging_config
 
@@ -19,6 +20,9 @@ _INSECURE_SECRET_KEY = "change-me-in-production-use-a-long-random-string"
 SECRET_KEY = env("SECRET_KEY", default=_INSECURE_SECRET_KEY)
 DEBUG = env("DEBUG")
 ADMIN_ENABLED = env.bool("DJANGO_ADMIN_ENABLED", default=DEBUG)
+# Potentially unsafe in production: Swagger UI and ReDoc run the latest scripts from
+# a public CDN on the app's origin, where they could act as whoever is signed in.
+API_DOCS_ENABLED = env.bool("API_DOCS_ENABLED", default=DEBUG)
 # OAuth token/userinfo endpoints must resolve to public addresses unless an operator opts in (e.g. an in-cluster Keycloak).
 OAUTH_ALLOW_PRIVATE_HOSTS = env.bool("OAUTH_ALLOW_PRIVATE_HOSTS", default=DEBUG)
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
@@ -42,6 +46,11 @@ LOGGING = logging_config(
     output=env("LOG_FORMAT", default=None),
 )
 
+# Each private listener validates its own address.
+METRICS_ENABLED = env("METRICS_ENABLED", default="false").lower() in {"1", "true", "yes", "on"}
+METRICS_PORT = env("METRICS_PORT", default="9100")
+METRICS_PATH = env("METRICS_PATH", default="/metrics")
+
 # ── Applications ─────────────────────────────────────────────────────────────
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -56,7 +65,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "drf_spectacular",
     "django_celery_beat",
-    # OpenZEV apps
+    # openZEV apps
     "accounts",
     "zev",
     "tariffs",
@@ -196,6 +205,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # ── Django REST Framework ─────────────────────────────────────────────────────
 REST_FRAMEWORK = {
+    "EXCEPTION_HANDLER": "config.api_errors.api_exception_handler",
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "accounts.authentication.CookieJWTAuthentication",
         "accounts.authentication.ApiKeyAuthentication",
@@ -218,6 +228,7 @@ REST_FRAMEWORK = {
         "live_push": env("LIVE_PUSH_THROTTLE_RATE", default="900/hour"),
         # Per user or API key on the live read endpoints: one request every 5 s.
         "live_read": env("LIVE_READ_THROTTLE_RATE", default="720/hour"),
+        "price_feed": env("PRICE_FEED_THROTTLE_RATE", default="240/hour"),
         # Per analytics token; a Grafana dashboard refreshing a handful of panels every 30 s needs ~600/hour.
         "analytics_token": env("ANALYTICS_TOKEN_THROTTLE_RATE", default="1200/hour"),
         "auth_login": env("AUTH_LOGIN_THROTTLE_RATE", default="40/hour"),
@@ -279,16 +290,13 @@ SIMPLE_JWT = {
 # that never expire by default (not recommended).
 API_KEY_DEFAULT_EXPIRY_DAYS = env.int("API_KEY_DEFAULT_EXPIRY_DAYS", default=365)
 # How stale ``last_used_at`` may be before it is rewritten. Bounds the write
-# amplification of key authentication; see ApiKeyAuthentication._touch.
+# amplification of key authentication; see accounts.api_keys.touch_last_used.
 API_KEY_LAST_USED_RESOLUTION = timedelta(
     minutes=env.int("API_KEY_LAST_USED_RESOLUTION_MINUTES", default=5)
 )
 
-# ── Analytics dataset (SPEC-2026-analytics-dataset-api) ──────────────────────
-# The dataset is computed per request from the allocation read model, so its cost
-# grows with the readings scanned. Past this many readings in the requested ZEV
-# and range the request is refused with a hint to narrow it, rather than tying up
-# a worker; the hourly fact table that lifts the limit is a follow-up.
+# Analytics computes allocations per request. Limit the readings scanned
+# independently of the number of rows returned (SPEC-2026-analytics-dataset-api).
 ANALYTICS_MAX_READINGS = env.int("ANALYTICS_MAX_READINGS", default=300_000)
 # Output rows per request (JSON or CSV).
 ANALYTICS_MAX_ROWS = env.int("ANALYTICS_MAX_ROWS", default=200_000)
@@ -368,7 +376,7 @@ SOLAR_MANAGER_BASE_URL = env("SOLAR_MANAGER_BASE_URL", default="https://cloud.so
 # a mismatch makes every passkey ceremony fail with an opaque browser error,
 # which accounts.checks.webauthn_rp_configured warns about outside DEBUG.
 WEBAUTHN_RP_ID = env("WEBAUTHN_RP_ID", default="localhost")
-WEBAUTHN_RP_NAME = env("WEBAUTHN_RP_NAME", default="OpenZEV")
+WEBAUTHN_RP_NAME = env("WEBAUTHN_RP_NAME", default="openZEV")
 WEBAUTHN_ORIGIN = env("WEBAUTHN_ORIGIN", default="http://localhost:5173")
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
@@ -377,14 +385,16 @@ CORS_ALLOWED_ORIGINS = env.list(
     default=["http://localhost:5173", "http://localhost:3000"],
 )
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = (*default_headers, "content-range", "x-chunk-sha256")
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=CORS_ALLOWED_ORIGINS)
 
 # ── DRF Spectacular (OpenAPI) ─────────────────────────────────────────────────
 SPECTACULAR_SETTINGS = {
-    "TITLE": "OpenZEV API",
-    "DESCRIPTION": "REST API for the OpenZEV (v)ZEV billing platform",
+    "TITLE": "openZEV API",
+    "DESCRIPTION": "REST API for the openZEV (v)ZEV billing platform",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {"InvoiceStatus": "invoices.models.InvoiceStatus"},
 }
 
 # ── Email ─────────────────────────────────────────────────────────────────────
@@ -402,6 +412,7 @@ EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=20)
 EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="openzev@example.com")
+JOB_FAILURE_ALERT_EMAIL = env("JOB_FAILURE_ALERT_EMAIL", default="").strip(" \t")
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
 
 # ── Cache ─────────────────────────────────────────────────────────────────────
@@ -419,8 +430,11 @@ CACHES = {
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TIMEZONE = TIME_ZONE
-CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
+CELERY_BEAT_SCHEDULER = "config.scheduler:MonitoredDatabaseScheduler"
+# Operator-owned endpoint references. Secret material stays in worker-mounted files.
+SDAT_TRANSPORTS = env.json("SDAT_TRANSPORTS", default={})
 CELERY_BEAT_SCHEDULE = {
+    "sweep-sdat-intakes": {"task": "metering.tasks.sweep_sdat_intakes", "schedule": 60.0},
     "cleanup-expired-oauth-tokens": {
         "task": "accounts.tasks.cleanup_expired_oauth_tokens",
         "schedule": 300.0,
@@ -428,6 +442,11 @@ CELERY_BEAT_SCHEDULE = {
     "cleanup-expired-export-jobs": {
         "task": "exports.tasks.sweep_export_jobs",
         "schedule": 3600.0,
+    },
+    # Invoice PDFs, emails and batches whose worker was killed.
+    "sweep-interrupted-invoice-jobs": {
+        "task": "invoices.tasks.sweep_interrupted_invoice_jobs",
+        "schedule": 600.0,
     },
     # Every four hours, not daily: endpoints may publish day-ahead prices or
     # republish the current day at different times, so there is no one moment

@@ -27,6 +27,14 @@ export function formatUtcIsoDate(date: Date): string {
     return `${year}-${month}-${day}`
 }
 
+/** Date.parse handles offsets but drops the server's sub-millisecond digits. */
+export function compareTimestamps(a: string, b: string) {
+    const milliseconds = Date.parse(a) - Date.parse(b)
+    if (milliseconds !== 0) return milliseconds
+    const micros = (value: string) => Number((value.match(/\.(\d+)/)?.[1] ?? '').padEnd(6, '0'))
+    return micros(a) - micros(b)
+}
+
 /**
  * The timezone every civil date and wall-clock time is shown in (ADR 0026).
  *
@@ -135,9 +143,14 @@ export function businessDayStartMs(isoDate: string): number {
     return utcMidnight - businessOffsetMs(estimate)
 }
 
+/** `YYYY-MM-DD` moved by whole days; calendar arithmetic in UTC, so no DST shifts it. */
+export function shiftIsoDate(isoDate: string, days: number): string {
+    return formatUtcIsoDate(new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * 86_400_000))
+}
+
 /** The civil date after a `YYYY-MM-DD` date. */
 export function nextIsoDate(isoDate: string): string {
-    return formatUtcIsoDate(new Date(Date.parse(`${isoDate}T00:00:00Z`) + 86_400_000))
+    return shiftIsoDate(isoDate, 1)
 }
 
 /**

@@ -149,6 +149,7 @@ describe('filterAndRankQualityRows', () => {  const mp = (id: string, severity: 
     severity,
     data_completeness: severity === 'green' ? 100 : severity === 'yellow' ? 50 : 0,
     days_with_data: 0,
+    partial_days: 0,
     total_days: 0,
     gaps: [],
     unassigned_days: 0,

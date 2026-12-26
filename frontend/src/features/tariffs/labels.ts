@@ -1,6 +1,6 @@
-import type { TariffInput } from '../../types/api'
+import type { TariffBillingMode } from '../../types/api'
 
-export const FIXED_PRICE_LABELS: Partial<Record<TariffInput['billing_mode'], string>> = {
+export const FIXED_PRICE_LABELS: Partial<Record<TariffBillingMode, string>> = {
   monthly_fee: 'pages.tariffs.form.monthlyFee',
   yearly_fee: 'pages.tariffs.form.yearlyFee',
   per_metering_point_monthly_fee: 'pages.tariffs.form.mpMonthlyFee',

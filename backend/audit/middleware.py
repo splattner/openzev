@@ -4,6 +4,7 @@ from time import monotonic
 from config.client_ip import client_ip
 from config.log_context import LogContext, correlation_key, current_context
 from config.logging import log_access
+from config.workload_metrics import record_response
 
 from .constants import REQUEST_ID_PATTERN
 
@@ -30,6 +31,9 @@ class AuditRequestContextMiddleware:
         start = monotonic()
         try:
             response = self.get_response(request)
+            seconds = monotonic() - start
+            if hasattr(response, "status_code"):
+                record_response(request, response, seconds)
             # WSGIRequest.META is the server's environ. Gunicorn writes access
             # logs after our context has been reset, including for streaming responses.
             fields = context.fields()
@@ -37,7 +41,7 @@ class AuditRequestContextMiddleware:
             if "gunicorn.socket" in request.META:
                 request.META["openzev.access"] = fields
             elif hasattr(response, "status_code"):
-                log_access("openzev.access", fields, request.method, response.status_code, monotonic() - start)
+                log_access("openzev.access", fields, request.method, response.status_code, seconds)
             return response
         finally:
             current_context.reset(token)

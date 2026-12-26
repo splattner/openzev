@@ -61,6 +61,12 @@ async function click(node: HTMLButtonElement) {
 }
 
 describe('invoice correction resolution', () => {
+    it('does not preview or offer a replacement after anonymisation', async () => {
+        const { container } = await mount({ ...base, status: 'cancelled', participant_anonymized_at: '2026-03-01T12:00:00Z' })
+        expect(api.preview).not.toHaveBeenCalled()
+        expect(container.querySelector('button')).toBeNull()
+    })
+
     it('replaces an unpaid issued invoice with one confirmation and one request', async () => {
         const replacement = { ...base, id: 'inv-2', status: 'draft', needs_data_review: false }
         api.replace.mockResolvedValue(replacement)
@@ -141,6 +147,18 @@ describe('invoice correction resolution', () => {
         expect(setSelectedZevId).toHaveBeenCalledExactlyOnceWith(base.zev)
         expect(JSON.parse(container.querySelector('output')!.textContent!).pathname).toBe('/tariffs')
         expect(api.replace).not.toHaveBeenCalled()
+    })
+
+    it('names both overlapping feed-in tariffs and the affected date in the preview', async () => {
+        api.preview.mockRejectedValue({ isAxiosError: true, response: { data: {
+            code: 'premium_base_overlap', tariff_name: 'Premium', other_name: 'Export', overlap_from: '2026-02-07',
+        } } })
+        const { container } = await mount()
+        expect(container.textContent).toContain('pages.invoices.messages.premiumBaseOverlap')
+        expect(container.textContent).toContain('"tariff":"Premium"')
+        expect(container.textContent).toContain('"other":"Export"')
+        expect(container.textContent).toContain(formatDateTime('2026-02-07'))
+        expect(button('pages.invoices.emptyState.tariffsAction', container)).toBeTruthy()
     })
 
     it('shows the first price change in the preview and links to reading imports for the invoice community', async () => {

@@ -19,7 +19,6 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import {
     approveAllInvoices,
-    approveInvoice,
     deleteInvoice,
     downloadAllPdfs,
     generateAllPdfs,
@@ -31,33 +30,36 @@ import {
     sendAllInvoices,
     sendInvoiceEmail,
 } from '../../lib/api/invoices'
+import { invoiceErrorText } from './paymentReference'
 import { formatApiError, invoiceNotReplaceablePayload } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { downloadBlob } from '../../lib/downloadBlob'
 import { useAppSettings } from '../../lib/appSettings'
+import { useAuth } from '../../lib/auth'
 import { useToast } from '../../lib/toast'
 import { useWriteScope } from '../../lib/useWriteScope'
 import type { GenerationTargets } from './pdfWatch'
-import { isHistoricalDraft, liveInvoice, type InvoiceRowWork } from './invoiceRowState'
+import { isDeliveryUnknown, isHistoricalDraft, liveInvoice, type InvoiceRowWork } from './invoiceRowState'
 import { getLatestEmailLog } from './emailLogs'
 import { useEmailDelivery } from './useEmailDelivery'
 import { refreshAfterInvoiceDelete } from './refreshInvoiceViews'
 import { invoiceRowCounts } from './invoiceRowFilters'
 import { formatInvoiceTariffProblem, invoiceTariffProblem, type InvoiceTariffProblem } from './invoiceTariffProblem'
 import { isAllowed, isPartlyPaid, nextInvoiceWorkflowAction } from './invoiceStatus'
-import { useInvoicePayment } from './useInvoicePayment'
+import { useInvoiceApproval, useInvoicePayment } from './useInvoiceWrite'
 import type { ActionMenuItem } from '../../components/ActionMenu'
 import type { InvoicePeriodParticipantRow } from '../../types/api'
 
-/** Send all queues approved invoices that have a recipient. */
+/** Send all queues approved invoices that have a recipient and were not possibly delivered already. */
 function isSendable(row: InvoicePeriodParticipantRow): boolean {
-    return row.invoice?.status === 'approved' && !!row.participant_email
+    return row.invoice?.status === 'approved' && !!row.participant_email && !isDeliveryUnknown(row.invoice)
 }
 
 export function useInvoiceActions({
     selectedZevId,
     period,
     rows,
+    onEmailHistory,
     onDeleteClick,
     onRecordPaymentClick,
     onPdfQueued,
@@ -73,6 +75,7 @@ export function useInvoiceActions({
     canGenerate?: boolean
     canWrite?: boolean
     accountId?: number
+    onEmailHistory: (invoiceId: string) => void
     onDeleteClick: (invoiceId: string) => void
     onRecordPaymentClick: (invoiceId: string) => void
     /** Called when an action queued PDF work the operator should see arrive. */
@@ -83,6 +86,7 @@ export function useInvoiceActions({
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
     const { settings } = useAppSettings()
+    const { isCurrentSession } = useAuth()
 
     const writeScope = useWriteScope({
         selectedZevId,
@@ -90,7 +94,7 @@ export function useInvoiceActions({
         accountId,
         canWrite,
     }, t('common.error'))
-    const { scope, isCurrent } = writeScope
+    const { scope, isCurrent, assertWritable } = writeScope
 
     const [tariffProblem, setTariffProblem] = useState<(InvoiceTariffProblem & { scope: typeof scope }) | null>(null)
 
@@ -175,19 +179,11 @@ export function useInvoiceActions({
             pushToast(t('pages.invoices.messages.pdfGenerated'), 'success')
             invalidatePeriodOverview()
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoices.messages.generatePdfFailed')), 'error'),
+        onError: (error) => pushToast(invoiceErrorText(t, error, t('pages.invoices.messages.generatePdfFailed')), 'error'),
     })
 
-    const approveMutation = useMutation({
-        mutationFn: approveInvoice,
-        onSuccess: () => {
-            pushToast(t('pages.invoices.messages.approved'), 'success')
-            invalidatePeriodOverview()
-            invalidateInvoicesList()
-            invalidateCockpit()
-        },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoices.messages.approveFailed')), 'error'),
-    })
+    const approveMutation = useInvoiceApproval(writeScope, id =>
+        rows.some(row => row.invoice?.id === id && !isHistoricalDraft(row) && nextInvoiceWorkflowAction(row.invoice) === 'approve'))
 
     const deleteMutation = useMutation({
         mutationFn: deleteInvoice,
@@ -229,98 +225,140 @@ export function useInvoiceActions({
 
     // ── Batch mutations ──────────────────────────────────────────────
 
-    const batchPayload = { zev_id: selectedZevId, period_start: period.period_start, period_end: period.period_end }
+    // React Query can replace callbacks while offline. Capture the request and refreshes together.
+    const batch = {
+        scope, isCurrentSession, invalidatePeriodOverview, invalidateCockpit,
+        payload: { zev_id: selectedZevId, period_start: period.period_start, period_end: period.period_end },
+    }
+    type Batch = typeof batch
+
+    function writablePayload(submitted: Batch) {
+        assertWritable(submitted.scope)
+        if (!submitted.isCurrentSession()) throw new Error(t('common.error'))
+        return submitted.payload
+    }
+
+    function isCurrentBatch(submitted: Batch) {
+        return submitted.isCurrentSession() && isCurrent(submitted.scope)
+    }
+
+    function refreshBatch(submitted: Batch) {
+        if (!submitted.isCurrentSession()) return
+        submitted.invalidatePeriodOverview()
+        submitted.invalidateCockpit()
+        const keys = queryKeys.invoices
+        for (const queryKey of [keys.listsForZev(submitted.payload.zev_id), keys.platformLists(), keys.mine()]) {
+            void queryClient.invalidateQueries({ queryKey })
+        }
+    }
+
+    const batchError = (fallback: string) => (error: unknown, submitted: Batch) => {
+        if (isCurrentBatch(submitted)) pushToast(formatApiError(error, fallback), 'error')
+    }
+
     const generationCandidates = rows.filter(row => row.generation_eligibility?.state === 'eligible')
     const replacements = generationCandidates.filter(row => liveInvoice(row)).length
     const missing = generationCandidates.length - replacements
 
     const generateAllMutation = useMutation({
-        mutationFn: () => generateInvoicesForZev(batchPayload),
-        onMutate: () => {
-            setTariffProblem(null)
-            return {
-                scope,
-                queryKey: periodOverviewInvalidationKey,
-                targets: new Map(generationCandidates.map(row => [row.participant_id, row.invoice?.id ?? null])),
-            }
+        mutationFn: (submitted: Batch) => generateInvoicesForZev(writablePayload(submitted)),
+        onMutate: (submitted) => {
+            if (isCurrentBatch(submitted)) setTariffProblem(null)
+            return new Map(generationCandidates.map(row => [row.participant_id, row.invoice?.id ?? null]))
         },
-        onSuccess: (_result, _variables, queuedWork) => {
-            void queryClient.invalidateQueries({ queryKey: queuedWork?.queryKey ?? periodOverviewInvalidationKey })
-            invalidateInvoicesList()
-            if (queuedWork && !isCurrent(queuedWork.scope)) return
+        onSuccess: (_result, submitted, targets) => {
+            refreshBatch(submitted)
+            if (!isCurrentBatch(submitted)) return
             setTariffProblem(null)
-            onPdfQueued(queuedWork?.targets)
-            invalidateCockpit()
+            onPdfQueued(targets)
         },
-        onError: (error, _variables, queuedWork) => {
-            if (!queuedWork || isCurrent(queuedWork.scope)) showGenerationError(error, t('pages.invoices.batch.generateAllFailed'))
+        onError: (error, submitted) => {
+            if (isCurrentBatch(submitted)) showGenerationError(error, t('pages.invoices.batch.generateAllFailed'))
         },
     })
 
     const approveAllMutation = useMutation({
-        mutationFn: () => approveAllInvoices(batchPayload),
-        onSuccess: (result) => {
-            pushToast(t('pages.invoices.batch.approvedAll', { n: result.approved }), 'success')
-            invalidatePeriodOverview()
-            invalidateInvoicesList()
-            invalidateCockpit()
+        mutationFn: (submitted: Batch) => approveAllInvoices(writablePayload(submitted)),
+        onSuccess: (result, submitted) => {
+            refreshBatch(submitted)
+            if (isCurrentBatch(submitted) && !result.blocked?.length) {
+                pushToast(t('pages.invoices.batch.approvedAll', { count: result.approved }), 'success')
+            }
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoices.batch.approveAllFailed')), 'error'),
+        onError: batchError(t('pages.invoices.batch.approveAllFailed')),
     })
 
+    const approval = approveAllMutation.variables?.scope === scope ? approveAllMutation.data : undefined
+    const blocked = approval?.blocked
+    const blockedApprovals = useMemo(() => {
+        if (!blocked?.length) return []
+        const drafts = new Set(rows.flatMap(({ invoice }) => invoice?.status === 'draft' ? [invoice.invoice_number] : []))
+        return blocked.filter(item => drafts.has(item.invoice_number))
+    }, [blocked, rows])
+
     const sendAllMutation = useMutation({
-        mutationFn: () => sendAllInvoices(batchPayload),
-        onMutate: () => ({
-            scope,
-            queryKey: periodOverviewInvalidationKey,
-            targets: rows.filter(isSendable)
-                .map(row => ({ invoiceId: row.invoice!.id, previousLogId: getLatestEmailLog(row.invoice)?.id ?? null })),
-        }),
-        onSuccess: (result, _variables, submitted) => {
-            void queryClient.invalidateQueries({ queryKey: submitted?.queryKey ?? periodOverviewInvalidationKey })
-            if (submitted && !isCurrent(submitted.scope)) return
-            if (result.queued > 0 && submitted?.targets.length) delivery.track(submitted.targets)
+        mutationFn: (submitted: Batch) => sendAllInvoices(writablePayload(submitted)),
+        onMutate: () => rows.filter(isSendable)
+            .map(row => ({ invoiceId: row.invoice!.id, previousLogId: getLatestEmailLog(row.invoice)?.id ?? null })),
+        onSuccess: (result, submitted, targets) => {
+            refreshBatch(submitted)
+            if (!isCurrentBatch(submitted)) return
+            // An invoice left out keeps its log, so waiting for a new one would time out.
+            const queuedTargets = targets?.filter(target => result.invoice_ids.includes(target.invoiceId)) ?? []
+            if (queuedTargets.length) delivery.track(queuedTargets)
             const msg = result.skipped > 0
                 ? t('pages.invoices.batch.sentAllWithSkipped', { queued: result.queued, skipped: result.skipped })
                 : t('pages.invoices.batch.sentAll', { n: result.queued })
-            pushToast(msg, 'success')
-            invalidateInvoicesList()
-            invalidateCockpit()
+            pushToast(result.unconfirmed
+                ? `${msg} ${t('pages.invoices.batch.sentAllUnconfirmed', { n: result.unconfirmed })}`
+                : msg, 'success')
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoices.batch.sendAllFailed')), 'error'),
+        onError: batchError(t('pages.invoices.batch.sendAllFailed')),
     })
 
     const generateAllPdfsMutation = useMutation({
-        mutationFn: () => generateAllPdfs(batchPayload),
-        onMutate: () => ({ scope, queryKey: periodOverviewInvalidationKey }),
-        onSuccess: (_result, _variables, submitted) => {
-            void queryClient.invalidateQueries({ queryKey: submitted?.queryKey ?? periodOverviewInvalidationKey })
-            if (submitted && !isCurrent(submitted.scope)) return
-            onPdfQueued()
+        mutationFn: (submitted: Batch) => generateAllPdfs(writablePayload(submitted)),
+        onSuccess: (_result, submitted) => {
+            if (submitted.isCurrentSession()) submitted.invalidatePeriodOverview()
+            if (isCurrentBatch(submitted)) onPdfQueued()
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoices.batch.generateAllPdfsFailed')), 'error'),
+        onError: batchError(t('pages.invoices.batch.generateAllPdfsFailed')),
     })
 
     const downloadAllPdfsMutation = useMutation({
-        mutationFn: () => downloadAllPdfs(batchPayload),
-        onSuccess: (blob) => {
-            downloadBlob(blob, `invoices-${period.period_start}.zip`)
+        mutationFn: (submitted: Batch) => {
+            if (!submitted.isCurrentSession()) throw new Error(t('common.error'))
+            return downloadAllPdfs(submitted.payload)
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoices.batch.downloadFailed')), 'error'),
+        onSuccess: (blob, submitted) => {
+            if (submitted.isCurrentSession()) downloadBlob(blob, `invoices-${submitted.payload.period_start}.zip`)
+        },
+        onError: (error, submitted) => {
+            if (submitted.isCurrentSession()) pushToast(formatApiError(error, t('pages.invoices.batch.downloadFailed')), 'error')
+        },
     })
 
-    const anyBatchPending = generateAllMutation.isPending || approveAllMutation.isPending || sendAllMutation.isPending || generateAllPdfsMutation.isPending || downloadAllPdfsMutation.isPending
+    const batchChangesPending = generateAllMutation.isPending || approveAllMutation.isPending || sendAllMutation.isPending
+    const anyBatchPending = batchChangesPending || generateAllPdfsMutation.isPending || downloadAllPdfsMutation.isPending
+
+    // Returning to the same period creates a new write scope, but its rows are still busy.
+    const targetsPeriod = (submitted: Batch) => submitted.isCurrentSession()
+        && submitted.scope.accountId === accountId
+        && submitted.scope.selectedZevId === selectedZevId
+        && submitted.scope.scopeKey === scope.scopeKey
+    const generatingAll = generateAllMutation.isPending && targetsPeriod(generateAllMutation.variables)
+    const sendingAll = sendAllMutation.isPending && targetsPeriod(sendAllMutation.variables)
 
     // Row and batch sends share one lock: either path would queue the same
     // approved invoice again while the other's request or delivery is open.
     const isSending = (invoiceId: string) => delivery.isTracking(invoiceId)
         || (emailMutation.isPending && emailMutation.variables === invoiceId)
-        || (sendAllMutation.isPending && rows.some(row => row.invoice?.id === invoiceId && isSendable(row)))
+        || (sendingAll && rows.some(row => row.invoice?.id === invoiceId && isSendable(row)))
     const rowSendLocked = (invoiceId: string) => emailMutation.isPending || sendAllMutation.isPending || isSending(invoiceId)
 
     const getRowWork = (row: InvoicePeriodParticipantRow): InvoiceRowWork => ({
         generating: (generateMutation.isPending && generateMutation.variables?.participant_id === row.participant_id)
-            || (generateAllMutation.isPending && row.generation_eligibility?.state === 'eligible')
+            || (generatingAll && row.generation_eligibility?.state === 'eligible')
             || pendingGeneration.has(row.participant_id),
         pdfPending: !!row.invoice && pdfMutation.isPending && pdfMutation.variables === row.invoice.id,
         sending: !!row.invoice && isSending(row.invoice.id),
@@ -340,7 +378,7 @@ export function useInvoiceActions({
             label: batchLabel,
             recommendedLabel: batchLabel,
             icon: <FontAwesomeIcon icon={faFileInvoice} fixedWidth />,
-            onClick: () => generateAllMutation.mutate(),
+            onClick: () => generateAllMutation.mutate(batch),
             disabled: anyBatchPending || generationPending,
         }] : []),
         ...(draftCount > 0 && !rows.some(isHistoricalDraft) ? [{
@@ -348,7 +386,7 @@ export function useInvoiceActions({
             label: `${t('pages.invoices.batch.approveAll')} (${draftCount})`,
             recommendedLabel: t('pages.invoices.batch.approveAllCount', { count: draftCount }),
             icon: <FontAwesomeIcon icon={faCheckDouble} fixedWidth />,
-            onClick: () => approveAllMutation.mutate(),
+            onClick: () => approveAllMutation.mutate(batch),
             disabled: anyBatchPending || generationPending,
         }] : []),
         ...(sendableCount > 0 ? [{
@@ -356,7 +394,7 @@ export function useInvoiceActions({
             label: `${t('pages.invoices.batch.sendAll')} (${sendableCount})`,
             recommendedLabel: t('pages.invoices.batch.sendAllCount', { count: sendableCount }),
             icon: <FontAwesomeIcon icon={faPaperPlane} fixedWidth />,
-            onClick: () => sendAllMutation.mutate(),
+            onClick: () => sendAllMutation.mutate(batch),
             disabled: anyBatchPending || emailMutation.isPending || delivery.anyTracking,
         }] : []),
     ]
@@ -368,7 +406,7 @@ export function useInvoiceActions({
             key: 'generate-all-pdfs',
             label: `${t('pages.invoices.batch.generateAllPdfs')} (${invoiceCount})`,
             icon: <FontAwesomeIcon icon={faFilePdf} fixedWidth />,
-            onClick: () => generateAllPdfsMutation.mutate(),
+            onClick: () => generateAllPdfsMutation.mutate(batch),
             disabled: anyBatchPending,
         }] : []),
     ]
@@ -393,6 +431,7 @@ export function useInvoiceActions({
         const nextAction = invoice ? nextInvoiceWorkflowAction(invoice) : null
 
         if (!invoice || invoice.status === 'cancelled') {
+            if (invoice?.participant_anonymized_at) return null
             const eligibility = row.generation_eligibility
             if (eligibility?.state === 'blocked' && eligibility.invoice_id) {
                 const destination = detailDestination(eligibility.invoice_id)
@@ -428,6 +467,17 @@ export function useInvoiceActions({
                 icon: <FontAwesomeIcon icon={faCheck} fixedWidth />,
                 onClick: () => approveMutation.mutate(invoice.id),
                 disabled: approveMutation.isPending || !!getRowWork(row).generating,
+            }
+        }
+
+        if (nextAction === 'send-email' && isDeliveryUnknown(invoice) && !isSending(invoice.id)) {
+            // The invoice page explains the choice between sending again and marking as sent.
+            const destination = detailDestination(invoice.id)
+            return {
+                key: 'review-delivery',
+                label: t('pages.overview.cards.reviewDelivery'),
+                icon: <FontAwesomeIcon icon={faTriangleExclamation} fixedWidth />,
+                onClick: () => navigate(destination.pathname, { state: destination.state }),
             }
         }
 
@@ -476,11 +526,12 @@ export function useInvoiceActions({
         const items: ActionMenuItem[] = []
         if (invoice.needs_data_review && !isHistoricalDraft(row)) {
             const workflowAction = getWorkflowRowAction(row)
-            if (workflowAction) items.push({ ...workflowAction, section: t('pages.invoices.menuSections.invoice') })
+            // The corrections open the same page and come first there.
+            if (workflowAction && workflowAction.key !== 'review-delivery') items.push({ ...workflowAction, section: t('pages.invoices.menuSections.invoice') })
         }
 
         // Cancelled rows already offer generation or conflict review as primary.
-        if (invoice.status === 'draft') {
+        if (invoice.status === 'draft' && !invoice.participant_anonymized_at) {
             const eligibility = row.generation_eligibility
             const destination =
                 eligibility && eligibility.state !== 'eligible' ? eligibility.invoice_id : null
@@ -578,6 +629,16 @@ export function useInvoiceActions({
             })
         }
 
+        if (invoice.email_logs?.length) {
+            items.push({
+                key: 'email-history',
+                label: t('pages.invoices.emailLogs.viewHistory'),
+                icon: <FontAwesomeIcon icon={faEnvelope} fixedWidth />,
+                section: t('pages.invoices.menuSections.email'),
+                onClick: () => onEmailHistory(invoice.id),
+            })
+        }
+
         return items
     }
 
@@ -585,7 +646,6 @@ export function useInvoiceActions({
         tariffProblem: tariffProblem?.scope === scope ? formatInvoiceTariffProblem(tariffProblem, t, settings) : null,
         generateMutation,
         pdfMutation,
-        approveMutation,
         deleteMutation,
         emailMutation,
         markSentMutation,
@@ -593,10 +653,16 @@ export function useInvoiceActions({
         paymentPending,
         generateAllMutation,
         approveAllMutation,
+        blockedApprovals,
+        approvedCount: approval?.approved ?? 0,
         sendAllMutation,
         generateAllPdfsMutation,
-        downloadAllPdfsMutation,
+        downloadPdfs: () => downloadAllPdfsMutation.mutate(batch),
         anyBatchPending,
+        // These operations can change the exported lines or status. PDF work cannot.
+        invoiceChangesPending: batchChangesPending || generateMutation.isPending || deleteMutation.isPending
+            || approveMutation.isPending || paymentPending || markSentMutation.isPending
+            || emailMutation.isPending || delivery.anyTracking,
         rowCounts,
         recommendedBatchAction,
         batchMenuItems,

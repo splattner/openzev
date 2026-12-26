@@ -8,3 +8,21 @@
   color: var(--brand-ink);
 }
 
+
+/* The search is as wide as its hint in every language; a hidden copy of the text sets the width. */
+@media (min-width: 701px) {
+  .metering-toolbar .list-filters > .search-input {
+    display: grid;
+    flex-basis: auto;
+  }
+
+  .metering-toolbar .search-input::after {
+    content: attr(data-placeholder);
+    height: 0;
+    padding-inline: 2.375rem 2.5rem;
+    overflow: hidden;
+    font-size: var(--field-font-size);
+    white-space: nowrap;
+    visibility: hidden;
+  }
+}

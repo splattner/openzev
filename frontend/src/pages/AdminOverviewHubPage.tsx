@@ -9,14 +9,6 @@ import { AdminSystemHealthPanel } from './AdminSystemHealthPanel'
 import { AdminDynamicSourcesPanel } from './AdminDynamicSourcesPanel'
 import { PageHeader } from '../components/PageHeader'
 
-/**
- * Admin Overview hub (nav-regroup phase 3, spec §6): the former admin landing
- * page plus the cross-tenant admin views that used to be separate nav items —
- * ZEVs, all invoices, the platform audit log, and a new System health tab —
- * gathered into tabs. Tab = route (deep-linkable), legacy /admin/* URLs stay
- * as aliases.
- */
-
 export type AdminOverviewTab = 'overview' | 'zevs' | 'invoices' | 'dynamic-sources' | 'audit' | 'health'
 
 export function AdminOverviewHubPage({ tab = 'overview' }: { tab?: AdminOverviewTab }) {

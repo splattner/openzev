@@ -1,24 +1,12 @@
-"""Pure profitability calculator for vZEV planning ("should we form a vZEV?").
+"""Estimate the incremental benefit of forming a vZEV.
 
-Models the *incremental* decision to form a vZEV over the baseline where PV
-production is sold entirely to the grid at the feed-in tariff and every
-participant buys 100% of consumption from the grid at retail. No metering
-data is required — self-consumption is driven by a single planning-stage
-assumption, the self-consumption rate::
+The baseline sells all production to the grid and buys all consumption at
+retail. For planning without readings, estimate local use as annual production
+times the assumed self-consumption rate, capped at annual consumption.
 
-    self_consumption_rate (sigma) = self-consumed kWh / produced kWh
-
-which mirrors the per-timestamp local-pool allocation used for real invoices
-(``allocation.split``: ``min(production, consumption)``) but collapsed to one
-annual assumption since no readings exist yet.
-
-Value created by the vZEV is proportional to self-consumed energy, priced at
-``retail - feed_in`` — the internal energy price only redistributes that
-value between producer and consumers, it does not change the total (see
-``test_calculator.py`` for the invariant check). There is no separate
-internal grid fee: within a vZEV, locally consumed energy is only ever
-priced as energy, never a network fee — unlike a real invoice's tariffs,
-which may still bill grid fees separately.
+Each local kWh saves the retail price less the feed-in price. The internal
+price divides that benefit between producers and consumers without changing
+its total. This model charges no separate internal grid fee.
 """
 from __future__ import annotations
 

@@ -155,11 +155,7 @@ class ConsumptionSummaryTool(Tool):
             result["participant_id"] = str(data["selected_participant_id"])
             result["participant_name"] = data.get("selected_participant_name")
             if result["participant_name"] is None:
-                # The analytics layer only swaps in the participant's own
-                # totals/timeline when the participant has readings in the
-                # range; otherwise it silently leaves the ZEV-wide figures in
-                # place. Passing those on under this participant's id would
-                # attribute the whole ZEV's consumption to them.
+                # A null name means no readings were attributed to this participant.
                 result["totals"] = _totals({})
                 result["totals"]["has_behind_meter_generation"] = False
                 result["series"] = []

@@ -4,28 +4,25 @@ import { useToast } from '../lib/toast'
 import { Z_MODAL } from '../lib/zLayers'
 import { useDialogBehavior } from './useDialogBehavior'
 
-interface ConfirmDialogOptions {
+interface DialogContent {
     title: string
     message: string
     confirmText?: string
     cancelText?: string
     isDangerous?: boolean
-    /** Initial submission guard; changing typed input must be validated in onConfirm. */
     confirmDisabled?: boolean
     children?: ReactNode
-    /**
-     * Return false to keep the dialog open when submission validation fails.
-     * Callers must report failures after dismissal; the hook only reports active failures.
-     * Consume rejections already reported by the caller with consumeReportedError.
-     */
-    onConfirm: () => void | false | Promise<void | false>
-    onCancel?: () => void
 }
 
-type ConfirmDialogProps = Omit<ConfirmDialogOptions, 'onConfirm' | 'onCancel'> & {
+// Returning false keeps the dialog open.
+type ConfirmationResult = void | false | Promise<void | false>
+type ConfirmDialogOptions = DialogContent & { onCancel?: () => void } & (
+    | { confirmation?: never; onConfirm: () => ConfirmationResult }
+    | { confirmation: { expected: string; label: string }; onConfirm: (value: string) => ConfirmationResult }
+)
+
+type ConfirmDialogProps = DialogContent & {
     isLoading?: boolean
-    /** Disables the rendered button; onConfirm still validates current typed input. */
-    confirmDisabled?: boolean
     onConfirm: () => void
     onCancel: () => void
 }
@@ -38,25 +35,36 @@ export function consumeReportedError(operation: Promise<unknown>): Promise<void>
 export function useConfirmDialog() {
     const { t } = useTranslation()
     const { pushToast } = useToast()
-    const [state, setState] = useState<{ options: ConfirmDialogOptions; isLoading: boolean } | null>(null)
+    const [state, setState] = useState<{ options: ConfirmDialogOptions; isLoading: boolean; value: string } | null>(null)
     const activeRef = useRef<typeof state>(null)
 
     useEffect(() => () => { activeRef.current = null }, [])
 
     const confirm = useCallback((options: ConfirmDialogOptions) => {
         // Each opening owns its completion, even when callers reuse options.
-        const next = { options: { ...options }, isLoading: false }
+        const next = { options: { ...options }, isLoading: false, value: '' }
         activeRef.current = next
         setState(next)
     }, [])
 
+    const typed = state?.options.confirmation
+    const entered = state?.value.trim() ?? ''
+    const matches = !typed || (entered.length > 0 && entered === typed.expected.trim())
+    const changeValue = (value: string) => {
+        if (!state || activeRef.current?.options !== state.options || activeRef.current.isLoading) return
+        const next = { ...state, value }
+        activeRef.current = next
+        setState(next)
+    }
+
     const handleConfirm = async () => {
-        if (!state || activeRef.current !== state || state.isLoading || state.options.confirmDisabled) return
+        if (!state || activeRef.current !== state || state.isLoading || state.options.confirmDisabled || !matches) return
         const pending = { ...state, isLoading: true }
         activeRef.current = pending
         setState(pending)
         try {
-            const result = state.options.onConfirm()
+            const { options } = state
+            const result = options.confirmation ? options.onConfirm(state.value) : options.onConfirm()
             const outcome = result === undefined || result === false ? result : await result
             // Validation refusal keeps the dialog open without reporting an error.
             if (outcome === false && activeRef.current === pending) {
@@ -80,7 +88,19 @@ export function useConfirmDialog() {
         state.options.onCancel?.()
     }
 
-    return { dialog: state?.options ?? null, confirm, handleConfirm, handleCancel, isLoading: state?.isLoading ?? false }
+    const dialog = state && typed ? {
+        ...state.options,
+        confirmDisabled: state.options.confirmDisabled || !matches,
+        children: <>
+            {state.options.children}
+            <label className="grid-span-full">
+                <span>{typed.label}</span>
+                <input autoComplete="off" required value={state.value} disabled={state.isLoading}
+                    onChange={event => changeValue(event.target.value)} />
+            </label>
+        </>,
+    } : state?.options ?? null
+    return { dialog, confirm, handleConfirm, handleCancel, isLoading: state?.isLoading ?? false }
 }
 
 export function ConfirmDialog({

@@ -23,7 +23,7 @@ Live data differs from both the official readings and the 15-minute supplementar
   fraction, `min(P, C) / C`. It needs the ZEV's production `P` *and* consumption `C`. With only some
   consumers reporting, `C` is known only from below, and the only valid statements are upper bounds
   ("at most 3 kW spare"). Those overstate exactly in the direction a participant acts on.
-- **OpenZEV has no main meter.** A `MeteringPoint` is something whose readings are imported, assigned
+- **openZEV has no main meter.** A `MeteringPoint` is something whose readings are imported, assigned
   and billed. The grid operator's meter at the building's grid connection is none of those, yet in a
   physical ZEV its net power `N = C − P` is the cheapest way to know `C`: one reader instead of one
   per flat.

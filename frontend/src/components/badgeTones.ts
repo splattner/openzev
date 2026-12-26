@@ -1,7 +1,7 @@
 import type { ApiKeyStatus } from '../features/account/apiKeyStatus'
 import type { VerificationState } from '../features/backups/backupHelpers'
 import type { DocumentStanding } from '../features/inbox/documentPresentation'
-import type { AssignmentState } from '../features/meteringPoints/useMeteringPointForms'
+import type { AssignmentState } from '../lib/meteringPoints'
 import type { ParticipantValidityState } from '../features/participants/types'
 import type {
   AccessCredential,
@@ -47,6 +47,7 @@ const STATUS_TONES = {
     pending: { tone: 'info' },
     sent: { tone: 'success' },
     failed: { tone: 'danger', quiet: true },
+    unknown: { tone: 'warning', quiet: true },
   } satisfies Treatments<EmailLog['status']>,
   // Backup and restore jobs share one status set.
   backup: {

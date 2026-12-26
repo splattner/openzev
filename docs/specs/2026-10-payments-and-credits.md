@@ -84,8 +84,7 @@ participant paid moves onto their next invoice:
   overpayment into a credit.
 - Bank-statement import, QRR/SCOR reference on the QR bill, batch mark-paid (#382 follow-ups).
 - Filing VAT corrections automatically with the ESTV.
-- Deleting a participant who has issued invoices. Today the cascade from `Participant` removes all
-  of their invoices, issued ones included. That is a pre-existing retention gap with its own issue.
+- [Participant retention](2026-12-participant-retention.md) covers deletion and anonymisation.
 - LEG documents. The LEG spec reuses `approved_at` and, later, `Credit` instead of
   `LegExternalSettlement`.
 
@@ -209,7 +208,7 @@ civil date of the newest successful `AuditEvent` with `action_type = "invoice.ma
 | `id` | `UUIDField` pk | `uuid4` | |
 | `credit_number` | `CharField(50)` | — | `UniqueConstraint(zev, credit_number)` |
 | `zev` | `ForeignKey(Zev, PROTECT, related_name="credits")` | — | Deleted explicitly by `zev/purge.py` before invoices, like `Invoice` |
-| `participant` | `ForeignKey(Participant, CASCADE, related_name="credits")` | — | Same as `Invoice.participant` |
+| `participant` | `ForeignKey(Participant, PROTECT, related_name="credits")` | — | Same as `Invoice.participant` |
 | `kind` | `CharField(20)`, choices `reversal` \| `adjustment` | — | Full reversal or partial credit |
 | `source_invoice` | `ForeignKey(Invoice, PROTECT, null=True, related_name="credits")` | — | Required in v1. Nullable for later goodwill credits. |
 | `reason` | `TextField` | — | Required, printed on the credit note |
@@ -255,10 +254,15 @@ when generating the replacement (tariffs spec §4.8).
 **Derived balance:** `remaining_chf = amount_chf - Σ active applications - refunded_chf`, exposed as
 a queryset annotation (`Credit.objects.with_balance()`, a correlated `Subquery`/`Coalesce`, not a join) and a serializer field (computed from the prefetched applications). `with_status()` filters by it. A derived status is shown in the UI: `open`
 (remaining > 0), `used` (remaining = 0 and no refund), `refunded` (`refunded_chf > 0` and
-remaining = 0).
+remaining = 0). The query rounds the difference to two decimal places so
+SQLite's floating-point arithmetic cannot leave a fraction of a centime open.
 
-**`correct_invoice(invoice, *, kind, reason, amount_chf=None, user) -> Credit`** in
-`invoices/workflow.py`. It locks the invoice row and, in one transaction:
+**`correct_invoice(invoice, *, kind, reason, amount_chf=None, user=None) -> dict`** in
+`invoices/workflow.py` returns the previous status, `credit` and `released_chf`.
+On PostgreSQL it takes the shared participant-link lock for the ZEV before locking
+the invoice row. [Contact removal](2026-12-participant-retention.md) takes the
+exclusive lock before locking the ZEV and its invoices, so the correction can
+allocate a credit number without waiting for a removal that needs its invoice.
 
 **Phase 3 rules (decision 8).** The creditable amount stays *cash only*: payments less earlier exact credits. A
 reversal creates a credit note for that cash **and** releases the invoice's active applications, so the
@@ -417,13 +421,13 @@ created_at` (read-only: everything except `amount_chf, paid_on, note`).
 | `credits/` | GET | `IsAuthenticated` (scoped queryset) | Filters `zev_id`, `participant_id`, `source_invoice_id`, `status` (`open`, `used`, `refunded`; anything else `400`) |
 | `credits/{id}/` | GET | as list | |
 | `credits/{id}/pdf/` | GET | as list | Like `invoices/{id}/pdf/`, `404` before the render |
-| `credits/{id}/generate-pdf/` | POST | manager | Re-render |
+| `credits/{id}/generate-pdf/` | POST | manager | Queue a render. `202 {pdf_status: "pending"}`, `400` for a disabled ZEV (non-admin), `503` if it could not be queued. The UI offers it while there is no document and none is pending |
 | `credits/{id}/refund/` | POST | manager (`IsAuthenticated, HasZevAccess`, write-scoped: viewer and participant get 404) | Phase 3. Body `{refunded_on, note?}` → `200 Credit`. `400` when nothing remains, for a future date, or a disabled ZEV (non-admin); denials are audited. |
 
 **`CreditSerializer`** — fields `id, credit_number, zev, participant, participant_name, kind,
 source_invoice, source_invoice_number, reason, amount_chf, vat_mode, vat_rate, vat_chf,
 embedded_vat_chf, remaining_chf, refunded_chf, refunded_on, refund_note, status, applications,
-pdf_url, pdf_status, created_by_name, created_at`. All read-only. `applications` is a nested list
+pdf_url, pdf_status, created_by_name, created_at, allowed_actions` (`generate_pdf`, `refund`; [invoice spec §6.3](2026-03-invoice-lifecycle-and-communication.md#63-allowed-actions-per-invoice)). All read-only. `applications` is a nested list
 `[{id, invoice, invoice_number, amount_chf, released_at}]`.
 
 ### 5.3 Audit events
@@ -442,6 +446,7 @@ Denied attempts are recorded with `AuditEventStatus.DENIED`, the same way
 ## 6. Async and integration behavior
 
 - **Credit-note PDF:** rendered the same way as invoices (`pdf_status` pending → ready/failed,
+  [failed by the sweep](2026-03-invoice-lifecycle-and-communication.md#81a-interrupted-jobs) if the worker was killed,
   conditional update when the file is stored). Local files follow the
   [invoice render naming rule](2026-03-invoice-lifecycle-and-communication.md#81-pipeline)
   using the credit UUID and PDF bytes. Template `templates/invoices/credit_note_pdf.html`
@@ -464,10 +469,12 @@ Denied attempts are recorded with `AuditEventStatus.DENIED`, the same way
   `Credit.pdf_file`.
 - **ZEV purge:** deletes `CreditApplication`, then `Credit`, then invoices (whose cascade removes
   payments). The Django admin registers `CreditApplication` read-only.
-- **Participant deletion (finding):** deleting a participant who has credit notes raises `ProtectedError`
-  (`Credit.source_invoice` is `PROTECT` since phase 2; `CreditApplication.credit` adds a second
-  block). `RESTRICT` on `CreditApplication.credit` would not change that, so it stays `PROTECT`. Out of
-  scope (§2); pinned by `ParticipantDeletionTests`.
+- **Participant deletion** raises `ProtectedError` for any invoice or credit, including
+  an adjustment with no source invoice. The participant API refuses the operation with
+  HTTP 400 (`accounting_history`). Payment rows stay attached to their invoices.
+  Removing contact details returns HTTP 400 (`open_credits`) while any credit has
+  a positive balance. Invoice detail refreshes the community's participant list
+  after a correction or refund so that the removal action reflects that balance.
 - **Seed demo:** one partly paid invoice, one reversal with its regenerated replacement (which uses the
   reversal's credit), one adjustment credit applied to the following period. The corrections are seeded
   before the open period is billed so its invoices pick the credit up.
@@ -571,7 +578,7 @@ export interface Payment {
 | Retained cancelled invoices confuse the period views | Medium | Ordering checked (§4.5) and pinned by tests |
 | VAT on a credit for a VAT-registered ZEV that has already filed the quarter | Medium | The credit note carries the original `vat_rate` and VAT amount. The user guide explains booking it in the current period. No automation. |
 | Correcting payouts (`total_chf <= 0`) is still impossible | Medium | Refused with a clear error. Out of scope, named in ADR 0037. |
-| Deleting a participant still cascades their issued invoices | Medium | Pre-existing. Separate issue (§2). |
+| Accidental loss of invoices and payments through participant deletion | High | Both participant foreign keys use `PROTECT` (§2). |
 | Overlap with #1021 (numbering) and #1022 (approval) | Low | Both merged before phase 1; it builds on them. The credit sequence reuses #1021's allocator. |
 
 ## 9. Test plan
@@ -622,7 +629,7 @@ Also changed: `test_participant_invoice_visibility.py::ParticipantAnnualStatemen
 
 The card tests cover payment progress, action visibility, the dialog and the saved balance.
 `invoice-actions-hook.test.ts` covers row eligibility and write access.
-`invoices-page-record-payment.test.ts` covers both entry points, response ordering, navigation and session changes.
+`invoices-page-writes.test.ts` covers both entry points, response ordering, navigation and session changes.
 
 ### Phase 2 — `invoices/test_credits.py` (53 tests)
 
@@ -675,7 +682,8 @@ adjustment), the `backups` restore tests (credits are removed before their invoi
 
 `creditableChf` (received less credited); `canCorrectInvoice` (paid, or sent with payments, for a
 manager; not for a viewer, an unpaid, cancelled, payout or fully credited invoice);
-`InvoiceCreditsCard` lists the credit notes with the PDF action, stays hidden with nothing to show or
+`InvoiceCreditsCard` lists the credit notes with the PDF action, offers **Generate PDF** where the
+server allows it, stays hidden with nothing to show or
 do, and issues a partial credit through the dialog (reason trimmed, amount capped, `correctInvoice`
 called); `InvoicePaymentsCard` offers removing a payment only while no credit note exists.
 

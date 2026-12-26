@@ -1,6 +1,9 @@
 from decimal import Decimal
+from uuid import uuid4
 
+from django.db import transaction
 from rest_framework import serializers
+from allocation.validity import active_on
 from zev import access
 from zev.models import Participant
 from . import charges as charge_rules
@@ -23,7 +26,7 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = InvoiceItem
-        fields = "__all__"
+        exclude = ["charge_revision", "is_local_sale"]
         read_only_fields = ["id"]
 
 
@@ -44,7 +47,7 @@ class InvoiceReadingImpactSerializer(serializers.ModelSerializer):
 class EmailLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = EmailLog
-        fields = "__all__"
+        exclude = ["pending_until"]
         read_only_fields = ["id", "created_at"]
 
 
@@ -182,6 +185,7 @@ class InvoiceListSerializer(serializers.ModelSerializer):
     """
 
     participant_name = serializers.CharField(source="participant.full_name", read_only=True)
+    participant_anonymized_at = serializers.DateTimeField(source="participant.anonymized_at", read_only=True)
     zev_name = serializers.CharField(source="zev.name", read_only=True)
     pdf_url = serializers.SerializerMethodField()
     last_email_status = serializers.SerializerMethodField()
@@ -195,7 +199,8 @@ class InvoiceListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Invoice
-        fields = "__all__"
+        # Internal to the recovery sweep; pdf_status is what clients act on.
+        exclude = ["pdf_pending_until"]
         read_only_fields = [
             "id",
             "invoice_number",
@@ -262,21 +267,14 @@ class InvoiceListSerializer(serializers.ModelSerializer):
         return None
 
     def get_last_email_status(self, obj) -> str | None:
-        """Newest email attempt status; falls back to a per-object lookup.
-
-        ``None`` is a real value (no email logs), so presence of the list
-        subquery annotation is checked by attribute, never by value — an
-        annotated null must not send every log-less invoice back to the DB.
-        """
+        # An annotated null means no attempts. Only a missing annotation needs a lookup.
         if "last_email_status" in obj.__dict__:
             return obj.last_email_status
         log = self._latest_email_log(obj)
         return log.status if log else None
 
     def get_last_email_log_id(self, obj) -> str | None:
-        """Id of the newest email log — the retry endpoint is log-scoped, so
-        the Billing email-delivery tab (phase 3) can offer an inline retry
-        off the list payload without fetching the nested logs."""
+        """The retry endpoint needs the latest log ID, even when the list omits nested logs."""
         if "last_email_log_id" in obj.__dict__:
             annotated = obj.last_email_log_id
             return str(annotated) if annotated else None
@@ -310,17 +308,10 @@ class InvoiceListSerializer(serializers.ModelSerializer):
 
     @staticmethod
     def _latest_email_log(obj):
-        # Detail and period-overview already load all logs. Reuse that data,
-        # including an empty prefetch, instead of querying again per invoice.
         logs = getattr(obj, "_prefetched_objects_cache", {}).get("email_logs")
         if logs is not None:
             return max(logs, key=lambda log: (log.created_at, log.id), default=None)
-        return (
-            EmailLog.objects.filter(invoice_id=obj.pk)
-            .order_by("-created_at", "-id")
-            .only("id", "status")
-            .first()
-        )
+        return EmailLog.newest_first(obj.pk).only("id", "status").first()
 
 
 class InvoiceSerializer(InvoiceListSerializer):
@@ -501,10 +492,48 @@ class ChargeSerializer(serializers.ModelSerializer):
         if self.instance is not None:
             state.update(
                 zev=self.instance.zev, charge_date=self.instance.charge_date,
-                allocation=self.instance.allocation, participants=list(self.instance.participants.all()),
+                allocation=self.instance.allocation,
             )
+            if "participants" not in attrs:
+                state["participants"] = list(self.instance.participants.all())
         state.update({key: attrs[key] for key in state if key in attrs})
         return state
+
+    def check_recipients(self, state):
+        members = state["zev"].participants
+        if state["allocation"] == ChargeAllocation.ALL_PARTICIPANTS:
+            unavailable = active_on(members, state["charge_date"]).filter(anonymized_at__isnull=False).exists()
+        else:
+            # A previously selected member can also have been deleted while we waited.
+            selected = {p.pk for p in state["participants"]}
+            unavailable = members.filter(pk__in=selected, anonymized_at__isnull=True).count() != len(selected)
+        if unavailable:
+            raise serializers.ValidationError({
+                "participants": ["A removed or archived participant cannot be billed. Choose the participants to charge."],
+            })
+
+    @transaction.atomic
+    def save(self, **kwargs):
+        # The departure workflow holds this same ZEV lock while checking
+        # outstanding shares. Resolve PATCH defaults again after waiting.
+        zev = self.instance.zev if self.instance else self.validated_data["zev"]
+        access.lock_zevs(zev)
+        if self.instance:
+            self.instance.refresh_from_db()
+        state = self.resolve(self.validated_data)
+        self.check_recipients(state)
+        if self.instance:
+            # Only economic changes invalidate a draft's settlement evidence.
+            fields = ("amount_chf", "charge_date", "allocation", "split_key", "vat_treatment")
+            changed = any(
+                name in self.validated_data and self.validated_data[name] != getattr(self.instance, name)
+                for name in fields
+            )
+            if changed or (
+                "participants" in self.validated_data and set(state["participants"]) != set(self.instance.participants.all())
+            ):
+                kwargs["billing_revision"] = uuid4()
+        return super().save(**kwargs)
 
     def validate(self, attrs):
         state = self.resolve(attrs)

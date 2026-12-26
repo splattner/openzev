@@ -6,11 +6,7 @@ import { requestPasswordReset } from '../lib/api/auth'
 import { formatApiError } from '../lib/api/errors'
 import { Notice } from '../components/Notice'
 
-/**
- * Ask for a password-reset link. Public. The server answers the same for every
- * address, so success only says what *would* have happened: it never confirms
- * that the address has an account.
- */
+/** Keep the success message neutral so it never confirms whether an account exists. */
 export function ForgotPasswordPage() {
     const { t } = useTranslation()
     const [email, setEmail] = useState('')

@@ -26,7 +26,7 @@ from rest_framework.test import APIClient, APIRequestFactory
 from rest_framework.views import APIView
 
 from tariffs.dynamic.models import DynamicTariffSource
-from tariffs.errors import TariffErrorResponseMixin, TariffValidationMixin, model_validation_error
+from tariffs.errors import TariffErrorResponseMixin, TariffValidationMixin, _error_entries, model_validation_error
 from tariffs.importers.remote import TariffFetchError
 from tariffs.model_errors import model_error
 from tariffs.models import Tariff, TariffPeriod
@@ -350,6 +350,13 @@ def test_non_tariff_errors_are_unchanged(world):
 
 def test_openapi_keeps_success_and_describes_additive_errors(db):
     schema = SchemaGenerator().get_schema(public=True)
+    # The live schema shares GET and POST components, unlike the checked snapshot.
+    for route, optional in (("tariffs/", {"initial_periods", "initial_percentage"}), ("periods/", {"months", "label"})):
+        body = schema["paths"][BASE + route]["post"]["requestBody"]
+        ref = body["content"]["application/json"]["schema"]["$ref"]
+        component = schema["components"]["schemas"][ref.split("/")[-1]]
+        assert optional <= component["properties"].keys()
+        assert optional.isdisjoint(component.get("required", []))
     responses = schema["paths"][BASE + "tariffs/"]["post"]["responses"]
     assert "201" in responses
     assert responses["400"]["content"]["application/json"]["schema"] == {
@@ -393,7 +400,7 @@ def test_remote_http_failure_serializes_real_producer_code(world):
     client, _, payload = world
     with (
         patch("tariffs.importers.remote._check_public_host"),
-        patch("tariffs.importers.remote.urllib.request.build_opener") as opener,
+        patch("tariffs.importers.remote.build_pinned_opener") as opener,
     ):
         opener.return_value.open.side_effect = HTTPError(
             "https://example.test/prices", 410, "PRIVATE DETAILS", {}, None
@@ -538,6 +545,13 @@ def test_decimal_serializer_parameters_survive_nested_response():
     assert entry["code"] == "min_value"
     assert entry["path"] == ["outer", 0, "value"]
     assert entry["params"] == {"value": "0.1234567890123456789"}
+
+
+def test_only_coded_responses_have_root_metadata():
+    fields = {"code": ["Invalid."], "params": ["Required."]}
+    assert [entry["field"] for entry in _error_entries(fields)] == ["code", "params"]
+    coded = {"code": "future", "params": {"source": "metadata"}, "detail": "Failed."}
+    assert [entry["error"] for entry in _error_entries(coded)] == ["Failed."]
 
 
 @pytest.mark.parametrize("status", [200, 400])

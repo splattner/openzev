@@ -1,6 +1,6 @@
-# OpenZEV Roadmap
+# openZEV Roadmap
 
-This document tracks shipped features, active work, planned ideas, and deferred items across all parts of the platform. It is the single strategic view of where OpenZEV has been and where it is going.
+This document tracks shipped features, active work, planned ideas, and deferred items across all parts of the platform. It is the single strategic view of where openZEV has been and where it is going.
 
 ## How to use this
 
@@ -56,6 +56,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Invoice bulk export — ZIP download of available stored period PDFs (`POST /invoices/invoices/download-pdfs/`) | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) |
 | Asynchronous invoice email delivery via Celery (3 retries, `EmailLog`) | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) |
 | Email retry for failed `EmailLog` entries | `shipped` | — | — |
+| Recovery of invoice PDFs, emails and batches after a worker was killed, without resending emails that may have arrived | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md#81a-interrupted-jobs), [ADR 0059](adr/0059-recover-interrupted-invoice-jobs.md) |
 | Per-ZEV customizable email subject/body templates with nine variables and defaults in four languages | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) |
 | Timestamp-level energy allocation billing engine (local vs. grid split) | `shipped` | — | [spec](specs/2026-03-tariffs-and-billing-engine.md) |
 | Producer credit allocation (local-consumption credit + feed-in compensation) | `shipped` | — | [spec](specs/2026-03-tariffs-and-billing-engine.md) |
@@ -74,6 +75,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Combined tariff progression (Preisverlauf) across every tariff category of a ZEV | `shipped` | — | [spec](specs/2026-11-tariff-progression.md), #1117 |
 | Period overview with strict daily completeness checking | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) |
 | Invoice readiness + attention cockpit | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) §5.6a |
+| Billing readiness details | `in-progress` | `medium` | Show missing readings by metering point, dates with tariff or pricing issues and participants without invoices in manager Overview period details. [spec](specs/2026-03-invoice-lifecycle-and-communication.md#94-manager-overview-and-billing-email-delivery), [guide](user-guide/09-invoice-management.md) |
 | Tariff overview PDF | `shipped` | — | [spec](specs/2026-09-tariff-overview-pdf.md), #566 |
 | Audience-specific invoice status labels | `shipped` | — | [spec](specs/2026-10-audience-specific-invoice-labels.md) |
 | Invoice and credit-note actions based on server workflow rules | `shipped` | — | The UI uses the actions offered for the current user and document. [PR #1336](https://github.com/splattner/openzev/pull/1336) |
@@ -83,10 +85,10 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Async annual-statement ZIP export | `shipped` | — | [ADR 0017](adr/0017-async-export-jobs.md) |
 | vZEV feasibility / profitability calculator (aggregate or per-participant, energy-flow topology, self-consumption & internal-price sensitivity, payback/ROI/NPV, prefill of a real ZEV's participants, measured self-consumption, and all-in tariffs) | `shipped` | — | [guide](user-guide/13-feasibility-calculator.md) |
 | Scheduled invoice auto-generation (cron-triggered, per-ZEV billing interval) | `idea` | `medium` | Would remove the manual "generate all" step each billing period |
-| Payment reference number (QRR / SCOR) on the invoice QR bill | `idea` | `medium` | Needed for automated bank reconciliation; the QR bill already ships, the structured reference does not — #536 |
+| Payment reference number (QRR / SCOR) on the invoice QR bill | `shipped` | — | QRR for QR-IBANs and optional SCOR for ordinary CH/LI accounts. [Spec](specs/2026-03-invoice-lifecycle-and-communication.md#structured-payment-references-536), #536 |
 | Dynamic tariffs — fetched quarter-hourly price series (VSE-compatible v1.0.5/v2.0.0, provider-neutral capability discovery), engine resolution with a hard refusal on gaps, category-agnostic readiness coverage, VSE import and a manual two-step creation wizard, fetched-price history (chart/stats/gaps), and a global admin operations console (refresh/backfill/recheck/edit/clear/delete, guarded and audited) | `shipped` | — | [spec](specs/2026-09-dynamic-tariffs.md), [ADR 0018](adr/0018-dynamic-tariff-price-series.md), [guide](user-guide/07-tariff-configuration.md#dynamic-tariffs), #530, #702, #703 |
 | BFE reference market price auto-fetch | `shipped` | — | Quarterly and monthly federal reference prices are available as shared price sources, with an optional guaranteed minimum on the feed-in tariff. [spec](specs/2026-09-bfe-reference-market-price.md), #720 |
-| Invoice data export — CSV export of invoice line items | `idea` | `low` | Useful for external accounting software |
+| Invoice lines CSV | `shipped` | — | [Period line-item snapshot](specs/2026-03-invoice-lifecycle-and-communication.md#invoice-lines-csv) · [PR #1529](https://github.com/splattner/openzev/pull/1529) |
 | Mark invoice as disputed / on-hold state | `idea` | `low` | Would require an extra lifecycle state and guard |
 | One-off and variable charges assigned to participants, with grouped invoice lines | `shipped` | — | [spec](specs/2026-10-variable-charges.md) |
 | Late meter-data correction review, calculation preview, and invoice regeneration or replacement | `shipped` | — | Paid invoices require a full reversal before replacement. [release notes 1.32.0](release-notes/1.32.0.md) |
@@ -105,7 +107,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 |---|---|---|---|
 | `MeterReading` model with kWh, direction, resolution, import source, batch UUID | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
 | CSV / Excel import with two format profiles and configurable column mapping | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
-| Manual SDAT-CH E66 v1.6 import (15-minute active energy, replacement deliveries, and held observations) | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
+| Manual SDAT-CH E66 1p6 and 2p0 import (15-minute active energy, replacement deliveries, and held observations) | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
 | Preview / dry-run workflow for CSV imports | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
 | Skip-existing and overwrite write modes | `shipped` | — | — |
 | Import protocol with row counts, errors, and reading changes | `shipped` | — | Shows old and new kWh per changed interval and localized SDAT diagnostics. [release notes 1.32.0](release-notes/1.32.0.md) |
@@ -116,10 +118,11 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Metering screens rebuilt around problem-finding (whole-ZEV total, raw-data warnings for missing energy, negative values, and duplicate timestamps, severity filters) | `shipped` | — | [release notes 1.12.0](release-notes/1.12.0.md) |
 | Data completeness alerts — notify ZEV owner when metering gap detected | `idea` | `high` | Proactive; prevents invoice blocking surprises |
 | Flag holder-less readings in data-quality status | `shipped` | — | PR #396; unassigned readings surfaced per metering point |
-| Automated SDAT-CH polling / scheduled import from VNB | `idea` | `medium` | Removes manual upload step for SDAT customers |
+| Automatic SDAT-CH reception over FTPES, SFTP or resumable upload | `shipped` | — | LEG settlement (C40) has no consumer yet. [spec](specs/2026-12-sdat-reception.md) |
 | Per-meter daily totals CSV for the selected period | `shipped` | — | Raw Data by Day exports all loaded daily totals for the selected meter and period. The export follows the table's access scope. [PR #1357](https://github.com/splattner/openzev/pull/1357) |
-| Bulk raw meter-reading export (CSV/Excel) for a period and ZEV | `deferred` | — | Raw-reading download was deprioritized. Analytics already offers scoped, bucketed CSV. [Issue #649](https://github.com/splattner/openzev/issues/649), [analytics guide](user-guide/21-analytics-and-grafana.md) |
-| Statistical outlier detection on imported readings | `idea` | `low` | The raw data view already flags known data problems and uses scaled bars to help spot unusual readings. [guide](user-guide/06-metering-analysis.md) |
+| Per-meter CSV of individual readings | `shipped` | — | Raw Data by Day exports accepted readings at their original resolution with source and condition. [Spec](specs/2026-03-metering-import-and-quality.md#53-raw-data), [#649](https://github.com/splattner/openzev/issues/649) |
+| Bulk raw meter-reading export (CSV/Excel) for a period and ZEV | `deferred` | — | A single download across meters remains deferred. [Analytics](user-guide/21-analytics-and-grafana.md) offers scoped, bucketed CSV. |
+| Statistical outlier detection on imported readings | `in-progress` | `low` | Raw Data by Day flags unusually high or low totals for each direction of the selected meter. Advisory only. [Spec](specs/2026-03-metering-import-and-quality.md#53-raw-data), [guide](user-guide/06-metering-analysis.md#raw-readings-table) |
 | Supplementary energy data (push, Solar Manager pull, and file import) | `shipped` | — | Supports statistics such as self-sufficiency for a PV system behind the meter. Billing uses imported meter readings. [spec](specs/2026-10-supplementary-energy-data.md) |
 | Live view, My energy system, and PV production forecast | `shipped` | — | Experimental energy monitoring, off by default. [spec](specs/2026-10-live-energy-data.md), [guide](user-guide/20-energy-data.md) |
 | Billing-grade near-real-time metering ingestion (MQTT, push into `MeterReading`) | `deferred` | — | Significant infrastructure change; billing reads only imported readings ([ADR 0030](adr/0030-supplementary-energy-data-is-not-billing-input.md)) |
@@ -176,7 +179,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Audit read-only API (paginated list + detail, global for admins and scoped for ZEV managers and viewers) | `shipped` | — | — |
 | Audit list filters (actor, ZEV, category, action type, target type/id, status, date range, text search) | `shipped` | — | — |
 | Frontend audit log (global and community scope, localized paginated event list, filters, and detail pane with diffs) | `shipped` | — | — |
-| Audit log export (CSV or JSON) for a filtered time range | `idea` | `medium` | Useful for compliance reviews and incident hand-off |
+| Audit log export (JSON) for a filtered time range | `in-progress` | `medium` | [Spec](specs/2026-05-audit-log-and-operational-traceability.md#57-filtered-json-export) · All matching pages, up to 5,000 events |
 | Participant-scoped audit view (show own actions to participant role) | `deferred` | — | Explicitly deferred to v2 in spec |
 | Configurable retention / automated archival job | `idea` | `low` | Retention of the `AuditEvent` rows themselves is not implemented; the IP/user-agent slice is, see the privacy sweep below |
 | Privacy retention sweep — audit IP/user agent, invoice email recipients and spent one-time tokens, daily or via `openzev_privacy_sweep` | `shipped` | — | [spec](specs/2026-10-privacy-retention-sweep.md), #795 |
@@ -211,7 +214,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Per-user API keys for automated integrations | `shipped` | — | Owner-managed keys with revoke; backend key auth + throttling — [guide](user-guide/16-api-keys.md) |
 | Admin console for API key management | `shipped` | — | PR #409 |
 | MCP server for AI assistants (read-only, in-process over the REST views) | `shipped` | — | [spec](specs/2026-09-mcp-server.md), [ADR 0025](adr/0025-mcp-server-in-process-over-rest.md) |
-| Analytics dataset API and analytics tokens (beta) | `shipped` | — | [spec](specs/2026-10-analytics-dataset-api.md), [ADR 0039](adr/0039-analytics-through-a-scoped-dataset-api.md), #1058. Not built: the Analysis page (§13) |
+| Analytics dataset API and analytics tokens (beta) | `shipped` | — | [spec](specs/2026-10-analytics-dataset-api.md), [ADR 0039](adr/0039-analytics-through-a-scoped-dataset-api.md), #1058. See also the [Analysis tab](specs/2026-12-analysis-page.md) for hourly consumption, period comparisons and ZEV feed-in. |
 | Tokens & keys: one page for API keys, analytics tokens and energy data tokens | `shipped` | — | [spec](specs/2026-10-tokens-and-keys.md) |
 | External SSO / enterprise IdP (SAML, OIDC beyond current OAuth) | `deferred` | — | Out of scope; requires significant auth infrastructure work |
 
@@ -233,7 +236,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | ZEV-level contract notes for contract PDF | `shipped` | — | — |
 | System health dashboard (database, Celery workers and queue depth, email, MFA, backups, and energy data) | `shipped` | — | Point-in-time infrastructure snapshot. [admin guide](user-guide/14-admin-console.md#system-health), [spec](specs/2026-03-admin-governance-and-settings.md) |
 | Platform-wide scheduled job status and retry history | `idea` | `medium` | Backup schedules and runs already have a dedicated UI. |
-| Admin notification for critical errors (email/webhook on job failure) | `idea` | `low` | Proactive alerting without polling UI |
+| Admin notification for critical errors (email on job failure) | `shipped` | — | [Opt-in operator alerts](specs/2026-09-observability-logging-and-metrics.md#61-critical-job-alerts) |
 | Multi-country tax engines (beyond Swiss model) | `deferred` | — | Requires significant billing engine redesign |
 
 ---
@@ -251,11 +254,10 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Password self-service (initial set + change) | `shipped` | — | — |
 | Notification center (in-app bell) | `shipped` | — | [spec](specs/2026-11-notification-center.md), #989 |
 | Participant document inbox | `shipped` | — | Download delivered invoices, credits, contracts, annual statements, financial summaries, and other PDFs. Managers can issue, upload, and withdraw documents. [spec](specs/2026-11-participant-document-inbox.md), #862 |
-| Participant raw-reading download | `deferred` | — | An operator can provide a [membership ZIP](specs/2026-12-participant-data-export.md) with a readings CSV. Self-service remains deferred. |
+| Participant raw-reading download | `shipped` | — | Participants can [download readings](user-guide/06-metering-analysis.md#raw-readings-table) for their meter assignment periods. Operators can also provide a [membership ZIP](specs/2026-12-participant-data-export.md). |
 | Participant invoice dispute / comment channel | `idea` | `low` | Would require a messaging/comment thread model |
 | Participant notification preferences (email opt-in/out per event type) | `idea` | `low` | Currently no per-participant notification settings |
 | CO₂ savings display in participant dashboard | `idea` | `low` | Show estimated CO₂ avoided from local solar consumption; engagement feature seen in German EaaS platforms |
-| Broader community diagnostics | `idea` | `medium` | Build on the manager Overview, which already shows setup guidance, period readiness for metering and tariffs, and pending billing actions. [guide](user-guide/09-invoice-management.md) |
 
 ---
 
@@ -276,10 +278,10 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Backend test suite (pytest, per-app test modules) | `shipped` | — | — |
 | Integrated backup and restore — scheduled, encrypted, verifiable backups to local/S3 with retention, whole-instance recovery from the command line, per-ZEV rollback with a safety backup | `shipped` | — | [spec](specs/2026-09-backup-and-restore.md), [ADR 0023](adr/0023-backup-archives-preserve-keys.md), [ADR 0024](adr/0024-backup-encryption-key.md), #767. Replaces the `pg_dump`-only guidance, which omits `MEDIA_ROOT`. Not built: real-object-store (S3) smoke test, Helm provisioning of a shared local destination volume |
 | Helm chart maturity (resource limits, liveness probes, secrets management) | `shipped` | — | Non-root images, fail-closed secrets, resource bounds, and transport hardening — [spec](specs/2026-09-production-hardening.md). NetworkPolicy remains deployment-specific follow-up |
-| Observability — structured application logging and metrics endpoint | `in-progress` | `medium` | [#724](https://github.com/splattner/openzev/issues/724) · [Phase 1 logging](specs/2026-09-observability-logging-and-metrics.md), private Prometheus exporter to follow |
-| Interactive Playwright browser tests | `shipped` | — | CI runs tariff flows against a mocked API. Playwright also produces user-guide screenshots. |
+| Observability — structured application logging and metrics endpoint | `shipped` | — | [#724](https://github.com/splattner/openzev/issues/724) · [Structured logs, instance gauges and workload metrics](specs/2026-09-observability-logging-and-metrics.md) |
+| Interactive Playwright browser tests | `shipped` | — | CI runs backend-free regression specs by default. Seeded-stack checks and user-guide screenshots run separately. |
 | Broad end-to-end CI coverage against the real stack | `idea` | `medium` | Would exercise integrated frontend and backend workflows. |
 | Frontend component-level unit tests | `shipped` | — | `npm run test:unit` (Vitest) covers API helpers, reducers and page-level logic |
 | Rate limiting on sensitive API endpoints | `shipped` | — | Auth per IP, imports + transfer-import per user, invoice links per IP/link, API keys budgeted — `DEFAULT_THROTTLE_RATES` in `backend/config/settings.py` |
-| Automated security dependency scanning (Dependabot / Snyk) | `idea` | `low` | Renovate is configured for updates; no security-focused CVE scanning |
+| Automated security dependency scanning (Dependabot / Snyk) | `idea` | `low` | Renovate opens fixes for direct npm and Python dependencies with known vulnerabilities ([OSV](https://osv.dev)). Indirect dependencies and container images are not scanned |
 | Multi-region and independent-instance deployment guidance | `deferred` | — | The [Helm chart](../charts/openzev/README.md) documents shared cache across backend replicas and one Celery Beat scheduler. |

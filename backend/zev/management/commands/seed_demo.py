@@ -1,10 +1,7 @@
-"""python manage.py seed_demo — idempotent demo environment.
+"""Seed two demo communities with accounts, meters and billing history.
 
-Two communities owned by one demo owner (flagship STWEG + company ZEV),
-accounts (including a viewer and a property manager with per-ZEV access), meters, readings, tariffs, invoices in every status, and
-operational history (import/email logs, contracts, audit events), plus personas
-for the per-ZEV access and party model (#761). See the Getting Started guide (docs/user-guide/01-getting-started.md) for the full list
-and the demo login credentials.
+Rerunning ``python manage.py seed_demo`` recreates the demo scenarios. See
+the Getting Started guide for accounts, permissions and sign-in details.
 """
 
 from __future__ import annotations
@@ -289,7 +286,7 @@ def years_before(day: date, years: int) -> date:
 
 
 class Command(BaseCommand):
-    help = "Seed the database with a reusable OpenZEV demo environment"
+    help = "Seed the database with a reusable openZEV demo environment"
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -781,6 +778,13 @@ class Command(BaseCommand):
             location_description="Ground-floor studio consumption meter",
             building=main_building,
         )
+        workshop_cons = self._upsert_metering_point(
+            zev=zev,
+            meter_id="CH-DEMO-CONS-0006",
+            meter_type=MeteringPointType.CONSUMPTION,
+            location_description="Workshop consumption meter",
+            building=main_building,
+        )
         charger_cons = self._upsert_metering_point(
             zev=zev,
             meter_id="CH-DEMO-EV-0001",
@@ -803,6 +807,20 @@ class Command(BaseCommand):
             (former_participant, main_valid_from, former_participant.valid_to),
             (household_participant, tenant_change, None),
         ])
+        # A rotating workshop rental exercises long histories alongside flat 3's
+        # single handover. The first of the 20 rentals starts with the community,
+        # so every seeded reading day has a holder; the others last two weeks.
+        renters = (organisation_participant, owner_participant, participant_one)
+        current_start = end_date.replace(day=1)
+        rental_period = timedelta(weeks=2)
+        rental_count = 20
+        rental_start = main_valid_from
+        rentals = []
+        for index in range(rental_count):
+            next_start = current_start - (rental_count - 1 - index) * rental_period
+            rentals.append((renters[index % len(renters)], rental_start, next_start - timedelta(days=1)))
+            rental_start = next_start
+        self._ensure_assignments(workshop_cons, [*rentals, (participant_one, current_start, None)])
 
         # Unequal so the demo shows a real weighted split rather than an equal
         # one that looks the same either way; the parking space carries a
@@ -840,6 +858,7 @@ class Command(BaseCommand):
             (common_area_cons, ReadingDirection.IN, self._common_area_kwh),
             (flat_three_cons, ReadingDirection.IN, self._scaled_kwh(self._consumer_two_kwh, 1.15)),
             (studio_cons, ReadingDirection.IN, self._studio_kwh),
+            (workshop_cons, ReadingDirection.IN, self._scaled_kwh(self._studio_kwh, 0.4)),
             (charger_cons, ReadingDirection.IN, self._ev_charger_kwh),
         ]
         consumption_meters = [meter for meter, direction, _ in main_meters if direction == ReadingDirection.IN]

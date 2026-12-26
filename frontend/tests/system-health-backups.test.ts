@@ -38,8 +38,11 @@ beforeEach(() => {
 })
 afterEach(() => { cleanups.splice(0).forEach((cleanup) => cleanup()); vi.clearAllMocks() })
 
-async function render(backups: SystemHealth['backups'], supplementary?: SystemHealth['supplementary']) {
-    fetchSystemHealth.mockResolvedValue({ ...health(backups), ...(supplementary ? { supplementary } : {}) })
+async function render(backups: SystemHealth['backups'], supplementary?: SystemHealth['supplementary'], queueDepth: number | null = 0) {
+    const data = health(backups)
+    data.celery.queue_depth = queueDepth
+    if (supplementary) data.supplementary = supplementary
+    fetchSystemHealth.mockResolvedValue(data)
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
@@ -52,6 +55,12 @@ async function render(backups: SystemHealth['backups'], supplementary?: SystemHe
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
     return container
 }
+
+it('shows the idle queue count and omits it when the depth is unknown', async () => {
+    const key = 'pages.adminOverview.health.celery.queueDepth'
+    expect((await render({ status: 'unknown' })).textContent).toContain(key)
+    expect((await render({ status: 'unknown' }, undefined, null)).textContent).not.toContain(key)
+})
 
 const card = (container: Element) =>
     Array.from(container.querySelectorAll('.system-health-probe')).find((c) => c.textContent?.includes('pages.adminOverview.health.backups.title'))!

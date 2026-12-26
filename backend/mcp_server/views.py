@@ -43,10 +43,10 @@ from .tools import TOOLS, ToolContext, ToolError
 logger = logging.getLogger(__name__)
 
 SERVER_NAME = "openzev"
-SERVER_TITLE = "OpenZEV"
+SERVER_TITLE = "openZEV"
 
 INSTRUCTIONS = (
-    "OpenZEV data returned here is scoped to the signed-in user: an admin sees "
+    "openZEV data returned here is scoped to the signed-in user: an admin sees "
     "every ZEV, a manager or viewer only the ZEVs they have access to. Call list_zevs first to find a "
     "zev_id for the other tools, and list_participants to find a participant_id. Dates are YYYY-MM-DD, amounts are CHF strings, "
     "energy is in kWh. Metering data is aggregated (monthly, daily, or hourly for up to a week); raw "

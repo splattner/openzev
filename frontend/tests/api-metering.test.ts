@@ -142,6 +142,21 @@ describe('metering api module', () => {
     expect(result.id).toBe('import-1')
   })
 
+  it.each([undefined, 15, 60])('sends a separate standard interval only for an explicit choice (%s)', async (intervalMinutes) => {
+    apiMock.onPost(/\/metering\/import\/(preview-)?csv\//).reply((config) => {
+      const data = config.data as FormData
+      expect(data.get('format_profile')).toBe('standard')
+      expect(data.get('standard_interval_minutes')).toBe(intervalMinutes ? String(intervalMinutes) : null)
+      expect(data.has('interval_minutes')).toBe(false)
+      return [200, {}]
+    })
+    const settings = {
+      file: new File(['x'], 'readings.csv'), zevId: 'zev-1', intervalMinutes,
+    }
+    await previewCsvImport(settings)
+    await uploadMeteringFile({ ...settings, source: 'csv' })
+  })
+
   it.each([false, true])('sends the target and overwrite mode (%s) with the preview', async (overwriteExisting) => {
     apiMock.onPost('/metering/import/preview-csv/').reply((config) => {
       const formData = config.data as FormData

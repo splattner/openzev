@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Schema agency:      VSE
+Schema version:     2.0.0
+Schema date:        30.07.2026
+
+Copyright (C) VSE (2021). All Rights Reserved.
+
+This document and translations of it may be copied and furnished to others,
+and derivative works that comment on or otherwise explain it or assist
+in its implementation may be prepared, copied, published and distributed,
+in whole or in part, without restriction of any kind, provided that the
+above copyright notice and this paragraph are included on all such copies
+and derivative works. However, this document itself may not be modified in
+any way, such as by removing the copyright notice or the references to
+VSE, except as needed for the purpose of developing specifications
+for VSE, or as required to translate it into languages other than English.
+
+-->
+<xsd:schema xmlns:rsm="http://www.strom.ch" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:ram="urn:un:unece:uncefact:data:draft:ReusableAggregateBusinessInformationEntity:2" targetNamespace="http://www.strom.ch" elementFormDefault="qualified" attributeFormDefault="unqualified" version="2.0.0">
+  <xsd:import namespace="urn:un:unece:uncefact:data:draft:ReusableAggregateBusinessInformationEntity:2" schemaLocation="UNECE_ReusableAggregateBusinessInformationEntity_2p0.xsd"/>
+  <xsd:include schemaLocation="ValidatedMeteredData_CoreComponents_2p0.xsd"/>
+  <xsd:element name="ValidatedMeteredData" type="rsm:ValidatedMeteredDataType">
+    <xsd:annotation>
+      <xsd:documentation>Validated Metered Data</xsd:documentation>
+    </xsd:annotation>
+  </xsd:element>
+  <xsd:complexType name="ExchangeMeteringPoint">
+    <xsd:complexContent>
+      <xsd:extension base="rsm:EnergyMeteringPointLocationType">
+        <xsd:sequence>
+          <xsd:element name="Direction" type="rsm:DirectionType"/>
+        </xsd:sequence>
+      </xsd:extension>
+    </xsd:complexContent>
+  </xsd:complexType>
+  <xsd:complexType name="ValidatedMeteredDataType">
+    <xsd:annotation>
+      <xsd:documentation>Complex type used for defining the element Validated Metered Data</xsd:documentation>
+    </xsd:annotation>
+    <xsd:sequence>
+      <xsd:element name="ValidatedMeteredData_HeaderInformation" type="rsm:EnergyStandardBusinessDocumentHeaderType"/>
+      <xsd:element name="MeteringData" type="rsm:MeteringData" maxOccurs="unbounded"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="MeteringData">
+    <xsd:complexContent>
+      <xsd:extension base="rsm:MeteringDataType">
+        <xsd:sequence>
+          <xsd:choice>
+            <xsd:element name="ConsumptionMeteringPoint" type="rsm:EnergyMeteringPointLocationType" minOccurs="0">
+              <xsd:annotation>
+                <xsd:documentation>ea-xsd-generator 20260720_161141</xsd:documentation>
+              </xsd:annotation>
+            </xsd:element>
+            <xsd:element name="ProductionMeteringPoint" type="rsm:EnergyMeteringPointLocationType" minOccurs="0">
+              <xsd:annotation>
+                <xsd:documentation>ea-xsd-generator 20260720_161141</xsd:documentation>
+              </xsd:annotation>
+            </xsd:element>
+            <xsd:element name="ExchangeMeteringPoint" type="rsm:ExchangeMeteringPoint" minOccurs="0">
+              <xsd:annotation>
+                <xsd:documentation>ea-xsd-generator 20260720_161141</xsd:documentation>
+              </xsd:annotation>
+            </xsd:element>
+          </xsd:choice>
+          <xsd:element name="Product" type="rsm:EnergyProductType" minOccurs="0"/>
+          <xsd:element name="Community" type="rsm:CommunityType" minOccurs="0"/>
+          <xsd:element name="Observation" type="rsm:Observation" minOccurs="0" maxOccurs="unbounded"/>
+        </xsd:sequence>
+      </xsd:extension>
+    </xsd:complexContent>
+  </xsd:complexType>
+  <xsd:complexType name="Observation">
+    <xsd:complexContent>
+      <xsd:extension base="rsm:EnergyObservationType">
+        <xsd:sequence>
+          <xsd:element name="Feature" type="rsm:Feature" minOccurs="0"/>
+        </xsd:sequence>
+      </xsd:extension>
+    </xsd:complexContent>
+  </xsd:complexType>
+  <xsd:complexType name="Feature"/>
+</xsd:schema>

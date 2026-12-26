@@ -105,7 +105,7 @@ class MyCredentialsTests(CredentialsTestCase):
         response = client_for(self.holder_user).get(ME).json()
 
         self.assertEqual({row["kind"] for row in response["credentials"]}, {"api_key"})
-        self.assertEqual(response["can_create"], {"api_key": True, "analytics": False})
+        self.assertEqual(response["can_create"], {"api_key": True, "analytics": False, "price_feed": False})
 
     def test_only_the_accounts_own_credentials_appear(self):
         make_key(self.other_user, "Other")
@@ -122,8 +122,8 @@ class MyCredentialsTests(CredentialsTestCase):
         self.assertEqual(manager, [])
 
     def test_can_create(self):
-        self.assertEqual(client_for(self.holder_user).get(ME).json()["can_create"], {"api_key": True, "analytics": True})
-        self.assertEqual(client_for(self.stranger).get(ME).json()["can_create"], {"api_key": True, "analytics": False})
+        self.assertEqual(client_for(self.holder_user).get(ME).json()["can_create"], {"api_key": True, "analytics": True, "price_feed": False})
+        self.assertEqual(client_for(self.stranger).get(ME).json()["can_create"], {"api_key": True, "analytics": False, "price_feed": False})
         self.assertEqual(client_for(self.manager).get(ME).json()["can_create"]["analytics"], True)
 
     def test_impersonation_only_offers_revocation(self):
@@ -136,7 +136,7 @@ class MyCredentialsTests(CredentialsTestCase):
 
         body = client.get(ME).json()
 
-        self.assertEqual(body["can_create"], {"api_key": False, "analytics": False})
+        self.assertEqual(body["can_create"], {"api_key": False, "analytics": False, "price_feed": False})
         self.assertEqual({row["kind"] for row in body["credentials"]}, {"api_key", "analytics", "energy_push"})
         for row in body["credentials"]:
             self.assertEqual(row["actions"], ["revoke"])

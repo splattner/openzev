@@ -6,6 +6,7 @@ import { MantineProvider } from '@mantine/core'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ZevGeneralSettingsFields } from '../src/components/ZevGeneralSettingsFields'
+import { swissPaymentAccount } from '../src/lib/iban'
 import type { ZevInput } from '../src/types/api'
 
 /** ZEV settings payment section — client-side IBAN feedback. */
@@ -49,6 +50,28 @@ function renderFields(form: Partial<ZevInput>, zevId?: string, extra: { group?: 
 }
 
 describe('ZevGeneralSettingsFields IBAN feedback', () => {
+    it.each([
+        [29999, 'ordinary'], [30000, 'qr'], [31999, 'qr'], [32000, 'ordinary'],
+    ] as const)('recognizes Liechtenstein IID %i', (iid, kind) => {
+        const body = `${iid}123456789012`
+        const check = 98n - BigInt(`${body}211800`) % 97n // LI00
+        expect(swissPaymentAccount(`LI${String(check).padStart(2, '0')}${body}`)).toBe(kind)
+    })
+
+
+    it('shows the SCOR preference only for ordinary accounts', () => {
+        const checkbox = '[data-zev-field="scor_enabled"] input'
+        const ordinary = renderFields({ bank_iban: 'CH9300762011623852957', scor_enabled: true })
+        expect(ordinary.querySelector<HTMLInputElement>(checkbox)?.disabled).toBe(false)
+        expect(ordinary.querySelector('input[name="qr_creditor_number"]')).toBeNull()
+        const qr = renderFields({ bank_iban: 'CH4431999123000889012', scor_enabled: true, qr_creditor_number: '001234' })
+        expect(qr.querySelector(checkbox)).toBeNull()
+        expect(qr.textContent).toContain('pages.zevSettings.fields.qrAccountHint')
+        const optedOut = renderFields({ bank_iban: 'CH4431999123000889012', scor_enabled: false })
+        expect(optedOut.querySelector(checkbox)).toBeNull()
+        expect(qr.querySelector<HTMLInputElement>('input[name="qr_creditor_number"]')?.value).toBe('001234')
+    })
+
     it('shows an inline error for a non-blank invalid IBAN', () => {
         const container = renderFields({ bank_iban: 'CH00' })
         const alert = container.querySelector('[role="alert"]')

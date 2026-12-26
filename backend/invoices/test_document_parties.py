@@ -9,13 +9,12 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from testing.helpers import authenticate, make_user, create_managed_zev
+from testing.migrations import MigrationTestCase
 from zev.models import Participant
 
 from . import workflow
@@ -192,7 +191,7 @@ class BatchApprovalTests(InvoiceCopyTestCase):
         self.assertEqual(invoice.issuer["iban"], "CH5604835012345678009")
 
 
-class BackfillMigrationTests(TransactionTestCase):
+class BackfillMigrationTests(MigrationTestCase):
     # The other apps stay at their latest state; only the invoices app moves.
     BEFORE = [
         ("invoices", "0018_dynamic_source_evidence"),
@@ -200,22 +199,6 @@ class BackfillMigrationTests(TransactionTestCase):
         ("accounts", "0021_collapse_user_role"),
     ]
     AFTER = [("invoices", "0019_invoice_issuer_recipient_copy")]
-
-    def migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
-    def setUp(self):
-        # Start from the latest schema: a plan that moves one app back while
-        # another must move forward is refused, whatever an earlier test left.
-        self.tearDown()
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
 
     def test_existing_invoices_get_todays_issuer_and_recipient(self):
         owner = make_user("bf_owner")

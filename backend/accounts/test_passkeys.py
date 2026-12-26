@@ -1,12 +1,7 @@
-"""Coverage for passkey registration and passwordless sign-in, plus the MFA
-policy fields, the removal guard and the admin reset.
+"""Exercise passkey registration, sign-in, removal and MFA policy.
 
-See docs/specs/2026-09-two-factor-authentication.md §9.
-
-WebAuthn ceremonies are exercised end to end against a small software
-authenticator (``SoftAuthenticator``) that produces real ``none``-format
-attestations and ES256 assertions, so the verification code under test is
-py_webauthn's own — nothing about the library is mocked.
+``SoftAuthenticator`` generates real none-format attestations and ES256
+assertions so py_webauthn performs the verification.
 """
 
 import json

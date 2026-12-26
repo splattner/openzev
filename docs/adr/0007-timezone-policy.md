@@ -6,7 +6,7 @@
 
 ## Context
 
-OpenZEV processes metering timestamps, billing period boundaries, chart aggregations, imports, and invoice rendering. Timezone ambiguity can create off-by-one-day errors, especially around midnight and DST transitions. The existing code already uses explicit UTC boundaries in critical query paths to avoid local timezone conversion side effects.
+openZEV processes metering timestamps, billing period boundaries, chart aggregations, imports, and invoice rendering. Timezone ambiguity can create off-by-one-day errors, especially around midnight and DST transitions. The existing code already uses explicit UTC boundaries in critical query paths to avoid local timezone conversion side effects.
 
 ## Decision
 

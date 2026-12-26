@@ -6,28 +6,26 @@ dicts that views can hand straight to Response().  No HTTP or permission logic
 lives here, which makes the calculations independently unit-testable.
 """
 import uuid
-from collections import defaultdict
 from datetime import date as date_type, datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import groupby
 from operator import itemgetter
 
-from django.db.models import CharField, Count, Max, Min, Q, Sum
-from django.db.models.functions import Cast, TruncDate, TruncDay, TruncHour, TruncMonth
+from django.db.models import CharField, Max, Min, Q, Sum
+from django.db.models.functions import Cast, TruncDay, TruncHour, TruncMonth
 from django.utils.timezone import get_current_timezone
 
 from allocation.errors import OverlappingAssignmentWindowsError
 from allocation.read_model import (
     CONSUMPTION_METER_TYPES,
+    METER_DIRECTION_Q,
     community_totals_by_timestamp,
     eligible_participant_shares,
 )
 from allocation.validity import (
     active_during,
-    business_tz,
     civil_date,
     period_end_exclusive_dt,
-    period_window,
     wall_clock,
 )
 from allocation.split import split_consumption, split_production
@@ -39,6 +37,8 @@ from zev.models import (
     MeteringPoint,
     MeteringPointAssignment,
 )
+from zev.parties import participant_names
+from .coverage import ReadingDays, reading_days
 from .models import MeterReading
 
 
@@ -146,14 +146,6 @@ def net_metered_participant_ids(windows, readings_qs, flagged_mp_ids=None) -> se
     return participant_ids
 
 
-def _participant_names(participant_ids) -> dict[str, str]:
-    """``{participant_id: "First Last"}`` for the given participant ids."""
-    names = {}
-    for participant in Participant.objects.filter(id__in=participant_ids):
-        names[str(participant.id)] = f"{participant.first_name} {participant.last_name}".strip()
-    return names
-
-
 def _bucket_bounds(ts, trunc_fn) -> tuple[str, datetime]:
     """Return the ISO bucket key and exclusive UTC end for sorted-row reuse.
 
@@ -222,7 +214,7 @@ def _zev_balance(qs, trunc_fn):
     # timestamp and direction. The bucket is derived in Python (see
     # ``_bucket_bounds``) rather than truncated for every row in SQL.
     zev_ts_rows = (
-        qs.values("timestamp")
+        qs.filter(METER_DIRECTION_Q).values("timestamp")
         .annotate(
             consumed_kwh=Sum("energy_kwh", filter=Q(direction="in")),
             produced_kwh=Sum("energy_kwh", filter=Q(direction="out")),
@@ -321,6 +313,7 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
     # --- Per-participant breakdown ---
     # Readings are attributed to the participant whose assignment is active at
     # the reading's timestamp (ADR 0013), not to whoever holds it today.
+    qs = qs.filter(METER_DIRECTION_Q)
     readings, (window_start, window_end), meter_ids = _dashboard_readings(
         qs, "timestamp", "metering_point_id",  # groupby needs consecutive timestamps.
     )
@@ -419,7 +412,7 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
 
     timeline, totals = _timeline_and_totals(ts_pivot)
 
-    names = _participant_names(participant_map)
+    names = participant_names(participant_map)
     for pid, item in participant_map.items():
         item["participant_name"] = names.get(pid, "")
 
@@ -444,7 +437,10 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
     response_timeline = timeline
     selected_participant_name = None
 
-    if selected_participant_id and selected_participant_id in participant_map:
+    if selected_participant_id and selected_participant_id not in participant_map:
+        response_totals = dict.fromkeys(zev_wide_totals, 0.0)
+        response_timeline = []
+    elif selected_participant_id:
         selected = participant_map[selected_participant_id]
         selected_participant_name = selected["participant_name"]
         response_totals = {
@@ -496,6 +492,7 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
     # Cards, timeline and flow use the same readings and attribution windows.
     # A community share belongs to an eligible member even when they hold no
     # assignment on that meter; raw-reading visibility cannot define this set.
+    zev_qs = zev_qs.filter(METER_DIRECTION_Q)
     reading_rows, (window_start, window_end), meter_ids = _dashboard_readings(
         zev_qs, "metering_point_id", "timestamp",
     )
@@ -628,7 +625,7 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
         for _, item in sorted(timeline_map.items(), key=lambda entry: entry[0])
     ]
 
-    zev_names = _participant_names(participant_map)
+    zev_names = participant_names(participant_map)
     zev_participant_stats = sorted(
         [
             {
@@ -676,14 +673,9 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
 
     Returns ``{"hourly_profile": list}`` or ``{"hourly_profile": None}``.
     """
-    # A meter matters here if one of the selected participants personally
-    # holds it, OR it is community-allocated (any participant of the ZEV may
-    # be weight-eligible for a share, regardless of who the literal holder
-    # is) — otherwise a community-only participant's meter never reaches the
-    # profile at all. Two flat queries unioned in Python rather than one
-    # composite filter: both conditions traverse the same ``assignments``
-    # relation, and Django's multi-valued-join semantics for OR-ed conditions
-    # on one relation are easy to get subtly wrong.
+    # Include community meters even when another participant holds them.
+    # A selected participant may receive a weighted share. Union two queries
+    # to avoid coupling the holder and allocation filters across assignments.
     personal_mp_ids = active_during(
         MeteringPointAssignment.objects.filter(
             metering_point__zev_id=selected_zev_id,
@@ -794,31 +786,15 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
 # ---------------------------------------------------------------------------
 
 def compute_data_quality_status(metering_points, date_from, date_to):
-    """
-    Detect missing daily readings per metering point, and readings that have
-    no assignment holder at their timestamp.
+    """Report gaps and assignment problems per meter for the inclusive date range.
 
-    metering_points – MeteringPoint queryset.
-    date_from / date_to – date objects defining the inspection window.
+    Readings without a holder on their Swiss civil date count toward the ZEV
+    pool but have no assignee (ADR 0013). Report ``unassigned_readings`` and
+    ``unassigned_days`` per meter. Flag overlapping assignments on the affected
+    meter so other meters still get a result.
 
-    A reading whose metering point has no assignment active at the reading's
-    UTC civil date is billed to nobody but still inflates the ZEV pool (ADR
-    0013); that is always a misconfiguration, so such readings are counted
-    per metering point as ``unassigned_readings`` / ``unassigned_days``.
-    Holders are resolved once per distinct day (assignment validity is
-    date-granular), and the per-meter ``assignment_overlap`` flag marks
-    metering points whose windows overlap, so one corrupt meter degrades to
-    one bad row instead of failing the whole status page.
-
-    The displayed ``participant_name`` is the holder of the assignment with
-    the latest ``valid_from`` among those overlapping ``[date_from,
-    date_to]`` — i.e. the most recent holder *within the reviewed period*,
-    not whoever holds the meter today. Resolving via ``today`` would show a
-    reviewer of e.g. last quarter's data the participant who has since moved
-    in, which is both misleading (wrong contact to follow up a gap with) and
-    an unnecessary cross-participant exposure of who holds a meter now.
-
-    Returns a list of status dicts, one per metering point.
+    Show the most recent holder within the reviewed period. Using today's
+    holder could expose a later occupant and direct follow-up to the wrong person.
     """
     all_days = set()
     current = date_from
@@ -839,9 +815,7 @@ def compute_data_quality_status(metering_points, date_from, date_to):
     for row in assignment_rows:
         windows_by_mp.setdefault(row[0], []).append(row)
 
-    # The most recent assignment (by valid_from) among those overlapping the
-    # period, per metering point — see the "displayed participant_name"
-    # note above. ``row[1]`` is valid_from, ``row[3]`` is participant_id.
+    # Select the latest valid_from (index 1) and keep its participant_id (index 3).
     period_holder_by_mp = {
         mp_id: max(rows, key=lambda row: row[1])[3]
         for mp_id, rows in windows_by_mp.items()
@@ -853,24 +827,7 @@ def compute_data_quality_status(metering_points, date_from, date_to):
         )
     }
 
-    # One grouped query for every meter: (meter, Swiss civil day) -> count.
-    # The database buckets the days (never ``timestamp__date``, ADR 0026), so
-    # only one row per meter and day reaches Python, not one per reading.
-    window_start, window_end = period_window(date_from, date_to)
-    readings_per_day_by_mp: dict = defaultdict(dict)
-    for mp_id, day, count in (
-        MeterReading.objects.filter(
-            metering_point__in=metering_points,
-            timestamp__gte=window_start,
-            timestamp__lt=window_end,
-        )
-        .annotate(day=TruncDate("timestamp", tzinfo=business_tz()))
-        .values_list("metering_point_id", "day")
-        .annotate(count=Count("id"))
-        .order_by()
-    ):
-        readings_per_day_by_mp[mp_id][day] = count
-
+    readings = reading_days([mp.id for mp in metering_points], date_from, date_to)
     result = []
     for mp in metering_points:
         try:
@@ -878,30 +835,25 @@ def compute_data_quality_status(metering_points, date_from, date_to):
         except OverlappingAssignmentWindowsError:
             windows = None
 
-        readings_per_day = readings_per_day_by_mp.get(mp.id, {})
-        days_with_data = set(readings_per_day)
-
-        missing_days = sorted(all_days - days_with_data)
+        days = readings.get(mp.id, ReadingDays())
         gaps = []
-        if missing_days:
-            gap_start = gap_end = missing_days[0]
-            for day in missing_days[1:]:
-                if day == gap_end + timedelta(days=1):
-                    gap_end = day
-                else:
-                    gaps.append({
-                        "start_date": gap_start.isoformat(),
-                        "end_date": gap_end.isoformat(),
-                        "duration_days": (gap_end - gap_start).days + 1,
-                    })
-                    gap_start = gap_end = day
-            gaps.append({
-                "start_date": gap_start.isoformat(),
-                "end_date": gap_end.isoformat(),
-                "duration_days": (gap_end - gap_start).days + 1,
-            })
+        previous = None
+        for day in sorted((all_days - days.counts.keys()) | days.partial):
+            kind = "partial" if day in days.partial else "missing"
+            if previous and day == previous + timedelta(days=1) and gaps[-1]["kind"] == kind:
+                gaps[-1]["end_date"] = day.isoformat()
+                gaps[-1]["duration_days"] += 1
+            else:
+                gaps.append({
+                    "kind": kind,
+                    "start_date": day.isoformat(),
+                    "end_date": day.isoformat(),
+                    "duration_days": 1,
+                })
+            previous = day
 
-        data_completeness = int(100 * len(days_with_data) / len(all_days)) if all_days else 0
+        complete_days = len(days.counts) - len(days.partial)
+        data_completeness = 100 * complete_days // len(all_days) if all_days else 0
         if data_completeness == 100:
             severity = "green"
         elif data_completeness >= 50:
@@ -912,10 +864,10 @@ def compute_data_quality_status(metering_points, date_from, date_to):
         unassigned_days = set()
         unassigned_readings = 0
         if windows is not None:
-            for day in days_with_data:
+            for day, count in days.counts.items():
                 if windows.participant_on(mp.id, day) is None:
                     unassigned_days.add(day)
-                    unassigned_readings += readings_per_day[day]
+                    unassigned_readings += count
 
         result.append({
             "id": str(mp.id),
@@ -924,7 +876,8 @@ def compute_data_quality_status(metering_points, date_from, date_to):
             "has_period_assignment": mp.id in period_holder_by_mp,
             "severity": severity,
             "data_completeness": data_completeness,
-            "days_with_data": len(days_with_data),
+            "days_with_data": len(days.counts),
+            "partial_days": len(days.partial),
             "total_days": len(all_days),
             "gaps": gaps,
             "unassigned_days": len(unassigned_days),

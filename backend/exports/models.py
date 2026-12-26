@@ -1,9 +1,7 @@
-"""``ExportJob``: one persisted background export operation.
+"""Track export jobs, result files and expiry.
 
-Records the lifecycle (``queued → running → completed / failed``), the
-result file and its expiry; how each export type renders, is named and is
-audited lives in :mod:`exports.exporters`. Files use the default media
-storage that the web service and Celery worker both mount (ADR 0017).
+Web and Celery share the default media storage (ADR 0017). Export-specific
+rendering, names and audit details live in ``exports.exporters``.
 """
 
 import uuid

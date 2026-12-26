@@ -328,6 +328,50 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         expect(queryClient.getQueryData(['invoices', 'list', 'all', 'all'])).toBeUndefined()
     })
 
+    it('allows fresh admin actions after refused impersonation without reviving old ones', async () => {
+        apiAuth.fetchMe.mockResolvedValue(adminUser)
+        apiAuth.impersonateParticipant.mockRejectedValue(new Error('Inactive account'))
+        const latest = renderProvider()
+        await flush()
+        const oldSession = latest.current!.isCurrentSession
+
+        await act(async () => {
+            await expect(latest.current!.startImpersonation(42)).rejects.toThrow('Inactive account')
+        })
+
+        expect(oldSession()).toBe(false)
+        expect(latest.current!.isCurrentSession()).toBe(true)
+        expect(latest.current!.user).toEqual(adminUser)
+    })
+
+    it('clears the local identity if it cannot verify who is signed in after impersonation', async () => {
+        apiAuth.fetchMe.mockResolvedValueOnce(adminUser).mockRejectedValueOnce(new Error('Unavailable'))
+        const latest = renderProvider()
+        await flush()
+        await act(async () => {
+            await expect(latest.current!.startImpersonation(42)).rejects.toThrow('Unavailable')
+        })
+        expect(latest.current!.user).toBeNull()
+        expect(latest.current!.isCurrentSession()).toBe(false)
+    })
+
+    it('does not reload the admin after logout during an impersonation attempt', async () => {
+        apiAuth.fetchMe.mockResolvedValue(adminUser)
+        const request = Promise.withResolvers<void>()
+        apiAuth.impersonateParticipant.mockReturnValueOnce(request.promise)
+        const latest = renderProvider()
+        await flush()
+        const pending = latest.current!.startImpersonation(42)
+        await flush()
+        act(() => latest.current!.logout())
+        await act(async () => {
+            request.reject(new Error('Inactive account'))
+            await expect(pending).rejects.toThrow('Inactive account')
+        })
+        expect(apiAuth.fetchMe).toHaveBeenCalledTimes(1)
+        expect(latest.current!.user).toBeNull()
+    })
+
     it('drops the impersonated participant\'s cache when impersonation stops', async () => {
         const latest = renderProvider()
         await flush()

@@ -2,6 +2,7 @@ import logging
 
 from celery import shared_task
 
+from config.job_alerts import mark_job_failed
 from zev.models import Zev
 
 from .backfill import backfill_credits, backfill_invoices
@@ -50,6 +51,7 @@ def send_document_email_task(self, document_id: str) -> bool:
         logger.warning("Emailing document %s failed: %s", document_id, error_class)
         if self.request.retries >= self.max_retries:
             record_email_failure(document, exc)
+            mark_job_failed(exc)
             return False
 
     # Celery logs retry exceptions. Leave out the original error text and exception chain.

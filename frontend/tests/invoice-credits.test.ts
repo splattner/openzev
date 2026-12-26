@@ -24,9 +24,11 @@ vi.mock('../src/lib/appSettings', () => ({
 }))
 
 const correctInvoice = vi.fn()
+const generateCreditPdf = vi.fn()
 vi.mock('../src/lib/api/invoices', () => ({
     correctInvoice: (...args: unknown[]) => correctInvoice(...args),
     openCreditPdf: vi.fn(),
+    generateCreditPdf: (...args: unknown[]) => generateCreditPdf(...args),
     recordPayment: vi.fn(),
     markInvoicePaid: vi.fn(),
     deletePayment: vi.fn(),
@@ -74,6 +76,34 @@ const byText = (container: ParentNode, text: string) =>
     Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes(text))
 
 describe('InvoiceCreditsCard', () => {
+    it('renders a missing document again for those the server allows', async () => {
+        const failed: Credit = { ...credit, pdf_url: null, pdf_status: 'failed', allowed_actions: ['generate_pdf'] }
+        generateCreditPdf.mockResolvedValue(undefined)
+        const onCreditChanged = vi.fn()
+        const { container, root } = await render(createElement(InvoiceCreditsCard, {
+            invoice: { ...paid, credits: [failed, { ...failed, id: 'c2', allowed_actions: [] }], allowed_actions: [] },
+            onChanged: vi.fn(), onCreditChanged,
+        }))
+        const buttons = Array.from(container.querySelectorAll('button')).filter(item => item.textContent === 'pages.invoiceDetail.credits.generatePdf')
+        expect(buttons).toHaveLength(1)
+        await act(async () => buttons[0].click())
+        expect(generateCreditPdf).toHaveBeenCalledExactlyOnceWith('c1')
+        expect(onCreditChanged).toHaveBeenCalledOnce()
+        act(() => root.unmount())
+    })
+
+    it.each([
+        ['none', 'pages.invoices.pdfMissing'],
+        ['pending', 'pages.invoiceDetail.credits.pdfPending'],
+        ['failed', 'pages.invoiceDetail.credits.pdfFailed'],
+    ] as const)('says why a document with status %s is not there', async (pdf_status, text) => {
+        const { container, root } = await render(createElement(InvoiceCreditsCard, {
+            invoice: { ...paid, credits: [{ ...credit, pdf_url: null, pdf_status }], allowed_actions: [] }, onChanged: vi.fn(),
+        }))
+        expect(container.querySelector('.actions-cell .muted')?.textContent).toBe(text)
+        act(() => root.unmount())
+    })
+
     it('lists the credit notes with their PDF action', async () => {
         const { container, root } = await render(createElement(InvoiceCreditsCard, {
             invoice: { ...paid, credits: [credit], allowed_actions: [] }, onChanged: vi.fn(),

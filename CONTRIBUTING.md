@@ -1,12 +1,10 @@
-# Contributing to OpenZEV
+# Contributing to openZEV
 
-Thanks for taking an interest. OpenZEV grew out of billing a real ZEV, and
-contributions are welcome. For anything larger than a small fix, open an issue
-first so we can agree on the direction before you spend time on it.
+[Open an issue](https://github.com/splattner/openzev/issues) before starting
+large changes so we can agree on the direction. Check the [roadmap](docs/ROADMAP.md)
+for planned work.
 
-- **Found a bug or have an idea?** [Open an issue](https://github.com/splattner/openzev/issues).
-- **Found a vulnerability?** Do not open an issue; follow [SECURITY.md](SECURITY.md).
-- **Want to know what is planned?** See the [roadmap](docs/ROADMAP.md).
+Report vulnerabilities privately using [SECURITY.md](SECURITY.md).
 
 ## Repository layout
 
@@ -53,22 +51,30 @@ python manage.py runserver
 
 `requirements-dev.txt` adds lint and test tools to `requirements.txt`.
 
+On macOS and Windows, Python can detect system proxies. If OAuth sign-in or
+tariff downloads log `proxy_required`, check [`NO_PROXY`](docs/user-guide/01-getting-started.md#outbound-proxies).
+openZEV ignores the system bypass list for these requests.
+
 Frontend, with the Node version pinned in `.node-version`:
 
 ```bash
 cd frontend
 cp .env.example .env
-npm install
-npm run dev
+npm ci
+VITE_DEV_PROXY_TARGET=http://localhost:8000 npm run dev
 ```
 
-Async work (invoice emails, PDF generation, dynamic-tariff refreshes) needs
-Valkey or Redis, a Celery worker and exactly one Beat scheduler:
+Vite normally proxies API requests to the Compose service `backend`. The
+override above points it at the local Django server.
+
+For invoice emails, PDF generation and dynamic tariff refreshes, run Valkey
+or Redis. Start the Celery worker and a single Beat scheduler in separate
+terminals with the backend environment active.
 
 ```bash
 cd backend
 celery -A config --quiet worker
-celery -A config --quiet beat --scheduler django_celery_beat.schedulers:DatabaseScheduler
+celery -A config --quiet beat
 ```
 
 `--quiet` hides the Celery banner. Use a fixed `config.logging.Event` and
@@ -89,19 +95,30 @@ Backend, from `backend/` with the venv active:
 ```bash
 ruff check .
 python manage.py check
-python -m pytest -q          # parallel; -n 0 for serial, -m "not slow" skips the PDF tests
+python manage.py makemigrations --check --dry-run
+python -m pytest -q          # -n 0 runs serially, -m "not slow" skips slow PDF tests
 ```
 
 CI also runs the tests on PostgreSQL. To do the same locally, prefix the command
 with `DATABASE_URL=postgres://openzev:openzev@localhost:5432/openzev` (the dev
 stack's database).
 
+Parallel tests build a migrated template when the first worker needs a database.
+PostgreSQL test databases share a run-specific prefix so concurrent runs can use
+the same server. With `--reuse-db`, pytest-django keeps its usual names instead.
+
+If a run is killed, list its databases in `psql` with `\l test_openzev_*`.
+Confirm the run has stopped before using `dropdb <exact-database-name>` for each
+of its `test_openzev_<run>_*` databases. A live run can have an idle template.
+
 Frontend, from `frontend/`:
 
 ```bash
 npm run lint
 npm run lint:style
-node ../scripts/check-frontend-hex.mjs   # raw colours belong in the design tokens
+node ../scripts/check-frontend-hex.mjs
+node ../scripts/generate-tokens.mjs --check
+node --test ../design/tokens.test.mjs
 npm run test:unit
 npm run build
 ```
@@ -110,6 +127,24 @@ Keep migrations in step with model changes (`python manage.py makemigrations`).
 For user-facing frontend changes, also look at the result in the running dev
 stack, including a narrow (~400 px) viewport. All user-facing text goes through
 `react-i18next`; the language files are in `frontend/src/i18n/locales`.
+
+### Measure page loading
+
+From `frontend/`, set `SITE_URL`, `APP_URL`, or both. Serve the landing page
+with HTML/CSS gzip and the production app through nginx with its same-origin
+API. Use a loopback app seeded with `seed_demo` and Playwright Chromium.
+
+```bash
+SITE_URL=http://127.0.0.1:8081 APP_URL=http://127.0.0.1:8080 npm run measure:loading
+```
+
+Compare medians over the same data, servers and browser (`CHROMIUM_PATH`,
+`RUNS=3`). Each JSON line reports milliseconds and transferred bytes through
+500 ms of network quiet. Use `lcp` for the landing page and `ready` for the
+first loaded app content, timed from navigation or the in-app click. The
+admin journey revisits the overview warm, then opens Participants, Tariffs
+and Energy Balance. Desktop uses 1440×900 at 20/10 Mbps and 30 ms latency.
+Mobile uses 400×844 at 2×, 5/2 Mbps, 80 ms latency and 4× CPU slowdown.
 
 ## Specs and ADRs
 
@@ -144,6 +179,8 @@ The public landing page in `docs/site/` is generated: edit
 `scripts/site/template.html` and `scripts/site/lang/*.json`, run
 `python scripts/site/build.py`, and commit the output.
 
+The page self-hosts the Latin subsets of [Archivo v25, Inter v21 and IBM Plex Mono v23](https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap)
+with their OFL licences. Check glyph coverage when adding a language.
 ### User-guide screenshots
 
 Regenerate only images that would otherwise show outdated UI. Skip captures
@@ -166,11 +203,30 @@ Keep Playwright's sign-in and shared data setup enabled. Run the full
 typography or design tokens, or when shared data or capture tooling affects
 the whole suite. The [energy data captures](docs/specs/2026-10-supplementary-energy-data.md)
 (`24-energy-data-*`) require a separate demo scenario.
+See the [screenshot guide](frontend/screenshots/README.md) for setup,
+other ports and troubleshooting.
 
 Inspect the image diff before staging. Commit only intentional changes and
 exclude unrelated date, demo data or rendering differences. Never retouch
 generated images. Keep desktop and mobile review evidence out of Git and
 leave published [release screenshots](docs/release-notes/README.md#screenshots) unchanged.
+
+## API contract snapshot
+
+The [contract URLconf](backend/config/openapi_contract.py) selects the covered
+routes. Regenerate both outputs when a covered endpoint or serializer changes.
+
+```bash
+cd backend
+DEBUG=True DATABASE_URL='sqlite:///:memory:' python manage.py spectacular \
+  --urlconf config.openapi_contract --custom-settings config.openapi_contract.SCHEMA_SETTINGS \
+  --lang en-us --validate --fail-on-warn --file openapi.yaml
+cd ../frontend
+npm run generate:api-types
+```
+
+Commit `backend/openapi.yaml` and `frontend/src/types/generated/openapi/`.
+CI checks both for drift.
 
 ## Pull requests
 
@@ -189,10 +245,9 @@ leave published [release screenshots](docs/release-notes/README.md#screenshots) 
 
 ## Using AI coding agents
 
-Agents working in this repository should read [`AGENTS.md`](AGENTS.md), which
-holds the working agreements and spec-maintenance rules. A large share of
-OpenZEV was written with AI assistance. That is fine for contributions too, as
-long as you have read and tested what you submit.
+AI-assisted contributions are welcome. Read and test what you submit.
+Point coding agents to [AGENTS.md](AGENTS.md) for the project’s working
+agreements and spec maintenance rules.
 
 When changing the [review skill](.claude/skills/pr-review/SKILL.md), try
 the [review examples](.claude/skills/pr-review/references/examples.md).
@@ -206,6 +261,28 @@ Releases are automated through GitHub Actions (see `.github/workflows/`):
 - Release Please manages SemVer tags and the changelog. A published release builds
   and pushes the versioned images to GHCR and attaches the deployment files.
 - Renovate keeps npm, pip and GitHub Action dependencies up to date.
+
+## Dependency updates and urgent patches
+
+Renovate holds routine npm and Python updates until a release is three days old,
+then merges minor and patch updates once CI passes. `frontend/.npmrc` applies the
+same wait to every `npm install` and lockfile refresh; `npm ci` installs the
+lockfile as it is.
+
+Renovate opens security fixes for direct dependencies without waiting, and a person
+merges them. If no such pull request appears, patch by hand:
+
+- **npm:** in `frontend/`, run
+  `npm install <package>@<version> --min-release-age-exclude=<package>` (npm 11.17
+  or newer). Repeat the flag for a dependency of the fix that is just as new. Add
+  `--save-exact` or `--save-prefix='~'` to keep a pinned or `~` version. For an
+  indirect dependency, update its parent or add an `overrides` entry instead.
+- **Python:** change the pin in the requirements file, along with any pins that
+  have to move with it.
+
+Run the npm command on a Renovate security pull request too if the fix is less than
+three days old. It raises the minimum in `package.json`. Without that, a lockfile
+refresh in those three days can go back to the vulnerable version.
 
 ## Licence
 

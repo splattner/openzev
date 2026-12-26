@@ -1,14 +1,14 @@
 # Feature Spec: Operational logging and the metrics boundary
 
 - Spec ID: SPEC-2026-observability-logging-and-metrics
-- Status: In Progress
+- Status: Completed
 - Scope: Major
 - Type: Change
 - Owners: Core maintainers
 - Created: 2026-12-12
 - Target Release: Phased
 - Related Issues: [#724](https://github.com/splattner/openzev/issues/724)
-- Related ADRs: 0008, 0010, [0051](../adr/0051-operational-logs-and-metrics-boundary.md), [0052](../adr/0052-ecs-json-lines.md)
+- Related ADRs: 0008, 0010, [0051](../adr/0051-operational-logs-and-metrics-boundary.md), [0052](../adr/0052-ecs-json-lines.md), [0053](../adr/0053-instance-metrics-exporter.md), [0054](../adr/0054-workload-metrics.md)
 - Impacted Areas: backend, async jobs, infra, docs
 
 ## 1. Problem and outcome
@@ -52,7 +52,7 @@ Omit unavailable fields and empty objects, except the nginx duration fallback.
 | `http.request.id`, `http.request.method` | Server UUID or client fingerprint, allowlisted method |
 | `http.response.status_code`, `http.response.body.bytes` | Integer status when known, response body size for nginx |
 | `user.id` | Authenticated account ID as a string |
-| `error.type`, `error.code` | Exception class and optional reviewed reason from `ERROR_CODES` such as `timeout`, `host_unresolved` or `http_status` |
+| `error.type`, `error.code` | Exception class and reviewed reason from `ERROR_CODES` when available. OAuth and tariff requests log `proxy_required` when proxy policy prevents a direct connection. |
 | `error.stack_trace` | Innermost six module, function and line locations from `exc_info`, without exception text, chains, paths, locals or source |
 | `openzev.view`, `openzev.zev_id` | Resolved Django URL name and explicit community UUID |
 | `openzev.task_name`, `openzev.task_id`, `openzev.correlation_id` | Registered name, invocation ID and workflow ID during task execution |
@@ -62,6 +62,9 @@ Omit unavailable fields and empty objects, except the nginx duration fallback.
 | Booleans under `openzev` | `dry_run` for restores and `completed` for nginx requests |
 
 Only `config.logging.Event` supplies application text and typed extras.
+Geocoding warnings set `exception_class` to the exception class itself so
+`error.type` remains available without attaching an exception or traceback.
+The formatter ignores strings and instances supplied in this field.
 Share `audit.constants.SENSITIVE_KEYS` and reject all nested extras.
 Recognize Django request and security diagnostics and Celery trace templates.
 Never interpolate arguments or copy preformatted text. Exclude names, email,
@@ -109,13 +112,189 @@ Keep HTTP identity separate. Eager tasks inherit from the caller when
 publication is bypassed. Workers start from the message alone.
 `task_postrun` restores the prior context on success, failure or retry.
 
-## 7. Follow-up
+### 6.1 Critical job alerts
 
-[#724](https://github.com/splattner/openzev/issues/724) remains open for an
-opt-in aggregate Prometheus exporter on a private listener and its deployment.
-Phase 1 adds no metrics dependency, endpoint, port or probes.
+Only deployment operators set `JOB_FAILURE_ALERT_EMAIL` on every worker to one
+mailbox. Empty disables alerts by default. Workers warn at startup about invalid syntax
+without logging the address or blocking jobs.
+
+For these tasks, `task_postrun` observes terminal exceptions and explicitly
+marked failures on normal return. Ignore retries and ordinary skips. A surviving
+prefork parent also reports child loss and hard timeouts via `task_failure`.
+
+| App | Tasks | Handled failures that also count on normal return |
+|---|---|---|
+| `backups` | `run_backup_job`, `run_restore_job`, `scheduled_backup`, `run_verify_job`, `sweep_backup_artifacts` | Failed scheduling, negative verification, stalled jobs or verification claims, or failed file deletion during expiry or retention |
+| `invoices` | `generate_zev_invoices_task`, `generate_zev_pdfs_task`, `generate_invoice_pdf_task`, `generate_credit_pdf_task`, `send_invoice_email_task` | Unexpected shared or participant calculation errors, isolated PDF failures, unknown email delivery or bookkeeping failure after successful SMTP |
+| `inbox`, `accounts` | `send_document_email_task`, `send_security_notification` respectively | Document notification gave up after its final attempt |
+| `exports` | `run_export_job`, `sweep_export_jobs` | Stalled export or failed deletion of an expired file |
+| `privacy` | `sweep_personal_data` | None |
+| `tariffs` | `fetch_dynamic_prices`, `refresh_dynamic_tariff_sources` | None |
+| `metering` | `sync_supplementary_source`, `refresh_supplementary_sources` | None |
+| `metering` | `poll_sdat_route`, `process_sdat_intake`, `consume_sdat_readings` | Second failed [SDAT pickup](2026-12-sdat-reception.md#capacity-and-recovery) in a row, quarantined or failed receipt, or readings that failed for a reason other than missing authority or size |
+
+Exclude restore and export refusals and invoice input errors involving
+allocation, dynamic tariffs, replacement, participants or payment details.
+Tariff refreshes stay quiet if every failure protects already billed prices.
+Malformed intervals and mixed failures alert.
+Alert if shared calculation or all annual statement PDFs fail.
+Skip partial ZIPs and exports with no eligible participants.
+A job's own unexpected failure takes precedence over incidental recovery.
+Otherwise report cleanup failures under the sweep name with the executing task ID,
+even if the new job ends in an expected refusal.
+
+Use a shared cache across workers. Reserve each task name across all communities
+for one minute before publishing. On success extend suppression to 15 minutes
+(24 hours for the four tariff and metering source tasks and SDAT pickup). Queued alerts do not
+expire with this window. Reserve each task name and log reference for 24 hours
+before one mail attempt, including uncertain SMTP outcomes. Eviction resets limits.
+
+Recheck the address, allowed name and opaque log reference at delivery. Use the
+configured mail backend and only fixed guidance, task name, reference and UTC
+time. Log failures without error text. Delivery failures count as failed alert
+attempts and never retry, alert recursively or change the original job.
+API and CLI errors and whole-worker outages have no direct coverage. Monitor
+workers, cache, broker and mail independently.
+
+## 7. Private Prometheus exporter (phase 2a)
+
+Run `python manage.py run_metrics_server` in a separate process. Require
+`METRICS_ENABLED` (off by default) before binding. Serve only GET on
+`METRICS_PATH` (default `/metrics`) over HTTP on `0.0.0.0:METRICS_PORT`
+(default 9100). Never register an application route, publish a host port,
+proxy the listener, or route ingress to it. Restrict access at the network
+boundary. No token, application authentication, audit writes or tenant scope
+apply to this listener.
+
+Accept `1`, `true`, `yes` or `on` case-insensitively. Any other value
+disables the listener. The explicit command fails before binding when
+disabled, when the port is outside 1024–65535 or is 8000 or 8080, or when
+the path fails `/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*` (full match). Ignore
+query parameters. Return 404 on other paths and 503 on exposition errors.
+Do not log request lines or reflect input in errors. Use the same safe
+logging configuration as the application.
+
+Collect one aggregate query per model on each scrape. Construct all status
+labels from model choices, include zeroes for absent states and omit unknown
+values. Never emit stored text, identifiers, URLs, headers, exception details
+or broker names. Collect worker and default queue gauges once per scrape.
+See §7.3 for local workload metrics.
+
+### 7.1 Metric contract
+
+Use a private `CollectorRegistry`. Linux `process_*` samples describe the
+exporter's collection worker. The following gauges span all communities.
+
+| Gauge | Source and semantics |
+|---|---|
+| `openzev_invoice_emails{status}` | Latest `EmailLog` per invoice by `created_at`, then ID, excluding paid and cancelled invoices. Count `pending`, `sent`, `failed`, `unknown` (may have arrived, needs a decision) as in invoice readiness. A successful retry clears the earlier failure |
+| `openzev_invoice_pdfs{status}` | `Invoice.pdf_status` counts by `none`, `pending`, `ready`, `failed` |
+| `openzev_export_jobs{status}` | `ExportJob.status` counts by `queued`, `running`, `completed`, `failed` |
+| `openzev_export_jobs_overdue{status}` | Early warning after more than `EXPORT_RUNNER_TIMEOUT_S` (default 1800 seconds) since `created_at` for queued jobs or `started_at` for running jobs. Recovery uses separate cutoffs of four hours queued or the runner timeout plus 1800 seconds running |
+| `openzev_dynamic_tariff_sources{status}` | Enabled `DynamicTariffSource` rows by `last_fetch_status` (`pending`, `ok`, `failed`) |
+| `openzev_dynamic_tariff_sources_never_succeeded` | Enabled sources with null `last_success_at` |
+| `openzev_dynamic_tariff_oldest_fetch_reference_timestamp_seconds` | Earliest Unix timestamp among enabled sources, using each source's `last_success_at` or its `created_at` before first success. Omit when none are enabled |
+| `openzev_imports_last_24h` | `ImportLog` rows created in the past 24 hours |
+| `openzev_imports_with_errors_last_24h` | Rows in that window with nonempty `errors` or SDAT `result_status=rejected`, counted once |
+| `openzev_import_error_entries_last_24h` | Sum of stored `errors` array lengths in the window. Includes CSV truncation notices. Excludes warnings and separate SDAT issues |
+| `openzev_audit_events_last_hour{status}` | `AuditEvent` counts since scrape time minus one hour by `started`, `queued`, `success`, `failed`, `denied` |
+| `openzev_celery_workers_responding`, `openzev_celery_queue_depth` | Ping replies and messages waiting across the default Redis/Valkey queue's priority buckets from `config.broker_health.probe_celery` |
+| `openzev_metrics_collection_success{collector}` | 1 if collection succeeded, 0 otherwise, for `database`, `workers_responding`, `queue_depth` and, on combined web targets, `workload` |
+
+Compute source age and the audit failure fraction in PromQL. The fraction
+is undefined when there are no successes or failures.
+
+```promql
+time() - openzev_dynamic_tariff_oldest_fetch_reference_timestamp_seconds
+
+sum without (status) (openzev_audit_events_last_hour{status="failed"})
+/ sum without (status) (openzev_audit_events_last_hour{status=~"success|failed"})
+```
+
+Run six uncached SQL aggregates and close connections after each scrape.
+A query failure omits the entire database snapshot. Broker values fail
+independently. Passive queue inspection creates no task queue. Redis deletes
+empty lists, so a confirmed absence of all buckets means zero. A timeout,
+denied read or unsupported transport leaves depth unknown. Omit unavailable
+samples and return HTTP 200 with the availability gauges.
+
+### 7.2 Deployment and lifetime
+
+Serve serially with a five-second socket timeout. Reuse one spawned collection
+process (Python 3.14+). Give collection eight seconds, including worker startup.
+On timeout kill the worker, return an empty 503 and start fresh on the next
+scrape. Production requires PostgreSQL. Default connect and statement timeouts
+to two and three seconds in that process alone. For SQLite in development,
+use a two-second lock wait. The shared broker probe limits connection, socket
+and ping waits to one second each with retries disabled.
+
+The backend and fullstack images expose only web ports. `docker/start-web.sh`
+migrates before starting web processes. With metrics enabled, it also starts
+the exporter. An exporter bind failure or exit leaves the site up. The
+[required web processes](2026-09-production-hardening.md#process-lifetime) control
+container lifetime in both modes.
+The wrapper forwards shutdown and reaps children. Both the default `web`
+command and direct invocations of the original web scripts run migrations.
+The bundled Celery worker and Beat commands skip migrations. Other command
+overrides pass through. The standalone listener closes on SIGTERM or interrupt.
+
+Helm `metrics.enabled` defaults to false. Use one `Recreate` Deployment with
+TCP probes and a ClusterIP Service. Apply `metrics.port`, `metrics.portName`
+(default `metrics`) and `metrics.path` to the listener and discovery resources. Share database
+and broker settings and the worker's `EXPORT_RUNNER_TIMEOUT_S`. Reject
+conflicting per-component overrides. Allow independent scheduling, resources
+and logging. Require an explicit choice for the ingress NetworkPolicy when
+enabling metrics. Support namespace and optional pod selection. ServiceMonitor
+discovery defaults off with a 30s interval. See the [chart guide](../../charts/openzev/README.md#private-prometheus-metrics)
+and [ADR 0053](../adr/0053-instance-metrics-exporter.md).
+
+### 7.3 Workload metrics (phase 2b)
+
+Each backend, worker and Beat replica has its own counters. No path, query,
+header, token prefix, IP, task argument, account, tenant or process ID may
+be a label. Only observed combinations are present. A recording exception
+emits a safe diagnostic and leaves application behavior unchanged.
+
+| Series | Semantics |
+|---|---|
+| `openzev_http_request_duration_seconds{method,status,view}` | Outer middleware duration until Django returns a response, including handled errors and excluding streaming body transfer. Use `_count` for request volume. Boundaries in seconds are 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30 and +Inf. |
+| `openzev_throttle_rejections_total{scope}` | Count each DRF throttle failure for a configured scope before DRF combines decisions. One request can exhaust multiple budgets. Cache errors and other 429 responses do not increment this counter. |
+| `openzev_celery_task_attempts_total{task,outcome}` | From `task_postrun` alone, count one attempt per registered task with outcome `success`, `failure` or `retry`. A retry followed by success counts once in each category. A killed process may miss postrun. |
+| `openzev_celery_beat_last_tick_timestamp_seconds` | Unix time after the database scheduler returns from a tick, including an idle tick. Omit until the first completion. Use the most recent writer. This measures scheduler activity, not delivery. |
+
+Use the same HTTP method allowlist as logging with fallback `OTHER`.
+Use decimal status 100–599 or `other`. Read Django's resolved view name,
+using `unresolved` on an early response, unmatched path or unsafe name.
+View and task names must pass the log context's code-name check.
+
+Set `PROMETHEUS_MULTIPROC_DIR` before Python starts. Use the client's mmap
+storage with unregistered instruments and a fresh registry per scrape.
+Retain exited child counters until the writer restarts. Never share a
+directory across replicas. Serialize first writes and reserve 1 MiB for
+new series to avoid exhausting the memory-backed filesystem. A writer
+holds a lock for its lifetime. Failed setup disables instrumentation
+before application startup. A recording error invalidates the marker
+and logs once per process. Without an active writer, workload-only
+scrapes return 503 and the combined exporter reports `workload` failure.
+Both readers use the route checks in §7.2. Workload-only listeners merge
+local files directly. Only the instance exporter spawns a collection process.
+
+- In Compose, require both `METRICS_ENABLED` and `METRICS_WORKLOADS_ENABLED`.
+  Each writer uses a private directory in shared memory. The web listener
+  includes its own workload readings. Worker and Beat listeners read only
+  local files. Foreground exits and termination stop the reader.
+- In Helm, `metrics.workloads.enabled` requires `metrics.enabled`. Only the
+  existing instance exporter queries the database and broker. A sidecar
+  per workload reads a bounded memory-backed `emptyDir` without Django setup.
+  The headless Service and optional ServiceMonitor discover every pod.
+  With the chart policy enabled, require `backendIngressFrom` in a separate
+  HTTP policy selecting only backend pods.
+  See [ADR 0054](../adr/0054-workload-metrics.md).
 
 ## 8. Regression coverage
+
+Alert tests use the local outbox and a prefork worker with isolated Valkey
+keys and file-only mail when `TEST_VALKEY_URL` is set.
 
 `config/test_logging.py` covers projection, error handling and process
 configuration (7 cases), request context, publication and cleanup (6 cases).
@@ -123,3 +302,20 @@ Application cases cover invoice, backup and tariff failures. The production
 image smoke check covers both Python images, all three nginx configurations,
 secret canaries on both streams, upstream refusal, truncated responses and
 a worker retry followed by a child and unrelated task.
+
+`config/test_metrics.py` covers the six-query budget with empty and growing
+datasets, allowed labels and values, partial failures, recovery after a stall,
+disabled and invalid configurations, absence of application routes and the
+private HTTP handler. `scripts/check-helm-render.py` checks
+defaults, selectors, overrides, policy and ingress isolation even with a
+LoadBalancer backend. `scripts/check-production-images.py` exercises the
+disabled listener, both web images, the standalone command, peer scrapes,
+the public ports, bind conflicts, child exits and shutdown. It checks fresh,
+queued, drained and unreachable Valkey states with a real worker.
+
+`config/test_workload_metrics.py` verifies merged samples from separate
+interpreters, label privacy, eager retries and recording failures. The image
+checks exercise real retries, Beat activity, the combined web listener,
+a read-only reader across writer restarts, legacy startup, failed cleanup
+and storage pressure under worker churn. Helm render checks cover discovery,
+policy selectors, long Service names and custom commands.

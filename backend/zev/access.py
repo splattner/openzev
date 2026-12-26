@@ -1,25 +1,19 @@
-"""Who may view or manage a ZEV — the one place that question is answered.
+"""Access combines an account's relationships in each ZEV (ADRs 0027 and 0028).
 
-Access is per ZEV (ADR 0027, SPEC-2026-10-zev-access-grants §5): an account
-manages a ZEV through an active ``manager`` grant, views it through an active
-``manager`` or ``viewer`` grant, and reaches its own rows as a participant
-through ``Participant.user``. An account also manages a ZEV while a party it
-belongs to — through ``Party.user`` or one of the party's participations —
-holds the issuer or representative role there (``MANAGING_ROLES``, ADR 0028
-amended, SPEC-2026-10-zev-parties §5.5). That access is derived from the dated
-role, never stored as a grant, so it starts and ends with the role. An admin may do everything and needs no grant;
-``can_manage``/``can_view`` say so, while the id-set helpers return only what
-the account holds itself, so a caller that filters by them checks
-``user.is_admin`` first (as every scoping branch already does).
+Active manager grants allow writes and viewer grants allow reads. Both
+can be held directly or through current team membership.
+An issuer or representative role also confers management while active,
+through the party's account, a linked participation or a linked team.
+Participant access to individual rows follows ``Participant.user``.
 
-"Today" is the Swiss civil date (``timezone.localdate()``, ADR 0026). Grant
-lookups are memoised on the user instance, so a request costs one grant query,
-one role query and one participant query however often it asks. The memo also
-carries the day and a generation that every save or delete of a grant,
-participant, party or party role bumps
-(``bump_generation``, wired in ``ZevConfig.ready``), so a user object that lives
-longer than one request — a test client's forced user, a task — never answers
-from stale rows; ``invalidate`` drops it outright.
+``can_manage`` and ``can_view`` include admins. The ID sets contain only the
+account's own relationships, so callers filtering by ID must handle admins
+separately.
+
+The per-user cache expires on the next Swiss civil date (ADR 0026) or when
+a grant, participant, party, role, team or membership change increments
+the process generation (see ``ZevConfig.ready``).
+``invalidate`` clears one user's cache directly.
 """
 
 from __future__ import annotations
@@ -30,21 +24,21 @@ from datetime import date, timedelta
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import Http404
 from django.utils import timezone
 
 from allocation.validity import active_on
 
 from .locks import lock_participant_links
-from .models import MANAGING_ROLES, Participant, Party, Zev, ZevAccessGrant, ZevAccessRole, ZevPartyRole
+from .models import MANAGING_ROLES, Participant, Party, Team, TeamMembership, Zev, ZevAccessGrant, ZevAccessRole, ZevPartyRole
 
 _CACHE_ATTR = "_zev_access_cache"
 _generation = 0
 
 
 def bump_generation(**_kwargs) -> None:
-    """Invalidate every memo: a grant or participant row changed."""
+    """Invalidate cached access decisions in this process."""
     global _generation
     _generation += 1
 
@@ -72,29 +66,62 @@ def _is_account(user) -> bool:
     return user is not None and getattr(user, "is_authenticated", False) and user.pk is not None
 
 
+def _grants_for(user):
+    return ZevAccessGrant.objects.filter(Q(user=user) | Q(team__memberships__user=user))
+
+
+def _team_source(pk, name, role, party_role=None):
+    return {"team": str(pk), "name": name, "role": role, "party_role": party_role}
+
+
+def audit_teams(user, zev):
+    """Use the authority seen at authorization, even when the write just revoked it."""
+    if not _is_account(user) or user.is_admin:
+        return []
+    memo = getattr(user, _CACHE_ATTR, {})
+    if "via_teams" not in memo or memo["day"] != _today():
+        _grant_sets(user)
+        memo = _memo(user)
+    return memo["via_teams"].get(_zev_id(zev), [])
+
+
 def _grant_sets(user) -> tuple[frozenset, frozenset]:
     memo = _memo(user)
     if "grants" not in memo:
         managed, viewable = set(), set()
-        rows = active_on(ZevAccessGrant.objects.filter(user=user), memo["day"]).values_list("zev_id", "role")
-        for zev_id, role in rows:
+        sources = memo["via_teams"] = {}
+        rows = active_on(_grants_for(user), memo["day"]).values_list("zev_id", "role", "team_id", "team__name")
+        for zev_id, role, team_id, name in rows:
+            if team_id:
+                sources.setdefault(zev_id, []).append(_team_source(team_id, name, role))
             viewable.add(zev_id)
             if role == ZevAccessRole.MANAGER:
                 managed.add(zev_id)
-        role_zevs = frozenset(role_holdings(user, memo["day"]).values_list("zev_id", flat=True))
-        memo["grants"] = (frozenset(managed) | role_zevs, frozenset(viewable) | role_zevs)
+        for row in role_holdings(user, memo["day"]).select_related("party__team"):
+            managed.add(row.zev_id)
+            viewable.add(row.zev_id)
+            if row.via_team:
+                team = row.party.team
+                sources.setdefault(row.zev_id, []).append(_team_source(team.pk, team.name, ZevAccessRole.MANAGER, row.role))
+        memo["grants"] = (frozenset(managed), frozenset(viewable))
     return memo["grants"]
 
 
 def _party_of_account_q(user, prefix: str = "") -> Q:
-    """Parties the account belongs to: its own (``Party.user``) or through a participation."""
-    return Q(**{f"{prefix}user": user}) | Q(**{f"{prefix}participations__user": user})
+    """Parties linked through their login, participations or organisation team."""
+    return (Q(**{f"{prefix}user": user}) | Q(**{f"{prefix}participations__user": user})
+            | Q(**{f"{prefix}team_id__in": user.team_memberships.values("team_id")}))
 
 
 def role_holdings(user, day: date | None = None):
     """The account's managing role rows in effect on ``day`` (issuer, representative)."""
     rows = ZevPartyRole.objects.filter(role__in=MANAGING_ROLES).filter(_party_of_account_q(user, "party__"))
-    return active_on(rows, day or _today()).distinct()
+    return active_on(rows, day or _today()).annotate(
+        via_team=Exists(TeamMembership.objects.filter(team_id=OuterRef("party__team_id"), user=user)),
+        via_account=Q(party__user=user) | Exists(
+            Participant.objects.filter(party_id=OuterRef("party_id"), user=user)
+        ),
+    ).distinct()
 
 
 def holds_managing_role_ever(user) -> bool:
@@ -113,13 +140,24 @@ def party_accounts(party) -> list:
     return accounts
 
 
+def managing_roles(zev, day=None):
+    return active_on(
+        ZevPartyRole.objects.filter(zev_id=_zev_id(zev), role__in=MANAGING_ROLES)
+        .select_related("party__user", "party__team"), day or _today(),
+    )
+
+
 def role_managers(zev, day: date | None = None) -> list[tuple]:
     """``(account, role_row)`` for every account managing ``zev`` through its party's role on ``day``."""
-    rows = active_on(
-        ZevPartyRole.objects.filter(zev_id=_zev_id(zev), role__in=MANAGING_ROLES).select_related("party__user"),
-        day or _today(),
-    )
-    return [(account, row) for row in rows for account in party_accounts(row.party)]
+    result = []
+    for row in managing_roles(zev, day):
+        accounts = party_accounts(row.party)
+        if row.party.team_id:
+            for member in row.party.team.memberships.select_related("user"):
+                if member.user not in accounts:
+                    accounts.append(member.user)
+        result.extend((account, row) for account in accounts)
+    return result
 
 
 def role_holdings_by_account(day: date | None = None) -> dict:
@@ -127,10 +165,13 @@ def role_holdings_by_account(day: date | None = None) -> dict:
     of accounts, in a fixed number of queries (``build_memberships(roles=…)``)."""
     rows = active_on(ZevPartyRole.objects.filter(role__in=MANAGING_ROLES), day or _today())
     by_account: dict = {}
-    for row in rows.select_related("zev", "party").prefetch_related("party__participations"):
-        accounts = {row.party.user_id} | {participation.user_id for participation in row.party.participations.all()}
-        for account_id in accounts - {None}:
-            by_account.setdefault(account_id, []).append(row)
+    for row in rows.select_related("zev", "party__team").prefetch_related(
+        "party__participations", "party__team__memberships",
+    ):
+        accounts = {row.party.user_id} | {p.user_id for p in row.party.participations.all()}
+        members = {m.user_id for m in row.party.team.memberships.all()} if row.party.team_id else set()
+        for account_id in (accounts | members) - {None}:
+            by_account.setdefault(account_id, []).append((row, account_id in accounts, account_id in members))
     return by_account
 
 
@@ -138,7 +179,10 @@ def has_manager(zev, *, exclude_grant=None, day: date | None = None) -> bool:
     """Whether ``zev`` has an active account managing it by grant or role on
     ``day``; an inactive account, such as an unaccepted invitation, cannot act."""
     grants = active_on(
-        ZevAccessGrant.objects.filter(zev_id=_zev_id(zev), role=ZevAccessRole.MANAGER, user__is_active=True),
+        ZevAccessGrant.objects.filter(
+            Q(user__is_active=True) | Q(team__memberships__user__is_active=True),
+            zev_id=_zev_id(zev), role=ZevAccessRole.MANAGER,
+        ),
         day or _today(),
     )
     if exclude_grant is not None:
@@ -279,7 +323,7 @@ def can_view(user, zev) -> bool:
 
 def active_grants(user):
     """The account's grants in effect today, oldest ZEV relationship first."""
-    return active_on(ZevAccessGrant.objects.filter(user=user), _today()).select_related("zev")
+    return active_on(_grants_for(user), _today()).select_related("zev", "team")
 
 
 def is_last_manager(grant: ZevAccessGrant) -> bool:
@@ -303,10 +347,13 @@ def revoke(grant: ZevAccessGrant, *, today: date | None = None) -> ZevAccessGran
     """
     from .services import is_pending_invitation
 
-    grant.user = type(grant.user).objects.locked().get(pk=grant.user_id)
+    if grant.team_id:
+        Team.objects.select_for_update().get(pk=grant.team_id)
+    else:
+        grant.user = type(grant.user).objects.locked().get(pk=grant.user_id)
     grant.refresh_from_db(fields=["valid_from", "valid_to"])
     today = today or _today()
-    if is_pending_invitation(grant.user) and not grant.user.independent_login_required:
+    if grant.user_id and is_pending_invitation(grant.user) and not grant.user.independent_login_required:
         # Unaccepted grants never became usable, regardless of their start date.
         grant.delete()
         return None
@@ -321,15 +368,17 @@ def revoke(grant: ZevAccessGrant, *, today: date | None = None) -> ZevAccessGran
 
 
 @transaction.atomic
-def change_role(grant: ZevAccessGrant, role: str, *, by=None) -> ZevAccessGrant:
-    """End ``grant`` and open a new one with ``role`` from today.
+def change_role(grant: ZevAccessGrant, role: str, *, by=None, start_today=False) -> ZevAccessGrant:
+    """Change the role from today or its scheduled start, preserving expiry.
 
     Two rows rather than an edit, so the history shows when the role changed.
     """
     zev_id, user_id = grant.zev_id, grant.user_id
+    start = _today() if start_today else max(_today(), grant.valid_from)
+    end = grant.valid_to
     revoke(grant)
     return ZevAccessGrant.objects.create(
-        zev_id=zev_id, user_id=user_id, role=role, valid_from=_today(), granted_by=by,
+        zev_id=zev_id, user_id=user_id, team_id=grant.team_id, role=role, valid_from=start, valid_to=end, granted_by=by,
     )
 
 
@@ -347,7 +396,7 @@ def grant_manager(zev, user, *, by=None) -> ZevAccessGrant:
         return current
     open_grant = grants.filter(valid_to__isnull=True).first()
     if open_grant is not None:
-        return change_role(open_grant, ZevAccessRole.MANAGER, by=by)
+        return change_role(open_grant, ZevAccessRole.MANAGER, by=by, start_today=True)
     return ZevAccessGrant.objects.create(
         zev_id=_zev_id(zev), user=user, role=ZevAccessRole.MANAGER, valid_from=today, granted_by=by,
     )
@@ -379,9 +428,8 @@ def build_memberships(grants, participants, *, roles=(), today: date | None = No
     participant rows (current and ended, so a former participant can still
     reach its invoices), each with ``zev`` loaded — passed in rather than
     queried so a list of accounts can build this from prefetched rows.
-    ``roles`` are its managing role rows in effect today (``role_holdings``,
-    with ``zev``): each makes the entry's access ``manager`` and is listed
-    under ``roles``.
+    Each item in ``roles`` is a managing role row with flags for the
+    individual and team paths. Either path confers manager access.
     """
     today = today or _today()
     by_zev: dict = {}
@@ -398,9 +446,20 @@ def build_memberships(grants, participants, *, roles=(), today: date | None = No
         })
 
     for grant in grants:
-        entry(grant.zev)["access"] = grant.role
-    for row in roles:
+        item = entry(grant.zev)
+        if item["access"] != ZevAccessRole.MANAGER:
+            item["access"] = grant.role
+        if grant.team_id:
+            item.setdefault("via_teams", []).append(_team_source(grant.team_id, grant.team.name, grant.role))
+        elif item.get("direct_access") != ZevAccessRole.MANAGER:
+            item["direct_access"] = grant.role
+    for row, direct, via_team in roles:
         item = entry(row.zev)
+        if via_team:
+            team = row.party.team
+            item.setdefault("via_teams", []).append(_team_source(team.pk, team.name, ZevAccessRole.MANAGER, row.role))
+        if direct:
+            item["direct_access"] = ZevAccessRole.MANAGER
         item["access"] = ZevAccessRole.MANAGER
         if row.role not in item["roles"]:
             item["roles"].append(row.role)
@@ -419,8 +478,18 @@ def memberships_for(user) -> list[dict]:
     return build_memberships(
         active_grants(user),
         Participant.objects.filter(user=user).select_related("zev").order_by("valid_from", "id"),
-        roles=role_holdings(user).select_related("zev").order_by("role"),
+        roles=((row, row.via_account, row.via_team) for row in
+               role_holdings(user).select_related("zev", "party__team").order_by("role")),
     )
+
+
+def team_grants_by_account():
+    rows = active_on(ZevAccessGrant.objects.filter(team__isnull=False), _today())
+    by_account = {}
+    for grant in rows.select_related("zev", "team").prefetch_related("team__memberships"):
+        for member in grant.team.memberships.all():
+            by_account.setdefault(member.user_id, []).append(grant)
+    return by_account
 
 
 def active_grants_prefetch():

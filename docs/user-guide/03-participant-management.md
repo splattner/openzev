@@ -1,27 +1,20 @@
 # Managing Participants
 
-This guide covers adding, editing, and managing community members (participants) in OpenZEV.
-
-The list waits for the selected community to load. If loading fails, use **Retry**;
-when a community refresh fails after loading, your existing scope and draft remain available.
-Onboarding-link notices clear when you switch community or lose write access.
-
 ## What is a Participant?
 
-A **participant** is a member of a ZEV community:
-- Owns one or more metering devices (metering points)
-- Consumes and/or produces energy within the community
-- Receives invoices based on their energy allocation
-- Can view their own data and invoices in the portal
+A **participant** is a person or organisation that consumes or produces energy in a community.
+Meter assignments determine which readings count towards their invoices.
 
-![Participants page](screenshots/03-participants.png)
+![Participants with meter assignments and issued contracts expanded](screenshots/03-participants.png)
 
 ## Adding a Participant
 
-**Managers** add new participants in **Participants**.
+As a manager, open **Participants** in the community you want to edit.
+If the list fails to load, select **Retry**. A failed refresh keeps your selection and draft.
 
-Switching community or losing write access closes open participant forms and delete confirmations. Save your draft before switching. A save already started can still finish in
-the original community; its completion leaves a new draft in another community open.
+Save before switching communities. Switching or losing write access closes
+forms and confirmations. A pending save can finish in the original community
+without closing a new draft elsewhere.
 
 1. Click **New Participant**, or **Create first participant** if the list is empty.
 2. Enter participant details:
@@ -77,18 +70,22 @@ upcoming** (the default), **Needs attention**, **No metering point** and
 **Ended**. Select the active tab again or choose **Current & upcoming** to return
 to the default list.
 
-Search by name, email or postal address within the selected tab.
-You can combine a town and surname in either order and omit accents.
-If another tab has a match and this one has none,
-choose **Show ended** or **Show current and upcoming** to switch tabs and
-keep your search. **Clear filters** clears the search and returns to the
-default list. If every participation has ended, it opens **Ended** instead.
+When someone has several entries, a row with a single meter shows its
+location or meter ID below the name. This helps tell a flat and a parking
+space apart.
+
+Search the selected tab by name, email, postal address or the meter label
+shown in the row. Town and surname work in either order, with or without
+accents. If only another tab has matches, choose **Show ended** or **Show
+current and upcoming** to keep your search. **Clear filters** returns to
+the default list, or **Ended** if all memberships have ended.
 
 ## Exporting participant data
 
 Administrators and managers can prepare a ZIP for one membership. Only
 administrators can do so for a disabled community. Download requires the
-same account and current permission.
+same account and current permission. If you need a ZIP for an ended
+membership, download it before you [remove contact details](#removing-contact-details-after-departure).
 
 1. In **Participants**, check the membership dates. Use **Ended** for a
    former participant.
@@ -105,48 +102,44 @@ covers those records. Readings cover personal assignment periods only.
 See the [archive contents](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-participant-data-export.md)
 for details.
 
+### Check assignments and issued contracts
+
+Select the arrow or click the address in a participant's row. **Meter assignments**
+shows each assignment's dates alongside the meter's current ID and location.
+Select the ID to search for it in **Metering Points**.
+
+Under **Issued contracts**, find the document number, version and date.
+Anyone with access to the page can download the exact PDF without issuing
+a new version or sending anything to the participant.
+
 ## Participant Account Access
 
-Onboarding and invoice sign-in links are available to participant-only accounts.
-[Independent-access accounts](11-roles-and-permissions.md#give-a-participant-an-account)
-use their normal login; sending or copying an onboarding link is refused.
+Participants can view their readings, download delivered invoices and edit their account
+profile. A participant link alone gives no access to other participants’ data, community
+settings, tariff editing or invoice generation.
 
-Participants can:
-- Sign in through their onboarding link, and afterwards with their email and
-  a password they choose themselves
-- View their own consumption and production data
-- Download invoices
-- Update their account profile
+New participants get an account. For **participant-only accounts**, use **⋯** on the
+participant’s row to manage the onboarding link. An invitation is optional for invoice delivery.
 
-Participants **cannot**:
-- See other participants' data
-- Manage ZEV settings
-- Create tariffs or invoices
+- **Send onboarding link** requires an email address. **Copy onboarding link** also works without one.
+- Resending or copying reuses the link for up to 30 days. An expired link is replaced automatically.
+- **Revoke onboarding link** asks for confirmation, then immediately invalidates the link. Revocation leaves the account unchanged.
 
-Every participant gets an account when they are added; the onboarding link
-is how they first sign in to it. The invitation page shows the operator's
+The **Invitation** icon shows *Not invited*, *Invited* (with expiry), *Invitation link used*,
+*Expired* or *Revoked*. The invitation page shows the operator’s
 [privacy notice](14-admin-console.md#privacy). After direct sign-in, choose
-**Open my account** when ready. In **Account → Security**, they can choose a
-password without entering an old one. Their chosen password survives changes
-to participant details and subsequent link sign-ins. Their email address remains
-manager-maintained on the participant record. The **Invitation** status icon shows that
-link's state: *Not invited* (no link
-sent yet), *Invited* (sent, not used yet, with its expiry date), *Invitation
-link used*, *Expired* (with the expiry date) or *Revoked* (by you, or
-because the participant set their own password). It is optional: invoices
-go out by email either way. Open **⋯** on an entry to send or copy the
-participant's onboarding link, or to revoke it. Revoking asks you to confirm
-first: the link stops working immediately; the participant's account is not
-affected. Sending needs an email address on the participant; until there is
-one, the menu says so under **Send onboarding link**. Copying works without
-one. The link stays usable for 30 days and can be
-reused within that time — copying or resending it hands out the same link,
-unless it has expired, in which case a fresh one is issued automatically. Once
-the participant sets their own password, the link is revoked. Administrators can also **Link existing** — attach
-any existing account other than an admin's, including one that is already a
-participant elsewhere, so one person keeps one login — or **Unlink** the current one. Platform → Accounts lists every account and which communities
-it belongs to; see [Roles and Permissions](11-roles-and-permissions.md).
-Unlinking also revokes the old onboarding link.
+**Open my account** to continue. Participants can set a password under
+**Account → Security**. This revokes the onboarding link. Later participant edits
+and link sign-ins preserve a password the participant chose. If an older version removed it, the
+participant must set a new one. Managers maintain the email address on the
+participant record.
+
+[Accounts with independent access](11-roles-and-permissions.md#giving-a-participant-independent-access)
+use their normal sign-in method. You cannot send or copy an onboarding link for them.
+
+Admins can use **Link existing** to connect a non-admin account, including one used
+in another community. **Unlink** also revokes the old onboarding link.
+**Platform → Accounts** lists each account’s communities.
 
 If sending or copying a link fails because the participant changed in the meantime,
 refresh the list and try again. If the participant was removed, it will no longer appear.
@@ -160,28 +153,26 @@ An entry also shows the roles the participant holds in the community today:
 
 ### A Participant Forgot Their Password
 
-An account with a chosen password can use **Forgot your password?** on the login
-page to request an emailed reset link. For a participant-only account, you can also send or copy the
-onboarding link for a participant-only account from **⋯** on their entry: it signs
-them in. After completing any two-factor check, they open **Account → Security**
-and choose **Reset password**, then enter and confirm
-a new password. This action is available for **15 minutes after link sign-in**;
-if it expires, they sign in through a participant link again. Signing in through a link
-keeps an existing password unless an administrator has required a password change.
-If their invoices carry the
-[participant QR code](02-zev-setup.md#participant-access-from-the-invoice),
-they can also request a sign-in link themselves from the page it opens.
+**By email.** Choose **Forgot your password?** for an active account with a
+password or independent access. Independent accounts can use the
+[reset link](12-troubleshooting.md#forgot-password) even before setting a first password. It
+works once for one hour. Resetting signs the participant out on all devices. They sign
+in again with the new password and any required second factor.
 
-Successful recovery signs out other devices and revokes all onboarding and
-invoice sign-in links for the account across its communities. The device used
-for recovery stays signed in. If an earlier version already removed a password,
-it cannot be restored; the participant chooses a new one. The emailed reset also
-revokes sign-in links, then asks the participant to sign in normally with the new
-password and any required second factor.
+**Through a participant link.** For participant-only accounts, send or copy an
+onboarding link from **⋯**. Participants can also request a sign-in link through the
+[QR code on their invoice](02-zev-setup.md#participant-access-from-the-invoice), if available.
+After signing in and completing any two-factor check, they have **15 minutes**
+to reset an existing password under **Account → Security → Reset password**.
+After that, sign in through a participant link again. Resetting keeps the current
+device signed in and signs out other devices.
 
-For active accounts with independent access, use **Forgot your password?**
-even if the person has yet to set a password. If they use an external sign-in
-provider, they can also sign in there. See
+If an admin required a password change, signing in through a participant link
+clears the old password. Choose **Set password** under **Account → Security**.
+The 15-minute limit does not apply in this case.
+
+Both methods revoke outstanding onboarding and invoice sign-in links across
+the account’s communities. For external sign-in or recovery without email, see
 [Roles and Permissions](11-roles-and-permissions.md#user-cannot-login).
 
 ### Give a Participant Independent Access
@@ -193,14 +184,15 @@ for the required steps and upgrade effects.
 
 ## Participation Contract
 
-**Contract PDF** on a participant's row downloads their participation
-contract, filled from the ZEV settings (including the contract notes on the
-**Documents & emails** tab), the participant's details and the tariffs.
+With write access, **Contract PDF** issues and downloads a participation
+contract using the participant's details, tariffs and ZEV settings, including
+the contract notes on the **Documents & emails** tab. If the content has
+changed, the next download issues a new numbered version. Otherwise it
+returns the existing PDF.
 
-Every contract is kept exactly as issued, with a document number. Downloading
-again returns the same version while nothing has changed; once the
-participant's details, the tariffs or the settings change, the next download
-issues a new numbered version, and the earlier ones stay on record.
+For viewers and archived memberships, **Contract PDF** downloads the latest
+issued version. To retrieve a particular version, expand the row and look under
+[Issued contracts](#check-assignments-and-issued-contracts).
 
 ## Editing Participant Details
 
@@ -217,7 +209,11 @@ several participations, the change shows on all of them.
 To mark a participant as active/inactive:
 
 - **Ongoing membership:** Leave **Valid To** blank
-- **End membership:** Set **Valid To** to the last day of their invoice period
+- **End membership:** Set **Valid To** to the participant's last active day
+
+Both dates count. **Valid To** must be on or after **Valid From**. If an
+older record has these dates reversed, batch billing skips the participant.
+Correct the dates before generating invoices.
 
 > **Important:** Changing validity dates does not change existing invoices on its
 > own. Regenerating a **draft** invoice recalculates it with the new dates;
@@ -239,7 +235,7 @@ exactly the same result. There is no requirement that weights add up to
 anything in particular.
 
 > **Not a Wertquote.** The allocation weight is not the legal value quota
-> under Art. 712e ZGB, and OpenZEV does not treat it as one. If your community
+> under Art. 712e ZGB, and openZEV does not treat it as one. If your community
 > has agreed to bill common-area costs by value quota, you may enter those
 > figures as weights — but that is your decision, recorded here as a plain
 > number.
@@ -301,6 +297,9 @@ See [Privacy](14-admin-console.md#privacy) for the data shared with external ser
 - An address that can't be located (typo, incomplete, or simply not entered yet) is just left off the map — a note below it says how many buildings aren't shown. There's no manual pin-placement in this iteration.
 - Locating a building can take a short while after saving a new or changed building address, since it happens in the background — refresh the page if a just-added building hasn't appeared yet.
 
+If the map fails to load, you can still manage participants. Use **Retry** if
+available, or save your work and reload the page.
+
 ## Removing a Participant
 
 When someone leaves the community, **end their membership instead of deleting
@@ -314,9 +313,47 @@ them**:
 Past invoices and data remain intact. Invoice periods after **Valid To** skip
 the participant.
 
-> **Warning:** **Delete** (in the **⋯** menu) removes the participant *and every
-> invoice issued to them*, including sent and paid ones. Use it only for a
-> participant created by mistake.
+End the corresponding assignments under **Metering Points** too. Ending a
+membership leaves the former participant's access to past documents in place.
+
+### Deleting an entry made by mistake
+
+Use **⋯ → Delete** only for an entry created by mistake. This permanently
+removes the membership. The contact and login account remain. openZEV refuses
+to delete a membership with any invoice (even a draft or a cancelled invoice),
+credit, meter assignment, personal energy source, issued contract or inbox
+document. A charge also prevents deletion if it names the participant or
+applies to everyone on a date during their membership.
+
+### Removing contact details after departure
+
+Managers and platform administrators can remove an ended membership’s contact
+details. **This cannot be undone.** You can no longer create invoices or change
+assignments for that membership. [Some records still identify the person](#participant-data-retention).
+
+1. Wait until the day after **Valid To**. End each assignment within the membership dates.
+2. Finish billing. Paid invoices must cover personal and shared meter assignments
+   and recurring fees. Cancelling a draft leaves those dates open.
+   openZEV applies open credits when it generates the final invoice. If a balance remains,
+   pay it out and [record the refund](09-invoice-management.md#refunding-a-credit-note).
+3. Check [one-off charges](07-tariff-configuration.md#one-off-charges).
+   A share rounded to CHF 0.00 needs no invoice. Each positive share needs
+   its own verified line on a paid invoice. Older invoices may lack the link
+   to the original charge. Without that evidence, removal can remain blocked
+   indefinitely. Keep the membership and review the records. Do not bill again.
+4. Hand over any issuer or representative role that depends on this membership.
+5. Open **Participants → Ended** and choose **⋯ → Remove contact details**.
+   Read the warning, type the displayed name and confirm.
+
+The row shows **Archived**, a date and a short identifier. openZEV clears
+membership notes, unlinks the account and revokes invitation and invoice links.
+Personal energy sources are disconnected. Access through this membership ends,
+including inbox access. Separate roles, grants and other memberships still work.
+
+openZEV cancels pending participant data ZIPs for this membership and blocks
+new requests and downloads, including those by administrators. It deletes
+finished ZIPs after saving the change and retries failed deletions.
+Downloads already underway may finish.
 
 ## Participant Communication
 
@@ -336,12 +373,24 @@ How often invoices go out depends on your ZEV's
 
 ## Participant Data Retention
 
-Participant records are kept permanently for:
-- Audit trail and history
-- Reproducibility of past invoices
-- Regulatory compliance
+Review what remains before responding to a request to erase personal data.
 
-**Data Privacy:** Only managers, viewers and admins can view participant details. Participants cannot see other members.
+- openZEV replaces the name, address and other contact fields with an identifier
+  and clears the contact notes when only this membership uses the contact.
+  If another membership, a dated role or a separate account link uses it,
+  openZEV keeps the contact and gives this membership its own placeholder.
+  The login account and its details remain.
+- Membership dates, weights, meter assignments and readings preserve the basis
+  for historical calculations. Invoices, credits, payments and their recorded
+  recipient details preserve the accounting trail.
+- Issued PDFs, contracts, delivered documents and their titles stay as delivered.
+  They can still identify the person. Authorised staff retain access to them.
+- The audit log records who performed the action and when. Earlier logs,
+  messages, annual exports, backups and copies already downloaded or sent
+  may still contain names.
+
+openZEV does not decide which records you must keep or for how long. Review
+these remaining records and any separate access rights under your own policy.
 
 ## Troubleshooting
 

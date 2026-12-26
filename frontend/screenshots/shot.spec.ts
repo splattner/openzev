@@ -1,35 +1,20 @@
 /**
- * One-off screenshot capture for release notes.
+ * Capture a release-note image once and commit the PNG. Keep it with the release it illustrates,
+ * separate from the regenerated user-guide set.
  *
- * Unlike `capture.spec.ts`, which owns a fixed set of user-guide shots that are
- * regenerated as the UI moves, this takes a single arbitrary shot on demand.
- * Release-note images are frozen at the version they document — re-running a
- * 1.9.0 capture against a 2027 UI would illustrate the note with a product
- * that release never shipped — so there is deliberately no per-release spec
- * accumulating here. Take the shot, commit the PNG, forget the command.
+ * Example from frontend/
+ * SHOT_NAME=1.9.0-bands-after SHOT_URL=/invoices npm run shot
  *
- * Run (from `frontend/`):
+ * SHOT_NAME and SHOT_URL are required. The name is the file stem, usually
+ * <version>-<slug>[-before or -after]. The URL is an app path.
  *
- *   SHOT_NAME=1.9.0-bands-after SHOT_URL=/invoices npm run shot
+ * SHOT_SELECTOR crops to one element and overrides SHOT_MODE (full or viewport, default full).
+ * SHOT_DIR defaults to docs/release-notes/screenshots.
+ * SHOT_WAIT adds a delay in milliseconds (default 0).
+ * SHOT_LANG sets the UI language (de/fr/it/en, default en).
+ * SHOT_NO_PIN skips demo ZEV selection.
  *
- * Options (environment variables):
- *   SHOT_NAME      required — output filename stem, conventionally
- *                  `<version>-<slug>[-before|-after]`
- *   SHOT_URL       required — app path to open, e.g. `/invoices`
- *   SHOT_SELECTOR  crop to this element's box instead of the page. Usually
- *                  what a release note wants: the table that changed, not
- *                  1400px of chrome around it.
- *   SHOT_MODE      `full` (default, grows the viewport to the content) or
- *                  `viewport`. Ignored when SHOT_SELECTOR is set.
- *   SHOT_DIR       output directory (default docs/release-notes/screenshots)
- *   SHOT_WAIT      extra settle milliseconds before the shot (default 0)
- *   SHOT_LANG      UI language (de/fr/it/en). Defaults to `en`, because the
- *                  release notes are written in English and a German
- *                  screenshot in an English paragraph reads as a mistake.
- *   SHOT_NO_PIN    set to skip pinning the demo ZEV
- *
- * The connection and credential variables are the ones `capture.spec.ts` uses
- * (SCREENSHOT_BASE_URL, SCREENSHOT_API_URL, SCREENSHOT_USER, ...).
+ * Connection and login settings come from screenshots.config.ts and the shared helpers.
  */
 import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
@@ -71,8 +56,6 @@ test('shot', async ({ page }) => {
     localStorage.setItem('openzev.language', lang)
   }, LANG)
   if (!process.env.SHOT_NO_PIN) {
-    // Loud rather than silent: a shot of an empty tenant looks like a working
-    // capture of a broken feature, and that is what ends up in the notes.
     expect(await pinDemoZev(page), 'demo ZEV not found — is the stack seeded?').toBe(true)
   }
   await navigateTo(page, URL_PATH!)

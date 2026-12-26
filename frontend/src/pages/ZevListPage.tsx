@@ -24,13 +24,14 @@ import { CopyButton } from '../components/CopyButton'
 import { SecretReveal } from '../components/SecretReveal'
 import { ZevEmailTemplateFields } from '../components/ZevEmailTemplateFields'
 import { ZevGeneralSettingsFields } from '../components/ZevGeneralSettingsFields'
+import { accountDisplayName } from '../features/accounts/accountList'
 import { ZevImportModal } from '../features/zev/ZevImportModal'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { useAuth } from '../lib/auth'
 import { FormModal } from '../components/FormModal'
 import { fetchUsers } from '../lib/api/auth'
 import { createZevWithOwner, disableZev, enableZev, fetchZevs, purgeZev, updateZev } from '../lib/api/zev'
-import { formatApiError } from '../lib/api/errors'
+import { apiErrorPayload, formatApiError, formatApiErrorRest } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
 import { EmptyState } from '../components/EmptyState'
 import { PageSkeleton } from '../components/PageSkeleton'
@@ -38,7 +39,7 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '../components/Badge'
 import { todayBusinessIso } from '../lib/dates'
 import { isValidIban, normalizeIban } from '../lib/iban'
-import { getDefaultZevForm, mapZevToForm } from '../lib/zevForm'
+import { focusZevField, getDefaultZevForm, mapZevToForm, parseZevFieldErrors, validateZevForm } from '../lib/zevForm'
 import { BILLING_INTERVAL_OPTIONS, METER_TYPE_OPTIONS, ZEV_TYPE_OPTIONS } from '../lib/options'
 import { TITLE_KEYS } from '../lib/participantTitle'
 import type { OwnerMeteringPointInput, Zev, ZevInput, ZevWizardInput, ZevWizardResult } from '../types/api'
@@ -46,7 +47,7 @@ import { GridOperatorField } from '../features/zev/GridOperatorField'
 import { GridOperatorSuggestion } from '../features/zev/GridOperatorSuggestion'
 import { PageHeader } from '../components/PageHeader'
 import { Notice } from '../components/Notice'
-import { FormModalCancelButton } from '../components/FormModalFooter'
+import { FormModalCancelButton, FormModalFooter } from '../components/FormModalFooter'
 import { IssueLegend, IssueText } from '../components/IssueText'
 
 const defaultCreateForm = (): ZevWizardInput => ({
@@ -85,19 +86,12 @@ type MeteringPointError = 'missing' | 'duplicate'
 
 let meteringPointKeySeed = 0
 
-/**
- * Stable per-row identity for wizard metering points. Row indexes shift when an
- * earlier row is deleted, so the active editor is tracked by key instead.
- */
+// Stable keys preserve edits and focus when a row is deleted.
 function createMeteringPointKey(): string {
     meteringPointKeySeed += 1
     return `metering-point-${meteringPointKeySeed}`
 }
 
-/**
- * Per-row problems on the metering point step: a missing meter ID, or one
- * already used by an earlier row. Keyed by row index.
- */
 function getMeteringPointErrors(points: OwnerMeteringPointInput[]): Record<number, MeteringPointError> {
     const errors: Record<number, MeteringPointError> = {}
     const seen = new Set<string>()
@@ -113,10 +107,6 @@ function getMeteringPointErrors(points: OwnerMeteringPointInput[]): Record<numbe
     return errors
 }
 
-/**
- * `embedded` drops the page header (mounted inside an admin hub tab since
- * phase 3).
- */
 export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const { user } = useAuth()
     const { settings } = useAppSettings()
@@ -139,6 +129,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const [showEditModal, setShowEditModal] = useState(false)
     const [showCreateModal, setShowCreateModal] = useState(false)
     const [showImportModal, setShowImportModal] = useState(false)
+    const [editFieldErrors, setEditFieldErrors] = useState<Record<string, string>>({})
     const [editError, setEditError] = useState<string | null>(null)
     const [createError, setCreateError] = useState<string | null>(null)
     const [createdCredentials, setCreatedCredentials] = useState<ZevWizardResult['owner'] | null>(null)
@@ -148,23 +139,16 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const [showMeteringPointErrors, setShowMeteringPointErrors] = useState(false)
     const [focusMeteringPointKey, setFocusMeteringPointKey] = useState<string | null>(null)
     const createSubmittedRef = useRef(false)
-    const [purgeTarget, setPurgeTarget] = useState<Zev | null>(null)
-    const [purgeConfirmation, setPurgeConfirmation] = useState('')
-    // State controls the button; the ref supplies current input at dispatch.
-    const purgeConfirmationRef = useRef('')
-
     const accountsQuery = useQuery({
         queryKey: queryKeys.auth.users(),
         queryFn: fetchUsers,
         enabled: showCreateModal && ownerMode === 'existing',
     })
-    // An admin already sees every ZEV and cannot be an owner; the server refuses the rest with a reason.
+    // Admins cannot own a ZEV. The server also checks sign-in and invitation status.
     const ownerAccounts = (accountsQuery.data ?? []).filter((account) => account.role !== 'admin')
     const selectedOwnerAccount = ownerAccounts.find((account) => account.id === createForm.owner.account)
-    const accountName = (account: { first_name: string; last_name: string; username: string }) =>
-        [account.first_name, account.last_name].filter(Boolean).join(' ') || account.username
     const ownerName = ownerMode === 'existing' && selectedOwnerAccount
-        ? accountName(selectedOwnerAccount)
+        ? accountDisplayName(selectedOwnerAccount)
         : `${createForm.owner.first_name} ${createForm.owner.last_name}`
     const ownerEmail = ownerMode === 'existing' && selectedOwnerAccount ? selectedOwnerAccount.email : createForm.owner.email
 
@@ -183,15 +167,22 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const updateMutation = useMutation({
         mutationFn: ({ id, payload }: { id: string; payload: Partial<ZevInput> }) => updateZev(id, payload),
         onSuccess: (_saved, variables) => {
-            setEditingId(null)
-            setEditForm(getDefaultZevForm())
-            setShowEditModal(false)
-            setEditError(null)
+            closeEditModal()
             void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
             void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readiness(variables.id) })
             void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readinessList(variables.id) })
         },
-        onError: (error) => setEditError(formatApiError(error, t('pages.zevs.messages.updateFailed'))),
+        onError: (error) => {
+            const payload = apiErrorPayload(error)
+            const errors = parseZevFieldErrors(payload)
+            const rest = { ...payload }
+            for (const { field } of errors) delete rest[field]
+            const fallback = t('pages.zevs.messages.updateFailed')
+            setEditError(!errors.length ? formatApiError(error, fallback)
+                : Object.keys(rest).length ? formatApiErrorRest(rest, fallback) : null)
+            setEditFieldErrors(Object.fromEntries(errors.map(({ field, message }) => [field, message])))
+            if (errors.length) requestAnimationFrame(() => focusZevField(errors[0].field))
+        },
     })
 
     const disableMutation = useMutation({
@@ -219,29 +210,19 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     })
 
     function openPurgeDialog(zev: Zev) {
-        setPurgeTarget(zev)
-        setPurgeConfirmation('')
-        purgeConfirmationRef.current = ''
         confirmPurge({
             title: t('pages.zevs.purgeTitle'),
             message: t('pages.zevs.purgeMessage', { name: zev.name }),
             confirmText: t('pages.zevs.purgeConfirm'),
             isDangerous: true,
-            onConfirm: () => {
-                const confirmation = purgeConfirmationRef.current
-                if (confirmation.trim() !== zev.name.trim()) return false
-                return consumeReportedError(purgeMutation.mutateAsync({ id: zev.id, confirmation }))
-            },
-            onCancel: () => {
-                setPurgeTarget(null)
-                setPurgeConfirmation('')
-                purgeConfirmationRef.current = ''
-            },
+            confirmation: { expected: zev.name, label: t('pages.zevs.purgeConfirmLabel', { name: zev.name }) },
+            onConfirm: (confirmation: string) => consumeReportedError(purgeMutation.mutateAsync({ id: zev.id, confirmation })),
         })
     }
 
     function startEdit(zev: Zev) {
         setEditingId(zev.id)
+        setEditFieldErrors({})
         setEditForm(mapZevToForm(zev))
         setEditError(null)
         setShowEditModal(true)
@@ -280,9 +261,24 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         }
     }
 
+    function updateEditForm(patch: Partial<ZevInput>) {
+        setEditForm((previous) => ({ ...previous, ...patch }))
+        setEditFieldErrors((previous) => Object.fromEntries(
+            Object.entries(previous).filter(([field]) => !(field in patch)),
+        ))
+    }
+
     function submitEdit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (!editingId) return
+        if (!editingId || updateMutation.isPending) return
+        setEditError(null)
+        const errors = validateZevForm(editForm)
+        if (errors.length) {
+            setEditFieldErrors(Object.fromEntries(errors.map(({ field, messageKey }) =>
+                [field, t(`pages.zevSettings.validation.${messageKey}`)])))
+            focusZevField(errors[0].field)
+            return
+        }
         updateMutation.mutate({ id: editingId, payload: editForm })
     }
 
@@ -348,7 +344,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         createMutation.mutate({
             ...createForm,
             bank_iban: normalizeIban(createForm.bank_iban ?? ''),
-            // The server uses an existing account as it is and ignores the new-person identity fields.
+            // The server ignores new-person identity fields for an existing account.
             owner: { ...createForm.owner, account: ownerMode === 'existing' ? createForm.owner.account : undefined },
         })
     }
@@ -387,7 +383,6 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         setMeteringPointKeys((previous) => previous.filter((existingKey) => existingKey !== key))
     }
 
-    // Move the cursor into a freshly added row so it can be typed into right away.
     useEffect(() => {
         if (!focusMeteringPointKey) return
         document.getElementById(`wizard-meter-id-${focusMeteringPointKey}`)?.focus()
@@ -567,7 +562,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                         <option value="">{t('pages.zevs.wizard.ownerAccountPlaceholder')}</option>
                                         {ownerAccounts.map((account) => (
                                             <option key={account.id} value={account.id}>
-                                                {accountName(account)} ({account.email})
+                                                {accountDisplayName(account)} ({account.email})
                                             </option>
                                         ))}
                                     </select>
@@ -626,7 +621,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                             <div className="grid-span-full payment-recipient-section">
                                 <strong>{t('pages.zevs.form.paymentRecipientHeader')}</strong>
                                 <p className="muted">{t('pages.zevs.form.paymentRecipientHint')}</p>
-                                <div className="payment-fields-grid">
+                                <div className="payment-fields-grid aligned-fields">
                                     <label>
                                         <span>{t('pages.zevs.form.bankName')}</span>
                                         <input
@@ -677,7 +672,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                                     <FontAwesomeIcon icon={faTrash} fixedWidth />
                                                 </IconActionButton>
                                             </div>
-                                            <div className="wizard-metering-point-fields">
+                                            <div className="wizard-metering-point-fields aligned-fields">
                                                 <label>
                                                     <span>{t('pages.zevs.form.meterId')}</span>
                                                     <input
@@ -782,7 +777,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
                     {createError && <div className="grid-span-full"><Notice tone="error">{createError}</Notice></div>}
 
-                    <div className="actions-row actions-row-end actions-row-gap-lg grid-span-full mt-1">
+                    <div className="dialog-actions grid-span-full mt-1">
                         {wizardStep < 5 && (
                             <FormModalCancelButton onCancel={closeCreateModal} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />
                         )}
@@ -814,13 +809,15 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                 </form>
             </FormModal>
 
-            <FormModal isOpen={showEditModal} title={t('pages.zevs.editModalTitle')} onClose={closeEditModal} size="lg">
-                <form onSubmit={submitEdit} className="page-stack">
+            <FormModal isOpen={showEditModal} title={t('pages.zevs.editModalTitle')} onClose={closeEditModal} size="lg" saving={updateMutation.isPending}>
+                <form onSubmit={submitEdit} className="page-stack" aria-busy={updateMutation.isPending}>
                     <section className="card page-stack">
                         <ZevGeneralSettingsFields
                             form={editForm}
                             zevId={editingId ?? undefined}
-                            onChange={(patch) => setEditForm((previous) => ({ ...previous, ...patch }))}
+                            readOnly={updateMutation.isPending}
+                            fieldErrors={editFieldErrors}
+                            onChange={updateEditForm}
                         />
                     </section>
 
@@ -828,24 +825,22 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                         <ZevEmailTemplateFields
                             subjectTemplate={editForm.email_subject_template ?? ''}
                             bodyTemplate={editForm.email_body_template ?? ''}
-                            onSubjectTemplateChange={(value) =>
-                                setEditForm((previous) => ({ ...previous, email_subject_template: value }))
-                            }
-                            onBodyTemplateChange={(value) =>
-                                setEditForm((previous) => ({ ...previous, email_body_template: value }))
-                            }
+                            fieldErrors={editFieldErrors}
+                            readOnly={updateMutation.isPending}
+                            onSubjectTemplateChange={(value) => updateEditForm({ email_subject_template: value })}
+                            onBodyTemplateChange={(value) => updateEditForm({ email_body_template: value })}
                         />
                     </section>
 
                     {editError && <Notice tone="error">{editError}</Notice>}
 
-                    <div className="actions-row actions-row-end actions-row-gap-lg">
-                        <FormModalCancelButton onCancel={closeEditModal} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />
-                        <button className="button button-primary" type="submit" disabled={updateMutation.isPending}>
-                            <FontAwesomeIcon icon={faCheck} fixedWidth />
-                            {t('pages.zevs.saveZev')}
-                        </button>
-                    </div>
+                    <FormModalFooter
+                        onCancel={closeEditModal}
+                        isPending={updateMutation.isPending}
+                        submitLabel={t('pages.zevs.saveZev')}
+                        submitIcon={<FontAwesomeIcon icon={faCheck} fixedWidth />}
+                        cancelIcon={<FontAwesomeIcon icon={faXmark} fixedWidth />}
+                    />
                 </form>
             </FormModal>
 
@@ -858,26 +853,9 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                 />
             )}
 
-            {purgeDialog && purgeTarget && (
-                <ConfirmDialog
-                    {...purgeDialog}
-                    isLoading={purgeMutation.isPending}
-                    confirmDisabled={purgeConfirmation.trim() !== purgeTarget.name.trim()}
-                    onCancel={handlePurgeCancel}
-                    onConfirm={handlePurgeConfirm}
-                >
-                    <label className="grid-span-full">
-                        <span>{t('pages.zevs.purgeConfirmLabel', { name: purgeTarget.name })}</span>
-                        <input
-                            value={purgeConfirmation}
-                            onChange={(event) => {
-                                purgeConfirmationRef.current = event.target.value
-                                setPurgeConfirmation(event.target.value)
-                            }}
-                            required
-                        />
-                    </label>
-                </ConfirmDialog>
+            {purgeDialog && (
+                <ConfirmDialog {...purgeDialog} isLoading={purgeMutation.isPending}
+                    onCancel={handlePurgeCancel} onConfirm={handlePurgeConfirm} />
             )}
 
             {!data || data.length === 0 ? (
@@ -986,7 +964,10 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                                         disabled={disableMutation.isPending || dialogLoading}
                                                         onClick={() => confirm({
                                                             title: t('pages.zevs.disableTitle'),
-                                                            message: t('pages.zevs.disableMessage', { name: zev.name }),
+                                                            message: [
+                                                                t('pages.zevSettings.lifecycle.disableQuestion', { name: zev.name }),
+                                                                t('pages.zevSettings.lifecycle.disableEffects'),
+                                                            ].join(' '),
                                                             confirmText: t('pages.zevs.disableConfirm'),
                                                             isDangerous: true,
                                                             onConfirm: () => consumeReportedError(disableMutation.mutateAsync(zev.id)),

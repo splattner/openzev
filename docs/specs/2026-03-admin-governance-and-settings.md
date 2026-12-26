@@ -145,6 +145,8 @@ The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_po
 | `contract_counter` | PositiveIntegerField | `1` | Next participation-contract sequence value; read-only via API |
 | `invoice_language` | CharField(2) | `de` | Choices: `de`, `fr`, `it`, `en` (from `InvoiceLanguage` TextChoices). Used for PDF + contract translation lookups. |
 | `payment_term_days` | PositiveIntegerField | `30` | Days after invoice generation (issue date) until payment is due. Validators: min 1, max 365. The engine uses it to set `Invoice.due_date` at generation. |
+| `scor_enabled` | BooleanField | true for new ZEVs | Generate SCOR references on new invoices using an ordinary CH/LI account. Migration `zev.0051` sets this to false for existing ZEVs. QR-IBANs always use QRR. |
+| `qr_creditor_number` | CharField(6) | blank | Optional six ASCII digits including leading zeros, supplied by the bank for QRR. |
 | `bank_iban` | CharField(34) | blank | For QR-Rechnung generation; model and API validation normalize whitespace/case and validate the ISO 13616 MOD-97 checksum |
 | `bank_name` | CharField(200) | blank | Informational name of the bank holding the payment account |
 | `vat_mode` | CharField(20) | `not_registered` | Choices `not_registered`, `registered`, `inclusive` (from `VatMode` TextChoices). Drives VAT handling in the billing engine — see `2026-03-tariffs-and-billing-engine.md` §4.8. |
@@ -226,7 +228,7 @@ Django admin can still write counters directly.
     "draft": int, "approved": int, "sent": int, "paid": int, "cancelled": int,
     "total_revenue": float   // billed revenue less adjustment credits
   },
-  "emails": { "total": int, "sent": int, "failed": int, "pending": int },
+  "emails": { "total": int, "sent": int, "failed": int, "pending": int, "unknown": int },
   "recent_invoices": [
     { "invoice_number": str, "participant_name": str, "zev_name": str,
       "total_chf": float, "status": str, "created_at": str }
@@ -302,7 +304,7 @@ use `IsAdmin`, return `detail` without recomputing the catalog (the client
 refetches the detail after either mutation), and reject unknown keys with
 `404`; PATCH also rejects blank/non-string subject or body with `400`.
 Denied mutations are governance `DENIED` audit events. The recognized
-keys are `invoice_email`, `participant_onboarding`, `email_verification`, `participant_magic_link`, `zev_access_invitation`, `zev_access_granted` (the two since #761, SPEC-2026-10-zev-access-grants §8) and `document_delivered` (SPEC-2026-11-participant-document-inbox §6.5).
+keys are `invoice_email`, `participant_onboarding`, `email_verification`, `participant_magic_link`, `team_invitation`, `zev_access_invitation`, `zev_access_granted` (the two since #761, SPEC-2026-10-zev-access-grants §8) and `document_delivered` (SPEC-2026-11-participant-document-inbox §6.5).
 
 ### 5.5 ZEV Settings (per-community)
 
@@ -310,7 +312,7 @@ keys are `invoice_email`, `participant_onboarding`, `email_verification`, `parti
 |---|---|---|---|
 | `/api/v1/zev/zevs/{id}/` | PATCH | `ZevManagementPermission` (a manager of that ZEV, or an admin) | Update writable ZEV settings (§4.3) |
 
-Handled by `ZevViewSet` with `ZevSerializer`. Settings fields (billing_interval, invoice_prefix, invoice_language, payment_term_days, bank_iban, bank_name, vat_mode, vat_number, invoice_rounding, itemize_tariff_bands, email_subject_template, email_body_template, local_tariff_notes, additional_contract_notes, notes) are writable; document counters are read-only (§4.3). `ZevSerializer.validate()` enforces the `vat_mode`/`vat_number` pairing; non-empty IBANs that fail the ISO 13616 MOD-97 checksum are rejected by the shared `BankIbanValidationMixin.validate_bank_iban` (same mixin on `ZevCreateWithOwnerSerializer`, same message as `Zev.clean()`).
+Handled by `ZevViewSet` with `ZevSerializer`. Settings fields (billing_interval, invoice_prefix, invoice_language, payment_term_days, bank_iban, bank_name, scor_enabled, qr_creditor_number, vat_mode, vat_number, invoice_rounding, itemize_tariff_bands, email_subject_template, email_body_template, local_tariff_notes, additional_contract_notes, notes) are writable; document counters are read-only (§4.3). `ZevSerializer.validate()` enforces the `vat_mode`/`vat_number` pairing; non-empty IBANs that fail the ISO 13616 MOD-97 checksum are rejected by the shared `BankIbanValidationMixin.validate_bank_iban` (same mixin on `ZevCreateWithOwnerSerializer`, same message as `Zev.clean()`).
 
 ---
 
@@ -361,7 +363,8 @@ mints version 1 with a per-ZEV document number `CTR-YYYY-NNNN`
 (`Zev.contract_counter`, migration `zev/0017`), unchanged re-downloads reuse
 the frozen PDF, data changes mint a new version, and every receipt is
 audited (`contract.issue` / `contract.download`). The response filename
-carries the version: `contract_{last}_{first}_v{n}.pdf`. `GET` on the same
+carries the version: `contract_{last}_{first}_v{n}.pdf`, with an
+organisation's name in place of last and first name. `GET` on the same
 path is a pure read of an already-issued snapshot — issuance is a `POST` so
 the write stays under CSRF protection (#448).
 
@@ -438,7 +441,7 @@ The admin console is organized into four hubs with routed sections; legacy URLs 
 | `/admin/zevs` | `AdminOverviewHubPage tab="zevs"` | ZEV list (embedded `ZevListPage`; “Missing or invalid IBAN” issue text (`IssueText`, no capsule) when `bank_iban` is missing or invalid — IBAN status only, not overall setup or period readiness) |
 | `/admin/invoices` | `AdminOverviewHubPage tab="invoices"` | All invoices (embedded `AdminInvoicesContent`) |
 | `/admin/dynamic-sources` | `AdminOverviewHubPage tab="dynamic-sources"` | Global dynamic price-source health and operations (`AdminDynamicSourcesPanel`; see the dynamic-tariff spec §10) |
-| `/admin/audit` | `AdminOverviewHubPage tab="audit"` | Platform audit log (embedded `AuditLogsPage scope="admin"`) |
+| `/admin/audit` | `AdminOverviewHubPage tab="audit"` | Platform audit log with filtered JSON export (embedded `AuditLogsPage scope="admin"`) |
 | `/admin/health` | `AdminOverviewHubPage tab="health"` | System health (`AdminSystemHealthPanel`, see §9.3a) |
 | `/admin/accounts` | `AdminAccountsHubPage` | Accounts hub (default tab `users`) |
 | `/admin/accounts/users` · `/admin/accounts/api-keys` | `AdminAccountsHubPage tab=…` | Embedded `AdminAccountsPage` / `AdminApiKeysPage` |
@@ -478,7 +481,7 @@ platform-wide scope.
 - Three `StatCard` components show ZEVs, participants and total revenue. The dark revenue card uses `formatChfAmount` with `currency="CHF"` and spans the next row at viewport widths up to 56rem.
 - The breakdowns stack unless two 26rem columns fit with their gap.
 - The invoice breakdown links to `/admin/invoices`. A description list shows counts in order of draft, approved, sent, paid and cancelled. A translated hint explains that shares include cancelled invoices. Each decorative bar shows its count divided by the sum of all five counts. A zero total leaves all bars empty. Forced colours use `CanvasText` for the fill.
-- Email statistics link to `/admin/health`. Four flat `StatCard` components form a two-column grid. Total and zero counts are neutral. Positive sent, pending and failed counts use success, warning and danger respectively.
+- Email statistics link to `/admin/health`. A two-column grid of flat `StatCard` components counts all `EmailLog` attempts. Total and zero counts are neutral. Positive sent, pending and failed counts use success, warning and danger respectively. A fifth card shows **Delivery unknown** in the warning tone only when `emails.unknown` is positive.
 
 ### 9.3a AdminSystemHealthPanel
 
@@ -486,19 +489,24 @@ platform-wide scope.
 
 - Query: `useQuery({ queryKey: queryKeys.auth.systemHealth(), queryFn: fetchSystemHealth, staleTime: 60_000 })`
   — a point-in-time snapshot fetched when the tab opens, no auto-refresh.
-- Five probe cards in `.grid.grid-3`, each with a status dot (`.dot` —
+- Six probe cards in `.grid.grid-3`, each with a status dot (`.dot` —
   `.dot-success`/`.dot-warning`/`.dot-info` mapped from `ok`/`degraded`/`unknown`):
   Database (engine + `formatBytes` size; SQLite uses page count × page size,
   including in-memory databases), Celery (workers responding, Valkey/Redis
-  default-queue depth, exception-class-only `detail` on broker errors), MFA
+  default-queue depth shown even at zero and hidden when unknown,
+  exception-class-only `detail` on broker errors), MFA
   (whether its encryption key is configured), Backups (latest successful backup,
   staleness, and whether creation is blocked by a missing required key or a
-  rejected key), and Email (backend mode label). The Backups card shows the
+  rejected key), Energy data (feature and source health), and Email (backend
+  mode label). The Backups card shows the
   unencrypted warning only when plaintext creation is permitted.
 - Backend: `GET /api/v1/auth/system-health/` (admin-only; see the access spec
   §10.1). Probes are best-effort — an unreachable broker reports
   `status: "unknown"`, never a 500, mirroring the readiness cockpit's
   soft-gating philosophy.
+
+[Operator alerts](2026-09-observability-logging-and-metrics.md#61-critical-job-alerts)
+are configured outside AppSettings and the health response.
 
 ### 9.4 AdminSystemSettingsPage
 
@@ -511,7 +519,7 @@ platform-wide scope.
   `Tabs.Panel` per tab; `keepMounted={false}` unmounts inactive panels. Each
   panel is full-width and carries its own title and description.
 - `TAB_ORDER = ['regional', 'features', 'oauth', 'security', 'privacy', 'vat', 'backup']`. `getValidTab()` falls back to `regional`.
-- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, field errors, provider reset, the discard prompt and query invalidation.
+- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, field errors, provider reset, the discard prompt, localized price feed description and query invalidation after toggles.
 - **Regional tab:**
     - Loads current settings from `useAppSettings()`.
     - Form with 3 dropdowns: short date format, long date format, date & time format.
@@ -525,8 +533,9 @@ platform-wide scope.
     - Uses `fetchFeatureFlags` with query key `queryKeys.auth.featureFlags()` (`['auth', 'feature-flags']`).
     - Displays the registered feature flags in a table with toggle switches inside the shared `.table-scroll` wrapper. Load states follow the catalogue (§10.2 of SPEC-2026-ui-patterns-and-component-catalog): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`features.loadError`) with **Retry**, and an `EmptyState` titled `features.emptyTitle` when none is registered.
     - A flag whose row has `follows_default` (a flag with a computed default, such as `supplementary_energy_data_enabled`, until an admin chooses) shows its current effective value and a hint that it follows the instance's default; toggling it stores a choice (`follows_default` becomes `false`). Every flag reads as its effective value, so a flag whose `controlled_by_env` is true (a `FEATURE_<NAME>` variable is set) shows the variable's name and a disabled switch. See [ADR 0033](../adr/0033-energy-data-flag-follows-the-integration-key.md).
-    - Toggling uses `updateFeatureFlag`. After a successful toggle the flag list, system health, energy data (eligibility, sources, metering points) and the nav's Feasibility and Live entries (`queryKeys.feasibility.enabled()`, `queryKeys.live.enabled()`) refresh.
-    - The Accounts hub's second tab is **Tokens & keys** (`/admin/accounts/tokens`; `/admin/accounts/api-keys` and `/admin/api-keys` redirect): API keys, analytics tokens and energy data tokens of every account with owner, type, scope and status, filters for owner, type and status, and revoke through each kind's endpoint (SPEC-2026-tokens-and-keys §7.4). An empty inventory hides filters. A filtered empty result retains the filters and offers **Clear filters**. Counts appear when the result contains credentials.
+    - Toggling uses `updateFeatureFlag`. After a successful toggle the flag list, account and admin credential queries, system health, energy data (eligibility, sources, metering points) and the nav's Feasibility and Live entries (`queryKeys.feasibility.enabled()`, `queryKeys.live.enabled()`) refresh.
+    - The Accounts hub's second tab is **Tokens & keys** (`/admin/accounts/tokens`; `/admin/accounts/api-keys` and `/admin/api-keys` redirect): API keys, analytics tokens, price feed tokens and energy data tokens of every account with owner, type, scope and status, filters for owner, type and status, and revoke through each kind's endpoint (SPEC-2026-tokens-and-keys §7.4). An empty inventory hides filters. A filtered empty result retains the filters and offers **Clear filters**. Counts appear when the result contains credentials.
+    - `price_feed_enabled` (default off) gates [price feed token](2026-12-price-feed.md) creation and authentication. Users can still list and revoke their own tokens, and admins can list and revoke all of them.
     - `analytics_tokens_enabled` (default off) gates creating analytics tokens and authenticating with them ([SPEC-2026-analytics-dataset-api](2026-10-analytics-dataset-api.md) §4.2); its description comes from the backend registry.
 - **OAuth tab:**
     - Uses `fetchOAuthProviderConfigs` with query key `['oauth-provider-configs']`.
@@ -540,10 +549,11 @@ platform-wide scope.
       be HTTPS outside DEBUG (an unchanged stored URL may be re-saved), resolve
       to public addresses unless `OAUTH_ALLOW_PRIVATE_HOSTS` is set (default
       `DEBUG`, applies to every provider), and are final URLs: redirects are
-      refused. The public-address check is validation-time only (DNS
-      rebinding is not closed), and the client secret travels on this request.
-      Environment proxies may resolve the destination independently; deployments
-      must use trusted proxies/egress controls when this is a security boundary.
+      refused. For each request `_open_oauth_json` attaches the result of
+      `config.net.resolve_destination` to the request. The opener shares a 10 s
+      TCP connection budget across those addresses, preserves the HTTP Host
+      and TLS hostname and uses a 10 s read timeout. Private providers follow
+      the same [direct connection policy](../adr/0055-connect-to-checked-outbound-addresses.md).
       `_open_oauth_json` reads at most 1 MiB + 1 byte and rejects responses over
       1 MiB or non-object JSON before callback processing.
       The callback requires a nonblank string `access_token` before fetching
@@ -593,13 +603,13 @@ platform-wide scope.
 **File:** `frontend/src/pages/AdminPdfTemplatesPage.tsx`
 
 - `AdminTemplatesHubPage` renders one standard Mantine `Tabs` strip (`.app-tabs` contract) with two labelled rows — PDF on one line, Email on the next. A fixed tag column keeps both rows left-bound; on narrow screens each tag stacks above its tabs. Tab labels keep font weight `500` in both states so selecting one does not reflow the wrapping rows; the active color and underline still mark the selection. There are no icons. The active tab's `Tabs.Panel` mounts the matching embedded editor; `keepMounted={false}` unmounts the rest. There are no repeated editor titles and no hub description.
-- Category routes remain `/admin/templates/{pdf,email}`; `?template=` selects PDF key `invoice`, `contract`, `annual_statement`, or `credit_note`, and email key `invoice_email`, `participant_onboarding`, `email_verification`, `participant_magic_link`, `zev_access_invitation`, `zev_access_granted`, or `document_delivered`. Missing, invalid, or other-category values fall back to `invoice` on the PDF route and `invoice_email` on the email route. Tab changes replace the URL, preserving unrelated query parameters.
+- Category routes remain `/admin/templates/{pdf,email}`; `?template=` selects PDF key `invoice`, `contract`, `annual_statement`, or `credit_note`, and email key `invoice_email`, `participant_onboarding`, `email_verification`, `participant_magic_link`, `team_invitation`, `zev_access_invitation`, `zev_access_granted`, or `document_delivered`. Missing, invalid, or other-category values fall back to `invoice` on the PDF route and `invoice_email` on the email route. Tab changes replace the URL, preserving unrelated query parameters.
 - Both editor pages accept optional `template` and `embedded` props; embedded mode omits their header and picker. Standalone pages retain a category-specific select. Switching templates unmounts the previous editor (discarding unsaved edits, as before); PDF preview cleanup aborts pending renders and revokes object URLs.
 - Both editors use the shared `.content-with-aside` wrapping flex layout: the editor has a `40rem` basis and grows twice as fast as the reference (`20rem` basis), with a `1.5rem` gap. When both bases no longer fit, the reference moves below the editor and both fill the available width. At container widths up to `61.5rem`, the PDF preview is capped at `40vh` rather than its usual `70vh`, keeping the reference closer. The PDF preview toolbar wraps its controls and rendering status as needed.
 - A typed endpoint map selects invoice, contract, annual statement, or credit note; one query, save mutation, and reset mutation serve the selected PDF template.
 - The selected template shows `Built-in default` without a DB override or `Customized` with one. `TemplateSourceStatus` (`templates.source.*`) displays this persisted state separately from unsaved editor changes; shared `useTemplateDraft` accepts clean background updates while preserving dirty buffers. A large monospace `TemplateTextarea` has an overlay that highlights cataloged `{{ }}`/`{% %}` tokens and shows descriptions/examples on hover. Base-variable lookup ignores whitespace and optional Django filters. Unlisted tokens remain unmarked because valid loop-local variables also occur in the default template; save-time strict validation checks output variables.
 - The shared `FieldReference` renders the selected response's backend `fields`: search, occurrence badges, computed examples, and click-to-insert at the caret. Loop tags insert an indented block; Shift-click inserts without moving focus, and the helper leaves the caret at the insertion start.
-- `AdminEmailTemplatesPage` mounts the same shared reference and source/status presentation for the selected email key, with subject/body inputs and the language note for `participant_magic_link`, `zev_access_invitation`, `zev_access_granted` and `document_delivered` (`TRANSLATED_TEMPLATE_KEYS`). Only invoice email may be overridden per ZEV.
+- `AdminEmailTemplatesPage` mounts the same shared reference and source/status presentation for the selected email key, with subject/body inputs and the language note for `participant_magic_link`, `zev_access_invitation`, `zev_access_granted` and `document_delivered` (`TRANSLATED_TEMPLATE_KEYS`). Team invitations have a separate request-language note. Only invoice email may be overridden per ZEV.
 - **Preview:** `previewPdfTemplateBlob(content, templateType, signal)` POSTs the current editor content to `preview-pdf-template/` with `output: "pdf"`, fetches the returned bytes as a Blob, and renders them through `PdfPreview`. A source toggle displays the submitted template source (escaped in a `<pre>`), not rendered HTML; render errors show an error banner. Abort/revision guards run before and after asynchronous error-body parsing so a superseded error cannot overwrite a newer success or error.
 - **Load states (both editors):** the editor card shows a `card` `PageSkeleton` while the template loads, and the field reference beside it shows one too. If the template cannot be loaded, the editor card shows one `Notice tone="error"` (`admin.templateLoadError`) with **Retry** (`refetch`) and the reference stays empty, so the failure is reported once. A failed refresh keeps the loaded editor under the catalogue's refresh warning (`common.refreshError`, with **Retry**; SPEC-2026-ui-patterns-and-component-catalog §10.2). Save, reset and preview failures show their message as `Notice tone="error"` inside the editor.
 - **Save** sends the content string to the matching update endpoint; success toast displays the API `detail` message.
@@ -612,7 +622,7 @@ platform-wide scope.
 Accessible to `admin`, community managers and viewers at `/zev-settings` (General) and
 `/zev-settings/:tab`. The `h1` is "Settings" on every tab with a description true for every role
 (details, people, billing and documents of the community); the browser tab title adds the tab
-("Billing & payment · Settings · Community – OpenZEV", `PageHeader` `documentTitle`). The disabled-ZEV
+("Billing & payment · Settings · Community – openZEV", `PageHeader` `documentTitle`). The disabled-ZEV
 message is a shared `Notice` (warning) with the admin's *Reactivate* action (`actions`). `ZevSettingsTabRoute` rejects unknown tabs. Uses the
 globally selected ZEV from `useManagedZev()`; the three editing tabs share one
 draft and saved baseline tied to a ZEV id and selection epoch, with derived dirty
@@ -650,7 +660,13 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
   `participant_invoice_access` (one-sentence helper each; the long
   explanations are in the user guide). *Payment recipient*: bank name (internal
   only) and IBAN, a note that the creditor address on QR-bills is the invoice
-  issuer's, linking to the People tab, and the IBAN hint. *VAT and rounding*:
+  issuer's, linking to the People tab, and the IBAN hint. An ordinary CH/LI IBAN
+  enables **Add a payment reference to new invoices** (SCOR, on for new
+  ZEVs). A QR-IBAN hides the checkbox without changing the saved preference.
+  A hint explains that QRR applies automatically. Enter the six-digit prefix if the bank supplies one.
+  The admin edit dialog shows field errors inline, reserves the banner for
+  other errors and prevents dismissal while saving.
+  *VAT and rounding*:
   VAT treatment (`vat_mode`, its explanatory hint only for the fold-in mode),
   VAT number (only when registered) and rounding. An invalid IBAN shows its
   error under the field and focuses it on save.
@@ -665,7 +681,8 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
   document).
 - **Audit log** (`audit`): embedded `AuditLogsPage scope="owner"`, locked to
   the selected ZEV; no platform-wide log. One filter row (search, category,
-  actor, status, date range); see `2026-05-audit-log-and-operational-traceability.md` §7.1.
+  actor, status, date range) and a filtered JSON download.
+  See `2026-05-audit-log-and-operational-traceability.md` §7.1.
 - **Export / transfer** (`export`): a "Transfer archive" card that opens `ZevExportModal` for the
   selected ZEV, and a card that deactivates the ZEV (quiet destructive action, `ConfirmDialog`; only an
   admin can reactivate, which the card and the confirmation say with one composed sentence).
@@ -673,7 +690,7 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
   the platform ZEVs tab (the card links admins there).
 
 **Cross-tab validation:** `attemptSave` runs `validateZevForm` over the whole
-draft first (required name/start date, IBAN checksum, required payment term 1–365
+draft first (required name/start date, IBAN checksum, six-digit or blank bank prefix, required payment term 1–365
 integer, VAT number required when registered — mirroring `ZevSerializer`). On failure the
 page sets per-field inline messages (`fieldErrors`, cleared per field on
 edit), navigates to the first invalid field's tab (`ZEV_FIELD_TABS`), and
@@ -762,7 +779,7 @@ interface DashboardStats {
         draft: number; approved: number; sent: number; paid: number; cancelled: number
         total_revenue: number
     }
-    emails: { total: number; sent: number; failed: number; pending: number }
+    emails: { total: number; sent: number; failed: number; pending: number; unknown: number }
     recent_invoices: Array<{
         invoice_number: string; participant_name: string; zev_name: string
         total_chf: number; status: string; created_at: string
@@ -888,7 +905,7 @@ Changing date formats does NOT retroactively modify already-generated PDF files 
 | `SeedVatRatesForwardFunctionTests::test_seed_does_not_modify_existing_invoice` | Persisted invoice fields and line items identical before/after seeding |
 | `SeededVatLookupTests::test_lookup_boundaries_against_seeded_table` | `active_for_day` + engine rate for 2017-12-31 / 2018-01-01 / 2023-12-31 / 2024-01-01 / 2026-09-11 |
 | `SeededVatLookupTests::test_missing_rate_falls_back_to_zero` | Empty table → `None` lookup and `Decimal("0")` engine rate |
-| `SchemaLeftFullyMigratedTests::test_a_user_can_still_be_created_afterwards` | Regression: the migration tests' cleanup leaves the schema fully migrated, so a later test on the same worker can still insert a user |
+| `SchemaLeftFullyMigratedTests::test_a_user_can_still_be_created_afterwards` | Migration tests use disposable copies so the worker keeps the current schema and can still insert a user |
 
 **`RbacEndpointMatrixTests`** (6 tests):
 Tests cover dashboard access (`test_invoice_dashboard_is_admin_only`) confirming admin→200, owner/participant/guest→403. Plus list/create/update/delete/unauthenticated endpoint matrices that include settings-adjacent endpoints.
@@ -931,14 +948,16 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
   failure, retry, empty state, active row, and dates with no applicable rate.
   It also covers the two-factor status skeleton and recovery action.
 - `templates-hub.test.ts` covers the two-row hub, all PDF/email template keys, category switching, and fallbacks. `field-reference.test.ts` covers token parsing, whitespace/filter normalization, syntax-aware occurrence counting, and caret insertion; `zev-email-template-fields.test.ts` checks keyboard focusability, example rendering, catalog loading/error states, insertion into the last-focused subject, and the pending per-field inheritance cue. `admin-email-template-source.test.ts` and `admin-pdf-template-source.test.ts` cover dirty refetches, definitive mutation responses after failed refreshes, reset confirmation, single failure reporting, and preservation of server validation messages. `admin-pdf-template-source.test.ts` also verifies that delayed error bodies from older previews cannot overwrite a newer successful or failed render. `zev-email-template-fields.test.ts` also covers clearing and retyping inherited subject/body text without losing focus; `zev-settings-tabs.test.ts` covers returning to the inherited preview after Discard or Save. `email-template-parity.test.ts` checks frontend/backend email-key parity, tabs, and that every backend email/PDF catalog description key has an English translation; `locale-parity.test.ts` covers structural parity across all four locales. The hub tests mock the editor pages; real PDF preview rendering remains outside the unit tests.
-- `frontend/tests/admin-dashboard-page.test.ts` covers status order and counts, shares including cancellations, zero totals, both links and cached counts with retry after a failed 30-second poll.
-- `accounts/test_system_health.py` (10 tests): 401 unauthenticated,
+- `frontend/tests/admin-dashboard-page.test.ts` covers status order and counts, shares including cancellations, zero totals, unknown deliveries, both links and cached counts with retry after a failed 30-second poll.
+- `accounts/test_system_health.py` (18 tests, 21 cases): 401 unauthenticated,
   403 for owner/participant, response shape for all probes, the `mfa` probe
   (unconfigured by default, configured key), unknown-broker
   degradation (bounded connection retries and credential-safe diagnostics),
-  configured queue selection, broken-DB-probe degradation, zero-worker
-  degradation, and real Kombu publication failure without reconnect retries.
-  Tests never broadcast to real workers.
+  configured queue selection, empty versus unavailable depth, database and
+  zero-worker degradation, Kombu publication failure without reconnect
+  retries, and supplementary, live and forecast sources.
+- `system-health-backups.test.ts` checks the difference between a displayed
+  zero queue depth and a hidden unknown reading.
 - `accounts/test_system_health_latency.py` (1 test, 3 cases): with real Kombu
   pidbox nodes on the in-memory transport, the Celery ping returns once every
   bound worker answered and waits out the timeout for a bound worker that does

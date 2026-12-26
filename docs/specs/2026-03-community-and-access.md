@@ -111,12 +111,13 @@ links there (§4.1), never from the role.
 | `name` | `CharField(200)` | Community display name |
 | `start_date` | `DateField` | Community start date |
 | `zev_type` | `CharField(10)` | `zev` or `vzev` |
+| `postal_code` | `CharField(10)`, blank | Connection postcode used for operator suggestions and the VSE preview comparison |
 | `grid_operator` | `CharField(200)`, blank | Name of the VNB — free text (see §3.4a) |
 | `grid_operator_elcom_id` | `PositiveIntegerField`, null | ElCom operator id when the name was picked from the official list; null when typed |
 | `tariff_source_url` | `URLField(500)`, blank | Where this operator publishes its machine-readable tariffs (Art. 7b StromVV); used by the tariff import — see `2026-09-vse-tariff-import.md` |
 | `billing_interval` | `CharField(20)` | `monthly`, `quarterly`, `semi_annual`, `annual` |
 | `disabled_at` | `DateTimeField`, null, indexed | Set when the ZEV is disabled (retired, not deleted); `null` = active. Read-only on `ZevSerializer` — only `disable`/`enable` may change it (§7.1a) |
-| `disabled_by` | FK → `User` (`SET_NULL`), null | Who disabled it (owner or admin); `related_name="+"` |
+| `disabled_by` | FK → `User` (`SET_NULL`), null | Who disabled it (manager or admin); `related_name="+"` |
 | `disabled_reason` | `CharField(500)`, blank | Free-text reason passed to `disable` |
 | `created_at` | `DateTimeField` (auto) | |
 | `updated_at` | `DateTimeField` (auto) | |
@@ -133,7 +134,7 @@ Kantons Zürich", or a typo — and the value is printed on contracts and
 invoices via `{{ zev.grid_operator }}`.
 
 **Source.** ElCom publishes its electricity-tariff data as Linked Data on the
-federal LINDAS platform under `TermsOfUse/Open-Use`. `manage.py
+federal LINDAS platform under `TermsOfUse/Provide-the-Source`. `manage.py
 fetch_grid_operators` queries the SPARQL endpoint and writes
 `backend/zev/data/grid_operators.json` (553 operators for 2026, ~82 KB): id,
 name, UID, website, plus the source, cube, licence, period and fetch date.
@@ -203,6 +204,7 @@ most 70 characters). Ordering `["sort_name", "first_name", "id"]`.
 | `user` | FK → `User` (`SET_NULL`, nullable) | Linked user account (optional) |
 | `valid_from` | `DateField` | Start of participation |
 | `valid_to` | `DateField` (nullable) | End of participation (open = active) |
+| `anonymized_at` | `DateTimeField` (nullable, non-editable) | Set once on anonymisation. `anonymized_participant_unlinked` requires a null `user` once set. |
 | `notes` | `TextField` | |
 | `allocation_weight` | `DecimalField(12, 4)`, `MinValueValidator(0.0001)` | Default `1`. Unitless relative weight for splitting a `COMMUNITY`-mode metering point's costs and a `weight`-keyed `SHARED_*` tariff (`SPEC-2026-08-shared-metering-points`) — never a percentage, per-mille, or Wertquote |
 | `created_at` | `DateTimeField` (auto) | |
@@ -271,49 +273,51 @@ per-view checks driven through a real request.
 
 ## 4. Roles and permission classes
 
-Since #761 phase 1 (SPEC-2026-10-zev-access-grants, ADR 0027, which
-supersedes ADR 0003) access is decided **per ZEV**, from what the account
-holds there, and an account gets the union of everything it holds. Every
-"may this account view/manage this ZEV" decision goes through
-`backend/zev/access.py` (`can_manage`, `can_view`, `managed_zev_ids`,
-`viewable_zev_ids`, `participant_zev_ids`, `live_participant_q`).
+Accounts combine their relationships within each ZEV (ADR 0027, superseding
+ADR 0003). `backend/zev/access.py` resolves management and read access through
+`can_manage`, `can_view`, `managed_zev_ids` and `viewable_zev_ids`.
+`participant_zev_ids` and `live_participant_q` cover participant links.
 
 ### 4.1 Relationships and the platform role
 
-```
-admin                 →  global access, all CRUD, configuration, impersonation (User.role)
-manager grant         →  that ZEV: everything today's owner may do (ZevAccessGrant, role "manager")
-viewer grant          →  that ZEV: read everything a manager reads, change nothing (role "viewer")
-issuer/representative →  that ZEV as a manager, while a party the account belongs to (Party.user
-                         or one of its participations) holds the role — derived, not a grant
-participant link      →  own rows through Participant.user while the row is current
-                         (valid_to null or ≥ today); sent invoices stay visible afterwards
-no relationship       →  authenticated, no domain access
-```
+`User.role` is either `admin` or `user`. Admins have platform-wide access,
+including configuration and impersonation. Other accounts get access as follows.
 
-`User.role` is `admin` or `user` (#761 step 7); nothing but `is_admin` reads
-it. An account without a grant passes no management gate (403), whatever it
-did before. `ZevViewSet.self_setup` is gated by `User.may_create_zev`. In the
-reports rule (`invoices/views_reports.py _is_participant_call`; since the document inbox, #862, a participant
-call is answered 404 and the participant reads the issued document from the inbox) an
-account with no current participant row also gets 404 when it has an ended one,
-and is served as a manager (400 without ids) when it never took part.
-`User.is_zev_owner` no longer exists.
+| Relationship | Access |
+|---|---|
+| Active `ZevAccessGrant` with role `manager` | Manage that ZEV |
+| Active grant with role `viewer` | Read community data, excluding team rosters |
+| Active issuer or representative role | Manage the ZEV through `Party.user`, a linked participation or a linked team |
+| Landowner role alone | No management access |
+| Participant link (`Participant.user`) | Read own rows where permitted (§4.4). Rows with no `valid_to` or an end date of today or later count, even before `valid_from`. |
+| No relationship | No access to community records |
 
-A ZEV has no owner account (`Zev.owner` was removed in #761 phase 2,
-migration `zev.0037_remove_zev_owner`, SPEC-2026-10-zev-parties §4.6). Whoever
-creates a ZEV through the wizard or self-setup becomes its issuer and
-landowner and manages it through that role, without a grant (a ZEV starting
-later bridges the days before with `zev.access.grant_manager_until_role`); a
-transfer import gives the importing account a manager grant from
-`zev.access.grant_manager(zev, user)` (an existing open grant is promoted, an
-active manager grant kept); a ZEV an admin creates through `POST /zevs/` gets
-no grant. Whom its documents are from is the dated
-issuer role (SPEC-2026-10-zev-parties §4.4), and the accounts of the issuer
-and the representative manage the ZEV through that role
-(`zev.access.role_holdings`, SPEC-2026-10-zev-parties §5.5): `managed_zev_ids`
-and `viewable_zev_ids` include those ZEVs, memberships carry `roles`, and the
-last-manager rule counts them.
+A grant can be direct or held through current team membership. The strongest
+active relationship wins. A team admin controls the roster and accepts
+specific access offers. Members can leave their team. Independent sign-in
+remains required after departure. See [team access](2026-12-access-teams.md)
+for authority and revocation.
+
+`User.is_zev_owner` and `Zev.owner` were removed (#761, `zev.0037_remove_zev_owner`).
+The dated issuer role identifies the issuer on documents. Active issuer and
+representative roles count towards the last-manager rule and appear in
+`memberships` under `roles` (SPEC-2026-10-zev-parties §5.5).
+
+- The wizard and self-setup make the designated account’s party issuer and
+  landowner. `grant_manager_until_role` covers the days before a future start
+  date. Self-setup requires an admin or `User.may_create_zev` and checks for
+  existing active communities (§7.3).
+- A transfer import calls `grant_manager(zev, user)` for the importer. It keeps
+  an active manager grant, promotes an open grant or creates a new one.
+- Direct admin creation via `POST /zevs/` creates no grant.
+
+For annual statements and financial summaries, `_is_participant_call` in
+`invoices/views_reports.py` checks community access first. A caller who can
+view the named ZEV can request a report. A caller with community access elsewhere
+is treated as a participant only for a named ZEV where they currently participate.
+For accounts without community access, any participation, even an ended one,
+counts. Participant calls return `404` because issued documents are in the inbox
+(ADR 0045). Other calls still require the appropriate IDs and ZEV access.
 
 Concurrent manager removal and waiting-request authorization follow
 SPEC-2026-10-zev-access-grants §7.1; regressions are listed in its §13.
@@ -325,7 +329,7 @@ Defined in `accounts/permissions.py` and `zev/permissions.py`.
 | Class | Location | Logic |
 |---|---|---|
 | `IsAdmin` | `accounts` | `user.is_authenticated AND user.is_admin` |
-| `HasZevAccess` | `accounts` | Coarse gate. Authenticated, and admin, or `may_hold_management_access(user)`, or (read → `viewable_zev_ids(user)` non-empty; write → `managed_zev_ids(user)` non-empty). A request is a read when its method is safe or its `view.action` is in the view's `viewer_allowed_actions`. Which ZEV is decided by the scoped queryset or an explicit `can_manage`/`can_view` in the view. Replaces `IsZevOwnerOrAdmin` |
+| `HasZevAccess` | `accounts` | Requires authentication. Admins pass. Other accounts need a non-empty `viewable_zev_ids(user)` for safe methods and `viewer_allowed_actions`, or `managed_zev_ids(user)` for writes. The scoped queryset or an explicit `can_view` or `can_manage` check restricts access to the target ZEV. |
 | `HasZevReadAccess` | `accounts` | `HasZevAccess` that treats every request as a read — for the MCP endpoint, POST-only but read-only (ADR 0025), so a viewer may use it |
 | `BaseZevScopedPermission` | `zev` | Base class for ZEV-tenant-aware permissions; `has_permission` (coarse gate) and `has_object_permission` (per-ZEV decision), §4.3 |
 | `ZevManagementPermission` | `zev` | Extends `BaseZevScopedPermission`; POST restricted to admin only (DELETE is not a supported method on `ZevViewSet` at all); write methods on an already-disabled ZEV also require admin (`has_object_permission`) |
@@ -335,45 +339,33 @@ Defined in `accounts/permissions.py` and `zev/permissions.py`.
 
 ### 4.3 BaseZevScopedPermission detail
 
-**`has_permission(request, view)`:**
-1. Not authenticated → deny.
-2. `admin` or `may_hold_management_access(user)` → allow.
-3. Safe method → allow if `allow_participant_safe_methods`, or if the account
-   holds an active manager or viewer grant anywhere.
-4. Unsafe method → allow if the account holds an active manager grant anywhere.
+`has_permission(request, view)` checks the account before loading any object.
 
-**`has_object_permission(request, view, obj)`:**
-1. `admin` → allow.
-2. Resolve `zev` from the object graph (Zev, Participant, MeteringPoint,
-   MeteringPointAssignment).
-3. **Disabled ZEV, non-safe method** → deny unless `admin`. A disabled ZEV
-   stays readable to its managers, viewers (and, where the queryset admits
-   them, nobody else — participants never see it); only `admin` may still
-   write to it (ZEV lifecycle phase 2 — see §7.1a). `Tariff`/`TariffPeriod`/
-   `Invoice`/`MeterReading` use `HasZevAccess`, which has no
-   `has_object_permission`, so they don't inherit this rule — see §4.5's
-   `assert_target_not_disabled` (`Tariff`/`TariffPeriod`/`MeterReading`) and
-   `invoices.views._deny_if_zev_disabled` (`Invoice`).
-4. Unsafe method → allow if `can_manage(user, zev)`.
-5. Safe method → allow if `can_view(user, zev)`; else, if
-   `allow_participant_safe_methods`, allow if
-   `zev.participants.filter(user=user).exists()`.
-6. Else → deny.
+1. Reject anonymous requests. Allow admins.
+2. For safe methods, allow requests if `allow_participant_safe_methods` is set
+   or `viewable_zev_ids(user)` is non-empty.
+3. For other methods, require a non-empty `managed_zev_ids(user)`.
 
-`ZevViewSet.disable` deliberately does **not** go through this rule: its
-permission is `ZevDisablePermission` (`can_manage`, without step 3), so
-calling `disable` on an already-disabled ZEV is a `400` ("already disabled")
-from the view rather than a `403` from the permission layer — the caller is
-not being denied permission to touch their own ZEV, the request is just
-redundant.
+`has_object_permission(request, view, obj)` checks the individual record.
+
+1. Allow admins.
+2. Resolve the ZEV from the object itself (`Zev`), from `obj.zev` (`Participant`,
+   `Party`, `ZevPartyRole`, `Building`, `MeteringPoint`), or from
+   `obj.metering_point.zev` (`MeteringPointAssignment`, `PvPlane`). Deny access
+   if the ZEV cannot be resolved.
+3. For writes, require an enabled ZEV and `can_manage(user, zev)`.
+4. For safe methods, require `can_view(user, zev)` or both
+   `allow_participant_safe_methods` and `zev.participants.filter(user=user).exists()`.
+   The queryset applies the participant visibility restrictions in §4.4.
+
+`ZevViewSet.disable` uses `ZevDisablePermission` so managers can reach the
+action on an already disabled ZEV. The view returns `400` ("already disabled")
+instead of a permission error (`403`).
 
 ### 4.4 Read scoping and the `zev_id` filter (`ZevScopedQuerySetMixin`)
 
-`scope_queryset` returns the relation-scoped queryset (`_scope_by_relation`),
-then narrows it by the optional `?zev_id=` query parameter. Both live here
-because every ZEV-scoped viewset already funnels its `get_queryset` through
-this method; leaving the parameter to each viewset is how it came to be
-accepted and silently ignored on six of them (#411).
+`scope_queryset` applies `_scope_by_relation` before the optional `?zev_id=`
+filter. An explicit ID can only narrow the caller's access (#411).
 
 Class attributes each viewset declares:
 
@@ -383,40 +375,39 @@ Class attributes each viewset declares:
 | `participant_path` | ORM path from the model to its `Participant` (`""` for `ParticipantViewSet`); `None` = a participant link reveals nothing |
 | `participant_distinct` | `True` when the participant path crosses a to-many relation |
 | `participant_visible` | optional `Q` a row must also match to be visible through a participant link |
-| `participant_access_survives_end` | `True` when ended participant rows still count (invoices) |
+| `participant_access_survives_end` | `True` when ended participant rows still count (document inbox) |
 | `participant_survives_disabled_zev` | `True` when a participant keeps seeing the rows although their ZEV is disabled; default `False`, set only by the document inbox (`inbox.views.DocumentViewSet`, ADR 0045) |
 | `viewer_allowed_actions` | unsafe-method actions that only read (`InvoiceViewSet`: `{"download_pdfs"}`) |
 | `scope_parent_path` | write-scoping path, §4.5 |
 
 | Viewset | `zev_lookup` | `participant_path` | Notes |
 |---|---|---|---|
-| `ZevViewSet` | `""` | `None` | a ZEV record (settings, bank details) is readable only through a grant, also for an account that rents in it |
+| `ZevViewSet` | `""` | `None` | Participants need separate community read access to see settings and bank details |
 | `ParticipantViewSet` | `zev` | `""` | |
 | `MeteringPointViewSet` | `zev` | `assignments__participant` | distinct |
 | `MeteringPointAssignmentViewSet` | `metering_point__zev` | `participant` | |
 | `TariffViewSet` / `TariffPeriodViewSet` | `zev` / `tariff__zev` | `None` | |
 | `InvoiceViewSet` | `zev` | `None` (since #862 a participant reads their invoices from the document inbox) | `viewer_allowed_actions = {"download_pdfs"}` |
 | `CreditViewSet` | `zev` | `None` (as above) | |
-| `MeterReadingViewSet` | `metering_point__zev` | (custom `_participant_q`) | readings inside the window of an assignment the caller holds, on a current participant row |
+| `MeterReadingViewSet` | `metering_point__zev` | `metering_point__assignments__participant` | Custom `_participant_q` requires a current participant row and an assignment covering the reading’s Swiss calendar date. |
+| `PvPlaneViewSet` | `metering_point__zev` | `metering_point__assignments__participant` | distinct |
+| `PartyViewSet`, `BuildingViewSet`, `ZevPartyRoleViewSet` | `zev` | `None` | |
+| `inbox.views.DocumentViewSet` | `zev` | `participant` | Exclude withdrawn documents from participant access. Keep delivered copies accessible after participation ends or the ZEV is disabled. |
 
-**Read rule** (safe methods, and `viewer_allowed_actions`): admin → every
-row. Otherwise the union of
-- every row of a ZEV in `viewable_zev_ids(user)` (manager or viewer grant),
-  disabled ZEVs included (read-only), and
-- the rows reached through the caller's own participant rows
-  (`<participant_path>__user = user`), excluding disabled ZEVs, only while
-  the row is current (`live_participant_q`, unless
-  `participant_access_survives_end`), and narrowed by `participant_visible`.
+**Reads.** Safe methods and `viewer_allowed_actions` include all rows for
+admins. Other accounts see the union of two sets.
 
-`participant_visible` narrows only the participant branch: a manager who is
-also a participant of the same ZEV sees its unsent invoices through the grant.
+- Rows from `viewable_zev_ids(user)`, including disabled communities.
+- Rows linked by `<participant_path>__user = user`. By default, these require
+  a current participant record and an enabled ZEV. The inbox overrides both
+  conditions and applies `participant_visible = Q(withdrawn_at__isnull=True)`
+  to this set only.
 
-**Write rule (default-deny).** For any other unsafe request the queryset is
-just the rows of `managed_zev_ids(user)`, with no participant branch. A write
-by a viewer or participant to a detail route — custom actions included —
-therefore resolves to 404 in `get_object()` before view code runs.
-`zev/test_access_scoping.py ViewerWriteRouterWalkTests` walks every unsafe
-route to keep it that way.
+**Writes.** For other methods, non-admin querysets include only rows from
+`managed_zev_ids(user)`. A detail lookup outside that scope returns `404`
+if the request reaches `get_object()`. A permission class can reject the
+request earlier (§4.2). `ViewerWriteRouterWalkTests` in `zev/test_access_scoping.py`
+checks that write attempts leave the viewed ZEV unchanged.
 
 | `?zev_id=` | Result |
 |---|---|
@@ -425,58 +416,34 @@ route to keep it that way.
 | a ZEV outside the caller's scope | empty list (never that ZEV's data) |
 | a non-UUID value | `400` with `zev_id` in the body |
 
-The filter can only narrow: it adds a conjunctive `filter()` to the
-already-scoped queryset, so it is not a route to another tenant's data.
-
-**Participant-only narrowing (`participant_visible`):** no live viewset uses it for invoices
-any more. Until #862 `InvoiceViewSet` set it to `invoices.models.sent_to_participant()` (a participant
-saw an invoice only once it was sent, #861, and kept it after leaving the ZEV); a participant now
-reads those from the document inbox (`inbox.DeliveredDocumentViewSet`, which sets
-`participant_visible = Q(withdrawn_at__isnull=True)`, `participant_access_survives_end` and
-`participant_survives_disabled_zev`), and `InvoiceViewSet` / `CreditViewSet` have no participant path,
-so a participant gets an empty list and 404 on every detail route.
-`sent_to_participant()` remains: it decides which invoices the inbox backfill and the annual statement count.
+`InvoiceViewSet` and `CreditViewSet` have no participant path (#862).
+Participant-only accounts get empty lists and `404` for individual records.
+They read delivered copies in the inbox. `sent_to_participant()` still
+filters invoices for the inbox backfill and participant annual statements.
 
 ### 4.5 Write scoping (`ZevScopedQuerySetMixin`)
 
-`has_object_permission` runs on detail routes only — DRF has no object to
-check on create, so it is never consulted there. A permission class alone
-therefore governs *which existing rows* a caller may touch, not *which ZEV a
-new row may be filed under*. Until #424 a `zev_owner` could post a payload
-naming another community's ZEV and have it accepted on every ZEV-scoped
-endpoint, and could move one of their own rows into a foreign ZEV with a
-`PATCH`.
-
-`ZevScopedQuerySetMixin` closes both directions, alongside the read scoping it
-already owned. Each viewset declares `scope_parent_path`: the attribute chain
-from a write payload to the ZEV the row would belong to.
+DRF checks object permissions on existing rows. On creation or reassignment,
+the mixin also checks the **destination** ZEV (#424). Each viewset declares
+the path from the submitted relation to that ZEV.
 
 | Viewset | `scope_parent_path` |
 |---|---|
-| `ParticipantViewSet` | `("zev",)` |
-| `MeteringPointViewSet` | `("zev",)` |
-| `MeteringPointAssignmentViewSet` | `("metering_point", "zev")` |
-| `TariffViewSet` | `("zev",)` |
+| `ParticipantViewSet`, `PartyViewSet`, `BuildingViewSet`, `MeteringPointViewSet`, `TariffViewSet` | `("zev",)` |
+| `MeteringPointAssignmentViewSet`, `PvPlaneViewSet` | `("metering_point", "zev")` |
 | `TariffPeriodViewSet` | `("tariff", "zev")` |
-| `MeterReadingViewSet` | `("metering_point", "zev")` |
 
-**`assert_within_scope(validated_data)`**, run from `perform_create` and
-`perform_update` before the save:
-1. Resolve the target ZEV via `scope_parent_path`. Not present in the payload
-   (a `PATCH` that leaves the relation alone) → nothing to check, allow.
-2. `admin` → allow.
-3. `not zev.access.can_manage(user, zev)` (no active manager grant on it) → `ValidationError` on the relation field (HTTP 400).
-4. `zev.disabled_at is not None` → `ValidationError` on the relation field,
-   a different message ("This ZEV is disabled…") (ZEV lifecycle phase 2).
-   This is the create-time counterpart of `has_object_permission`'s
-   disabled-ZEV rule (§4.3) — DRF never consults object permissions on
-   create, which is the reason this whole mixin exists, so the same rule
-   needs its own check here. It runs for every viewset in the
-   `scope_parent_path` table above, independent of which permission class
-   that viewset uses — this is what closes the create-side of the gap
-   `has_object_permission` leaves open for `Tariff`/`TariffPeriod`/
-   `Invoice`/`MeterReading` (§4.3 point 3).
-5. Else → allow.
+`MeterReadingViewSet` and `ZevPartyRoleViewSet` declare paths but are
+read-only. They expose no standard create, update or delete routes.
+
+`perform_create` and `perform_update` call `assert_within_scope(validated_data)`
+before saving.
+
+1. Resolve the destination via `scope_parent_path`. Skip this check if the
+   payload omits the relation or the caller is an admin.
+2. If `can_manage(user, zev)` is false, return `400` on the relation field.
+3. If `zev.disabled_at` is set, return `400` on the same field with the
+   disabled-ZEV message. Otherwise allow the write.
 
 Rejection is a field validation error rather than a permission denial so it
 reads like DRF's other related-field errors and names the offending field
@@ -495,9 +462,11 @@ Reads, VSE preview, and invoice-link revocation retain their existing access.
 These checks enforce disabled-state restrictions; they do not serialize a
 concurrent disable with an in-flight request.
 
-`TariffViewSet` and `TariffPeriodViewSet` delete directly in `perform_destroy`
-and must call the guard themselves. Invoice actions use their audited
-`_deny_if_zev_disabled` check (invoice lifecycle spec §5.2).
+Tariffs, tariff periods, invoices and meter readings do not use
+`BaseZevScopedPermission`. Their write paths need separate disabled-ZEV checks.
+The reading viewset is read-only. `TariffViewSet` and `TariffPeriodViewSet`
+delete directly in `perform_destroy` and must call the guard themselves.
+Invoice actions use their audited `_deny_if_zev_disabled` check (invoice lifecycle spec §5.2).
 
 Two consequences for anything added later:
 
@@ -517,6 +486,8 @@ Two consequences for anything added later:
 **Token endpoint:** `POST /api/v1/auth/token/`
 
 **Payload:** `{ email, password }` (preferred) or `{ username, password }` (backward-compatible)
+
+Rejected credentials return the same [401 response](2026-12-api-error-codes.md) for email and username sign-in. Missing or malformed input returns 400.
 
 **Two-factor challenge:** if the account has a second factor (a confirmed `TotpDevice` or a registered passkey), the password step returns `200 {"mfa_required": true, "mfa_token": "<signed>", "methods": ["totp", "recovery_code"]}` and sets **no** cookies. `POST /api/v1/auth/token/mfa/` `{mfa_token, code}` then completes the login (TOTP code or one-time recovery code). Magic-link consume and onboarding-link consume return the same challenge shape; the OAuth door honours an IdP `amr` claim instead (`OAuthProvider.require_mfa_claim`, default `False`). `methods` is `["recovery_code"]` for an account whose only factor is a passkey. A passkey (WebAuthn) itself signs in on its own via `POST /auth/passkeys/authenticate/{begin,complete}/` with no password and is never challenged. Accounts without a factor see the pre-2FA behaviour unchanged. Full contract: `2026-09-two-factor-authentication.md` §5.
 
@@ -544,7 +515,11 @@ Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonated_by=None, part
 
 `analytics.authentication.AnalyticsTokenAuthentication` (`backend/analytics/authentication.py`) is a second non-user credential, accepted only by `GET /api/v1/analytics/series/` (SPEC-2026-analytics-dataset-api §8): `Authorization: Bearer oza_<prefix>_<secret>`, `request.user` anonymous and `request.auth` the `AnalyticsToken`, scoped to one ZEV or one participant, and re-checked per request against its creator's current access. It passes on any bearer value that is not shaped `oza_…`, so session JWTs still authenticate on that view. Every other endpoint answers `401` for it.
 
-`GET /api/v1/auth/me/credentials/` and `GET /api/v1/auth/credentials/` (admin) list API keys, analytics tokens and energy data push tokens in one shape (SPEC-2026-tokens-and-keys §5). Session-only: they authenticate with `CookieJWTAuthentication` alone and are absent from `ACCOUNTS_API_KEY_ALLOWLIST`.
+`PriceFeedAuthentication` accepts `Bearer ozp_<prefix>_<secret>` only on the
+[price feed](2026-12-price-feed.md). The user stays anonymous. Each read rechecks the
+token's community and access binding. Only sessions can issue or revoke credentials.
+
+`GET /api/v1/auth/me/credentials/` and `GET /api/v1/auth/credentials/` (admin) list API keys, analytics tokens, price feed tokens and energy data push tokens in one shape (SPEC-2026-tokens-and-keys §5). Session-only: they authenticate with `CookieJWTAuthentication` alone and are absent from `ACCOUNTS_API_KEY_ALLOWLIST`.
 
 ### 5.1a Last-login tracking
 
@@ -600,8 +575,8 @@ the same response and audit action to avoid disclosing account existence.
    reserving a mail slot or issuing an account/token.
 2. Reserve `register-mail:<sha256(lowercase email)>` for 15 minutes with an ownership
    nonce. An existing reservation does no work.
-   A cache connection failure in either operation returns `503` before issuance;
-   the throttle is never bypassed.
+   A cache connection failure in either operation returns a
+   [coded 503](2026-12-api-error-codes.md) before issuance. The throttle is never bypassed.
 3. In a short transaction, lock an existing user row before checking eligibility.
    A pending signup is inactive, has an unusable password and at least one `signup`
    token, with no invitation or consumed-token history. Other existing accounts
@@ -800,7 +775,8 @@ and current password. Address and password refusals focus the affected field.
 Users whose email is managed see guidance to contact the administrator.
 `no_password` and `managed_email` refusals show the same guidance in the form. Public route
 `/confirm-email-change` renders `ConfirmEmailChangePage`, which spends the single-use
-link exactly once even under React StrictMode. The mails are fixed system messages
+link once even under React StrictMode. Rate limits and connection failures show
+a retry message under the change-email heading. The mails are fixed system messages
 (`accounts/emails.py`), deliberately not `EMAIL_TEMPLATE_DEFAULTS` entries: a
 security notice an admin can reword can be made to stop saying what happened.
 
@@ -918,7 +894,7 @@ explicit one:
 | `POST /api/v1/auth/users/{id}/revoke-sessions/` (IsAdmin; `400` for the admin's own account) | all of the target's sessions end; audited `auth.sessions.revoked` (`scope: all`, admin as actor) |
 | `POST /api/v1/auth/logout/` (AllowAny; CSRF-enforced, unauthenticated by design so it still clears cookies when the access token is already expired — the user is resolved from the refresh cookie instead) | **all** of the caller's sessions end, on every device; audited `auth.logout` (`scope: all`). Only a token from a currently valid session revokes; stale tokens just clear cookies. During impersonation this revokes the *impersonated* account (the main cookies hold its tokens), never the admin parked in the backup cookies — the event's actor is the impersonated account. |
 
-API keys remain separate credentials; independent-access promotion also retires
+API keys and price feed tokens remain separate credentials. Independent-access promotion also retires
 them (onboarding spec §4). MFA challenges carry the session version and become
 invalid when sessions are revoked. OAuth exchange locks the user before the code,
 rechecks account activity and code validity, and consumes/mints in one transaction.
@@ -992,7 +968,9 @@ metadata `is_admin` / `is_active`).
 
 **Frontend flow (`AuthContext.startImpersonation`):**
 1. Call impersonate endpoint (cookies handled via `api` with `withCredentials`); backup cookies stored httpOnly.
-2. Re-fetch `/auth/me/` to update the UI context.
+2. Re-fetch `/auth/me/` even after a refusal so the admin can submit new
+   actions while earlier callbacks stay invalid. If identity verification
+   fails, clear local authentication. A newer session takes precedence.
 
 **Restrictions:** impersonation cannot create credentials or change account security settings.
 Account writes are default-denied in authentication; external credential issuers use
@@ -1093,8 +1071,8 @@ cookie sessions stay unthrottled:
 | `POST /api/v1/auth/oauth/token-exchange/` | `AuthOAuthExchangeThrottle` | `auth_oauth_exchange` | `40/hour` (`AUTH_OAUTH_EXCHANGE_THROTTLE_RATE`) |
 
 Rates live in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]`. A request over the
-budget is refused with `429 Too Many Requests` before the view body runs. The
-test settings (`config/settings_test.py`) disable all scopes so the rest of the
+budget is refused with `429 Too Many Requests` before the view body runs.
+The test settings (`config/settings_test.py`) disable all scopes so the rest of the
 suite is not throttled.
 
 Limits are keyed by DRF's `SimpleRateThrottle.get_ident()` through `NUM_PROXIES` retained proxy-added `X-Forwarded-For` addresses. The audit log records the same hop via `config.client_ip.client_ip`, storing invalid or empty values as `NULL` for inet safety instead of DRF's raw-string bucket. The shipped nginx configurations overwrite `X-Forwarded-For`; with `NUM_PROXIES=1`, an outer proxy's address is therefore the attributed identity. Preserving the original client address requires a deliberately sanitized, append-preserving proxy chain and a matching hop count. Production Compose publishes the frontend only on loopback so the forwarded scheme cannot be supplied by a remote direct client. Operator guidance is canonical in `charts/openzev/README.md` ("Reverse proxies and NUM_PROXIES").
@@ -1128,14 +1106,16 @@ request per row:
 - `memberships` — one entry per community the account relates to, sorted by
   community name (case-insensitive) then id:
   `{ zev, zev_name, zev_disabled, zev_billing_interval, access: "manager" | "viewer" | null,
-  roles, participants: [{ id, valid_from, valid_to, live }] }` — its active grant
-  there (if any) and every participant row it holds there, current or ended
+  roles, direct_access?, via_teams?: [{team, name, role, party_role}],
+  participants: [{ id, valid_from, valid_to, live }] }`. `access` includes all
+  grants and managing roles. `direct_access` excludes teams. Each team path
+  includes a UUID, name, access level and managing role or null. Include
+  every participant row, current or ended
   (#761, SPEC-2026-10-zev-access-grants §7.7). `zev_billing_interval` is the
   community's `Zev.billing_interval`, which sets a participant's dashboard
   periods. Built by `zev.access.build_memberships` from prefetched rows (active
-  grants via `zev.access.active_grants_prefetch()`, participations with their
-  ZEV), so the
-  list stays a fixed number of queries. `/auth/me` returns the same shape for
+  direct and team grants, managing roles and participations with their
+  ZEV), so the list stays a fixed number of queries. `/auth/me` returns the same shape for
   the caller.
 - `mfa_methods` — `"totp"` (a *confirmed* authenticator device; an abandoned
   enrolment does not count) and/or `"passkey"`, in that order.
@@ -1240,8 +1220,9 @@ the account's role everywhere.
   Selecting one
   calls `setSelectedZevId(zev)` (as the scope-line community switch does — which also
   saves the admin's `preferred_zev`, as any switch does) and opens
-  `/participants?focus=<participant>` (`/participants` when the account is an
-  owner with no participant record). Memberships are edited there, not here.
+  `/participants?focus=<participant>` for the first live participation,
+  falling back to the first listed participation. A grant without a participant
+  record opens `/participants`.
 - **Stats:** accounts, accounts with two-factor, accounts without a community
   (non-admin accounts with no membership: the ones waiting for access or a
   participant link), accounts the MFA policy names that have not enrolled
@@ -1318,113 +1299,70 @@ participants (`ParticipantCardsSection`, `useParticipantAccountLinking`,
 **URL prefix:** `/api/v1/zev/zevs/`
 **Permission:** `[IsAuthenticated, ZevManagementPermission]`
 
-**Queryset scoping:**
-- `admin` → all ZEVs.
-- otherwise → the ZEVs the account holds a manager or viewer grant on
-  (`zev.access.viewable_zev_ids`). A participant link alone does not expose
-  the ZEV record.
+Admins can read and write every ZEV. For other accounts, reads use
+`zev.access.viewable_zev_ids` and writes use `managed_zev_ids`. These include
+access through active grants and managing party roles (§4). A participant
+link alone grants no access to the ZEV record.
 
-**Create (POST):** admin only (enforced in `create()` and
-`ZevManagementPermission.has_permission`).
+Only admins can create a ZEV with `POST /api/v1/zev/zevs/`.
+`ZevViewSet.http_method_names` excludes `DELETE`. Permanent removal requires
+disabling the ZEV and confirming its name in the admin-only purge action (§7.1b).
 
-**Delete (DELETE): not a supported method.** `ZevViewSet.http_method_names`
-excludes `delete`, so any `DELETE /api/v1/zev/zevs/{id}/` gets a `405`
-regardless of caller — including an admin. This used to be an admin-only hard
-delete (`ZevManagementPermission.has_permission`), but a bare
-`instance.delete()` collides with `Invoice.zev`'s `on_delete=PROTECT` the
-moment a ZEV has any invoice, and it skipped the disable-first safety step
-the lifecycle (§7.1a) is built around. The only supported way to permanently
-remove a ZEV is disable, then the admin-only `purge` action (§7.1b), which
-deletes the `PROTECT`-guarded rows in the right order and requires
-confirming the ZEV's exact name.
-
-**Disabled ZEVs are read-only to non-admins** (`ZevManagementPermission.
-has_object_permission`): any non-safe method on a ZEV whose `disabled_at` is
-set is rejected unless the caller is an admin. The owner still sees it (their
-`owner == user` queryset scope is unaffected by `disabled_at`) but cannot
-write to it — not even re-clear `disabled_at` itself, since that field is
-read-only on `ZevSerializer` regardless of disabled state.
+Managers and viewers retain read access to a disabled ZEV.
+`ZevManagementPermission.has_object_permission` blocks non-admin edits.
+The serializer keeps all three disable fields read-only even for admins.
 
 **Serializer:** `ZevSerializer` (all model fields; `id`, `created_at`, `updated_at`,
 `invoice_counter`, `contract_counter`, and `disabled_at`/`disabled_by`/
 `disabled_reason` are read-only — see §7.1a and
 `2026-03-admin-governance-and-settings.md` §4.3). Retrieve
 uses `ZevDetailSerializer` which nests `participants` (via
-`ParticipantSerializer`, many=True, read-only).
+`ParticipantSerializer`, many=True, read-only). Community detail and the
+participant list batch the same accounts, roles, meters, onboarding tokens
+and retention checks. Link actions read tokens afresh after writing.
 
-**Issuer:** `ZevSerializer` adds read-only `issuer` — `{party, display_name}`
-of the party holding the issuer role today, or `null` — read from the
-`issuer_roles` prefetch (`Prefetch("party_roles", ZevPartyRole issuer rows
-with select_related("party"))`) that `ZevViewSet.get_queryset` adds, so a
-list costs one query for all ZEVs. There is no `owner` field (#761).
+The read-only `issuer` contains today's issuer as `{party, display_name}`
+or `null`. `ZevViewSet.get_queryset` prefetches issuer roles with their
+parties into `issuer_roles` to avoid a query per ZEV. There is no `owner` field.
 
 ### 7.1a Disable and enable (ZEV lifecycle, phases 1–2)
 
-Disable is retirement, not deletion: nothing under the ZEV is touched, and it
-is reversible via `enable`. This is the ZEV lifecycle issue's three-state
-model (`active → disabled → gone`) — the state, its two entry points, and (as
-of phase 2) cutting off access to what is under a disabled ZEV. Still not
-done, tracked on that issue: the dynamic-tariff/invoice Celery tasks skipping
-a disabled ZEV; the admin purge; and any frontend UI — nothing calls either
-action yet, so this remains API-only.
+Disabling a ZEV preserves its data. `ZevViewSet.get_permissions()` selects the
+permission for each action. Both require authentication, return the updated
+`ZevDetailSerializer` on success and record a governance event.
 
-**`POST /api/v1/zev/zevs/{id}/disable/`** — the ZEV's owner, or an admin.
-Permission is `ZevDisablePermission` (not `ZevManagementPermission`, which
-would otherwise sweep this POST into its admin-only rule, and deliberately
-not the ordinary `BaseZevScopedPermission` either — see §4.3) via a
-`get_permissions()` override keyed on `self.action`. Body: `{"reason": "..."}`
-(optional, defaults to `""`). Sets `disabled_at = now()`, `disabled_by =
-request.user`, `disabled_reason = reason`; `400` if already disabled. Returns
-the updated `ZevDetailSerializer` representation. Records `zev.disable`
-(category `governance`), with `metadata.reason` when a reason was given.
+- **`POST /api/v1/zev/zevs/{id}/disable/`** — `ZevDisablePermission` allows managers
+  and admins. Set `disabled_at` to the current time, `disabled_by` to the caller
+  and `disabled_reason` to the trimmed optional `reason` (default `""`).
+  The `zev.disable` event includes `metadata.reason` when non-empty.
+  An already disabled ZEV returns `400`.
+- **`POST /api/v1/zev/zevs/{id}/enable/`** — `IsAdmin` only. Clear `disabled_at`
+  and `disabled_by` to `null`, reset the reason to `""` and record `zev.enable`.
+  An active ZEV returns `400`.
 
-**`POST /api/v1/zev/zevs/{id}/enable/`** — admin only (`IsAdmin`, via the same
-`get_permissions()` override) — the owner cannot self-serve this. Clears
-`disabled_at`/`disabled_by`/`disabled_reason`; `400` if not currently
-disabled. Records `zev.enable`.
+**Access while disabled**
 
-**Access cutoff (phase 2):** once disabled —
+- Participants lose access through their assignments to metering points and
+  readings, including `raw-data` and `chart-data` (§4.4). Data-quality status
+  excludes disabled ZEVs from its participant-assignment branch.
+- A participant link alone never grants access to live invoices, annual
+  statements or financial summaries (#862). The inbox keeps delivered,
+  unwithdrawn copies accessible after disablement or the end of participation
+  (ADR 0045). Management access still permits reports.
+- Managers and viewers retain read access. Non-admin writes to existing rows
+  are blocked through object permissions (§4.3), `assert_target_not_disabled`
+  (§4.5) or explicit invoice checks. Managers can still revoke invoice access
+  links. PDF downloads are reads.
+- `assert_within_scope` rejects new rows (§4.5). Invoice generation looks up the
+  participant or ZEV directly, so `generate` and `generate-all` each reject
+  non-admin requests with `400` (invoice lifecycle spec §5.2).
+- `invoices.access_tokens.resolve()` and `zev.onboarding.resolve()` return
+  `None` for disabled ZEVs, just as for invalid invoice QR and onboarding links.
+- The `self_setup` check for an existing managed community (§7.3) counts only
+  active ZEVs (`disabled_at__isnull=True`).
 
-- A participant loses read access to everything under that ZEV that
-  `ZevScopedQuerySetMixin` scopes for them: metering points, invoices, and
-  readings via the metering `raw-data`/`chart-data` actions (§4.4). Not
-  `Participant`/`MeteringPointAssignment` rows specifically — a participant
-  already gets `403` from every method on those two regardless of ZEV state
-  (§12.1), so there was nothing for this change to alter there.
-- Annual statements and financial summaries are no longer served to a participant (#862): the
-  participant call is a 404 whether or not the ZEV is disabled, and the issued document is read
-  from the inbox (which stays readable for a disabled ZEV, ADR 0045). Management access to that ZEV
-  still permits reports. Data-quality status excludes disabled ZEVs only from its
-  participant-assignment branch, preserving manager/viewer/admin visibility.
-- Managers and viewers keep read access everywhere (the grant branch of the
-  scoping is untouched by the disabled-ZEV rules) but lose write access to every ZEV-scoped model —
-  `Zev`/`Participant`/`MeteringPoint`/`MeteringPointAssignment` via
-  `has_object_permission` (§4.3), `Tariff`/`TariffPeriod`/`MeterReading` via
-  `assert_target_not_disabled` (§4.5), `Invoice` via its own
-  `_deny_if_zev_disabled` — and to creating any new row under the ZEV
-  (`assert_within_scope`, §4.5, plus `Invoice`'s `generate`/`generate-all`,
-  below). `revoke-access` and both PDF downloads are deliberately exempt:
-  revoking reduces exposure, and downloads are reads.
-- The public unauthenticated routes reject a disabled ZEV exactly like their
-  existing "not valid" cases, so a bearer of an old link cannot tell a
-  disabled ZEV apart from a wrong secret or an opted-out one:
-  `invoices.access_tokens.resolve()` (invoice QR links, and the magic-link
-  request/consume flow built on it — see
-  `2026-09-participant-invoice-access.md`) and `zev.onboarding.resolve()`
-  (onboarding links — see `2026-09-participant-onboarding-link.md`) both
-  return `None` for a disabled ZEV's token, same as every other failure.
-- Generating a new invoice for a disabled ZEV — `POST /invoices/generate/`
-  and `/invoices/generate-all/` — is refused (`400`, non-admin only). These
-  two bypass `ZevScopedQuerySetMixin` entirely (a direct `Participant`/`Zev`
-  lookup, not a `ModelViewSet` create), so `assert_within_scope` never
-  reaches them; each carries its own copy of the same rule instead. See
-  `2026-03-invoice-lifecycle-and-communication.md` §5.2 for the full list of
-  invoice write actions and which are blocked.
-
-**Self-setup guard, updated:** `self_setup`'s "you already have a ZEV" check
-(§7.3) now excludes disabled ZEVs (`disabled_at__isnull=True`), so an owner
-who disables their only community is not permanently locked out of creating a
-replacement through that endpoint.
+The ZEV list and Settings share the disable warning. It explains that managers
+and viewers keep read access and participants can still open delivered documents.
 
 The ZEV list awaits enable/disable requests, reports failures through the
 operation's mutation, and disables repeat actions while pending. Confirmations
@@ -1432,73 +1370,54 @@ follow the [dialog contract](2026-04-frontend-management-page-design.md#dialog-b
 
 ### 7.1b Purge (ZEV lifecycle, phase 4)
 
-The terminal transition (`active → disabled → gone`). Implemented in
-`zev.purge.purge_zev()`, called from `POST /api/v1/zev/zevs/{id}/purge/`
-(`IsAdmin`, via the same `get_permissions()` override as `enable` — the
-owner cannot self-serve this either). Body: `{"confirm_name": "<exact ZEV
-name>"}`; a mismatch is `400` and nothing is touched. Refuses (`400`,
-`ZevPurgeError`) unless the ZEV is already disabled — purge is never a
-shortcut from active.
+`POST /api/v1/zev/zevs/{id}/purge/` requires `IsAuthenticated` and `IsAdmin`.
+The view compares the trimmed `confirm_name` with the ZEV’s exact name.
+A mismatch returns `400`. `zev.purge.purge_zev()` raises `ZevPurgeError` for
+an active ZEV, also returned as `400`. Neither failure deletes data.
 
-The frontend validates and captures the ZEV id and typed confirmation at
-submission. Purge follows the
+`ZevListPage` enables confirmation only when the trimmed names match and
+captures the ZEV ID and confirmation on submission. See the
 [dialog contract](2026-04-frontend-management-page-design.md#dialog-behavior).
 
-**What is deleted.** Every model that hangs off a ZEV is `CASCADE` from
-`Zev` directly or from a row that is itself `CASCADE` from it —
-`Participant` (→ `MeteringPointAssignment`, `ParticipantOnboardingToken`),
-`MeteringPoint` (→ `MeterReading`, `MeteringPointAssignment`), `Tariff`
-(→ `TariffPeriod`), `metering.ImportLog` — so Django's delete collector
-walks all of that from one `zev.delete()`. Two relations are `PROTECT`
-instead and are deleted explicitly first, in their own step:
-`invoices.Invoice` (whose own `CASCADE` children —
-`InvoiceItem`/`InvoiceDynamicSourceEvidence`/`InvoiceAccessToken`/
-`EmailLog` — then follow automatically) and `exports.ExportJob`. Everything
-runs inside one `transaction.atomic()` block.
+Purge is irreversible and takes no automatic backup. For a recovery copy,
+export a transfer archive or run `openzev_backup` first.
 
-**What survives**, via `SET_NULL`: `audit.AuditEvent.zev`,
-`invoices.ContractIssue.zev`/`.participant`, `backups.BackupJob.zev`,
-`accounts.User.preferred_zev`. `ContractIssue` is documented as an immutable
-archive; the audit trail (including the `zev.purge` event itself) is the
-record that the purge happened, not something the purge should erase.
+1. Collect the storage paths for invoice and credit PDFs, delivered documents
+   and export files. Deduplicate shared inbox files.
+2. In one `transaction.atomic()` block, delete export jobs, credit applications,
+   credits and invoices in that order to satisfy `PROTECT` relations. Then
+   delete the ZEV. Django cascades to dependent rows, including participants,
+   meters, readings, assignments, tariffs, invoice items and delivered documents.
+3. `SET_NULL` preserves audit events, contract issues and backup jobs. It clears
+   their ZEV references, the contract issue’s participant reference and any
+   matching `User.preferred_zev`.
+4. After the database block succeeds, delete the collected files from storage.
 
-**Media files.** `Invoice.pdf_file` and `ExportJob.result_file` are not
-touched by `on_delete` at all — Django never deletes `FileField` bytes on
-row delete — so their storage paths are collected before the transaction
-and the files removed from storage only after it commits (a rolled-back
-transaction must not have already destroyed files a rollback cannot bring
-back).
-
-**Response:** `{"detail", "deleted_counts": {export_jobs, invoices,
-participants, metering_points, tariffs}, "media_files_deleted"}`. Records
-`zev.purge` (category `governance`) the same way `zev.delete` does — by
-`target_id`/`target_display` only, no `target=`/`zev=`, since the row is
-already gone — with the same counts in `metadata`.
-
-**Deliberately not done**, tracked on the ZEV lifecycle issue: an automatic
-pre-purge safety backup. The backups feature already takes one before a
-per-ZEV *restore* (`backups.tasks._take_safety_backup`), but that helper is
-shaped around a `RestoreJob` and a configured `BackupDestination` — wiring
-an equivalent into this synchronous request/response flow is its own piece
-of work. An admin who wants that safety net today can export a transfer
-archive or run `openzev_backup` before purging. No frontend UI yet either.
+The response contains `detail`, `media_files_deleted` and `deleted_counts`.
+The counts cover `export_jobs`, `delivered_documents`, `invoices`,
+`credit_applications`, `credits`, `participants`, `metering_points` and `tariffs`.
+The `zev.purge` governance event uses the deleted ZEV’s ID and display name
+and includes both count fields in its metadata.
 
 ### 7.2 Create-with-owner wizard
 
-**Frontend:** `ZevListPage` runs a four-step modal (ZEV details, responsible
-person + payment details, metering points, review). Step 3 lists every
-metering point as an inline-editable row (meter ID, meter type, location
-description) — there is no separate editor or draft, so what is on screen is
-exactly what gets sent. It starts with one empty row; "Add metering point"
-appends a row and focuses its meter ID; a row can be deleted while more than
-one remains. "Next" requires a non-blank, unique (after trimming) meter ID on
-every row; on failure the banner names the problem and each offending row
-shows its own error. Step 2 offers "New person" or "Existing account" (#1009):
-the latter is a select of the non-admin accounts from `GET /auth/users/`, and
-hides the username, name and email fields. For a new owner, step 5
-shows the username (with Copy) and the temporary password in `SecretReveal`.
-For an existing account it states that no password was created or changed. Done closes the
-wizard in either case.
+The `ZevListPage` wizard has four steps and a confirmation screen.
+The shared `.dialog-actions` footer wraps its buttons on narrow screens.
+
+1. Enter ZEV details.
+2. Enter payment details and choose the responsible person. “Existing account”
+   lists non-admin accounts from `GET /auth/users/` and hides the username,
+   name and email fields shown for “New person” (#1009).
+3. Edit meter IDs, types and location descriptions inline. The list starts
+   with one empty row. Adding a row focuses its meter ID. At least one row
+   must remain. “Next” requires nonblank, unique IDs after trimming whitespace.
+   A banner summarizes errors and each missing or repeated ID is flagged in place.
+4. Review the entries and create the ZEV.
+
+The confirmation screen shows a new owner’s username with a Copy
+button and the temporary password in `SecretReveal`. For an existing account
+it shows the username and confirms that no temporary password was created.
+“Done” closes the wizard.
 
 **Endpoint:** `POST /api/v1/zev/zevs/create-with-owner/` (admin only)
 
@@ -1512,15 +1431,17 @@ wizard in either case.
   `owner.account`, `first_name`, `last_name` and `email` are required.
 - `title`, `phone` and the address fields still apply: they describe the owner
   participant, not the account.
-- The account is refused with `400` on `owner.account` when it does not exist, is an
-  admin (already sees every ZEV and cannot be linked to a participant), is
-  deactivated, or has no login (`has_independent_login_credentials`) and no pending invitation.
-  An account with a pending invitation is accepted. The check is
+- Return `400` on `owner.account` for a missing account or an admin. Other
+  accounts need either a pending invitation or an active account with an
+  independent sign-in method (`has_independent_login_credentials`). The check is
   `existing_owner_problem()` (`zev/services.py`), run in the serializer and again under the
   account's row lock in the service.
-- The account's password, email, name and `must_change_password` are never
-  changed. Becoming a manager through the issuer role marks it
-  `independent_login_required` (`protect_account_login`) like any promoted account.
+- The account keeps its name, email and independent credentials. Assigning
+  the issuer role calls `protect_account_login`. Already protected accounts
+  are unchanged. Otherwise, retire participant-link credentials, end sessions
+  and revoke API keys, price feed tokens, onboarding links and magic links.
+  Removing a participant password also clears `must_change_password`. Set
+  `independent_login_required` unless an invitation is still pending.
 - The view records an audit event `zev.owner_existing_account` (governance) on the new ZEV.
 
 **Payload:** `ZevCreateWithOwnerSerializer`:
@@ -1533,8 +1454,9 @@ wizard in either case.
   "grid_operator": "...",
   "bank_name": "...",
   "bank_iban": "...",
+  "scor_enabled": true,
+  "qr_creditor_number": "",
   "owner": {
-    "account": null,
     "username": "",
     "title": "mr",
     "first_name": "...",
@@ -1564,11 +1486,15 @@ the informational bank name in parentheses only when non-empty). A blank or
 invalid IBAN keeps the billing-settings warning until it is corrected.
 
 **Service:** `create_zev_with_owner_setup()` (atomic transaction):
-1. With `owner.account`: lock that account and re-check `existing_owner_problem()`; use it as it is (steps 1–2 are skipped, the participant's name and email come from the account). Otherwise generate a unique username (email-local → full-name → first-name fallback, suffix if taken).
-2. Create `User` with `role=user`, `must_change_password=True`, temporary password; its issuer role supplies management access (a grant bridges a future start date).
-3. Create `Zev` with that user as owner.
-4. Create owner `Participant` with `valid_from = zev.start_date`.
-5. Validate each `MeteringPoint` with `full_clean()`, save it, then create its `MeteringPointAssignment` to the owner participant.
+1. For `owner.account`, lock the account, recheck `existing_owner_problem()`
+   and use the stored name and email. Skip step 2.
+2. For a new account, use the supplied username or generate a unique one.
+   Create a `User` with `role=user`, `must_change_password=True` and a temporary password.
+3. Create the `Zev` and link the account to a `Participant` from `zev.start_date`.
+4. Make the participant’s party issuer and landowner from that date. Create
+   the initial building. A manager grant covers the days before a future start.
+5. For each meter, set the building, call `full_clean()`, save the meter and
+   assign it to the participant from `zev.start_date`.
 6. Return `{ zev: {id, name}, owner: {id, username, temporary_password, existing_account}, owner_participant_id, metering_points: [{id, meter_id}] }`. For an existing account `temporary_password` is `null` and `existing_account` is `true`.
 
 Model-guard `ValidationError`s raised while promoting the account are returned as `400`.
@@ -1584,7 +1510,7 @@ in `zev/test_meter_identity.py` verifies these cases.
 
 **Endpoint:** `POST /api/v1/zev/zevs/self-setup/` (IsAuthenticated; admin or
 `user.may_create_zev`, else 403 `"This account cannot create a ZEV."`; refused
-with 400 while the account holds an active manager grant on a non-disabled ZEV)
+with 400 while the account manages a non-disabled ZEV)
 
 For self-registered users who have completed email verification and password
 setup. Creates a ZEV + owner Participant in one step.
@@ -1602,8 +1528,8 @@ IBAN requires `owner_address_line1`, `owner_postal_code`, and `owner_city`.
 
 **Guards:**
 - Admin, or `user.may_create_zev`.
-- The account must not already hold an active manager grant on an *active* ZEV
-  (a disabled one does not count — see §7.1a).
+- Reject the request if `managed_zev_ids(user)` includes an enabled ZEV.
+  Active manager grants and active issuer or representative roles count (§4.1).
 
 **Service:** `create_zev_for_existing_owner()` → creates Zev + Participant.
 
@@ -1669,8 +1595,10 @@ is saved (SPEC-2026-10-buildings-and-sites §7.7). `ParticipantSerializer` no lo
 The row action **Export participant data** uses the separate
 [export jobs API](2026-12-participant-data-export.md). An active admin or
 current manager of an enabled community can request one membership, including
-an ended one. Admins can also request one in a disabled community. Only the
-requester can see the job or download its result while still authorised.
+an ended one until anonymisation. Admins can also request one in a disabled
+community. Only the requester can see the job or download its result while
+still authorised. Anonymisation ends access to that membership's ZIPs for
+all requesters and prevents new requests, including by admins.
 Viewers retain annual statement exports only among these two job types.
 
 | Action | URL | Method | Permission | Description |
@@ -1678,10 +1606,36 @@ Viewers retain annual statement exports only among these two job types.
 | Send onboarding link | `/{id}/send-onboarding-link/` | POST | admin or `can_manage` | Email an eligible participant's sign-in link |
 | Copy onboarding link | `/{id}/onboarding-link/` | POST | admin or `can_manage` | Return an eligible participant's link without emailing |
 | Revoke onboarding link | `/{id}/revoke-onboarding-link/` | POST | admin or `can_manage` | Revoke the link without changing the account |
-| Contract PDF (read) | `/{id}/contract-pdf/` | GET | authenticated (self or admin/owner) | Stream the latest issued contract snapshot; 404 before the first issuance. Never mints a version. |
-| Contract PDF (issue) | `/{id}/contract-pdf/` | POST | authenticated (self or admin/owner) | Issue or reuse the persisted versioned contract snapshot and stream it as PDF (see SPEC-2026-08-contract-pdf-redesign) |
+| Participant history | `/{id}/history/` | GET | admin or `can_view` | Dated assignments and issued contract metadata for this participation |
+| Contract version | `/{id}/contract-versions/{version}/` | GET | admin or `can_view` | Download the selected frozen PDF and audit the download. Missing versions return 404. |
+| Contract PDF (read) | `/{id}/contract-pdf/` | GET | `can_view` or the linked participant within read scope | Stream the latest issued contract snapshot. Returns 404 before the first issuance. |
+| Contract PDF (issue) | `/{id}/contract-pdf/` | POST | admin (any ZEV) or manager (active ZEV) | Issue or reuse the persisted versioned contract snapshot and stream it as PDF (see SPEC-2026-08-contract-pdf-redesign) |
 | Link account | `/{id}/link-account/` | POST | admin only | Link an existing non-admin account; it may already hold participant rows here or elsewhere (#761). An admin account → 400 |
 | Unlink account | `/{id}/unlink-account/` | POST | admin only | Detach the account and revoke its onboarding link in one transaction; refused if it would remove the last manager |
+| Anonymise | `/{id}/anonymize/` | POST | admin or `can_manage` | Confirm the full name, remove this ended membership's contact and revoke its access. Keep shared parties, independent accounts, dated roles and accounting history. |
+
+DELETE is reserved for mistaken entries without protected history. Anonymisation
+requires an ended membership with closed assignments and settled or cancelled
+invoices. The [retention spec](2026-12-participant-retention.md) defines
+blockers, the audit payload and restrictions on archived participants.
+These rows remain readable by authorised staff. Issued contracts can be read,
+while editing, linking accounts, onboarding and issuing contracts are refused.
+
+Managers and viewers retain history and version access in a disabled ZEV.
+A participant link alone grants neither, even with access to another ZEV.
+Both reads accept the `zev_id` filter and restrict results to the participant
+and its community. Downloading a positive version records `contract.download`
+without issuing or delivering a contract.
+
+`GET /{id}/history/` returns two unpaginated arrays.
+
+- `assignments` keeps each window distinct, ordered by `-valid_from`,
+  `-created_at`, then `id`. Each has an assignment `id` (UUID), ISO dates
+  `valid_from` and nullable `valid_to`, and `allocation_mode` (`personal` or
+  `community`). The strings `meter_id` and `location_description` come from
+  the current meter record, including for ended windows.
+- `contracts` lists `version` (integer, descending), `document_number` (string)
+  and `rendered_on` (ISO date). Only a version download reads the PDF.
 
 ### 8.4 Participant onboarding links
 
@@ -1745,10 +1699,11 @@ reaches every ZEV-scope route and sees its pages read-only
 | Route | Allowed roles | Page component |
 |---|---|---|
 | `/` | any authenticated | `HomePage`: `OverviewPage` in ZEV scope, `DashboardPage` for current participants, `/me/documents` redirect for former participants, `GuestHomePage` for shell role `none` (linking explanation + secondary account link) |
-| `/dashboard` | ZEV scope, `participant` | `DashboardPage` (manager title/navigation: Energy balance; participant root remains `/`) |
+| `/dashboard` | ZEV scope, `participant` | `DashboardPage` shows Energy balance for ZEV scope and Dashboard for participants. `?tab=analysis` opens [Analysis](2026-12-analysis-page.md) with the same explicit dates and participant selection, defaulting to the last 28 closed Swiss days. Selecting Analysis from the participant home also opens this dashboard URL. [Savings](2026-12-participant-savings.md) at `?tab=savings` requires a live participation or management rights in the enabled community. Only the linked participant has access to their solar history through Savings. |
+| `/analysis` | ZEV scope, `participant` | Alias for `/dashboard?tab=analysis`, retaining other query keys and the fragment. The personal view filters to live participations even when the API allows broader visibility. |
 | `/my-energy` | ZEV scope, `participant` | `MyEnergyPage` ("My energy system"): live energy of the selected community and the own-system history, Today / 7 days / Period via `?range=` (SPEC-2026-live-energy-data §7.1); shows notices while the live flag or the energy data feature is off |
 | `/live` | alias | `AliasNavigate` to `/my-energy` (query and hash kept) |
-| `/account` | any authenticated | `AccountProfilePage` — tabs `profile` (default) · `security` (password, linked accounts, two-factor) · `tokens` (Tokens & keys, legacy `api-keys` accepted), chosen by `?tab=`. The selected tab names the Profile and Tokens & keys panels without a duplicate heading. A forced password change and an OAuth link return open `security` (`resolveAccountTab`) |
+| `/account` | any authenticated | `AccountProfilePage` — tabs `profile` (default) · `security` (password, linked accounts, two-factor) · `tokens` (Tokens & keys, legacy `api-keys` accepted) · `teams` (Teams), chosen by `?tab=`. The selected tab names the Profile and Tokens & keys panels without a duplicate heading. A forced password change and an OAuth link return open `security` (`resolveAccountTab`) |
 | `/admin` | `admin` | `AdminOverviewHubPage` (tabs = routes; default tab `overview`) |
 | `/admin/overview` · `/admin/zevs` · `/admin/invoices` · `/admin/dynamic-sources` · `/admin/audit` · `/admin/health` | `admin` | `AdminOverviewHubPage tab=…` (KPIs · ZEVs table · all invoices · dynamic price sources · platform audit log · System health) |
 | `/admin/audit-logs` | `admin` | alias → `/admin/audit` |
@@ -1776,6 +1731,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/documents` | ZEV scope | `ParticipantDocumentsPage` (what was delivered to the community's participants, and where to issue or upload: the participant inbox's outbox, [participant document inbox §7.2](2026-11-participant-document-inbox.md)); `/billing/documents`, the old billing tab, redirects here |
 | `/billing/statements` | any authenticated | alias → `/reports` (the annual-statement ZIP moved there with the other yearly documents) |
 | `/billing/periods` | ZEV scope | compatibility alias → `/`, where period work lives on manager Overview |
+| `/billing/emails?invoice_id` | ZEV scope | **Go to Emails** from invoice history selects one invoice. Switching tabs clears `invoice_id`. |
 | `/billing/invoices?period_start&period_end` | ZEV scope | deep link from the Overview period table preselects that period |
 | `/billing` | ZEV scope | alias → `/billing/invoices` |
 | `/invoices` | ZEV scope | alias → `/billing/invoices` (query preserved) |
@@ -1784,7 +1740,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/me/documents` | `participant`, `former`, and the management shells for an account that holds a participation (nav entry only then) | `DocumentsPage` (what was delivered to the account; read-only list over `/api/v1/inbox/documents/`, own rows only; [participant document inbox §7.1](2026-11-participant-document-inbox.md)) |
 | `/me/invoices` | any authenticated | alias → `/me/documents` (My invoices was folded into My documents, #862; the bell, bookmarks and the former-participant home land there) |
 | `/me/metering-points` | `participant`, `manager`, `viewer`, `admin` | `MyMeteringPointsPage` (the participant's own metering points and the energy data setup of those with generation behind the meter; a management shell shows only the flagged meters the user holds personally; see [supplementary energy data §7.1](2026-10-supplementary-energy-data.md)) |
-| `/reports` | ZEV scope, `participant` | `ReportsPage` (participants: own downloads; owners/admins: annual ZEV report, tax overview, and annual-statement ZIP) |
+| `/reports` | ZEV scope, `participant` | `ReportsPage` shows admins, managers and viewers the annual ZEV report with [section CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads), tax overview and annual-statement ZIP. Participants see their own issued documents. |
 | `/login` | public | `LoginPage` |
 | `/privacy` | public | `PrivacyPage` (operator notice, linked from `AppFooter` and the signed-in account menu) |
 | `/verify-email` | public | `VerifyEmailPage` |
@@ -1797,6 +1753,7 @@ reaches every ZEV-scope route and sees its pages read-only
 `LoginPage` and `OAuthCallbackPage` translate `oauth_error=invalid_state` into a
 retry message in all four locales; unknown errors retain the generic message
 (`oauth-callback-page.test.ts`, 11 cases including missing exchange-code handling).
+An exchange rate limit shows the retry delay when available and a link back to sign-in.
 
 `AccountProfilePage` handles OAuth linking feedback once under React StrictMode,
 shows the result on the Security tab, and removes callback query parameters.
@@ -1847,9 +1804,9 @@ The sidebar (`Layout.tsx`) shows sections conditionally:
 | Overview (`/`), Energy balance (`/dashboard`), Metering (`/metering/chart`, active on `/metering/chart` + `/metering/quality` + `/metering/imports`), Billing (`/billing/invoices`, active on `/billing/*`), Documents (`/documents`, right after Billing; `nav.documents`), Reports | `isZevScope` (shell role `admin`, `manager` or `viewer`; the `/reports` route itself also allows participants) |
 | Live energy (`/my-energy`, right after Energy balance) | `isZevScope` + `live_energy_data_enabled` effective (`GET /metering/live/enabled/`) |
 | Account (`/account`) | shell role `none` (only nav entry; landing page explains the unlinked state) |
-| Dashboard (`/`) | shell role `participant` |
+| Dashboard (`/`, also active on `/dashboard`) | shell role `participant` |
 | My energy system (`/my-energy`, right after Dashboard) | shell role `participant` (not `former`) + (live flag effective, or the energy data feature on and a held meter an own system can be connected to) |
-| My documents (`/me/documents`, after My energy system) | shell role `participant` or `former` (a former participant sees only these two entries: what it was sent stays readable, the inbox has no end date); also in a management shell, when the account holds a participation in any community (`ownParticipantIds`), in the *Personal* block (below) |
+| My documents (`/me/documents`) | Shell role `participant` or `former`. Former participants retain access to delivered documents. In a management shell the *Personal* block (below) shows this link when the account holds a participation in any community (`ownParticipantIds`). |
 | Annual statement (`/me/statement`) | shell role `participant` (consumption is available on the participant dashboard) |
 | My metering points (`/me/metering-points`) | shell role `participant` (not `former`); for a participant it also lights on `/metering/chart` and `/metering/points`, which they reach from it (they have no Metering hub entry); also `admin`, `manager` or `viewer` who personally hold a flagged metering point in the selected community while the energy data feature is on, in the *Personal* block (below) |
 | Personal group (*Personal*, `nav.personalGroup`: My metering points and My documents), after the Setup group and Feasibility and before the Platform group | `isZevScope` and the account holds a flagged meter (My metering points) or a participation (My documents); empty, the group is not drawn. It keeps a manager's own side apart from the community they manage, and is styled like the Setup group |
@@ -1899,7 +1856,7 @@ flight, and closing an open form on a community change. The community cases in
 `screenshots/layout-overflow.spec.ts` cover named switch targets at desktop and
 phone widths, keyboard navigation past the disabled current item, selection,
 and focus return on Escape. Pages with the switch:
-Overview, Energy balance (`DashboardPage`), Metering chart and imports,
+Overview, Energy balance and its Analysis tab (`DashboardPage`), Metering chart and imports,
 Metering points, Billing hub and invoices, Reports, Participants, Tariffs, ZEV
 settings, and the owner audit log (not its `/admin` view). The invoice
 detail page (the invoice's own community), My documents and every `/admin/*`
@@ -1914,7 +1871,7 @@ The shell's skip link, `main` landmark and focus after navigation follow
 SPEC-2026-04 §7.1. The account disclosure is the sidebar's last control
 (`.sidebar-footer .sidebar-user`). It shows the display name and an
 up/down selector. The panel `#user-menu-list` opens upward. It shows the login
-email, Account, Privacy notice, language choices, Logout and the OpenZEV
+email, Account, Privacy notice, language choices, Logout and the openZEV
 version linking to the source code in a new tab. Opening the panel focuses
 Account. Escape closes it and returns focus to the trigger. Tabbing out or
 clicking outside closes it. Selecting a language leaves it open.
@@ -1953,7 +1910,7 @@ owner audit-logs page follows the Setup convention (selected ZEV name); every
 platform headers never name a community and never a role.
 Group labels (`nav.setupGroup`, `nav.platformGroup`) separate ZEV-scoped
 entries from platform tooling; the operational links above Setup
-(Overview, Energy balance, Metering, Billing, Reports) have no group heading.
+(Overview, Energy balance, optional Live energy, Metering, Billing, Documents, Reports) have no group heading.
 Platform reuses `Overview` and `Settings`; its link accessible names include
 the translated Platform group label (`nav.scopedLabel`: `{{scope}}: {{label}}`).
 Tooltips appear only in the collapsed desktop rail; visible labels wrap.
@@ -1966,9 +1923,9 @@ open. Closed, `#app-sidebar` is `inert`, so its off-screen links are not in the 
 order. Open, focus moves to the drawer's close button (`.mobile-sidebar-close`, shown on
 phones only, label `common.close`), the aside gets `role="dialog"`, `aria-modal` and
 `aria-label` `nav.menu`, and `.content` is `inert`, which keeps Tab and screen-reader
-browsing out of the page behind the scrim. The close button, Escape, the scrim and a
-route change close it; focus returns to the hamburger unless a route change has already
-moved it to the page.
+browsing out of the page behind the scrim. The close button, Escape and the scrim
+return focus to the menu button. A pathname change closes the drawer before
+`useRouteFocus` moves focus to the new page heading or, if absent, `main`.
 The Manage action on `/admin/zevs` (`setSelectedZevId` + jump to `/`) is
 how an admin enters a ZEV's working scope from platform scope.
 
@@ -1989,9 +1946,9 @@ documented in `2026-03-invoice-lifecycle-and-communication.md` §5.6a.
 every page (`lib/managedZev.tsx`; the names were kept through #761).
 
 **Behaviour:**
-- `entries: CommunityEntry[]` (`{id, name, relation}`) from
+- `entries: CommunityEntry[]` (`{id, name, relation, viaTeams?, direct?}`) from
   `communityEntries(user, zevs)`: an admin → every ZEV with relation `admin`;
-  otherwise one entry per `user.memberships` item (`/auth/me`), its relation
+  otherwise one entry per `user.memberships` item with team sources for the switcher (`/auth/me`), its relation
   from `relationOf` in `lib/membership.ts` (the grant's `manager` / `viewer`,
   else `participant` while a participant row is live, else `former`).
 - `managedZevs`: ZEV records — every ZEV for an admin, the ZEVs with a
@@ -2071,7 +2028,7 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/users/{user_id}/impersonate/` | IsAuthenticated (admin only) | Impersonate participant/owner |
 | GET / PATCH | `/app-settings/` | IsAuthenticated (update: admin only) | Date formats and update time for all accounts. Admins also get the two-factor policy, analytics threshold, tile settings and public notice translations ([admin settings §4.1](2026-03-admin-governance-and-settings.md#41-appsettings-global-singleton)). |
 | GET | `/privacy-notice/` | AllowAny, no authentication | Only the four public texts keyed by `en`, `de`, `fr`, `it`. |
-| GET | `/system-health/` | IsAuthenticated, IsAdmin | Platform health snapshot for the admin Overview hub's System-health tab: `{database: {status, engine, size_bytes}, celery: {status, workers_responding, queue_depth, broker_configured, detail?}, mfa: {status, encryption_key_configured}, email: {status, mode, backend}, backups: {status, destinations_enabled?, schedule_enabled?, last_successful_at?, age_hours?, stale?, encrypted?, encryption_required?, encryption_key_problem?}, checked_at}`. Best-effort probes: DB failure and zero responding workers are `degraded`; an unavailable broker ping or an unset `MFA_ENCRYPTION_KEYS` (ADR 0021, `SPEC-2026-09-two-factor-authentication` §4.5) is `unknown` — an expected state on an instance that hasn't opted into two-factor auth, not a fault. Email reports configuration only. The backups probe is `unknown` without an enabled destination or when its probe fails; it reports whether encryption is required and whether a configured key was rejected, so the health card distinguishes blocked creation from permitted plaintext backups. Broker connection and Valkey/Redis socket timeouts are one second with connection retries disabled; worker replies have a one-second timeout; the ping returns once every worker queue bound to the control exchange has replied (no limit when none is bound). A dedicated Kombu mailbox publishes on that same connection without the application producer pool and with publication retries disabled. Queue depth (Redis transport, which Valkey shares) uses passive queue declaration for the configured default queue, including its priority buckets. Optional `detail` contains only an exception class, never a raw exception message or broker credentials. |
+| GET | `/system-health/` | IsAuthenticated, IsAdmin | Platform health snapshot for the admin Overview hub's System-health tab: `{database: {status, engine, size_bytes}, celery: {status, workers_responding, queue_depth, broker_configured, detail?}, mfa: {status, encryption_key_configured}, email: {status, mode, backend}, backups: {status, destinations_enabled?, schedule_enabled?, last_successful_at?, age_hours?, stale?, encrypted?, encryption_required?, encryption_key_problem?}, supplementary: {status, feature_enabled?, encryption_key_configured?, sources_by_status?, stale_sources?, oldest_last_success_at?, live_flag_enabled?, live_sources?, live_fresh?, forecast_sources?, forecast_stale?, forecast_solar_calls_last_hour?}, checked_at}`. Best-effort probes: DB failure and zero responding workers are `degraded`; an unavailable broker ping or an unset `MFA_ENCRYPTION_KEYS` (ADR 0021, `SPEC-2026-09-two-factor-authentication` §4.5) is `unknown` — an expected state on an instance that hasn't opted into two-factor auth, not a fault. Email reports configuration only. The backups probe is `unknown` without an enabled destination or when its probe fails; it reports whether encryption is required and whether a configured key was rejected, so the health card distinguishes blocked creation from permitted plaintext backups. Broker connection and Valkey/Redis socket timeouts are one second with connection retries disabled; worker replies have a one-second timeout; the ping returns once every worker queue bound to the control exchange has replied (no limit when none is bound). A dedicated Kombu mailbox publishes on that same connection without the application producer pool and with publication retries disabled. The shared `config.broker_health.probe_celery` checks the default Redis/Valkey queue passively across all priority buckets. `queue_depth` is zero for an empty queue, including when no bucket exists, and null for an unsupported transport or failed read. Optional `detail` contains only an exception class, never a raw exception message or broker credentials. |
 | GET / POST | `/vat-rates/` | IsAdmin | VAT rate management |
 | GET / PATCH / DELETE | `/vat-rates/{id}/` | IsAdmin | VAT rate detail |
 | GET | `/feature-flags/` | IsAuthenticated, IsAdmin | List all feature flags (admin-only; syncs defaults on read) |
@@ -2083,19 +2040,22 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | Method | URL | Permission | Description |
 |---|---|---|---|
 | GET / POST | `/zevs/` | IsAuthenticated, ZevManagementPermission (create: admin only) | List/create ZEVs |
-| GET / PATCH / PUT / DELETE | `/zevs/{id}/` | IsAuthenticated, ZevManagementPermission (delete: admin only; write on a disabled ZEV: admin only) | ZEV detail (retrieve uses ZevDetailSerializer with nested participants) |
+| GET / PATCH / PUT | `/zevs/{id}/` | IsAuthenticated, ZevManagementPermission (only admins may edit a disabled ZEV) | Retrieve with nested participants or update settings (§7.1) |
 | POST | `/zevs/create-with-owner/` | IsAuthenticated, ZevManagementPermission (admin only) | Wizard: create ZEV + owner + metering points |
 | POST | `/zevs/self-setup/` | IsAuthenticated | Self-setup: create ZEV for self-registered owner |
-| POST | `/zevs/{id}/disable/` | IsAuthenticated, ZevDisablePermission (owner of that ZEV, or admin) | Disable a ZEV — reversible, touches nothing else (§7.1a) |
+| POST | `/zevs/{id}/disable/` | IsAuthenticated, ZevDisablePermission (manager of that ZEV or admin) | Disable a ZEV — reversible, touches nothing else (§7.1a) |
 | POST | `/zevs/{id}/enable/` | IsAuthenticated, IsAdmin | Re-enable a disabled ZEV — admin only (§7.1a) |
-| POST | `/zevs/{id}/purge/` | IsAuthenticated, IsAdmin | Permanently delete a disabled ZEV and everything under it — irreversible, admin only (§7.1b) |
+| POST | `/zevs/{id}/purge/` | IsAuthenticated, IsAdmin | Purge a disabled ZEV after name confirmation (§7.1b) |
 | GET | `/grid-operators/` | IsAuthenticated | The official ElCom grid-operator list for the ZEV form picker — static reference data, **unpaginated** (see §3.4a) |
 | GET / POST | `/participants/` | IsAuthenticated, BaseZevScopedPermission | List/create participants |
 | GET | `/participants/geocoding-enabled/` | IsAuthenticated | `{enabled}` plus `tiles: {url, attribution}` only for admins and accounts with a viewable ZEV when enabled and valid ([buildings §7.7](2026-10-buildings-and-sites.md#77-map-participants-page-adr-0012-amended)). |
-| GET / PATCH / PUT / DELETE | `/participants/{id}/` | IsAuthenticated, BaseZevScopedPermission | Participant detail |
+| GET / PATCH / PUT / DELETE | `/participants/{id}/` | IsAuthenticated, BaseZevScopedPermission | Participant detail and guarded deletion (§8.3) |
+| POST | `/participants/{id}/anonymize/` | IsAuthenticated, BaseZevScopedPermission | Anonymise an ended membership (§8.3) |
 | POST | `/participants/{id}/send-onboarding-link/` | admin or `can_manage` | Email onboarding link |
 | POST | `/participants/{id}/onboarding-link/` | admin or `can_manage` | Copy onboarding link |
 | POST | `/participants/{id}/revoke-onboarding-link/` | admin or `can_manage` | Revoke onboarding link |
+| GET | `/participants/{id}/history/` | IsAuthenticated, BaseZevScopedPermission | Assignment windows and contract versions (§8.3) |
+| GET | `/participants/{id}/contract-versions/{version}/` | IsAuthenticated, BaseZevScopedPermission | Stored PDF for one issued version (§8.3) |
 | GET | `/participants/{id}/contract-pdf/` | IsAuthenticated | Read the issued participation contract (404 before the first issuance; never mints) |
 | POST | `/participants/{id}/contract-pdf/` | IsAuthenticated | Issue the participation contract (issues or reuses the persisted versioned snapshot) |
 | POST | `/participants/{id}/link-account/` | admin only | Link user account to participant |
@@ -2115,11 +2075,11 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 All domain viewsets enforce tenant scoping at the queryset level. This is the
 backend's primary access control mechanism.
 
-Columns: "grant" = an active manager or viewer grant on the row's ZEV (reads;
-writes need a manager grant, §4.4); "participant link" = the caller's own
-current participant row (ended rows count only where noted). An account gets
-the union of the columns it holds. Rows of a disabled ZEV stay visible through
-a grant and disappear through a participant link.
+The grant column includes active manager and viewer grants and access through
+issuer or representative roles (§4.4). Writes require management access. A
+participant link refers to the caller’s own current participation unless stated
+otherwise. Reads combine both forms of access. Managers and viewers can still
+read disabled ZEVs. Participants keep delivered documents in the inbox.
 
 | Resource | admin | grant on the ZEV | participant link | nothing |
 |---|---|---|---|---|
@@ -2134,12 +2094,12 @@ a grant and disappear through a participant link.
 | Invoice | all | all of the ZEV's | none: empty list, 404 on detail (the invoices are in the document inbox, #862) | empty list |
 | AuditEvent | all | events of the ZEV | — | PermissionDenied |
 
-An account with no grant and no participant link passes no management gate
+An ordinary user with no grant, managing role or participant link passes no management gate
 (403) and sees empty metering-point and invoice lists.
 
 For participant raw/chart metering access, the assignment's meter and linked
 user must match the reading and caller, and its inclusive validity window
-must contain the reading's UTC civil date. A null assignment end is
+must contain the reading's Swiss calendar date. A null assignment end is
 open-ended; gaps and other holders' periods remain hidden even when the caller
 held the same meter before or after them. The query uses a correlated
 assignment `Exists` check so returning holders' readings are not duplicated
@@ -2238,12 +2198,18 @@ fields written through — `kind`, `title`, `first_name`, `last_name`,
   `[{id, role, valid_from, valid_to}]`, from the `party__roles` prefetch)
 - `metering_points` (read-only, nested `MeteringPointSerializer`)
 - `has_metering_point_assignment` (read-only, boolean)
+- `anonymized_at` (read-only, nullable datetime) and `has_issued_contract` (read-only, boolean)
+- `deletion_blocker` and `anonymization_blocker` (read-only, nullable reason codes in §8.3)
 
 **Validation:**
 - `user` field cannot be set directly ("Participant accounts are created
   automatically.").
 - `email` is required (even though the model allows blank).
 - A person needs `last_name`, an organisation `organisation_name`.
+- `Participant.clean()` and the API reject an end before the start. On create
+  or a date edit, the API returns HTTP 400 on `valid_to`. A partial edit uses
+  the stored value of the omitted date. A same-day membership or a cleared
+  end date is valid.
 - A non-admin may not edit a row whose account has its own login (§8.2).
 
 ### 13.4 ZevSerializer / ZevDetailSerializer
@@ -2264,6 +2230,9 @@ Composite serializer for the creation wizard. Nested:
 Optional scalar fields include `bank_iban` (max 34) and the informational
 `bank_name` (max 200), both `required=False, allow_blank=True` — the wizard
 collects them with the responsible person's details on step 2 (see §7.2).
+The create-with-owner API also accepts optional `scor_enabled` (boolean,
+default true) and `qr_creditor_number` (blank or six ASCII digits).
+The wizard uses the defaults. Managers can edit both in Billing & payment.
 Self-setup goes through `ZevSerializer`
 (all model fields), so the same optional bank fields are accepted there.
 
@@ -2278,7 +2247,9 @@ the authenticated user and password provenance to `complete_sign_in` (§5.1).
 
 ## 14. Frontend TypeScript types
 
-Key types in `frontend/src/types/api.ts`:
+Selected fields from `frontend/src/types/api.ts`. The server sets session
+cookies. The client’s `LoginResult` in `frontend/src/lib/api/auth.ts` indicates
+whether a second factor is required (§5.1).
 
 ```typescript
 type UserRole = 'admin' | 'user'
@@ -2287,24 +2258,42 @@ interface User {
     id: number; username: string; email: string;
     first_name: string; last_name: string;
     role: UserRole; must_change_password: boolean;
+    preferred_zev: string | null;
+    has_usable_password?: boolean; can_change_email?: boolean;
+    password_recovery_expires_at?: string | null;
+    impersonated_by?: User; memberships?: Membership[]; may_create_zev?: boolean;
 }
 
-interface AuthTokens { access: string; refresh: string }
-interface ImpersonationTokens extends AuthTokens {
-    impersonated_user: User; impersonator: User
+interface ImpersonationResult { impersonated_user: User; impersonator: User }
+interface RegisterInput { email: string }
+interface SelfSetupZevInput {
+    name: string; start_date: string; zev_type: 'zev' | 'vzev';
+    billing_interval: 'monthly' | 'quarterly' | 'semi_annual' | 'annual';
+    postal_code?: string; grid_operator?: string; grid_operator_elcom_id?: number | null;
+    bank_name?: string; bank_iban?: string;
+    owner_address_line1?: string; owner_address_line2?: string;
+    owner_postal_code?: string; owner_city?: string;
 }
 
-interface RegisterInput { username: string; email: string }
-interface SelfSetupZevInput { name: string; start_date: string; zev_type: 'zev'|'vzev'; billing_interval: string; grid_operator?: string; grid_operator_elcom_id?: number|null; bank_name?: string; bank_iban?: string; owner_address_line1?: string; owner_address_line2?: string; owner_postal_code?: string; owner_city?: string }
-
-interface Zev { id: string; name: string; owner: number; /* + many fields */ }
-interface ZevInput { name: string; start_date: string; owner?: number; zev_type: 'zev'|'vzev'; billing_interval: string; /* + optional fields */ }
-interface ZevWizardInput extends Omit<ZevInput, 'owner'> {
+interface Zev {
+    id: string; updated_at: string; name: string; start_date: string;
+    issuer?: { party: string; display_name: string } | null;
+    disabled_at?: string | null; disabled_by?: number | null; disabled_reason?: string;
+}
+interface ZevInput {
+    name: string; start_date: string; zev_type: 'zev' | 'vzev';
+    billing_interval: 'monthly' | 'quarterly' | 'semi_annual' | 'annual';
+}
+interface ZevWizardInput extends ZevInput {
     owner: ZevOwnerInput; metering_points: OwnerMeteringPointInput[]
 }
-interface ZevWizardResult { zev: {id, name}; owner: {id, username, temporary_password}; owner_participant_id: string; metering_points: {id, meter_id}[] }
+interface ZevWizardResult {
+    zev: { id: string; name: string };
+    owner: { id: number; username: string; temporary_password: string | null; existing_account: boolean };
+    owner_participant_id: string; metering_points: { id: string; meter_id: string }[];
+}
 
-interface Participant { id: string; zev: string; user: number|null; /* + contacts, validity, metering_points */ }
+interface Participant { id: string; zev: string; user: number | null }
 interface ParticipantOnboardingLinkResult { onboarding_url: string; onboarding_expires_at: string; participant: Participant }
 ```
 
@@ -2334,8 +2323,8 @@ interface ParticipantOnboardingLinkResult { onboarding_url: string; onboarding_e
 
 ### 16.1 Backend test classes
 
-Line counts are not tracked here — they drift with every change. The inventory
-lists the test classes per module (test counts are the `test_*` methods).
+Class tables count `test_*` methods. Module totals include standalone test
+functions and count each parametrized case separately.
 
 **`accounts/tests.py`** (18 test classes):
 
@@ -2344,8 +2333,9 @@ lists the test classes per module (test counts are the `test_*` methods).
 | `UserModelTests` | 3 | Role helper properties; superuser creation sets `role=ADMIN`; superuser creation rejects non-admin role |
 | `PasswordChangeFlagTests` | 1 | `must_change_password` cleared on password change |
 | `TokenLoginCredentialTests` | 1 | Email login issues httpOnly cookie JWTs instead of a response body token |
-| `PasswordLoginAuditTests` | 5 | Successful login records `auth.login` with the user as actor and target; wrong password, unknown username, and inactive account each record `auth.login_failed` (status `failed`, no actor) with the attempted identifier in `target_display`; a request with no identifier is still audited |
+| `PasswordLoginAuditTests` | 6 | Successful sign-in records `auth.login`. Rejections record `auth.login_failed` with the attempted identifier and no actor. Covers equivalent credential rejections and missing or malformed input. |
 | `RegistrationTests` | 33 | Email-only signup and validation, including rejection above the model email length limit before issuance and acceptance at the limit; uniform response; pending-registration resend rules (invitation, verified/disabled and active accounts excluded); per-address reservation and release; retry after a mail failure; username-collision retry; explicit inactive-signup cancellation and full admin-form edit preservation; atomic initial issuance, delivery/cleanup failure handling and cache outages; verification payload types/length and active-account refusal; template fallback; disabled registration |
+| `FeatureFlagRegistryTests` | 1 | Registered flag descriptions fit the database column |
 | `FeatureFlagsApiTests` | 5 | Anonymous 401 and non-admin 403 on list; admin can list and toggle; defaults sync on read |
 | `ImpersonationTests` | 4 | Admin can impersonate participant/owner; non-admin blocked; admin cannot impersonate admin |
 | `LinkedAccountSafetyTests` | 8 | Admin can edit linked account; cannot delete linked; can delete unlinked; cannot delete last admin (with audit-denied assertion); can delete self when other admin exists (with audit actor SET_NULL assertion); can delete other admin when multiple exist; cannot change own role (via both detail and me endpoints) |
@@ -2372,7 +2362,7 @@ lists the test classes per module (test counts are the `test_*` methods).
 | `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
 | `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password passes the validators anyway, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
 | `test_api_keys.py` | 11 | 83 | Generation, hashing, auth, read-only keys, scope deny-list, audit, throttling, CRUD, admin management; an impersonation session cannot create a key |
-| `test_oauth.py` | 17 | 104 | Public endpoint validation and bounded provider data; provider configuration, callback guards, verified-email provisioning/linking and MFA claims; browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup); linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races; exchange single-use/revocation |
+| `test_oauth.py` | 17 | 108 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration, callback guards, verified-email provisioning/linking and MFA claims. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 66 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
 | `test_mfa.py` | 6 | 31 | TOTP enrolment/removal/recovery codes, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
 | `test_registration_concurrency.py` | — (3 functions) | 7 cases | PostgreSQL cancellation/verification/resend row-lock ordering; SMTP outside transactions; transitions during delivery; late cleanup preserves newer links |
@@ -2395,7 +2385,7 @@ HTTP redirects, trusted forwarded HTTPS with HSTS, spoofed forwarded HTTPS,
 and actual Gunicorn parsing into Django security middleware with disabled
 proxy trust and conflicting legacy scheme headers.
 
-**`zev/tests.py`** (32 test classes):
+**`zev/tests.py`** (33 test classes)
 
 | Class | Tests | Description |
 |---|---|---|
@@ -2403,12 +2393,12 @@ proxy trust and conflicting legacy scheme headers.
 | `ParticipantEndpointRestrictionTests` | 7 | Participant cannot access ZEV/participant lists; can list own metering points; cannot create/update/delete metering points; cannot access assignments |
 | `ZevCreationWizardTests` | 6 | Non-admin cannot create ZEV; admin wizard rejects an invalid IBAN and an IBAN without the owner address; creates ZEV + owner + participant + assignments keeping the ZEV's own postal code apart from the owner's; payload persists normalized `bank_iban` + `bank_name` |
 | `ZevSelfSetupTests` | 3 | Self-setup persists `bank_iban` + `bank_name` on the created ZEV (owner participant created); an IBAN without the required owner address is rejected without creating the ZEV; falsy-but-valid JSON address values reach serializer validation without being replaced as missing |
-| `ParticipantAccountLifecycleTests` | 3 | `test_create_participant_creates_a_passwordless_account`; `test_update_participant_saves_contact_details`; `test_send_onboarding_link_emails_a_link_and_stays_passwordless` |
+| `ParticipantAccountLifecycleTests` | 5 | Account creation, contact updates, onboarding, date order on create and partial edits |
 | `AdminCanEditOwnerParticipantTests` | 4 | `test_admin_can_edit_the_owner_participant_address` preserves access; `test_editing_the_participant_leaves_a_privileged_login_alone` preserves account identity; `test_onboarding_link_leaves_roles_alone_and_keeps_privileged_logins` refuses protected accounts and emails eligible ones; `test_zev_owner_cannot_edit_their_own_owner_participant_record` enforces the admin edit guard |
 | `ParticipantAccountLinkingTests` | 8 | Admin can link/unlink accounts (unlink leaves the role); an account may hold several participant rows; an admin account cannot be linked; admin can create-and-link a passwordless account via onboarding link, even without email; owner can obtain an onboarding link for their participant; non-admin cannot link existing accounts |
-| `ZevOwnerRoleSyncTests` | 1 | Owner transfer promotes new owner, demotes previous |
+| `ZevOwnerRoleSyncTests` | 1 | A PATCH with `owner` leaves both accounts with the platform role `USER` |
 | `MeteringPointAssignmentValidationTests` | 9 | Unique assignment, no overlaps, historical OK, open-end blocks future, dates within participant window, self-update OK |
-| `AssignmentSaveOverlapGuardTests` | 5 | Overlap guard on save path |
+| `AssignmentSaveOverlapGuardTests` | 9 | Date order, ISO date input and overlap guards on full and partial saves |
 | `SeedDemoAssignmentReseedTests` | 1 | Demo seed re-creates assignments |
 | `SeedDemoSecondCommunityTests` | 5 | ZEV upsert is idempotent and refreshes config drift; legacy flagship name is renamed, not duplicated; other-owner legacy names untouched; each community carries the config its name implies; previous-month helper returns the complete prior month |
 | `SeedDemoSecondCommunitySeedTests` | 2 | Second community seeds a closed and an open month; re-seeding the second community is idempotent |
@@ -2418,10 +2408,10 @@ proxy trust and conflicting legacy scheme headers.
 | `SeedDemoHourlyHistoryTests` | 3 | History fills hourly up to the window; an hourly row sums the four quarter samples it replaces; skipped when the window precedes history |
 | `SeedDemoReadingResolutionTests` | 3 | Window is hourly until the fine 15-minute tail; last hourly row sums its quarter samples; short windows stay entirely 15-minute |
 | `SeedDemoInvoiceSettlementTests` | 2 | Closed run marks every invoice paid and the last cancelled; settlement survives a re-seed |
-| `MeteringPointReadingsDeletionTests` | 8 | Admin whole-meter and inclusive-range deletion; string/omitted false values stay bounded; invalid booleans and invalid/incomplete/reversed ranges return 400 without writes; non-admin denied |
+| `MeteringPointReadingsDeletionTests` | 11 | Admin whole-meter and inclusive-range deletion of accepted and held readings, invoice flags and audit counts; string/omitted false values stay bounded; invalid booleans and invalid/incomplete/reversed ranges return 400 without writes; non-admin denied |
 | `NextInvoiceNumberTests` | 3 | Invoice number allocation |
 | `SeedDemoPeriodHelpersTests` | 6 | Demo seed period helpers |
-| `SeedDemoTariffVersionTests` | 11 | Demo seed tariff versioning |
+| `SeedDemoTariffVersionTests` | 12 | Demo seed tariff versioning |
 | `SeedDemoLegacyNameCollisionTests` | 5 | Legacy row next to an already-migrated row dropped; duplicate legacy rows keep the newest; a duplicate legacy row with invoices is cleared; current-name upsert does not take over another owner's community; only the demo owner is affected |
 | `SeedDemoWindowShiftTests` | 1 | Shifted seed window leaves no readings outside it |
 | `SeedDemoAuditResetTests` | 1 | Audit reset clears demo trails but keeps events on other communities |
@@ -2429,7 +2419,7 @@ proxy trust and conflicting legacy scheme headers.
 | `SeedDemoEndToEndTests` | 7 | Seed runs that need their own database: dynamic tariff rollover on a next-quarter reseed; real-storage PDF lifecycle across a reseed; rollback preserves invoice rows/files; cleanup preserves referenced PDFs; rendering/database and deletion failures are isolated within and between commit callbacks |
 | `ZevVatModeTests` | 5 | ZEV VAT mode: default `not_registered`; `clean()` requires a number for `registered` and forbids one otherwise; a PATCH to `inclusive` is accepted and to `registered` without a number rejected |
 | `SeedDemoFeatureFlagTests` | 3 | Demo seed enables the features that ship off by default (#691): enables the feasibility-calculator flag, re-enables a flag an admin turned off, and is idempotent |
-| `MeteringPointCascadeInfoTests` | 3 | Metering-point list/retrieve/create responses report cascade counts (`reading_count`, `assignment_count`) and the first/last reading span |
+| `MeteringPointCascadeInfoTests` | 4 | Metering-point list/retrieve/create responses report cascade counts (`reading_count`, `assignment_count`) and the first/last reading span |
 | `MeteringPointBehindMeterGenerationTests` | 4 | Behind-the-meter generation flag (SPEC-2026-behind-the-meter-generation): defaults false, allowed on bidirectional/production meters, rejected on consumption (including via PATCH) |
 | `AllocationModelAndApiTests` | 6 | Shared-metering-point allocation (SPEC-2026-08-shared-metering-points): `allocation_mode`/`allocation_weight` model defaults and API round-trip, zero/negative weight rejected, both exposed in the serializers |
 
@@ -2446,17 +2436,21 @@ prior readings for that community, including rows outside the new seed window.
 |---|---|---|---|
 | `test_scoping.py` | 1 | 4 | `ZevScopedQuerySetMixin` read scoping (admin, grant, participant link, manager-only resource) |
 | `test_access_regression.py` | 2 | 17 | #761: pins what an account with one relationship sees and may change (lists, cross-ZEV detail, reports, dashboard, statements, MCP, main writes); unchanged by the per-ZEV rewrite |
-| `test_access.py` | 4 | 24 | #761: `ZevAccessGrant` model, `zev.access` helpers, owner-grant invariant, migration 0031 (SPEC-2026-10-zev-access-grants §13) |
-| `test_access_api.py` | 3 | 38 | #761 step 5: the grant API (`/zev/zevs/{id}/access/`: list, give, change, revoke, last-manager rule, audit), email invitations (inactive account, 7-day link, accept via verify-email, resend, revoke, failed send, templates), `/auth/me` memberships, `may_create_zev`, grant holders' logins protected |
-| `test_manager_concurrency.py` | 0 | 63 | PostgreSQL concurrency contract and regressions: access-grants §7.1 and §13 |
+| `test_access.py` | 5 | 29 | Access grants, relationship helpers, manager availability, creator grants and migration 0031 (§4) |
+| `test_access_api.py` | 3 | 44 | Grant lifecycle, last-manager checks, invitations, membership reporting and independent sign-in |
+| `test_teams.py` | 1 | 30 | #961 team consent, governance, grants, roles, login protection, notices, self-removal and revocation |
+| `test_manager_concurrency.py` | 0 | 68 | PostgreSQL concurrency contract and regressions: access-grants §7.1 and §13 |
 | `test_access_scoping.py` | 4 | 14 | #761: viewers read what managers read and write nothing (`ViewerWriteRouterWalkTests` tries every unsafe route); accounts with several relationships get the union; former participants keep sent invoices only |
 | `test_write_scoping.py` | 5 | 19 | Write scoping: foreign create refused, move-via-PATCH refused, legit writes and admin bypass still work, audit retained; DELETE on a ZEV is `405` for every role, since the only supported removal path is disable then purge |
-| `test_disable_enable.py` | 4 | 17 | ZEV lifecycle phase 1: owner/admin can disable, only admin can enable, both audited, guarded against double-disable/double-enable; a disabled ZEV is read-only to its owner (admin can still write); the self-setup "already have a ZEV" guard excludes disabled ZEVs |
-| `test_disabled_zev_scoping.py` | 5 | 28 | ZEV lifecycle phase 2 (§7.1a): creating into a disabled ZEV refused for every `scope_parent_path` model, admin exempt; PATCH/DELETE on an existing `Participant`/`MeteringPoint`/`MeteringPointAssignment` row blocked for the owner, admin exempt, reads unaffected; PATCH/DELETE on an existing `Tariff`/`TariffPeriod`/`MeterReading` row blocked the same way via `assert_target_not_disabled`, including a field unrelated to the ZEV relation (which `assert_within_scope` alone would miss); `test_admin_guard_does_not_fetch_the_parent_zev` preserves the admin fast path; a participant loses read access to metering points, invoices and readings under a disabled ZEV while the owner keeps it; access returns in full after `enable` |
-| `test_purge.py` | 3 | 8 | ZEV lifecycle phase 4 (§7.1b): refuses an active ZEV; a full purge deletes the ZEV and every `CASCADE` child (including both `PROTECT` relations, `Invoice` and `ExportJob`) and removes their media files from storage; `SET_NULL` rows (`AuditEvent`, `ContractIssue`, `BackupJob`) survive with their ZEV link cleared; the endpoint is admin-only, requires the exact ZEV name, refuses an active ZEV, and is audited |
+| `test_disable_enable.py` | 4 | 17 | Disable and enable permissions, audits, write protection and self-setup (§7.1a) |
+| `test_disabled_zev_scoping.py` | 5 | 28 | Creation, existing-row writes, participant visibility and reactivation (§7.1a) |
+| `test_purge.py` | 2 | 10 | Purge eligibility, name confirmation, audit, protected rows, retained history and shared document files (§7.1b) |
 | `test_zev_id_filter.py` | 5 | 19 | ZEV narrowing and metering UUID filters on lists and detail routes |
-| `test_transfer.py` | 15 | 123 | Whole-ZEV archive shape, round-trip, rejected archives, schema parity, transfer endpoints, percentage-band/dynamic-source/party/building sections |
-| `test_geocoding.py` | 5 | 24 | Building footprint cache, warm tasks for buildings, trigger-on-save dispatches after the surrounding transaction commits, feature flag |
+| `test_participant_history.py` | 1 | 6 | Assignment windows and ordering, exact PDF and audit event, empty history, missing versions, community permissions and disabled ZEV reads |
+| `test_transfer.py` | 15 | 131 | Whole-ZEV archive shape, round-trip, rejected archives, schema parity, transfer endpoints, percentage-band/dynamic-source/party/building sections and exclusion of team links |
+| `test_without_owner.py` | 5 | 8 | Issuer access and migrations, including preservation of direct grants when teams are added |
+| `test_geocoding.py` | 5 | 30 | Building footprint cache, warm tasks for buildings, dispatch after commit, feature flag, address-free lookup and cache failure logs including Celery |
+| `test_geocode_participants_command.py` | 2 | 6 | Building cache backfill, sanitized command errors, geocoding flag endpoint |
 | `test_iban.py` | 4 | 13 | `normalize_iban`/`is_valid_iban` vectors plus shared recipient-address validation: whitespace/case normalization, MOD-97 accept/reject, blank-means-absent, and required address completeness when an IBAN is configured |
 
 ### 16.2 Frontend
@@ -2491,22 +2485,27 @@ prior readings for that community, including rows outside the new seed window.
   (3 tests) — serialized `updatePreferredZev` saves (latest wins), logout
   invalidation of late responses, and cancellation of queued dispatches
   across session transitions. `frontend/tests/auth-preferred-zev.test.ts`'s
-  second suite (12 tests) — the §5.7a query cache reset on login, logout, and
-  each impersonation edge, plus a delayed-response race: a query already in
-  flight for the outgoing account must not repopulate the cache after the
-  switch. Expired impersonation clears local account state without calling
+  second suite (15 tests) — the §5.7a query cache reset on login, logout, and
+  each impersonation edge, plus recovery after refused impersonation.
+  In-flight queries from the outgoing account must not repopulate the cache
+  after the switch. Expired impersonation clears local account state without calling
   logout; a network failure leaves the impersonated account signed in.
   Restoration clears the outgoing identity while it reloads, including on
   failure; late identity responses are ignored after logout, restoration, or
   expiry. The route integration test checks `/login`, the translated recovery
   toast, and absence of logout or another identity fetch.
-- `frontend/tests/zev-create-wizard.test.ts` (8 tests) — the admin creation
+- `frontend/tests/zev-create-wizard.test.ts` (11 tests) — the admin creation
   wizard sends `bank_iban` + `bank_name` to `createZevWithOwner` (echoed on the
   step-4 review) and `""` for both when left blank (review shows `–`); rejects
   an invalid IBAN and an IBAN without recipient address on step 2; on step 3
   keeps typed meter IDs when advancing, deletes the right row, flags only the
   row without a meter ID (all rows stay visible), and rejects a duplicate
-  meter ID.
+  meter ID. The tests also check Edit and Manage order, the account ID sent
+  for an existing owner, its omission for a new person and the confirmation
+  screen for an existing account.
+- `frontend/screenshots/admin-form-grid.spec.ts` checks that all three French
+  wizard actions fit the second step at 360 px without horizontal scrolling.
+  At 400 px it checks for overflow from the second step through review.
 - `frontend/tests/verify-email-self-setup.test.ts` covers incomplete links, one
   verification request under Strict Mode, signup progress and focus, invitation
   navigation, and populated or blank bank fields in `createSelfSetupZev`.
@@ -2555,6 +2554,11 @@ prior readings for that community, including rows outside the new seed window.
 12. Frontend `ProtectedRoute` enforces role-based route access; navigation
     visibility matches role capabilities.
 13. `ManagedZevProvider` scopes all management pages to the selected ZEV.
-14. Shared frontend helpers keep pages deduplicated: `frontend/src/lib/clipboard.ts` (`copyToClipboard`) consolidates direct `navigator.clipboard.writeText` calls and is used by `ApiKeysSection` and `ZevListPage`; `frontend/src/lib/participantTitle.ts` (`getTitleLabelMap`) is the single source of title (Mr/Ms/…) label maps used by `ParticipantsPage`; `frontend/src/lib/options.ts` exports `BILLING_INTERVAL_OPTIONS`, `ZEV_TYPE_OPTIONS`, `METER_TYPE_OPTIONS` (validated by `frontend/tests/options.test.ts`). `ZevListPage` stores its copy-feedback timeout in a ref and clears it on unmount/close so repeated copies don't race.
+14. `CopyButton` and `ImportsPage` use `copyToClipboard` from `frontend/src/lib/clipboard.ts`.
+    `ZevListPage` uses `CopyButton` for the generated username. The button reports success
+    or failure through a toast. `ParticipantsPage` uses `getTitleLabelMap` from
+    `frontend/src/lib/participantTitle.ts` for translated titles. `frontend/src/lib/options.ts`
+    exports `BILLING_INTERVAL_OPTIONS`, `ZEV_TYPE_OPTIONS` and `METER_TYPE_OPTIONS`,
+    checked by `frontend/tests/options.test.ts`.
 15. Full RBAC matrix (list, create, update, delete, unauthenticated) is covered
     by automated tests.

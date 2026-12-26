@@ -229,6 +229,11 @@ describe('the Functions tab', () => {
         expect(switchOf(container).disabled).toBe(true)
     })
 
+    it('explains the instance-wide price feed in the selected language', async () => {
+        const container = await renderFeatures([flag({ name: 'price_feed_enabled' })])
+        expect(container.textContent).toContain('features.priceFeed')
+    })
+
     it('invalidates dependent queries after a flag toggle', async () => {
         flagApi.updateFeatureFlag.mockResolvedValue(flag({ enabled: false }))
         const container = await renderFeatures([flag()])
@@ -242,7 +247,7 @@ describe('the Functions tab', () => {
             ['auth', 'feature-flags'], ['auth', 'system-health'], ['metering', 'supplementary-eligible'],
             ['metering', 'supplementary-sources'], ['metering', 'points'],
             ['feasibility', 'enabled'], ['live', 'enabled'],
-            ['zev', 'building-map-tiles'],
+            ['zev', 'building-map-tiles'], ['auth', 'credentials'], ['auth', 'all-credentials'],
         ]) {
             expect(keys, expected.join('/')).toContain(JSON.stringify(expected))
         }

@@ -61,6 +61,12 @@ class PercentageRate(NamedTuple):
     period_id: UUID | None
 
 
+class FeedInRates(NamedTuple):
+    energy: tuple[EnergyRate, ...]
+    percentage: tuple[PercentageRate, ...]
+    benchmark: Decimal | None
+
+
 class ResolvedRates(Protocol):
     def rates(
         self, energy_type: str, ts: datetime, day: date, *, reading_resolution: str,
@@ -68,7 +74,7 @@ class ResolvedRates(Protocol):
 
     def feed_in_rates(
         self, ts: datetime, day: date, *, reading_resolution: str, required: bool,
-    ) -> tuple[EnergyRate, ...] | None:
+    ) -> FeedInRates | None:
         """Raise for a required price gap or return None for an unavailable comparison."""
         ...
 
@@ -255,6 +261,13 @@ def _price_energy(
     else:
         bucket = "shared" if shared else "default"
     signed_quantity = -quantity if reading.is_production else quantity
+    _add_rates(acc, energy, percentage, quantity, signed_quantity, bucket)
+
+
+def _add_rates(
+    acc: ItemAccumulator, energy: tuple[EnergyRate, ...], percentage: tuple[PercentageRate, ...],
+    quantity: Decimal, signed_quantity: Decimal, bucket: str,
+) -> None:
     for rate in energy:
         acc.add(
             tariff_id=rate.tariff_id, quantity=quantity, total=signed_quantity * rate.price,
@@ -299,16 +312,12 @@ def _price_production(
     if exported > 0:
         if feed_in is None:
             raise ValueError("Required feed-in rate lookup returned no result.")
-        for rate in feed_in:
-            acc.add(
-                tariff_id=rate.tariff_id, quantity=exported, total=-(exported * rate.price),
-                unit="kWh", bucket="shared" if reading.community_share is not None else "default",
-                period_id=rate.period_id,
-            )
+        bucket = "shared" if reading.community_share is not None else "default"
+        _add_rates(acc, feed_in.energy, feed_in.percentage, exported, -exported, bucket)
 
     if compare:
-        if feed_in:
-            totals.local_sale_feed_in += sum((local_sold * rate.price for rate in feed_in), ZERO)
+        if feed_in is not None and feed_in.benchmark is not None:
+            totals.local_sale_feed_in += local_sold * feed_in.benchmark
         else:
             totals.local_sale_feed_in = None
 

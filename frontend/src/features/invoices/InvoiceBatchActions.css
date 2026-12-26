@@ -6,3 +6,12 @@
   min-width: 0;
 }
 
+/* Leave room for the scope even when CSV is the only action. */
+.invoice-batch-actions:has(.invoice-lines-scope) {
+  min-width: min(100%, 38rem);
+}
+
+.invoice-lines-scope {
+  flex-basis: 100%;
+  width: 0;
+}

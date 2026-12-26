@@ -172,7 +172,7 @@ export function SettlementConfirmation({ checked, onChange }: { checked: boolean
   const [invalid, setInvalid] = useState(false)
   return (
     <div className="grid-span-full">
-      <label className="checkbox-row align-start">
+      <label className="checkbox-row">
         <input type="checkbox" required checked={checked}
           aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined}
           onInvalid={event => {

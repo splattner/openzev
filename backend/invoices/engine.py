@@ -1,5 +1,5 @@
 """
-Invoice calculation engine for OpenZEV.
+Invoice calculation engine for openZEV.
 
 Algorithm:
 1. Collect participant IN readings and participant OUT production readings in period.
@@ -12,7 +12,7 @@ import logging
 from collections.abc import Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
 from typing import NamedTuple
@@ -35,25 +35,31 @@ from allocation.read_model import (
 )
 from allocation.split import split_consumption, split_production
 from allocation.validity import (
+    DateWindow,
     active_during,
     civil_date,
+    date_in_window,
+    date_windows_overlap,
     period_end_exclusive_dt,
     period_start_dt,
     period_window,
     wall_clock,
 )
 from allocation.windows import AssignmentWindows
+from config.job_alerts import mark_job_failed
 from config.logging import Event
 from zev.locks import lock_billing_inputs, lock_participant_links, lock_zev_key_share
 from zev.models import AllocationMode, Zev, Participant, MeteringPoint, MeteringPointAssignment, VatMode
 from tariffs.dynamic.evidence import fetch_sources, record_invoice_evidence
-from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, SplitKey, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, FeedInPricingMode, SplitKey, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import resolve_band
 from tariffs.pricing import (
     DynamicSeries,
     OverlappingPriceIntervals,
     QuarterlyRmpMissing,
     bears_input_vat,
+    fixed_share_inputs,
+    fixed_share_price,
     floored,
     invoice_vat_rate,
     is_active,
@@ -67,16 +73,20 @@ from .band_labels import band_description, translations_for as band_translations
 from .document_parties import build_issuer, build_recipient
 from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant
 from .models import Invoice, InvoiceItem, InvoiceStatus
+from .payment_reference import create_invoice_with_reference
 from .overlap import first_replacement_blocker, load_overlaps
 from .pricing import (
+    PRODUCER_CREDIT_BUCKETS,
     BillableReading,
     ChargeAmount,
     EnergyRate,
+    FeedInRates,
     FixedFee,
     PercentageRate,
     TariffTreatment,
     price_invoice,
 )
+from .tariff_pricing import fixed_share_label
 from .rounding import rounding_step
 from .workflow import apply_open_credits
 from .reading_impact import settle_regeneration
@@ -181,32 +191,22 @@ class PeriodReadings(NamedTuple):
 def _assigned_metering_points(zev, meter_types, period_start, period_end, participant=None, allocation_mode=None):
     """Metering points of ``meter_types`` assigned during the period.
 
-    An assignment counts if it began on or before the period ended and had not
-    already finished before it began. Passing ``participant`` narrows this to
-    one member; omitting it covers the whole community. Passing
-    ``allocation_mode`` narrows to metering points with at least one matching
-    assignment in the period — the per-reading gate still decides whether a
-    *specific* reading's window actually matches, since one meter's mode can
-    change mid-period (§7.3).
+    One assignment must match the period, holder and mode filters.
+    Each reading is still checked on its civil date (§7.3).
 
     Bidirectional points appear in both the consumption and production sets,
     which is how a single meter can feed the pool and draw from it.
     """
-    filters = {
-        "zev": zev,
-        "meter_type__in": meter_types,
-    }
+    assignments = MeteringPointAssignment.objects.filter(
+        metering_point_id=models.OuterRef("pk"),
+    ).active_during(period_start, period_end)
     if participant is not None:
-        filters["assignments__participant"] = participant
+        assignments = assignments.filter(participant=participant)
     if allocation_mode is not None:
-        filters["assignments__allocation_mode"] = allocation_mode
-    # Overlap predicate on the assignments relation (not the row itself,
-    # so active_during() does not apply).
-    filters["assignments__valid_from__lte"] = period_end
-    return MeteringPoint.objects.filter(**filters).filter(
-        models.Q(assignments__valid_to__isnull=True)
-        | models.Q(assignments__valid_to__gte=period_start)
-    ).distinct()
+        assignments = assignments.filter(allocation_mode=allocation_mode)
+    return MeteringPoint.objects.filter(
+        models.Exists(assignments), zev=zev, meter_type__in=meter_types,
+    )
 
 
 def _readings_in_period(metering_points, start_dt, end_dt, direction):
@@ -309,7 +309,7 @@ def _billable_readings(
     share_by_date = {
         day: participant.allocation_weight / weight_sum
         for day, weight_sum in readings.weight_sum_by_date.items()
-        if weight_sum and _overlaps(participant.valid_from, participant.valid_to, day, day)
+        if weight_sum and date_in_window(day, participant.valid_from, participant.valid_to)
     }
 
     for queryset, is_production, is_community, gap in (
@@ -332,6 +332,22 @@ def _billable_readings(
                         yield BillableReading(ts, day, kwh, is_production, reading_resolution, share)
                 elif assignment.allocation_mode == AllocationMode.PERSONAL and assignment.holder_id == participant.id:
                     yield BillableReading(ts, day, kwh, is_production, reading_resolution)
+
+
+class InvoiceParticipantUnavailable(ValueError):
+    def as_dict(self):
+        return {"code": "already_anonymized", "error": str(self)}
+
+
+def require_invoice_recipient(participant_id, *, preview=False):
+    # Even a stale batch or replacement must recheck the marker under lock.
+    # A calculation preview is read-only and does not reserve the participant.
+    rows = Participant.objects.filter(pk=participant_id, anonymized_at__isnull=True)
+    if not preview:
+        # Exclude the manager's party join so other memberships can be billed concurrently.
+        rows = rows.select_related(None).select_for_update()
+    if not rows.exists():
+        raise InvoiceParticipantUnavailable("A removed or anonymised participant cannot receive new invoices.")
 
 
 class InvoiceNotReplaceableError(ValueError):
@@ -385,8 +401,53 @@ class DynamicTariffError(ValueError):
         return {
             "code": self.code, "error": str(self),
             "tariff_id": str(self.tariff_id), "tariff_name": self.tariff_name,
-            "source_id": str(self.source_id),
+            **({"source_id": str(self.source_id)} if self.source_id else {}),
         }
+
+
+class MissingFeedInGridBaseError(DynamicTariffError):
+    code = "missing_feed_in_grid_base"
+
+    def __init__(self, *, tariff: Tariff, missing_at: datetime):
+        self.missing_at = missing_at
+        super().__init__(tariff=tariff, message=(
+            f'"{tariff.name}" needs a priced grid tariff for exports at {missing_at.isoformat()}.'
+        ))
+
+    def as_dict(self) -> dict:
+        return {**super().as_dict(), "missing_at": self.missing_at.isoformat()}
+
+
+class FixedShareInputError(DynamicTariffError):
+    def __init__(self, tariff: Tariff, code: str, missing_at: datetime):
+        self.code = code
+        self.missing_at = missing_at
+        reason = {
+            "fixed_share_grid_missing": "Price every active direct grid component.",
+            "fixed_share_add_on_missing": "Price every active feed-in add-on or exclude supplements.",
+            "fixed_share_feed_in_missing": "Configure one priced feed-in base.",
+            "fixed_share_feed_in_overlap": "Keep one feed-in base and mark eligible supplements as add-ons.",
+            "fixed_share_local_overlap": "End overlapping local energy tariffs.",
+        }[code]
+        super().__init__(tariff=tariff, message=f'"{tariff.name}" at {missing_at.isoformat()}: {reason}')
+
+    def as_dict(self):
+        return {**super().as_dict(), "missing_at": self.missing_at.isoformat()}
+
+
+class PremiumBaseOverlapError(DynamicTariffError):
+    code = "premium_base_overlap"
+
+    def __init__(self, *, tariff: Tariff, other: Tariff, overlap_from: date):
+        self.other_name = other.name
+        self.overlap_from = overlap_from
+        super().__init__(tariff=tariff, message=(
+            f'Base feed-in tariffs "{tariff.name}" and "{other.name}" overlap from {overlap_from}. '
+            "Change their validity dates."
+        ))
+
+    def as_dict(self) -> dict:
+        return {**super().as_dict(), "other_name": self.other_name, "overlap_from": self.overlap_from.isoformat()}
 
 
 class DynamicPriceGapError(DynamicTariffError):
@@ -509,14 +570,17 @@ def _validate_dynamic_tariff(tariff):
         )
 
 
-def _validate_premium_meter_resolution(tariff, period_start, period_end, resolutions):
-    if (
-        tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM
-        or resolutions <= {ReadingResolution.FIFTEEN_MIN}
-    ):
+def _validate_premium_inputs(tariff, tariffs, period_start, period_end, resolutions):
+    if tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM:
         return
     start = max(period_start, tariff.valid_from)
     end = min(period_end, tariff.valid_to or period_end)
+    # Saved tariffs can predate the base overlap guard.
+    for other in tariffs:
+        if other.pk != tariff.pk and other.is_feed_in_base() and is_active_during(other, start, end):
+            raise PremiumBaseOverlapError(tariff=tariff, other=other, overlap_from=max(start, other.valid_from))
+    if resolutions <= {ReadingResolution.FIFTEEN_MIN}:
+        return
     if (start, end) != (period_start, period_end):
         readings = community_allocation_readings(tariff.zev_id, *period_window(start, end))
         if not readings.exclude(resolution=ReadingResolution.FIFTEEN_MIN).exists():
@@ -526,7 +590,7 @@ def _validate_premium_meter_resolution(tariff, period_start, period_end, resolut
     )
 
 
-def _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs):
+def _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs):
     """The exact-timestamp split requires one supported resolution in the pool."""
     readings = community_allocation_readings(zev, *period_window(period_start, period_end))
     resolutions = set(readings.order_by().values_list("resolution", flat=True).distinct())
@@ -537,7 +601,7 @@ def _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs):
     # Premium errors take precedence over mixed intervals.
     for tariff in dynamic_tariffs:
         _validate_dynamic_tariff(tariff)
-        _validate_premium_meter_resolution(tariff, period_start, period_end, resolutions)
+        _validate_premium_inputs(tariff, tariffs, period_start, period_end, resolutions)
 
     if len(resolutions) > 1:
         raise AllocationError(
@@ -605,6 +669,7 @@ def _dynamic_price_for_reading(
 def _billable_energy_types_by_reading(zev, period_start, period_end):
     """Energy types the batch engine can price for each (timestamp, reading resolution)."""
     start, end = period_window(period_start, period_end)
+    # Preflight needs a live recipient. Pricing still counts archived weights in the historical split.
     participant_rows = list(
         zev.participants.for_billing_period(period_start, period_end)
         .values_list("id", "valid_from", "valid_to", "allocation_weight")
@@ -666,50 +731,22 @@ def preflight_invoice_generation(zev, period_start, period_end):
         Tariff.objects.filter(zev=zev), period_start, period_end,
     ).select_related("dynamic_source", "rmp_source").prefetch_related("periods"))
     dynamic_tariffs = [tariff for tariff in tariffs if tariff.dynamic_source_id]
-    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs)
-    if not dynamic_tariffs:
+    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs)
+    if not dynamic_tariffs and not any(
+        t.billing_mode == BillingMode.FIXED_SHARE or (
+            t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY and t.energy_type == EnergyType.FEED_IN
+            and any(b.percentage for b in t.periods.all())
+        ) for t in tariffs
+    ):
         return
 
-    start, end = period_window(period_start, period_end)
-    requirements = sorted(_billable_energy_types_by_reading(zev, period_start, period_end).items())
-    percentage_tariffs = [
-        tariff for tariff in tariffs
-        if tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY
-        and tariff.energy_type in {EnergyType.LOCAL, EnergyType.GRID}
-        and len(tariff.periods.all()) > 0
-    ]
-    def _bills_nonzero_percentage_at(tariff, timestamp) -> bool:
-        band = resolve_band(tariff.periods.all(), timestamp)
-        return band is not None and bool(band.percentage)
-
-    grid_base_required = {
-        (timestamp, reading_resolution) for (timestamp, reading_resolution), energy_types in requirements
-        if any(
-            tariff.energy_type in energy_types
-            and is_active(tariff, civil_date(timestamp))
-            and _bills_nonzero_percentage_at(tariff, timestamp)
-            for tariff in percentage_tariffs
-        )
-    }
-    @lru_cache(maxsize=None)
-    def load_series(source_id):
-        return DynamicSeries.load(source_id, start=start, end=end)
-
-    for tariff in dynamic_tariffs:
-        series_pair = None
-        for (timestamp, reading_resolution), energy_types in requirements:
-            if not is_active(tariff, civil_date(timestamp)):
-                continue
-            directly_priced = tariff.energy_type in energy_types
-            needed_for_base = (
-                tariff.energy_type == EnergyType.GRID
-                and (timestamp, reading_resolution) in grid_base_required
-            )
-            if directly_priced or needed_for_base:
-                if series_pair is None:
-                    series_pair = _load_tariff_series(tariff, load_series)
-                series, rmp_series = series_pair
-                _dynamic_price_for_reading(tariff, timestamp, reading_resolution, series, rmp_series, end)
+    # Resolve the same prices as generation, including feed-in when nothing is exported.
+    context = InvoiceGenerationContext(scope=(zev.pk, period_start, period_end), weight_windows=[], weight_sum_by_date={})
+    resolver, *_ = pricing_inputs(zev, period_end, tariffs, context)
+    requirements = _billable_energy_types_by_reading(zev, period_start, period_end)
+    for (timestamp, resolution), energy_types in sorted(requirements.items()):
+        for energy_type in sorted(energy_types):
+            resolver.rates(energy_type, timestamp, civil_date(timestamp), reading_resolution=resolution)
 
 
 class TariffResolver:
@@ -717,7 +754,7 @@ class TariffResolver:
 
     The pricing loops ask that question once per reading, so the tariffs are
     bucketed by billing mode and energy type up front and the per-day validity
-    filter is memoised. Only the two energy-priced modes are bucketed; fixed
+    filter is memoised. Only per-kWh modes are bucketed; fixed
     fees are handled separately and once, not per reading.
     """
 
@@ -734,11 +771,21 @@ class TariffResolver:
         self.input_vat_rate = input_vat_rate
         self._energy: dict[str, list[Tariff]] = {}
         self._percentage: dict[str, list[Tariff]] = {}
-        for tariff in tariffs:
-            if tariff.billing_mode == BillingMode.ENERGY:
+        self._fixed_share_inputs_by_day: dict[date, tuple[Tariff, ...]] = {}
+        self._tariffs = list(tariffs)
+        self._bandless_feed_in: list[Tariff] = []
+        for tariff in self._tariffs:
+            if tariff.billing_mode in (BillingMode.ENERGY, BillingMode.FIXED_SHARE):
                 self._energy.setdefault(tariff.energy_type, []).append(tariff)
-            elif tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY and len(tariff.periods.all()) > 0:
-                self._percentage.setdefault(tariff.energy_type, []).append(tariff)
+            elif tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
+                if tariff.periods.all():
+                    self._percentage.setdefault(tariff.energy_type, []).append(tariff)
+                elif tariff.energy_type == EnergyType.FEED_IN:
+                    self._bandless_feed_in.append(tariff)
+        self._banded = {t.pk for t in self._tariffs if t.periods.all()} if any(
+            t.billing_mode == BillingMode.FIXED_SHARE for t in self._tariffs
+        ) else set()
+        self._feed_in_by_id = {t.pk: t for t in self._percentage.get(EnergyType.FEED_IN, [])}
         self._active_cache: dict[tuple[str, str, date], list[Tariff]] = {}
         self._band_cache: dict[tuple[UUID, tuple], "TariffPeriod | None"] = {}
         # (energy_type, day) -> (its rates, whether a dynamic tariff takes part); days
@@ -779,6 +826,29 @@ class TariffResolver:
         """Tariffs charging a percentage of the grid rate, valid on ``day``."""
         return self._active("pct", self._percentage, energy_type, day)
 
+    def has_feed_in_benchmark(self, day: date) -> bool:
+        if any(is_active(t, day) for t in self._bandless_feed_in):
+            return False
+        return bool(self.energy(EnergyType.FEED_IN, day) or self.percentage(EnergyType.FEED_IN, day))
+
+    def has_energy_price(self, energy_type: str, ts: datetime, day: date) -> bool:
+        """A dynamic tariff or an applicable band, including a zero price."""
+        return any(
+            t.billing_mode == BillingMode.FIXED_SHARE or t.dynamic_source_id or self._band(t, ts) is not None
+            for t in self.energy(energy_type, day)
+        )
+
+    def percentage_bands(self, energy_type: str, ts: datetime, day: date) -> list[tuple[Tariff, TariffPeriod]]:
+        """Resolve non-zero bands for billing and preflight. A priced zero is a valid grid base."""
+        bands = []
+        for tariff in self.percentage(energy_type, day):
+            band = self._band(tariff, ts)
+            if band is not None and band.percentage:
+                bands.append((tariff, band))
+        if bands and energy_type == EnergyType.FEED_IN and not self.has_energy_price(EnergyType.GRID, ts, day):
+            raise MissingFeedInGridBaseError(tariff=bands[0][0], missing_at=ts)
+        return bands
+
     def price_at(
         self, tariff: Tariff, ts: datetime, *, reading_resolution: str,
     ) -> tuple[Decimal, "TariffPeriod | None"]:
@@ -786,6 +856,8 @@ class TariffResolver:
 
         Dynamic prices cover the whole reading. Dynamic tariffs have no band to itemise.
         """
+        if tariff.billing_mode == BillingMode.FIXED_SHARE:
+            return self._fixed_share_price(tariff, ts, reading_resolution), None
         if tariff.dynamic_source_id:
             if self._context is None or self._billing_end is None:
                 raise ValueError(
@@ -807,6 +879,36 @@ class TariffResolver:
             rates.append(EnergyRate(tariff.pk, price, period.pk if period is not None else None))
         return tuple(rates)
 
+    def _grid_base(self, ts: datetime, day: date, resolution: str) -> tuple[Decimal, Decimal]:
+        net = gross = Decimal("0")
+        for component in self.energy(EnergyType.GRID, day):
+            price, _ = self.price_at(component, ts, reading_resolution=resolution)
+            net += price
+            gross += with_input_vat(component, price, self.input_vat_rate)
+        return net, gross
+
+    def _fixed_share_inputs(self, tariff: Tariff, ts: datetime, day: date) -> tuple[Tariff, ...]:
+        if day not in self._fixed_share_inputs_by_day:
+            active = [t for t in self._tariffs if is_active(t, day)]
+            inputs, problem = fixed_share_inputs(tariff, active, self._banded)
+            if problem:
+                raise FixedShareInputError(tariff, problem, ts)
+            self._fixed_share_inputs_by_day[day] = inputs
+        return self._fixed_share_inputs_by_day[day]
+
+    def _fixed_share_price(self, tariff: Tariff, ts: datetime, resolution: str) -> Decimal:
+        day = civil_date(ts)
+        inputs = self._fixed_share_inputs(tariff, ts, day)
+        net, gross = self._grid_base(ts, day, resolution)
+        feed_in = Decimal("0")
+        for component in inputs:
+            if component.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
+                feed_in += percentage_base(component, net, gross) * (self._band(component, ts).percentage / 100)
+            else:
+                price, _ = self.price_at(component, ts, reading_resolution=resolution)
+                feed_in += price
+        return fixed_share_price(tariff, percentage_base(tariff, net, gross), feed_in)
+
     def rates(
         self, energy_type: str, ts: datetime, day: date, *, reading_resolution: str,
     ) -> tuple[tuple[EnergyRate, ...], tuple[PercentageRate, ...]]:
@@ -825,60 +927,52 @@ class TariffResolver:
                 tuple(self.percentage(energy_type, day)),
                 tuple(self.energy(EnergyType.GRID, day)),  # the percentage base
             )
+            for tariff in in_force[0]:
+                if tariff.billing_mode == BillingMode.FIXED_SHARE:
+                    in_force += (self._fixed_share_inputs(tariff, ts, day),)
             dynamic = any(tariff.dynamic_source_id for group in in_force for tariff in group)
             cache = {} if dynamic else self._rates_by_set.setdefault(in_force, {})
             self._rates_by_day[energy_type, day] = cache, dynamic
-        key = (ts, reading_resolution) if dynamic else _band_key(ts)
+        key = (ts.astimezone(UTC), reading_resolution) if dynamic else _band_key(ts)
         if key in cache:
             return cache[key]
         energy = self._energy_rates(energy_type, ts, day, reading_resolution=reading_resolution)
-        # A 0% band at ts produces nothing and does not resolve the grid base, so the
-        # base is only computed once at least one band charges something at ts.
-        pct_prices = []
-        for tariff in self.percentage(energy_type, day):
-            pct, period = self.percentage_at(tariff, ts)
-            if pct:
-                pct_prices.append((tariff, pct, period))
+        bands = self.percentage_bands(energy_type, ts, day)
         percentage = []
-        if pct_prices:
-            net_base = Decimal("0")
-            gross_base = Decimal("0")
-            for t in self.energy(EnergyType.GRID, day):
-                price = self.price_at(t, ts, reading_resolution=reading_resolution)[0]
-                net_base += price
-                gross_base += with_input_vat(t, price, self.input_vat_rate)
+        if bands:
+            net_base, gross_base = self._grid_base(ts, day, reading_resolution)
             # VAT-bearing lines use the net base because pricing adds VAT later.
             # Charges and credits under the same tariff use the same base.
-            for tariff, pct, period in pct_prices:
+            for tariff, period in bands:
                 grid_base = percentage_base(tariff, net_base, gross_base)
                 percentage.append(PercentageRate(
-                    tariff.pk, grid_base * (pct / Decimal("100")), grid_base,
-                    period.pk if period is not None else None,
+                    tariff.pk, grid_base * (period.percentage / Decimal("100")), grid_base, period.pk,
                 ))
         rates = cache[key] = (energy, tuple(percentage))
         return rates
 
     def feed_in_rates(
         self, ts: datetime, day: date, *, reading_resolution: str, required: bool,
-    ) -> tuple[EnergyRate, ...] | None:
-        """Look up the direct feed-in tariffs for export or the local-sale comparison."""
+    ) -> FeedInRates | None:
+        """Resolve export lines and the optional local-sale benchmark together."""
         try:
-            return self._energy_rates(EnergyType.FEED_IN, ts, day, reading_resolution=reading_resolution)
+            energy, percentage = self.rates(EnergyType.FEED_IN, ts, day, reading_resolution=reading_resolution)
         except DynamicTariffError:
             if required:
                 raise
             return None
 
-    def percentage_at(self, tariff: Tariff, ts: datetime) -> tuple[Decimal, "TariffPeriod | None"]:
-        """The percentage-of-energy tariff's band percentage at ``ts``, and the band.
-
-        Resolved through the same ``resolve_band`` memo as
-        ``price_at`` — a percentage tariff is bucketed by band exactly like an
-        energy tariff (§5.1), there is no separate rule for it. ``(0, None)``
-        for a tariff with no band.
-        """
-        period = self._band(tariff, ts)
-        return (period.percentage if period is not None else Decimal("0")), period
+        # A configured 0% band counts even though rates() omits it.
+        if not self.has_feed_in_benchmark(day):
+            return FeedInRates(energy, percentage, None)
+        benchmark = sum((rate.price for rate in energy), Decimal("0"))
+        for rate in percentage:
+            price = rate.effective_price
+            # A negative export rate becomes a positive charge on the invoice.
+            if price < 0:
+                price = with_input_vat(self._feed_in_by_id[rate.tariff_id], price, self.input_vat_rate)
+            benchmark += price
+        return FeedInRates(energy, percentage, benchmark)
 
 
 CATEGORY_SORT_ORDER = {
@@ -917,18 +1011,6 @@ def _next_month(day: date) -> date:
     return date(day.year, day.month + 1, 1)
 
 
-def _count_intersecting_months(start: date, end: date) -> int:
-    """How many calendar months touch ``start``..``end`` (same walk as
-    ``_months_between``, which owns the cursor loop)."""
-    return sum(1 for _ in _months_between(start, end))
-
-
-def _count_billable_months(tariff: Tariff, period_start: date, period_end: date) -> int:
-    overlap_start = max(period_start, tariff.valid_from)
-    overlap_end = min(period_end, tariff.valid_to or period_end)
-    return _count_intersecting_months(overlap_start, overlap_end)
-
-
 def _last_overlapping_window(windows: list[tuple], month_start: date, month_end: date):
     """The window that owns one metering point's fee for a month.
 
@@ -939,9 +1021,8 @@ def _last_overlapping_window(windows: list[tuple], month_start: date, month_end:
     with the latest ``valid_from`` among those overlapping that range, or
     ``None`` if none overlaps it.
 
-    The non-overlap rule (``MeteringPointAssignment._validate_no_overlap``)
-    allows at most one window per metering point at any date, so "last to
-    start" is unambiguous.  This is the tie-break that keeps the personal
+    At most one assignment can cover a meter on any date, so "last to
+    start" is unambiguous. This is the tie-break that keeps the personal
     and community per-metering-point counts disjoint when a mode switch — or
     a holder change — falls inside a month: the last window to start owns
     the whole month, billed on whichever side it names.  §4.6.1 already
@@ -950,7 +1031,7 @@ def _last_overlapping_window(windows: list[tuple], month_start: date, month_end:
     """
     best: tuple[date, object, object] | None = None
     for valid_from, valid_to, mode, participant_id in windows:
-        if valid_from > month_end or (valid_to is not None and valid_to < month_start):
+        if not date_windows_overlap(valid_from, valid_to, month_start, month_end):
             continue
         if best is None or valid_from > best[0]:
             best = (valid_from, mode, participant_id)
@@ -1006,7 +1087,7 @@ def _count_billable_metering_points_by_month(participant: Participant, tariff: T
         windows_by_mp.setdefault(mp_id, []).append((vf, vt, mode, pid))
 
     total_metering_points = 0
-    for _month, month_start, month_end in _months_between(overlap_start, overlap_end):
+    for _month, month_start, month_end in months_between(overlap_start, overlap_end):
         for mp_id in own_mp_ids:
             owner = _last_overlapping_window(windows_by_mp.get(mp_id, []), month_start, month_end)
             if owner is not None and owner[1] == AllocationMode.PERSONAL and owner[2] == participant.id:
@@ -1043,7 +1124,7 @@ def _count_community_metering_points_by_month(zev: Zev, tariff: Tariff, period_s
         windows_by_mp.setdefault(mp_id, []).append((vf, vt, mode, pid))
 
     counts: dict[date, int] = {}
-    for month, month_start, month_end in _months_between(overlap_start, overlap_end):
+    for month, month_start, month_end in months_between(overlap_start, overlap_end):
         count = sum(
             1
             for _mp_id, windows in windows_by_mp.items()
@@ -1056,12 +1137,7 @@ def _count_community_metering_points_by_month(zev: Zev, tariff: Tariff, period_s
     return counts
 
 
-def _overlaps(valid_from: date, valid_to: date | None, start: date, end: date) -> bool:
-    """Whether a ``valid_from``/``valid_to`` window touches ``start``..``end``."""
-    return valid_from <= end and (valid_to is None or valid_to >= start)
-
-
-def _months_between(overlap_start: date, overlap_end: date):
+def months_between(overlap_start: date, overlap_end: date):
     """Yield ``(month, billed_from, billed_to)`` across ``overlap_start``..``overlap_end``.
 
     ``month`` is the first of the month and identifies it; the other two are
@@ -1073,24 +1149,20 @@ def _months_between(overlap_start: date, overlap_end: date):
 
     cursor = _month_start(overlap_start)
     last_month = _month_start(overlap_end)
-    while cursor <= last_month:
+    while cursor < last_month:
         next_month = _next_month(cursor)
-        yield (
-            cursor,
-            max(cursor, overlap_start),
-            min(next_month - timedelta(days=1), overlap_end),
-        )
+        yield cursor, max(cursor, overlap_start), next_month - timedelta(days=1)
         cursor = next_month
+    yield cursor, max(cursor, overlap_start), overlap_end
 
 
 def _billable_months(tariff: Tariff, period_start: date, period_end: date):
     """Yield ``(month, billed_from, billed_to)`` for each month the fee covers.
 
-    Clamped to the overlap of the invoice period and the tariff's own validity,
-    so a period opening mid-month — or a tariff version starting mid-month —
-    bills only from that day.
+    Check eligibility only on days covered by both the invoice period and
+    the tariff version. Partial months still count in full.
     """
-    yield from _months_between(
+    yield from months_between(
         max(period_start, tariff.valid_from),
         min(period_end, tariff.valid_to or period_end),
     )
@@ -1128,7 +1200,7 @@ def _count_active_participants_by_month(
         # would leave the community short.
         active = sum(
             1 for valid_from, valid_to, _weight in windows
-            if _overlaps(valid_from, valid_to, billed_from, billed_to)
+            if date_windows_overlap(valid_from, valid_to, billed_from, billed_to)
         )
         if active:
             counts[month] = active
@@ -1143,7 +1215,7 @@ def _participant_weight_windows(
 ) -> list[ParticipantWeightWindow]:
     """Weight windows for participants overlapping the inclusive period."""
     return list(
-        zev.participants.for_billing_period(period_start, period_end)
+        zev.participants.for_billing_period(period_start, period_end, include_archived=True)
         .values_list("valid_from", "valid_to", "allocation_weight")
     )
 
@@ -1184,14 +1256,14 @@ def _allocation_weight_sum_by_month(
     months = (
         _billable_months(tariff, period_start, period_end)
         if tariff is not None
-        else _months_between(period_start, period_end)
+        else months_between(period_start, period_end)
     )
 
     sums: dict[date, Decimal] = {}
     for month, billed_from, billed_to in months:
         total = sum(
             (weight for valid_from, valid_to, weight in windows
-             if _overlaps(valid_from, valid_to, billed_from, billed_to)),
+             if date_windows_overlap(valid_from, valid_to, billed_from, billed_to)),
             Decimal("0"),
         )
         if total > 0:
@@ -1218,26 +1290,23 @@ def _allocation_weight_sum_by_date(
         windows = _participant_weight_windows(zev, period_start, period_end)
 
     sums: dict[date, Decimal] = {}
-    cursor = period_start
-    while cursor <= period_end:
+    for day in DateWindow(period_start, period_end).days():
         total = sum(
             (weight for valid_from, valid_to, weight in windows
-             if valid_from <= cursor and (valid_to is None or valid_to >= cursor)),
+             if date_in_window(day, valid_from, valid_to)),
             Decimal("0"),
         )
         if total > 0:
-            sums[cursor] = total
-        cursor += timedelta(days=1)
+            sums[day] = total
 
     return sums
 
 
-_ENERGY_BILLING_MODES = {BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY}
 _SHARED_BILLING_MODES = {BillingMode.SHARED_MONTHLY_FEE, BillingMode.SHARED_YEARLY_FEE}
 
 
 def _get_item_type(tariff: Tariff) -> str:
-    if tariff.billing_mode not in _ENERGY_BILLING_MODES:
+    if tariff.billing_mode not in ENERGY_BILLING_MODES:
         return InvoiceItem.ItemType.CREDIT if (tariff.fixed_price_chf or Decimal("0")) < 0 else InvoiceItem.ItemType.FEE
     if tariff.energy_type == EnergyType.FEED_IN:
         return InvoiceItem.ItemType.FEED_IN
@@ -1265,6 +1334,8 @@ DESCRIPTION_TRANSLATIONS: dict[str, dict] = {
         "shared_yearly_pl": "monatliche Raten der Jahresgebühr, Gemeinschaftskosten anteilig",
         "pct_of": "von CHF",
         "community_marker": "Gemeinschaftsanteil",
+        "local_purchase": "Lokaler Bezug",
+        "local_sale": "Lokaler Verkauf",
         "dynamic_effective_rate": "verbrauchsgewichteter dynamischer Durchschnittspreis",
         "pct_average_prefix": "Ø",
     },
@@ -1284,6 +1355,8 @@ DESCRIPTION_TRANSLATIONS: dict[str, dict] = {
         "shared_yearly_pl": "mensualités de la redevance annuelle, quote-part des frais communs",
         "pct_of": "de CHF",
         "community_marker": "Part communautaire",
+        "local_purchase": "Achat local",
+        "local_sale": "Vente locale",
         "dynamic_effective_rate": "prix dynamique moyen pondéré par la consommation",
         "pct_average_prefix": "Ø",
     },
@@ -1303,6 +1376,8 @@ DESCRIPTION_TRANSLATIONS: dict[str, dict] = {
         "shared_yearly_pl": "rate mensili della tariffa annuale, quota dei costi comuni",
         "pct_of": "di CHF",
         "community_marker": "Quota comunitaria",
+        "local_purchase": "Acquisto locale",
+        "local_sale": "Vendita locale",
         "dynamic_effective_rate": "prezzo dinamico medio ponderato per il consumo",
         "pct_average_prefix": "Ø",
     },
@@ -1322,6 +1397,8 @@ DESCRIPTION_TRANSLATIONS: dict[str, dict] = {
         "shared_yearly_pl": "monthly installments of annual fee, share of community costs",
         "pct_of": "of CHF",
         "community_marker": "Community share",
+        "local_purchase": "Local purchase",
+        "local_sale": "Local sale",
         "dynamic_effective_rate": "consumption-weighted dynamic average rate",
         "pct_average_prefix": "Ø",
     },
@@ -1370,6 +1447,10 @@ def _build_description(
     community = bucket.startswith("shared")
     marker = t["community_marker"]
 
+    if tariff.billing_mode == BillingMode.FIXED_SHARE:
+        direction = t["local_sale" if bucket in PRODUCER_CREDIT_BUCKETS else "local_purchase"]
+        named = f"{tariff.name} – {direction} · {fixed_share_label(tariff, lang, invoice=True)}"
+        return f"{named} ({marker})" if community else named
     if tariff.billing_mode == BillingMode.ENERGY:
         # The band is set off with a dash rather than parenthesised: band names
         # carry their own brackets ("HT (Hochtarif)"), and nesting them inside
@@ -1435,6 +1516,7 @@ def _build_sort_order(tariff: Tariff) -> int:
     mode_rank = {
         BillingMode.ENERGY: 0,
         BillingMode.PERCENTAGE_OF_ENERGY: 1,
+        BillingMode.FIXED_SHARE: 1,
         BillingMode.MONTHLY_FEE: 2,
         BillingMode.YEARLY_FEE: 3,
         BillingMode.PER_METERING_POINT_MONTHLY_FEE: 4,
@@ -1456,6 +1538,11 @@ def _price_fixed_fees(
     Community meters always use allocation weights. Only shared fees use
     the tariff's split key. Cache monthly denominators per tariff.
     """
+    def member_months_for(tariff: Tariff) -> Iterator[date]:
+        for month, billed_from, billed_to in _billable_months(tariff, period_start, period_end):
+            if is_active_during(participant, billed_from, billed_to):
+                yield month
+
     def weight_sums_for(tariff: Tariff) -> dict[date, Decimal]:
         if tariff.pk not in generation_context.weight_sums_by_tariff:
             generation_context.weight_sums_by_tariff[tariff.pk] = (
@@ -1483,10 +1570,9 @@ def _price_fixed_fees(
         return generation_context.participant_counts_by_tariff[tariff.pk]
 
     for tariff in tariffs:
-        if tariff.billing_mode in _ENERGY_BILLING_MODES:
+        if tariff.billing_mode in ENERGY_BILLING_MODES:
             continue
-        month_count = _count_billable_months(tariff, period_start, period_end)
-        if month_count <= 0:
+        if not is_active_during(tariff, period_start, period_end):
             continue
 
         per_metering_point = tariff.billing_mode in (
@@ -1516,20 +1602,16 @@ def _price_fixed_fees(
                 weight_sums = weight_sums_for(tariff)
                 shared_total = Decimal("0")
                 shared_months = 0
-                for month, billed_from, billed_to in _billable_months(tariff, period_start, period_end):
+                for month in member_months_for(tariff):
                     count = community_counts.get(month)
                     denominator = weight_sums.get(month)
-                    if not count or not denominator or not _overlaps(
-                        participant.valid_from, participant.valid_to, billed_from, billed_to
-                    ):
+                    if not count or not denominator:
                         continue
                     shared_total += unit_price * Decimal(count) * participant.allocation_weight / denominator
                     shared_months += 1
                 if shared_months > 0 and not _is_zero_chf(shared_total):
                     yield FixedFee(tariff.pk, Decimal(shared_months), shared_total, bucket="shared")
             continue
-
-        quantity = Decimal(month_count)
 
         if shared:
             if tariff.split_key == SplitKey.WEIGHT:
@@ -1540,11 +1622,9 @@ def _price_fixed_fees(
                 numerator = Decimal("1")
             total = Decimal("0")
             charged_months = 0
-            for month, billed_from, billed_to in _billable_months(tariff, period_start, period_end):
+            for month in member_months_for(tariff):
                 denominator = shares.get(month)
-                if not denominator or not _overlaps(
-                    participant.valid_from, participant.valid_to, billed_from, billed_to
-                ):
+                if not denominator:
                     continue
                 total += unit_price * numerator / denominator
                 charged_months += 1
@@ -1553,6 +1633,9 @@ def _price_fixed_fees(
                 continue
             quantity = Decimal(charged_months)
         else:
+            quantity = Decimal(sum(1 for _ in member_months_for(tariff)))
+            if not quantity:
+                continue
             total = quantity * unit_price
 
         yield FixedFee(tariff.pk, quantity, total)
@@ -1563,13 +1646,29 @@ def _is_zero_chf(total: Decimal) -> bool:
     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) == 0
 
 
+def pricing_inputs(zev, period_end, tariffs_list, generation_context, *, resolver=TariffResolver):
+    """Apply one period-end VAT policy and tariff treatment to generation and replay."""
+    gross_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.INCLUSIVE else None
+    vat_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.REGISTERED else None
+    rates = resolver(tariffs_list, generation_context, input_vat_rate=gross_rate or Decimal("0"))
+    treatments = {
+        tariff.pk: TariffTreatment(
+            bears_input_vat=bears_input_vat(tariff),
+            is_feed_in=_get_item_type(tariff) == InvoiceItem.ItemType.FEED_IN,
+            is_percentage=tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY,
+            itemize_bands=zev.itemize_tariff_bands and len(tariff.periods.all()) > 1,
+        )
+        for tariff in tariffs_list
+    }
+    return rates, treatments, gross_rate, vat_rate
+
+
 def lock_invoice_generation(zev_id: UUID, participant_id: UUID) -> None:
     """Take the same locks for generation and replacement before touching invoices (ADR 0038)."""
     # Link changes must wait before locking the ZEV row needed for numbering.
     lock_participant_links(zev_id, shared=True)
     lock_zev_key_share(zev_id)
-    # Lock even without an invoice. Select only the PK to avoid locking a shared party.
-    Participant.objects.select_for_update().values("pk").get(pk=participant_id)
+    require_invoice_recipient(participant_id)
     lock_billing_inputs(zev_id)
 
 
@@ -1596,6 +1695,7 @@ def generate_invoice(
         generation_context.validate_for(participant, period_start, period_end)
     if preview:
         lock_zev_key_share(participant.zev_id)
+        require_invoice_recipient(participant.pk, preview=True)
         # Price the same readings whose intervals the preview validates.
         lock_billing_inputs(participant.zev_id)
     else:
@@ -1626,25 +1726,14 @@ def generate_invoice(
         if tariff.rmp_source_id:
             tariff.rmp_source = sources_by_id[tariff.rmp_source_id]
     # Imports can commit between batch participants. Recheck under each invoice's lock.
-    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs)
+    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs_list)
     readings = _gather_period_readings(
         participant, period_start, period_end, generation_context=generation_context,
     )
     # A previous participant may have rolled back, or maintenance may have run
     # between invoices. Never reuse prices after releasing their source locks.
     generation_context._dynamic_series_cache.clear()
-    gross_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.INCLUSIVE else None
-    vat_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.REGISTERED else None
-    rates = TariffResolver(tariffs_list, generation_context, input_vat_rate=gross_rate or Decimal("0"))
-    treatments = {
-        tariff.pk: TariffTreatment(
-            bears_input_vat=bears_input_vat(tariff),
-            is_feed_in=_get_item_type(tariff) == InvoiceItem.ItemType.FEED_IN,
-            is_percentage=tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY,
-            itemize_bands=zev.itemize_tariff_bands and len(tariff.periods.all()) > 1,
-        )
-        for tariff in tariffs_list
-    }
+    rates, treatments, gross_rate, vat_rate = pricing_inputs(zev, period_end, tariffs_list, generation_context)
     gaps = _ReadingGaps()
     # A failed price lookup must close open PostgreSQL cursors before the
     # surrounding atomic block rolls back their savepoint.
@@ -1689,7 +1778,9 @@ def generate_invoice(
     if preview:
         return Invoice(**invoice_values)
     invoice_number = zev.next_invoice_number()
-    invoice = Invoice.objects.create(invoice_number=invoice_number, **invoice_values)
+    # The batch cached its issuer before next_invoice_number refreshed the locked bank settings.
+    invoice_values["issuer"] = {**invoice_values["issuer"], "iban": zev.bank_iban, "bank_name": zev.bank_name}
+    invoice = create_invoice_with_reference(invoice_number=invoice_number, **invoice_values)
     tariffs_by_id = {tariff.pk: tariff for tariff in tariffs_list}
     bands_by_id = {
         band.pk: band
@@ -1702,9 +1793,11 @@ def generate_invoice(
         _build_sort_order(tariffs_by_id[line.tariff_id]), tariffs_by_id[line.tariff_id].name.lower(),
     )):
         tariff = tariffs_by_id[line.tariff_id]
+        item_type = _get_item_type(tariff)
         items.append(InvoiceItem(
             invoice=invoice,
-            item_type=_get_item_type(tariff),
+            item_type=item_type,
+            is_local_sale=line.bucket in PRODUCER_CREDIT_BUCKETS if item_type == InvoiceItem.ItemType.LOCAL_ENERGY else None,
             tariff_category=tariff.category,
             description=_build_description(
                 tariff, period_start, period_end, line.quantity, lang,
@@ -1733,6 +1826,7 @@ def generate_invoice(
             unit_price_chf=line.total_chf,
             total_chf=line.total_chf,
             sort_order=CHARGE_SORT_ORDER,
+            charge_revision=line.charge.billing_revision,
         ))
     InvoiceItem.objects.bulk_create(items)
     record_invoice_evidence(invoice, dynamic_tariffs)
@@ -1756,20 +1850,27 @@ class BulkGenerationResult(NamedTuple):
     failures: list[dict]
 
 
-def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) -> BulkGenerationResult:
+def generate_invoices_for_zev(
+    zev: Zev, period_start: date, period_end: date, *, on_progress=lambda: None,
+) -> BulkGenerationResult:
     """Generate an invoice for each member of the ZEV during the billing period.
+
+    ``on_progress`` is called before the shared setup and before each participant.
 
     Failures are isolated per participant (see ADR 0011) and returned in
     ``failures`` as ``{"participant_id": ..., "participant_name": ..., "error": ...}``.
     A failure in the once-per-batch shared setup is reported as one such
     entry per participant, so the task's FAILED audit event is still written.
     """
-    participants = list(zev.participants.for_billing_period(period_start, period_end))
-    if not participants:
-        return BulkGenerationResult([], [])
+    participants = list(zev.participants.for_billing_period(period_start, period_end, include_archived=True))
+    # Archived members still count towards the historical allocation weights.
     weight_windows = [
         (p.valid_from, p.valid_to, p.allocation_weight) for p in participants
     ]
+    participants = [p for p in participants if p.anonymized_at is None]
+    if not participants:
+        return BulkGenerationResult([], [])
+    on_progress()
     # Shared setup is built once per ZEV-period. If it fails, nobody in the
     # batch can be billed — report that once per participant so the caller
     # and the audit trail see the same shape as N individual failures
@@ -1782,6 +1883,7 @@ def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) ->
         raise
     except Exception as exc:
         logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk})
+        mark_job_failed(exc)
         failures = [{
             "participant_id": str(participant.id),
             "participant_name": participant.full_name,
@@ -1791,6 +1893,7 @@ def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) ->
     invoices = []
     failures = []
     for participant in participants:
+        on_progress()
         try:
             invoices.append(generate_invoice(
                 participant, period_start, period_end,
@@ -1803,6 +1906,7 @@ def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) ->
             raise
         except Exception as exc:
             logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk})
+            mark_job_failed(exc)
             failure = {
                 "participant_id": str(participant.id),
                 "participant_name": participant.full_name,

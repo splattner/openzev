@@ -84,7 +84,7 @@
 }
 
 /* Icon-only button: a square at the button's own height. Pair with an
-   aria-label and a title. */
+   aria-label and an ActionTooltip. */
 
 .button-icon {
   width: var(--field-height);
@@ -93,6 +93,30 @@
 
 .button-icon.button-compact {
   width: 2rem;
+}
+
+.action-tooltip {
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  overflow-wrap: anywhere;
+}
+
+/* Bridge Mantine's 5px gap above or below the trigger, including the forced-colours border. */
+.action-tooltip::before {
+  position: absolute;
+  inset: -6px 0;
+  content: "";
+}
+
+/* The focused action keeps its label while another action temporarily takes precedence. */
+body:has(.action-tooltip[data-hovered]) .action-tooltip:not([data-hovered]) {
+  visibility: hidden;
+}
+
+@media (forced-colors: active) {
+  .action-tooltip {
+    border: 1px solid CanvasText;
+  }
 }
 
 /* The impersonation banner is a slim strip: its buttons are smaller than the scale. */

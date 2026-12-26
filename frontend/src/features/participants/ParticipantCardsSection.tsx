@@ -17,9 +17,10 @@ import {
     faPen,
     faPlus,
     faTrash,
+    faUserSlash,
 } from '@fortawesome/free-solid-svg-icons'
 import type { TFunction } from 'i18next'
-import type { ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
@@ -28,11 +29,13 @@ import { NoMatches } from '../../components/ListFilterFeedback'
 import { ActionMenu, type ActionMenuItem } from '../../components/ActionMenu'
 import { PlugIcon } from '../../components/IconSvg'
 import { ProgressIcon, ProgressLegend, type ProgressState } from '../../components/ProgressIcon'
+import { RowExpansionButton, toggleOnRowClick } from '../../components/RowExpansionButton'
 import { formatShortDate } from '../../lib/appSettings'
 import { formatNumber } from '../../lib/numbers'
 import type { AppSettings, Participant, PartyRoleName } from '../../types/api'
 import type { ParticipantValidityState } from './types'
 import type { ParticipantIssue } from './participantIssues'
+import { ParticipantHistory } from './ParticipantHistory'
 
 type ParticipantCardEntry = {
     participant: Participant
@@ -42,6 +45,7 @@ type ParticipantCardEntry = {
     roles: PartyRoleName[]
     validityState: ParticipantValidityState
     displayName: string
+    meterLabel?: string
     address: string
 }
 
@@ -63,6 +67,7 @@ type ParticipantCardsSectionProps = {
     onSendOnboardingLink: (participantId: string) => void
     onCopyOnboardingLink: (participantId: string) => void
     onRevokeOnboardingLink: (participantId: string, displayName: string) => void
+    onConfirmAnonymize: (participant: Participant) => void
     onConfirmDelete: (participant: Participant, displayName: string) => void
     /** Admin-only: attach an existing account, or detach the linked one. */
     canLinkAccount: boolean
@@ -71,7 +76,7 @@ type ParticipantCardsSectionProps = {
     onUnlinkAccount: (participant: Participant, displayName: string) => void
     accountActionPending: boolean
     onboardingLinkPending: boolean
-    deletePendingOrDialogLoading: boolean
+    removalPending: boolean
     /** Participant id to highlight (deep link `?focus=`), if still visible. */
     focusParticipantId?: string | null
     /** A viewer reads only (#761): no create, edit, onboarding, linking or delete. */
@@ -153,6 +158,7 @@ export function ParticipantCardsSection({
     onSendOnboardingLink,
     onCopyOnboardingLink,
     onRevokeOnboardingLink,
+    onConfirmAnonymize,
     onConfirmDelete,
     canLinkAccount,
     canUnlinkAccount,
@@ -160,11 +166,20 @@ export function ParticipantCardsSection({
     onUnlinkAccount,
     accountActionPending,
     onboardingLinkPending,
-    deletePendingOrDialogLoading,
+    removalPending,
     focusParticipantId,
     readOnly = false,
 }: ParticipantCardsSectionProps) {
     const { t } = useTranslation()
+    const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set())
+
+    function toggleHistory(id: string) {
+        setExpandedIds((current) => {
+            const next = new Set(current)
+            if (!next.delete(id)) next.add(id)
+            return next
+        })
+    }
 
     const sorting = useTableSorting(filteredParticipants, {
         participant: row => row.displayName,
@@ -242,7 +257,7 @@ export function ParticipantCardsSection({
                         </tr>
                     </ResponsiveTableHead>
                     <tbody role="rowgroup">
-                        {sorting.rows.map(({ participant, issues, roles, validityState, displayName, address }) => {
+                        {sorting.rows.map(({ participant, issues, roles, validityState, displayName, meterLabel, address }) => {
                             const isCurrent = validityState === 'current'
                             const weight = Number(participant.allocation_weight || '1')
                             const formattedWeight = formatNumber(weight, { maxDecimals: 4 })
@@ -265,7 +280,8 @@ export function ParticipantCardsSection({
                             )
                             const menuItems: ActionMenuItem[] = []
 
-                            if (!readOnly) {
+                            const archived = !!participant.anonymized_at
+                            if (!readOnly && !archived) {
                                 menuItems.push({
                                     key: 'edit',
                                     label: t('common.edit'),
@@ -329,33 +345,55 @@ export function ParticipantCardsSection({
                                     })
                                 }
 
+                                if (validityState === 'ended') {
+                                    const blocker = participant.anonymization_blocker
+                                    menuItems.push({
+                                        key: 'anonymize',
+                                        label: t('pages.participants.anonymize.action'),
+                                        icon: <FontAwesomeIcon icon={faUserSlash} fixedWidth />,
+                                        disabled: removalPending || !!blocker,
+                                        hint: blocker ? t(`pages.participants.blockers.${blocker}`) : undefined,
+                                        danger: true,
+                                        onClick: () => onConfirmAnonymize(participant),
+                                    })
+                                }
+
                                 menuItems.push({
                                     key: 'delete',
                                     label: t('common.delete'),
                                     icon: <FontAwesomeIcon icon={faTrash} fixedWidth />,
-                                    disabled: deletePendingOrDialogLoading,
+                                    disabled: removalPending || !!participant.deletion_blocker,
+                                    hint: participant.deletion_blocker ? t(`pages.participants.blockers.${participant.deletion_blocker}`) : undefined,
                                     danger: true,
                                     onClick: () => onConfirmDelete(participant, displayName),
                                 })
                             }
 
-                            return (
+                            const expanded = expandedIds.has(participant.id)
+                            const historyId = `participant-history-${participant.id}`
+                            const onToggle = () => toggleHistory(participant.id)
+                            // A flat and a parking space can have the same name and address.
+                            const historyName = participant.metering_points?.length === 1
+                                ? `${displayName} (${participant.metering_points[0].meter_id})`
+                                : displayName
+                            return <Fragment key={participant.id}>
                                 <tr
-                                    key={participant.id}
                                     id={`participant-row-${participant.id}`}
                                     role="row"
-                                    className={focusParticipantId === participant.id ? 'participant-row-focus' : undefined}
+                                    className={focusParticipantId === participant.id ? 'participant-row participant-row-focus' : 'participant-row'}
+                                    onClick={toggleOnRowClick(onToggle)}
                                 >
                                     <td role="cell" className="invoice-row-who">
                                         <span className="invoice-row-name">
                                             {/* Keep the icon inside the button so a long name wraps beside it. */}
-                                            {readOnly ? nameLabel : (
+                                            {readOnly || archived ? nameLabel : (
                                                 <button type="button" className="participant-name-button" onClick={() => onStartEdit(participant)}>
                                                     {nameLabel}
                                                 </button>
                                             )}
                                             {participant.name_addition && <span className="muted">{participant.name_addition}</span>}
                                         </span>
+                                        {meterLabel && <span className="invoice-row-meta">{meterLabel}</span>}
                                         <span className="invoice-row-meta">
                                             {(roles.length > 0 || !isCurrent) && (
                                                 <span className="participant-row-badges">
@@ -395,7 +433,12 @@ export function ParticipantCardsSection({
                                         </span>
                                     </td>
                                     <td role="cell" className="invoice-row-progress">
-                                        <ol className="invoice-progress" aria-label={t('pages.participants.col.status')}>
+                                        {participant.anonymized_at ? (
+                                            <span>
+                                                <Badge tone="neutral">{t('pages.participants.anonymize.status')}</Badge>
+                                                <span className="muted"> {formatShortDate(participant.anonymized_at, settings)}</span>
+                                            </span>
+                                        ) : <ol className="invoice-progress" aria-label={t('pages.participants.col.status')}>
                                             {steps.map((entry) => (
                                                 <li key={entry.step} className="invoice-progress-step" title={entry.label} data-step={entry.step} data-state={entry.state}>
                                                     {entry.state === 'issue' ? (
@@ -406,7 +449,7 @@ export function ParticipantCardsSection({
                                                     <span className="visually-hidden">{entry.label}</span>
                                                 </li>
                                             ))}
-                                        </ol>
+                                        </ol>}
                                     </td>
                                     <td role="cell" className="numeric invoice-row-total">
                                         <span
@@ -423,10 +466,12 @@ export function ParticipantCardsSection({
                                     </td>
                                     <td role="cell" className="invoice-actions-cell">
                                         <div className="invoice-row-actions">
-                                            <button className="button button-secondary button-compact" type="button" onClick={() => onDownloadContract(participant)}>
-                                                <FontAwesomeIcon icon={faDownload} fixedWidth />
-                                                {t('pages.participants.downloadContract')}
-                                            </button>
+                                            {(!archived || participant.has_issued_contract) && (
+                                                <button className="button button-secondary button-compact" type="button" onClick={() => onDownloadContract(participant)}>
+                                                    <FontAwesomeIcon icon={faDownload} fixedWidth />
+                                                    {t('pages.participants.downloadContract')}
+                                                </button>
+                                            )}
                                             {menuItems.length > 0 && (
                                                 <ActionMenu
                                                     label={t('pages.participants.moreActions')}
@@ -435,10 +480,23 @@ export function ParticipantCardsSection({
                                                     items={menuItems}
                                                 />
                                             )}
+                                            <RowExpansionButton
+                                                expanded={expanded}
+                                                detailId={historyId}
+                                                label={t(expanded ? 'pages.participants.history.hide' : 'pages.participants.history.show', { name: historyName })}
+                                                onToggle={onToggle}
+                                            />
                                         </div>
                                     </td>
                                 </tr>
-                            )
+                                {expanded && (
+                                    <tr role="row" className="participant-history-row">
+                                        <td role="cell" colSpan={6} id={historyId}>
+                                            <ParticipantHistory participant={participant} settings={settings} />
+                                        </td>
+                                    </tr>
+                                )}
+                            </Fragment>
                         })}
                     </tbody>
                 </table>

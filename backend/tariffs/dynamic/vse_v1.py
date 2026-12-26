@@ -1,28 +1,19 @@
-"""Parser for the VSE-compatible dynamic tariff response, schema version 1.
+"""Parse a decoded VSE version 1 response into dynamic tariff price points.
 
-The response shape is standardised — SmartGridready publishes a JSON Schema and
-an OpenAPI template for it, version 1.0.5 (2026-05-28), derived from the VSE
-document *Dynamische Netznutzungstarife im Verteilnetz (HDN-CH 2025)*:
+The SmartGridready schema (1.0.5, HDN-CH 2025) groups prices by interval
+and component. Entries in the same component can use different units,
+such as ``CHF_kWh`` and ``CHF_m``.
+
 https://github.com/SmartGridready/SGrSpecifications/tree/master/DynamicTariff
-
-    {
-      "publication_timestamp": "2026-01-31T18:00:00+01:00",
-      "prices": [
-        {"start_timestamp": ..., "end_timestamp": ...,
-         "grid": [{"unit": "CHF_kWh", "value": 0.113}, {"unit": "CHF_m", "value": 5}]}
-      ]
-    }
-
-This module is pure: no database, no network, no Django. It takes a decoded
-payload and returns price points, the way ``importers/vse_json`` takes a tariff
-document and returns candidates.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from functools import partial
 
 from config.ui_notices import UiNotice
 
@@ -38,9 +29,9 @@ TARIFF_TYPES = (
     "feed_in",
 )
 
-# The only unit OpenZEV can bill from a time series. The standard defines 24:
+# The only unit openZEV can bill from a time series. The standard defines 24:
 # energy (CHF_kWh, CHF_kVarh), fixed-per-period (CHF_y … CHF_15min) and demand
-# (CHF_kW_y … CHF_kW_15min). A demand charge needs metered demand, which OpenZEV
+# (CHF_kW_y … CHF_kW_15min). A demand charge needs metered demand, which openZEV
 # does not have (#529); a fixed-per-period charge is already expressible as a
 # static monthly or yearly fee tariff and does not need a time series at all.
 BILLABLE_UNIT = "CHF_kWh"
@@ -157,7 +148,7 @@ def _reject_version_2(component: object, tariff_type: str) -> None:
     if isinstance(component, dict):
         raise DynamicTariffResponseError(
             f"This endpoint answers with schema version 2, where {tariff_type!r} is an "
-            "object rather than a list of prices. OpenZEV reads version 1 only."
+            "object rather than a list of prices. openZEV reads version 1 only."
         )
 
 
@@ -197,16 +188,16 @@ def _billable_value(component: object, *, tariff_type: str, label: str) -> tuple
 
 
 def _dropped_unit_warnings(
-    tariff_type: str, units: set[str], *, demand_prefix: str = "CHF_kW_", reactive: str = "CHF_kVarh",
+    tariff_type: str, units: set[str], *, demand_prefix: str, reactive: str,
 ) -> list[str]:
-    """Say which priced units were left behind, once per response (v2 passes its slash spellings)."""
+    """Say which priced units were left behind, once per response."""
     warnings = []
     demand = sorted(u for u in units if u.startswith(demand_prefix))
     if demand:
         warnings.append(UiNotice.of(
             "series_demand_omitted",
             "The {tariff_type} series also publishes a demand charge ({units}) "
-            "which is not billed: OpenZEV does not meter demand.",
+            "which is not billed: openZEV does not meter demand.",
             tariff_type=tariff_type, units=", ".join(demand),
         ))
     if reactive in units:
@@ -236,7 +227,19 @@ def _dropped_unit_warnings(
 
 
 def parse_tariff_response(payload: object, *, tariff_type: str) -> ParsedSeries:
-    """Read one response into price points for ``tariff_type``.
+    """Read one version 1 response into price points for ``tariff_type``."""
+    return _read_series(
+        payload, tariff_type=tariff_type, tariff_types=TARIFF_TYPES,
+        read_component=partial(_billable_value, tariff_type=tariff_type),
+        demand_prefix="CHF_kW_", reactive="CHF_kVarh",
+    )
+
+
+def _read_series(
+    payload: object, *, tariff_type: str, tariff_types: tuple[str, ...], read_component: Callable,
+    demand_prefix: str, reactive: str,
+) -> ParsedSeries:
+    """The part both versions share. ``read_component`` returns the billable price and the units it left out.
 
     An interval that does not carry the requested tariff type at all is skipped
     rather than refused: the standard says a type may simply be absent, and an
@@ -244,7 +247,7 @@ def parse_tariff_response(payload: object, *, tariff_type: str) -> ParsedSeries:
     Detecting those holes is the caller's job — see ``fetch.coverage_gaps`` —
     because only the caller knows which window was asked for.
     """
-    if tariff_type not in TARIFF_TYPES:
+    if tariff_type not in tariff_types:
         raise DynamicTariffResponseError(f"Unknown tariff type {tariff_type!r}.")
     if not isinstance(payload, dict):
         raise DynamicTariffResponseError("The response is not a JSON object.")
@@ -265,9 +268,7 @@ def parse_tariff_response(payload: object, *, tariff_type: str) -> ParsedSeries:
         valid_to = parse_timestamp(raw.get("end_timestamp"), label=f"prices[{index}].end_timestamp")
         if valid_to <= valid_from:
             _reject_interval(index, valid_from, valid_to)
-        price, dropped = _billable_value(
-            raw.get(tariff_type), tariff_type=tariff_type, label=f"prices[{index}].{tariff_type}",
-        )
+        price, dropped = read_component(raw.get(tariff_type), label=f"prices[{index}].{tariff_type}")
         dropped_units.update(dropped)
         if price is None:
             continue
@@ -275,7 +276,7 @@ def parse_tariff_response(payload: object, *, tariff_type: str) -> ParsedSeries:
 
     series.points.sort(key=lambda point: point.valid_from)
     _reject_overlaps(series.points)
-    series.warnings.extend(_dropped_unit_warnings(tariff_type, dropped_units))
+    series.warnings.extend(_dropped_unit_warnings(tariff_type, dropped_units, demand_prefix=demand_prefix, reactive=reactive))
     return series
 
 

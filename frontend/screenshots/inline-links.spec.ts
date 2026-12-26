@@ -9,10 +9,10 @@ for (const width of [1440, 400]) {
     await page.setViewportSize({ width, height: 900 })
     await mockApi(page, { qualityPeriod: ['2026-09-02', '2026-10-01'] })
     await page.route('**/api/v1/zev/metering-points/**', route => route.fulfill({ json: {
-      count: 2, next: null, previous: null,
-      results: [1, 0].map((readingCount, index) => ({
-        id: index ? 'mp42-2' : 'mp42', zev: '42', meter_id: `MP-${index + 1}`,
-        meter_type: 'consumption', is_active: true, reading_count: readingCount,
+      count: 3, next: null, previous: null,
+      results: [1, 0, 0].map((readingCount, index) => ({
+        id: index ? `mp42-${index + 1}` : 'mp42', zev: '42', meter_id: `MP-${index + 1}`,
+        meter_type: 'consumption', is_active: index !== 2, reading_count: readingCount,
         has_behind_meter_generation: false, assignment_count: 0,
         first_reading_at: null, last_reading_at: null,
       })),
@@ -41,8 +41,7 @@ for (const width of [1440, 400]) {
       await expect(issue).toHaveCSS('outline-color', 'rgb(31, 92, 58)')
     }
     await page.screenshot({ path: testInfo.outputPath(`issue-focus-${width}.png`), fullPage: true })
-    await page.getByRole('button', { name: 'Show details of MP-2', exact: true }).click()
-    const ordinary = page.locator('.metering-point-detail').getByRole('link', { name: 'No data yet', exact: true })
+    const ordinary = page.locator('.metering-point-row.is-inactive').getByRole('link', { name: 'No data yet', exact: true })
     await page.mouse.move(0, 0)
     await expect(ordinary).toHaveCSS('text-decoration-line', 'underline')
   })

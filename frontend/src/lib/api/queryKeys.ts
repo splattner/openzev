@@ -1,4 +1,9 @@
+import type { AssignmentFilter } from './zev'
+import type { InvoiceListFilters, SavingsParams, SavingsRange } from '../../types/api'
+
 export const queryKeys = {
+  teams: (accountId?: number) => ['teams', accountId] as const,
+  teamOffers: (zev: string, accountId?: number) => ['team-offers', zev, accountId] as const,
   notifications: {
     all: ['notifications'] as const,
     unreadCount: () => ['notifications', 'unread-count'] as const,
@@ -17,19 +22,17 @@ export const queryKeys = {
     vatRates: () => ['auth', 'vat-rates'] as const,
     oauthProviders: () => ['auth', 'oauth-providers'] as const,
     socialAccounts: () => ['auth', 'social-accounts'] as const,
-    apiKeys: () => ['auth', 'api-keys'] as const,
     mfa: () => ['auth', 'mfa'] as const,
     credentials: () => ['auth', 'credentials'] as const,
     allCredentialsRoot: ['auth', 'all-credentials'] as const,
     allCredentials: (user?: number | '', kind?: string, status?: string) =>
       [...queryKeys.auth.allCredentialsRoot, user ?? '', kind ?? '', status ?? ''] as const,
-    allApiKeysRoot: ['auth', 'all-api-keys'] as const,
-    allApiKeys: (user?: number | '', status?: string) => [...queryKeys.auth.allApiKeysRoot, user ?? '', status ?? ''] as const,
     oauthProviderConfigs: () => ['auth', 'oauth-provider-configs'] as const,
   },
   zev: {
     list: () => ['zev', 'list'] as const,
     participants: (zevId?: string) => ['zev', 'participants', zevId ?? 'all'] as const,
+    participantHistory: (zevId: string, id: string) => [...queryKeys.zev.participants(zevId), 'history', id] as const,
     participantExport: (accountId: number, zevId: string, participantId: string) =>
       ['zev', 'participantExport', accountId, zevId, participantId] as const,
     transferSections: () => ['zev', 'transfer-sections'] as const,
@@ -79,12 +82,14 @@ export const queryKeys = {
     lists: () => ['invoices', 'list'] as const,
     listsForZev: (zevId: string) => [...queryKeys.invoices.lists(), zevId] as const,
     platformLists: () => queryKeys.invoices.listsForZev('all'),
-    list: (zevId?: string, status?: string) =>
-      [...(zevId === undefined ? queryKeys.invoices.platformLists() : queryKeys.invoices.listsForZev(zevId)), status ?? 'all'] as const,
+    list: (zevId?: string, filters?: InvoiceListFilters) =>
+      [...(zevId === undefined ? queryKeys.invoices.platformLists() : queryKeys.invoices.listsForZev(zevId)), filters ?? 'all'] as const,
     mine: () => ['invoices', 'mine'] as const,
     credits: () => ['invoices', 'credits'] as const,
     detailRoot: ['invoices', 'detail'] as const,
     detail: (invoiceId: string) => [...queryKeys.invoices.detailRoot, invoiceId] as const,
+    emailHistory: (invoiceId?: string, logId?: string | null, status?: string | null) =>
+      [...queryKeys.invoices.detail(invoiceId ?? ''), 'email-history', logId, status] as const,
     calculationPreview: (invoiceId: string) => [...queryKeys.invoices.detail(invoiceId), 'calculation-preview'] as const,
     dashboard: () => ['invoices', 'dashboard'] as const,
     periodOverviewRoot: ['invoices', 'period-overview'] as const,
@@ -112,10 +117,14 @@ export const queryKeys = {
     auditFilterOptions: () => ['admin', 'audit-events', 'filter-options'] as const,
   },
   metering: {
+    savingsOptions: (userId: number, managed: boolean, range: SavingsRange) =>
+      ['metering', 'savings-options', userId, managed, range] as const,
+    savings: (userId: number, params: SavingsParams) => ['metering', 'savings', userId, params] as const,
     points: (zevId?: string) => ['metering', 'points', zevId ?? 'all'] as const,
     pointAssignmentsRoot: ['metering', 'point-assignments'] as const,
-    pointAssignments: (meteringPointId?: string) => [...queryKeys.metering.pointAssignmentsRoot, meteringPointId ?? 'all'] as const,
+    pointAssignments: (filter: AssignmentFilter) => [...queryKeys.metering.pointAssignmentsRoot, filter] as const,
     importLogs: () => ['metering', 'import-logs'] as const,
+    sdatInbox: (accountId: number, zevId: string, canWrite: boolean) => ['metering', 'sdat-inbox', accountId, zevId, canWrite] as const,
     importLog: (id: string) => ['metering', 'import-log', id] as const,
     chartData: (meteringPointId: string, dateFrom: string, dateTo: string, bucket: 'day' | 'hour' | 'month') =>
       ['metering', 'chart-data', meteringPointId, dateFrom, dateTo, bucket] as const,
@@ -132,6 +141,9 @@ export const queryKeys = {
     ) =>
       ['metering', 'held-readings', meteringPointId, dateFrom, dateTo, importBatch, page] as const,
     dashboardSummary: (params: Record<string, string | undefined>) => ['metering', 'dashboard-summary', params] as const,
+    analysisForZev: (zevId: string) => ['metering', 'analysis', zevId] as const,
+    analysis: (zevId: string, params: { userId: number; scope: string; participants: string[]; from: string; to: string; communityAccess: boolean; granularity: 'hour' | 'day' }) =>
+      [...queryKeys.metering.analysisForZev(zevId), params] as const,
     qualityStatusRoot: ['metering', 'quality-status'] as const,
     qualityStatus: (dateFrom: string, dateTo: string, zevId?: string, meteringPointId?: string) =>
       [...queryKeys.metering.qualityStatusRoot, dateFrom, dateTo, zevId ?? 'all', meteringPointId ?? 'all'] as const,

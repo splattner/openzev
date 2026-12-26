@@ -232,7 +232,7 @@ class ImportLogDeletionTests(TestCase):
     def test_overwrite_option_without_replacements_remains_deletable(self):
         response = upload_csv(
             self.client, "new.csv", b"meter_id,timestamp,energy_kwh\nCH-DELETE-1,2026-02-10,1\n",
-            zev_id=str(self.zev.pk), overwrite_existing="true",
+            zev_id=str(self.zev.pk), overwrite_existing="true", standard_interval_minutes=15,
         )
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.data["rows_overwritten"], 0)
@@ -248,7 +248,7 @@ class ImportLogDeletionTests(TestCase):
             zev=self.zev, metering_point=self.metering_point,
             created_at=datetime(2026, 2, 10, tzinfo=timezone.utc),
         )
-        file = SimpleUploadedFile("interrupted.csv", b"meter_id,timestamp,energy_kwh\nCH-DELETE-1,2026-02-10,2\nCH-DELETE-1,2026-02-11,3\n")
+        file = SimpleUploadedFile("interrupted.csv", b"meter_id,timestamp,energy_kwh\nCH-DELETE-1,2026-02-10,2\nCH-DELETE-1,2026-02-10 00:15,3\n")
         calls = 0
 
         def interrupted_write(*args, **kwargs):
@@ -692,7 +692,7 @@ class ImportLogCommitVisibilityTests(TransactionTestCase):
                     "visibility.csv",
                     b"meter_id,timestamp,energy_kwh\nCH-VIS-1,2026-02-10T00:00:00Z,2.5\n",
                 )
-                outcome["log"] = csv_importer.import_csv(file, self.owner, zev=self.zev)
+                outcome["log"] = csv_importer.import_csv(file, self.owner, zev=self.zev, standard_interval_minutes=15)
             except Exception as exc:
                 outcome["error"] = exc
             finally:

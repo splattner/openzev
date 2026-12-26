@@ -30,6 +30,10 @@ function backendActionTypes(): Set<string> {
             }
             if (!entry.name.endsWith('.py') || /^test|tests\.py$|fixtures\.py$/.test(entry.name)) continue
             const source = readFileSync(path, 'utf8')
+            // The team helpers use a summary table keyed by the action they pass to the audit writer.
+            if (entry.name === 'views_teams.py') {
+                for (const match of source.matchAll(/"(team\.[a-z_]+)":/g)) found.add(match[1])
+            }
             for (const match of source.matchAll(/\baction_type=["']([a-z_.]+)["']/g)) found.add(match[1])
             for (const match of source.matchAll(/\b(?:audit_action_type|ACTION_[A-Z_]+) = ["']([a-z_.]+)["']/g)) {
                 found.add(match[1])

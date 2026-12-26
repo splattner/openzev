@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
+import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../components/ConfirmDialog'
 import { FilterSummary } from '../components/ListFilterFeedback'
 import { ParticipantCardsSection } from '../features/participants/ParticipantCardsSection'
 import { ParticipantDataExportModal } from '../features/participants/ParticipantDataExportModal'
@@ -16,6 +16,7 @@ import { useParticipantAccountLinking } from '../features/participants/usePartic
 import { BuildingsMap } from '../features/participants/BuildingsMap'
 import { ParticipantToolbar, type ParticipantReadinessFilter } from '../features/participants/ParticipantToolbar'
 import {
+    anonymizeParticipant,
     createParticipant,
     deleteParticipant,
     downloadIssuedParticipantContractPdf,
@@ -43,7 +44,7 @@ import { useTranslation } from 'react-i18next'
 import { deliverContract } from '../lib/api/inbox'
 import { useToast } from '../lib/toast'
 import { todayBusinessIso } from '../lib/dates'
-import { formatParticipantName } from '../lib/participantFormat'
+import { formatParticipantName, repeatedParties } from '../lib/participantFormat'
 import { getTitleLabelMap } from '../lib/participantTitle'
 import type { Participant, ParticipantInput } from '../types/api'
 import { PageHeader } from '../components/PageHeader'
@@ -76,7 +77,7 @@ export function ParticipantsPage() {
     const accountLinking = useParticipantAccountLinking({ isAdmin: user?.role === 'admin', confirm })
     const { data, isLoading, isError, isFetching, refetch } = useQuery({
         queryKey: queryKeys.zev.participants(selectedZevId || undefined),
-        queryFn: fetchParticipants,
+        queryFn: () => fetchParticipants(selectedZevId),
         enabled: !!selectedZevId && selectedZev?.id === selectedZevId,
     })
     // A refetch can disable the map or change providers. Suspend the old layer while it runs.
@@ -147,16 +148,34 @@ export function ParticipantsPage() {
         },
     })
 
-    const deleteMutation = useMutation({
-        mutationFn: (variables: Submission & { id: string; zevId: string }) => {
+    type Removal = Submission & { id: string; zevId: string } & (
+        { action: 'delete' } | { action: 'anonymize'; confirmName: string }
+    )
+    const removalMutation = useMutation({
+        mutationFn: async (variables: Removal) => {
             assertParticipantWritable(variables)
-            return deleteParticipant(variables.id)
+            if (variables.action === 'anonymize') return anonymizeParticipant(variables.id, variables.confirmName)
+            await deleteParticipant(variables.id)
         },
-        onSuccess: (_, variables) => {
+        onSuccess: (result, variables) => {
             if (!variables.sessionActive()) return
-            invalidateParticipantWrite(queryClient, variables.zevId, { deleted: true })
+            invalidateParticipantWrite(queryClient, variables.zevId, {
+                deleted: variables.action === 'delete', anonymized: variables.action === 'anonymize',
+            })
             if (!isCurrent(variables.scope)) return
-            pushToast(t('pages.participants.messages.deleted'), 'success')
+            setOnboardingNotice(null)
+            if (variables.action === 'anonymize') {
+                pushToast(t(result?.shared_party_preserved ? 'pages.participants.anonymize.shared' : 'pages.participants.anonymize.done'), 'success')
+            } else {
+                pushToast(t('pages.participants.messages.deleted'), 'success')
+            }
+        },
+        onError: (error, variables) => {
+            if (!variables.sessionActive() || !isCurrent(variables.scope)) return
+            const code = apiErrorPayload(error)?.code
+            const fallback = formatApiError(error, t('common.error'))
+            pushToast(typeof code === 'string' ? t(`pages.participants.blockers.${code}`, { defaultValue: fallback }) : fallback, 'error')
+            void refetch()
         },
     })
 
@@ -172,13 +191,17 @@ export function ParticipantsPage() {
         return formatApiError(error, t('pages.participants.messages.onboardingLinkFailed'))
     }
 
+    function refreshOnboardingStatus(submitted: typeof scope) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(submitted.selectedZevId), exact: true })
+    }
+
     const sendLinkMutation = useMutation({
         mutationFn: ({ participantId, scope: submittingScope }: { participantId: string; scope: typeof scope }) => {
             assertWritable(submittingScope)
             return sendOnboardingLink(participantId)
         },
         onSuccess: (result, variables) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(variables.scope.selectedZevId) })
+            refreshOnboardingStatus(variables.scope)
             if (!isCurrent(variables.scope)) return
             const { participantId } = variables
             const participant = data?.find((entry) => entry.id === participantId)
@@ -204,7 +227,7 @@ export function ParticipantsPage() {
             return getOnboardingLink(participantId)
         },
         onSuccess: (result, variables) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(variables.scope.selectedZevId) })
+            refreshOnboardingStatus(variables.scope)
             if (!isCurrent(variables.scope)) return
             const { participantId } = variables
             setOnboardingNotice({
@@ -225,7 +248,7 @@ export function ParticipantsPage() {
             return revokeOnboardingLink(participantId)
         },
         onSuccess: (_, variables) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(variables.scope.selectedZevId) })
+            refreshOnboardingStatus(variables.scope)
             if (!isCurrent(variables.scope)) return
             pushToast(t('pages.participants.messages.onboardingLinkRevoked'), 'success')
         },
@@ -282,17 +305,13 @@ export function ParticipantsPage() {
     useEffect(() => {
         if (!focusId || isLoading) return
         if (focusField === 'valid_to' && (scopeLoading || (!!selectedZevId && !selectedZev))) return
-        const target = (data ?? []).find(
-            (participant) =>
-                participant.id === focusId
-                && (!isManagedScope || participant.zev === selectedZevId),
-        )
+        const target = (data ?? []).find((participant) => participant.id === focusId)
         if (!target) return
         // A stale search/readiness filter may keep the row off the page.
         setSearchTerm('')
         setReadinessFilter(getParticipantValidityState(target, todayBusinessIso()) === 'ended' ? 'ended' : 'active')
         setHighlightedId(focusId)
-        if (focusField === 'valid_to' && canWriteSelectedCommunity) {
+        if (focusField === 'valid_to' && canWriteSelectedCommunity && !target.anonymized_at) {
             setEditingId(target.id)
             setModalFocusField('valid_to')
             setShowModal(true)
@@ -304,7 +323,7 @@ export function ParticipantsPage() {
         params.delete('field')
         setSearchParams(params, { replace: true })
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [focusId, focusField, isLoading, data, isManagedScope, selectedZevId, selectedZev, scopeLoading, canWriteSelectedCommunity])
+    }, [focusId, focusField, isLoading, data, selectedZevId, selectedZev, scopeLoading, canWriteSelectedCommunity])
 
     useEffect(() => {
         if (!highlightedId) return
@@ -352,10 +371,12 @@ export function ParticipantsPage() {
         />
     )
 
-    const participants = (data ?? []).filter((participant) => !isManagedScope || participant.zev === selectedZevId)
+    const participants = data ?? []
     const editingParticipant = participants.find((participant) => participant.id === editingId)
-    const exportParticipant = participants.find((participant) => participant.id === exportId)
+    // A refresh can reveal an archive while a ZIP is open. Unmounting aborts the download.
+    const exportParticipant = participants.find((participant) => participant.id === exportId && !participant.anonymized_at)
     const todayIso = todayBusinessIso()
+    const repeatedPartyIds = repeatedParties(participants.map(participant => participant.party))
     const participantCards = [...participants]
         .map((participant) => {
             const issues = participantIssues(participant)
@@ -364,6 +385,9 @@ export function ParticipantsPage() {
                 .filter((role) => role.valid_from <= todayIso)
                 .map((role) => role.role))]
             const validityState = getParticipantValidityState(participant, todayIso)
+            // The list includes past and future meters, so never pick the first of several.
+            const meter = participant.party && repeatedPartyIds.has(participant.party) && participant.metering_points?.length === 1
+                ? participant.metering_points[0] : undefined
 
             return {
                 participant,
@@ -371,6 +395,7 @@ export function ParticipantsPage() {
                 roles,
                 validityState,
                 displayName: formatParticipantNameWithTitle(participant),
+                meterLabel: meter?.location_description?.trim() || meter?.meter_id,
                 address: formatParticipantAddress(participant),
             }
         })
@@ -392,7 +417,7 @@ export function ParticipantsPage() {
         noMetering: activeCards.filter((entry) => !entry.participant.has_metering_point_assignment),
     }
     const matchesSearch = (entry: typeof participantCards[number]) =>
-        search.matches(entry.displayName, entry.participant.email, entry.address)
+        search.matches(entry.displayName, entry.participant.email, entry.address, entry.meterLabel)
     const visibleCards = views[readinessFilter]
     const filteredParticipants = search.text ? visibleCards.filter(matchesSearch) : visibleCards
 
@@ -414,13 +439,20 @@ export function ParticipantsPage() {
     }
 
     function downloadContract(participant: Participant) {
-        // A viewer may read the issued contract but not issue a new version.
-        // Managers of a disabled ZEV keep read access only.
-        const download = canWriteSelectedCommunity ? downloadParticipantContractPdf : downloadIssuedParticipantContractPdf
+        const canIssue = canWriteSelectedCommunity && !participant.anonymized_at
+        const download = canIssue ? downloadParticipantContractPdf : downloadIssuedParticipantContractPdf
         void download(
             participant.id,
             `contract_${participant.last_name}_${participant.first_name}.pdf`,
-        ).catch(() => pushToast(t('pages.participants.contractDownloadError'), 'error'))
+        ).then(() => {
+            if (!canIssue || !isCurrentSession()) return
+            const queryKey = queryKeys.zev.participantHistory(participant.zev, participant.id)
+            // Invalidation alone reuses a pending first read, which can hide the new version.
+            void queryClient.cancelQueries({ queryKey })
+            void queryClient.invalidateQueries({ queryKey })
+        }).catch(() => {
+            if (isCurrent(scope)) pushToast(t('pages.participants.contractDownloadError'), 'error')
+        })
     }
 
     function deliverContractToInbox(participant: Participant) {
@@ -438,14 +470,39 @@ export function ParticipantsPage() {
             ))
     }
 
+    function confirmAnonymizeParticipant(participant: Participant) {
+        if (!isCurrent(scope) || !scope.canWrite || participant.anonymized_at || participant.anonymization_blocker) return
+        // Use the exact server name, including the original title and organisation.
+        const name = participant.full_name?.trim()
+        if (!name) return
+        confirm({
+            title: t('pages.participants.anonymize.title', { name }),
+            message: t('pages.participants.anonymize.message'),
+            confirmText: t('pages.participants.anonymize.action'),
+            isDangerous: true,
+            confirmation: { expected: name, label: t('pages.participants.anonymize.typeName', { name }) },
+            children: <p className="grid-span-full m-0">{t('pages.participants.anonymize.retained')}</p>,
+            onConfirm: (confirmName: string) => {
+                if (!scope.canWrite || !isCurrent(scope)) return
+                return consumeReportedError(removalMutation.mutateAsync({
+                    ...submission, action: 'anonymize', id: participant.id, zevId: participant.zev, confirmName,
+                }))
+            },
+        })
+    }
+
     function confirmDeleteParticipant(participant: Participant, displayName: string) {
+        if (participant.deletion_blocker || participant.anonymized_at) return
         confirm({
             title: t('pages.participants.deleteTitle'),
             message: t('pages.participants.deleteMessage', { name: displayName }),
             confirmText: t('pages.participants.deleteConfirm'),
             isDangerous: true,
             onConfirm: () => {
-                if (scope.canWrite && isCurrent(scope)) deleteMutation.mutate({ ...submission, id: participant.id, zevId: participant.zev })
+                if (!scope.canWrite || !isCurrent(scope)) return
+                return consumeReportedError(removalMutation.mutateAsync({
+                    ...submission, action: 'delete', id: participant.id, zevId: participant.zev,
+                }))
             },
         })
     }
@@ -498,10 +555,19 @@ export function ParticipantsPage() {
                 focusField={modalFocusField}
             />
 
-            {tiles && (
+            {tiles && !buildingsQuery.isPending && (
                 <section className="card">
                     <h3 className="mt-0">{t('pages.participants.map.title')}</h3>
-                    <BuildingsMap buildings={buildingsQuery.data ?? []} tiles={tiles} />
+                    {buildingsQuery.isError && (
+                        <Notice
+                            tone={buildingsQuery.data ? 'warning' : 'error'}
+                            onRetry={() => void buildingsQuery.refetch()}
+                            isRetrying={buildingsQuery.isFetching}
+                        >
+                            {t(buildingsQuery.data ? 'common.refreshError' : 'pages.participants.map.loadFailed')}
+                        </Notice>
+                    )}
+                    {buildingsQuery.data && <BuildingsMap key={selectedZevId} buildings={buildingsQuery.data} tiles={tiles} />}
                 </section>
             )}
 
@@ -515,6 +581,7 @@ export function ParticipantsPage() {
                 />
             )}
             <ParticipantCardsSection
+                key={`${user?.id}:${selectedZevId}:${canWriteSelectedCommunity}`}
                 participantCards={participantCards}
                 filteredParticipants={filteredParticipants}
                 settings={settings}
@@ -538,6 +605,7 @@ export function ParticipantsPage() {
                 onSendOnboardingLink={(participantId) => sendLinkMutation.mutate({ participantId, scope })}
                 onCopyOnboardingLink={(participantId) => copyLinkMutation.mutate({ participantId, scope })}
                 onRevokeOnboardingLink={confirmRevokeOnboardingLink}
+                onConfirmAnonymize={confirmAnonymizeParticipant}
                 onConfirmDelete={confirmDeleteParticipant}
                 canLinkAccount={accountLinking.canLink}
                 canUnlinkAccount={accountLinking.canUnlink}
@@ -546,7 +614,7 @@ export function ParticipantsPage() {
                     accountLinking.confirmUnlink(participant, name, participant.account_username ?? '')}
                 accountActionPending={accountLinking.pending || dialogLoading}
                 onboardingLinkPending={onboardingLinkPending || dialogLoading}
-                deletePendingOrDialogLoading={deleteMutation.isPending || dialogLoading}
+                removalPending={removalMutation.isPending || dialogLoading}
                 focusParticipantId={highlightedId}
                 readOnly={!canWriteSelectedCommunity}
             />

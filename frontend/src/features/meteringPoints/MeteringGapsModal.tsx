@@ -15,7 +15,7 @@ type MeteringGapsModalProps = {
 }
 
 /**
- * The missing date ranges of one metering point, opened from a row of the
+ * The missing and partial date ranges of one metering point, opened from a row of the
  * quality table. It has no list of its own beside it, so it is a dialog and
  * keeps the modal behaviour the drawer had (SPEC-2026-10-ui-patterns §5 rule C).
  */
@@ -54,7 +54,11 @@ function MeteringGaps({ point, period, onGoToImports }: Omit<MeteringGapsModalPr
                                 {gap.start_date !== gap.end_date && <> – {formatShortDate(gap.end_date, settings)}</>}
                             </span>
                             {' '}
-                            <span className="muted">{t('meteringDataQuality.gapDays', { count: gap.duration_days })}</span>
+                            <span className="muted">
+                                {t(gap.kind === 'partial' ? 'meteringDataQuality.partialDays' : 'meteringDataQuality.missingDays', {
+                                    count: gap.duration_days,
+                                })}
+                            </span>
                         </li>
                     ))}
                 </ul>

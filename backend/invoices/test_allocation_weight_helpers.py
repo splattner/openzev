@@ -1,10 +1,4 @@
-"""Unit tests for the allocation-weight primitive (shared metering points,
-docs/specs/2026-08-shared-metering-points.md §7.1).
-
-Neither helper is called from anywhere yet — they're wired into SHARED_* fee
-pricing and community-meter billing in later phases — so these are direct
-unit tests of the helpers themselves rather than end-to-end engine tests.
-"""
+"""Daily and monthly allocation weights for shared energy and fees (§7.1)."""
 
 from datetime import date
 from decimal import Decimal
@@ -99,6 +93,18 @@ def test_month_with_no_eligible_participant_is_absent_not_zero():
     assert date(2026, 1, 1) in sums
     assert date(2026, 2, 1) not in sums
     assert date(2026, 3, 1) not in sums
+
+
+def test_reversed_preloaded_window_does_not_count_in_monthly_weight():
+    zev = ZevFactory()
+    windows = [
+        (PERIOD_START, None, Decimal("1")),
+        (date(2026, 2, 16), date(2026, 2, 14), Decimal("2")),
+    ]
+
+    sums = _allocation_weight_sum_by_month(zev, PERIOD_START, PERIOD_END, windows=windows)
+
+    assert sums[date(2026, 2, 1)] == Decimal("1")
 
 
 def test_regeneration_from_zev_membership_not_sibling_invoices():

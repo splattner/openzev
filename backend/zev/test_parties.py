@@ -5,9 +5,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 from django.core.exceptions import ValidationError
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
@@ -15,6 +13,7 @@ from invoices.document_parties import build_recipient
 from invoices.models import Invoice
 from invoices.pdf import _build_qr_svg
 from testing.helpers import authenticate, make_user, create_managed_zev, zev_manager
+from testing.migrations import MigrationTestCase
 
 from .models import Participant, Party, PartyKind
 from zev.parties import ensure_initial_roles
@@ -175,25 +174,9 @@ class ParticipantApiTests(TestCase):
         self.assertIn("party", response.json())
 
 
-class PartyMigrationTests(TransactionTestCase):
+class PartyMigrationTests(MigrationTestCase):
     BEFORE = [("zev", "0031_zev_access_grant"), ("accounts", "0021_collapse_user_role")]
     AFTER = [("zev", "0034_participant_party_required")]
-
-    def migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
-    def setUp(self):
-        # Start from the latest schema: a plan that moves one app back while
-        # another must move forward is refused, whatever an earlier test left.
-        self.tearDown()
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
 
     def test_every_participant_gets_a_party_with_its_fields_and_back(self):
         owner = make_user("mig_party_owner")

@@ -1,12 +1,12 @@
 FROM python:3.15-slim
 
-ARG OCI_TITLE="OpenZEV Backend"
-ARG OCI_DESCRIPTION="OpenZEV backend API service"
+ARG OCI_TITLE="openZEV Backend"
+ARG OCI_DESCRIPTION="openZEV backend API service"
 ARG OCI_URL="https://github.com/splattner/openzev"
 ARG OCI_SOURCE="https://github.com/splattner/openzev"
-ARG OCI_VENDOR="OpenZEV"
+ARG OCI_VENDOR="openZEV"
 ARG OCI_LICENSES="AGPL-3.0"
-ARG OCI_AUTHORS="OpenZEV Contributors"
+ARG OCI_AUTHORS="openZEV Contributors"
 ARG OCI_VERSION="dev"
 ARG OCI_REVISION="unknown"
 ARG OCI_CREATED="unknown"
@@ -60,9 +60,11 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 RUN groupadd --system --gid 10001 openzev \
     && useradd --system --uid 10001 --gid openzev --home /app openzev
 COPY backend /app
-RUN mkdir -p /app/media && chown 10001:10001 /app/media
+COPY docker/start-web.sh /start-web.sh
+RUN chmod +x /start-web.sh && mkdir -p /app/media && chown 10001:10001 /app/media
 USER 10001:10001
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "python manage.py migrate && exec gunicorn config.wsgi:application --config /app/gunicorn.conf.py --bind 0.0.0.0:8000"]
+ENTRYPOINT ["/start-web.sh", "--dispatch"]
+CMD ["web", "gunicorn", "config.wsgi:application", "--config", "/app/gunicorn.conf.py", "--bind", "0.0.0.0:8000"]

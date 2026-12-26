@@ -17,9 +17,7 @@
   font-size: 0.85rem;
 }
 
-/* Each group is a sheet table: its title rides in the dark band, and the
-   table meets the sheet's sides like every other card table. The cells set
-   only their block and inner padding; the sheet keeps the outer inset. */
+/* The sheet supplies the outer inset. Cells need only vertical and inner padding. */
 
 .field-reference__table {
   table-layout: fixed;

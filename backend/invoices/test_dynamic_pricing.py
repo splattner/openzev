@@ -1,18 +1,7 @@
-"""Pricing an energy tariff from a fetched dynamic series.
+"""Test dynamic prices through DynamicSeries, TariffResolver and invoice generation.
 
-Three layers: ``tariffs.pricing.DynamicSeries`` (a bisectable view over stored points, no
-Django test client involved), ``TariffResolver.price_at`` (the one funnel
-every engine call site reads from, static or dynamic), and an end-to-end
-``generate_invoice`` run — the same integration shape
-``test_engine_pricing.py`` uses for HT/NT, but with a fetched series standing
-in for the bands.
-
-The one behaviour worth stating up front: a static tariff with no matching
-band bills zero, silently — that is existing, unrelated behaviour and stays.
-A *dynamic* tariff with no price for a reading raises instead. The two must
-never be confused, because "no price" means something different for each:
-for a static tariff it is normal (an operator's bands need not cover every
-hour); for a dynamic one it means the fetched series has a hole.
+A static tariff with no price bands bills zero. A missing required price
+in a dynamic series must raise an error.
 """
 
 from datetime import date, datetime, timedelta, timezone
@@ -22,6 +11,7 @@ from typing import NamedTuple
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+from accounts.models import VatRate
 from allocation.errors import AllocationError
 from metering.importers.csv_importer import import_csv
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
@@ -33,9 +23,11 @@ from tariffs.dynamic.vse_v1 import PricePoint
 from tariffs.models import (
     BillingMode, EnergyType, FeedInPricingMode, FeedInRole, PeriodType, Tariff, TariffCategory, TariffPeriod,
 )
+from tariffs.price_feed.prices import price_slots
 from tariffs.pricing import DynamicSeries
 from testing import factories
-from zev.models import MeteringPointType
+from testing.helpers import clear_vat_rates
+from zev.models import MeteringPointType, VatMode
 
 from .engine import (
     DynamicPriceGapError,
@@ -720,6 +712,26 @@ def test_floor_and_spot_only_tariffs_bill_without_a_reference(premium_invoice_in
     assert invoice.dynamic_evidence.get().source_id == tariff.dynamic_source_id
 
 
+def test_negative_feed_in_charge_has_no_input_vat(premium_invoice_inputs):
+    participant, tariff = premium_invoice_inputs
+    clear_vat_rates()
+    VatRate.objects.create(rate=Decimal("0.0810"), valid_from=date(2027, 1, 1))
+    participant.zev.vat_mode = VatMode.INCLUSIVE
+    participant.zev.save(update_fields=["vat_mode"])
+    tariff.category = TariffCategory.LEVIES
+    tariff.save(update_fields=["category"])
+    # VAT would round this charge up to CHF 0.08.
+    meter_id = participant.metering_point_assignments.get().metering_point_id
+    MeterReading.objects.filter(metering_point_id=meter_id).exclude(timestamp=SPEC_READINGS[2].ts).delete()
+
+    invoice = generate_invoice(participant, *PERIOD)
+
+    item = invoice.items.get()
+    assert item.unit_price_chf == Decimal("0.02085")
+    assert item.total_chf == Decimal("0.07")
+    assert invoice.embedded_vat_chf == Decimal("0.00")
+
+
 def test_billed_quarterly_reference_cannot_be_revised(premium_invoice_inputs):
     participant, tariff = premium_invoice_inputs
     invoice = generate_invoice(participant, *PERIOD)
@@ -754,6 +766,38 @@ def test_local_sale_value_uses_the_premium_rate(premium_invoice_inputs):
     assert invoice.local_sale_feed_in_chf == Decimal("0.13")
 
 
+def generation_errors(client, participant, period):
+    """Exercise both the invoice and pre-queue error contracts."""
+    for action, target in [
+        ("generate", {"participant_id": str(participant.pk)}),
+        ("generate-all", {"zev_id": str(participant.zev_id)}),
+    ]:
+        response = client.post(f"/api/v1/invoices/invoices/{action}/", {
+            **target, "period_start": period[0].isoformat(), "period_end": period[1].isoformat(),
+        }, format="json")
+        assert response.status_code == 409, response.data
+        yield response.json()
+    assert not participant.invoices.exists()
+
+
+@pytest.mark.parametrize("percentage", ["0", "50"])
+def test_preexisting_percentage_overlap_blocks_only_the_affected_period(premium_invoice_inputs, admin_client, percentage):
+    participant, premium = premium_invoice_inputs
+    factories.flat_tariff(participant.zev, energy_type=EnergyType.GRID)
+    other = factories.percentage_tariff(participant.zev, valid_from=PERIOD[1], percentage=percentage)
+    # This combination could be saved before percentage exports were billed.
+    Tariff.objects.filter(pk=other.pk).update(energy_type=EnergyType.FEED_IN)
+
+    for error in generation_errors(admin_client, participant, PERIOD):
+        assert error["code"] == "premium_base_overlap"
+        assert error["tariff_name"] == premium.name
+        assert error["other_name"] == other.name
+        assert error["overlap_from"] == PERIOD[1].isoformat()
+
+    preflight_invoice_generation(participant.zev, PERIOD[0], PERIOD[0])
+    assert generate_invoice(participant, PERIOD[0], PERIOD[0]).items.count() == 1
+
+
 def test_add_on_feed_in_tariff_credits_beside_the_premium(premium_invoice_inputs):
     participant, _ = premium_invoice_inputs
     hkn = Tariff.objects.create(
@@ -766,3 +810,42 @@ def test_add_on_feed_in_tariff_credits_beside_the_premium(premium_invoice_inputs
 
     # The premium line is unchanged; HKN adds 18.11 kWh x 0.01 = 0.1811 on the same kWh.
     assert sorted(invoice.items.values_list("total_chf", flat=True)) == [Decimal("-0.19"), Decimal("-0.18")]
+
+
+def test_all_local_fixed_share_waits_for_both_publications_across_quarters(premium_invoice_inputs):
+    producer, premium = premium_invoice_inputs
+    buyer = factories.ParticipantFactory(zev=producer.zev)
+    meter = factories.MeteringPointFactory(zev=buyer.zev)
+    factories.MeteringPointAssignmentFactory(metering_point=meter, participant=buyer)
+    for reading in SPEC_READINGS:
+        MeterReading.objects.create(
+            metering_point=meter, timestamp=reading.ts, direction=ReadingDirection.IN, energy_kwh=Decimal(reading.kwh),
+        )
+    factories.flat_tariff(buyer.zev, energy_type=EnergyType.GRID, price=".276")
+    addon = factories.TariffFactory(zev=buyer.zev, energy_type=EnergyType.FEED_IN, feed_in_role=FeedInRole.ADD_ON)
+    factories.TariffPeriodFactory(tariff=addon, price_chf_per_kwh=Decimal(".02"))
+    factories.TariffFactory(
+        zev=buyer.zev, billing_mode=BillingMode.FIXED_SHARE, producer_share_percent=Decimal("50"), include_feed_in_add_ons=True,
+    )
+    preflight_invoice_generation(buyer.zev, *PERIOD)
+    invoice = generate_invoice(buyer, *PERIOD)
+    expected = sum(Decimal(r.kwh) * (Decimal(".276") + Decimal(r.rate) + Decimal(".02")) / 2 for r in SPEC_READINGS)
+    assert invoice.items.get().total_chf == expected.quantize(Decimal(".01"))
+    assert set(invoice.dynamic_evidence.values_list("source_id", flat=True)) == {
+        premium.dynamic_source_id, premium.rmp_source_id,
+    }
+
+    def local_prices():
+        return [price for _, _, price in price_slots(
+            buyer.zev, "local", "excl", QUARTER_BOUNDARY - timedelta(minutes=15),
+            QUARTER_BOUNDARY + timedelta(minutes=15),
+        )]
+
+    assert local_prices() == [Decimal(".20255"), Decimal(".19235")]
+    DynamicPricePoint.objects.filter(source=premium.rmp_source, valid_from=QUARTER_BOUNDARY).delete()
+    assert local_prices() == [Decimal(".20255"), None]
+    for path in BILLING_PATHS:
+        with pytest.raises(QuarterlyRmpMissingError) as exc:
+            bill(path, buyer)
+        assert exc.value.missing_at == QUARTER_BOUNDARY
+    assert buyer.invoices.get().pk == invoice.pk

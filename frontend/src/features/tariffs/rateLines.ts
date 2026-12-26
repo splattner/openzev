@@ -1,6 +1,6 @@
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName, bandWindow } from './bands'
-import { formatSeason, formatWeekdays } from './recurrence'
+import { bandsForDisplay, formatSeason, formatWeekdays, type BandSchedule } from './recurrence'
 import type { Translate } from '../../lib/translate'
 import { formatChf, formatChfAmount } from '../../lib/numbers'
 
@@ -10,7 +10,7 @@ export type RateLine = { applies: string, price: string, unit: string, approxima
 export type RateLineTranslate = Translate
 
 export function tariffRateUnit(series: Pick<TariffSeries, 'billing_mode'>, version: Pick<TariffVersion, 'dynamic_source' | 'periods'>): 'kWh' | 'month' | 'year' | undefined {
-    if (version.dynamic_source) return 'kWh'
+    if (version.dynamic_source || series.billing_mode === 'fixed_share') return 'kWh'
     if (series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy') {
         return version.periods.length ? 'kWh' : undefined
     }
@@ -64,11 +64,13 @@ export function kwhPriceLabel(price: string | null | undefined, t: RateLineTrans
     return price ? t('pages.tariffs.pricePerKwh', { price: formatChf(Number(price), kwhPricePrecision) }) : '—'
 }
 
-export function bandPriceFigures(periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[]): string[] {
-    return periods.map(({ price_chf_per_kwh: price }) => price ? formatChfAmount(Number(price), kwhPricePrecision) : '—')
+type PricedBand = BandSchedule & Pick<TariffPeriod, 'price_chf_per_kwh'>
+
+export function bandPriceFigures(periods: readonly PricedBand[]): string[] {
+    return bandsForDisplay(periods).map(({ price_chf_per_kwh: price }) => price ? formatChfAmount(Number(price), kwhPricePrecision) : '—')
 }
 
-export function formatBandPrices(periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[], t: RateLineTranslate): string {
+export function formatBandPrices(periods: readonly PricedBand[], t: RateLineTranslate): string {
     if (!periods.length) return t('pages.tariffs.noPeriods')
     const prices = bandPriceFigures(periods)
     const firstPricedBand = prices.findIndex(price => price !== '—')
@@ -82,7 +84,7 @@ export function formatBandPrices(periods: readonly Pick<TariffPeriod, 'price_chf
  * every hour the others leave open, so it reads `Low (NT) all other hours`;
  * an unnamed time band is called "all other hours" outright. */
 export function formatBandApplies(
-    period: TariffVersion['periods'][number],
+    period: BandSchedule & Pick<TariffPeriod, 'label'>,
     t: RateLineTranslate,
     dayNames: string[],
     monthNames: string[],
@@ -110,7 +112,7 @@ export function formatBandApplies(
  * use the same helpers as the list, so they read alike and never as raw
  * `07:00:00` / `0,1,2,3,4`. */
 export function formatBandSchedule(
-    period: Pick<TariffVersion['periods'][number], 'period_type' | 'time_from' | 'time_to' | 'weekdays' | 'months'>,
+    period: BandSchedule,
     t: RateLineTranslate,
     dayNames: string[],
     monthNames: string[],
@@ -125,6 +127,16 @@ export function formatBandSchedule(
     ].filter(Boolean).join(' · ')
 }
 
+export function fixedShareText(
+    t: RateLineTranslate, share: number | string, floor: boolean, addOns: boolean, cap: number,
+): string {
+    return [
+        t(floor ? 'pages.tariffs.shareFloored' : 'pages.tariffs.share', { share }),
+        cap > 0 && t('pages.tariffs.shareCapped', { cap }),
+        addOns && t('pages.tariffs.shareAddOns'),
+    ].filter(Boolean).join(' · ')
+}
+
 /** Display rows for tariff bands, dynamic averages, or fixed fees. */
 export function buildRateLines(
     series: TariffSeries,
@@ -135,6 +147,21 @@ export function buildRateLines(
     formatDate: (isoDate: string) => string,
 ): RateLine[] {
     const perKwh = t('pages.tariffs.rateCard.perKwh')
+    if (series.billing_mode === 'fixed_share') {
+        const summary = version.fixed_share_summary
+        const price = summary?.price_chf_per_kwh
+        const share = fixedShareText(
+            t, Number(version.producer_share_percent), version.local_zero_floor, version.include_feed_in_add_ons,
+            Number(version.grid_price_cap_percent),
+        )
+        const day = price != null && summary
+            ? t('pages.tariffs.shareMean', { date: formatDate(summary.reference_date) })
+            : t('pages.tariffs.shareUnavailable')
+        return [{
+            applies: `${share} · ${day}`, approximate: price != null,
+            price: price != null ? formatChfAmount(Number(price), kwhPricePrecision) : '—', unit: perKwh,
+        }]
+    }
     if (version.dynamic_source) {
         const summary = version.dynamic_price_summary
         if (!summary?.average_chf_per_kwh) return [{ applies: t('pages.tariffs.dynamicPriced'), price: '—', unit: perKwh }]
@@ -163,7 +190,7 @@ export function buildRateLines(
     if (series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy') {
         if (!version.periods.length) return [{ applies: t('pages.tariffs.noPeriods'), price: '', unit: '' }]
         const base = version.percentage_base_summary?.price_chf_per_kwh
-        return version.periods.map((period) => {
+        return bandsForDisplay(version.periods).map((period) => {
             const applies = formatBandApplies(period, t, dayNames, monthNames)
             if (series.billing_mode === 'energy') {
                 return {
@@ -223,8 +250,17 @@ export function nextChange(current: RateLine[], planned: RateLine[]): NextChange
     return { kind: 'prices', prices: prices.join(' / '), unit: planned[0].unit }
 }
 
+type RatePeriod = Pick<TariffPeriod, 'price_chf_per_kwh'> & Partial<Pick<TariffPeriod, 'percentage'>>
+type TariffRateInput = Pick<TariffVersion, 'fixed_price_chf'>
+    & Partial<Pick<TariffVersion, 'dynamic_source' | 'dynamic_price_summary' | 'percentage_base_summary' | 'fixed_share_summary'>>
+    & { periods: readonly RatePeriod[] }
+
 /** A multi-band row sorts by its lowest CHF rate; unknown prices stay last. */
-export function lowestTariffRate(tariff: Pick<TariffVersion, 'fixed_price_chf' | 'dynamic_source' | 'dynamic_price_summary' | 'percentage_base_summary'> & { periods: readonly Pick<TariffVersion['periods'][number], 'price_chf_per_kwh' | 'percentage'>[] }): number | null {
+export function lowestTariffRate(tariff: TariffRateInput): number | null {
+    if (tariff.fixed_share_summary) {
+        const value = tariff.fixed_share_summary.price_chf_per_kwh
+        return value == null ? null : Number(value)
+    }
     if (tariff.dynamic_source) {
         const average = tariff.dynamic_price_summary?.average_chf_per_kwh
         return average == null ? null : Number(average)

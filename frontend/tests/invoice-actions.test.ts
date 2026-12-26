@@ -30,6 +30,21 @@ describe('invoice action helpers', () => {
     })
   })
 
+  it('respects the server ID even when history is incomplete', () => {
+    const log = { id: 'a', created_at: '2026-05-08T10:30:00Z' }
+    const email_logs = [log, { ...log, id: 'b' }]
+    expect(getLatestEmailLog({ email_logs, last_email_log_id: 'a' })).toBe(log)
+    expect(getLatestEmailLog({ email_logs, last_email_log_id: 'missing' })).toBeNull()
+    expect(getLatestEmailLog({ email_logs, last_email_log_id: null })).toBeNull()
+  })
+
+  it('orders unannotated attempts by microseconds and then ID', () => {
+    const first = { id: 'c', created_at: '2026-05-08T10:30:00.000001Z' }
+    const later = { id: 'a', created_at: '2026-05-08T10:30:00.000002Z' }
+    const latest = { ...later, id: 'b' }
+    expect(getLatestEmailLog({ email_logs: [first, later, latest] })).toBe(latest)
+  })
+
   it('returns null when no email logs are present', () => {
     expect(getLatestEmailLog(null)).toBeNull()
     expect(getLatestEmailLog({} as Invoice)).toBeNull()

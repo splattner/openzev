@@ -194,7 +194,7 @@ def test_dynamic_price_matches_offsetless_csv_reading():
 
     import_csv(
         _csv("swiss.csv", f"meter_id,timestamp,energy_kwh\n{meter.meter_id},2026-07-01 12:00,10\n"),
-        zev_manager(participant.zev), zev=participant.zev,
+        zev_manager(participant.zev), zev=participant.zev, standard_interval_minutes=15,
     )
     invoice = generate_invoice(participant, date(2026, 7, 1), date(2026, 7, 31))
 
@@ -223,7 +223,7 @@ def test_mixed_sdat_and_csv_allocate_on_same_instant():
     import_sdatch(sdat_file, participant.zev, zev_manager(participant.zev))
     import_csv(
         _csv("consumption.csv", f"meter_id,timestamp,energy_kwh\n{consumption.meter_id},2026-07-01 12:00,3\n"),
-        zev_manager(participant.zev), zev=participant.zev,
+        zev_manager(participant.zev), zev=participant.zev, standard_interval_minutes=15,
     )
 
     stamps = set(MeterReading.objects.values_list("timestamp", flat=True))

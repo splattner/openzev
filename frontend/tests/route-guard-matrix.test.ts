@@ -99,8 +99,7 @@ vi.mock('../src/pages/PrivacyPage', () => ({ PrivacyPage: marker('privacy') }))
 vi.mock('../src/pages/MagicSignInPage', () => ({ MagicSignInPage: marker('sign-in') }))
 vi.mock('../src/pages/PublicInvoicePage', () => ({ PublicInvoicePage: marker('public-invoice') }))
 vi.mock('../src/pages/NotFoundPage', () => ({ NotFoundPage: marker('not-found') }))
-// Hub shells (phase 3) render their first panel; the embedded page mocks
-// above carry the markers.
+// The embedded page mocks supply the route markers.
 vi.mock('../src/pages/BillingHubPage', () => ({ BillingHubPage: marker('billing-hub') }))
 vi.mock('../src/pages/AdminOverviewHubPage', () => ({ AdminOverviewHubPage: marker('admin-overview-hub') }))
 vi.mock('../src/pages/AdminAccountsHubPage', () => ({ AdminAccountsHubPage: marker('admin-accounts-hub') }))
@@ -167,6 +166,7 @@ const MATRIX: Array<{ path: string; marker: string; allow: Record<ShellRole, boo
     { path: '/signin/example', marker: 'sign-in', allow: { admin: true, manager: true, viewer: true, participant: true, former: true, none: true } },
     { path: '/i/example?s=secret', marker: 'public-invoice', allow: { admin: true, manager: true, viewer: true, participant: true, former: true, none: true } },
     { path: '/dashboard', marker: 'dashboard', allow: { admin: true, manager: true, viewer: true, participant: true, former: false, none: false } },
+    { path: '/analysis', marker: 'dashboard', allow: { admin: true, manager: true, viewer: true, participant: true, former: false, none: false } },
     { path: '/metering/chart', marker: 'metering-chart', allow: { admin: true, manager: true, viewer: true, participant: true, former: false, none: false } },
     { path: '/metering/quality', marker: 'metering-chart', allow: { admin: true, manager: true, viewer: true, participant: false, former: false, none: false } },
     { path: '/metering/imports', marker: 'metering-chart', allow: { admin: true, manager: true, viewer: true, participant: false, former: false, none: false } },
@@ -231,6 +231,7 @@ describe('route guard matrix (tests AppRoutes, not the guard in isolation)', () 
         try {
             if (row.allow[row.role]) {
                 expect(page.shows(row.marker)).toBe(true)
+                if (row.path === '/analysis') expect(page.location()).toBe('/dashboard?tab=analysis')
                 if (row.marker !== 'home') {
                     expect(page.shows('home')).toBe(false)
                 }

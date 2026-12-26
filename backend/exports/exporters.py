@@ -1,11 +1,8 @@
-"""Per-type export definitions.
+"""Register each export type in ``EXPORT_DEFINITIONS``.
 
-The generic job lifecycle (:mod:`exports.tasks`) knows nothing about what a
-job produces. Each ``export_type`` registers one :class:`ExportDefinition`
-here — request validator, renderer, audit vocabulary (prefix, category,
-display and summaries) and download file name — and the generic entry points
-(:func:`validate_export`, :func:`render_export`) resolve it by type. New
-types also need an explicit visibility rule in :mod:`exports.scope`.
+Its ``ExportDefinition`` supplies validation, rendering, audit metadata and
+the download name. ``exports.tasks`` handles the shared job lifecycle.
+New types also need an explicit visibility rule in ``exports.scope``.
 """
 
 from collections.abc import Callable
@@ -31,6 +28,10 @@ class ExportValidationError(ExportError):
 
 class ExportNotPossibleError(ExportError):
     """The export could not be produced; ``message`` is safe to show to users."""
+
+
+class ExportRenderError(ExportNotPossibleError):
+    """An operational failure with the same user-safe export error contract."""
 
 
 @dataclass
@@ -106,12 +107,15 @@ def render_annual_statements(job) -> ExportResult:
     """
     from invoices.annual_statement_export import (
         AnnualStatementExportError,
+        AnnualStatementRenderError,
         build_annual_statements_zip,
     )
 
     year = job.params["year"]
     try:
         zip_bytes, generated_ids, omitted_ids = build_annual_statements_zip(job.zev, year)
+    except AnnualStatementRenderError as exc:
+        raise ExportRenderError(str(exc)) from None
     except AnnualStatementExportError as exc:
         raise ExportNotPossibleError(str(exc)) from None
     return ExportResult(
@@ -132,16 +136,13 @@ def _annual_statements_completed_summary(zev, params, result: ExportResult) -> s
 
 
 def validate_participant_data(zev, params: dict) -> dict:
-    from zev.models import Participant
-
+    """Normalize the ID. Job creation checks membership eligibility under lock."""
     if set(params) != {"participant_id"} or not isinstance(params["participant_id"], str):
         raise ExportValidationError("Provide exactly one participant_id.")
     try:
         participant_id = UUID(params["participant_id"])
     except ValueError:
         raise ExportValidationError("Invalid participant_id.") from None
-    if not Participant.objects.filter(pk=participant_id, zev=zev, party__zev=zev).exists():
-        raise ExportValidationError("Participant not found in this ZEV.", code="participant_unavailable")
     return {"participant_id": str(participant_id)}
 
 
