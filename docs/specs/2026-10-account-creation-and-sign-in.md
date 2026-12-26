@@ -65,7 +65,7 @@ Other ways access is *attached* to an existing account:
 | Method | Endpoint | Notes |
 |---|---|---|
 | Password | `POST /auth/token/` (`CustomTokenObtainPairView`, scope `auth_login`) | Accepts `email` (case-insensitive; an address belongs to at most one account) or `username`. Answers `{mfa_required, mfa_token, methods}` instead of a session when the account has a TOTP device or a passkey. |
-| Second factor | `POST /auth/token/mfa/` (`TokenMfaView`) | TOTP or recovery code against a 5-minute signed challenge (`mfa.MFA_CHALLENGE_TTL`). |
+| Second factor | `POST /auth/token/mfa/` (`TokenMfaView`) | TOTP or recovery code against a 5-minute signed challenge (`mfa.MFA_CHALLENGE_TTL`). An unreadable TOTP secret answers [`503 totp_unavailable`](2026-12-api-error-codes.md). |
 | Passkey | `POST /auth/passkeys/authenticate/begin/` and `…/complete/` | Passwordless, `userVerification: required`; never asks for a further factor. Sign-count regression is refused and audited. |
 | OAuth / OIDC | `POST /auth/oauth/login/<slug>/` → provider → `GET /auth/oauth/callback/<slug>/` → `POST /auth/oauth/token-exchange/` | Providers are configured by an admin (`/auth/oauth/providers/config/`). State lives 10 minutes, the exchange code 60 seconds. Linking an identity to a signed-in account: `POST /auth/oauth/link/<slug>/`; unlinking: `DELETE /auth/me/social-accounts/<id>/`. |
 | Magic link | `POST /public/magic-link/request/` and `…/consume/` (`accounts/magic_links.py`) | Reached from an invoice link. The requester never types an address; the mail goes to the address on file. Single use, 15 minutes, a new request supersedes the old one. |

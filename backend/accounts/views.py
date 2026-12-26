@@ -28,6 +28,7 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.views import TokenViewBase
 from . import email_change, magic_links, mfa, mfa_crypto, notifications
 from config.api_errors import ApiErrorSerializer
+from config.logging import Event
 from config.safe_format import render_with_fallback
 from config.cache import delete_if_value
 from .api_keys import default_api_key_expiry, generate_key
@@ -131,7 +132,7 @@ class TokenMfaView(APIView):
         request=inline_serializer("MfaChallengeRequest", fields={
             "mfa_token": serializers.CharField(), "code": serializers.CharField(),
         }),
-        responses={200: dict, 400: dict, 429: ApiErrorSerializer},
+        responses={200: dict, 400: dict, 429: ApiErrorSerializer, 503: ApiErrorSerializer},
     )
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -153,6 +154,14 @@ class TokenMfaView(APIView):
         ok, second_factor, reason = mfa.verify_mfa_code(user, code)
         if not ok or second_factor is None:
             self._record_challenge_failed(request, reason=reason or "invalid_code", user=user)
+            if reason in mfa_crypto.KEY_FAILURE_REASONS:
+                # Safe to tell apart: the challenge proves the first factor.
+                # Returned, not raised, so the audit event is not rolled back.
+                return Response({
+                    "code": "totp_unavailable",
+                    "detail": "Authenticator codes cannot be checked right now. Use a recovery code or a passkey, "
+                              "or contact an administrator.",
+                }, status=status.HTTP_503_SERVICE_UNAVAILABLE)
             return Response({"detail": "Invalid or expired code."}, status=status.HTTP_400_BAD_REQUEST)
 
         first_factor = SignInMethod(challenge.method) if challenge.method is not None else (
@@ -181,7 +190,8 @@ class TokenMfaView(APIView):
     def _record_challenge_failed(self, request, *, reason, user=None):
         # Same undifferentiated-to-the-caller philosophy as
         # CustomTokenObtainPairView._record_login_failed: the response never
-        # says which part was wrong, only the audit reason does.
+        # says which part was wrong, only the audit reason does. An unreadable
+        # TOTP secret is the exception.
         record_audit_event(
             request=request,
             action_category=AuditActionCategory.AUTH,
@@ -1128,9 +1138,10 @@ class TotpDeviceView(APIView):
         device = TotpDevice(user=request.user, from_participant_link=is_participant_link_session(request.auth))
         try:
             device.set_secret(secret)
-        except mfa_crypto.MfaNotConfigured:
+        except mfa_crypto.MfaCryptoError as exc:
+            logger.error(Event.TOTP_SETUP_FAILED, extra={"error_code": exc.reason})
             return Response(
-                {"detail": "Two-factor authentication is not available on this instance: MFA_ENCRYPTION_KEYS is not configured."},
+                {"detail": "Two-factor authentication is not available on this instance: MFA_ENCRYPTION_KEYS is missing or invalid."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         device.save()
@@ -1187,6 +1198,10 @@ class TotpEnrolConfirmView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        request=inline_serializer("TotpConfirmRequest", fields={"code": serializers.CharField()}),
+        responses={200: dict, 400: dict, 503: ApiErrorSerializer},
+    )
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         request.user = lock_current_session(request)
@@ -1195,7 +1210,12 @@ class TotpEnrolConfirmView(APIView):
             return Response({"detail": "No pending two-factor setup to confirm."}, status=status.HTTP_400_BAD_REQUEST)
 
         code = str(request.data.get("code") or "").strip()
-        ok, _reason = device.check_code(code)
+        ok, reason = device.check_code(code)
+        if reason in mfa_crypto.KEY_FAILURE_REASONS:
+            return Response({
+                "code": "totp_setup_unavailable",
+                "detail": "Authenticator codes cannot be checked right now. Start the setup again.",
+            }, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         if not ok:
             return Response({"detail": "Invalid code."}, status=status.HTTP_400_BAD_REQUEST)
 
