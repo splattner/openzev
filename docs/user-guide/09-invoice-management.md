@@ -628,6 +628,9 @@ Approval locks an invoice and signals that it has been reviewed.
 You can switch views while a single approval finishes. You’ll see a confirmation
 or error only if you stay on the same invoice or period.
 
+The day of approval becomes the invoice date and starts the payment term, so send
+the invoice soon afterwards. The dates on a draft are provisional.
+
 **Approve all** shows how many invoices were approved and explains each
 blocked draft. You can still open a draft with incomplete payment details.
 Its PDF shows a warning in place of the QR slip.

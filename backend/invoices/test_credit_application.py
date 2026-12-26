@@ -531,8 +531,10 @@ class InvoiceSerializerTests(TestCase):
         row = (row["results"] if isinstance(row, dict) else row)[0]
         self.assertEqual((row["total_chf"], row["credit_applied_chf"], row["amount_due_chf"]), ("108.10", "50.00", "58.10"))
         self.assertEqual(row["outstanding_chf"], "58.10")
+        self.assertNotIn("invoice_date", row)
         self.assertNotIn("credit_applications", row)
         detail = self.client.get(f"{INVOICES}/{self.invoice.pk}/").data
+        self.assertNotIn("invoice_date", detail)
         self.assertEqual(detail["amount_due_chf"], "58.10")
         self.assertEqual(
             [(a["credit"], a["credit_number"], a["amount_chf"], a["released_at"]) for a in detail["credit_applications"]],

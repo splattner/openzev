@@ -1,6 +1,6 @@
 """Credit notes and the correction of paid invoices (#388, ADR 0037)."""
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from unittest import mock
 
@@ -572,13 +572,21 @@ class CreditPdfTests(TestCase):
 
     def test_the_context_names_the_invoice_the_reason_and_the_vat(self):
         credit = self._credit()
+        credit.source_invoice.invoice_date = date(2026, 2, 20)
         context = build_credit_context(credit)
         self.assertIn(credit.source_invoice.invoice_number, context["credit_for_invoice"])
+        self.assertIn("20.02.2026", context["credit_for_invoice"])
         self.assertTrue(context["show_vat"])
         self.assertEqual(context["net_chf"], Decimal("100.00"))
         self.assertEqual(context["credit_number_prefix"], "CN-")
         self.assertEqual(context["credit_number_suffix"], "00001")
         self.assertEqual(context["kind_display"], "Gutschrift" if False else context["tr"]["kind_values"]["reversal"])
+
+    def test_missing_invoice_date_uses_the_swiss_creation_day_of_the_source(self):
+        credit = self._credit()
+        credit.source_invoice.invoice_date = None
+        credit.source_invoice.created_at = datetime(2026, 1, 31, 23, 30, tzinfo=timezone.utc)
+        self.assertIn("01.02.2026", build_credit_context(credit)["credit_for_invoice"])
 
     def test_no_vat_breakdown_unless_the_invoice_was_registered(self):
         invoice = _paid(self.zev, self.participant, vat_mode=VatMode.NOT_REGISTERED)

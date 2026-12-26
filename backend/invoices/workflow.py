@@ -25,6 +25,7 @@ SELECT FOR UPDATE. SQLite ignores that clause, so only PostgreSQL exercises
 the row-lock guarantee. Email delivery takes the lock after SMTP completes.
 """
 
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
@@ -130,7 +131,8 @@ def _lock_and_transition(
 def approve_invoice(invoice: Invoice) -> dict:
     """Transition draft → approved. Returns the ``before`` diff dict.
 
-    Freeze a fresh party copy and clear the PDF reference in one transaction.
+    Freeze a fresh party copy, set the invoice and due dates and clear the PDF reference
+    in one transaction.
     """
     from .document_parties import build_copy
     from .pdf import delete_stored_pdf, validate_issued_payment
@@ -142,10 +144,14 @@ def approve_invoice(invoice: Invoice) -> dict:
             storage = locked.pdf_file.storage
             stored_name = locked.pdf_file.name
             transaction.on_commit(lambda: delete_stored_pdf(storage, stored_name))
+        approved_at = timezone.now()
+        invoice_date = timezone.localdate(approved_at)
         return {
             **fields, "pdf_file": "", "pdf_status": InvoicePdfStatus.NONE,
             # Never cleared: from here on the invoice is issued (ADR 0037).
-            "approved_at": timezone.now(),
+            "approved_at": approved_at,
+            "invoice_date": invoice_date,
+            "due_date": invoice_date + timedelta(days=locked.zev.payment_term_days),
         }
 
     return _lock_and_transition(

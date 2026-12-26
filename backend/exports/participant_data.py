@@ -34,7 +34,7 @@ _INVOICE = (
     "local_sale_feed_in_chf", "subtotal_chf", "vat_rate", "vat_base_chf", "pass_through_chf",
     "vat_chf", "embedded_vat_chf", "rounding_chf", "due_rounding_chf", "total_chf",
     "credit_applied_chf", "amount_due_chf", "pdf_status", "sent_at", "approved_at",
-    "due_date", "created_at", "updated_at",
+    "invoice_date", "due_date", "created_at", "updated_at",
 )
 _CREDIT = (
     "id", "credit_number", "kind", "source_invoice_id", "amount_chf", "rounding_chf",
