@@ -22,6 +22,7 @@ from rest_framework.views import APIView
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from config.ui_notices import UiNotice, notice_data
+from accounts.emails import request_language
 from accounts.permissions import IsAdmin
 from accounts.throttling import ApiKeyRateThrottle, ImportThrottle, TransferArchiveThrottle
 from accounts.models import AppSettings, FeatureFlag, User
@@ -999,7 +1000,9 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
     def send_onboarding_link(self, request, pk=None):
         participant = self.get_object()
         try:
-            onboarding_url, live_token = send_participant_onboarding_link(participant, request.user)
+            onboarding_url, live_token = send_participant_onboarding_link(
+                participant, request.user, language=request_language(request),
+            )
         except Participant.DoesNotExist as exc:
             raise Http404 from exc
         except DjangoValidationError as exc:

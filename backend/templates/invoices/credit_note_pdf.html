@@ -94,7 +94,7 @@
                     {{ issuer.address_line1 }}{% if issuer.address_line2 %}, {{ issuer.address_line2 }}{% endif %}<br>
                     {{ issuer.postal_code }}{% if issuer.city %} {{ issuer.city }}{% endif %}<br>
                     {% endif %}
-                    {% if zev.vat_number %}VAT: {{ zev.vat_number }}{% endif %}
+                    {% if zev.vat_number %}{{ tr.vat }}: {{ zev.vat_number }}{% endif %}
                 </div>
             </div>
             <div>

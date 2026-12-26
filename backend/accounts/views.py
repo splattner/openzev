@@ -26,7 +26,7 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.views import TokenViewBase
-from . import email_change, magic_links, mfa, mfa_crypto, notifications
+from . import email_change, emails, magic_links, mfa, mfa_crypto, notifications
 from config.api_errors import ApiErrorSerializer
 from config.logging import Event
 from config.safe_format import render_with_fallback
@@ -804,10 +804,11 @@ def _release_mail_slot(key: str, nonce: str) -> None:
         logger.exception("Could not release a registration mail reservation")
 
 
-def _send_verification_email(user, token) -> None:
-    from invoices.models import EmailTemplate, EMAIL_TEMPLATE_DEFAULTS
+def _send_verification_email(user, token, *, language) -> None:
+    from invoices.models import EMAIL_TEMPLATE_DEFAULTS, REQUEST_EMAIL_DEFAULTS_IT, EmailTemplate
 
-    defaults = EMAIL_TEMPLATE_DEFAULTS["email_verification"]
+    templates = REQUEST_EMAIL_DEFAULTS_IT if language == "it" else EMAIL_TEMPLATE_DEFAULTS
+    defaults = templates["email_verification"]
     override = EmailTemplate.objects.filter(template_key="email_verification").first()
     verify_url = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={token.token}"
     context = build_verification_email_context(verify_url=verify_url)
@@ -946,7 +947,7 @@ def register(request):
     user, token, previous_ids = prepared
     try:
         # The token remains on failure so the signup can be retried immediately.
-        _send_verification_email(user, token)
+        _send_verification_email(user, token, language=emails.request_language(request))
     except Exception:
         logger.exception("Could not send a registration link")
         _release_mail_slot(key, nonce)

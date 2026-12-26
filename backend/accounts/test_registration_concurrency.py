@@ -98,7 +98,7 @@ def test_delivery_does_not_reverse_a_completed_transition(action):
     old = EmailVerificationToken.objects.create(user=user, token="old-link")
     admin = make_user("send_admin", UserRole.ADMIN)
 
-    def send(account, token):
+    def send(account, token, *, language):
         assert not connection.in_atomic_block
         assert EmailVerificationToken.objects.filter(pk=token.pk).exists()
         client = APIClient()
@@ -123,7 +123,7 @@ def test_late_delivery_cleanup_preserves_a_newer_link():
     cache.clear()
     issued = []
 
-    def send(user, token):
+    def send(user, token, *, language):
         assert not connection.in_atomic_block
         issued.append(token)
         if len(issued) == 1:

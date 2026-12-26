@@ -15,7 +15,7 @@ from invoices.annual_statement import generate_annual_statement_pdf
 from invoices.credit_pdf import CREDIT_NOTE_TEMPLATE, build_credit_context
 from invoices.engine import generate_invoice
 from invoices.models import Charge, ChargeVatTreatment, Credit, CreditKind, Invoice, InvoicePdfStatus, InvoiceStatus
-from invoices.pdf import _render_template
+from invoices.pdf import TEMPLATE_NAME, _build_template_context, _render_template
 from invoices.tasks import generate_credit_pdf_task
 from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev
 from invoices.workflow import (
@@ -335,6 +335,17 @@ class CreditApiTests(TestCase):
         mark_invoice_paid(invoice)
         invoice.refresh_from_db()
         return invoice
+
+    def test_italian_invoice_and_credit_label_the_issuer_vat_number(self):
+        self.zev.invoice_language = "it"
+        self.zev.save(update_fields=["invoice_language"])
+        invoice = self._paid_charge_invoice(taxable_amount="50.00")
+        response = self._correct(invoice, kind="reversal", reason="Wrong readings")
+        self.assertEqual(response.status_code, 201, response.data)
+        credit = invoice.credits.get()
+
+        self.assertIn("IVA: CHE-123.456.789", _render_template(TEMPLATE_NAME, _build_template_context(invoice)))
+        self.assertIn("IVA: CHE-123.456.789", _render_template(CREDIT_NOTE_TEMPLATE, build_credit_context(credit)))
 
     def test_adjustment_of_a_pass_through_only_invoice_has_no_vat(self):
         invoice = self._paid_charge_invoice()

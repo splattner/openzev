@@ -29,6 +29,7 @@ LANGS = {  # code -> (switcher label, og:locale)
 # Guide edition per page language: path, language, anchors of the two setup sections.
 GUIDE_EN = ("docs/", "en", "production-with-docker-compose", "production-on-kubernetes-helm")
 GUIDES = {
+    "it": ("docs/it/", "it", "produzione-con-docker-compose", "produzione-su-kubernetes-helm"),
     "de": ("docs/de/", "de", "produktivbetrieb-mit-docker-compose", "produktivbetrieb-auf-kubernetes-helm"),
 }
 ATTR_KEYS = ("meta_description", "lang_label", "flow_aria")

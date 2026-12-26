@@ -97,6 +97,14 @@ class VerifyEmailRecoveryTests(TransactionTestCase):
 
 
 class PasswordResetRequestTests(PasswordResetBase):
+    def test_italian_email_keeps_the_one_time_link_and_lifetime(self):
+        self.client.defaults["HTTP_ACCEPT_LANGUAGE"] = "it-CH"
+        self.request_reset()
+        message = mail.outbox[0]
+        self.assertIn("60 minuti", message.body)
+        self.assertIn("una sola volta", message.body)
+        self.assertEqual(password_reset.resolve_token(_token_from_mail(message)), self.user)
+
     def test_sends_a_link_to_an_account_with_a_password(self):
         response = self.request_reset()
 

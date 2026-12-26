@@ -11,6 +11,7 @@ on:
             - "docs/user-guide/**"
             - "mkdocs.yml"
             - "mkdocs.de.yml"
+            - "mkdocs.it.yml"
             - "scripts/site/**"
             - ".github/workflows/docs-check.yml"
 
@@ -36,5 +37,5 @@ jobs:
                   pip install -r scripts/site/requirements-docs.txt
                   mkdocs build --strict
                   mkdocs build -f mkdocs.de.yml --strict
-                  # The language selector links each chapter to the other edition.
-                  diff <(ls build/site-docs) <(ls build/site-docs-de)
+                  mkdocs build -f mkdocs.it.yml --strict
+                  python scripts/site/check_guide.py

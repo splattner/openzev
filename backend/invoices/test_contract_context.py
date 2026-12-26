@@ -347,6 +347,11 @@ class ContractPdfTariffRuleTests(TestCase):
 
         self.assertEqual(row["rate_rp"], "80.00%")
         self.assertEqual(row["unit"], "")
+        self.assertEqual(row["rate_description"], "80.00% des Netzpreises")
+        self.zev.invoice_language = "it"
+        self.assertEqual(
+            self._context()["local_tariff_rows"][0]["rate_description"], "80.00% della tariffa di rete",
+        )
 
         markup = self._markup()
         self.assertIn('<span class="amount">80.00%</span>', markup)
@@ -1018,7 +1023,7 @@ class ContractPdfRenderingTests(TestCase):
         expected_titles = {
             "de": "Teilnahmevertrag vZEV",
             "fr": "Contrat de participation vZEV",
-            "it": "Contratto di partecipazione ZEV virtuale",
+            "it": "Contratto di partecipazione al RCPv",
             "en": "vZEV Participation Agreement",
         }
         for lang, title in expected_titles.items():
@@ -1135,6 +1140,9 @@ class ContractPdfRenderingTests(TestCase):
                 "IVA",
                 "Per locatari e affittuari",
                 "disdire la partecipazione conformemente alla cifra 10",
+                "La cifra 7 del presente contratto prevede la responsabilità solidale",
+                "I proprietari fondiari sono responsabili dell’approvvigionamento",
+                "partecipano al RCP (art. 17 cpv. 2 LEne)",
             ),
             "en": (
                 "statutory requirements for common self-consumption",

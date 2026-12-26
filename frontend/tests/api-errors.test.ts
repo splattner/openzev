@@ -52,7 +52,7 @@ it.each([
     ['en', 'can’t be checked', 'recovery code', 'start the setup again'],
     ['de', 'nicht geprüft werden', 'Wiederherstellungscode', 'beginnen Sie die Einrichtung neu'],
     ['fr', 'ne peuvent pas être vérifiés', 'code de récupération', 'recommencez la configuration'],
-    ['it', 'non è possibile verificare', 'codice di recupero', 'ricomincia la configurazione'],
+    ['it', 'non è possibile verificare', 'codice di recupero', 'Annulli la configurazione e ricominci'],
 ])('explains an authenticator the server cannot check in %s', async (language, problem, signIn, setup) => {
     await i18n.changeLanguage(language)
     for (const [code, guidance] of [['totp_unavailable', signIn], ['totp_setup_unavailable', setup]]) {
@@ -66,7 +66,7 @@ it.each([
     ['en', 'Add a passkey instead'],
     ['de', 'Fügen Sie stattdessen einen Passkey hinzu'],
     ['fr', 'Ajoutez plutôt une clé d’accès'],
-    ['it', 'Aggiungi invece una passkey'],
+    ['it', 'Aggiunga invece una passkey'],
 ])('does not name the server setting when setup cannot start in %s', async (language, guidance) => {
     await i18n.changeLanguage(language)
     const message = formatApiError(failed({ code: 'totp_not_configured', detail: 'MFA_ENCRYPTION_KEYS is missing or invalid.' }))
@@ -94,7 +94,7 @@ it.each([
     ['en', 'Check your account email address before enabling these alerts.'],
     ['de', 'Prüfen Sie zuerst die E-Mail-Adresse in Ihrem Konto.'],
     ['fr', 'Vérifiez d’abord l’adresse e-mail de votre compte.'],
-    ['it', 'Verifica prima l’indirizzo e-mail del tuo account.'],
+    ['it', 'Controlli prima l’indirizzo e-mail del suo account.'],
 ])('explains a refused address for metering alerts in %s', async (language, expected) => {
     await i18n.changeLanguage(language)
     expect(formatApiError(failed({ code: 'invalid_metering_alert_email', detail: 'Check your address.' }))).toBe(expected)

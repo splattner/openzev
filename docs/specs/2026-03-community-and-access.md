@@ -914,6 +914,15 @@ the 7-day refresh token would otherwise survive it.
 
 ### 5.6c Security notification emails
 
+The app sends its selected language in `Accept-Language`, unless the caller
+supplies one. For an Italian request, including `it-CH`, the fixed email-change
+confirmation, notice to the previous address, password reset link and security
+notices use Italian. Otherwise these messages retain their English defaults.
+Each action uses its own request language, including a confirmation opened on
+another device. The security task carries the language in its context and
+defaults to English for older or requestless jobs. Editable registration and
+participant invitation emails follow [the template rules](2026-03-invoice-lifecycle-and-communication.md#74-system-email-template-management).
+
 `accounts/notifications.py`. Every change to how an account is secured emails
 that account's own address a short, fixed notice — not an editable
 `EMAIL_TEMPLATE_DEFAULTS` entry, and it cannot be turned off (a security notice
@@ -945,7 +954,7 @@ It queues `accounts.tasks.send_security_notification` (Celery; `autoretry_for`
 up the request. `django.conf.settings.EMAIL_TIMEOUT` (default 20s,
 `EMAIL_TIMEOUT` env var) bounds that server-side. The task re-reads the account
 by id at send time and sends nothing if it is gone, deactivated, or has no
-address by then. `compose(user, event, *, detail, when, ip)` is pure (no I/O),
+address by then. `compose(user, event, *, detail, when, ip, language)` is pure (no I/O),
 so its wording is unit-tested directly; `ip` comes from
 `request.audit_ip_address` (the audit middleware) and is omitted from the body
 when unknown.

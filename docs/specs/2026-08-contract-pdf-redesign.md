@@ -356,12 +356,12 @@ Content flows naturally (`break-inside: avoid` on cards/blocks); only
 | Page-1 document header | `contract_title`, `contract_date_label`; `document-number`/`document-status` markup | Brand row + ZEV name + owner address left (VAT number line when set); document label, `document_id`, issue date right |
 | Summary band | `participation_start_label`, `billing_interval_label`, `payment_terms_label` (unit resolved at render, §4.1), `vat_label`/`vat_required`/`vat_not_required`, `local_tariff_label`, `tariff_rp_unit`, `tariff_pct_line`, `tariff_none` | `.contract-summary`: `.facts-grid` 2×2 (participation start, billing interval, payment terms, VAT when liable) + dark `.tariff-card` with the first local tariff rate and exactly one tariff-type-aware hint line (percentage: `tariff_pct_line`; flat: tariff name); `—` when no local tariffs. No participant identity (lives only in clause 1), no `Details: Ziff. 5` pointer — clause 5's table carries the full tariff |
 | Clause 1 — parties | `parties_title`, `participant_label`, `owner_label`, `field_address`/`field_phone`/`field_email`, `field_meter`/`field_meter_pv`, `meter_hint`, `meter_none` | Two `.party-card`s in `.parties-grid`; `.party-name` + `.party-fact` rows; metering points as monospace `.meter-chip`s (neutral `meter_none` when none); all system-known values pre-filled |
-| Clause 2 — purpose/scope | `subject_title`, `subject_text` | Art. 16–18 EnG, Art. 14–18 EnV, Art. 17a–17c EnG; internal/external split; bilateral Manager↔participant agreements together form the vZEV framework |
-| Clause 3 — definitions | `definitions_title`, `definitions_items` (7) | `.clause-list` |
+| Clause 2 — purpose/scope | `subject_title`, `subject_text` | Swiss energy legislation, internal/external split and bilateral manager–participant agreements forming the vZEV framework |
+| Clause 3 — definitions | `definitions_title`, `definitions_items` (7) | `.clause-list`. The Italian RCPv definition cites Art. 16–18 LEne and Art. 14–18 OEn. Appendix A identifies Art. 16 para. 1 LEne and Art. 14 para. 3 OEn for connection lines and local infrastructure. |
 | Clause 4 — manager mandate | `manager_title`, `manager_text`, `manager_duties` (5) | Operational discretion vs. material decisions (consent of all participants); annual information duty |
 | Clause 5 — tariffs/billing | `agreements_title`, `local_tariff_label`/`local_tariff_unit`/`local_tariff_note`, `tariff_col_name`/`tariff_col_calc`/`tariff_col_price`, `tariff_valid_label`, `clause_tariff_rule_lead`, `clause_tariff_cap_lead`/`grid_limit_clause`/`clause_tariff_cap`, `clause_tariff_adjustment_lead`/`clause_tariff_adjustment`, `clause_billing_lead`/`clause_billing`, `reference_product_label` | `.tariff-table` (brand-deep header, right-aligned `th.num`, zebra `td.rate`, `tariff-empty` fallback, validity column); `.freetext-box` notes (`white-space: pre-line`, `overflow-wrap: anywhere`); conditional `tariff_rule` paragraph (percentage or flat, see §7), optional reference-product line, cap, notification/termination and billing paragraphs |
 | Clause 6 — metering/allocation | `metering_title`, `metering_text` | Per-interval pro-rata allocation (mirrors `allocation/split.py`); exported surplus pro rata to the production plants |
-| Clause 7 — liability | `liability_title`, `liability_text` | Solidary liability (Art. 17 EnG), internal recourse, no minimum-energy entitlement, force majeure, universal-service guarantee |
+| Clause 7 — liability | `liability_title`, `liability_text` | Solidary liability under clause 7, internal recourse, no minimum-energy entitlement, force majeure, universal-service guarantee |
 | Clause 8 — entry/exit | `membership_title`, `membership_text` | Statutory common-self-consumption conditions at the place of production; grid operator's assessment/registration process decisive; own grid connection retained |
 | Clause 9 — data protection | `privacy_title`, `privacy_text` | Controller, purposes, statutory retention, FADP rights; points to the binding Appendix B below |
 | Clause 10 — duration | `duration_title`, `duration_text` | Owners' two-month route subject to the grid-operator mutation process; tenants under mandatory tenancy law; exit effective only once the metering/supply arrangement is implemented |
@@ -467,6 +467,8 @@ Rules and in-place updates:
   etc.; the document-header VAT label uses `vat_label`; the German
   `owner_label` reads "vZEV-Verantwortlicher" (typed variants in the other
   three locales).
+- The Italian appendix refers to clause 7 for joint liability and the universal-service guarantee.
+  It cites Art. 17 para. 2 EnG for the landowners’ responsibility to supply participating tenants.
 - **Derived keys (not in the dict).** At render time the `tr` copy used by the
   template additionally receives `payment_terms_unit` (singular/plural from
   `zev.payment_term_days`, §4.1) and `privacy_retention_rows` (zipped

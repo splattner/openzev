@@ -140,6 +140,15 @@ class TeamTests(TestCase):
         self.assertNotIn("API-Schlüssel", mail.outbox[-1].body)
         self.assertEqual(current.get(BASE).status_code, 200)
 
+    def test_italian_team_notice_names_the_team_and_explains_revocation(self):
+        response = self.lead_api.post(self.members, {"email": self.staff.email}, HTTP_ACCEPT_LANGUAGE="it-CH")
+        self.assertTrue(response.data["email_sent"])
+        notice = mail.outbox[-1]
+        self.assertIn("team «Agency»", notice.body)
+        self.assertIn("Le chiavi API", notice.body)
+        self.assertIn("non sono più validi", notice.body)
+        self.assertIn("Account → Team", notice.body)
+
     def test_member_can_leave_only_their_own_membership_with_audit_across_communities(self):
         self.grant()
         other = create_managed_zev(name="East")

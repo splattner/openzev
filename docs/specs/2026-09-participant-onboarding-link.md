@@ -475,7 +475,9 @@ alongside `onboarding_url`, which the Participants page shows under the link
   username/password pair on the Participants page.
 - Admin console email templates: `participant_invitation` tab replaced by
   `participant_onboarding`, with `{link_url}` instead of
-  `{username}`/`{temporary_password}`.
+  `{username}`/`{temporary_password}`. The default uses Italian for an Italian
+  request and English otherwise. A saved global override takes precedence
+  regardless of the sender’s language or the community’s invoice language.
 
 ## 7. Audit
 

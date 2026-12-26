@@ -533,8 +533,11 @@ openZEV uses eight email templates.
 
 The sign-in link, the two access emails and the document email are sent in each community's invoice
 language until you save your own text, which then replaces all four languages.
-Team invitations follow the sender’s browser language by default. One custom
-template replaces all four translations.
+Team invitations use the sender’s app language. Participant invitations and registration
+verification emails default to Italian when the sender uses openZEV in Italian and to English
+otherwise. A custom template replaces all translations of that message. The editor shows the
+English default. Password resets, email changes and security notices also use the app language
+of the person making the request (Italian or English fallback). These notices have fixed text.
 
 The **Sign-in Link Email** is the one template whose recipient never sees a copy
 of anything else you send — it exists only to carry `{link_url}`. If your edit

@@ -297,6 +297,14 @@ class RegistrationTests(TestCase):
 		self.assertEqual(user.email_verification_tokens.count(), 1)
 		self.assertEqual(len(mail.outbox), 1)
 
+	def test_register_italian_verification_link(self):
+		response = APIClient().post(
+			"/api/v1/auth/register/", {"email": "verifica@example.com"}, format="json", HTTP_ACCEPT_LANGUAGE="it-CH",
+		)
+		self.assertEqual(response.status_code, 201)
+		self.assertIn("/verify-email?token=", mail.outbox[-1].body)
+		self.assertIn("24 ore", mail.outbox[-1].body)
+
 	def test_register_unsafe_template_uses_the_default_verification_link(self):
 		EmailTemplate.objects.create(
 			template_key="email_verification", subject="Verify", body="{verify_url.__class__}",

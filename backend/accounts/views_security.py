@@ -113,7 +113,7 @@ class EmailChangeRequestView(APIView):
         token = email_change.issue_token(user, new_email)
         confirm_url = f"{settings.FRONTEND_URL.rstrip('/')}/confirm-email-change?token={token}"
         try:
-            emails.send_email_change_confirmation(new_email, confirm_url)
+            emails.send_email_change_confirmation(new_email, confirm_url, language=emails.request_language(request))
         except Exception:
             logger.exception("Could not send the email-change confirmation for user %s", user.pk)
             _audit(
@@ -169,7 +169,7 @@ class EmailChangeConfirmView(APIView):
                 return invalid
             revoke_sessions(locked)
 
-        emails.send_email_change_notice(old_email, new_email)
+        emails.send_email_change_notice(old_email, new_email, language=emails.request_language(request))
         _audit(
             request, "auth.email_change.confirmed", locked,
             f"Changed the email address of {old_email} to {new_email}.",
@@ -216,7 +216,7 @@ class PasswordResetRequestView(APIView):
 
         reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={password_reset.issue_token(user)}"
         try:
-            emails.send_password_reset_link(user.email, reset_url)
+            emails.send_password_reset_link(user.email, reset_url, language=emails.request_language(request))
         except Exception:
             logger.exception("Could not send the password-reset link for user %s", user.pk)
             _release_mail_slot(key, nonce)

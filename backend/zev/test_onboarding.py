@@ -112,6 +112,20 @@ class SendOnboardingLinkServiceTests(TestCase):
         participant.refresh_from_db()
         self.assertFalse(participant.user.has_usable_password())
 
+    def test_italian_invitation_preserves_the_reusable_link_and_expiry(self):
+        participant = Participant.objects.create(
+            zev=self.zev, first_name="Ada", last_name="Rossi",
+            email="ada@example.com", valid_from=date(2026, 1, 1),
+        )
+        url, token = send_participant_onboarding_link(participant, self.owner, language="it")
+        message = mail.outbox[-1]
+        self.assertIn(self.zev.name, message.subject)
+        self.assertIn(participant.full_name, message.body)
+        self.assertIn(url, message.body)
+        self.assertIn("riutilizzare", message.body)
+        self.assertIn("il link non è più valido", message.body)
+        self.assertIn(format_expiry_date(token.expires_at), message.body)
+
     def test_custom_template_uses_every_send_time_field(self):
         participant = Participant.objects.create(
             zev=self.zev, first_name="All", last_name="Fields",
@@ -123,7 +137,7 @@ class SendOnboardingLinkServiceTests(TestCase):
             body="{participant_name}|{inviter_name}|{zev_name}|{link_url}|{expiry_date}",
         )
 
-        url, token = send_participant_onboarding_link(participant, self.owner)
+        url, token = send_participant_onboarding_link(participant, self.owner, language="it")
 
         expected = "|".join(
             [

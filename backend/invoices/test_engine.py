@@ -256,6 +256,14 @@ class InvoiceEngineTests(TestCase):
         self.assertEqual(fixed_items["Metering operation fee (4 Messpunkt-Monate)"].total_chf, Decimal("12.00"))
         self.assertEqual(fixed_items["Metering annual levy (4 monatliche Raten pro Messpunkt)"].total_chf, Decimal("40.00"))
 
+        # Two months across two meters, not four months for each meter.
+        self.zev.invoice_language = "it"
+        self.zev.save(update_fields=["invoice_language"])
+        invoice = generate_invoice(self.participant, date(2026, 3, 1), date(2026, 4, 30))
+        descriptions = set(invoice.items.filter(unit="month").values_list("description", flat=True))
+        self.assertIn("Metering operation fee (4 mensilità complessive per i punti di misura)", descriptions)
+        self.assertIn("Metering annual levy (4 rate mensili complessive per i punti di misura)", descriptions)
+
     def test_deactivating_a_meter_does_not_rewrite_a_past_periods_fee(self):
         """Regression for #408.
 

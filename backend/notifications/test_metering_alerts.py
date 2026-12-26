@@ -316,6 +316,18 @@ class MeteringAlertTests(TestCase):
         for sensitive in [self.point.meter_id, self.zev.name, self.manager.email, self.c.participant.full_name]:
             self.assertNotIn(sensitive, message.body)
 
+    def test_italian_alert_uses_invoice_language_and_explains_opt_out(self):
+        self.zev.invoice_language = "it"
+        self.zev.save(update_fields=["invoice_language"])
+        self.opt_in()
+        self.scan()
+        message = mail.outbox[0]
+        self.assertIn("Giorni senza letture", message.subject)
+        self.assertIn("Punti di misura interessati: 1", message.body)
+        self.assertIn("sommati per punto di misura: 27", message.body)
+        self.assertIn("Apra Qualità dei dati", message.body)
+        self.assertIn("disattivare", message.body)
+
     def test_revocation_between_commit_and_delivery_skips_mail(self):
         self.opt_in()
         with self.captureOnCommitCallbacks(execute=True):
