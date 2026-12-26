@@ -19,7 +19,10 @@ the process generation (see ``ZevConfig.ready``).
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from django.core.exceptions import PermissionDenied
@@ -35,6 +38,26 @@ from .models import MANAGING_ROLES, Participant, Party, Team, TeamMembership, Ze
 
 _CACHE_ATTR = "_zev_access_cache"
 _generation = object()
+
+
+@dataclass(slots=True)
+class _AuditPaths:
+    managed: dict[uuid.UUID, list] = field(default_factory=dict)
+    viewed: dict[uuid.UUID, list] = field(default_factory=dict)
+    fallback: dict | None = None
+
+
+_audit_authority: ContextVar[dict[int, _AuditPaths] | None] = ContextVar("zev_audit_authority", default=None)
+
+
+@contextmanager
+def audit_access_scope():
+    """Wrap authorization and audit together for one operation outside HTTP.
+
+    Requests and individual MCP tool calls already open their own scope.
+    """
+    with _audit_authority.set(defaultdict(_AuditPaths)):
+        yield
 
 
 def bump_generation(**_kwargs) -> None:
@@ -78,18 +101,42 @@ def _team_source(pk, name, role, party_role=None):
 
 
 def audit_teams(user, zev):
-    """Use the authority seen at authorization, even when the write just revoked it."""
+    """Use the scoped authorization paths, or current grants outside a scope."""
     if not _is_account(user) or user.is_admin:
         return []
-    memo = getattr(user, _CACHE_ATTR, {})
-    if "via_teams" not in memo or memo["day"] != _today():
-        # Re-reading the cache can discard the team paths just loaded.
-        memo = _grant_memo(user)
-    return memo["via_teams"].get(_zev_id(zev), [])
+    authority = _audit_authority.get()
+    zev_id = _zev_id(zev)
+    if authority is None:
+        return _grant_memo(user)["via_teams"].get(zev_id, [])
+
+    # A direct-only management decision also takes precedence over a later read.
+    paths = authority[user.pk]
+    if zev_id in paths.managed:
+        return paths.managed[zev_id]
+    if zev_id in paths.viewed:
+        return paths.viewed[zev_id]
+
+    # Team administration can emit several events without a ZEV check.
+    if paths.fallback is None:
+        paths.fallback = _grant_memo(user)["via_teams"]
+    return paths.fallback.get(zev_id, [])
 
 
-def _grant_sets(user) -> tuple[frozenset, frozenset]:
-    return _grant_memo(user)["grants"]
+def _grant_ids(user, *, for_management: bool, zev_id=None) -> frozenset:
+    memo = _grant_memo(user)
+    managed, viewable = memo["grants"]
+    ids = managed if for_management else viewable
+    if (authority := _audit_authority.get()) is not None:
+        # A single-object check authorizes only its target. A queryset
+        # filter uses the whole returned set, which can span several ZEVs.
+        paths = authority[user.pk]
+        checked = paths.managed if for_management else paths.viewed
+        sources = memo["via_teams"]
+        if zev_id is None:
+            checked.update((pk, sources.get(pk, [])) for pk in ids)
+        elif zev_id in ids:
+            checked[zev_id] = sources.get(zev_id, [])
+    return ids
 
 
 def _grant_memo(user) -> dict:
@@ -211,6 +258,9 @@ class AccountRelationshipsChanged(Exception):
 
 def refresh_write_access(user, zev=None) -> None:
     """Reload actor authority and ZEV state after lock waits."""
+    authority = _audit_authority.get()
+    if authority is not None:
+        authority.pop(user.pk, None)
     invalidate(user)
     try:
         user.refresh_from_db(fields=["role", "is_superuser", "is_active"])
@@ -275,12 +325,12 @@ def keeping_a_manager(*zevs, account=None):
 
 def managed_zev_ids(user) -> frozenset:
     """ZEVs the account manages: an active ``manager`` grant, or a managing role."""
-    return _grant_sets(user)[0] if _is_account(user) else frozenset()
+    return _grant_ids(user, for_management=True) if _is_account(user) else frozenset()
 
 
 def viewable_zev_ids(user) -> frozenset:
     """ZEVs the account may view: any active grant, or a managing role."""
-    return _grant_sets(user)[1] if _is_account(user) else frozenset()
+    return _grant_ids(user, for_management=False) if _is_account(user) else frozenset()
 
 
 def live_participant_q(prefix: str = "") -> Q:
@@ -317,16 +367,21 @@ def _zev_id(zev):
         return None
 
 
-def can_manage(user, zev) -> bool:
+def _can_access(user, zev, *, for_management: bool) -> bool:
     if not _is_account(user):
         return False
-    return user.is_admin or _zev_id(zev) in managed_zev_ids(user)
+    if user.is_admin:
+        return True
+    zev_id = _zev_id(zev)
+    return zev_id is not None and zev_id in _grant_ids(user, for_management=for_management, zev_id=zev_id)
+
+
+def can_manage(user, zev) -> bool:
+    return _can_access(user, zev, for_management=True)
 
 
 def can_view(user, zev) -> bool:
-    if not _is_account(user):
-        return False
-    return user.is_admin or _zev_id(zev) in viewable_zev_ids(user)
+    return _can_access(user, zev, for_management=False)
 
 
 def active_grants(user):

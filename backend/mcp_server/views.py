@@ -23,6 +23,7 @@ from accounts.permissions import HasZevReadAccess
 from accounts.throttling import ApiKeyRateThrottle
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
+from zev.access import audit_access_scope
 
 from .authentication import McpApiKeyAuthentication
 from .protocol import (
@@ -224,6 +225,7 @@ class McpView(APIView):
     def _method_tools_list(self, request, params: dict) -> dict:
         return {"tools": [tool.descriptor() for tool in TOOLS.values()]}
 
+    @audit_access_scope()
     def _method_tools_call(self, request, params: dict) -> dict:
         tool_name = params.get("name")
         arguments = params.get("arguments") or {}
@@ -284,7 +286,9 @@ class McpView(APIView):
 
     def _audit_tool_call(self, request, tool, arguments, api_key, ctx, *, status, duration_ms, outcome_suffix):
         user = request.user
-        zev = self._resolve_zev_for_audit(arguments.get("zev_id"), user)
+        # Recheck visibility without replacing the paths that authorized the tool.
+        with audit_access_scope():
+            zev = self._resolve_zev_for_audit(arguments.get("zev_id"), user)
         summary = f"{tool.name} called via MCP by {user.email or user.username}{outcome_suffix}"
         record_audit_event(
             request=request,

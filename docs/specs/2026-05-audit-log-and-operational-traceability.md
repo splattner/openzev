@@ -447,6 +447,14 @@ With [workload metrics](2026-09-observability-logging-and-metrics.md#73-workload
 enabled, the middleware also times the response using only method, status
 and resolved view name as labels.
 
+The middleware uses `zev.access.audit_access_scope` to keep team attribution
+within one request. Each MCP tool call opens its own scope within that
+request. The scope ends on return or exception, even if another request
+reuses the same user object or client request ID.
+Outside HTTP, callers that need authorization-time attribution must wrap
+both the check and the audit in `with zev.access.audit_access_scope():`.
+Without a scope, `audit_teams` uses the current access memo.
+
 IP selection follows DRF's throttle identity hop selection. Empty, invalid, or
 scoped IPv6 addresses are stored as `NULL`; scoped IPv6 is excluded because
 PostgreSQL's `inet` type cannot store zone identifiers. The default is zero
@@ -481,8 +489,14 @@ truncated to their column limits); database failures propagate so the
 surrounding transaction rolls back. The audit write is never silently dropped.
 
 **Team attribution.** For a ZEV event the actor remains the individual.
-`record_audit_event` adds `via_teams` with the applicable team paths to
-this community at authorization, even when revoking one's own access.
+`record_audit_event` adds `via_teams` for the actor's applicable team
+paths to this community. Within an audit scope, each actor and ZEV retain
+the paths from the last successful management check or, in its absence,
+the last successful view check. These paths survive Swiss midnight,
+revocation and cache invalidation.
+A post-lock authority refresh discards the preliminary check. Without a
+ZEV access check, the first audit lookup supplies the paths for that actor
+in the scope. Permission checks continue to evaluate current access.
 The usual 20-entry list cap applies to this metadata. Access offers,
 acceptances, withdrawals and departures each have an instance event and
 a copy scoped only to the requesting ZEV. Team and roster changes emit

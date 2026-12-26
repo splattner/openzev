@@ -172,8 +172,21 @@ Grant events retain `zev_access.*` and carry team identity. Team deletion
 records revocation of each unended grant in the same transaction. Role assignment
 carries `manager_team`. ZEV events preserve the actor and applicable
 `via_teams` at authorization, including overlapping grants and self-revocation.
-If the cache generation or Swiss date changes during lookup, the audit
-keeps the paths it loaded. The next grant check revalidates access.
+Each request or individual MCP tool call keeps the team paths for each
+actor and ZEV, including an empty result for direct access. A successful
+`can_manage` or `can_view` check records only the requested ZEV.
+`managed_zev_ids` and `viewable_zev_ids` record the ZEVs they return.
+The last successful management check takes precedence over reads of
+the same ZEV. Otherwise the last successful view check supplies the paths.
+For ZEVs without either check, team administration uses the first audit
+lookup for the actor. `refresh_write_access` discards preliminary paths
+after lock waits.
+
+Within a scope, the audit keeps the loaded paths if the cache generation
+or Swiss date changes during lookup or between authorization and audit.
+The next grant check revalidates access. Outside HTTP, wrap the check and
+audit together in `audit_access_scope()` to retain paths across changes.
+Without a scope the audit uses the current access memo.
 The standard audit limit retains 20 paths and an omitted-count marker.
 
 Manager notifications include current members once per account. Transfer
@@ -236,7 +249,13 @@ Do not reset permanent independent-login protection.
 `zev/test_teams.py` exercises database constraints, visibility, independent
 administration, union, revocation, audit attribution and rollback, party roles,
 invitations, notices, self-removal, disabled communities, consent and participant
-protection. PostgreSQL tests cover team deletion
+protection. Two midnight regressions cover a team manager revoking a
+direct viewer grant and a team viewer creating an analytics token.
+Other tests cover invalidation during lookup, revocation during archive
+export, post-lock attribution, the first audit lookup, explicit scopes
+outside HTTP, isolation between ZEVs for single and bulk checks, and
+cleanup on request completion or exception.
+PostgreSQL tests cover team deletion
 versus direct revocation, relationship discovery during roster removal
 and authority lost while waiting. The migration regression preserves
 manager and viewer grants across the schema upgrade. Backup tests cover full round trip, live
