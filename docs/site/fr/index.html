@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Facturation de l’électricité pour RCP et RCPv | openZEV</title>
-<meta name="description" content="Logiciel libre de facturation pour les RCP et RCPv en Suisse. openZEV répartit l’électricité solaire et génère les QR-factures sur votre serveur.">
+<meta name="description" content="openZEV est un logiciel libre de facturation pour les RCP et RCPv en Suisse. Importez les relevés, fixez les tarifs et créez les QR-factures sur votre serveur.">
 <meta name="robots" content="max-image-preview:large">
 <link rel="canonical" href="https://www.openzev.ch/fr/">
 <link rel="alternate" hreflang="de" href="https://www.openzev.ch/">
@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="openZEV">
 <meta property="og:title" content="Facturation de l’électricité pour RCP et RCPv | openZEV">
-<meta property="og:description" content="Logiciel libre de facturation pour les RCP et RCPv en Suisse. openZEV répartit l’électricité solaire et génère les QR-factures sur votre serveur.">
+<meta property="og:description" content="openZEV est un logiciel libre de facturation pour les RCP et RCPv en Suisse. Importez les relevés, fixez les tarifs et créez les QR-factures sur votre serveur.">
 <meta property="og:url" content="https://www.openzev.ch/fr/">
 <meta property="og:locale" content="fr_CH">
 <meta property="og:locale:alternate" content="de_CH">
@@ -28,7 +28,7 @@
 <meta property="og:image:alt" content="openZEV — Facturer l’électricité en RCP ou RCPv">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Facturation de l’électricité pour RCP et RCPv | openZEV">
-<meta name="twitter:description" content="Logiciel libre de facturation pour les RCP et RCPv en Suisse. openZEV répartit l’électricité solaire et génère les QR-factures sur votre serveur.">
+<meta name="twitter:description" content="openZEV est un logiciel libre de facturation pour les RCP et RCPv en Suisse. Importez les relevés, fixez les tarifs et créez les QR-factures sur votre serveur.">
 <meta name="twitter:image" content="https://www.openzev.ch/assets/preview-fr.png">
 <meta name="twitter:image:alt" content="openZEV — Facturer l’électricité en RCP ou RCPv">
 <script type="application/ld+json">
@@ -38,7 +38,7 @@
   "url": "https://www.openzev.ch/fr/",
   "name": "Facturation de l’électricité pour RCP et RCPv | openZEV",
   "inLanguage": "fr-CH",
-  "description": "Logiciel libre de facturation pour les RCP et RCPv en Suisse. openZEV répartit l’électricité solaire et génère les QR-factures sur votre serveur.",
+  "description": "openZEV est un logiciel libre de facturation pour les RCP et RCPv en Suisse. Importez les relevés, fixez les tarifs et créez les QR-factures sur votre serveur.",
   "image": "https://www.openzev.ch/assets/screens/fr-flow.png",
   "isPartOf": {
     "@type": "WebSite",
@@ -50,7 +50,7 @@
     "@type": "SoftwareSourceCode",
     "@id": "https://www.openzev.ch/#openzev",
     "name": "openZEV",
-    "description": "Avec openZEV, vous facturez à chaque ménage sa part d’électricité solaire et ses prélèvements sur le réseau. Ce logiciel libre fonctionne sur votre serveur et établit les QR-factures suisses à partir des relevés et des tarifs.",
+    "description": "openZEV est une application web libre pour les RCP en Suisse. Vous importez les relevés et fixez les tarifs. L’application calcule le coût de l’électricité solaire et du réseau pour chaque ménage et établit sa QR-facture.",
     "codeRepository": "https://github.com/splattner/openzev",
     "license": "https://github.com/splattner/openzev/blob/main/LICENCE.md"
   },
@@ -89,7 +89,8 @@
   <div class="intro">
     <div>
       <h1>Facturer l’électricité <span>en RCP ou RCPv</span></h1>
-      <p>Avec openZEV, vous facturez à chaque ménage sa part d’électricité solaire et ses prélèvements sur le réseau. Ce logiciel libre fonctionne sur votre serveur et établit les QR-factures suisses à partir des relevés et des tarifs.</p>
+      <p>openZEV est une application web libre pour les RCP en Suisse. Vous importez les relevés et fixez les tarifs. L’application calcule le coût de l’électricité solaire et du réseau pour chaque ménage et établit sa QR-facture.</p>
+      <p class="note">L’application fonctionne sur votre serveur. Le projet ne fournit pas d’hébergement.</p>
     </div>
     <nav class="guide" aria-labelledby="guide-title">
       <h2 id="guide-title">
@@ -120,7 +121,7 @@
     <div class="section-intro">
       <h2>La première facturation</h2>
       <div>
-        <p>En Suisse, un regroupement dans le cadre de la consommation propre (RCP) a besoin des relevés de l’installation solaire et de chaque ménage. Pour un RCP virtuel (RCPv), le gestionnaire de réseau fournit les courbes de charge des points de mesure concernés.</p>
+        <p>Un regroupement dans le cadre de la consommation propre (RCP) a besoin des relevés de l’installation solaire et de chaque ménage. Dans un RCP virtuel (RCPv), le gestionnaire de réseau fournit les courbes de charge de chaque point de mesure. Pour la facturation, openZEV ne relève pas directement les compteurs.</p>
         <p class="note">Le manuel en anglais utilise les sigles ZEV pour le RCP et vZEV pour le RCPv.</p>
       </div>
     </div>
@@ -128,8 +129,8 @@
     <ol class="steps" role="list">
       <li>
         <div>
-          <h3>Points de mesure et dates d’emménagement</h3>
-          <p>Les dates d’attribution déterminent à qui facturer la consommation. Si l’attribution prend fin le 31 mars, cette journée est encore facturée au ménage sortant. La nouvelle attribution commence le 1er avril.</p>
+          <h3>Gérer les déménagements</h3>
+          <p>Vous associez chaque point de mesure à un ménage pour une période donnée. Si l’attribution prend fin le 31 mars, cette journée est encore facturée au ménage sortant. Le nouveau ménage paie dès le 1er avril.</p>
           <p>La QR-facture nécessite un IBAN et les adresses complètes de l’émetteur et du destinataire.</p>
           <div class="links">
             <a href="../docs/03-participant-management/#adding-a-participant" hreflang="en">Ajouter les membres</a>
@@ -140,19 +141,20 @@
       </li>
       <li>
         <div>
-          <h3>Vérifier les données de mesure</h3>
-          <p>Vous pouvez prévisualiser les fichiers CSV et Excel (.xlsx) avant l’importation. openZEV importe directement les fichiers SDAT-CH. La consommation et la production doivent être mesurées au même pas de temps, par exemple toutes les 15 minutes, sur toute la période de facturation.</p>
-          <p>openZEV n’estime pas les valeurs manquantes. Une lacune peut donc modifier le montant facturé.</p>
+          <h3>Importer et vérifier les relevés</h3>
+          <p>Vous pouvez prévisualiser les fichiers CSV et Excel (.xlsx) avant de confirmer l’importation. openZEV importe les fichiers SDAT-CH contenant des mesures validées (E66) dès leur envoi.</p>
+          <p>La production et la consommation doivent être mesurées au même pas de temps, par exemple toutes les 15 minutes. openZEV signale les lacunes par point de mesure sans estimer les valeurs manquantes.</p>
           <div class="links">
-            <a href="../docs/05-metering-import/#file-format" hreflang="en">Consulter le format des fichiers</a>
-            <a href="../docs/06-metering-analysis/#data-quality-view" hreflang="en">Repérer les lacunes par point de mesure</a>
+            <a href="../docs/05-metering-import/#file-format" hreflang="en">Formats CSV et Excel</a>
+            <a href="../docs/05-metering-import/#sdat-ch-format" hreflang="en">Importer un fichier SDAT-CH</a>
+            <a href="../docs/06-metering-analysis/#data-quality-view" hreflang="en">Repérer les lacunes</a>
           </div>
         </div>
       </li>
       <li class="illustrated">
         <div>
           <h3>Répartir l’électricité solaire</h3>
-          <p>Pour chaque intervalle, openZEV répartit l’électricité solaire disponible au prorata de la consommation. Il applique les tarifs en vigueur à ce moment-là pour l’électricité solaire, les prélèvements sur le réseau et l’injection.</p>
+          <p>Vous fixez les tarifs de l’électricité solaire, des prélèvements sur le réseau et de l’injection. À chaque intervalle, openZEV répartit l’électricité solaire disponible au prorata de la consommation et applique les tarifs en vigueur à ce moment-là.</p>
           <p>En un quart d’heure, le RCP consomme 4 kWh et en produit 3. Un ménage qui consomme 2 kWh représente la moitié de la demande. Sa part d’électricité solaire est donc de 1,5 kWh. Les 0,5 kWh restants proviennent du réseau.</p>
           <div class="links">
             <a href="../docs/08-billing-allocation-explained/" hreflang="en">Voir le détail du calcul</a>
@@ -169,9 +171,9 @@
       </li>
       <li class="illustrated">
         <div>
-          <h3>Vérifier et valider les factures</h3>
-          <p>Pour la période choisie, openZEV crée un projet de facture par membre. Avant validation, vous pouvez corriger les relevés ou les tarifs et recalculer la facture.</p>
-          <p>Une fois validées, les factures peuvent être téléchargées au format PDF ou envoyées par e-mail. En cas de paiement partiel, openZEV affiche le solde dû.</p>
+          <h3>Valider et envoyer les factures</h3>
+          <p>Vous vérifiez le projet de facture de chaque membre. Si vous corrigez un relevé ou un tarif, vous pouvez recalculer la facture. Une fois validée, elle peut être téléchargée au format PDF ou envoyée par e-mail.</p>
+          <p>openZEV n’encaisse pas les paiements. Vous enregistrez les montants reçus, même en cas de paiement partiel, et voyez le solde dû.</p>
           <div class="links">
             <a href="../docs/09-invoice-management/#reviewing-invoices" hreflang="en">Vérifier les projets de facture</a>
             <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Enregistrer un paiement</a>
@@ -186,6 +188,18 @@
         </a>
       </li>
     </ol>
+  </section>
+
+  <section class="section-intro participants">
+    <h2>Ce que voient les membres</h2>
+    <div>
+      <p>Dans son espace personnel, chaque membre peut consulter ses relevés et télécharger ses factures et décomptes annuels. Les factures des autres ménages restent confidentielles.</p>
+      <div class="links">
+        <a href="../docs/03-participant-management/#participant-account-access" hreflang="en">Inviter les membres</a>
+        <a href="../docs/09-invoice-management/#participant-view-my-documents" hreflang="en">Consulter ses documents</a>
+        <a href="../docs/09-invoice-management/#reports-annual-report-statements-and-tax-overviews" hreflang="en">Établir les décomptes annuels</a>
+      </div>
+    </div>
   </section>
 
   <section id="quickstart" class="install">

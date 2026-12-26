@@ -45,6 +45,11 @@ GUIDE_ANCHORS = {
         "de": "dateiformat",
         "it": "formato-del-file",
     },
+    "sdat": {
+        "en": "sdat-ch-format",
+        "de": "sdat-ch-format",
+        "it": "formato-sdat-ch",
+    },
     "quality": {
         "en": "data-quality-view",
         "de": "ansicht-datenqualität",
@@ -64,6 +69,21 @@ GUIDE_ANCHORS = {
         "en": "recording-payments",
         "de": "zahlungen-erfassen",
         "it": "registrazione-dei-pagamenti",
+    },
+    "invite": {
+        "en": "participant-account-access",
+        "de": "kontozugang-für-teilnehmer",
+        "it": "accesso-del-partecipante-allaccount",
+    },
+    "documents": {
+        "en": "participant-view-my-documents",
+        "de": "ansicht-für-teilnehmer-meine-dokumente",
+        "it": "vista-del-partecipante-in-i-miei-documenti",
+    },
+    "reports": {
+        "en": "reports-annual-report-statements-and-tax-overviews",
+        "de": "berichte-jahresbericht-jahresabrechnungen-und-steuerübersichten",
+        "it": "rapporti-e-conteggi-annuali",
     },
     "demo": {
         "en": "demo-and-local-development",

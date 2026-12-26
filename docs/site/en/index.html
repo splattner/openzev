@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Electricity billing for Swiss ZEVs and vZEVs | openZEV</title>
-<meta name="description" content="openZEV is open-source billing software for Swiss ZEVs and vZEVs. It splits solar and grid electricity by household and creates Swiss QR-bills on your server.">
+<meta name="description" content="openZEV is open-source billing software for Swiss ZEVs and vZEVs. Import readings, set tariffs and issue Swiss QR-bills on your own server.">
 <meta name="robots" content="max-image-preview:large">
 <link rel="canonical" href="https://www.openzev.ch/en/">
 <link rel="alternate" hreflang="de" href="https://www.openzev.ch/">
@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="openZEV">
 <meta property="og:title" content="Electricity billing for Swiss ZEVs and vZEVs | openZEV">
-<meta property="og:description" content="openZEV is open-source billing software for Swiss ZEVs and vZEVs. It splits solar and grid electricity by household and creates Swiss QR-bills on your server.">
+<meta property="og:description" content="openZEV is open-source billing software for Swiss ZEVs and vZEVs. Import readings, set tariffs and issue Swiss QR-bills on your own server.">
 <meta property="og:url" content="https://www.openzev.ch/en/">
 <meta property="og:locale" content="en_CH">
 <meta property="og:locale:alternate" content="de_CH">
@@ -28,7 +28,7 @@
 <meta property="og:image:alt" content="openZEV — Electricity billing for ZEVs and vZEVs">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Electricity billing for Swiss ZEVs and vZEVs | openZEV">
-<meta name="twitter:description" content="openZEV is open-source billing software for Swiss ZEVs and vZEVs. It splits solar and grid electricity by household and creates Swiss QR-bills on your server.">
+<meta name="twitter:description" content="openZEV is open-source billing software for Swiss ZEVs and vZEVs. Import readings, set tariffs and issue Swiss QR-bills on your own server.">
 <meta name="twitter:image" content="https://www.openzev.ch/assets/preview-en.png">
 <meta name="twitter:image:alt" content="openZEV — Electricity billing for ZEVs and vZEVs">
 <script type="application/ld+json">
@@ -38,7 +38,7 @@
   "url": "https://www.openzev.ch/en/",
   "name": "Electricity billing for Swiss ZEVs and vZEVs | openZEV",
   "inLanguage": "en-CH",
-  "description": "openZEV is open-source billing software for Swiss ZEVs and vZEVs. It splits solar and grid electricity by household and creates Swiss QR-bills on your server.",
+  "description": "openZEV is open-source billing software for Swiss ZEVs and vZEVs. Import readings, set tariffs and issue Swiss QR-bills on your own server.",
   "image": "https://www.openzev.ch/assets/screens/en-flow.png",
   "isPartOf": {
     "@type": "WebSite",
@@ -50,7 +50,7 @@
     "@type": "SoftwareSourceCode",
     "@id": "https://www.openzev.ch/#openzev",
     "name": "openZEV",
-    "description": "With openZEV, you bill each household for its share of solar and grid electricity. The open-source software runs on your server and uses your meter readings and tariffs to generate Swiss QR-bills.",
+    "description": "openZEV is an open-source web app for Swiss self-consumption communities. You import meter readings and set tariffs. The app calculates each household’s solar and grid electricity costs and prepares Swiss QR-bills.",
     "codeRepository": "https://github.com/splattner/openzev",
     "license": "https://github.com/splattner/openzev/blob/main/LICENCE.md"
   },
@@ -89,7 +89,8 @@
   <div class="intro">
     <div>
       <h1>Electricity billing <span>for ZEVs and vZEVs</span></h1>
-      <p>With openZEV, you bill each household for its share of solar and grid electricity. The open-source software runs on your server and uses your meter readings and tariffs to generate Swiss QR-bills.</p>
+      <p>openZEV is an open-source web app for Swiss self-consumption communities. You import meter readings and set tariffs. The app calculates each household’s solar and grid electricity costs and prepares Swiss QR-bills.</p>
+      <p class="note">You run openZEV on your own server. There’s no hosted billing service at openzev.ch.</p>
     </div>
     <nav class="guide" aria-labelledby="guide-title">
       <h2 id="guide-title">
@@ -120,7 +121,7 @@
     <div class="section-intro">
       <h2>The first billing period</h2>
       <div>
-        <p>A Swiss self-consumption community (ZEV) needs meter readings from the solar installation and each household. In a virtual ZEV (vZEV), the grid operator supplies interval readings for the participating meters.</p>
+        <p>A self-consumption community (ZEV) needs meter readings for solar production and each household’s consumption. In a virtual ZEV (vZEV), the grid operator supplies readings for each metering point. openZEV doesn’t read billing meters directly.</p>
         <p class="note"></p>
       </div>
     </div>
@@ -128,8 +129,8 @@
     <ol class="steps" role="list">
       <li>
         <div>
-          <h3>Match metering points to households</h3>
-          <p>The dates on each assignment determine who pays for the electricity. If a household’s assignment ends on 31 March, it still pays for that day. The next assignment starts on 1 April.</p>
+          <h3>Record move-in and move-out dates</h3>
+          <p>You specify which household uses each metering point and when. If an assignment ends on 31 March, the outgoing household pays for that day. The new household pays from 1 April.</p>
           <p>The QR payment slip requires an IBAN and the full addresses of the issuer and the recipient.</p>
           <div class="links">
             <a href="../docs/03-participant-management/#adding-a-participant" hreflang="en">Add participants</a>
@@ -140,19 +141,20 @@
       </li>
       <li>
         <div>
-          <h3>Check the readings</h3>
-          <p>CSV and Excel (.xlsx) files open in a preview. openZEV imports SDAT-CH files immediately. Consumption and production readings must use the same interval throughout the billing period, for example 15 minutes.</p>
-          <p>openZEV doesn’t estimate missing readings. Gaps can change the amount billed.</p>
+          <h3>Import and check meter readings</h3>
+          <p>You can preview CSV and Excel (.xlsx) files before confirming the import. openZEV imports SDAT-CH files containing validated readings (E66) as soon as you upload them.</p>
+          <p>Production and consumption readings need the same interval, for example 15 minutes. openZEV flags gaps for each metering point. It doesn’t estimate missing readings.</p>
           <div class="links">
-            <a href="../docs/05-metering-import/#file-format" hreflang="en">Check the file format</a>
-            <a href="../docs/06-metering-analysis/#data-quality-view" hreflang="en">Find gaps for each metering point</a>
+            <a href="../docs/05-metering-import/#file-format" hreflang="en">CSV and Excel formats</a>
+            <a href="../docs/05-metering-import/#sdat-ch-format" hreflang="en">Import SDAT-CH files</a>
+            <a href="../docs/06-metering-analysis/#data-quality-view" hreflang="en">Find missing readings</a>
           </div>
         </div>
       </li>
       <li class="illustrated">
         <div>
           <h3>Calculate each household’s share</h3>
-          <p>In each interval, openZEV divides the available solar electricity in proportion to consumption. It applies the tariffs in effect at the time for solar electricity, grid imports and exports.</p>
+          <p>You set the tariffs for solar electricity, grid imports and exports. For each interval, openZEV splits the available solar electricity in proportion to consumption and applies the tariffs in effect at that time.</p>
           <p>Suppose the community uses 4 kWh and produces 3 kWh in 15 minutes. A household using 2 kWh accounts for half the demand. It receives 1.5 kWh of solar electricity and draws the remaining 0.5 kWh from the grid.</p>
           <div class="links">
             <a href="../docs/08-billing-allocation-explained/" hreflang="en">Follow the calculation</a>
@@ -169,9 +171,9 @@
       </li>
       <li class="illustrated">
         <div>
-          <h3>Review and approve invoices</h3>
-          <p>For each billing period, openZEV creates one draft invoice per participant. You can correct readings or tariffs and regenerate drafts until you approve them.</p>
-          <p>Once approved, invoices are available as PDFs for download or email delivery. If someone pays in instalments, openZEV shows the outstanding balance.</p>
+          <h3>Approve and send invoices</h3>
+          <p>You get a draft invoice for each participant. If you correct readings or tariffs, you can recalculate the draft before approval. Once approved, the invoice is ready to download as a PDF or send by email.</p>
+          <p>openZEV doesn’t collect payments. You record the amounts received, including partial payments, and see how much is still due.</p>
           <div class="links">
             <a href="../docs/09-invoice-management/#reviewing-invoices" hreflang="en">Check draft invoices</a>
             <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Record a payment</a>
@@ -186,6 +188,18 @@
         </a>
       </li>
     </ol>
+  </section>
+
+  <section class="section-intro participants">
+    <h2>What participants can see</h2>
+    <div>
+      <p>Participants can sign in to check their own readings and download the invoices and annual statements you’ve sent them. They can’t see other households’ invoices.</p>
+      <div class="links">
+        <a href="../docs/03-participant-management/#participant-account-access" hreflang="en">Invite participants</a>
+        <a href="../docs/09-invoice-management/#participant-view-my-documents" hreflang="en">Find your documents</a>
+        <a href="../docs/09-invoice-management/#reports-annual-report-statements-and-tax-overviews" hreflang="en">Prepare annual statements</a>
+      </div>
+    </div>
   </section>
 
   <section id="quickstart" class="install">

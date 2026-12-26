@@ -129,7 +129,7 @@ h1 {
   line-height: 1.03;
 }
 h1 span { display: block; }
-.intro p {
+.intro p:first-of-type {
   margin-top: 1.5rem;
   font-size: clamp(1.08rem, 1.45vw, 1.25rem);
   max-width: 56ch;
@@ -262,7 +262,7 @@ svg {
   color: var(--link);
   font-variant-numeric: tabular-nums;
 }
-.steps p, .steps .links, .install p { margin-top: 1rem; }
+.steps p, p + .links, .install p { margin-top: 1rem; }
 .steps .links, footer .links { gap: .65rem 1.35rem; }
 .steps .links a { padding-block: .2rem; }
 .steps .shot {
@@ -277,6 +277,7 @@ svg {
 }
 .history { padding: 1.5rem; max-width: 35rem; justify-self: center; }
 
+.participants { border-top: 1px solid var(--ink); }
 .install { border-block: 2px solid var(--ink); }
 .install p { max-width: 38ch; }
 dt a { display: flex; align-items: center; justify-content: space-between; gap: 1em; text-decoration: none; }
@@ -340,7 +341,7 @@ dialog:not(.magnified) img {
 @media (max-width: 65rem) {
   .wrap { width: 92%; }
   .intro { grid-template-columns: minmax(0, 1fr) 34%; }
-  .intro p { font-size: 1.06rem; }
+  .intro p:first-of-type { font-size: 1.06rem; }
   .guide li a { padding: .7rem .5rem; }
   .guide h2 { padding: .85rem .6rem; }
   .guide h2, .guide li a { column-gap: .45rem; }
@@ -358,7 +359,7 @@ dialog:not(.magnified) img {
   .intro, .section-intro, .install, .steps, .steps .illustrated { grid-template-columns: 1fr; }
   .intro { gap: 1.85rem; padding-block: 2.75rem 2.4rem; }
   h1 { font-size: clamp(2rem, 10vw, 4rem); }
-  .intro p { margin-top: 1rem; }
+  .intro p:first-of-type { margin-top: 1rem; }
   .guide li a { padding: .73rem .8rem; }
   .guide h2 { padding: .8rem; }
   .section-intro, .install { padding-block: 3rem 2rem; gap: 1.1rem; }

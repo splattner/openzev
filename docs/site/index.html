@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stromabrechnung für ZEV und vZEV in der Schweiz | openZEV</title>
-<meta name="description" content="Open-Source-Software für Schweizer ZEV und vZEV. openZEV verteilt Solarstrom nach Verbrauch und erstellt QR-Rechnungen auf Ihrem Server.">
+<meta name="description" content="openZEV ist freie Software für Schweizer ZEV und vZEV. Sie importieren Messwerte, legen Tarife fest und erstellen QR-Rechnungen auf Ihrem eigenen Server.">
 <meta name="robots" content="max-image-preview:large">
 <link rel="canonical" href="https://www.openzev.ch/">
 <link rel="alternate" hreflang="de" href="https://www.openzev.ch/">
@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="openZEV">
 <meta property="og:title" content="Stromabrechnung für ZEV und vZEV in der Schweiz | openZEV">
-<meta property="og:description" content="Open-Source-Software für Schweizer ZEV und vZEV. openZEV verteilt Solarstrom nach Verbrauch und erstellt QR-Rechnungen auf Ihrem Server.">
+<meta property="og:description" content="openZEV ist freie Software für Schweizer ZEV und vZEV. Sie importieren Messwerte, legen Tarife fest und erstellen QR-Rechnungen auf Ihrem eigenen Server.">
 <meta property="og:url" content="https://www.openzev.ch/">
 <meta property="og:locale" content="de_CH">
 <meta property="og:locale:alternate" content="fr_CH">
@@ -28,7 +28,7 @@
 <meta property="og:image:alt" content="openZEV — Stromabrechnung für ZEV und vZEV">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Stromabrechnung für ZEV und vZEV in der Schweiz | openZEV">
-<meta name="twitter:description" content="Open-Source-Software für Schweizer ZEV und vZEV. openZEV verteilt Solarstrom nach Verbrauch und erstellt QR-Rechnungen auf Ihrem Server.">
+<meta name="twitter:description" content="openZEV ist freie Software für Schweizer ZEV und vZEV. Sie importieren Messwerte, legen Tarife fest und erstellen QR-Rechnungen auf Ihrem eigenen Server.">
 <meta name="twitter:image" content="https://www.openzev.ch/assets/preview-de.png">
 <meta name="twitter:image:alt" content="openZEV — Stromabrechnung für ZEV und vZEV">
 <script type="application/ld+json">
@@ -38,7 +38,7 @@
   "url": "https://www.openzev.ch/",
   "name": "Stromabrechnung für ZEV und vZEV in der Schweiz | openZEV",
   "inLanguage": "de-CH",
-  "description": "Open-Source-Software für Schweizer ZEV und vZEV. openZEV verteilt Solarstrom nach Verbrauch und erstellt QR-Rechnungen auf Ihrem Server.",
+  "description": "openZEV ist freie Software für Schweizer ZEV und vZEV. Sie importieren Messwerte, legen Tarife fest und erstellen QR-Rechnungen auf Ihrem eigenen Server.",
   "image": "https://www.openzev.ch/assets/screens/de-flow.png",
   "isPartOf": {
     "@type": "WebSite",
@@ -50,7 +50,7 @@
     "@type": "SoftwareSourceCode",
     "@id": "https://www.openzev.ch/#openzev",
     "name": "openZEV",
-    "description": "Mit openZEV rechnen Sie Solarstrom und Netzstrom pro Haushalt ab. Die Open‑Source‑Software läuft auf Ihrem Server und erstellt aus Messwerten und Tarifen Schweizer QR-Rechnungen.",
+    "description": "openZEV ist eine quelloffene Webanwendung für die interne Stromabrechnung. Aus Ihren Messwerten und Tarifen berechnet sie die Kosten für Solar- und Netzstrom pro Haushalt und erstellt Schweizer QR-Rechnungen.",
     "codeRepository": "https://github.com/splattner/openzev",
     "license": "https://github.com/splattner/openzev/blob/main/LICENCE.md"
   },
@@ -89,7 +89,8 @@
   <div class="intro">
     <div>
       <h1>Stromabrechnung <span>für ZEV und vZEV</span></h1>
-      <p>Mit openZEV rechnen Sie Solarstrom und Netzstrom pro Haushalt ab. Die Open‑Source‑Software läuft auf Ihrem Server und erstellt aus Messwerten und Tarifen Schweizer QR-Rechnungen.</p>
+      <p>openZEV ist eine quelloffene Webanwendung für die interne Stromabrechnung. Aus Ihren Messwerten und Tarifen berechnet sie die Kosten für Solar- und Netzstrom pro Haushalt und erstellt Schweizer QR-Rechnungen.</p>
+      <p class="note">Sie betreiben openZEV auf einem eigenen Server. Das Projekt bietet kein Hosting an.</p>
     </div>
     <nav class="guide" aria-labelledby="guide-title">
       <h2 id="guide-title">
@@ -120,7 +121,7 @@
     <div class="section-intro">
       <h2>Die erste Abrechnung</h2>
       <div>
-        <p>Für einen Zusammenschluss zum Eigenverbrauch (ZEV) brauchen Sie die Messwerte der Solaranlage und der einzelnen Haushalte. Beim virtuellen ZEV (vZEV) liefert der Netzbetreiber die Lastgänge der beteiligten Messpunkte.</p>
+        <p>Ein Zusammenschluss zum Eigenverbrauch (ZEV) braucht für die Abrechnung die Messwerte der Solaranlage und der einzelnen Haushalte. Beim virtuellen ZEV (vZEV) liefert der Netzbetreiber die Lastgänge der beteiligten Messpunkte. openZEV liest die Zähler dafür nicht selbst aus.</p>
         <p class="note"></p>
       </div>
     </div>
@@ -128,8 +129,8 @@
     <ol class="steps" role="list">
       <li>
         <div>
-          <h3>Messpunkte und Einzugsdaten</h3>
-          <p>Die Zuweisung eines Messpunkts bestimmt, wem der Verbrauch verrechnet wird. Endet sie bei einem Umzug am 31. März, zählt dieser Tag noch zum bisherigen Haushalt. Die neue Zuweisung beginnt am 1. April.</p>
+          <h3>Ein- und Auszüge erfassen</h3>
+          <p>Sie legen fest, welcher Haushalt einen Messpunkt von wann bis wann nutzt. Endet die Zuweisung am 31. März, zählt dieser Tag noch zum bisherigen Haushalt. Der neue Haushalt zahlt ab dem 1. April.</p>
           <p>Für den QR-Zahlteil brauchen Sie die IBAN und die vollständigen Adressen von Rechnungssteller und Empfänger.</p>
           <div class="links">
             <a href="docs/de/03-participant-management/#teilnehmer-hinzufügen" hreflang="de">Teilnehmer erfassen</a>
@@ -140,19 +141,20 @@
       </li>
       <li>
         <div>
-          <h3>Messwerte prüfen</h3>
-          <p>Bei CSV und Excel (.xlsx) sehen Sie vor dem Import eine Vorschau. SDAT-CH-Dateien importiert openZEV direkt. Für die ganze Abrechnungsperiode müssen Verbrauch und Produktion im selben Intervall gemessen sein, etwa alle 15 Minuten.</p>
-          <p>openZEV schätzt fehlende Messwerte nicht. Lücken können den Rechnungsbetrag verändern.</p>
+          <h3>Messwerte importieren und prüfen</h3>
+          <p>CSV- und Excel-Dateien (.xlsx) prüfen Sie vor dem Import in einer Vorschau. SDAT-CH-Dateien mit validierten Messwerten (E66) importiert openZEV sofort nach dem Hochladen.</p>
+          <p>Produktion und Verbrauch müssen im gleichen Zeitabstand gemessen werden, etwa alle 15 Minuten. openZEV zeigt Lücken pro Messpunkt an und schätzt fehlende Werte nicht.</p>
           <div class="links">
-            <a href="docs/de/05-metering-import/#dateiformat" hreflang="de">Dateiformat prüfen</a>
-            <a href="docs/de/06-metering-analysis/#ansicht-datenqualität" hreflang="de">Lücken je Messpunkt finden</a>
+            <a href="docs/de/05-metering-import/#dateiformat" hreflang="de">CSV- und Excel-Formate</a>
+            <a href="docs/de/05-metering-import/#sdat-ch-format" hreflang="de">SDAT-CH importieren</a>
+            <a href="docs/de/06-metering-analysis/#ansicht-datenqualität" hreflang="de">Messlücken finden</a>
           </div>
         </div>
       </li>
       <li class="illustrated">
         <div>
-          <h3>Solarstrom aufteilen und Tarife anwenden</h3>
-          <p>openZEV verteilt den verfügbaren Solarstrom pro Messintervall im Verhältnis zum Verbrauch. Für Solarstrom, Netzbezug und Einspeisung rechnet die Software mit den Tarifen, die in diesem Intervall galten.</p>
+          <h3>Solarstrom aufteilen und abrechnen</h3>
+          <p>Sie legen die Tarife für Solarstrom, Netzbezug und Einspeisung fest. Für jedes Messintervall teilt openZEV den verfügbaren Solarstrom im Verhältnis zum Verbrauch auf und wendet die zu diesem Zeitpunkt gültigen Tarife an.</p>
           <p>In einer Viertelstunde verbraucht der ZEV zum Beispiel 4 kWh und produziert 3 kWh. Eine Wohnung mit 2 kWh Verbrauch erhält die Hälfte des Solarstroms, also 1,5 kWh. Die übrigen 0,5 kWh kommen aus dem Netz.</p>
           <div class="links">
             <a href="docs/de/08-billing-allocation-explained/" hreflang="de">Berechnung nachlesen</a>
@@ -169,9 +171,9 @@
       </li>
       <li class="illustrated">
         <div>
-          <h3>Rechnungen prüfen und freigeben</h3>
-          <p>openZEV erstellt für jeden Teilnehmer einen Rechnungsentwurf. Bis zur Freigabe können Sie Messwerte und Tarife korrigieren und die Rechnung neu erstellen.</p>
-          <p>Freigegebene Rechnungen können Sie als PDF herunterladen oder per E-Mail versenden. Bei einer Teilzahlung sehen Sie den offenen Betrag.</p>
+          <h3>Rechnungen freigeben und versenden</h3>
+          <p>openZEV erstellt für jeden Teilnehmer einen Rechnungsentwurf. Wenn Sie Messwerte oder Tarife korrigieren, können Sie ihn vor der Freigabe neu erstellen. Freigegebene Rechnungen laden Sie als PDF herunter oder versenden sie per E-Mail.</p>
+          <p>openZEV zieht kein Geld ein. Sie verbuchen die eingegangenen Zahlungen und sehen auch nach einer Teilzahlung, wie viel noch offen ist.</p>
           <div class="links">
             <a href="docs/de/09-invoice-management/#rechnungen-prüfen" hreflang="de">Entwürfe kontrollieren</a>
             <a href="docs/de/09-invoice-management/#zahlungen-erfassen" hreflang="de">Zahlungen verbuchen</a>
@@ -186,6 +188,18 @@
         </a>
       </li>
     </ol>
+  </section>
+
+  <section class="section-intro participants">
+    <h2>Was Teilnehmer sehen</h2>
+    <div>
+      <p>Über ihren persönlichen Zugang können Teilnehmer die eigenen Messwerte prüfen und ihre Rechnungen und Jahresabrechnungen herunterladen. Rechnungen anderer Haushalte sind für sie nicht sichtbar.</p>
+      <div class="links">
+        <a href="docs/de/03-participant-management/#kontozugang-für-teilnehmer" hreflang="de">Teilnehmer einladen</a>
+        <a href="docs/de/09-invoice-management/#ansicht-für-teilnehmer-meine-dokumente" hreflang="de">Eigene Dokumente ansehen</a>
+        <a href="docs/de/09-invoice-management/#berichte-jahresbericht-jahresabrechnungen-und-steuerübersichten" hreflang="de">Jahresabrechnungen erstellen</a>
+      </div>
+    </div>
   </section>
 
   <section id="quickstart" class="install">

@@ -58,6 +58,7 @@
     <div>
       <h1>{{headline}} <span>{{audience}}</span></h1>
       <p>{{intro}}</p>
+      <p class="note">{{hosting}}</p>
     </div>
     <nav class="guide" aria-labelledby="guide-title">
       <h2 id="guide-title">
@@ -113,6 +114,7 @@
           <p>{{quality}}</p>
           <div class="links">
             <a href="{{guide}}05-metering-import/#{{guide_format}}" hreflang="{{guide_lang}}">{{format_link}}</a>
+            <a href="{{guide}}05-metering-import/#{{guide_sdat}}" hreflang="{{guide_lang}}">{{sdat_link}}</a>
             <a href="{{guide}}06-metering-analysis/#{{guide_quality}}" hreflang="{{guide_lang}}">{{quality_link}}</a>
           </div>
         </div>
@@ -154,6 +156,18 @@
         </a>
       </li>
     </ol>
+  </section>
+
+  <section class="section-intro participants">
+    <h2>{{participants_title}}</h2>
+    <div>
+      <p>{{participants}}</p>
+      <div class="links">
+        <a href="{{guide}}03-participant-management/#{{guide_invite}}" hreflang="{{guide_lang}}">{{invite_link}}</a>
+        <a href="{{guide}}09-invoice-management/#{{guide_documents}}" hreflang="{{guide_lang}}">{{documents_link}}</a>
+        <a href="{{guide}}09-invoice-management/#{{guide_reports}}" hreflang="{{guide_lang}}">{{statements_link}}</a>
+      </div>
+    </div>
   </section>
 
   <section id="quickstart" class="install">
