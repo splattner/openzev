@@ -480,7 +480,7 @@ class SyncAuditTests(SyncTestCase):
         self.assertEqual(event.metadata_json["outcome"], "reconnect_required")
 
     def test_a_broken_audit_write_does_not_fail_a_good_sync(self):
-        with mock.patch.object(tasks, "record_audit_event", side_effect=RuntimeError("db down")):
+        with mock.patch("audit.services.record_audit_event", side_effect=RuntimeError("db down")):
             result = self.run_sync()
         self.assertGreater(result["accepted"], 0)
 

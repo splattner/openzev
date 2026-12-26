@@ -245,7 +245,8 @@ Regression coverage:
   and proxy policy with synthetic DNS and sockets. An in-memory TLS handshake
   accepts a trusted certificate for its host and refuses a different hostname.
 - `scripts/check-helm-render.py`: structured routing/transport assertions,
-  independent negative cases, debug/production, and map override/removal.
+  independent negative cases, debug/production, map override/removal, and which
+  encryption keys each workload receives.
 - `scripts/check-production-images.py`: production backend and Celery on
   PostgreSQL, debug fullstack and Celery on SQLite, three images as UID/GID 10001,
   immutable code/config, fresh and migrated media/PDF writes, buffered uploads,

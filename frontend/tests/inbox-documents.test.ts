@@ -3,7 +3,6 @@ import {
   countByKind,
   documentStanding,
   documentYear,
-  formatFileSize,
   groupOutbox,
   uploadFileProblem,
 } from '../src/features/inbox/documentPresentation'
@@ -58,15 +57,6 @@ describe('uploadFileProblem', () => {
     expect(uploadFileProblem(file('a.pdf', 0))).toBe('empty')
     expect(uploadFileProblem(file('a.pdf', 11 * 1024 * 1024))).toBe('tooLarge')
     expect(uploadFileProblem(file('a.png', 10, 'image/png'))).toBe('notPdf')
-  })
-})
-
-describe('formatFileSize', () => {
-  it('scales the unit', () => {
-    expect(formatFileSize(null)).toBe('')
-    expect(formatFileSize(512)).toBe('512 B')
-    expect(formatFileSize(2048)).toBe('2 KB')
-    expect(formatFileSize(10 * 1024 * 1024)).toBe('10.0 MB')
   })
 })
 

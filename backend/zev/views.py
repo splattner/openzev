@@ -31,7 +31,7 @@ from .locks import lock_billing_inputs, lock_meter_identities, lock_participant_
 from .models import MANAGING_ROLES, Building, PvPlane, Zev, Participant, Party, PartyRole, MeteringPoint, MeteringPointAssignment, ZevPartyRole
 from .buildings import ensure_initial_building
 from .geocoding import footprint_centroid, geocode_building_footprint
-from .parties import assign_role, end_role, lock_role_assignment, lock_role_end, set_landowner_building
+from .parties import assign_role, end_role, lock_role_assignment, lock_role_end, participant_sort_name, set_landowner_building
 from .purge import ZevPurgeError, purge_zev
 from .retention import REFUSALS, anonymize_locked, resolve_anonymization_blockers, with_retention
 from .scoping import ZevScopedQuerySetMixin
@@ -691,7 +691,7 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
 
     @staticmethod
     def _stream_contract_issue(participant, issue):
-        filename = f"contract_{participant.last_name}_{participant.first_name}_v{issue.version}.pdf"
+        filename = f"contract_{participant_sort_name(participant, '_')}_v{issue.version}.pdf"
         response = HttpResponse(issue.pdf, content_type="application/pdf")
         response["Content-Disposition"] = content_disposition("attachment", filename)
         return response

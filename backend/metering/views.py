@@ -7,7 +7,6 @@ from allocation.validity import business_tz, period_end_exclusive_dt, period_sta
 from django.db import connection, transaction
 from django.db.models import Case, Count, DateTimeField, Exists, F, Func, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.functions import TruncDate, TruncDay, TruncHour, TruncMonth
-from django.utils.dateparse import parse_date
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, viewsets, status
@@ -19,7 +18,7 @@ from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.response import Response
 from accounts.permissions import HasZevAccess
 from accounts.throttling import ApiKeyRateThrottle, ImportThrottle
-from config.query_params import parse_optional_uuid
+from config.query_params import parse_optional_date, parse_optional_uuid
 from zev.models import Zev, Participant, MeteringPoint, MeteringPointAssignment
 from notifications import producers as notification_producers
 
@@ -63,19 +62,6 @@ def _validated_uuid(raw, field_name):
     """Validate the ID and keep its original value for comparisons and audit metadata."""
     parse_optional_uuid(raw, field_name)
     return raw or None
-
-
-def _validated_date(raw, field_name):
-    """Parse a YYYY-MM-DD query param, or raise a 400 if it's present but malformed."""
-    if not raw:
-        return None
-    try:
-        parsed = parse_date(raw)
-    except (TypeError, ValueError):
-        parsed = None
-    if parsed is None:
-        raise ValidationError({field_name: ["Must be a valid date (YYYY-MM-DD)."]})
-    return parsed
 
 
 def _resolve_import_target_zev(request, *, for_write):
@@ -256,8 +242,8 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         if not mp_id and not zev_id:
             return Response({"error": "metering_point or zev_id query parameter is required."}, status=400)
 
-        date_from = _validated_date(request.query_params.get("date_from"), "date_from")
-        date_to = _validated_date(request.query_params.get("date_to"), "date_to")
+        date_from = parse_optional_date(request.query_params.get("date_from"), "date_from")
+        date_to = parse_optional_date(request.query_params.get("date_to"), "date_to")
         bucket = request.query_params.get("bucket", "day")
 
         trunc_fn = _bucket_trunc(bucket)
@@ -332,7 +318,7 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         qs = self.get_queryset().filter(metering_point_id=mp_id)
 
         # ── Detail mode: one day's individual readings ─────────────────────────
-        detail_date = _validated_date(request.query_params.get("date"), "date")
+        detail_date = parse_optional_date(request.query_params.get("date"), "date")
         if detail_date:
             day = detail_date
             day_start, day_end = period_window(day, day)
@@ -352,8 +338,8 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
             ])
 
         # ── Summary mode: one aggregated row per civil day ─────────────────────
-        date_from = _validated_date(request.query_params.get("date_from"), "date_from")
-        date_to = _validated_date(request.query_params.get("date_to"), "date_to")
+        date_from = parse_optional_date(request.query_params.get("date_from"), "date_from")
+        date_to = parse_optional_date(request.query_params.get("date_to"), "date_to")
         if date_from:
             qs = qs.filter(timestamp__gte=period_start_dt(date_from))
         if date_to:
@@ -422,8 +408,8 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
     def dashboard_summary(self, request):
         """Summarise metering for a community or the caller’s own participations."""
         user = request.user
-        date_from = _validated_date(request.query_params.get("date_from"), "date_from")
-        date_to = _validated_date(request.query_params.get("date_to"), "date_to")
+        date_from = parse_optional_date(request.query_params.get("date_from"), "date_from")
+        date_to = parse_optional_date(request.query_params.get("date_to"), "date_to")
         bucket = request.query_params.get("bucket", "day")
         zev_id = _validated_uuid(request.query_params.get("zev_id"), "zev_id")
         selected_participant_id = _validated_uuid(request.query_params.get("participant_id"), "participant_id")
@@ -490,8 +476,8 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         if not date_from or not date_to:
             return Response({"error": "date_from and date_to are required."}, status=400)
 
-        ps = _validated_date(date_from, "date_from")
-        pe = _validated_date(date_to, "date_to")
+        ps = parse_optional_date(date_from, "date_from")
+        pe = parse_optional_date(date_to, "date_to")
         start_dt, end_dt = period_window(ps, pe)
 
         zev_id = _validated_uuid(request.query_params.get("zev_id"), "zev_id")
@@ -538,10 +524,10 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         Returns array of metering points with gaps and data completeness.
         """
         today = date_type.today()
-        date_from = _validated_date(request.query_params.get("date_from"), "date_from") or today - timedelta(days=30)
+        date_from = parse_optional_date(request.query_params.get("date_from"), "date_from") or today - timedelta(days=30)
         # Today's readings arrive with the next import, so the default window
         # ends yesterday rather than flagging every meter with a one-day gap.
-        date_to = _validated_date(request.query_params.get("date_to"), "date_to") or max(today - timedelta(days=1), date_from)
+        date_to = parse_optional_date(request.query_params.get("date_to"), "date_to") or max(today - timedelta(days=1), date_from)
 
         # Scoped from ``MeteringPoint`` directly (mirroring
         # ``MeteringPointViewSet``'s own role scoping) rather than from
@@ -619,8 +605,8 @@ class QuarantinedReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelVi
         if import_batch:
             qs = qs.filter(import_batch=import_batch)
 
-        date_from = _validated_date(self.request.query_params.get("date_from"), "date_from")
-        date_to = _validated_date(self.request.query_params.get("date_to"), "date_to")
+        date_from = parse_optional_date(self.request.query_params.get("date_from"), "date_from")
+        date_to = parse_optional_date(self.request.query_params.get("date_to"), "date_to")
         if date_from:
             qs = qs.filter(timestamp__gte=period_start_dt(date_from))
         if date_to:
@@ -774,8 +760,8 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
             queryset = queryset.filter(zev_id=zev_id)
 
         if mode == "period":
-            date_from = _validated_date(request.data.get("date_from"), "date_from")
-            date_to = _validated_date(request.data.get("date_to"), "date_to")
+            date_from = parse_optional_date(request.data.get("date_from"), "date_from")
+            date_to = parse_optional_date(request.data.get("date_to"), "date_to")
             if not date_from or not date_to:
                 return Response({"error": "date_from and date_to are required for period deletion."}, status=status.HTTP_400_BAD_REQUEST)
             if date_to < date_from:

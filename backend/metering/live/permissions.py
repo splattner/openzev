@@ -12,7 +12,7 @@ from accounts.throttling import InstrumentedRateThrottle
 from zev import access
 from zev.models import Zev
 
-from ..models import SupplementarySource
+from ..supplementary.authentication import SupplementaryPushThrottle
 from ..supplementary.permissions import live_feature_enabled
 
 
@@ -57,16 +57,10 @@ class LiveEnergyPermission(BasePermission):
         return True
 
 
-class LivePushThrottle(InstrumentedRateThrottle):
+class LivePushThrottle(SupplementaryPushThrottle):
     """Per push token, on top of the 5-second floor, so one noisy device cannot spend another's budget."""
 
     scope = "live_push"
-
-    def get_cache_key(self, request, view):
-        source = request.auth
-        if not isinstance(source, SupplementarySource):
-            return None
-        return self.cache_format % {"scope": self.scope, "ident": str(source.pk)}
 
 
 class LiveReadThrottle(InstrumentedRateThrottle):

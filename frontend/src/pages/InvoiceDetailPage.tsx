@@ -54,7 +54,6 @@ export function InvoiceDetailPage() {
         enabled: !!invoiceId,
         // A credit note's PDF is rendered after the page is told about it.
         refetchInterval: query => query.state.data?.credits?.some(credit => credit.pdf_status === 'pending') ? 5_000 : false,
-        retry: (count, error) => count < 3 && ![401, 403, 404].includes((error as { response?: { status?: number } })?.response?.status ?? 0),
     })
 
     const [generating, setGenerating] = useState(false)

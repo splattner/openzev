@@ -186,7 +186,7 @@ describe('metering write ownership', () => {
                     // Building counts and the map's current participants follow
                     // metering points and assignments (#890); readings do not.
                     const keys = name.includes('assignment')
-                        ? [queryKeys.metering.pointAssignments(), queryKeys.metering.points('42'), queryKeys.zev.participants('42'), queryKeys.zev.buildings('42')]
+                        ? [queryKeys.metering.pointAssignmentsRoot, queryKeys.metering.points('42'), queryKeys.zev.participants('42'), queryKeys.zev.buildings('42')]
                         : name === 'meter delete'
                             ? [['metering'], queryKeys.zev.buildings('42')]
                             : name === 'reading delete'
@@ -266,7 +266,7 @@ async function healthyPoint() {
     act(() => {
         client.setQueryData(queryKeys.metering.points('42'), [{ id: 'mp42', zev: '42', meter_id: 'MP-42', meter_type: 'consumption', is_active: true, reading_count: 10 }])
         client.setQueriesData({ queryKey: ['metering', 'quality-status'] }, { metering_points: [{ id: 'mp42', severity: 'green' }] })
-        client.setQueryData(queryKeys.metering.pointAssignments(), [{ id: 'a42', metering_point: 'mp42', participant: 'p42', valid_from: '2020-01-01', valid_to: null }])
+        client.setQueryData(queryKeys.metering.pointAssignments({ zev_id: '42' }), [{ id: 'a42', metering_point: 'mp42', participant: 'p42', valid_from: '2020-01-01', valid_to: null }])
     })
     await waitForCondition(() => state.actions!.needsAttentionCount === 0, 'healthy point')
 }
@@ -277,7 +277,7 @@ describe('metering status availability', () => {
         const earlier = { id: 'a41', metering_point: 'mp42', participant: 'p41', valid_from: '2019-01-01', valid_to: '2019-12-31' }
         state.assignments.mockResolvedValue([earlier])
         act(() => {
-            client.setQueryData(queryKeys.metering.pointAssignments(), [
+            client.setQueryData(queryKeys.metering.pointAssignments({ zev_id: '42' }), [
                 earlier,
                 { id: 'a42', metering_point: 'mp42', participant: 'p42', valid_from: '2020-01-01', valid_to: '2021-01-01' },
             ])
@@ -312,7 +312,7 @@ describe('metering status availability', () => {
             client.setQueryData(queryKeys.metering.points('42'), [['mp41', 0], ['mp42', 10]].map(([id, readings]) => ({
                 id, zev: '42', meter_id: id, meter_type: 'consumption', is_active: true, reading_count: readings,
             })))
-            client.setQueryData(queryKeys.metering.pointAssignments(), ['2018', '2019'].map(year => (
+            client.setQueryData(queryKeys.metering.pointAssignments({ zev_id: '42' }), ['2018', '2019'].map(year => (
                 { id: year, metering_point: 'mp42', participant: 'p42', valid_from: `${year}-01-01`, valid_to: `${year}-12-31` }
             )).concat({ id: 'now', metering_point: 'mp42', participant: 'p42', valid_from: '2020-01-01', valid_to: null as never }))
             void client.resetQueries({ queryKey: ['metering', 'quality-status'] })
@@ -345,7 +345,7 @@ describe('metering status availability', () => {
         await waitForCondition(() => state.actions!.meteringPointHealthById.get('mp43') === 'green', 'new community quality')
         expect(state.actions!.needsAttentionCount).toBe(1)
         expect(state.actions!.meteringPointHolderLessById.get('mp43')).toBe(true)
-        act(() => client.setQueryData(queryKeys.metering.pointAssignments(), [{ id: 'a43', metering_point: 'mp43', participant: 'p43', valid_from: '2020-01-01', valid_to: null }]))
+        act(() => client.setQueryData(queryKeys.metering.pointAssignments({ zev_id: '43' }), [{ id: 'a43', metering_point: 'mp43', participant: 'p43', valid_from: '2020-01-01', valid_to: null }]))
         await waitForCondition(() => state.actions!.needsAttentionCount === 0, 'new community assignment')
         expect(state.actions!.scopedMeteringPoints.map(point => point.id)).toEqual(['mp43'])
     })
@@ -380,7 +380,7 @@ describe('metering status availability', () => {
         await waitForCondition(() => state.actions!.meteringPointHealthById.get('mp42') === 'unknown', 'missing quality entry')
         expect(state.actions!.needsAttentionCount).toBe(0)
         expect(container.textContent).toContain('pages.meteringPoints.qualityIncomplete')
-        act(() => { client.setQueryData(queryKeys.metering.pointAssignments(), []) })
+        act(() => { client.setQueryData(queryKeys.metering.pointAssignments({ zev_id: '42' }), []) })
         await waitForCondition(() => state.actions!.needsAttentionCount === 1, 'confirmed missing assignment')
     })
 
@@ -389,7 +389,7 @@ describe('metering status availability', () => {
             await healthyPoint()
             if (failure) state.assignments.mockRejectedValue(new Error('assignments unavailable'))
             else state.assignments.mockImplementation(() => new Promise(() => {}))
-            act(() => { void client.resetQueries({ queryKey: queryKeys.metering.pointAssignments() }) })
+            act(() => { void client.resetQueries({ queryKey: queryKeys.metering.pointAssignments({ zev_id: '42' }) }) })
             await waitForCondition(() => failure ? state.actions!.assignmentsQuery.isError : state.actions!.assignmentsQuery.isFetching, 'assignment request')
             await waitForCondition(() => !state.actions!.meteringPointHolderLessById.has('mp42'), 'unknown assignment status')
             expect(state.actions!.needsAttentionCount).toBe(0)

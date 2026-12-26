@@ -153,6 +153,11 @@ export function apiErrorPayload(error: unknown): Record<string, unknown> | null 
   return isRecord(data) ? data : null
 }
 
+/** The server no longer shows this to the caller, so a copy loaded earlier must not stay on screen. */
+export function isAccessLost(error: unknown): boolean {
+  return axios.isAxiosError(error) && [401, 403, 404].includes(error.response?.status ?? 0)
+}
+
 export interface InvoiceNotReplaceablePayload {
   code: 'invoice_not_replaceable'
   reason: 'issued' | 'partial_overlap'

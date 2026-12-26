@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { fetchOwnSeries } from './api/live'
 import { queryKeys } from './api/queryKeys'
-import { businessDayStartMs, nextIsoDate } from './dates'
+import { businessDayStartMs, nextIsoDate, shiftIsoDate } from './dates'
 import { liveCurveRows } from './live'
 import type { ForecastHour, LiveCurve, OwnHistoryRow, OwnSeries } from '../types/api'
 
@@ -12,11 +12,6 @@ export const MY_ENERGY_DEFAULT_RANGE: MyEnergyRange = 'today'
 
 export function parseMyEnergyRange(value: string | null | undefined): MyEnergyRange {
     return MY_ENERGY_RANGES.includes(value as MyEnergyRange) ? (value as MyEnergyRange) : MY_ENERGY_DEFAULT_RANGE
-}
-
-/** `YYYY-MM-DD` moved by whole days; calendar arithmetic in UTC, so no DST shifts it. */
-export function shiftIsoDate(isoDate: string, days: number): string {
-    return new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
 }
 
 /** The last `days` civil days up to and including `todayIso`. */

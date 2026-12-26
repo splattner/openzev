@@ -6,6 +6,7 @@ import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
 import { Notice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
+import { apiErrorPayload, isAccessLost } from '../../lib/api/errors'
 import { createParticipantDataExport, downloadExportJob, fetchParticipantDataExport } from '../../lib/api/exports'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatDateTime, formatShortDate, useAppSettings } from '../../lib/appSettings'
@@ -22,10 +23,6 @@ interface Props {
 
 function inProgress(job?: ParticipantDataExportJob | null) {
     return job?.status === 'queued' || job?.status === 'running'
-}
-
-function statusOf(error: unknown) {
-    return axios.isAxiosError(error) ? error.response?.status : undefined
 }
 
 type Action = 'prepare' | 'download'
@@ -55,7 +52,7 @@ export function ParticipantDataExportModal({ participant, displayName, accountId
         enabled: !busy && failure !== 'access',
     })
     const job = query.data
-    const forbidden = failure === 'access' || [401, 403, 404].includes(statusOf(query.error) ?? 0)
+    const forbidden = failure === 'access' || isAccessLost(query.error)
     const expired = job?.status === 'completed' && (job.expired || !job.file_expires_at || expiredId === job.id)
     const ready = job?.status === 'completed' && !expired
 
@@ -88,10 +85,9 @@ export function ParticipantDataExportModal({ participant, displayName, accountId
             }
         } catch (error) {
             if (!current()) return
-            const status = statusOf(error)
-            const missing = axios.isAxiosError(error) && error.response?.data?.code === 'participant_unavailable'
-            if (status === 410 && action === 'download' && job) setExpiredId(job.id)
-            else if (missing || status === 401 || status === 403 || status === 404) setFailure('access')
+            const gone = axios.isAxiosError(error) && error.response?.status === 410
+            if (gone && action === 'download' && job) setExpiredId(job.id)
+            else if (isAccessLost(error) || apiErrorPayload(error)?.code === 'participant_unavailable') setFailure('access')
             else setFailure(action)
         } finally {
             request.current = null

@@ -3,7 +3,7 @@ from decimal import Decimal
 from unittest import mock
 
 from django.core.cache import cache
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.test import TestCase
 from django.utils import timezone
 from drf_spectacular.generators import SchemaGenerator
@@ -23,12 +23,13 @@ from zev.models import (
     Party, PartyRole, ZevAccessGrant, ZevAccessRole, ZevPartyRole,
 )
 
-from audit.models import AuditActionCategory, AuditEvent, AuditEventStatus
+from audit.models import AuditActionCategory, AuditEvent, AuditEventSource, AuditEventStatus
 from audit.services import (
     build_diff,
     build_instance_snapshot,
     infer_zev,
     record_audit_event,
+    record_audit_event_best_effort,
     redact_metadata,
 )
 from zev.serializers import ParticipantSerializer
@@ -253,6 +254,37 @@ class AuditEventModelTests(TestCase):
         self.assertEqual(event.metadata_json["api_key_name"], "trusted key")
         self.assertEqual(len(event.metadata_json), 51)
         self.assertEqual(event.metadata_json["..."], "+2 more")
+
+    def test_an_explicit_source_wins_over_the_requests(self):
+        request = APIRequestFactory().get("/")
+        request.audit_source = AuditEventSource.API_KEY
+        event = {
+            "action_category": AuditActionCategory.SYSTEM, "action_type": "system.test",
+            "target_type": "test", "summary": "Source",
+        }
+
+        self.assertEqual(record_audit_event(**event).source, AuditEventSource.API)
+        self.assertEqual(record_audit_event(**event, request=request).source, AuditEventSource.API_KEY)
+        self.assertEqual(
+            record_audit_event(**event, request=request, source=AuditEventSource.INVOICE_LINK).source,
+            AuditEventSource.INVOICE_LINK,
+        )
+
+    def test_a_failed_best_effort_event_leaves_the_surrounding_work(self):
+        broken = {"actor_user": None, "actor_role_snapshot": None, "actor_display": ""}  # NOT NULL in the database
+        with (
+            mock.patch("audit.services.snapshot_actor", return_value=broken),
+            self.assertLogs("audit.services", level="ERROR"),
+            transaction.atomic(),
+        ):
+            self.zev.name = "Renamed ZEV"
+            self.zev.save(update_fields=["name"])
+            self.assertIsNone(record_audit_event_best_effort(
+                action_category=AuditActionCategory.SYSTEM, action_type="system.test",
+                target_type="test", summary="Lost",
+            ))
+        self.zev.refresh_from_db()
+        self.assertEqual(self.zev.name, "Renamed ZEV")
 
     def test_record_audit_event_truncates_reason(self):
         event = record_audit_event(

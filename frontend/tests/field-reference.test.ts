@@ -2,6 +2,7 @@ import { act, createElement, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it } from 'vitest'
 import {
+  FieldReference,
   catalogSyntax,
   countCatalogOccurrences,
   extractTemplateTokens,
@@ -11,6 +12,7 @@ import {
   useTemplateTokenInsertionAtElement,
 } from '../src/components/FieldReference'
 import type { TemplateFieldGroup } from '../src/types/api'
+import { renderWithProviders, setInputValue } from './helpers/render'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -77,6 +79,27 @@ describe('controlled textarea insertion', () => {
       container.remove()
     }
   })
+})
+
+it('finds a field by its variable and description, in any order and without accents', async () => {
+  const cleanups: Array<() => void> = []
+  try {
+    const { container } = await renderWithProviders(createElement(FieldReference, { groups: [{
+      group_key: 'participant',
+      group_title_key: null,
+      fields: [
+        { variable: '{{ participant.city }}', description_key: 'Zürich', example: null },
+        { variable: '{{ participant.phone }}', description_key: 'Telefon', example: null },
+      ],
+    }] }), cleanups)
+    act(() => setInputValue(container.querySelector('input')!, 'zurich participant'))
+    expect(container.textContent).toContain('participant.city')
+    expect(container.textContent).not.toContain('participant.phone')
+    act(() => setInputValue(container.querySelector('input')!, 'zurich phone'))
+    expect(container.textContent).toContain('admin.noMatchingFields')
+  } finally {
+    cleanups.forEach((cleanup) => cleanup())
+  }
 })
 
 describe('extractTemplateTokens', () => {

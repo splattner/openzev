@@ -4,8 +4,7 @@ import { useAppSettings } from '../../lib/appSettings'
 import { trendPeriod } from '../analysis/consumption'
 import { formatNumber } from '../../lib/numbers'
 import { formatIsoDate, formatMonthYear } from '../../lib/dates'
-import { shiftBillingPeriod, startOfBillingPeriod, type BillingInterval } from '../../lib/billingPeriod'
-import type { BillingRange } from '../../lib/useBillingPeriodParams'
+import { shiftBillingPeriod, startOfBillingPeriod, type BillingInterval, type BillingRange } from '../../lib/billingPeriod'
 import type { HourlyProfileEntry, MembershipParticipant } from '../../types/api'
 
 export function savingsMonth(iso: string) {

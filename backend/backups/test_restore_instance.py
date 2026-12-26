@@ -513,7 +513,7 @@ class RollbackTests(RestoreTestCase):
 
     def test_an_audit_failure_does_not_undo_a_finished_restore(self):
         wipe()
-        with mock.patch.object(restore, "record_audit_event", side_effect=RuntimeError("audit down")):
+        with mock.patch("audit.services.record_audit_event", side_effect=RuntimeError("audit down")):
             restore_from(self.raw)
         self.assertEqual(snapshot(), self.original)
 

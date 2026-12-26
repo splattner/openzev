@@ -14,7 +14,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from testing.helpers import authenticate as auth, make_user
-from zev.models import Participant
+from zev.models import Participant, PartyKind
 
 from .test_helpers import make_participant, make_zev
 from zev.parties import ensure_initial_roles
@@ -53,6 +53,16 @@ class AnnualStatementTests(ReportTestCase):
         self.assertEqual(resp["Content-Type"], "application/pdf")
         self.assertIn("annual-statement-2026-Muster.pdf", resp["Content-Disposition"])
         self.assertTrue(resp["Content-Disposition"].startswith("inline"))
+
+    def test_reports_of_an_organisation_carry_its_name(self):
+        company = Participant.objects.create(
+            zev=self.zev, kind=PartyKind.ORGANISATION, organisation_name="Soleil SA", valid_from=date(2026, 1, 1),
+        )
+        for url, name in ((ANNUAL_STATEMENT, "annual-statement"), (FINANCIAL_SUMMARY, "financial-summary")):
+            with self.subTest(name):
+                resp = self._get(url, self.admin, year=2026, zev_id=str(self.zev.pk), participant_id=str(company.pk))
+
+                self.assertIn(f"{name}-2026-Soleil SA.pdf", resp["Content-Disposition"])
 
     def test_owner_can_read_own_zev(self):
         resp = self._get(ANNUAL_STATEMENT, self.owner, year=2026, zev_id=str(self.zev.pk),

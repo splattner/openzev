@@ -12,8 +12,6 @@ interface Props {
     /** One row per capability the point is eligible for. */
     capabilities: RowCapability[]
     sources: SupplementarySource[] | undefined
-    /** The caller may connect and change sources; a viewer only reads. */
-    canManage?: boolean
     onOpenSource: (source: SupplementarySource) => void
     /** The source whose details are open beside the list, to be marked. */
     selectedSourceId?: string | null
@@ -27,7 +25,7 @@ interface Props {
  * opens the source (a source providing both is in both rows and opens the same details) and what, if
  * anything, is wrong with it, or "Not connected" with a Connect for that capability.
  */
-export function CapabilityRows({ meteringPointId, capabilities, sources, canManage = true, onOpenSource, selectedSourceId, onConnect, zevHeld = false }: Props) {
+export function CapabilityRows({ meteringPointId, capabilities, sources, onOpenSource, selectedSourceId, onConnect, zevHeld = false }: Props) {
     const { t } = useTranslation()
     const { isImpersonating } = useAuth()
     const { settings } = useAppSettings()
@@ -72,18 +70,16 @@ export function CapabilityRows({ meteringPointId, capabilities, sources, canMana
                             ) : (
                                 <>
                                     <span className="muted">{t('supplementary.card.notConnected')}</span>
-                                    {canManage && (
-                                        <button
-                                            type="button"
-                                            className="button button-secondary button-compact"
-                                            disabled={isImpersonating}
-                                            title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
-                                            aria-label={t('supplementary.card.connectCapability', { capability: t(`supplementary.capability.${capability}`) })}
-                                            onClick={() => onConnect(capability)}
-                                        >
-                                            {t('supplementary.card.connectRow')}
-                                        </button>
-                                    )}
+                                    <button
+                                        type="button"
+                                        className="button button-secondary button-compact"
+                                        disabled={isImpersonating}
+                                        title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
+                                        aria-label={t('supplementary.card.connectCapability', { capability: t(`supplementary.capability.${capability}`) })}
+                                        onClick={() => onConnect(capability)}
+                                    >
+                                        {t('supplementary.card.connectRow')}
+                                    </button>
                                 </>
                             )}
                         </div>

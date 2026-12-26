@@ -237,7 +237,7 @@ document once an account is linked). Filter by participant, type and year;
 Invoices arrive here by themselves when they are sent, by email or by
 **Mark as sent**. Everything else you deliver on purpose:
 
-- **Upload document** — a PDF (up to 10 MB) with a title, for everyone in the
+- **Upload document** — a PDF (up to 10 MiB) with a title, for everyone in the
   community or for chosen participants. Only people who are participants **now**
   receive it; someone who joins later gets nothing. The result says how many
   received it and how many of them have no account yet.

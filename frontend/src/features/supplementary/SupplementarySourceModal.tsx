@@ -36,11 +36,6 @@ interface Props {
     onClose: () => void
     /** Called as the dialog closes after a source was created or extended, so the host can open it. */
     onConnected?: (source: SupplementarySource) => void
-    /**
-     * Where the dialog is drawn: a `FormModal` by default, or a host's own dialog whose content this
-     * replaces (a host that is already a dialog must not open a second one over itself).
-     */
-    frame?: (title: string, body: ReactNode) => ReactNode
 }
 
 type FieldErrors = Partial<Record<(typeof FIELD_KEYS)[number], string>>
@@ -76,7 +71,7 @@ function firstMessage(body: Record<string, unknown> | null | undefined, key: str
  * Clear the write-only API key on success. Show a new push token once. Existing push sources
  * show only their endpoints.
  */
-export function SupplementarySourceModal({ holder = 'participant', point, zevId, available, initial, sources, onClose: close, onConnected, frame }: Props) {
+export function SupplementarySourceModal({ holder = 'participant', point, zevId, available, initial, sources, onClose: close, onConnected }: Props) {
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
@@ -187,12 +182,11 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
         onError: showErrors,
     })
 
-    const wrap = (title: string, body: ReactNode) =>
-        frame ? frame(title, body) : (
-            <FormModal isOpen size="md" title={title} onClose={onClose}>
-                {body}
-            </FormModal>
-        )
+    const wrap = (title: string, body: ReactNode) => (
+        <FormModal isOpen size="md" title={title} onClose={onClose}>
+            {body}
+        </FormModal>
+    )
 
     if (token) {
         return wrap(

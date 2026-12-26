@@ -35,7 +35,7 @@ from django.db.migrations.recorder import MigrationRecorder
 
 from accounts import mfa_crypto
 from audit.models import AuditActionCategory, AuditEventSource
-from audit.services import record_audit_event
+from audit.services import record_audit_event_best_effort
 
 from config.logging import Event
 from . import archive, crypto
@@ -510,25 +510,22 @@ def _verify_database_counts(report: RestoreReport) -> None:
 def _audit(report: RestoreReport, *, force: bool) -> None:
     """Record the restore in the (just restored) trail; never fails a finished restore."""
     manifest = report.manifest
-    try:
-        record_audit_event(
-            action_category=AuditActionCategory.SYSTEM,
-            action_type=ACTION_RESTORED,
-            target_type="instance",
-            target_display=manifest.get("instance_name") or "instance",
-            summary=f"Instance restored from a backup taken {manifest.get('created_at', 'at an unknown time')}.",
-            source=AuditEventSource.MANAGEMENT_COMMAND,
-            metadata={
-                "backup_created_at": manifest.get("created_at"),
-                "backup_instance_name": manifest.get("instance_name"),
-                "openzev_version": manifest.get("openzev_version"),
-                "records": report.records,
-                "communities": len(manifest["zevs"]),
-                "invoice_pdfs": report.media_files,
-                "forced": force,
-                "replaced_existing_rows": sum(report.replaced.values()),
-            },
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception(Event.AUDIT_FAILED)
+    record_audit_event_best_effort(
+        action_category=AuditActionCategory.SYSTEM,
+        action_type=ACTION_RESTORED,
+        target_type="instance",
+        target_display=manifest.get("instance_name") or "instance",
+        summary=f"Instance restored from a backup taken {manifest.get('created_at', 'at an unknown time')}.",
+        source=AuditEventSource.MANAGEMENT_COMMAND,
+        metadata={
+            "backup_created_at": manifest.get("created_at"),
+            "backup_instance_name": manifest.get("instance_name"),
+            "openzev_version": manifest.get("openzev_version"),
+            "records": report.records,
+            "communities": len(manifest["zevs"]),
+            "invoice_pdfs": report.media_files,
+            "forced": force,
+            "replaced_existing_rows": sum(report.replaced.values()),
+        },
+    )
 

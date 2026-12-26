@@ -1,3 +1,4 @@
+import type { AssignmentFilter } from './zev'
 import type { InvoiceListFilters, SavingsParams, SavingsRange } from '../../types/api'
 
 export const queryKeys = {
@@ -21,14 +22,11 @@ export const queryKeys = {
     vatRates: () => ['auth', 'vat-rates'] as const,
     oauthProviders: () => ['auth', 'oauth-providers'] as const,
     socialAccounts: () => ['auth', 'social-accounts'] as const,
-    apiKeys: () => ['auth', 'api-keys'] as const,
     mfa: () => ['auth', 'mfa'] as const,
     credentials: () => ['auth', 'credentials'] as const,
     allCredentialsRoot: ['auth', 'all-credentials'] as const,
     allCredentials: (user?: number | '', kind?: string, status?: string) =>
       [...queryKeys.auth.allCredentialsRoot, user ?? '', kind ?? '', status ?? ''] as const,
-    allApiKeysRoot: ['auth', 'all-api-keys'] as const,
-    allApiKeys: (user?: number | '', status?: string) => [...queryKeys.auth.allApiKeysRoot, user ?? '', status ?? ''] as const,
     oauthProviderConfigs: () => ['auth', 'oauth-provider-configs'] as const,
   },
   zev: {
@@ -124,7 +122,7 @@ export const queryKeys = {
     savings: (userId: number, params: SavingsParams) => ['metering', 'savings', userId, params] as const,
     points: (zevId?: string) => ['metering', 'points', zevId ?? 'all'] as const,
     pointAssignmentsRoot: ['metering', 'point-assignments'] as const,
-    pointAssignments: (meteringPointId?: string) => [...queryKeys.metering.pointAssignmentsRoot, meteringPointId ?? 'all'] as const,
+    pointAssignments: (filter: AssignmentFilter) => [...queryKeys.metering.pointAssignmentsRoot, filter] as const,
     importLogs: () => ['metering', 'import-logs'] as const,
     importLog: (id: string) => ['metering', 'import-log', id] as const,
     chartData: (meteringPointId: string, dateFrom: string, dateTo: string, bucket: 'day' | 'hour' | 'month') =>

@@ -83,7 +83,7 @@ impersonation session is refused all four (`403`): each one outlives the imperso
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `push_token_created_at` | DateTime, null | `None` | when the current push token was issued; set by `issue_push_token()`, cleared with the token. Existing tokens stay `null` (shown as "—") |
-| `push_token_last_used_at` | DateTime, null | `None` | last accepted authentication of the token, rewritten at most every `API_KEY_LAST_USED_RESOLUTION` (as `ApiKeyAuthentication._touch`) |
+| `push_token_last_used_at` | DateTime, null | `None` | last accepted authentication of the token, rewritten at most every `API_KEY_LAST_USED_RESOLUTION` by `accounts.api_keys.touch_last_used` |
 
 `SupplementarySourceSerializer` gains both as read-only fields. New method `revoke_push_token()` (not saving)
 clears `push_token_prefix`, `push_token_hash` and both timestamps; `clear_credential()` and `issue_push_token()`

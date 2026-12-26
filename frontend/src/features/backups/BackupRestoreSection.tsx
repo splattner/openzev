@@ -311,13 +311,9 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
 }
 
 function RestoreHistory({ jobs, loading }: { jobs: RestoreJob[]; loading: boolean }) {
-    const { t, i18n } = useTranslation()
+    const { t } = useTranslation()
     const { settings } = useAppSettings()
     if (loading || jobs.length === 0) return null
-
-    const collator = new Intl.Collator(i18n?.language, { numeric: true })
-    const compareText: ColumnDef<RestoreJob>['sortFn'] = (left, right, id) =>
-        collator.compare(left.getValue<string>(id) ?? '', right.getValue<string>(id) ?? '')
 
     const columns: ColumnDef<RestoreJob, unknown>[] = [
         {
@@ -330,7 +326,6 @@ function RestoreHistory({ jobs, loading }: { jobs: RestoreJob[]; loading: boolea
         {
             id: 'community',
             accessorFn: (row) => row.target_zev_name || row.target_zev_id,
-            sortFn: compareText,
             header: t('pages.backups.restore.community'),
         },
         {

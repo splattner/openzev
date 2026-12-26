@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal
 
 from django.conf import settings
@@ -190,10 +190,6 @@ def buckets_many(source_ids, start: datetime, end: datetime) -> dict[str, dict[i
                 consumption_w=Decimal(raw["c"]) / raw["nc"] if raw["nc"] else None,
             )
     return result
-
-
-def bucket_width() -> timedelta:
-    return timedelta(seconds=settings.LIVE_CURVE_BUCKET_S)
 
 
 # ---- demand-driven pulling (SPEC §4.4, §6.2) ----

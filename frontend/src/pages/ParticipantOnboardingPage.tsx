@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { focusOnMount } from '../lib/useRouteFocus'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 import { useAuth } from '../lib/auth'
-import { consumeOnboardingLink } from '../lib/api/public'
-import { submitMfaChallenge } from '../lib/api/auth'
+import { consumeOnboardingLink, type LinkChallenge } from '../lib/api/public'
 import { requestFailureMessage } from '../lib/api/errors'
-import { challengeInput } from '../lib/mfaChallenge'
+import { MfaChallengeForm } from '../components/MfaChallengeForm'
 import { Notice } from '../components/Notice'
 import { PrivacyNotice } from '../components/PrivacyNotice'
 
@@ -25,11 +24,8 @@ export function ParticipantOnboardingPage() {
     const { refreshUser } = useAuth()
     const [step, setStep] = useState<Step>('signing-in')
     const [zevName, setZevName] = useState('')
-    const [mfaToken, setMfaToken] = useState('')
-    const [mfaMethods, setMfaMethods] = useState<('totp' | 'recovery_code')[]>(['totp', 'recovery_code'])
-    const [code, setCode] = useState('')
+    const [challenge, setChallenge] = useState<LinkChallenge | null>(null)
     const [error, setError] = useState<string | null>(null)
-    const [mfaLoading, setMfaLoading] = useState(false)
 
     // StrictMode replays the effect, but each visit should consume the link only once.
     const consumed = useRef(false)
@@ -50,8 +46,7 @@ export function ParticipantOnboardingPage() {
         consumeOnboardingLink(prefix, secret)
             .then(async (result) => {
                 if (result.mfaRequired) {
-                    setMfaToken(result.mfaToken)
-                    setMfaMethods(result.methods)
+                    setChallenge(result)
                     setStep('mfa-required')
                     return
                 }
@@ -66,24 +61,6 @@ export function ParticipantOnboardingPage() {
                 setStep('error')
             })
     }, [prefix, secret, refreshUser, navigate, state, t])
-
-    async function handleMfaSubmit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault()
-        setMfaLoading(true)
-        setError(null)
-        try {
-            await submitMfaChallenge(mfaToken, code)
-            await refreshUser()
-            navigate('/', { replace: true })
-        } catch (err) {
-            setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
-        } finally {
-            setMfaLoading(false)
-        }
-    }
-
-    // A passkey-only account can only answer with a recovery code.
-    const recoveryOnly = challengeInput(mfaMethods, false).recovery
 
     const errorTitle = error ? 'auth.pageTitle' : 'pages.onboarding.errorTitle'
     useDocumentTitle(step === 'welcome'
@@ -105,27 +82,11 @@ export function ParticipantOnboardingPage() {
                         : <p className="muted">{t('pages.onboarding.errorBody')}</p>}
                     {error && <Link to="/login" replace className="button button-outline">{t('auth.oauth.backToLogin')}</Link>}
                 </>}
-                {step === 'mfa-required' && <form onSubmit={handleMfaSubmit}>
-                    <h1>{t('auth.mfa.title')}</h1>
-                    <p className="muted">
-                        {t(recoveryOnly ? 'auth.mfa.recoveryOnlyHint' : 'pages.onboarding.mfaPrompt')}
-                    </p>
-                    <label>
-                        <span>{t(recoveryOnly ? 'auth.mfa.recoveryCodeLabel' : 'auth.mfa.codeLabel')}</span>
-                        <input
-                            type="text"
-                            autoComplete={recoveryOnly ? 'off' : 'one-time-code'}
-                            autoFocus
-                            value={code}
-                            onChange={(e) => setCode(e.target.value)}
-                            required
-                        />
-                    </label>
-                    {error && <Notice tone="error">{error}</Notice>}
-                    <button className="button button-primary" type="submit" disabled={mfaLoading}>
-                        {mfaLoading ? t('common.loading') : t('auth.submit')}
-                    </button>
-                </form>}
+                {step === 'mfa-required' && challenge && (
+                    <MfaChallengeForm challenge={challenge} prompt={t('pages.onboarding.mfaPrompt')}>
+                        <h1>{t('auth.mfa.title')}</h1>
+                    </MfaChallengeForm>
+                )}
                 {step === 'welcome' && <>
                     <h1 ref={focusOnMount} tabIndex={-1}>{t('pages.onboarding.welcomeTitle', { zevName })}</h1>
                     <p className="muted">{t('pages.onboarding.welcomeBody')}</p>

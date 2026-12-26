@@ -17,10 +17,11 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 
-from allocation.errors import AllocationError
+from allocation.errors import AllocationError, InvalidAllocationInputError
 from allocation.read_model import (
     CONSUMPTION,
     PRODUCTION,
+    community_allocation_readings,
     community_totals_by_timestamp,
     eligible_participant_shares,
     iter_allocated_readings,
@@ -324,10 +325,27 @@ def _zev_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_dt) -> l
     ]
 
 
+def _metering_points_needed(query: SeriesQuery, visibility: Visibility, windows: AssignmentWindows) -> set | None:
+    """The meters that can end up in a row, or ``None`` for all, including unassigned ones."""
+    if query.participant_id is not None:
+        needed = windows.metering_points_of({query.participant_id})
+    elif not visibility.full:
+        needed = windows.metering_points_of(visibility.participant_ids)
+    else:
+        needed = None
+    if query.metering_point_id is None:
+        return needed
+    return {query.metering_point_id} if needed is None else needed & {query.metering_point_id}
+
+
 def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_dt) -> list[dict]:
     zev = query.zev
     windows = AssignmentWindows.for_zev(zev, query.start, query.end)
+    metering_point_ids = _metering_points_needed(query, visibility, windows)
     shares_by_date = eligible_participant_shares(zev, query.start, query.end)
+    # Every reading counts in the totals below, also one of a meter that is not split here.
+    if community_allocation_readings(zev, start_dt, end_dt).filter(energy_kwh__lt=0).exists():
+        raise InvalidAllocationInputError("a reading is negative")
     cons_by_ts, prod_by_ts = community_totals_by_timestamp(zev, start_dt, end_dt)
     by_meter = query.group_by == "metering_point"
 
@@ -343,9 +361,8 @@ def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_d
         for reading in iter_allocated_readings(
             zev, start_dt, end_dt, kind=kind, windows=windows,
             consumption_by_ts=cons_by_ts, production_by_ts=prod_by_ts,
+            metering_point_ids=metering_point_ids,
         ):
-            if query.metering_point_id is not None and reading.metering_point_id != query.metering_point_id:
-                continue
             if kind == CONSUMPTION:
                 local, other = reading.split.local_kwh, reading.split.grid_kwh
             else:

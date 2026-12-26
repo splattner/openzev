@@ -9,9 +9,11 @@ https://github.com/SmartGridready/SGrSpecifications/tree/master/DynamicTariff
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from functools import partial
 
 from config.ui_notices import UiNotice
 
@@ -186,9 +188,9 @@ def _billable_value(component: object, *, tariff_type: str, label: str) -> tuple
 
 
 def _dropped_unit_warnings(
-    tariff_type: str, units: set[str], *, demand_prefix: str = "CHF_kW_", reactive: str = "CHF_kVarh",
+    tariff_type: str, units: set[str], *, demand_prefix: str, reactive: str,
 ) -> list[str]:
-    """Say which priced units were left behind, once per response (v2 passes its slash spellings)."""
+    """Say which priced units were left behind, once per response."""
     warnings = []
     demand = sorted(u for u in units if u.startswith(demand_prefix))
     if demand:
@@ -225,7 +227,19 @@ def _dropped_unit_warnings(
 
 
 def parse_tariff_response(payload: object, *, tariff_type: str) -> ParsedSeries:
-    """Read one response into price points for ``tariff_type``.
+    """Read one version 1 response into price points for ``tariff_type``."""
+    return _read_series(
+        payload, tariff_type=tariff_type, tariff_types=TARIFF_TYPES,
+        read_component=partial(_billable_value, tariff_type=tariff_type),
+        demand_prefix="CHF_kW_", reactive="CHF_kVarh",
+    )
+
+
+def _read_series(
+    payload: object, *, tariff_type: str, tariff_types: tuple[str, ...], read_component: Callable,
+    demand_prefix: str, reactive: str,
+) -> ParsedSeries:
+    """The part both versions share. ``read_component`` returns the billable price and the units it left out.
 
     An interval that does not carry the requested tariff type at all is skipped
     rather than refused: the standard says a type may simply be absent, and an
@@ -233,7 +247,7 @@ def parse_tariff_response(payload: object, *, tariff_type: str) -> ParsedSeries:
     Detecting those holes is the caller's job — see ``fetch.coverage_gaps`` —
     because only the caller knows which window was asked for.
     """
-    if tariff_type not in TARIFF_TYPES:
+    if tariff_type not in tariff_types:
         raise DynamicTariffResponseError(f"Unknown tariff type {tariff_type!r}.")
     if not isinstance(payload, dict):
         raise DynamicTariffResponseError("The response is not a JSON object.")
@@ -254,9 +268,7 @@ def parse_tariff_response(payload: object, *, tariff_type: str) -> ParsedSeries:
         valid_to = parse_timestamp(raw.get("end_timestamp"), label=f"prices[{index}].end_timestamp")
         if valid_to <= valid_from:
             _reject_interval(index, valid_from, valid_to)
-        price, dropped = _billable_value(
-            raw.get(tariff_type), tariff_type=tariff_type, label=f"prices[{index}].{tariff_type}",
-        )
+        price, dropped = read_component(raw.get(tariff_type), label=f"prices[{index}].{tariff_type}")
         dropped_units.update(dropped)
         if price is None:
             continue
@@ -264,7 +276,7 @@ def parse_tariff_response(payload: object, *, tariff_type: str) -> ParsedSeries:
 
     series.points.sort(key=lambda point: point.valid_from)
     _reject_overlaps(series.points)
-    series.warnings.extend(_dropped_unit_warnings(tariff_type, dropped_units))
+    series.warnings.extend(_dropped_unit_warnings(tariff_type, dropped_units, demand_prefix=demand_prefix, reactive=reactive))
     return series
 
 

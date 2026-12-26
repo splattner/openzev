@@ -1,10 +1,12 @@
 import io
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 from unittest.mock import patch
 
+from django.db import connection
 from django.template.loader import render_to_string
 from django.test import TestCase
 from django.utils import timezone
@@ -28,7 +30,9 @@ from invoices.template_context import build_sample_contract_context
 from tariffs.models import BillingMode, EnergyType, PeriodType, TariffPeriod
 from testing.factories import TariffFactory, assignment_for, flat_tariff
 from testing.helpers import clear_vat_rates
-from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType, VatMode, Zev, ZevAccessGrant, ZevAccessRole
+from testing.postgres import blocked_call
+from zev.access import lock_zevs
+from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType, VatMode, ZevAccessGrant, ZevAccessRole
 from zev.parties import ensure_initial_roles
 
 
@@ -522,6 +526,24 @@ class ContractIssuanceTests(TestCase):
             mocked_localdate.return_value = today
             return issue_contract_pdf(self.participant)
 
+    def _issue_after_a_competitor(self, context_hash):
+        """Issue while another first issuance commits before this request gets the ZEV lock."""
+        def _competitor_commits_first(zev):
+            lock_zevs(zev)
+            ContractIssue.objects.create(
+                zev=self.zev,
+                participant=self.participant,
+                version=1,
+                document_number=self.zev.next_contract_number(year=2026),
+                language="de",
+                rendered_on=date(2026, 4, 15),
+                context_hash=context_hash,
+                pdf=b"%PDF-competing",
+            )
+
+        with patch("invoices.contract_pdf.lock_zevs", side_effect=_competitor_commits_first):
+            return self._issue()
+
     def test_disabled_zev_refuses_issue_without_changing_the_counter(self):
         self.zev.disabled_at = timezone.now()
         self.zev.save()
@@ -614,46 +636,17 @@ class ContractIssuanceTests(TestCase):
 
     def test_concurrent_identical_issuances_mint_a_single_version(self):
         """A competing issuance of identical content that commits while this
-        request waits is reused, not re-minted — the row becomes visible under
-        the Zev lock and the post-lock comparison reproduces it."""
-        def _competing_issuer(year=None):
-            # Simulate the other request's identical first issuance having
-            # landed while this one was inside the locked section.
-            if not ContractIssue.objects.filter(participant=self.participant).exists():
-                html = _render_contract_html(
-                    self.participant,
-                    document_id="CTR-2026-0001",
-                    as_of=date(2026, 4, 15),
-                )
-                ContractIssue.objects.create(
-                    zev=self.zev,
-                    participant=self.participant,
-                    version=1,
-                    document_number="CTR-2026-0001",
-                    language="de",
-                    rendered_on=date(2026, 4, 15),
-                    context_hash=sha256(html.encode("utf-8")).hexdigest(),
-                    pdf=b"%PDF-competing",
-                )
-            return f"CTR-{year}-0002"
+        request waits for the lock is reused, and no further number is taken."""
+        html = _render_contract_html(self.participant, document_id="CTR-2026-0001", as_of=date(2026, 4, 15))
 
-        with patch("invoices.contract_pdf.timezone.localdate") as mocked_localdate:
-            mocked_localdate.return_value = date(2026, 4, 15)
-            with patch.object(Zev, "next_contract_number", side_effect=_competing_issuer):
-                issue, created = issue_contract_pdf(self.participant)
+        issue, created = self._issue_after_a_competitor(sha256(html.encode("utf-8")).hexdigest())
 
         self.assertFalse(created)
         self.assertEqual(issue.version, 1)
         self.assertEqual(issue.document_number, "CTR-2026-0001")
         self.assertEqual(ContractIssue.objects.count(), 1)
-
-        # The number minted before the competitor's identical snapshot became
-        # visible is never reused — but the gap is written to the audit
-        # stream so the sequence stays explainable.
-        gap = AuditEvent.objects.get(action_type="contract.number_gap")
-        self.assertEqual(gap.metadata_json["skipped_document_number"], "CTR-2026-0002")
-        self.assertEqual(gap.metadata_json["reused_document_number"], "CTR-2026-0001")
-        self.assertEqual(gap.source, "system")
+        self.zev.refresh_from_db()
+        self.assertEqual(self.zev.contract_counter, 2)
 
     @pytest.mark.slow
     def test_contract_issues_survive_participant_and_zev_deletion(self):
@@ -707,28 +700,10 @@ class ContractIssuanceTests(TestCase):
 
     @pytest.mark.slow
     def test_concurrent_first_issuances_get_distinct_versions(self):
-        """A request that read ``latest`` before a competing first issuance
-        committed must derive the version from the row visible under the Zev
-        row lock — not crash on the (participant, version) constraint."""
-        def _competing_issuer(year=None):
-            # Simulate the other request's commit having landed while this one
-            # waited on the row lock: the re-read inside the lock must see it.
-            if not ContractIssue.objects.filter(participant=self.participant).exists():
-                ContractIssue.objects.create(
-                    zev=self.zev,
-                    participant=self.participant,
-                    version=1,
-                    document_number="CTR-2026-0001",
-                    language="de",
-                    context_hash="0" * 64,
-                    pdf=b"%PDF-competing",
-                )
-            return f"CTR-{year}-0002"
-
-        with patch("invoices.contract_pdf.timezone.localdate") as mocked_localdate:
-            mocked_localdate.return_value = date(2026, 4, 15)
-            with patch.object(Zev, "next_contract_number", side_effect=_competing_issuer):
-                issue, created = issue_contract_pdf(self.participant)
+        """The version follows a competing first issuance that committed while
+        this request waited for the lock, instead of crashing on the
+        (participant, version) constraint."""
+        issue, created = self._issue_after_a_competitor("0" * 64)
 
         self.assertTrue(created)
         self.assertEqual(issue.version, 2)
@@ -832,6 +807,30 @@ class ContractIssuanceTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertIn("_v2.pdf", resp["Content-Disposition"])
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="requires separate PostgreSQL transactions")
+def test_simultaneous_first_issuances_share_one_version_and_number():
+    """The ZEV lock alone keeps the second request from issuing the same contract again."""
+    zev = make_zev(make_user("issue_race", UserRole.USER), "Issuance race")
+    participant = make_participant(zev, first="Race", last="Participant")
+    competitors = []
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def render_while_another_request_waits(html):
+            competitors.append(blocked_call(pool, lambda: issue_contract_pdf(participant), "zev_zev"))
+            return b"%PDF"
+
+        with patch("invoices.contract_pdf.render_pdf", side_effect=render_while_another_request_waits):
+            issue, created = issue_contract_pdf(participant)
+            competing_issue, competing_created = competitors[0].result(timeout=10)
+
+    assert (created, competing_created) == (True, False)
+    assert competing_issue == issue
+    assert ContractIssue.objects.count() == 1
+    zev.refresh_from_db()
+    assert zev.contract_counter == 2
 
 
 class ContractPdfCsrfTests(TestCase):

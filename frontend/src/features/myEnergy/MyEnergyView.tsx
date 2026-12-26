@@ -66,15 +66,15 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
 
     const participantsQuery = useQuery({
         queryKey: queryKeys.zev.participants(selectedZevId || undefined),
-        queryFn: fetchParticipants,
+        queryFn: () => fetchParticipants(selectedZevId),
         enabled: isZevScope && !!selectedZevId,
     })
     const today = todayBusinessIso()
     const participants = useMemo(
         () => (participantsQuery.data ?? []).filter(
-            (participant) => participant.zev === selectedZevId && (!participant.valid_to || participant.valid_to >= today),
+            (participant) => !participant.valid_to || participant.valid_to >= today,
         ),
-        [participantsQuery.data, selectedZevId, today],
+        [participantsQuery.data, today],
     )
     const ownParticipantIds = useMemo(
         () =>
@@ -151,7 +151,7 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
 
     return (
         <>
-            <LiveEnergyView zevId={selectedZevId || undefined} points={false} />
+            <LiveEnergyView zevId={selectedZevId || undefined} />
 
             {hasViews && isZevScope && (
                 // The picker decides what the views below show, so it comes first (UI patterns §10.3 rule 2). It stays on every

@@ -20,20 +20,8 @@ from allocation.validity import active_on
 from zev import access
 from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, Participant
 
-# Capabilities, ordered by how much they let a caller do to someone else's data.
-OWNER_ONLY = frozenset({"partial_update_all", "test", "sync", "rotate_push_token", "revoke_push_token", "import_csv"})
-OWNER_OR_MANAGER = frozenset({"partial_update_enabled", "destroy", "disconnect", "purge"})
-
-ACTION_CAPABILITY = {
-    "test": "test",
-    "sync": "sync",
-    "rotate_push_token": "rotate_push_token",
-    "revoke_push_token": "revoke_push_token",
-    "import_csv": "import_csv",
-    "destroy": "destroy",
-    "disconnect": "disconnect",
-    "purge": "purge",
-}
+#: What a manager may do to a participant's source. The serializer limits their update to ``enabled``.
+MANAGER_ACTIONS = frozenset({"partial_update", "destroy", "disconnect", "purge"})
 
 
 def feature_enabled() -> bool:
@@ -51,8 +39,8 @@ def require_feature() -> None:
         raise Http404
 
 
-def holder_participant(user, metering_point: MeteringPoint, on=None) -> Participant | None:
-    """The participant behind ``user`` who personally holds ``metering_point`` on ``on`` (today), if any."""
+def holder_participant(user, metering_point: MeteringPoint) -> Participant | None:
+    """The participant behind ``user`` who personally holds ``metering_point`` today, if any."""
     if user is None or not getattr(user, "is_authenticated", False):
         return None
     assignment = (
@@ -62,7 +50,7 @@ def holder_participant(user, metering_point: MeteringPoint, on=None) -> Particip
                 participant__user=user,
                 allocation_mode=AllocationMode.PERSONAL,
             ),
-            on or timezone.localdate(),
+            timezone.localdate(),
         )
         .select_related("participant")
         .first()
@@ -86,15 +74,6 @@ def is_owner(user, source) -> bool:
     )
 
 
-def can_create_for(user, metering_point: MeteringPoint) -> Participant | None:
-    """The participant a new source would belong to when ``user`` creates it, or ``None``.
-
-    Admins act on behalf of a participant and name one themselves, so they are
-    not resolved here.
-    """
-    return holder_participant(user, metering_point)
-
-
 def role_for(user, source) -> str:
     """``admin``, ``owner``, ``manager``, ``viewer`` or ``none`` for ``user`` on ``source``."""
     if user.is_admin:
@@ -110,16 +89,6 @@ def role_for(user, source) -> str:
     return "none"
 
 
-def allowed(role: str, capability: str) -> bool:
-    if role == "admin":
-        return True
-    if capability in OWNER_ONLY:
-        return role == "owner"
-    if capability in OWNER_OR_MANAGER:
-        return role in ("owner", "manager")
-    return False
-
-
 class SupplementarySourcePermission(BasePermission):
     """Authenticated callers only; the per-action rules are object-level."""
 
@@ -130,11 +99,4 @@ class SupplementarySourcePermission(BasePermission):
         if request.method in SAFE_METHODS:
             return True
         role = role_for(request.user, obj)
-        action = getattr(view, "action", None)
-        if action == "partial_update":
-            # A manager may only switch a source on or off; the view narrows the fields.
-            capability = "partial_update_all" if role != "manager" else "partial_update_enabled"
-            if role == "manager":
-                return True
-            return allowed(role, capability)
-        return allowed(role, ACTION_CAPABILITY.get(action, "partial_update_all"))
+        return role in ("admin", "owner") or (role == "manager" and getattr(view, "action", None) in MANAGER_ACTIONS)

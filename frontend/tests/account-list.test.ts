@@ -73,6 +73,11 @@ describe('filterAccounts', () => {
         expect(filterAccounts(all, { ...DEFAULT_ACCOUNT_FILTERS, search: tenantInA.email.toUpperCase() })).toEqual([tenantInA])
     })
 
+    it('finds a name in any word order and without its accents', () => {
+        const rene = account({ username: 'rene', first_name: 'René', last_name: 'Zürcher' })
+        expect(filterAccounts([...all, rene], { ...DEFAULT_ACCOUNT_FILTERS, search: 'zurcher rene' })).toEqual([rene])
+    })
+
     it('combines filters conjunctively', () => {
         expect(filterAccounts(all, { search: 'b', role: 'user', zevId: 'a', mfaCompliance: 'all' }).map((a) => a.username)).toEqual(['ben'])
     })

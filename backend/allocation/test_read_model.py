@@ -251,6 +251,16 @@ class ReadModelTests(TestCase):
         alice = readings[(self.consumption_mp.id, _ts(date(2026, 1, 5)))]
         self.assertEqual(alice.split, split_consumption(D(4), D(100), D(0)))
 
+    def test_metering_point_ids_limit_the_readings_but_not_the_totals(self):
+        readings = list(iter_allocated_readings(
+            self.zev, START_DT, END_DT, kind=CONSUMPTION, windows=self.windows,
+            metering_point_ids={self.orphan_mp.id},
+        ))
+
+        self.assertEqual([r.metering_point_id for r in readings], [self.orphan_mp.id])
+        self.assertEqual(readings[0].zev_consumption_kwh, D(9))
+        self.assertEqual(readings[0].split, split_consumption(D(5), D(9), D(6)))
+
     def test_invalid_kind_raises(self):
         with self.assertRaises(ValueError):
             list(iter_allocated_readings(

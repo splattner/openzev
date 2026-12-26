@@ -573,7 +573,7 @@ redact the secret at each layer. Revoke any exposed link (§5.6).
 
 ### Backend — `invoices/test_public_invoice_access.py`
 
-The tables below highlight 29 of the module's 90 tests.
+The tables below highlight 29 of the module's 91 tests.
 
 **`PublicInvoiceAccessTests`**
 

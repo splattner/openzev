@@ -6,13 +6,12 @@ Nothing here is ZEV-scoped: a backup spans the instance, so these views use
 """
 
 import logging
-from pathlib import Path
 
 from django.conf import settings
 from django.db import models, transaction
 from django.http import FileResponse
 from config.http import sanitize_filename
-from config.query_params import parse_optional_uuid
+from config.query_params import parse_limit, parse_optional_uuid
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -27,6 +26,7 @@ from .models import BackupDestination, BackupJob, BackupJobStatus, RestoreJob
 from .serializers import (
     BackupDestinationSerializer,
     BackupJobCreateSerializer,
+    BackupJobDetailSerializer,
     BackupJobSerializer,
     BackupScheduleSerializer,
     RestoreJobCreateSerializer,
@@ -34,7 +34,7 @@ from .serializers import (
 )
 from . import retention, schedule
 from .health import backup_health, latest_jobs
-from .storage import DestinationError, probe_destination
+from .storage import DestinationError, local_archive_path, probe_destination
 from .tasks import (
     ACTION_FAILED,
     ACTION_RESTORE_FAILED,
@@ -55,6 +55,19 @@ DESTINATION_TRACKED_FIELDS = (
 
 _ENQUEUE_FAILED = "The backup could not be queued. Please try again."
 _RESTORE_ENQUEUE_FAILED = "The restore could not be queued. Please try again."
+
+
+def _encryption_refusal() -> Response | None:
+    """A 409 when no backup may be created: encryption is required without a key, or a key is rejected."""
+    try:
+        crypto.ensure_backup_creation_allowed()
+    except crypto.BackupKeysNotConfigured as exc:
+        code, detail = "backup_encryption_required", str(exc)
+    except crypto.BackupCryptoError as exc:
+        code, detail = "backup_encryption_invalid", str(exc)
+    else:
+        return None
+    return Response({"code": code, "detail": detail}, status=status.HTTP_409_CONFLICT)
 
 
 def _record_destination_event(request, *, action_type, destination, summary, changes=None, metadata=None):
@@ -178,10 +191,7 @@ class BackupJobListCreateView(APIView):
             queryset = queryset.filter(scope=scope)
         if job_status:
             queryset = queryset.filter(status=job_status)
-        try:
-            limit = max(1, min(int(request.query_params.get("limit", 25)), 100))
-        except (TypeError, ValueError):
-            limit = 25
+        limit = parse_limit(request.query_params.get("limit"), default=25)
         return Response(BackupJobSerializer(queryset[:limit], many=True).data)
 
     def post(self, request):
@@ -189,18 +199,8 @@ class BackupJobListCreateView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        try:
-            crypto.ensure_backup_creation_allowed()
-        except crypto.BackupKeysNotConfigured as exc:
-            return Response(
-                {"code": "backup_encryption_required", "detail": str(exc)},
-                status=status.HTTP_409_CONFLICT,
-            )
-        except crypto.BackupCryptoError as exc:
-            return Response(
-                {"code": "backup_encryption_invalid", "detail": str(exc)},
-                status=status.HTTP_409_CONFLICT,
-            )
+        if refusal := _encryption_refusal():
+            return refusal
 
         job = BackupJob.objects.create(
             scope=data["scope"], zev=data["zev"], destination=data["destination"], requester=request.user,
@@ -247,7 +247,7 @@ class BackupJobListCreateView(APIView):
 
 class BackupJobDetailView(generics.RetrieveAPIView):
     queryset = BackupJob.objects.select_related("destination", "zev")
-    serializer_class = BackupJobSerializer
+    serializer_class = BackupJobDetailSerializer
     permission_classes = [IsAdmin]
 
 
@@ -274,7 +274,6 @@ class BackupJobDownloadView(APIView):
         if job.artifact_deleted_at is not None:
             return Response({"detail": "This backup's file has been deleted."}, status=status.HTTP_410_GONE)
 
-        path = Path(job.archive_location)
         # The location is written by the runner, but it is still a path read from
         # the database: only ever serve a file inside the destination it names.
         destination = job.destination
@@ -284,12 +283,11 @@ class BackupJobDownloadView(APIView):
                 status=status.HTTP_410_GONE,
             )
         try:
-            resolved = path.resolve(strict=True)
-            resolved.relative_to(Path(destination.path).resolve())
+            archive = local_archive_path(destination, job.archive_location)
         except (FileNotFoundError, ValueError):
             return Response({"detail": "The archive file is no longer available."}, status=status.HTTP_410_GONE)
 
-        return FileResponse(resolved.open("rb"), as_attachment=True, filename=sanitize_filename(job.archive_name))
+        return FileResponse(archive.open("rb"), as_attachment=True, filename=sanitize_filename(job.archive_name))
 
 
 class RestoreJobListCreateView(APIView):
@@ -306,10 +304,7 @@ class RestoreJobListCreateView(APIView):
         target = parse_optional_uuid(request.query_params.get("zev_id"), "zev_id")
         if target is not None:
             queryset = queryset.filter(target_zev_id=target)
-        try:
-            limit = max(1, min(int(request.query_params.get("limit", 25)), 100))
-        except (TypeError, ValueError):
-            limit = 25
+        limit = parse_limit(request.query_params.get("limit"), default=25)
         return Response(RestoreJobSerializer(queryset[:limit], many=True).data)
 
     def post(self, request):
@@ -318,18 +313,8 @@ class RestoreJobListCreateView(APIView):
         data = serializer.validated_data
 
         if not data["dry_run"] and Zev.objects.filter(pk=data["target_zev_id"]).exists():
-            try:
-                crypto.ensure_backup_creation_allowed()
-            except crypto.BackupKeysNotConfigured as exc:
-                return Response(
-                    {"code": "backup_encryption_required", "detail": str(exc)},
-                    status=status.HTTP_409_CONFLICT,
-                )
-            except crypto.BackupCryptoError as exc:
-                return Response(
-                    {"code": "backup_encryption_invalid", "detail": str(exc)},
-                    status=status.HTTP_409_CONFLICT,
-                )
+            if refusal := _encryption_refusal():
+                return refusal
 
         if RestoreJob.objects.filter(
             target_zev_id=data["target_zev_id"], status__in=(BackupJobStatus.QUEUED, BackupJobStatus.RUNNING)

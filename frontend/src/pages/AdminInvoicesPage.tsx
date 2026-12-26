@@ -15,6 +15,7 @@ import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { deleteInvoice, fetchInvoices } from '../lib/api/invoices'
 import { formatApiError } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
+import { createSearch } from '../lib/search'
 import { useToast } from '../lib/toast'
 import { IconActionButton } from '../components/IconActionButton'
 import { InvoiceAmount, InvoiceLink, InvoiceStatusBadge } from '../components/InvoicePresentation'
@@ -80,15 +81,9 @@ export function AdminInvoicesContent() {
     const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
 
     const filteredRows = useMemo(() => {
-        const q = search.trim().toLowerCase()
-        if (!q) return rows
+        const { matches } = createSearch(search)
         return rows.filter((row) =>
-            row.invoice_number.toLowerCase().includes(q)
-            || row.zev_name.toLowerCase().includes(q)
-            || row.participant_name.toLowerCase().includes(q)
-            || row.period_display.toLowerCase().includes(q)
-            || row.status.toLowerCase().includes(q),
-        )
+            matches(row.invoice_number, row.zev_name, row.participant_name, row.period_display, row.status))
     }, [rows, search])
 
     const columns = useMemo<ColumnDef<(typeof rows)[number], unknown>[]>(

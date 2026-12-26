@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
-from audit.services import record_audit_event
+from audit.services import record_audit_event_best_effort
 from invoices.pdf_origin import is_local_render
 
 from .models import DocumentKind
@@ -81,21 +81,19 @@ def deliver_sent_invoice(invoice, *, body: bytes | None = None, delivered_at=Non
 
 
 def _record_failure(invoice, exc) -> None:
-    try:
-        record_audit_event(
-            action_category=AuditActionCategory.PARTICIPANT,
-            action_type="inbox.document.delivered",
-            target_type="invoices.Invoice",
-            target_id=str(invoice.pk),
-            target_display=invoice.invoice_number,
-            summary=f"Delivering invoice {invoice.invoice_number} to the participant inbox failed: {exc}",
-            status=AuditEventStatus.FAILED,
-            zev=invoice.zev,
-            source=AuditEventSource.SYSTEM,
-            metadata={"error": str(exc), "kind": DocumentKind.INVOICE},
-        )
-    except Exception:
-        logger.exception("The failed inbox delivery of invoice %s could not be audited", invoice.pk)
+    record_audit_event_best_effort(
+        log_extra={"invoice_id": invoice.pk},
+        action_category=AuditActionCategory.PARTICIPANT,
+        action_type="inbox.document.delivered",
+        target_type="invoices.Invoice",
+        target_id=str(invoice.pk),
+        target_display=invoice.invoice_number,
+        summary=f"Delivering invoice {invoice.invoice_number} to the participant inbox failed: {exc}",
+        status=AuditEventStatus.FAILED,
+        zev=invoice.zev,
+        source=AuditEventSource.SYSTEM,
+        metadata={"error": str(exc), "kind": DocumentKind.INVOICE},
+    )
 
 
 def stored_credit_bytes(credit) -> bytes | None:
@@ -143,19 +141,17 @@ def deliver_credit_note(credit, *, body: bytes | None = None):
         return deliver_credit_document(credit, body)
     except Exception as exc:
         logger.exception("Inbox delivery of credit note %s failed", getattr(credit, "credit_number", credit))
-        try:
-            record_audit_event(
-                action_category=AuditActionCategory.PARTICIPANT,
-                action_type="inbox.document.delivered",
-                target_type="invoices.Credit",
-                target_id=str(credit.pk),
-                target_display=credit.credit_number,
-                summary=f"Delivering credit note {credit.credit_number} to the participant inbox failed: {exc}",
-                status=AuditEventStatus.FAILED,
-                zev=credit.zev,
-                source=AuditEventSource.SYSTEM,
-                metadata={"error": str(exc), "kind": DocumentKind.CREDIT_NOTE},
-            )
-        except Exception:
-            logger.exception("The failed inbox delivery of credit note %s could not be audited", credit.pk)
+        record_audit_event_best_effort(
+            log_extra={"credit_id": credit.pk, "zev_id": credit.zev_id},
+            action_category=AuditActionCategory.PARTICIPANT,
+            action_type="inbox.document.delivered",
+            target_type="invoices.Credit",
+            target_id=str(credit.pk),
+            target_display=credit.credit_number,
+            summary=f"Delivering credit note {credit.credit_number} to the participant inbox failed: {exc}",
+            status=AuditEventStatus.FAILED,
+            zev=credit.zev,
+            source=AuditEventSource.SYSTEM,
+            metadata={"error": str(exc), "kind": DocumentKind.CREDIT_NOTE},
+        )
         return None

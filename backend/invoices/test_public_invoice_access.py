@@ -6,16 +6,20 @@ only the invoice the reader is holding — so the suite spends most of its effor
 asserting the response stays that narrow and that every failure is
 indistinguishable from every other.
 """
-from datetime import date
+from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
 
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from audit.models import AuditEvent, AuditEventSource
+from metering.models import MeterReading, ReadingDirection
 from testing.helpers import authenticate, make_user
+from zev.models import MeteringPoint, MeteringPointAssignment
 
 from . import access_tokens
 from .models import InvoiceItem, InvoiceStatus
@@ -519,6 +523,9 @@ class MagicLinkTests(PublicInvoiceTestCase):
         event = AuditEvent.objects.get(action_type="auth.login", actor_user=self._link_token().user)
         self.assertEqual(event.metadata_json["method"], "invoice_link")
         self.assertEqual(event.source, AuditEventSource.INVOICE_LINK)
+        for step in ("requested", "consumed"):
+            event = AuditEvent.objects.get(action_type=f"invoice_link.magic_link_{step}")
+            self.assertEqual(event.source, AuditEventSource.INVOICE_LINK, step)
 
     def test_consume_is_one_time(self):
         self._request()
@@ -775,6 +782,24 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
 
         self.assertEqual(keys, [k for k in ("energy", "hourly", "flow") if k in keys])
         self.assertIn("energy", keys)
+
+    def test_the_hourly_chart_reuses_the_totals_of_the_period(self):
+        meter = MeteringPoint.objects.create(zev=self.zev, meter_id="CH-CHARTS-1")
+        MeteringPointAssignment.objects.create(
+            metering_point=meter, participant=self.participant, valid_from=self.invoice.period_start,
+        )
+        MeterReading.objects.create(
+            metering_point=meter, timestamp=datetime(2026, 1, 5, 12, 0, tzinfo=dt_timezone.utc),
+            energy_kwh=Decimal("1.5"), direction=ReadingDirection.IN,
+        )
+
+        with CaptureQueriesContext(connection) as ctx:
+            keys = [c["key"] for c in self._charts().json()["charts"]]
+
+        self.assertIn("hourly", keys)
+        totals = [q["sql"] for q in ctx.captured_queries if "GROUP BY" in q["sql"] and '"total_kwh"' in q["sql"]]
+        self.assertTrue(totals)
+        self.assertEqual(len(totals), len(set(totals)), "the community totals were read twice")
 
     def test_each_chart_carries_its_heading_and_description(self):
         charts = self._charts().json()["charts"]

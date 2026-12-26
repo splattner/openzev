@@ -17,7 +17,7 @@ from allocation.validity import business_tz
 from metering.analytics import _bucket_bounds
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
 from zev.models import AllocationMode, Participant, MeteringPoint, MeteringPointAssignment, MeteringPointType
-from zev.models import ZevAccessGrant, ZevAccessRole
+from zev.models import PartyKind, ZevAccessGrant, ZevAccessRole
 
 
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
@@ -1875,6 +1875,24 @@ class SharedMeteringDashboardTests(TestCase):
 		self.assertAlmostEqual(by_id[str(self.alice.id)]["total_consumed_kwh"], 6.0)
 		self.assertAlmostEqual(by_id[str(self.bob.id)]["total_consumed_kwh"], 2.0)
 		self.assertEqual(by_id[str(self.bob.id)]["participant_name"], "Bob Beispiel")
+
+	def test_dashboards_name_an_organisation_not_its_contact(self):
+		bob_user = make_user("sm_dash_org", UserRole.USER)
+		self.bob.user = bob_user
+		self.bob.kind = PartyKind.ORGANISATION
+		self.bob.organisation_name = "Soleil SA"
+		self.bob.save()
+		period = {"date_from": "2026-01-01", "date_to": "2026-01-01", "bucket": "day"}
+
+		for user, params, key in (
+			(self.owner, {"zev_id": str(self.zev.id)}, "participant_stats"),
+			(bob_user, {}, "zev_participant_stats"),
+		):
+			with self.subTest(key):
+				auth(self.client, user)
+				resp = self.client.get("/api/v1/metering/readings/dashboard-summary/", {**params, **period})
+				names = {s["participant_id"]: s["participant_name"] for s in resp.data[key]}
+				self.assertEqual(names[str(self.bob.id)], "Soleil SA")
 
 	def test_participant_dashboard_zev_wide_stats_show_a_community_only_participant(self):
 		"""A member without a personal meter still consumes their community share."""

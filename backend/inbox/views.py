@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 
 from config.http import sanitize_filename
 from config.pagination import ContractPageNumberPagination
+from config.query_params import parse_optional_uuid
 from invoices.models import ContractIssue, InvoiceReadingImpact
 from notifications import producers as notification_producers
 from zev.access import can_manage
@@ -149,12 +150,8 @@ class DocumentViewSet(
             if unknown:
                 raise ValidationError({"kind": [f"Unknown kind(s): {', '.join(unknown)}."]})
             queryset = queryset.filter(kind__in=kinds)
-        if participant_id := params.get("participant_id"):
-            try:
-                participant_uuid = uuid.UUID(str(participant_id))
-            except ValueError:
-                raise ValidationError({"participant_id": ["Must be a valid UUID."]}) from None
-            queryset = queryset.filter(participant_id=participant_uuid)
+        if participant_id := parse_optional_uuid(params.get("participant_id"), "participant_id"):
+            queryset = queryset.filter(participant_id=participant_id)
         if year := params.get("year"):
             if not year.isdigit():
                 raise ValidationError({"year": ["Must be a year."]})

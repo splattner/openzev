@@ -477,6 +477,17 @@ class OrphanTaskTests(CapabilityTestCase):
         event = AuditEvent.objects.get(action_type="supplementary_source.disconnect")
         self.assertEqual(event.metadata_json["reason"], "assignment_ended")
 
+    def test_a_failed_audit_write_does_not_undo_the_disconnect(self):
+        source = SupplementarySource.objects.create(
+            metering_point=self.plain, participant=self.holder, provider="push", **LIVE_ONLY
+        )
+        self.plain.assignments.update(valid_to=timezone.localdate() - timedelta(days=1))
+        broken = {"actor_user": None, "actor_role_snapshot": None, "actor_display": ""}  # NOT NULL in the database
+        with mock.patch("audit.services.snapshot_actor", return_value=broken):
+            self.assertEqual(tasks.disable_orphaned_supplementary_sources(), {"disabled": 1})
+        source.refresh_from_db()
+        self.assertFalse(source.enabled)
+
 
 class EligibleTests(CapabilityTestCase):
     def test_while_the_live_flag_is_off_the_response_is_the_old_one(self):

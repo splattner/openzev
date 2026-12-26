@@ -8,14 +8,12 @@ like one of its own tokens so that a session JWT still reaches ``CookieJWTAuthen
 
 from __future__ import annotations
 
-from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
-from django.utils import timezone
 from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from rest_framework import exceptions
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 
-from accounts.api_keys import split_key, verify_secret
+from accounts.api_keys import split_key, touch_last_used, verify_secret
 from accounts.throttling import InstrumentedRateThrottle
 
 from .models import TOKEN_NAMESPACE, AnalyticsToken
@@ -52,20 +50,11 @@ class AnalyticsTokenAuthentication(BaseAuthentication):
         if not tokens_enabled() or not token.created_by.is_active:
             raise invalid
 
-        self._touch(token)
+        touch_last_used(token)
         return AnonymousUser(), token
 
     def authenticate_header(self, request):
         return "Bearer"
-
-    @staticmethod
-    def _touch(token: AnalyticsToken) -> None:
-        """Record use at most once per resolution window, as ``ApiKeyAuthentication`` does."""
-        now = timezone.now()
-        if token.last_used_at is not None and now - token.last_used_at < settings.API_KEY_LAST_USED_RESOLUTION:
-            return
-        AnalyticsToken.objects.filter(pk=token.pk).update(last_used_at=now)
-        token.last_used_at = now
 
 
 class AnalyticsTokenThrottle(InstrumentedRateThrottle):

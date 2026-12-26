@@ -40,7 +40,7 @@ it('invalidates participant-dependent views for the submitting community and sha
         metering.hourlyProfile(...january, 'B', 'pB'), live.ownSeries('B', 'pB', ...january, 'day'),
         metering.analysis('B', { userId: 1, scope: 'zev', communityAccess: true, granularity: 'day', participants: [], from: january[0], to: january[1] }),
         inbox.list('outbox', { zevId: 'B', year: 2026 }), charges.preview({ zev: 'B', participants: ['pB'] }),
-        metering.points('A'), metering.pointAssignments('meter'), charges.list('A', ...january), inbox.list('mine'),
+        metering.points('A'), metering.pointAssignments({ metering_point: 'meter' }), charges.list('A', ...january), inbox.list('mine'),
     ]
     const client = cachedQueries([...affected, ...unaffected])
     client.setQueryData(invoices.detail('invoice-a'), { zev: 'A' })
@@ -54,7 +54,7 @@ it('invalidates participant-dependent views for the submitting community and sha
 
 it('also invalidates meter and assignment queries after deleting a participant', () => {
     const affected = [
-        metering.points('A'), metering.points(), metering.pointAssignments(), metering.pointAssignments('meter'),
+        metering.points('A'), metering.points(), metering.pointAssignments({ zev_id: 'A' }), metering.pointAssignments({ metering_point: 'meter' }),
         charges.list('A', ...january), charges.list(), inbox.list('mine'),
     ]
     const unaffected = [metering.points('B'), charges.list('B', ...january)]

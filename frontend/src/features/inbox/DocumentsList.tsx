@@ -6,12 +6,12 @@ import { Badge } from '../../components/Badge'
 import { IssueText } from '../../components/IssueText'
 import { InvoicePaymentState, InvoiceTotal } from '../../components/InvoicePresentation'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
-import { formatChf, formatChfAmount } from '../../lib/numbers'
+import { formatBytes, formatChf, formatChfAmount } from '../../lib/numbers'
 import { downloadInboxDocument } from '../../lib/api/inbox'
 import { downloadBlob } from '../../lib/downloadBlob'
 import { useToast } from '../../lib/toast'
 import type { DeliveredDocument } from '../../types/api'
-import { documentStanding, documentYear, formatFileSize, KIND_ICON } from './documentPresentation'
+import { documentStanding, documentYear, KIND_ICON } from './documentPresentation'
 import './DocumentCards.css'
 
 export function StandingBadge({ document }: { document: DeliveredDocument }) {
@@ -118,7 +118,7 @@ export function DocumentsList({ documents, showCommunity }: { documents: readonl
       t(`inbox.kind.${document.kind}`),
       documentYear(document),
       document.credit_figures?.source_invoice_number ? `${t('inbox.credit.forInvoice')} ${document.credit_figures.source_invoice_number}` : null,
-      document.size_bytes ? formatFileSize(document.size_bytes) : null,
+      document.size_bytes ? formatBytes(document.size_bytes) : null,
     ].filter(Boolean).join(' · ')
   const downloadButton = (document: DeliveredDocument, compact: boolean) => (
     <button

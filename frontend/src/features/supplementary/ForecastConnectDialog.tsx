@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { FormModal } from '../../components/FormModal'
@@ -22,12 +22,7 @@ interface Props {
     onClose: () => void
     /** Called once the forecast source exists, so the host can open it. */
     onConnected?: (source: SupplementarySource) => void
-    /** A host that already is a dialog draws the flow in its own frame instead of opening a second one. */
-    frame?: (title: string, body: ReactNode) => ReactNode
 }
-
-/** What the server says when the plant has no roof planes or its building no location (SPEC-2026-live-energy-data §5). */
-const SETUP_MISSING = /^Add the roof planes/
 
 /** The first message under any of the keys the API may put a forecast problem on. */
 function firstProblem(error: unknown): string | undefined {
@@ -44,7 +39,7 @@ function firstProblem(error: unknown): string | undefined {
  * Forecast.solar receives the roof planes and the building location rounded to about a
  * kilometre. The server requires both before connecting.
  */
-export function ForecastConnectDialog({ holder, point, sources, onClose, onConnected, frame }: Props) {
+export function ForecastConnectDialog({ holder, point, sources, onClose, onConnected }: Props) {
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
@@ -90,11 +85,10 @@ export function ForecastConnectDialog({ holder, point, sources, onClose, onConne
             onConnected?.(saved)
         },
         onError: (failure) => {
-            const problem = firstProblem(failure)
-            // The server's answer is English; this refusal has a translated text that says who adds what.
-            setError(problem && SETUP_MISSING.test(problem)
+            // No roof planes, or a building without a location: say who adds what.
+            setError(apiErrorPayload(failure)?.code === 'forecast_setup_missing'
                 ? t(canSetUp ? 'supplementary.forecast.setupMissingManager' : 'supplementary.forecast.setupMissingParticipant')
-                : problem ?? formatApiError(failure, t('common.error')))
+                : firstProblem(failure) ?? formatApiError(failure, t('common.error')))
         },
     })
 
@@ -146,7 +140,6 @@ export function ForecastConnectDialog({ holder, point, sources, onClose, onConne
             </div>
         </div>
     )
-    if (frame) return <>{frame(title, body)}</>
     return (
         <FormModal isOpen size="md" title={title} onClose={onClose}>
             {body}

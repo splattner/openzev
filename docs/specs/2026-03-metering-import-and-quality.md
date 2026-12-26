@@ -397,7 +397,7 @@ row errors, and no reading changes or invoice impacts.
 
 | Mode | Behavior | DB operation |
 |---|---|---|
-| Default (skip) | Skip if `(metering_point, timestamp, direction)` already exists | Standard: `get_or_create`; daily: per-day `create` inside `transaction.atomic()` |
+| Default (skip) | Skip if `(metering_point, timestamp, direction)` already exists | `bulk_create` of the new keys inside `transaction.atomic()`. Standard: up to 1,000 per metering point and direction; daily: one per row |
 | Overwrite | Update energy and the validated resolution in place, including resolution-only corrections. | `select_for_update().get_or_create()` and `save(update_fields=...)` |
 
 Standard readings use the validated interval for both creation and overwrite.
@@ -410,10 +410,12 @@ An export missing three out of every four quarter-hours can look hourly.
 
 Daily preview and skip-mode import fetch existing reading keys in one range
 query per contiguous block of file days. Both track slots earlier in the
-file. Standard preview fetches existing keys with exact-timestamp `__in` queries
-in chunks of 500. Upload uses the current meter type.
+file. Standard preview and skip-mode import fetch existing keys with
+exact-timestamp `__in` queries in chunks of 500, per metering point and
+direction. A repeated key stores its
+first row. Upload uses the current meter type.
 
-On a late collision, daily skip-mode import rolls back the row savepoint and
+On a late collision, skip-mode import rolls back that statement's savepoint and
 retries per slot. Only committed slots count as imported and enter the change
 evidence. A fully collided row counts as one skip with a duplicate error; a
 partially absorbed collision is not counted in `rows_skipped` (the row succeeded).

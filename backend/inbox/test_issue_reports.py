@@ -99,6 +99,22 @@ class AnnualStatementTests(IssueBase):
         issuing.generate_annual_statement_pdf.assert_called_once()
         self.assertTrue(issuing.generate_annual_statement_pdf.call_args.kwargs["sent_only"])
 
+    def test_one_batch_reads_the_community_totals_once(self):
+        sent_invoice(self.zev, self.anna)
+        sent_invoice(self.zev, self.ben)
+
+        from inbox import issuing
+
+        with mock.patch(
+            "inbox.issuing.community_totals_by_timestamp", wraps=issuing.community_totals_by_timestamp
+        ) as totals:
+            self.assertEqual(self.post(STATEMENT, year=YEAR).json()["delivered"], 2)
+
+        totals.assert_called_once()
+        first, second = (call.kwargs for call in issuing.generate_annual_statement_pdf.call_args_list)
+        self.assertIs(first["zev_totals_by_ts"], second["zev_totals_by_ts"])
+        self.assertIs(first["shares_by_date"], second["shares_by_date"])
+
     def test_a_cancelled_or_unsent_invoice_alone_is_not_eligible(self):
         sent_invoice(self.zev, self.anna, status=InvoiceStatus.CANCELLED)
         make_invoice(self.zev, self.ben, InvoiceStatus.DRAFT)

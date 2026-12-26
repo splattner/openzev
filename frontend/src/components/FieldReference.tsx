@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TemplateField, TemplateFieldGroup } from '../types/api'
+import { createSearch } from '../lib/search'
 import type { Translate } from '../lib/translate'
 import { Badge } from './Badge'
 
@@ -207,18 +208,14 @@ export function FieldReference({ groups, content, onInsert }: FieldReferenceProp
     const [query, setQuery] = useState('')
 
     const visibleGroups = useMemo(() => {
-        const needle = query.trim().toLowerCase()
-        if (!needle) {
+        const search = createSearch(query)
+        if (!search.text) {
             return groups
         }
         return groups
             .map((group) => ({
                 ...group,
-                fields: group.fields.filter(
-                    (field) =>
-                        field.variable.toLowerCase().includes(needle) ||
-                        fieldDescription(t, field).toLowerCase().includes(needle),
-                ),
+                fields: group.fields.filter((field) => search.matches(field.variable, fieldDescription(t, field))),
             }))
             .filter((group) => group.fields.length > 0)
     }, [groups, query, t])

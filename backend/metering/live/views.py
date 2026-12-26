@@ -7,9 +7,6 @@ nothing is audited per sample.
 
 from __future__ import annotations
 
-import uuid
-from datetime import date
-
 from django.conf import settings
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
@@ -22,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from allocation.validity import civil_date, period_end_exclusive_dt
+from config.query_params import parse_optional_date, parse_optional_uuid
 from zev import access
 from zev.models import Zev
 
@@ -107,25 +105,15 @@ class LiveCurveView(LiveReadView):
     def get(self, request, zev_id):
         store.mark_watched(self.zev.pk)
         now = timezone.now()
-        raw = request.query_params.get("date")
-        if raw:
-            try:
-                day = date.fromisoformat(raw)
-            except ValueError:
-                raise ValidationError({"date": ["Use the format YYYY-MM-DD."]}) from None
-        else:
-            day = civil_date(now)
-        if day > civil_date(now):
+        today = civil_date(now)
+        day = parse_optional_date(request.query_params.get("date"), "date") or today
+        if day > today:
             raise ValidationError({"date": ["The date is in the future."]})
         if period_end_exclusive_dt(day) <= earliest_day_start(now):
             raise ValidationError(
                 {"date": [f"Live values are kept for {settings.LIVE_CURVE_RETENTION_H} hours only."]}
             )
-        raw_participant = request.query_params.get("participant_id")
-        try:
-            participant_id = uuid.UUID(raw_participant) if raw_participant else None
-        except ValueError:
-            raise ValidationError({"participant_id": ["Not a valid UUID."]}) from None
+        participant_id = parse_optional_uuid(request.query_params.get("participant_id"), "participant_id")
         return Response(zev_curve(self.zev, day, now=now, viewer=request.user, participant_id=participant_id))
 
 

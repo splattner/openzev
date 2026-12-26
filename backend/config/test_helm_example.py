@@ -17,7 +17,7 @@ README = Path(__file__).resolve().parents[2] / "charts" / "openzev" / "README.md
 
 # Development defaults the settings module falls back to when the chart omits
 # the corresponding environment variable (see config/settings.py and the
-# conditional env entries in charts/openzev/templates/backend-deployment.yaml).
+# conditional env entries the chart renders for the backend deployment).
 _DEV_ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 _DEV_CORS_ORIGINS = ["http://localhost:5173", "http://localhost:3000"]
 _DEV_FRONTEND_URL = "http://localhost:5173"
@@ -48,9 +48,10 @@ def _split(raw) -> list[str]:
 def _effective_settings(values: dict) -> dict:
     """Map example values to the settings the backend template would produce.
 
-    Mirrors `charts/openzev/templates/backend-deployment.yaml`: unconditional
-    env entries use the example value, conditional ones fall back to the
-    development defaults from `config/settings.py` when absent or empty.
+    Mirrors `charts/openzev/templates/backend-deployment.yaml` and the shared
+    environment in `_helpers.tpl`: unconditional env entries use the example
+    value, conditional ones fall back to the development defaults from
+    `config/settings.py` when absent or empty.
     """
     backend = values.get("backend") or {}
     webauthn = values.get("webauthn") or {}

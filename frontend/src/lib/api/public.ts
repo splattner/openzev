@@ -1,4 +1,4 @@
-import type { PrivacyNotices, PublicInvoice } from '../../types/api'
+import type { MfaChallenge, PrivacyNotices, PublicInvoice } from '../../types/api'
 import { api, API_BASE_URL } from './client'
 
 /** No cookies, token refresh or Referer containing the invoice or invitation secret. */
@@ -39,12 +39,18 @@ export async function requestMagicLink(prefix: string, secret: string): Promise<
     await api.post('/public/magic-link/request/', { prefix, s: secret })
 }
 
+export interface LinkChallenge {
+    mfaRequired: true
+    mfaToken: string
+    methods: MfaChallenge['methods']
+}
+
 /** Either the link produced a session directly, or the linked account has a
  * second factor and completing sign-in needs submitMfaChallenge() first —
  * see spec 2026-09-two-factor-authentication.md §5.4, doors 5 and 6. */
 export type LinkConsumeResult<T extends object = object> =
     | ({ mfaRequired: false } & T)
-    | { mfaRequired: true; mfaToken: string; methods: ('totp' | 'recovery_code')[] }
+    | LinkChallenge
 
 /** Trade a one-time link for a session. Throws on an expired or used link. */
 export async function consumeMagicLink(token: string): Promise<LinkConsumeResult> {

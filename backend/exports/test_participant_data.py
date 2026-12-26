@@ -15,7 +15,9 @@ from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.api_keys import KEY_NAMESPACE
 from accounts.models import UserRole
+from analytics.models import TOKEN_NAMESPACE
 from audit.models import AuditEvent
 from config.urls import serve_dev_media
 from inbox.models import DeliveredDocument, DocumentKind
@@ -26,12 +28,14 @@ from invoices.models import (
 )
 from invoices.pdf_origin import rendered_pdf_name
 from invoices.test_helpers import make_invoice, make_participant, make_zev
-from metering.models import MeterReading
+from metering.models import PUSH_TOKEN_NAMESPACE, MeterReading
+from tariffs.models import PRICE_FEED_NAMESPACE
 from testing.helpers import authenticate, make_user
 from zev.models import MeteringPoint, MeteringPointAssignment, Participant, ZevAccessRole
 
 from .exporters import ExportNotPossibleError, ExportResult, render_export
 from .models import ExportJob, ExportJobStatus
+from .participant_data import _CREDENTIAL
 from .tasks import execute_export_job, sweep_export_jobs_impl
 
 JOBS = "/api/v1/exports/jobs/"
@@ -574,6 +578,10 @@ class ParticipantDataTests(TestCase):
         self.assertNotIn(b"unrelated", b"".join(files.values()))
         reasons = {row["reason"] for row in json.loads(files["manifest.json"])["omissions"]}
         self.assertEqual(reasons, {"invalid", "withdrawn", "unverified_origin"})
+
+    def test_a_pasted_token_of_any_kind_is_recognised(self):
+        for namespace in (KEY_NAMESPACE, TOKEN_NAMESPACE, PUSH_TOKEN_NAMESPACE, PRICE_FEED_NAMESPACE):
+            self.assertRegex(f"see {namespace}_prefix_example", _CREDENTIAL)
 
     def test_withheld_field_is_visible_even_without_file_omissions(self):
         self.member.notes = "Vertrag: https://cloud.example/x"

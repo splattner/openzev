@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatChf, formatChfAmount, formatKwh, formatNumber, formatPercent } from '../src/lib/numbers'
+import { formatBytes, formatChf, formatChfAmount, formatKwh, formatNumber, formatPercent } from '../src/lib/numbers'
 
 describe('formatNumber', () => {
   it('formats without thousands grouping', () => {
@@ -21,6 +21,14 @@ describe('formatNumber', () => {
     // Intl.NumberFormat; the helper must keep the pair valid.
     expect(formatNumber(12.5, { minDecimals: 3 })).toBe('12.500')
     expect(formatNumber(12.5, { minDecimals: 3, maxDecimals: 1 })).toBe('12.500')
+  })
+})
+
+describe('formatBytes', () => {
+  it('scales the unit', () => {
+    expect(formatBytes(512)).toBe('512 B')
+    expect(formatBytes(2048)).toBe('2.0 KiB')
+    expect(formatBytes(10 * 1024 * 1024)).toBe('10.0 MiB')
   })
 })
 

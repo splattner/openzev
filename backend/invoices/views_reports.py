@@ -157,7 +157,7 @@ class AnnualStatementView(APIView):
 
         return _pdf_response(
             generate_annual_statement_pdf(participant, zev, year),
-            f"annual-statement-{year}-{participant.last_name}.pdf",
+            f"annual-statement-{year}-{participant.party.sort_name}.pdf",
             disposition="inline",
         )
 
@@ -208,7 +208,7 @@ class FinancialSummaryView(APIView):
 
         return _pdf_response(
             generate_financial_summary_pdf(zev, participant, year),
-            f"financial-summary-{year}-{participant.last_name}.pdf",
+            f"financial-summary-{year}-{participant.party.sort_name}.pdf",
             disposition="attachment",
         )
 

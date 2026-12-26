@@ -1,11 +1,9 @@
-from django.conf import settings
-from django.utils import timezone
 from rest_framework import exceptions
 from rest_framework.authentication import BaseAuthentication, SessionAuthentication, get_authorization_header
 from rest_framework.permissions import SAFE_METHODS
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
-from .api_keys import split_key, verify_secret
+from .api_keys import split_key, touch_last_used, verify_secret
 from .jwt_utils import IMPERSONATOR_CLAIM, impersonator_of
 from .session_revocation import is_session_current
 
@@ -315,7 +313,7 @@ class ApiKeyAuthentication(BaseAuthentication):
             raise exceptions.AuthenticationFailed("User inactive or deleted.")
 
         self._enforce_scope(request, api_key)
-        self._touch(api_key)
+        touch_last_used(api_key)
         return user, api_key
 
     def authenticate_header(self, request):
@@ -363,20 +361,3 @@ class ApiKeyAuthentication(BaseAuthentication):
         if underlying is not None:
             underlying.audit_source = "api_key"
             underlying.api_key = api_key
-
-    def _touch(self, api_key) -> None:
-        """Record use, at most once per resolution window.
-
-        Writing ``last_used_at`` on every request would turn every read into a
-        write. The field exists to find abandoned keys, not to be an access log,
-        so a few minutes of staleness costs nothing.
-        """
-        from .models import ApiKey
-
-        now = timezone.now()
-        resolution = settings.API_KEY_LAST_USED_RESOLUTION
-        if api_key.last_used_at is not None and now - api_key.last_used_at < resolution:
-            return
-
-        ApiKey.objects.filter(pk=api_key.pk).update(last_used_at=now)
-        api_key.last_used_at = now

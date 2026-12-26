@@ -6,6 +6,8 @@ document asks who held a role on its own date: an invoice on its
 ``period_end``, a contract on its ``rendered_on``, an annual statement on
 31 December of its year. Writes go through ``assign_role`` / ``end_role``,
 which keep the windows of a single-holder role from overlapping.
+
+``participant_name`` is the short name of a participant's party.
 """
 
 from __future__ import annotations
@@ -19,7 +21,26 @@ from accounts.models import User
 from allocation.validity import active_during, active_on
 
 from .access import NO_MANAGER_LEFT, has_manager, lock_zevs, party_accounts
-from .models import MANAGING_ROLES, SINGLE_HOLDER_ROLES, Party, PartyRole, ZevPartyRole
+from .models import MANAGING_ROLES, SINGLE_HOLDER_ROLES, Participant, Party, PartyKind, PartyRole, ZevPartyRole
+
+
+def participant_name(participant: Participant) -> str:
+    """The name for lists, charts and reports: an organisation's own, a person's without the title."""
+    if participant.kind == PartyKind.ORGANISATION:
+        return participant.full_name
+    return f"{participant.first_name} {participant.last_name}".strip()
+
+
+def participant_sort_name(participant: Participant, separator: str) -> str:
+    """An organisation's name, or a person's last and first name."""
+    if participant.kind == PartyKind.ORGANISATION:
+        return participant.full_name
+    return f"{participant.last_name}{separator}{participant.first_name}"
+
+
+def participant_names(participant_ids) -> dict[str, str]:
+    """:func:`participant_name` by ``str(id)``, read in one query."""
+    return {str(p.pk): participant_name(p) for p in Participant.objects.filter(pk__in=participant_ids)}
 
 
 def holders_on(zev, role: str, day: date):

@@ -204,7 +204,7 @@ it('refreshes A’s meters and shared assignments after a delayed delete while B
     state.remove.mockReturnValueOnce(deletion.promise)
     const metersA = queryKeys.metering.points('A')
     const metersB = queryKeys.metering.points('B')
-    const assignments = queryKeys.metering.pointAssignments('meter')
+    const assignments = queryKeys.metering.pointAssignments({ metering_point: 'meter' })
     for (const key of [metersA, metersB, assignments]) client.setQueryData(key, [])
 
     await startDelete()
@@ -240,7 +240,7 @@ it.each([
     state.userId = incomingUser
     state.session += 1
     await act(async () => client.clear())
-    const sharedKeys = [queryKeys.zev.list(), queryKeys.invoices.dashboard(), queryKeys.metering.pointAssignments('meter')]
+    const sharedKeys = [queryKeys.zev.list(), queryKeys.invoices.dashboard(), queryKeys.metering.pointAssignments({ metering_point: 'meter' })]
     for (const key of sharedKeys) client.setQueryData(key, [])
     await render()
 
@@ -308,7 +308,7 @@ it('hides ended participants until the Ended tab is chosen', async () => {
     expect(state.cards!.filteredParticipants.map(({ participant }) => participant.id)).toEqual(['ended'])
 })
 
-it('shows and searches a single meter label only for repeated parties in this community', async () => {
+it('shows and searches a single meter label only for repeated parties', async () => {
     const shared = { ...participants[0], party: 'shared' }
     const garage = { meter_id: 'CH-1', location_description: 'Garage 4' }
     const flat = { meter_id: 'CH-2', location_description: ' ' }
@@ -317,7 +317,6 @@ it('shows and searches a single meter label only for repeated parties in this co
         { ...shared, id: 'flat', metering_points: [flat] },
         { ...shared, id: 'several', metering_points: [garage, flat] },
         { ...participants[0], id: 'other', party: 'unique', metering_points: [garage] },
-        { ...participants[1], party: 'unique', metering_points: [garage] },
     ])
     await render()
     expect(Object.fromEntries(state.cards!.participantCards.map(row => [row.participant.id, row.meterLabel])))

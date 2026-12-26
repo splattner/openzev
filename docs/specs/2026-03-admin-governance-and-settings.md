@@ -363,7 +363,8 @@ mints version 1 with a per-ZEV document number `CTR-YYYY-NNNN`
 (`Zev.contract_counter`, migration `zev/0017`), unchanged re-downloads reuse
 the frozen PDF, data changes mint a new version, and every receipt is
 audited (`contract.issue` / `contract.download`). The response filename
-carries the version: `contract_{last}_{first}_v{n}.pdf`. `GET` on the same
+carries the version: `contract_{last}_{first}_v{n}.pdf`, with an
+organisation's name in place of last and first name. `GET` on the same
 path is a pure read of an already-issued snapshot — issuance is a `POST` so
 the write stays under CSRF protection (#448).
 

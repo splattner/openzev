@@ -86,7 +86,7 @@ def complete_sign_in(
         record_login(user)
         record_audit_event(
             request=request,
-            source_override=LINK_SOURCES.get(method),
+            source=LINK_SOURCES.get(method),
             action_category=AuditActionCategory.AUTH,
             action_type="auth.login",
             target_type="accounts.User",

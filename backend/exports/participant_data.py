@@ -45,7 +45,7 @@ _READINGS = ("assignment_id", "id", "metering_point_id", "timestamp", "energy_kw
 # Do not copy a pasted invitation, invoice link or credential from a plain text
 # field. Arbitrary JSON, party notes and mail templates/errors are excluded.
 _CREDENTIAL = re.compile(
-    r"https?://|/(?:join|i)/|[?&](?:s|token)=|\boz[vas]_[\w-]+|\bbearer\s+\S+"
+    r"https?://|/(?:join|i)/|[?&](?:s|token)=|\boz[a-z]_[\w-]+|\bbearer\s+\S+"
     r"|(?:password|passwort|mot de passe|secret|token|api[_ -]?key|authorization)\s*[:=]",
     re.I,
 )

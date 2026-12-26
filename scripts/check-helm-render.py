@@ -36,12 +36,12 @@ def resource(documents, kind, component):
     return document
 
 
-def backend_environment(documents):
-    deployment = resource(documents, "Deployment", "backend")
-    backend, = [container for container in deployment["spec"]["template"]["spec"]["containers"] if container["name"] == "backend"]
-    names = [entry["name"] for entry in backend["env"]]
-    assert len(names) == len(set(names)), "Backend environment names must be unique."
-    return {entry["name"]: entry.get("value") for entry in backend["env"]}
+def environment(documents, component):
+    deployment = resource(documents, "Deployment", component)
+    container, = [entry for entry in deployment["spec"]["template"]["spec"]["containers"] if entry["name"] == component]
+    names = [entry["name"] for entry in container["env"]]
+    assert len(names) == len(set(names)), f"The {component} environment names must be unique."
+    return {entry["name"]: entry.get("value") for entry in container["env"]}
 
 
 def check_public_routes(documents):
@@ -67,6 +67,22 @@ def reject(options, expected):
     assert result.returncode != 0, f"Expected render failure for {expected}"
     slash = expected.replace(".", "/")
     assert expected in result.stderr or slash in result.stderr, result.stderr
+
+
+def check_encryption_keys():
+    """The worker shares the backup and integration keys; only the backend gets the two-factor key."""
+    shared = {"BACKUP_ENCRYPTION_KEYS", "INTEGRATION_ENCRYPTION_KEYS"}
+    settings = {
+        **PRODUCTION, "metrics.enabled": True, "metrics.networkPolicy.enabled": True,
+        "mfaEncryptionKeys.value": "mfa-key", "backupEncryptionKeys.value": "backup-key",
+        "integrationEncryptionKeys.existingSecret.name": "integration-secret",
+    }
+    documents = render(*value_args(settings))
+    for component, expected in (
+        ("backend", {"MFA_ENCRYPTION_KEYS", *shared}), ("worker", shared), ("beat", set()), ("metrics", set()),
+    ):
+        keys = {name for name in environment(documents, component) if name.endswith("_ENCRYPTION_KEYS")}
+        assert keys == expected, f"{component} gets {sorted(keys)}"
 
 
 def check_metrics():
@@ -255,6 +271,7 @@ def check_workload_pods(documents):
 def main():
     check_metrics()
     check_workload_metrics()
+    check_encryption_keys()
     for key in INLINE_PRODUCTION:
         other_values = {name: value for name, value in INLINE_PRODUCTION.items() if name != key}
         reject(value_args(other_values), key)
@@ -279,13 +296,13 @@ def main():
             "backend.extraEnv.DJANGO_ADMIN_ENABLED": "True",
         }))
         check_public_routes(documents)
-        environment = backend_environment(documents)
-        assert environment["DEBUG"] == str(debug).lower()
-        assert environment["NUM_PROXIES"] == str(proxies)
-        assert environment["SECURE_SSL_REDIRECT"] == str(redirect).lower()
-        assert environment["SECURE_HSTS_SECONDS"] == str(hsts)
-        assert environment["OAUTH_ALLOW_PRIVATE_HOSTS"] == "True"
-        assert environment["DJANGO_ADMIN_ENABLED"] == "True"
+        backend = environment(documents, "backend")
+        assert backend["DEBUG"] == str(debug).lower()
+        assert backend["NUM_PROXIES"] == str(proxies)
+        assert backend["SECURE_SSL_REDIRECT"] == str(redirect).lower()
+        assert backend["SECURE_HSTS_SECONDS"] == str(hsts)
+        assert backend["OAUTH_ALLOW_PRIVATE_HOSTS"] == "True"
+        assert backend["DJANGO_ADMIN_ENABLED"] == "True"
 
     documents = render(*value_args(PRODUCTION))
     for component in ("backend", "worker", "beat", "frontend"):

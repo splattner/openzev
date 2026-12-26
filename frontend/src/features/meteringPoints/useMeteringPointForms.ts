@@ -1,4 +1,4 @@
-import { todayBusinessIso } from '../../lib/dates'
+import { shiftIsoDate, todayBusinessIso } from '../../lib/dates'
 import { isAssignmentCurrent } from '../../lib/meteringPoints'
 import type {
   Building,
@@ -89,15 +89,6 @@ export function groupMeteringPointsByBuilding(
     .filter((group) => group.points.length > 0 || (!filtersActive && group.building.metering_point_count === 0))
 }
 
-function addDaysIso(iso: string, days: number): string {
-  const [year, month, day] = iso.split('-').map(Number)
-  const date = new Date(year, month - 1, day + days)
-  const yyyy = date.getFullYear()
-  const mm = String(date.getMonth() + 1).padStart(2, '0')
-  const dd = String(date.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
-}
-
 export type NextAssignmentGuidance = {
   /** Suggested `valid_from` for a new assignment: the day after the latest existing `valid_to`, or today if there is no assignment history. */
   suggestedValidFrom: string
@@ -117,7 +108,7 @@ export function getNextAssignmentGuidance(assignments: MeteringPointAssignment[]
     .at(-1)
 
   return {
-    suggestedValidFrom: latestValidTo ? addDaysIso(latestValidTo, 1) : todayIso,
+    suggestedValidFrom: latestValidTo ? shiftIsoDate(latestValidTo, 1) : todayIso,
     hasOpenEndedAssignment,
   }
 }
@@ -128,7 +119,7 @@ const HEALTH_WINDOW_DAYS = 30
 
 /** End the window yesterday. Today's readings arrive with the next import. */
 export function getMeteringPointHealthWindow(todayIso: string, days = HEALTH_WINDOW_DAYS): { from: string; to: string } {
-  return { from: addDaysIso(todayIso, -days), to: addDaysIso(todayIso, -1) }
+  return { from: shiftIsoDate(todayIso, -days), to: shiftIsoDate(todayIso, -1) }
 }
 
 export type MeteringPointHealth = 'green' | 'yellow' | 'red' | 'no_data' | 'unknown'
