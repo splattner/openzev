@@ -323,6 +323,7 @@ export const it = {
         error: 'Qualcosa è andato storto.',
         retry: 'Riprova',
         refreshError: 'Aggiornamento non riuscito. Vengono mostrati gli ultimi dati caricati.',
+        refreshAfterSaveError: 'Modifiche salvate. L’elenco non è aggiornato. Aggiornalo prima di modificare le voci esistenti.',
         language: 'Lingua',
         actions: 'Azioni',
         edit: 'Modifica',

@@ -24,6 +24,7 @@ const file = new File(['Meyer'], 'people.csv')
 const preview = { data: { token: 'ticket', rows: [{ line: 2, values: { last_name: 'Meyer' }, issues: [] }] } }
 const submit = () => container.querySelector<HTMLButtonElement>('button[type=submit]')!
 const confirm = () => container.querySelector<HTMLInputElement>('input[type=checkbox]')
+const list = queryKeys.managementList(queryKeys.zev.participants('A'), { accountId: 1, canWrite: true, role: 'manager' })
 const choose = (csv = file) => {
     const input = container.querySelector<HTMLInputElement>('input[type=file]')!
     Object.defineProperty(input, 'files', { value: [csv], configurable: true })
@@ -125,12 +126,14 @@ it('formats dates in the summary and details but preserves invalid input for cor
 })
 
 it.each([undefined, 504])('warns that an import without a clear answer (%s) may have finished', async status => {
+    client.setQueryData(list, { rows: [] })
     choose()
     post.mockResolvedValueOnce(preview).mockRejectedValueOnce({ isAxiosError: true, response: status && { status } })
     await act(async () => submit().click())
     act(() => confirm()!.click())
     await act(async () => submit().click())
     expect(container.textContent).toContain('may already have been created')
+    expect(client.getQueryData(list)).toEqual({ rows: [] })
 })
 
 it('blocks oversized input and invalid rows, and changing a file discards old consent', async () => {
@@ -168,6 +171,7 @@ it('requires a new preview after a stale confirmation', async () => {
 
 it('refreshes the original community without showing a late result elsewhere', async () => {
     choose()
+    client.setQueryData(list, { rows: [] })
     client.setQueryData(queryKeys.zev.participants('A'), [])
     client.setQueryData(queryKeys.zev.participants('B'), [])
     post.mockResolvedValueOnce(preview)
@@ -180,5 +184,7 @@ it('refreshes the original community without showing a late result elsewhere', a
     await act(async () => saved.resolve({ data: { created: 1 } }))
     expect(container.textContent).not.toContain('Participants created')
     expect(client.getQueryState(queryKeys.zev.participants('A'))?.isInvalidated).toBe(true)
+    expect(client.getQueryState(list)?.isInvalidated).toBe(true)
+    expect(client.getQueryData(list)).toEqual({ rows: [], needsRefresh: true })
     expect(client.getQueryState(queryKeys.zev.participants('B'))?.isInvalidated).toBe(false)
 })

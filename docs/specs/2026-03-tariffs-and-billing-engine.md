@@ -1603,6 +1603,10 @@ usable cached scope after refresh failures. Missing selection never means all
 communities in the management series filter. Retained tariff/period/version submit
 callbacks and each mutation's API dispatch check the current scope token.
 
+The series follows the [management list rules](2026-04-frontend-management-page-design.md#41-shared-components).
+Tariff, band and version writes also check the shell role. An open import
+dialog shows **Retry** inside it.
+
 ### Tariff API error contract
 
 Tariff, period and shared dynamic-source viewsets, plus VSE preview/apply,

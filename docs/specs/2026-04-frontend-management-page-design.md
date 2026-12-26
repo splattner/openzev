@@ -171,6 +171,16 @@ Usage rules:
   community list; content retries reload their own query.
 - Callers decide whether `PageState` replaces content on failure or leaves
   cached data visible alongside a warning.
+- Participants and Tariff components use `useManagementList`, keyed by community,
+  account, shell role and write access. Initial errors block content. Refresh
+  failures keep loaded rows (including empty results) and drafts with **Retry**.
+  HTTP 401, 403 or 404 clears the rows and blocks content until a successful read.
+  Participant creation, edits, deletion, anonymisation, account linking or
+  unlinking, confirmed CSV imports and tariff writes set `needsRefresh` for
+  the affected community. Keep controls mounted during the reload so focus
+  returns to the participant name after saving. Only a failed reload after
+  such a write makes cached rows read-only until that scope reloads successfully.
+  If removing the edit controls leaves focus on the document body, focus **Retry**.
 - `ScopeGuard` requires a matching selected ID and ZEV record. Initial
   loading/failure and confirmed empty results replace management content;
   failed refreshes retain usable cached scope with a retry warning.
@@ -646,7 +656,7 @@ Rules:
 **File:** `frontend/src/pages/TariffsPage.tsx`
 
 - Route: `/tariffs`
-- Query keys: `queryKeys.tariffs.series(selectedZevId)` and `queryKeys.tariffs.dynamicSources()`; versions and periods are nested in the series response.
+- The scoped series key starts with `queryKeys.tariffs.series(selectedZevId)`. Versions and periods are nested in the series response. Sources use `queryKeys.tariffs.dynamicSources()`.
 - Structure:
   - the page actions in the header (`TariffActions`: import, overview PDF, the one primary New tariff)
   - Current, Upcoming and a folded Ended tariffs, each a sheet with a table per category, in the order `energy`, `grid_fees`, `levies`, `metering`, the category named in the table's band
@@ -665,7 +675,7 @@ These pages define the current management-page reference set.
 
 - File: `frontend/src/pages/ParticipantsPage.tsx`
 - Route: `/participants`
-- Query keys: `queryKeys.zev.participants(selectedZevId)` and `queryKeys.zev.buildingMapTiles()`; scope comes from `queryKeys.zev.list()`.
+- The scoped list key starts with `queryKeys.zev.participants(selectedZevId)`. The map uses `queryKeys.zev.buildingMapTiles()` and scope comes from `queryKeys.zev.list()`.
 - Pattern: counted tabs, [search and empty lists](2026-03-metering-point-management.md#88-search-and-empty-lists),
   participant rows, badges, invitation and overflow actions.
 

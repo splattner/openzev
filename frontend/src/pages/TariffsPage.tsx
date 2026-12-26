@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
@@ -27,10 +27,11 @@ import { todayBusinessIso } from '../lib/dates'
 import { downloadBlob } from '../lib/downloadBlob'
 import { useAppSettings } from '../lib/appSettings'
 import { useAuth } from '../lib/auth'
+import { useManagementList } from '../lib/useManagementList'
 import { useMinWidth } from '../lib/useMinWidth'
 import { useManagedZev } from '../lib/managedZev'
 import { useCommunityAccess } from '../lib/communityAccess'
-import { PageSkeleton } from '../components/PageSkeleton'
+import { PageState } from '../components/PageState'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '../lib/toast'
 import type { Tariff, TariffSeries, TariffVersion } from '../types/api'
@@ -77,9 +78,8 @@ export function TariffsPage() {
     const { settings } = useAppSettings()
     const { selectedZevId, selectedZev } = useManagedZev()
     const { t } = useTranslation()
-    const { isZevScope, canWriteSelectedCommunity } = useCommunityAccess()
+    const { isZevScope, canWriteSelectedCommunity, shellRole } = useCommunityAccess()
     const isManagedScope = isZevScope
-    const readOnly = !canWriteSelectedCommunity
     const [showImportModal, setShowImportModal] = useState(false)
     const [searchParams, setSearchParams] = useSearchParams()
     const location = useLocation()
@@ -91,11 +91,12 @@ export function TariffsPage() {
     // the active one, detects gaps, and nests each version's price bands. The
     // flat lists below are derived from it so nothing can drift out of step
     // after a mutation.
-    const seriesQuery = useQuery({
+    const seriesQuery = useManagementList({
         queryKey: queryKeys.tariffs.series(selectedZevId || undefined),
         queryFn: () => fetchTariffSeries(isManagedScope ? selectedZevId || undefined : undefined),
         enabled: !!selectedZevId && selectedZev?.id === selectedZevId,
     })
+    const readOnly = !canWriteSelectedCommunity || seriesQuery.accessDenied
 
     // Starts the list's dynamic-source lookup now, beside the series, not after the series has loaded.
     useTariffDisplay(settings, today)
@@ -228,6 +229,7 @@ export function TariffsPage() {
     } = useTariffCrud({
         selectedZevId,
         canWrite: !readOnly,
+        shellRole,
         tariffs,
         periods,
         bandableTariffs,
@@ -244,6 +246,7 @@ export function TariffsPage() {
     const versions = useTariffVersions({
         selectedZevId,
         canWrite: !readOnly,
+        shellRole,
         queryClient,
         pushToast,
         t,
@@ -305,7 +308,7 @@ export function TariffsPage() {
     // whatever is open on top of it, drafts included. The first resolved
     // scope is not a change: a link to a tariff must survive the page finding
     // out which community it is in.
-    const scopeKey = `${selectedZevId ?? ''}|${readOnly}|${user?.id ?? ''}`
+    const scopeKey = `${selectedZevId ?? ''}|${readOnly}|${user?.id ?? ''}|${shellRole}`
     const lastScopeKey = useRef(scopeKey)
     useEffect(() => {
         setShowImportModal(false)
@@ -321,30 +324,31 @@ export function TariffsPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps -- the scope is the trigger; the rest is stable
     }, [scopeKey])
 
-    // A selection that moves on its own (Back, a link) leaves any open form behind.
+    // Back or a link changes the requested selection. A refresh can change
+    // what that link resolves to without the user ever leaving the form.
     useEffect(() => {
         resetEditing()
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- the selected tariff is the trigger
-    }, [openSeriesKey])
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- only navigation resets the editor
+    }, [tariffParam, shownVersionId])
 
     // A rename or a link by version leaves the old name in the URL; say the current one.
     useEffect(() => {
-        if (openSeriesKey && tariffParam !== openSeriesKey) {
+        if (!editor && openSeriesKey && tariffParam !== openSeriesKey) {
             setSearchParams(withParams((params) => params.set(TARIFF_PARAM, openSeriesKey)), { replace: true, state: location.state })
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the name and the link disagree
-    }, [openSeriesKey, tariffParam])
+    }, [editor, openSeriesKey, tariffParam])
 
     // A link to a tariff that is gone (deleted here or elsewhere, or another
     // community's) opens the list, not an empty pane.
     useEffect(() => {
-        if (!seriesQuery.isSuccess || seriesQuery.isFetching || !tariffParam || openSeries) return
+        if (editor === 'create' || !seriesQuery.isSuccess || seriesQuery.isFetching || !tariffParam || openSeries) return
         allowNavigation(bypassGuard, () => setSearchParams(withParams((params) => {
             params.delete(TARIFF_PARAM)
             params.delete(VERSION_PARAM)
         }), { replace: true }))
         // eslint-disable-next-line react-hooks/exhaustive-deps -- when the data has settled and the link points nowhere
-    }, [seriesQuery.isSuccess, seriesQuery.isFetching, tariffParam, openSeries])
+    }, [editor, seriesQuery.isSuccess, seriesQuery.isFetching, tariffParam, openSeries])
 
     const paneOpen = openSeries !== null || editor === 'create'
     // Two panes that cannot both be useful become one: the pane, and the list
@@ -404,7 +408,7 @@ export function TariffsPage() {
         onError: (error) => pushToast(formatApiError(error, t('pages.tariffs.overviewPdf.error')), 'error'),
     })
 
-    const actions = selectedZevId && seriesQuery.isSuccess ? (
+    const actions = selectedZevId && seriesQuery.data !== undefined ? (
         <div className="tariff-page-actions">
             {selectedZev?.vat_mode === 'inclusive' && (
                 <p className="muted m-0">{allSeries.some(series => series.billing_mode === 'fixed_share')
@@ -489,17 +493,24 @@ export function TariffsPage() {
         return null
     }
     const editorPane = renderEditor()
+    const retry = { onRetry: () => void seriesQuery.refetch(), isRetrying: seriesQuery.isFetching }
+    const refreshWarning = seriesQuery.isRefetchError && (
+        <Notice tone="warning" {...retry} focusRetryIfLost={seriesQuery.isPostWriteError}>
+            {t(seriesQuery.isPostWriteError ? 'common.refreshAfterSaveError' : 'common.refreshError')}
+        </Notice>
+    )
 
     return (
         <div className="page-stack">
-            {actions}
             <ScopeGuard skeleton="table">
-                {seriesQuery.isLoading ? <PageSkeleton variant="table" /> : seriesQuery.isError ? (
-                    <Notice tone="error" onRetry={() => void seriesQuery.refetch()} isRetrying={seriesQuery.isFetching}>{t('common.error')}</Notice>
-                ) : <>
+                <PageState isLoading={seriesQuery.isLoading} isError={seriesQuery.isLoadingError} skeleton="table" {...retry}>
+                    {!showImportModal && refreshWarning}
+                    {actions}
                     {selectedZevId && (
                         <VseTariffImportModal
+                            key={scopeKey}
                             isOpen={showImportModal}
+                            refreshWarning={refreshWarning}
                             onClose={() => setShowImportModal(false)}
                             zevId={selectedZevId}
                             initialUrl={selectedZev?.tariff_source_url ?? ''}
@@ -568,7 +579,7 @@ export function TariffsPage() {
                                 onNewVersion={(series, source) => beginEditing('new-version', () => versions.openNewVersion(series, source))}
                                 onDuplicate={(series, source) => beginEditing('duplicate', () => versions.openDuplicate(series, source))}
                                 onRenameSeries={(series, source) => beginEditing('rename', () => versions.openRename(series, source))}
-                                readOnly={readOnly}
+                                readOnly={readOnly || seriesQuery.isPostWriteError}
                                 titleRef={paneTitleRef}
                                 editor={editorPane ?? undefined}
                             />
@@ -578,7 +589,7 @@ export function TariffsPage() {
                     {dialog && (
                         <ConfirmDialog {...dialog} isLoading={dialogLoading} onConfirm={handleConfirm} onCancel={handleCancel} />
                     )}
-                </>}
+                </PageState>
             </ScopeGuard>
         </div>
     )

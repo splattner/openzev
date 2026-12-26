@@ -1,3 +1,4 @@
+import axios from 'axios'
 import type { MeteringReadingsDeletionResult } from '../../types/api'
 import type {
   Building,
@@ -83,7 +84,17 @@ export async function purgeZev(id: string, confirmName: string): Promise<ZevPurg
 }
 
 export async function fetchParticipants(zevId: string): Promise<Participant[]> {
-  return fetchAllPages<Participant>('/zev/participants/', { zev_id: zevId })
+  const load = () => fetchAllPages<Participant>('/zev/participants/', { zev_id: zevId })
+  try {
+    return await load()
+  } catch (error) {
+    // A concurrent deletion can remove the last page between requests.
+    // Restart once, without treating a missing first page as a pagination race.
+    if (axios.isAxiosError(error) && error.response?.status === 404 && /[?&]page=\d+/.test(error.config?.url ?? '')) {
+      return load()
+    }
+    throw error
+  }
 }
 
 export async function previewParticipantCsv(zevId: string, file: File): Promise<ParticipantCsvPreview> {

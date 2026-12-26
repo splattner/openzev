@@ -7,22 +7,23 @@ import { useParticipantAccountLinking } from '../src/features/participants/usePa
 import { queryKeys } from '../src/lib/api/queryKeys'
 import type { Participant } from '../src/types/api'
 
-const mocks = vi.hoisted(() => ({ toast: vi.fn(), unlink: vi.fn() }))
+const mocks = vi.hoisted(() => ({ toast: vi.fn(), unlink: vi.fn(), link: vi.fn() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: mocks.toast }) }))
 vi.mock('../src/lib/api/zev', async importOriginal => ({
     ...await importOriginal<typeof import('../src/lib/api/zev')>(),
     unlinkParticipantAccount: mocks.unlink,
+    linkParticipantAccount: mocks.link,
 }))
 
 let container: HTMLDivElement, root: ReturnType<typeof createRoot>, client: QueryClient
 let current: ReturnType<typeof useConfirmDialog>
 let linking: ReturnType<typeof useParticipantAccountLinking>
-const participant = { id: 'p42' } as Participant
+const participant = { id: 'p42', zev: 'A' } as Participant
 
-function Harness() {
+function Harness({ isAdmin = true, participants = [participant] }: { isAdmin?: boolean; participants?: Participant[] }) {
     const dialog = useConfirmDialog()
-    const accounts = useParticipantAccountLinking({ isAdmin: true, confirm: dialog.confirm })
+    const accounts = useParticipantAccountLinking({ isAdmin, participants, isCurrent: () => isAdmin, confirm: dialog.confirm })
     useLayoutEffect(() => { current = dialog; linking = accounts }, [dialog, accounts])
     return dialog.dialog && createElement(ConfirmDialog, {
         ...dialog.dialog, isLoading: dialog.isLoading,
@@ -41,6 +42,32 @@ beforeEach(() => {
 })
 
 afterEach(() => { act(() => root.unmount()); client.clear(); container.remove() })
+
+it.each([{ isAdmin: false }, { participants: [] }])('clears the link target when unavailable %o', props => {
+    act(() => linking.openLink(participant, 'Participant A'))
+    expect(linking.linkModal).not.toBeNull()
+    act(() => root.render(createElement(QueryClientProvider, { client }, createElement(Harness, props))))
+    expect(linking.linkModal).toBeNull()
+    act(() => root.render(createElement(QueryClientProvider, { client }, createElement(Harness))))
+    expect(linking.linkModal).toBeNull()
+})
+
+it.each(['link', 'unlink'])('marks only the affected community for refresh after account %s', async action => {
+    const list = (zev: string) => queryKeys.managementList(queryKeys.zev.participants(zev), { accountId: 1, canWrite: true, role: 'admin' })
+    client.setQueryData(list('A'), { rows: [participant] })
+    client.setQueryData(list('B'), { rows: [] })
+    if (action === 'link') {
+        mocks.link.mockResolvedValueOnce({ ...participant, user: 5 })
+        act(() => linking.openLink(participant, 'Participant A'))
+        await act(async () => linking.linkModal!.props.onSubmit(5))
+    } else {
+        mocks.unlink.mockResolvedValueOnce(participant)
+        act(() => linking.confirmUnlink(participant, 'Participant A', 'account@example.test'))
+        await act(async () => { await current.handleConfirm() })
+    }
+    expect(client.getQueryData(list('A'))).toEqual({ rows: [participant], needsRefresh: true })
+    expect(client.getQueryData(list('B'))).toEqual({ rows: [] })
+})
 
 describe('participant account unlink feedback', () => {
     for (const dismiss of [false, true]) {

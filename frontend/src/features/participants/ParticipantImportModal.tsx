@@ -14,6 +14,7 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import { confirmParticipantCsv, previewParticipantCsv } from '../../lib/api/zev'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { downloadBlob } from '../../lib/downloadBlob'
+import { markListForRefresh } from '../../lib/useManagementList'
 import type { AppSettings, ParticipantCsvPreview, ParticipantCsvResult, Zev } from '../../types/api'
 import './ParticipantImportModal.css'
 
@@ -131,6 +132,7 @@ export function ParticipantImportModal({ zev, isCurrent, sessionActive, onClose 
         try {
             if (preview?.token) {
                 const summary = await confirmParticipantCsv(zev.id, file, preview.token)
+                if (sessionActive()) markListForRefresh(client, queryKeys.zev.participants(zev.id))
                 if (isCurrent()) setResult(summary)
             } else {
                 const next = await previewParticipantCsv(zev.id, file)
