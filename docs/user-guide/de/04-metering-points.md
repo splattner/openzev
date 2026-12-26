@@ -220,6 +220,9 @@ der **Messpunktzuweisung** zu einem Teilnehmer definiert:
 
 ![Dialog «Teilnehmer zuweisen»](../screenshots/04b-metering-points-assign.png)
 
+Wählen Sie bei einem Wechsel im Hinweis **Zuweisung bearbeiten**. Speichern Sie das Enddatum
+der bisherigen Zuweisung, bevor Sie den Messpunkt dem nächsten Teilnehmer zuweisen.
+
 Die Gültigkeit der Zuweisung beeinflusst:
 - Welcher Teilnehmer an einem bestimmten Tag dem Zähler zugeordnet ist
 - Ob importierte Messwerte für die Abrechnung zugeordnet werden können

@@ -1523,14 +1523,12 @@ managers/viewers and admins retain quality reads there.
 | 50–99% | `yellow` |
 | 0–49% | `red` |
 
-`severity` reflects daily *completeness* only. Holder-less readings and
-overlapping assignment windows are surfaced by the amber row warnings below,
-not by the severity cell: a fully-complete meter with no holder is still
-`green` on completeness while its warning says its readings are unbilled.
+`severity` reflects daily *completeness* only. The Status column displays
+**Complete**, **Some gaps** or **Major gaps** as text. Assignment warnings
+appear below that label. A meter with complete readings and no holder
+still shows **Complete** alongside a warning that its readings are unbilled.
 
 The filter cards show the percentage thresholds beneath the meter counts.
-Severity labels use `badge-success` for `green`, `badge-warning badge-quiet` for
-`yellow` ("Some gaps") and `badge-danger` for `red` ("Major gaps" / "Grosse Lücken"); see SPEC-2026-08 §15.
 
 **Reading aggregation:** one query per nonempty set of scoped meters for
 the entire span, also used by invoice readiness and the period overview.
@@ -1591,6 +1589,13 @@ to `/metering/points`; only admins and managers can add points. Points without
 readings appear under Major gaps.
 
 The Status header sorts worst severity first (red, yellow, green) on its first click.
+Overlapping assignments and readings without a holder
+link writers to `/metering/points?search=<encoded meter ID>`. Each link’s
+accessible name includes the meter ID. Search can match multiple rows. Read-only users
+see the warnings as text. Severity filters omit empty groups and disappear
+when there is only one group, except that an active filter remains available
+to clear, including when it has no matches. If the response has no points,
+the empty state offers to clear the active severity filter.
 
 The Data gaps header sorts by the sum of `gaps[].duration_days` (zero for
 no gaps), descending on the first click. `frontend/tests/metering-default-selection.test.ts`
@@ -1600,8 +1605,9 @@ Import previews and skipped-row details provide raw-value header sorting. Retain
 
 Frontend raw daily totals support header sorting over the complete loaded period before pagination (date, numeric import/export and reading count); expanded day identity is retained. The fixed hour/minute grid and server-paginated held-reading stream keep their chronological layout. Raw days, held readings and correction history use the shared paging controls. Sorting and paging are specified in [management-page design §7.2](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
 
-**Gap details:** the Data gaps column shows **Complete** for points without
-gaps and, for every point with gaps (including a single range), a button whose
+**Gap details:** for points without gaps the Data gaps column shows a dash
+with **Complete** for screen readers. For every point with gaps (including
+a single range), it shows a button whose
 text lists nonzero missing and partial day counts separately
 (`meteringGapDays`). Its accessible name adds the meter (`showGapsFor`).
 **Complete days** displays `data_completeness` as a percentage. `frontend/src/features/meteringPoints/MeteringGapsModal.tsx` opens a
@@ -2114,10 +2120,12 @@ Completed readings deliveries can open their protocol from the selected communit
 A rejected import shows the protocol outcome in the inbox. C40 never creates a readings protocol.
 
 `ImportHistoryTable` has one **New Import** entry for a writer. It is the
-empty-state action when there are no logs. Once there are logs, a single
-toolbar holds filename and source filters, **New Import** and the quieter
-**Delete imports**. A filter matching nothing leaves the controls in place
-and shows `pages.imports.noRows`. Bulk deletion still uses the selected
+empty-state action when there are no logs. If the last log disappears, an
+active filter can still be cleared. With logs, the toolbar offers filename
+search, **New Import** and the quieter **Delete imports**. The source
+filter appears for multiple sources or an active source selection. A filter
+matching nothing leaves the controls in place and shows `pages.imports.noRows`.
+Bulk deletion still uses the selected
 community and deletion interval independently of those table filters.
 A viewer can filter and open a protocol but gets neither write action.
 `ImportWizardModal` stays `xl`, with the six-column preview in its own
@@ -2410,7 +2418,7 @@ both streams stay locked until the transaction commits.
 - Inline validation blocks preview and import until fixed. Numeric fields use strings (`valuesCount` 1–1440, `intervalMinutes` selected from the supported intervals for the layout or left blank for automatic standard detection). Validate the tab-aware delimiter (`\t` escape accepted, mirroring the backend) and full-date timestamp formats including `%Y-%j` and week formats with a weekday plus matching calendar/ISO year. The backend round-trip probe remains authoritative.
 - The preview stamp includes overwrite mode; every file selection clears the preview even for identical metadata, and closing the wizard or replacing a file invalidates in-flight preview callbacks; stale preview table, banners, and error list are suppressed while `previewOutdated`; the stamp normalizes numeric strings so "096" equals "96" but strictly rejects non-numeric input like "96foo".
 - A bounded `missing_meter_ids` list with a pluralized +N overflow (`andMore_one`/`andMore_other`, hidden when the count is exact) plus copy/download and a Metering Points CTA, profile-aware defaults factory `csvConfigFor(hasHeader, profile)` (headed daily resolves `meter_id/date/00:00` against the daily sample; headed standard resolves `meter_id/timestamp/energy_kwh`; switching profile or header re-derives mappings and clears the preview), error- and missing-gated Start Import, overwrite confirmation dialog (stacked above the wizard: Escape/Tab belong only to the top-most dialog; confirmation has its own dialog semantics and focus trap, and cancellation restores focus to its opener), full wizard reset on success, protocol auto-open on errors or warnings (warnings alone stay success with a success toast), single-state bulk-delete modal with an armed confirmation step, shared `CivilDateInput` selectors with explicit UTC day labels plus a UTC note, and a backend-scoped count (0 until both period dates parse; table search never narrows deletion; count uses the half-open UTC range; copy names the selected ZEV or "all visible ZEVs" when none is selected), and metering + import-log query invalidation on success and after deletion — `frontend/src/pages/ImportsPage.tsx`, covered by `frontend/tests/imports-wizard.test.ts`.
-- Import history shows localized source labels plus serializer `zev_name`/`imported_by_display`; the protocol shows ZEV, imported-by, batch ID, and per-error meter IDs. Sample files live in `frontend/public/samples/` and are linked from wizard step 1. History offers filename search and source filtering using the API values `csv` and `sdatch` with raw-value sorting (`created_at`, `filename`, `rows_total` accessors + display cells, `created_at` desc default); row actions use a compact Protocol button plus an `ActionMenu` delete. The protocol renders errors in a `DataTable` (row/meter/reason). Upload and preview show `importTooLarge` for HTTP 413 and a localized retry delay for coded 429 responses. Uncoded 429s retain `importThrottled`. `previewLoadedWithIssues` and `deleteSuccess` use `_one`/`_other` plural pairs (the latter keyed on the log count).
+- Import history shows localized source labels plus serializer `zev_name`/`imported_by_display`; the protocol shows ZEV, imported-by, batch ID, and per-error meter IDs. Sample files live in `frontend/public/samples/` and are linked from wizard step 1. History offers filename search. The source filter uses the API values `csv` and `sdatch`. Bulk deletion disables review and confirmation for a complete date range with no matching logs or an empty all-logs selection. History uses raw-value sorting (`created_at`, `filename`, `rows_total` accessors + display cells, `created_at` desc default); row actions use a compact Protocol button plus an `ActionMenu` delete. The protocol renders errors in a `DataTable` (row/meter/reason). Upload and preview show `importTooLarge` for HTTP 413 and a localized retry delay for coded 429 responses. Uncoded 429s retain `importThrottled`. `previewLoadedWithIssues` and `deleteSuccess` use `_one`/`_other` plural pairs (the latter keyed on the log count).
 - SDAT-CH protocol and deletion UI (§8.4): outcome badge, nonzero counters, delivery identity and per-issue rows from the structured contract; deletion gating on both protection codes with protocol explanations and all-or-nothing bulk gating; delete toasts name held values when `deleted_quarantined_readings > 0` (`deleteSuccessWithHeld_one`/`_other`). Covered by `frontend/tests/import-protocol-sdat.test.ts` (mixed/held-only/correction-only/replay/rejected/unsupported-profile/legacy rendering), `frontend/tests/sdat-outcome.test.ts` (protection, outcome kinds, retry partition, issue params) and `frontend/tests/imports-sdat-batch.test.ts` (gzip picker, mixed batch retry, quarantine bulk gating).
   SDAT batches also open the first structured protocol when no file reports
   errors or notes, including held-only and unchanged results without legacy
@@ -2484,13 +2492,14 @@ both streams stay locked until the transaction commits.
   Browser coverage in
   `frontend/screenshots/metering-gaps.spec.ts` verifies gap expansion/collapse,
   single-day/range durations, single-gap and complete points, keyboard focus
-  trapping and return,
-  closing on period/filter/community changes, staying
+  trapping and return, closing on period/filter/community changes, staying
   closed after a refetch drops and then restores the selected point,
   role-dependent import guidance, and imports
   navigation preserving canonical and legacy periods, query filters and hash.
   Admin, manager and viewer flows are checked at 1440px and 400px with screenshots
-  and console/error assertions.
+  and console/error assertions. At 400px the final cell for a complete meter
+  has the accessible name **Complete** and the page fits the viewport even
+  when the table scrolls horizontally.
 - Locale parity: every new `pages.imports.*` leaf exists in `frontend/src/i18n/locales/{en,de,fr,it}.ts` (`selectZevForCsv`, `selectZevFirst`, `previewOutdated`, `overwriteConfirm*`, `preview.missingIdsLabel`, `preview.andMore_one`, `preview.andMore_other`, `wizard.fileSummary*`/`supportedExtensions`/`sizeLimit`/`sample*`/`xlsRejected`/`fileTooLarge`/`*Invalid` config keys, `messages.fixConfigFirst`/`importSuccessWithIssues`, `preview.copy*`/`downloadMissingIds`/`createMetersCta`, `columns.zev`/`importedBy`, `protocol.zev`/`importedBy`/`batchId`/`meter`, `delete.reviewAction`/`visibleImpact`/`readingImpactUnknown`, `delete.bulkDescriptionAll`/`bulkPeriodMessageAll`/`bulkAllMessageAll`, `sdatchNoPreview`, `history.searchFilename`/`filterSource`/`allSources`, `actions.rowActions`, `messages.importTooLarge`/`importThrottled`, `messages.previewLoadedWithIssues_one`/`_other`, `messages.deleteSuccess_one`/`_other`, `messages.deleteSuccessWithHeld_one`/`_other`, `messages.importSdatRejected`, `delete.quarantineProtected`, `protocol.outcome.*`, `protocol.counts.*`, `protocol.issueParam.*`, `protocol.delivery.*`, `protocol.issues`/`issueError`/`issueInfo`, `issues.*` per stable code) — `frontend/tests/locale-parity.test.ts` enforces it; `frontend/tests/dead-i18n-keys.test.ts` guards against orphaned keys (e.g. the retired stacked-confirm `bulkTitle`). Wizard behavior is covered by `frontend/tests/imports-wizard.test.ts` (gating, reset, overwrite confirm, file feedback, config validation including year-less timestamp formats, tab delimiter escape and `%Y-%j` acceptance, and overwrite-warning success, protocol auto-open, bulk-delete armed flow including the all-ZEV copy, history search/filter/sort, row action menu, 413/429 mapping); `FormModal` dialog semantics, Escape, top-most-only Escape for stacked dialogs, top-most-only Tab/Escape traps, Shift+Tab wrap from outside, confirmation focus trap + dialog semantics, focus restoration, and focus stability across re-renders with a fresh `onClose` are covered by `frontend/tests/form-modal.test.ts` and `frontend/tests/modal-stack.test.ts` (inner close returns focus to the outer dialog; background modal stays inert under a confirmation); `importUtils` stamp strictness and the timestamp-format rule are covered by `frontend/tests/imports-samples.test.ts`. The page composes `frontend/src/features/imports/` presentational components (`ImportWizardModal`, `ImportHistoryTable`, `ImportProtocolModal`, `BulkDeleteModal`) with shared config in `importUtils.ts`; repeated layout patterns use shared CSS (`.field-error`, `.list-filters`, `.actions-row`).
 - Build and type checks: `npm run build`
 

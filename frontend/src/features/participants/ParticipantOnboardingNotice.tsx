@@ -2,6 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { IconActionButton } from '../../components/IconActionButton'
 import { CopyButton } from '../../components/CopyButton'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 
@@ -43,12 +44,9 @@ export function ParticipantOnboardingNotice({ notice, onDismiss }: ParticipantOn
             </p>
           )}
         </div>
-        <div className="actions-row actions-row-wrap actions-row-end">
-          <button className="button button-secondary button-compact" type="button" onClick={onDismiss}>
-            <FontAwesomeIcon icon={faXmark} fixedWidth />
-            {t('pages.participants.dismiss')}
-          </button>
-        </div>
+        <IconActionButton label={t('pages.participants.dismiss')} onClick={onDismiss}>
+          <FontAwesomeIcon icon={faXmark} fixedWidth />
+        </IconActionButton>
       </div>
     </section>
   )

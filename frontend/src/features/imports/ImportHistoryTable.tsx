@@ -3,7 +3,7 @@ import { faPlus, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
 import { DataTable, type ColumnDef, type ColumnFiltersState } from '../../components/DataTable'
 import { Toolbar } from '../../components/Toolbar'
-import { EmptyState } from '../../components/EmptyState'
+import { EmptyState, type EmptyStateAction } from '../../components/EmptyState'
 
 interface ImportHistoryTableProps<T extends Record<string, any>> {
     rows: T[]
@@ -20,6 +20,8 @@ export function ImportHistoryTable<T extends Record<string, any>>({ rows, column
     const filenameFilter = filters.find((filter) => filter.id === 'filename')?.value as string | undefined ?? ''
     const sourceFilter = filters.find((filter) => filter.id === 'source')?.value as string | undefined ?? ''
 
+    const showSourceFilter = sourceFilter !== '' || rows.some(row => row.source !== rows[0].source)
+
     function setFilter(id: string, value: string) {
         const next = filters.filter((filter) => filter.id !== id)
         if (value) next.push({ id, value })
@@ -27,13 +29,17 @@ export function ImportHistoryTable<T extends Record<string, any>>({ rows, column
     }
 
     if (rows.length === 0) {
+        const filterActions: EmptyStateAction[] = filters.length
+            ? [{ labelKey: 'common.clearFilter', onClick: () => onFiltersChange([]), variant: 'secondary' }]
+            : []
         return (
             <EmptyState
                 titleKey="pages.imports.emptyState.title"
                 descriptionKey="pages.imports.emptyState.description"
                 actions={onNewImport ? [
                     { labelKey: 'pages.imports.actions.newImport', onClick: onNewImport, variant: 'primary', icon: faPlus },
-                ] : []}
+                    ...filterActions,
+                ] : filterActions}
             />
         )
     }
@@ -65,15 +71,17 @@ export function ImportHistoryTable<T extends Record<string, any>>({ rows, column
                             placeholder={t('pages.imports.history.searchFilename')}
                             aria-label={t('pages.imports.history.searchFilename')}
                         />
-                        <select
-                            value={sourceFilter}
-                            onChange={(event) => setFilter('source', event.target.value)}
-                            aria-label={t('pages.imports.history.filterSource')}
-                        >
-                            <option value="">{t('pages.imports.history.allSources')}</option>
-                            <option value="csv">{t('pages.imports.format.csv')}</option>
-                            <option value="sdatch">{t('pages.imports.format.sdatch')}</option>
-                        </select>
+                        {showSourceFilter && (
+                            <select
+                                value={sourceFilter}
+                                onChange={(event) => setFilter('source', event.target.value)}
+                                aria-label={t('pages.imports.history.filterSource')}
+                            >
+                                <option value="">{t('pages.imports.history.allSources')}</option>
+                                <option value="csv">{t('pages.imports.format.csv')}</option>
+                                <option value="sdatch">{t('pages.imports.format.sdatch')}</option>
+                            </select>
+                        )}
                     </div>
                 </Toolbar>
             </div>

@@ -1,0 +1,4 @@
+/* Keep the hidden label inside the scrolling table when the last column is offscreen. */
+.metering-dq-complete {
+  position: relative;
+}

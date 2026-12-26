@@ -343,21 +343,22 @@ leave it blank to see every metering point you can access.
 
 ### Summary Cards
 
-At the top, three cards summarize the selected period:
+If meters fall into more than one group, the page shows a filter card for
+each group that contains at least one meter.
 
 | Card | Share of complete days |
 | --- | --- |
-| 🟢 Complete | 100% |
-| 🟡 Some gaps | At least 50% but below 100% |
-| 🔴 Major gaps | Below 50%, including meters with no readings |
+| Complete | 100% |
+| Some gaps | At least 50% but below 100% |
+| Major gaps | Below 50%, including meters with no readings |
 
 The percentage measures **complete days**. A meter that sends 95 of 96
 expected readings every day has 0% complete days. **Data gaps** shows each
 of those days as partial.
 
-Each card is also a filter: click one to narrow the table below to only that
-severity, and click the active card again to clear the filter. The number's
-color indicates severity; an outline marks the selected filter. Use **Tab** to
+Select a card to show only meters in that group. Select it again to clear
+the filter, even if the group now has no matches. The number’s color
+indicates severity and an outline marks the selected filter. Use **Tab** to
 reach a card and **Enter** or **Space** to toggle it.
 
 If the selection contains no metering points, use the **Metering Points** link
@@ -376,18 +377,19 @@ controls and preserves the order for when the filter is cleared.
 | **Meter ID** | Equipment identifier — click it to jump to that meter's Chart tab with the same period |
 | **Participant** | The most recent holder within the selected period, or **No assignment** if nobody held the point during that period |
 | **Complete days** | Percentage of days with enough readings, rounded down |
-| **Status** | 🟢 Complete, 🟡 Some gaps, 🔴 Major gaps |
-| **Data gaps** | Click the counts to see which dates are missing or partial |
+| **Status** | Complete, Some gaps, Major gaps |
+| **Data gaps** | Select the counts to see which dates are missing or partial. A dash means all days are complete. |
 
-The dialog identifies the meter and holder for the selected period. It shows
+The **Data gaps** dialog identifies the meter and holder for the selected period. It shows
 the first three gap ranges. Click **N more gaps** to reveal the rest.
 **Go to imports** opens the **Import history** tab with the current period and
 filters preserved. Managers can import a metering file covering the affected
 dates for several meters at once. Viewers can inspect import
 history and ask a manager to import the data.
 
-Two additional warnings can appear under a meter's status, independent of
-its coverage:
+Warnings under **Status** can appear even with complete readings. With
+write access, select a warning to search **Metering Points** by meter ID.
+Check the full ID if several results match.
 
 - **Overlapping assignment windows** — the meter has two assignments that
   overlap in time, a data problem that needs fixing before its billing can

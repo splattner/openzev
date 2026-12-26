@@ -141,7 +141,7 @@ export function ParticipantFormModal({
           </p>
         )}
         {!isCreate && (
-          <p className="muted" style={{ gridColumn: '1 / -1', margin: 0, fontSize: '0.82rem' }}>{t('pages.participants.form.sharedPartyHint')}</p>
+          <p className="muted grid-span-full m-0">{t('pages.participants.form.sharedPartyHint')}</p>
         )}
         {!shared && (<>
         <label>
@@ -272,7 +272,7 @@ export function ParticipantFormModal({
           <span>{t('pages.participants.form.allocationWeight')}</span>
           <input type="number" step="any" min="0" placeholder="1" {...form.register('allocation_weight')} />
         </label>
-        <p className="muted" style={{ gridColumn: '1 / -1', margin: 0, fontSize: '0.82rem' }}>
+        <p className="muted grid-span-full m-0">
           {t('pages.participants.form.allocationWeightHint')}
         </p>
         <label className="grid-span-full">

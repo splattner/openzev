@@ -224,6 +224,9 @@ Date validity is defined on the **metering point assignment** to a participant:
 
 ![Assign participant modal](screenshots/04b-metering-points-assign.png)
 
+For a handover, choose **Edit Assignment** in the warning and save the
+existing assignment’s end date before assigning the next participant.
+
 Assignment validity affects:
 - Which participant is associated with the meter at a given date
 - Whether imported readings can be attributed for billing

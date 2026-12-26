@@ -89,11 +89,15 @@ for (const role of ['admin', 'manager', 'viewer'] as const) {
 
 test('complete points have no dialog and filter/period changes dismiss old gaps', async ({ page }) => {
   const errors = await qualityApi(page, { populated: true, meterCount: 2 })
+  await page.setViewportSize({ width: 400, height: 900 })
   await page.goto('/metering/quality?period_start=2026-10-01&period_end=2026-10-31')
   await expect(page.locator('tbody tr')).toHaveCount(2)
   const complete = page.locator('tbody tr').filter({ hasText: 'CH-COMPLETE-42' })
   await expect(complete.getByRole('button', { name: /show gaps/ })).toHaveCount(0)
-  await expect(complete.locator('td').last()).toHaveText('Complete')
+  await expect(complete.locator('td').last()).toHaveText('—Complete')
+  await expect(complete.locator('td').last()).toHaveAccessibleName('Complete')
+  await expect(complete.locator('td').nth(3)).toHaveText('Complete')
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
   const trigger = page.getByRole('button', { name: /show gaps/ })
   for (const query of [

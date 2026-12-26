@@ -176,6 +176,11 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
         direction: row => row.directions?.join(' '),
         existingData: row => row.existing_data == null ? null : Number(row.existing_data),
     })
+    const errorMessages = preview?.errors.slice(0, 8).map(error => {
+        const message = importErrorText(error, t)
+        return error.row ? `${t('pages.imports.preview.rowPrefix', { row: error.row })} ${message}` : message
+    }) ?? []
+
     return (
         <div className="page-stack import-file-preview">
             {heading && <strong>{entry.fileName}</strong>}
@@ -208,15 +213,15 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                         </p>
                     )}
 
-                    {preview.errors.length > 0 && (
+                    {errorMessages.length > 0 && (
                         <Notice tone="error">
-                            <div>
-                                {preview.errors.slice(0, 8).map((error, index) => (
-                                    <p className="m-0" key={`${error.row ?? 'general'}-${index}`}>
-                                        {error.row ? <>{t('pages.imports.preview.rowPrefix', { row: error.row })} </> : ''}{importErrorText(error, t)}
-                                    </p>
-                                ))}
-                            </div>
+                            {errorMessages.length === 1 ? (
+                                <p className="m-0">{errorMessages[0]}</p>
+                            ) : (
+                                <ul className="m-0">
+                                    {errorMessages.map((message, index) => <li key={index}>{message}</li>)}
+                                </ul>
+                            )}
                         </Notice>
                     )}
 

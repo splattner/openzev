@@ -307,8 +307,9 @@ prezzi mancanti, la generazione delle fatture si blocca. Ripeta il recupero o at
 siano disponibili. Le date future non vengono segnalate, poiché i prezzi potrebbero non essere
 ancora stati pubblicati.
 
-Per consultare dati meno recenti cambi l’intervallo di date sopra il grafico. **Prezzi importati
-per intervallo** apre le statistiche e la tabella degli intervalli, con dodici righe per pagina.
+Per consultare dati meno recenti cambi l’intervallo di date sopra il grafico. Se sono disponibili
+prezzi per il periodo selezionato, scelga **Prezzi importati per intervallo** per aprire le
+statistiche e la tabella degli intervalli, con dodici righe per pagina.
 Usi le frecce sotto la tabella oppure inserisca un numero di pagina e prema **Vai**. Il suggerimento
 del grafico mostra il prezzo di ogni intervallo con cinque decimali, ad esempio `CHF 0.08450/kWh`.
 Gli amministratori possono aprire la riga corrispondente con **Gestisci la fonte

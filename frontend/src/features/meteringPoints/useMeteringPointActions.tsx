@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useConfirmDialog, consumeReportedError } from '../../components/ConfirmDialog'
@@ -35,11 +35,12 @@ import { useWriteScope } from '../../lib/useWriteScope'
 import { useMeteringPointExport } from './useMeteringPointExport'
 import { useMeteringPointBulk } from './useMeteringPointBulk'
 import {
+    assignmentChanges,
     defaultAssignmentForm,
     defaultMeteringPointForm,
     getMeteringPointHealth,
     getMeteringPointHealthWindow,
-    getNextAssignmentGuidance,
+    nextAssignmentStart,
     groupMeteringPointsByBuilding,
     isMeteringPointHolderLess,
     meteringPointFieldErrors,
@@ -195,10 +196,12 @@ export function useMeteringPointActions({
     }
 
     const [assignForm, setAssignForm] = useState<MeteringPointAssignmentInput>(defaultAssignmentForm())
-    const [editingAssignId, setEditingAssignId] = useState<string | null>(null)
-    const [showAssignModal, setShowAssignModal] = useState(false)
-    const [selectedMpId, setSelectedMpId] = useState<string | null>(null)
-    const [assignHasOpenEndedWarning, setAssignHasOpenEndedWarning] = useState(false)
+    const [assignDraft, setAssignDraft] = useState<{
+        initial: MeteringPointAssignmentInput
+        original?: MeteringPointAssignment
+    } | null>(null)
+    const [assignError, setAssignError] = useState('')
+    const editingAssignId = assignDraft?.original?.id
 
     const [showDeleteDataModal, setShowDeleteDataModal] = useState(false)
     const [deleteDataTarget, setDeleteDataTarget] = useState<MeteringPoint | null>(null)
@@ -351,8 +354,9 @@ export function useMeteringPointActions({
         queryFn: () => fetchMeteringPoints(selectedZevId || undefined),
         enabled: !isManagedScope || !!selectedZevId,
     })
+    const assignmentsKey = queryKeys.metering.pointAssignments({ zev_id: selectedZevId || '' })
     const assignmentsQuery = useQuery({
-        queryKey: queryKeys.metering.pointAssignments({ zev_id: selectedZevId || '' }),
+        queryKey: assignmentsKey,
         queryFn: () => fetchMeteringPointAssignments({ zev_id: selectedZevId || '' }),
         enabled: isManagedScope && !!selectedZevId,
     })
@@ -440,25 +444,36 @@ export function useMeteringPointActions({
     }
 
     const saveAssignMutation = useMutation({
-        mutationFn: ({ id, payload, scope: submittingScope }: { id?: string; payload: MeteringPointAssignmentInput; scope: typeof scope }) => {
+        mutationFn: ({ original, payload, scope: submittingScope }: {
+            original?: MeteringPointAssignment
+            payload: MeteringPointAssignmentInput
+            scope: typeof scope
+        }) => {
             requireWriteAccess(submittingScope)
-            return id ? updateMeteringPointAssignment(id, payload) : createMeteringPointAssignment(payload)
+            return original
+                ? updateMeteringPointAssignment(original.id, assignmentChanges(original, payload))
+                : createMeteringPointAssignment(payload)
         },
         onMutate: (variables) => ({ selectedZevId: variables.scope.selectedZevId, scope: variables.scope }),
-        onSuccess: (_, variables, submittedScope) => {
+        onSuccess: (saved, variables, submittedScope) => {
             if (!ownsCurrentSession(submittedScope)) return
+            // A successor can be opened before the list refetch finishes.
+            queryClient.setQueryData<MeteringPointAssignment[]>(
+                queryKeys.metering.pointAssignments({ zev_id: submittedScope.selectedZevId || '' }),
+                rows => rows && [...rows.filter(row => row.id !== saved.id), saved],
+            )
             refreshAfterAssignmentWrite(submittedScope.selectedZevId)
             if (!isCurrent(submittedScope.scope)) return
             closeAssignModal()
             pushToast(
-                variables.id
+                variables.original
                     ? t('pages.meteringPoints.messages.assignmentUpdated')
                     : t('pages.meteringPoints.messages.assignmentCreated'),
                 'success',
             )
         },
         onError: (error, variables) => {
-            if (isCurrent(variables.scope) && variables.scope.canWrite) pushToast(formatApiError(error, t('pages.meteringPoints.messages.assignmentSaveFailed')), 'error')
+            if (isCurrent(variables.scope) && variables.scope.canWrite) setAssignError(formatApiError(error, t('pages.meteringPoints.messages.assignmentSaveFailed')))
         },
     })
 
@@ -576,54 +591,67 @@ export function useMeteringPointActions({
 
     function openCreateAssignModal(meteringPointId: string) {
         if (!isCurrent(scope) || !canWrite) return
-        setSelectedMpId(meteringPointId)
-        setEditingAssignId(null)
-        const existingAssignments = assignmentsByMeteringPoint.get(meteringPointId) ?? []
-        const { suggestedValidFrom, hasOpenEndedAssignment } = getNextAssignmentGuidance(existingAssignments, todayIso)
-        setAssignForm({ ...defaultAssignmentForm(meteringPointId), valid_from: suggestedValidFrom })
-        setAssignHasOpenEndedWarning(hasOpenEndedAssignment)
-        setShowAssignModal(true)
+        const existing = assignmentsByMeteringPoint.get(meteringPointId) ?? []
+        const initial = { ...defaultAssignmentForm(meteringPointId), valid_from: nextAssignmentStart(existing, todayIso) }
+        setAssignDraft({ initial })
+        setAssignForm(initial)
+        setAssignError('')
+    }
+
+    function assignmentIsCurrent(assignment: MeteringPointAssignment) {
+        // A discard confirmation can outlive the row that opened it.
+        const latest = queryClient.getQueryData<MeteringPointAssignment[]>(assignmentsKey)?.find(row => row.id === assignment.id)
+        return latest && !latest.participant_anonymized_at && latest.updated_at === assignment.updated_at
     }
 
     function openEditAssignModal(assignment: MeteringPointAssignment) {
         if (!isCurrent(scope) || !canWrite) return
-        setSelectedMpId(assignment.metering_point)
-        setEditingAssignId(assignment.id)
-        setAssignForm({
+        if (!assignmentIsCurrent(assignment)) {
+            const message = t('pages.meteringPoints.assignForm.changed')
+            if (assignDraft) setAssignError(message)
+            else pushToast(message, 'error')
+            return
+        }
+        const initial = {
             metering_point: assignment.metering_point,
             participant: assignment.participant,
             valid_from: assignment.valid_from,
             valid_to: assignment.valid_to ?? null,
             allocation_mode: assignment.allocation_mode,
-        })
-        setAssignHasOpenEndedWarning(false)
-        setShowAssignModal(true)
+        }
+        setAssignDraft({ initial, original: assignment })
+        setAssignForm(initial)
+        setAssignError('')
     }
 
     function closeAssignModal() {
-        setShowAssignModal(false)
-        setEditingAssignId(null)
-        setSelectedMpId(null)
+        setAssignDraft(null)
+        setAssignError('')
         setAssignForm(defaultAssignmentForm())
-        setAssignHasOpenEndedWarning(false)
     }
 
     function submitAssignForm(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (!isCurrent(scope) || !canWrite) return
+        if (!isCurrent(scope) || !canWrite || !assignDraft) return
         if (!assignForm.participant) {
-            pushToast(t('pages.meteringPoints.messages.selectParticipant'), 'error')
+            setAssignError(t('pages.meteringPoints.messages.selectParticipant'))
             return
         }
         if (!assignForm.valid_from) {
-            pushToast(t('pages.meteringPoints.messages.missingValidFrom'), 'error')
+            setAssignError(t('pages.meteringPoints.messages.missingValidFrom'))
             return
         }
-        const payload: MeteringPointAssignmentInput = {
-            ...assignForm,
-            valid_to: assignForm.valid_to || null,
+        if (!onlineManager.isOnline()) {
+            setAssignError(t('common.offlineSave'))
+            return
         }
-        saveAssignMutation.mutate({ id: editingAssignId ?? undefined, payload, scope })
+        if (assignDraft.original && !assignmentIsCurrent(assignDraft.original)) {
+            setAssignError(t('pages.meteringPoints.assignForm.changed'))
+            return
+        }
+        setAssignError('')
+        const payload = { ...assignForm, valid_to: assignForm.valid_to || null }
+        saveAssignMutation.mutate({ original: assignDraft.original, payload, scope })
     }
 
     function openDeleteDataModal(point: MeteringPoint) {
@@ -702,7 +730,14 @@ export function useMeteringPointActions({
         [participantsQuery.data],
     )
 
-    const assignParticipants = participantsQuery.data ?? []
+    const assignParticipants = useMemo(() =>
+        (participantsQuery.data ?? []).filter(p => p.zev === selectedZevId && !p.anonymized_at),
+    [participantsQuery.data, selectedZevId])
+    const openEndedAssignment = assignDraft && !editingAssignId
+        ? assignmentsByMeteringPoint.get(assignForm.metering_point)?.find(assignment =>
+            !assignment.valid_to && !assignment.participant_anonymized_at
+            && (!assignForm.valid_to || assignForm.valid_to >= assignment.valid_from))
+        : undefined
 
     const qualityByMeteringPoint = useMemo(() => {
         const map = new Map<string, MeteringPointDataQuality>()
@@ -833,9 +868,9 @@ export function useMeteringPointActions({
         assignForm,
         setAssignForm,
         editingAssignId,
-        showAssignModal,
-        selectedMpId,
-        assignHasOpenEndedWarning,
+        initialAssignForm: assignDraft?.initial,
+        assignError,
+        openEndedAssignment,
         showDeleteDataModal,
         deleteDataTarget,
         deleteDataMode,

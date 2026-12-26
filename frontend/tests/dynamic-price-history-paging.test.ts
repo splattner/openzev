@@ -20,7 +20,10 @@ vi.mock('../src/lib/appSettings', async importOriginal => ({
 }))
 // The date pickers and the chart are not what is under test; jsdom has no
 // layout for the chart anyway.
-vi.mock('../src/components/CivilDateInput', () => ({ CivilDateInput: () => null }))
+vi.mock('../src/components/CivilDateInput', () => ({
+    CivilDateInput: ({ onChange }: { onChange: (value: string) => void }) =>
+        createElement('button', { className: 'change-date', onClick: () => onChange('2024-01-01') }),
+}))
 vi.mock('recharts', () => {
     const empty = () => null
     return {
@@ -65,7 +68,7 @@ async function mount(count: number, compact: boolean, data = history(count)) {
         ))
     })
     await flush()
-    if (compact) {
+    if (compact && count > 0) {
         // The compact panel keeps the table behind a lazy disclosure.
         const details = container.querySelector('details')!
         await act(async () => {
@@ -91,6 +94,18 @@ afterEach(() => {
 })
 
 describe('the fetched-price table in the tariff pane', () => {
+    it('keeps the interval table open across an uncached period change', async () => {
+        await mount(2, true)
+        let resolve!: (data: DynamicPriceHistory) => void
+        api.fetchDynamicPriceHistory.mockReturnValueOnce(new Promise(done => { resolve = done }))
+        await act(async () => container.querySelector<HTMLButtonElement>('.change-date')!.click())
+        expect(container.querySelector('details')).toBeNull()
+        await act(async () => { resolve(history(3)) })
+        await flush()
+        expect(container.querySelector('details')?.open).toBe(true)
+        expect(bodyRows()).toHaveLength(3)
+    })
+
     it('keeps the accessible chart label when price bounds are unavailable', async () => {
         await mount(1, false)
         expect(container.querySelector('section[role="img"]')?.getAttribute('aria-label'))
@@ -136,9 +151,10 @@ describe('the fetched-price table in the tariff pane', () => {
         expect(container.querySelector('.data-table-footer')).toBeNull()
     })
 
-    it('keeps the empty-range message', async () => {
+    it('shows the empty-range message once without an interval disclosure', async () => {
         await mount(0, true)
-        expect(container.querySelector('tbody')?.textContent).toContain('pages.dynamicSources.history.empty')
+        expect(container.textContent?.split('pages.dynamicSources.history.empty')).toHaveLength(2)
+        expect(container.querySelector('details')).toBeNull()
         expect(container.querySelector('.data-table-footer')).toBeNull()
     })
 

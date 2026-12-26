@@ -316,9 +316,10 @@ Preise für 03.10.2026 – 05.10.2026*). Das Diagramm schattiert diese Abschnitt
 dort die Linie. Die Rechnungserstellung stoppt für eine Periode mit fehlendem Preis; rufen Sie die
 Preise erneut ab oder warten Sie, bis sie vorliegen. Zukünftige Daten werden nicht gemeldet, da
 Preise eventuell noch nicht veröffentlicht sind. Ändern Sie den Zeitraum über dem Diagramm, um
-weiter zurückzublicken; **Abgerufene Intervallpreise** öffnet Statistik und Intervalltabelle mit je
-zwölf Zeilen. Nutzen Sie die Pfeile unter der Tabelle oder geben Sie eine Seitenzahl ein und drücken **Los**,
-um zu einem späteren Intervall zu springen. Der Diagramm-Tooltip zeigt Intervallpreise auf fünf
+weiter zurückzublicken. Liegen Preise für den Zeitraum vor, öffnen Sie über **Abgerufene
+Intervallpreise** die Statistik und die Intervalltabelle mit zwölf Zeilen pro Seite.
+Nutzen Sie die Pfeile unter der Tabelle oder geben Sie eine Seitenzahl ein und drücken Sie
+**Los**, um zu einem späteren Intervall zu springen. Der Diagramm-Tooltip zeigt Intervallpreise auf fünf
 Nachkommastellen, z. B. `CHF 0.08450/kWh`. Administratoren können über **Quelle in der
 Plattformverwaltung öffnen** zur operativen Zeile wechseln; Verwalter legen Quellen im Tarifformular
 an und nutzen sie weiter.

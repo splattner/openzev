@@ -6,6 +6,7 @@ import { CivilDateInput } from '../../components/CivilDateInput'
 import { DataTable, type ColumnDef } from '../../components/DataTable'
 import { Disclosure } from '../../components/Disclosure'
 import { FormModal } from '../../components/FormModal'
+import { PageSkeleton } from '../../components/PageSkeleton'
 import { StatCard } from '../../components/StatCard'
 import { fetchDynamicPriceHistory } from '../../lib/api/tariffs'
 import { formatDateTime, formatShortDate, useAppSettings } from '../../lib/appSettings'
@@ -152,6 +153,7 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
   const { t } = useTranslation()
   const { settings } = useAppSettings()
   const today = todayBusinessIso()
+  const [intervalsOpen, setIntervalsOpen] = useState(false)
   const [dateFrom, setDateFrom] = useState(() => defaultHistoryDateRange(source, today, tariff).dateFrom)
   const [dateTo, setDateTo] = useState(() => defaultHistoryDateRange(source, today, tariff).dateTo)
 
@@ -368,29 +370,43 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
         </section>
       )}
 
-      {compact && historyQuery.isSuccess && points.length === 0 && (
-        <p className="muted m-0">{t('pages.dynamicSources.history.empty')}</p>
+      {compact && historyQuery.isLoading && (
+        <div role="status">
+          <span className="visually-hidden">{t('common.loading')}</span>
+          <PageSkeleton variant="lines" />
+        </div>
+      )}
+      {compact && historyQuery.data && points.length === 0 && (
+        <>
+          <p className="muted m-0">{t('pages.dynamicSources.history.empty')}</p>
+          {statCards}
+        </>
       )}
 
       {!compact && historyQuery.data && historyQuery.data.gaps.length > 0 && (
         <section className="warning-banner">
           <strong>{t('pages.dynamicSources.history.gapTitle')}</strong>
-          <ul>
-            {historyQuery.data.gaps.map((gap) => (
-              <li key={gap.from}>{formatDateTime(gap.from, settings)} – {formatDateTime(gap.to, settings)}</li>
-            ))}
-          </ul>
+          {historyQuery.data.gaps.length === 1 ? (
+            <p className="m-0">{intervalLabel(historyQuery.data.gaps[0].from, historyQuery.data.gaps[0].to, settings)}</p>
+          ) : (
+            <ul>
+              {historyQuery.data.gaps.map((gap) => (
+                <li key={gap.from}>{intervalLabel(gap.from, gap.to, settings)}</li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 
-      {compact ? (
-        <Disclosure lazy summary={t('pages.dynamicSources.history.sectionTitle')}>
+      {compact && points.length > 0 && (
+        <Disclosure lazy open={intervalsOpen} onOpenChange={setIntervalsOpen} summary={t('pages.dynamicSources.history.sectionTitle')}>
           <div className="page-stack">
             {statCards}
             {records}
           </div>
         </Disclosure>
-      ) : records}
+      )}
+      {!compact && records}
     </div>
   )
 })

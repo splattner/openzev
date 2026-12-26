@@ -80,8 +80,10 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
         assignForm,
         setAssignForm,
         editingAssignId,
-        showAssignModal,
-        assignHasOpenEndedWarning,
+        initialAssignForm,
+        assignError,
+        participantsQuery,
+        openEndedAssignment,
         showDeleteDataModal,
         deleteDataTarget,
         deleteDataMode,
@@ -245,18 +247,21 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
                     setForm={setMpForm}
                     buildings={buildings}
                 />
-                <MeteringAssignmentFormModal
-                    isOpen={showAssignModal}
+                {initialAssignForm && <MeteringAssignmentFormModal
+                    initial={initialAssignForm}
+                    editing={!!editingAssignId}
+                    error={assignError}
                     title={editingAssignId ? t('pages.meteringPoints.editAssignTitle') : t('pages.meteringPoints.assignTitle')}
                     form={assignForm}
                     participants={assignParticipants}
                     isPending={saveAssignMutation.isPending}
-                    hasOpenEndedWarning={assignHasOpenEndedWarning}
+                    participantsQuery={participantsQuery}
+                    onEditOpenEnded={openEndedAssignment ? () => openEditAssignModal(openEndedAssignment) : undefined}
                     onClose={closeAssignModal}
                     onSubmit={submitAssignForm}
                     setForm={setAssignForm}
                     submitLabel={editingAssignId ? t('pages.meteringPoints.saveAssignment') : t('pages.meteringPoints.assignParticipant')}
-                />
+                />}
 
                 {hasInventory && (
                     <FilterSummary

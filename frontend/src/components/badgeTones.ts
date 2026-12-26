@@ -8,7 +8,6 @@ import type {
   AuditEventStatus,
   BackupJobStatus,
   CreditStatus,
-  DataQualitySeverity,
   DynamicTariffSource,
   EmailLog,
   VseTariffCandidateStatus,
@@ -104,11 +103,6 @@ const STATUS_TONES = {
     pending: { tone: 'neutral' },
     disabled: { tone: 'neutral' },
   } satisfies Treatments<DynamicTariffSource['last_fetch_status'] | 'disabled'>,
-  dataQuality: {
-    green: { tone: 'success' },
-    yellow: { tone: 'warning', quiet: true },
-    red: { tone: 'danger' },
-  } satisfies Treatments<DataQualitySeverity>,
 } satisfies Record<string, Record<string, StatusTreatment>>
 
 export type StatusDomain = keyof typeof STATUS_TONES

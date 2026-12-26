@@ -59,8 +59,8 @@ Mitgliedschaftsdaten sowie vier Statussymbole: **E-Mail**, **Adresse** und **Mes
 grünes Häkchen, wenn vorhanden, und ein rotes Zeichen, wenn sie fehlen; **Einladung** erhält ein
 Häkchen, sobald der Teilnehmer den Einladungslink genutzt hat (siehe unten). Eine Zeile mit **Handlungsbedarf**
 hat keine E-Mail-Adresse, keine Postadresse oder keinen Messpunkt und nennt das Fehlende rot.
-Klicken Sie auf diesen roten Text, um es zu beheben: fehlende E-Mail oder Adresse öffnet das
-Formular, ein fehlender Messpunkt öffnet **Messpunkte**.
+Mit Schreibrechten können Sie den unterstrichenen Hinweis wählen, um die fehlende Angabe
+zu ergänzen.
 
 Die Tabs über der Liste zählen die Zeilen und filtern die Ansicht: **Aktuell & künftig** (Standard), **Handlungsbedarf**, **Ohne
 Messpunkt** und **Beendet**. Beendete Mitgliedschaften erscheinen nur unter **Beendet**. Wählen Sie
@@ -131,6 +131,11 @@ laden Sie es herunter, bevor Sie die
 4. Prüfen Sie **manifest.json** auf zurückgehaltene Felder und weggelassene Dokumente. Überprüfen
    Sie die Identität des Empfängers sowie Notizen und PDFs, bevor Sie die Dateien sicher
    weitergeben.
+
+Bei Überschneidungen korrigieren Sie die Zeiträume unter **Messpunkte**. Bei ungültigen
+Messwerten wählen Sie unter **Messdaten** den Messpunkt des Teilnehmers und den Zeitraum.
+Prüfen Sie mit **Messwerte als CSV herunterladen** die Zeitstempel, Intervalle und Richtungen.
+Öffnen Sie nach der Korrektur dieselbe Teilnahme und wählen Sie **Neue ZIP erstellen**.
 
 Konto- und Anmeldedaten sind ausgeschlossen. Prüfen Sie separat, ob die Anfrage auch diese
 Datensätze betrifft. Messwerte umfassen nur persönliche Zuweisungszeiträume. Details finden Sie im

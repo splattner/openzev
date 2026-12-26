@@ -331,21 +331,22 @@ alle zugänglichen Messpunkte zu sehen.
 
 ### Übersichtskarten
 
-Oben fassen drei Karten den gewählten Zeitraum zusammen:
+Verteilen sich die Zähler auf mehrere Gruppen, sehen Sie für jede Gruppe mit mindestens
+einem Zähler eine Filterkarte.
 
 | Karte | Anteil vollständiger Tage |
 | --- | --- |
-| 🟢 Vollständig | 100 % |
-| 🟡 Teilweise | Mindestens 50 %, aber unter 100 % |
-| 🔴 Grosse Lücken | Unter 50 %, einschliesslich Zählern ohne Messwerte |
+| Vollständig | 100 % |
+| Teilweise | Mindestens 50 %, aber unter 100 % |
+| Grosse Lücken | Unter 50 %, einschliesslich Zählern ohne Messwerte |
 
 Der Prozentsatz misst **vollständige Tage**. Ein Zähler, der jeden Tag 95 von 96 erwarteten
 Messwerten sendet, hat 0 % vollständige Tage. Unter **Datenlücken** gelten alle diese Tage als unvollständig.
 
-Jede Karte dient zugleich als Filter: Klicken Sie darauf, um die Tabelle darunter auf diesen
-Schweregrad zu beschränken, und erneut auf die aktive Karte, um den Filter zu löschen. Die Farbe der
-Zahl zeigt den Schweregrad; ein Rahmen markiert den aktiven Filter. Nutzen Sie **Tab** zur Karte und **Eingabe**
-oder **Leertaste** zum Umschalten.
+Wählen Sie eine Karte, um nur Zähler dieser Gruppe anzuzeigen. Wählen Sie die aktive Karte
+erneut, um den Filter zu löschen. Das geht auch, wenn die Gruppe inzwischen leer ist. Die
+Farbe der Zahl zeigt den Schweregrad an. Ein Rahmen markiert den aktiven Filter. Mit **Tab**
+erreichen Sie die Karte, mit **Eingabe** oder **Leertaste** schalten Sie den Filter um.
 
 Enthält die Auswahl keine Messpunkte, nutzen Sie den Link **Messpunkte**, um sie zu prüfen.
 Verwalter können dort Punkte anlegen; Einsicht-Rollen können eine Verwaltung darum bitten. Ein Punkt
@@ -363,8 +364,8 @@ die Reihenfolge bleibt aber erhalten.
 | **Messpunkt-ID** | Gerätekennung — ein Klick springt zum Tab Diagramme dieses Zählers mit demselben Zeitraum |
 | **Teilnehmer** | Den Teilnehmer, dem der Messpunkt im gewählten Zeitraum zuletzt zugewiesen war, oder **Ohne Zuweisung**, wenn es in diesem Zeitraum keine Zuweisung gab |
 | **Vollständige Tage** | Den auf ganze Prozent abgerundeten Anteil der Tage mit genügend Messwerten |
-| **Status** | 🟢 Vollständig, 🟡 Teilweise, 🔴 Grosse Lücken |
-| **Datenlücken** | Klicken Sie auf die Zahlen, um die fehlenden oder unvollständigen Tage zu sehen |
+| **Status** | Vollständig, Teilweise, Grosse Lücken |
+| **Datenlücken** | Klicken Sie auf die Zahlen, um die fehlenden oder unvollständigen Tage zu sehen. Ein Strich bedeutet, dass alle Tage vollständig sind. |
 
 Der Dialog zeigt den Messpunkt, den zuletzt zugewiesenen Teilnehmer im gewählten Zeitraum und die
 ersten drei Lückenbereiche. Klicken Sie auf **N weitere Lücken**, um den Rest zu sehen.
@@ -373,8 +374,9 @@ Filtern. Als Verwalter können Sie die Messwerte für die betroffenen Tage für 
 einer einzigen Datei importieren. Mit der Rolle «Einsicht» können Sie den Verlauf prüfen und die
 Verwaltung um den Import bitten.
 
-Unter dem Status eines Zählers können zwei weitere Warnungen unabhängig von der Abdeckung
-erscheinen:
+Unter **Status** können auch bei vollständigen Messdaten Warnungen erscheinen. Mit
+Schreibrechten starten Sie über die Warnung eine Suche nach der Messpunkt-ID unter
+**Messpunkte**. Prüfen Sie bei mehreren Treffern die vollständige ID.
 
 - **Überlappende Zuweisungsfenster** — der Zähler hat zwei zeitlich überlappende Zuweisungen, ein
   Datenproblem, das vor einer verlässlichen Abrechnung behoben werden muss. Weisen Sie den
