@@ -432,18 +432,21 @@ const participantCell = (page: Page, name: string) => page.getByRole('cell', { n
 test('switching communities ignores a late response from the previous selection', async ({ page }) => {
   const state: ApiState = { zevs: twoZevs, populated: true, endpoint: overviewEndpoint }
   await mockApi(page, state)
+  const initialParticipants = successfulResponse(page, '/zev/participants/', '42')
   await page.goto('/billing/invoices')
   await expect(participantCell(page, 'Participant A')).toBeVisible()
-  // Let the initial charges load finish so it cannot satisfy the focus refresh wait.
+  // Let both initial loads finish so they cannot satisfy the focus refresh waits.
+  await initialParticipants
   await expect(page.locator('.period-charges .table-card')).toBeVisible()
   let release!: () => void
   state.pendingScope = '42'
   state.pending = new Promise<void>(resolve => { release = resolve })
   const oldRequest = new Promise<void>(resolve => { state.onPending = resolve })
-  // The same focus event refreshes charges for the still-selected community.
+  // Charges and their participant list both refresh for the still-selected community.
   const oldCharges = successfulResponse(page, '/invoices/charges/', '42')
+  const oldParticipants = successfulResponse(page, '/zev/participants/', '42')
   await refetchOnFocus(page)
-  await Promise.all([oldRequest, oldCharges])
+  await Promise.all([oldRequest, oldCharges, oldParticipants])
   const newResponse = successfulResponse(page, overviewEndpoint, '43')
   // Selection is optimistic; its requests can precede the preference PATCH.
   state.expectedScope = '43'

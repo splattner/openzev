@@ -46,11 +46,12 @@ def build_unique_username(*, first_name: str, last_name: str, email: str | None 
         candidates.append(first_only)
 
     base = next((candidate for candidate in candidates if candidate), fallback)
-    username = base
+    limit = User._meta.get_field('username').max_length
+    username = base[:limit]
     suffix = 1
     while User.objects.filter(username=username).exists():
         suffix += 1
-        username = f'{base}{suffix}'
+        username = base[:limit - len(str(suffix))] + str(suffix)
     return username
 
 
