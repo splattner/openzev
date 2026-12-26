@@ -315,12 +315,10 @@ class ImportTimezoneTests(TestCase):
         ]
         response = self._daily(rows, 96, labels=[*labels, "Bemerkung"])
 
-        self.assertEqual(response.data["rows_imported"], 100)
+        self.assertEqual(response.data["rows_imported"], 0)
         self.assertEqual([error["row"] for error in response.data["errors"]], [3])
         self.assertIn("Missing interval column", response.data["errors"][0]["error"])
-        last = MeterReading.objects.latest("timestamp")
-        self.assertEqual(last.timestamp, _utc(2026, 10, 25, 22, 45))
-        self.assertEqual(last.energy_kwh, Decimal("100"))
+        self.assertFalse(MeterReading.objects.exists())
 
     def test_headerless_fall_back_total_is_ambiguous_even_with_an_ordinary_row(self):
         content = (
@@ -335,9 +333,9 @@ class ImportTimezoneTests(TestCase):
         response = upload_csv(self.client, "tz.csv", content.encode(), **fields)
 
         self.assertEqual(response.data["errors"], preview.data["errors"])
-        self.assertEqual(response.data["rows_imported"], 24)
+        self.assertEqual(response.data["rows_imported"], 0)
         self.assertIn("Set Intervals per row to the full count", preview.data["errors"][0]["error"])
-        self.assertEqual(MeterReading.objects.count(), 24)
+        self.assertEqual(MeterReading.objects.count(), 0)
 
     def test_headerless_fall_back_accepts_an_explicit_full_count(self):
         response = self._upload(
@@ -371,6 +369,20 @@ class ImportTimezoneTests(TestCase):
         self.assertEqual(response.data["errors"], [])
         self.assertEqual(response.data["rows_imported"], 25)
 
+    def test_half_hour_ranges_follow_both_swiss_clock_changes(self):
+        times = [f"{m // 60:02}:{m % 60:02}" for m in range(0, 1440, 30)]
+        for day, starts in (("2026-03-29", times[:4] + times[6:]), ("2026-10-25", _fall_back_headings(30))):
+            with self.subTest(day=day):
+                labels = [f"{start}-{end} [kW]" for start, end in zip(starts, starts[1:] + ["24:00"])]
+                response = self._daily(
+                    [_daily_row(day, ["4"] * len(starts))], len(starts), labels=labels,
+                    interval_minutes=30, source_unit="average_kw",
+                )
+                self.assertEqual(response.data["errors"], [])
+                self.assertEqual(response.data["rows_imported"], len(starts))
+                readings = MeterReading.objects.filter(import_batch=response.data["batch_id"])
+                self.assertEqual(sum(row.energy_kwh for row in readings), 2 * len(starts))
+
     def test_fall_back_rejects_short_full_count_when_total_names_the_next_column(self):
         labels = [*(f"v{i}" for i in range(24)), "Tagestotal [kWh]"]
         response = self._daily(
@@ -384,7 +396,7 @@ class ImportTimezoneTests(TestCase):
             _daily_row("2026-10-25", ["1"] * 24 + ["24"]),
             _daily_row("2026-10-25", ["1"] * 25 + [""]),
         ], 24, labels=[*_fall_back_headings(60), "Summe"], interval_minutes=60)
-        self.assertEqual(response.data["rows_imported"], 25)
+        self.assertEqual(response.data["rows_imported"], 0)
         self.assertEqual([error["row"] for error in response.data["errors"]], [2])
         self.assertIn("Missing trailing column", response.data["errors"][0]["error"])
 

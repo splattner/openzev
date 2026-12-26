@@ -3,6 +3,7 @@ import type {
   AnalysisSeries,
   ChartDataPoint,
   CsvDetectResult,
+  CsvFileUnits,
   DataQualityStatusResponse,
   HeldMeteringPage,
   HourlyProfileResponse,
@@ -68,7 +69,8 @@ export async function uploadMeteringFile(payload: UploadMeteringFilePayload): Pr
   return data
 }
 
-export type PreviewCsvImportPayload = {
+export type PreviewCsvImportPayload = CsvFileUnits & {
+  confirmation?: string
   file: File
   zevId: string
   columnMap?: {
@@ -94,6 +96,9 @@ function meteringFileForm(payload: PreviewCsvImportPayload, source: UploadMeteri
   formData.append('zev_id', payload.zevId)
   if (source === 'sdatch') return formData
 
+  if (payload.sourceUnit) formData.append('source_unit', payload.sourceUnit)
+  if (payload.seriesUnits) formData.append('series_units', JSON.stringify(payload.seriesUnits))
+  if (payload.confirmation) formData.append('confirmation', payload.confirmation)
   const profile = payload.formatProfile ?? 'standard'
   formData.append('overwrite_existing', String(payload.overwriteExisting ?? false))
   if (payload.columnMap) {
@@ -140,11 +145,11 @@ export type BatchFileOutcome<T> = { file: File; value: T | null; error: unknown 
 // so a batch is a sequence of single-file calls. They run one after another
 // (not in parallel): each file is its own transaction and a burst would trip
 // the per-user import throttle for no gain. A failing file never stops the rest.
-async function runPerFile<T>(files: File[], run: (file: File) => Promise<T>): Promise<BatchFileOutcome<T>[]> {
+async function runPerFile<T>(files: File[], run: (file: File, index: number) => Promise<T>): Promise<BatchFileOutcome<T>[]> {
   const outcomes: BatchFileOutcome<T>[] = []
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     try {
-      outcomes.push({ file, value: await run(file), error: null })
+      outcomes.push({ file, value: await run(file, index), error: null })
     } catch (error) {
       outcomes.push({ file, value: null, error })
     }
@@ -153,17 +158,19 @@ async function runPerFile<T>(files: File[], run: (file: File) => Promise<T>): Pr
 }
 
 export function previewCsvImports(
-  payload: Omit<PreviewCsvImportPayload, 'file'> & { files: File[] },
+  payload: Omit<PreviewCsvImportPayload, 'file'> & { files: File[]; fileUnits?: CsvFileUnits[] },
 ): Promise<BatchFileOutcome<ImportPreviewResult>[]> {
-  const { files, ...shared } = payload
-  return runPerFile(files, (file) => previewCsvImport({ ...shared, file }))
+  const { files, fileUnits, ...shared } = payload
+  return runPerFile(files, (file, i) => previewCsvImport({ ...shared, ...fileUnits?.[i], file }))
 }
 
 export function uploadMeteringFiles(
-  payload: Omit<UploadMeteringFilePayload, 'file'> & { files: File[] },
+  payload: Omit<UploadMeteringFilePayload, 'file'> & { files: File[]; fileUnits?: CsvFileUnits[]; confirmations?: string[] },
 ): Promise<BatchFileOutcome<ImportLog>[]> {
-  const { files, ...shared } = payload
-  return runPerFile(files, (file) => uploadMeteringFile({ ...shared, file }))
+  const { files, fileUnits, confirmations, ...shared } = payload
+  return runPerFile(files, (file, i) => uploadMeteringFile({
+    ...shared, ...fileUnits?.[i], confirmation: confirmations?.[i], file,
+  }))
 }
 
 export async function fetchChartData(params: {

@@ -6,6 +6,7 @@ import {
   fetchChartData,
   fetchMeteringDataQualityStatus,
   previewCsvImport,
+  previewCsvImports,
   uploadMeteringFile,
   uploadMeteringFiles,
 } from '../src/lib/api/metering'
@@ -103,6 +104,24 @@ describe('metering api module', () => {
       dateTo: '2026-01-31',
       bucket: 'hour',
     })
+  })
+
+  it('pairs units and signed approvals by file position even when names match', async () => {
+    const files = ['a', 'b'].map(text => new File([text], 'export.csv'))
+    const shared = {
+      files, zevId: 'z', intervalMinutes: 30,
+      fileUnits: [{ sourceUnit: 'average_kw' as const, seriesUnits: { out: 'interval_kwh' as const } },
+        { sourceUnit: 'interval_kwh' as const }],
+    }
+    apiMock.onPost().reply(200, {})
+    await previewCsvImports(shared)
+    await uploadMeteringFiles({ ...shared, source: 'csv', confirmations: ['first', 'second'] })
+    const fields = (key: string) => apiMock.history.post.map(req => (req.data as FormData).get(key))
+    expect(fields('source_unit')).toEqual(['average_kw', 'interval_kwh', 'average_kw', 'interval_kwh'])
+    const overrides = JSON.stringify(shared.fileUnits[0].seriesUnits)
+    expect(fields('series_units')).toEqual([overrides, null, overrides, null])
+    expect(fields('standard_interval_minutes')).toEqual(['30', '30', '30', '30'])
+    expect(fields('confirmation')).toEqual([null, null, 'first', 'second'])
   })
 
   it('sends csv upload settings as multipart form-data fields', async () => {

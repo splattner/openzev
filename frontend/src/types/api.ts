@@ -2184,7 +2184,27 @@ export interface ImportError {
     day?: string
 }
 
+export type CsvUnit = 'interval_kwh' | 'average_kw'
+export type CsvUnitHint = 'kwh' | 'kw' | 'conflict' | 'unsupported' | null
+export type CsvFileUnits = { sourceUnit?: CsvUnit; seriesUnits?: Record<string, CsvUnit> }
+
+export interface CsvSeries {
+    key: string
+    meter_id: string
+    direction: 'in' | 'out' | null
+    unit: CsvUnit | null
+    header_unit: CsvUnitHint
+}
+
 export interface ImportLog {
+    csv_decision?: {
+        rejected?: boolean
+        series?: CsvSeries[]
+        interval_minutes?: number | null
+        mapping?: Record<string, number | null>
+        format_profile?: 'standard' | 'daily_15min'
+        overwrite_existing?: boolean
+    }
     id: string
     batch_id?: string
     zev?: string
@@ -2302,6 +2322,7 @@ export interface ImportPreviewRow {
 
 /** Import settings the backend suggests from a CSV/Excel file's content. */
 export interface CsvDetectResult {
+    unit_hint?: CsvUnitHint
     /** False when the file cannot be mapped without manual settings. */
     detected: boolean
     /** Settings that need manual input, including a known unsupported interval. */
@@ -2326,6 +2347,20 @@ export interface CsvDetectResult {
 }
 
 export interface ImportPreviewResult {
+    check_profile_width?: boolean
+    confirmation?: string
+    series?: CsvSeries[]
+    samples?: Array<{
+        row: number
+        meter_id: string
+        timestamp: string
+        direction: 'in' | 'out'
+        source: string
+        unit: CsvUnit
+        energy_kwh: string
+    }>
+    total_kwh?: Record<'in' | 'out', string>
+    change_kwh?: Record<'in' | 'out', string>
     interval_warning?: { meter_id: string; direction: 'in' | 'out' }
     interval_minutes: number | null
     rows_total: number

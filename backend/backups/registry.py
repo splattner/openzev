@@ -181,6 +181,7 @@ EXCLUDED_MODELS: dict[str, str] = {
     "accounts.MagicLinkToken": "short-lived; a restored token would be stale or replayable",
     "accounts.OAuthState": "in-flight login state, valid for minutes",
     "accounts.OAuthExchangeCode": "one-time login code, valid for minutes",
+    "metering.CsvConfirmation": "local retry receipt for a 30-minute preview",
     # Operational records about artifacts that do not travel.
     "exports.ExportJob": "transient; its artifact is deleted after EXPORT_RETENTION_HOURS",
     "invoices.InvoiceGenerationRun": "marks a batch running on this instance; its worker does not travel",

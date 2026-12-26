@@ -13,7 +13,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from accounts.models import VatRate
 from allocation.errors import AllocationError
-from metering.importers.csv_importer import import_csv
+from metering.testing import confirmed_import
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
@@ -677,7 +677,7 @@ def test_premium_rechecks_new_hourly_import_when_reusing_a_batch_context(premium
     generate_invoice(participant, *PERIOD, generation_context=context)
     meter = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.PRODUCTION)
     content = f"meter_id,date,00:00\n{meter.meter_id},{PERIOD[0]},1\n".encode()
-    log = import_csv(
+    log = confirmed_import(
         SimpleUploadedFile("hourly.csv", content), factories.AdminFactory(), zev=zev,
         format_profile="daily_15min", interval_minutes=60, values_count=1,
         column_map={"timestamp": "date", "energy_start": "00:00"},

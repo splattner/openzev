@@ -30,6 +30,27 @@ The import wizard offers two downloadable samples that match the demo data
 Legacy `.xls` files are rejected — save them as `.xlsx` or CSV first. Maximum
 file size is 50 MB.
 
+### Check the units
+
+- Choose **kWh per interval** for the energy used or supplied during each interval.
+  A value of 4 kWh stays 4 kWh. Daily totals must be in kWh.
+- Choose **kW averaged over the interval** only when the provider confirms
+  these are averages. Select the actual interval. For example, an average of 4 kW
+  gives 1 kWh over 15 minutes or 2 kWh over 30 minutes. Gaps add no energy.
+- For standard files, check that timestamps mark the **start** of each interval.
+  Ask for an interval export if the file contains instantaneous power or
+  cumulative meter readings. A kW label alone cannot confirm an average.
+- Import separate value columns or intervals separately. Each daily block
+  must use one unit. Both signs of a signed series share a unit.
+- Keep unit information in the export. openZEV checks named unit columns
+  and standalone unit symbols such as `KWH` beside an OBIS code in files
+  without headings. Missing or conflicting entries in a unit column block
+  the file. Check the detected value column. In German exports, `KW` can
+  mean calendar week. A heading such as `kWh/15min` requires a matching interval.
+- Use load profiles such as `1.29.0` and `2.29.0`. Maximum demand,
+  instantaneous power and register codes such as `1.6.0`, `1.7.0` and
+  `1.8.0` cannot be imported as interval readings.
+
 ### File Format
 
 Prepare your data as CSV or Excel. Two row layouts are supported
@@ -37,23 +58,22 @@ Prepare your data as CSV or Excel. Two row layouts are supported
 
 **Standard — one reading per row**
 
-Leave **Interval** on **Automatic** under **Options**. Preview checks the whole file
+For interval kWh you can leave **Interval** on **Automatic** under **Options**. Preview checks the whole file
 per meter and direction. Signed readings from a bidirectional meter form one
 series. Rows may be out of order except for the repeated autumn hour.
 
 - If a series has gaps or a single timestamp, check the source and select
-  **15 minutes** or **1 hour**. Missing readings stay missing. Your choice
+  **15 minutes**, **30 minutes** or **1 hour**. Missing readings stay missing. Your choice
   must match the shortest spacing in every series with two or more timestamps.
   Longer gaps must be whole multiples of that interval.
-- Import different intervals separately. For unsupported spacing such as
-  30 minutes, request a new export. For daily totals, use **Daily profile**
+- Import different intervals separately. For daily totals, use **Daily profile**
   with one value per day and **1 day**.
 
 | Column | Required | Format | Example |
 | --- | --- | --- | --- |
 | `meter_id` | ✓ | Meter ID string | `CH-DEMO-CONS-0001` |
 | `timestamp` | ✓ | ISO 8601 or **Date/time format** below | `2026-01-15 14:00:00` |
-| `energy_kwh` | ✓ | Decimal (kWh, `,` accepted as `.`) | `1.2500` |
+| `energy_kwh` or `Average [kW]` | ✓ | Map one value column. Its heading must agree with the selected unit. Decimal commas are accepted. | `1.2500` |
 | `direction` | ✗ | `in`, `out`, or an OBIS code (inferred from meter type when blank) | `in` |
 
 **Daily profile — one day per row with N interval values:**
@@ -65,7 +85,9 @@ series. Rows may be out of order except for the repeated autumn hour.
 | `direction` | ✗ | `in`, `out`, or an OBIS code — applies to the whole row | `1-1:1.29.0*255` |
 | `00:00` … `23:45` | ✓ | N decimal interval values (default 96 × 15 min) | `0.2500` |
 
-Use consecutive start or end times for clock headings. Label a trailing total
+Use consecutive start times, end times or ranges for clock headings.
+For example, `00:00 Uhr` and `00:00-00:15` can each label the first quarter-hour.
+Both ends of a range must match the interval. Label a trailing total
 (for example, `Total` or `Summe`) or remove it from a file without headers.
 Extra numeric values outside the selected intervals cause a row error.
 
@@ -99,26 +121,28 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
    - Assign columns in your file to openZEV fields:
      - `Meter ID column` → which column?
      - `Timestamp`/`Date column` → which column?
-     - `Energy column` or `First interval column` → which column?
+     - `Value column` or `First interval column` → which column?
      - `Direction column` (optional) → which column says consumption vs. feed-in?
    - Enter a column name or index for each required mapping. Preview treats whitespace-only entries as missing.
    - Set **Date/time format** as a Python `strptime` pattern (e.g. `%d.%m.%Y`, `%Y-%m-%dT%H:%M:%S%z`), or leave empty for auto-detect. The format must capture the full calendar date (year + month + day); `%d.%m` is rejected. Day-of-year (`%Y-%j`) is accepted.
    - Set **Timestamps without an offset are** to *Swiss time (CET/CEST)* (the
      default) or *UTC* — see [Timestamp Handling](#timestamp-handling).
    - For daily profiles set **Intervals per row** and **Interval**.
-     Choose **15 minutes**, **1 hour**, or **1 day**. Put a daily total in
+     Choose **15 minutes**, **30 minutes**, **1 hour**, or **1 day**. Put a daily total in
      the first interval column. Set **Intervals per row** to **1** or leave
      all other interval cells blank.
      On the Swiss spring clock change, a file with 23 hourly values and
      no clock headings needs an explicit **1 hour** selection.
-     For other intervals, such as 30 minutes,
-     request a source export with a supported interval.
+   - Under **Source units**, check the export and choose the unit for each file. If the files share a unit, choose it for the first file and click **Apply this unit to all files**. Load a preview to set exceptions under **Units by meter and direction**. Changing the file default keeps these exceptions. Changing the column mapping clears them.
 
    Native Excel datetime cells ignore **Date/time format** — they are read
    as-is, in the zone chosen above. The format only applies to text cells.
 
-4. **Preview (required for CSV)**
-   - Click **Load Preview**. Configuration changes, including toggling overwrite, invalidate the preview — reload before importing. Selecting or removing a file also requires a new preview. With several files, each gets its own preview section; one file with errors blocks the whole import, and a meter missing from any file is listed once.
+4. **Preview (required for CSV and Excel)**
+
+   - Click **Load Preview**. Configuration changes, including toggling overwrite, invalidate the preview — reload before importing. Selecting new files requires a new preview. Removing a file preserves the others’ previews. With several files, each gets its own preview section; one file with errors blocks the whole import, and a meter missing from any file is listed once.
+   - Check the sample source values, interval and converted energy. The totals show consumption and feed-in in the file. The change shows how much each total in openZEV will increase or decrease after skipping or replacing existing readings.
+   - For daily power values without clock headings, a warning appears if the values cover only part of the day. Check the interval and number of columns. Continue only if the shorter profile is intentional.
    - Check **Interval** for each file against the original export. Automatic detection warns if the latest stored reading uses a different interval. A quarter-hour export missing three of every four readings looks hourly. If the interval is wrong, request a complete export.
    - Check **Metering point exists** per row; missing IDs are listed with copy/download actions and block **Start Import** until the meters exist.
    - Check **Direction**. Consumption meters accept `in`, production meters accept `out`, and bidirectional meters accept both.
@@ -137,6 +161,8 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
      block import in either mode.
 
 6. **Confirm Import**
+   - Previews expire after 30 minutes. If a file is refused or readings change, reload the preview and check the totals. A refused file changes no readings.
+   - If a response is lost, keep the settings and select **Start Import** again. A retry returns the original result if the upload succeeded. In a batch, only unsuccessful files remain. You can refresh refused files without losing the original confirmation for a retry.
    - Click **Start Import** (blocked while the preview is missing, outdated, has errors, or lists missing meters)
    - With overwrite enabled, a confirmation names the files, the community and the preview's matching readings; click **Import and Overwrite** to proceed
    - The system writes data and shows a result notification. Imports with errors
@@ -389,7 +415,8 @@ time**. What matters on import is how a timestamp in your file is read:
 - A daily-profile row has 92 quarter-hours on the March day, 96 on ordinary
   days and 100 on the October day. On the March day, a 96-column row may leave
   the missing 02:00 hour empty (or 0), or leave the last four columns empty.
-  A full October day needs 100 quarter-hour columns or 25 hourly columns
+  Half-hour data has 46, 48 or 50 slots respectively.
+  A full October day needs 100 quarter-hour, 50 half-hour or 25 hourly columns
   in chronological order, including both occurrences of the 02:00 hour.
   Keep a blank cell for each missing reading. A daily total such as
   `Summe` cannot fill a missing interval.
@@ -397,11 +424,11 @@ time**. What matters on import is how a timestamp in your file is read:
   followed by `02:00 CET` in an hourly file, you can keep the ordinary-day
   setting for **Intervals per row**. For a file without time headings,
   check that the October row contains all the intervals, then import it
-  separately with **Intervals per row** set to 100 or 25. Keep any declared
+  separately with **Intervals per row** set to 100, 50 or 25. Keep any declared
   total column in its own field, even if its value is blank.
 
 
-The import protocol shows which zone each CSV import used.
+The import protocol shows which zone each CSV import used. Check **Source units** under **Reading changes** for the selected quantity and interval. Expand it to review multiple series.
 
 The **Date/time format** field is a Python
 `strptime` pattern controlling how text timestamps are parsed; empty means
@@ -454,7 +481,7 @@ CH12346-load,2026-01-15 01:00:00,0.630
 
 1. Upload file
 2. Map columns (meter_id, timestamp, energy_kwh)
-3. Select **1 hour** because the solar readings have a gap. Check the timestamp format and preview (2 meters, one row per reading).
+3. Choose **kWh per interval**. Select **1 hour** because the solar readings have a gap. Check the timestamp format and preview (2 meters, one row per reading).
 4. Import
 
 ### Scenario 2: Utility SDAT-CH Export
@@ -505,18 +532,16 @@ slot — preview and import both reject the empty row.
 ### "Date is out of range for a daily profile"
 
 The row's day, or one of its interval times, falls outside the supported
-timestamp range. Correct the date
-in the source file. Upload skips the affected row and can import valid rows
-from the same file.
+timestamp range. The whole file is refused. Correct the date in the source
+file and load a new preview before importing it again.
 
-### "Value parse error"
+### "Invalid numeric value"
 
-Reading value is not numeric (e.g., "N/A").
-
-Solutions:
-1. Clean CSV: Replace non-numeric error values with `0.000` (or leave the cell empty to skip the slot in daily profiles)
-2. Correct the invalid rows and re-run the import (skipped/failed rows are listed in the import protocol)
-3. Re-run import
+A value such as `N/A` blocks the whole file. Check the row shown in the
+preview and correct the reading from the source export. Enter zero only
+for a measured zero. In a daily profile, leave a missing slot blank and
+keep at least one reading in the row. Load a new preview and check the
+totals before confirming.
 
 ## Re-importing (Corrections & Updates)
 

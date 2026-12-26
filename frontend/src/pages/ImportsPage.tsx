@@ -42,7 +42,6 @@ import { SdatInboxPanel } from '../features/imports/SdatInboxPanel'
 import { ImportProtocolModal } from '../features/imports/ImportProtocolModal'
 import { ImportWizardModal } from '../features/imports/ImportWizardModal'
 import {
-    isFailedBatchOutcome,
     isImportLogDeletable,
     isSdatLog,
     sdatOutcomeKind,
@@ -54,6 +53,8 @@ import {
     csvConfigFor,
     importErrorText,
     intervalRejection,
+    isFailedBatchOutcome,
+    mayHaveCommitted,
     intervalsFor,
     isLegacyExcel,
     isValidDelimiter,
@@ -65,7 +66,7 @@ import {
     type CsvColumnMap,
     type CsvFormatProfile,
     type DetectionState,
-    type FilePreview,
+    type SelectedImportFile,
     type PreviewStamp,
 } from '../features/imports/importUtils'
 import { formatBytes } from '../lib/numbers'
@@ -127,8 +128,11 @@ export function ImportsContent() {
     const [wizardStep, setWizardStep] = useState<1 | 2>(1)
 
     const [source, setSource] = useState<'csv' | 'sdatch'>('csv')
-    const [files, setFiles] = useState<File[]>([])
-
+    const nextFileId = useRef(0)
+    const [selection, setSelection] = useState<SelectedImportFile[]>([])
+    const files = useMemo(() => selection.map(item => item.file), [selection])
+    const fileUnits = useMemo(() => selection.map(item => item.units), [selection])
+    const previews = useMemo(() => selection.flatMap(item => item.result ?? []), [selection])
     const [hasHeader, setHasHeader] = useState(true)
     const [delimiter, setDelimiter] = useState(',')
     const [formatProfile, setFormatProfile] = useState<CsvFormatProfile>('daily_15min')
@@ -141,8 +145,6 @@ export function ImportsContent() {
     const [overwriteExisting, setOverwriteExisting] = useState(false)
     const [columnMap, setColumnMap] = useState<CsvColumnMap>(() => csvConfigFor(true, 'daily_15min').columnMap)
 
-    // One entry per file of the selection the preview was loaded for.
-    const [previews, setPreviews] = useState<FilePreview[]>([])
     const [previewStamp, setPreviewStamp] = useState<PreviewStamp | null>(null)
     const previewReqId = useRef(0)
     // Detection runs once per file selection (when entering step 2), so going
@@ -184,6 +186,7 @@ export function ImportsContent() {
     const openProtocol = useCallback((log: ImportLog) => {
         const listedLog = { ...log }
         delete listedLog.reading_changes
+        delete listedLog.csv_decision
         queryClient.setQueryData<ImportLog[]>(queryKeys.metering.importLogs(), (logs) =>
             logs?.some((item) => item.id === log.id) ? logs : [...(logs ?? []), listedLog],
         )
@@ -198,6 +201,7 @@ export function ImportsContent() {
         if (files.length === 0) return null
         return {
             files: stampFilesOf(files),
+            fileUnits,
             source,
             zevId: scopedZevId ?? '',
             hasHeader,
@@ -210,7 +214,7 @@ export function ImportsContent() {
             overwriteExisting,
             columnMap,
         }
-    }, [files, source, scopedZevId, hasHeader, delimiter, formatProfile, timestampFormat, timestampTimezone, intervalMinutes, valuesCount, overwriteExisting, columnMap])
+    }, [files, fileUnits, source, scopedZevId, hasHeader, delimiter, formatProfile, timestampFormat, timestampTimezone, intervalMinutes, valuesCount, overwriteExisting, columnMap])
 
     const previewStampMatches = previewStampsEqual(previewStamp, currentStamp)
 
@@ -258,7 +262,7 @@ export function ImportsContent() {
         if (response?.status === 429) return translateApiError(response.data, t) ?? t('pages.imports.messages.importThrottled')
         // `detail` is the proxy's error shape (e.g. the nginx 413 body).
         const data = response?.data
-        return data?.error || data?.detail || fallback || t('pages.imports.messages.importFailed')
+        return translateApiError(data, t) || data?.error || data?.detail || fallback || t('pages.imports.messages.importFailed')
     }
 
     function handleUploadOutcomes(outcomes: BatchFileOutcome<ImportLog>[], variables: Parameters<typeof uploadMeteringFiles>[0] & { scope: typeof scope; generation: number }) {
@@ -270,16 +274,28 @@ export function ImportsContent() {
         invalidateReadingQueries(queryClient)
         if (!isCurrent(variables.scope) || wizardGeneration.current !== variables.generation) return
 
-        if (intervalError) {
-            setPreviews([])
-            setPreviewStamp(null)
+        if (variables.source === 'csv' && failed.length) {
+            setSelection(prev => prev.map((item, index) => {
+                const outcome = outcomes[index]
+                if (!item.result || !isFailedBatchOutcome(outcome)) return item
+                const result = !outcome.value && mayHaveCommitted(outcome.error)
+                    ? { ...item.result, pendingReplay: true }
+                    : {
+                        fileName: item.file.name,
+                        preview: null,
+                        error: outcome.value ? t('pages.imports.units.rejected') : describeUploadError(outcome.error),
+                    }
+                return { ...item, result }
+            }))
         }
         if (imported.length === 0) {
             // Nothing landed: keep the wizard open so the user can retry.
             if (firstRejected) openProtocol(firstRejected)
             const detail = intervalError
                 ? importErrorText(intervalError, t)
-                : firstRejected ? t('pages.imports.messages.importSdatRejected') : describeUploadError(failed[0]?.error)
+                : firstRejected?.csv_decision?.rejected
+                    ? t('pages.imports.units.rejected')
+                    : firstRejected ? t('pages.imports.messages.importSdatRejected') : describeUploadError(failed[0]?.error)
             pushToast(
                 outcomes.length > 1
                     ? `${t('pages.imports.messages.importBatchAllFailed', { count: outcomes.length })} ${detail}`
@@ -311,12 +327,7 @@ export function ImportsContent() {
         if (failed.length > 0) {
             // Keep only the files that did not go through, so a retry does not
             // import the others a second time.
-            const failedFiles = failed.map((outcome) => outcome.file)
-            // Outcomes and previews both follow the order of the selection.
-            const failedPositions = new Set(outcomes.flatMap((outcome, position) => (isFailedBatchOutcome(outcome) ? [position] : [])))
-            setFiles(failedFiles)
-            setPreviews((prev) => prev.filter((_, position) => failedPositions.has(position)))
-            setPreviewStamp((prev) => (prev ? { ...prev, files: stampFilesOf(failedFiles) } : prev))
+            const failedFiles = retainFiles(variables.files, index => isFailedBatchOutcome(outcomes[index]))
             if (logToOpen) openProtocol(logToOpen)
             pushToast(
                 t('pages.imports.messages.importBatchPartial', {
@@ -448,13 +459,15 @@ export function ImportsContent() {
     const hasFiles = files.length > 0
     const canGoStep2 = hasFiles && !hasFileError && !!scopedZevId
     const hasPreview = previews.length > 0
+    const confirmed = previews.length === files.length && previews.every(({ preview }) => !!preview?.confirmation)
     const missingMeters = useMemo(() => aggregateMissingMeters(previews), [previews])
     const missingMeteringPoints = missingMeters.count
     const previewOutdated = hasPreview && !previewStampMatches
     const previewIssueCount = countPreviewIssues(previews)
     const hasPreviewErrors = previewIssueCount > 0
     const canStartImport = source === 'csv'
-        ? hasFiles && !hasFileError && hasPreview && previewStampMatches && csvConfigValid && !hasPreviewErrors && missingMeteringPoints === 0 && !!scopedZevId
+        ? hasFiles && !hasFileError && hasPreview && !previewMutation.isPending && confirmed && previewStampMatches &&
+            csvConfigValid && !hasPreviewErrors && missingMeteringPoints === 0 && !!scopedZevId
         : hasFiles && !hasFileError && !!scopedZevId
     const [historyFilters, setHistoryFilters] = useState<ColumnFiltersState>([])
     const importLogRows = useMemo(
@@ -581,6 +594,9 @@ export function ImportsContent() {
         const signature = JSON.stringify(stampFilesOf(files))
         if (!force && detectedFor.current === signature) return
         detectedFor.current = signature
+        setSelection(prev => prev.map(({ file, id }) => ({ file, id, units: {} })))
+        setPreviewStamp(null)
+        previewReqId.current += 1
         const reqId = ++detectReqId.current
         // Detection reads the first file; the others are assumed to share its layout.
         setDetection({ status: 'loading', fileName: files[0].name, fileCount: files.length })
@@ -598,12 +614,12 @@ export function ImportsContent() {
                     setStandardInterval('')
                     setValuesCount(next.valuesCount)
                     setColumnMap(next.columnMap)
-                    setPreviews([])
                     setPreviewStamp(null)
                 }
                 setDetection({
                     status: 'done', fileName: files[0].name, fileCount: files.length, undetected: result.undetected,
                     unsupportedIntervalMinutes: result.unsupported_interval_minutes,
+                    unitHint: result.unit_hint,
                 })
             },
             onError: () => {
@@ -621,7 +637,7 @@ export function ImportsContent() {
         setWizardOpen(false)
         setWizardStep(1)
         setSource('csv')
-        setFiles([])
+        setSelection([])
         setHasHeader(true)
         setDelimiter(cfg.delimiter)
         setFormatProfile('daily_15min')
@@ -630,7 +646,6 @@ export function ImportsContent() {
         setValuesCount('96')
         setOverwriteExisting(false)
         setColumnMap(cfg.columnMap)
-        setPreviews([])
         setPreviewStamp(null)
     }
 
@@ -657,33 +672,53 @@ export function ImportsContent() {
     function handleSourceChange(nextSource: 'csv' | 'sdatch') {
         clearDetection()
         setSource(nextSource)
-        setFiles([])
-        setPreviews([])
+        setSelection([])
         setPreviewStamp(null)
         setWizardStep(1)
     }
 
+    function resetUnits() {
+        // The file default still applies, but a new mapping can change stream identities.
+        setSelection(prev => prev.map(item => ({
+            ...item,
+            units: { sourceUnit: item.units.sourceUnit },
+            result: item.result && { fileName: item.file.name, preview: null, error: null },
+        })))
+        setPreviewStamp(null)
+        previewReqId.current += 1
+        setDetection((prev) => prev.status === 'done' ? { ...prev, unitHint: null } : prev)
+    }
+
     function handleFormatProfileChange(nextProfile: CsvFormatProfile) {
+        resetUnits()
         setFormatProfile(nextProfile)
         setStandardInterval('')
         const cfg = csvConfigFor(hasHeader, nextProfile)
         setDelimiter(cfg.delimiter)
         setColumnMap(cfg.columnMap)
-        setPreviews([])
         setPreviewStamp(null)
+    }
+
+    function retainFiles(original: File[], keep: (index: number) => boolean) {
+        previewReqId.current += 1
+        detectReqId.current += 1
+        const retained = original.filter((_, i) => keep(i))
+        const remaining = stampFilesOf(retained)
+        if (detectedFor.current && detection.status !== 'loading') detectedFor.current = JSON.stringify(remaining)
+        setDetection({ status: 'idle' })
+        setSelection(prev => prev.filter((_, i) => keep(i)))
+        setPreviewStamp(prev => prev && retained.length
+            ? { ...prev, files: remaining, fileUnits: prev.fileUnits?.filter((_, i) => keep(i)) }
+            : null)
+        return retained
     }
 
     function handleRemoveFile(index: number) {
-        // Same identity rule as a new pick: a preview belongs to the exact
-        // selection it was loaded for.
-        previewReqId.current += 1
-        clearDetection()
-        setFiles((prev) => prev.filter((_, position) => position !== index))
-        setPreviews([])
-        setPreviewStamp(null)
+        retainFiles(files, i => i !== index)
     }
 
     function handleHasHeaderChange(nextHasHeader: boolean) {
+        resetUnits()
         setHasHeader(nextHasHeader)
         const cfg = csvConfigFor(nextHasHeader, formatProfile)
         setDelimiter(cfg.delimiter)
@@ -695,7 +730,6 @@ export function ImportsContent() {
         // name, size and modification time but different contents.
         previewReqId.current += 1
         clearDetection()
-        setPreviews([])
         setPreviewStamp(null)
         const picked = Array.from(event.target.files ?? [])
         const accepted = picked.filter((file) => !isLegacyExcel(file.name))
@@ -703,7 +737,7 @@ export function ImportsContent() {
             pushToast(t('pages.imports.wizard.xlsRejected'), 'error')
         }
         if (accepted.length === 0) event.target.value = ''
-        setFiles(accepted)
+        setSelection(accepted.map(file => ({ file, id: ++nextFileId.current, units: {} })))
     }
 
     function handleNextStep(event: FormEvent<HTMLFormElement>) {
@@ -753,9 +787,20 @@ export function ImportsContent() {
         }
         const stamp = currentStamp!
         const reqId = ++previewReqId.current
+        const sameSettings = previewStamp && previewStampsEqual({ ...previewStamp, fileUnits }, stamp)
+        const refresh = files.flatMap((_, i) => {
+            const preserve = sameSettings && previews[i]?.pendingReplay &&
+                JSON.stringify(previewStamp.fileUnits?.[i]) === JSON.stringify(fileUnits[i])
+            return preserve ? [] : [i]
+        })
+        if (!refresh.length) {
+            pushToast(t('pages.imports.units.retry'), 'info')
+            return
+        }
         previewMutation.mutate(
             {
-                files,
+                files: refresh.map(i => files[i]),
+                fileUnits: refresh.map(i => fileUnits[i]),
                 zevId: scopedZevId,
                 columnMap,
                 hasHeader,
@@ -770,12 +815,15 @@ export function ImportsContent() {
             {
                 onSuccess: (outcomes) => {
                     if (reqId !== previewReqId.current) return
-                    const loaded: FilePreview[] = outcomes.map((outcome) => ({
-                        fileName: outcome.file.name,
-                        preview: outcome.value,
-                        error: outcome.value ? null : describeUploadError(outcome.error, t('pages.imports.messages.previewFailed')),
-                    }))
-                    setPreviews(loaded)
+                    const loaded = [...previews]
+                    outcomes.forEach((outcome, i) => {
+                        loaded[refresh[i]] = {
+                            fileName: outcome.file.name,
+                            preview: outcome.value,
+                            error: outcome.value ? null : describeUploadError(outcome.error, t('pages.imports.messages.previewFailed')),
+                        }
+                    })
+                    setSelection(prev => prev.map((item, i) => ({ ...item, result: loaded[i] })))
                     setPreviewStamp(stamp)
                     const issues = countPreviewIssues(loaded)
                     if (issues > 0) {
@@ -819,6 +867,7 @@ export function ImportsContent() {
                 pushToast(t('pages.imports.messages.fixConfigFirst'), 'error')
                 return
             }
+            if (!confirmed) return
             const doUpload = () => {
                 if (!scope.canWrite || !isCurrent(scope)) return
                 uploadMutation.mutate({
@@ -827,6 +876,8 @@ export function ImportsContent() {
                     source,
                     zevId: scopedZevId,
                     files,
+                    fileUnits,
+                    confirmations: previews.map(({ preview }) => preview?.confirmation ?? ''),
                     columnMap,
                     hasHeader,
                     delimiter,
@@ -950,6 +1001,14 @@ export function ImportsContent() {
                 source={source}
                 files={files}
                 fileErrors={fileErrors}
+                selection={selection}
+                onUnitsChange={(index, units) => {
+                    previewReqId.current += 1
+                    setSelection(prev => prev.map((item, i) => {
+                        if (index === null) return { ...item, units: { ...item.units, sourceUnit: units.sourceUnit } }
+                        return i === index ? { ...item, units } : item
+                    }))
+                }}
                 hasHeader={hasHeader}
                 delimiter={delimiter}
                 delimiterError={delimiterError}
@@ -982,13 +1041,16 @@ export function ImportsContent() {
                 onFileChange={handleFileChange}
                 onRemoveFile={handleRemoveFile}
                 onHasHeaderChange={handleHasHeaderChange}
-                onDelimiterChange={setDelimiter}
+                onDelimiterChange={(next) => { resetUnits(); setDelimiter(next) }}
                 onFormatProfileChange={handleFormatProfileChange}
                 onTimestampFormatChange={setTimestampFormat}
                 onTimestampTimezoneChange={setTimestampTimezone}
                 onIntervalMinutesChange={formatProfile === 'standard' ? setStandardInterval : setDailyInterval}
                 onValuesCountChange={setValuesCount}
-                onColumnMapChange={(patch) => setColumnMap((prev) => ({ ...prev, ...patch }))}
+                onColumnMapChange={(patch) => {
+                    resetUnits()
+                    setColumnMap((prev) => ({ ...prev, ...patch }))
+                }}
                 onOverwriteChange={setOverwriteExisting}
                 onSubmitStep1={handleNextStep}
                 onBackToStep1={() => setWizardStep(1)}

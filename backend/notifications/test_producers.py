@@ -5,7 +5,7 @@ from decimal import Decimal
 from unittest import mock
 
 from django.core.files.base import ContentFile
-from django.core.files.uploadedfile import SimpleUploadedFile
+from metering.testing import upload_csv
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -219,11 +219,8 @@ class ImportUploadWiringTests(TestCase):
 
     def test_csv_upload_notifies_participant_and_other_manager(self):
         csv = f"meter_id,timestamp,energy_kwh\n{self.c.metering_point.meter_id},2026-03-01T10:00:00Z,1.5\n"
-        upload = SimpleUploadedFile("data.csv", csv.encode(), content_type="text/csv")
         with self.captureOnCommitCallbacks(execute=True):
-            response = self.client.post(
-                "/api/v1/metering/import/csv/", {"file": upload, "zev_id": str(self.c.zev.pk), "standard_interval_minutes": 15}, format="multipart"
-            )
+            response = upload_csv(self.client, "data.csv", csv.encode(), zev_id=str(self.c.zev.pk), standard_interval_minutes=15)
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(
             sorted((n.recipient.username, n.type) for n in Notification.objects.select_related("recipient")),

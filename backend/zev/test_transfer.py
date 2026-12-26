@@ -561,6 +561,13 @@ class RoundTripTests(TestCase):
         self.assertEqual([r.energy_kwh for r in readings], [Decimal("1.2500"), Decimal("2.5000")])
         self.assertEqual({r.resolution for r in readings}, {ReadingResolution.HOURLY})
 
+    def test_half_hour_archive_restores_kwh_without_power_conversion(self):
+        MeterReading.objects.filter(metering_point__zev=self.source).update(resolution=ReadingResolution.HALF_HOUR)
+        result = self._import()
+        readings = MeterReading.objects.filter(metering_point__zev_id=result["zev_id"]).order_by("energy_kwh")
+        self.assertEqual(list(readings.values_list("energy_kwh", flat=True)), [Decimal("1.25"), Decimal("2.5"), Decimal("4")])
+        self.assertEqual({r.resolution for r in readings}, {ReadingResolution.HALF_HOUR})
+
     def test_tariff_periods_round_trip_with_their_time_bands(self):
         result = self._import()
         period = TariffPeriod.objects.get(tariff__zev_id=result["zev_id"])

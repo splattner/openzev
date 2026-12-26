@@ -35,6 +35,7 @@ const PLAIN_CODES: Record<string, string> = {
   bank_transaction_changed: 'apiErrors.bankTransactionChanged',
   bank_transaction_amount_exceeded: 'apiErrors.bankTransactionAmountExceeded',
   invoice_takes_no_payment: 'apiErrors.invoiceTakesNoPayment',
+  unit_confirmation: 'pages.imports.units.unit_confirmation',
 }
 
 /** Codes whose text names one value of the response. */

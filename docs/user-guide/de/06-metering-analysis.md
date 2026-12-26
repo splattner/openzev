@@ -269,11 +269,12 @@ verändern, insbesondere über Jahreszeiten hinweg.
 
 Klicken Sie auf ein Datum, um diesen Tag aufzuklappen; mehrere Tage können gleichzeitig offen sein.
 Ein offener Tag zeigt ein Tagesdiagramm und eine Messwerttabelle mit einer Zeile pro Stunde. Bei
-15-Minuten-Daten hat die Tabelle eine Spalte pro Viertelstunde plus die Stundensumme (Σ); eine leere
-Zelle bedeutet kein Messwert. So erkennen Sie einzelne Ausreisser, die das aggregierte Diagramm
-verbirgt. Erfasst der Zähler sowohl Verbrauch als auch Produktion/Einspeisung, erscheinen beide
-Tagessummen oben, und zwei Schaltflächen über der Tabelle wählen die angezeigte Richtung. Der offene
-Tag markiert zudem allfällige negative Einzelmesswerte und Duplikate (Zeitstempel, Richtung).
+15-Minuten-Daten hat die Tabelle eine Spalte pro Viertelstunde plus die Stundensumme (Σ).
+Halbstundenwerte haben Spalten für :00 und :30. Eine leere Zelle bedeutet kein Messwert. So erkennen
+Sie einzelne Ausreisser, die das aggregierte Diagramm verbirgt. Erfasst der Zähler sowohl Verbrauch
+als auch Produktion/Einspeisung, erscheinen beide Tagessummen oben, und zwei Schaltflächen über der
+Tabelle wählen die angezeigte Richtung. Der offene Tag markiert zudem allfällige negative
+Einzelmesswerte und Duplikate (Zeitstempel, Richtung).
 
 Messwerte sind nach ihrem Schweizer Kalendertag gruppiert — demselben Tag wie für
 Abrechnungsperioden und Tarife. Am Tag der Zeitumstellung im Frühjahr gibt es 92 Viertelstunden und
@@ -393,6 +394,7 @@ verdecken.
 | Gespeichertes Intervall | Normaler Tag | Zeitumstellung Frühjahr | Zeitumstellung Herbst |
 | --- | ---: | ---: | ---: |
 | 15 Minuten | 96 | 92 | 100 |
+| 30 Minuten | 48 | 46 | 50 |
 | 1 Stunde | 24 | 23 | 25 |
 | 1 Tag | 1 | 1 | 1 |
 

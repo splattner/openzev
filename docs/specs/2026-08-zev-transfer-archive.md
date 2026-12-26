@@ -383,6 +383,9 @@ transferred ZEV keeps its freshness guards and a restored VNB delivery
 selects exactly as it would have before the transfer. `QUARANTINE_CSV_COLUMNS`
 is the same layout for `quarantine/` members. Rows from older archives omit
 the trailing provenance columns and import with documented defaults.
+Archive values already represent interval kWh. Restore them directly with
+their stored resolution, including `30min`, without a wizard confirmation
+or any power conversion.
 
 `METERING_POINT_FIELDS` includes `has_behind_meter_generation`
 (SPEC-2026-behind-the-meter-generation §5.7), an additive boolean field with

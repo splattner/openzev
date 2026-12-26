@@ -24,8 +24,6 @@ from zev.models import MeteringPoint, MeteringPointType
 
 ZURICH = ZoneInfo("Europe/Zurich")
 
-XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
 
 class CsvImportCharacterizationTests(TestCase):
     def setUp(self):
@@ -69,21 +67,13 @@ class CsvImportCharacterizationTests(TestCase):
 
     def _upload_xlsx(self, name, rows, *, extra_sheet_rows=None, active_index=0, **fields):
         fields.setdefault("zev_id", str(self.zev.id))
-        upload = SimpleUploadedFile(
-            name,
-            self._xlsx_bytes(rows, extra_sheet_rows=extra_sheet_rows, active_index=active_index),
-            content_type=XLSX_CONTENT_TYPE,
-        )
-        return self.client.post(
-            "/api/v1/metering/import/csv/", {"file": upload, **fields}, format="multipart"
-        )
+        return upload_csv(self.client, name, self._xlsx_bytes(
+            rows, extra_sheet_rows=extra_sheet_rows, active_index=active_index,
+        ), **fields)
 
     def _preview_xlsx(self, name, rows, **fields):
         fields.setdefault("zev_id", str(self.zev.id))
-        upload = SimpleUploadedFile(name, self._xlsx_bytes(rows), content_type=XLSX_CONTENT_TYPE)
-        return self.client.post(
-            "/api/v1/metering/import/preview-csv/", {"file": upload, **fields}, format="multipart"
-        )
+        return preview_csv(self.client, name, self._xlsx_bytes(rows), **fields)
 
     def _timestamps(self, metering_point=None):
         qs = MeterReading.objects.filter(metering_point=metering_point or self.metering_point)
@@ -124,15 +114,9 @@ class CsvImportCharacterizationTests(TestCase):
                 for error in errors:
                     self.assertIn("direction column", error["error"])
                     self.assertIn("meter type", error["error"])
-                self.assertEqual(upload.data["rows_skipped"], 4)
-                readings = MeterReading.objects.filter(import_batch=upload.data["batch_id"])
-                expected = [("BOTH", "in", 10), ("BOTH", "out", 4), ("CH-IMPORT-1", "in", 3)]
-                if daily:
-                    expected += [(meter, direction, 0) for meter, direction, _ in expected]
-                self.assertEqual(upload.data["rows_imported"], len(expected))
-                self.assertCountEqual(
-                    readings.values_list("metering_point__meter_id", "direction", "energy_kwh"), expected,
-                )
+                self.assertEqual(upload.data["rows_skipped"], 7)
+                self.assertEqual(upload.data["rows_imported"], 0)
+                self.assertFalse(MeterReading.objects.exists())
 
     def test_only_exact_zero_is_silent_and_mismatches_never_overwrite(self):
         batch = uuid4()
@@ -225,8 +209,8 @@ class CsvImportCharacterizationTests(TestCase):
         )
 
         self.assertEqual(resp.status_code, 201)
-        self.assertEqual(resp.data["rows_imported"], 2)
-        self.assertEqual(resp.data["rows_skipped"], 1)
+        self.assertEqual(resp.data["rows_imported"], 0)
+        self.assertEqual(resp.data["rows_skipped"], 3)
         self.assertTrue(any("Missing meter_id" in err["error"] for err in resp.data["errors"]))
 
     def test_xlsx_blank_interval_cell_is_skipped_not_zero(self):
@@ -457,7 +441,7 @@ class CsvImportCharacterizationTests(TestCase):
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_total"], 2)
-        self.assertEqual(resp.data["rows_imported"], 1)
+        self.assertEqual(resp.data["rows_imported"], 0)
         not_found = [err for err in resp.data["errors"] if "not found" in err["error"]]
         self.assertEqual(len(not_found), 1)
         self.assertEqual(not_found[0]["row"], 3)
@@ -605,7 +589,7 @@ class CsvImportCharacterizationTests(TestCase):
         self.assertEqual(upload.data["rows_imported"], 0)
         self.assertEqual(upload.data["reading_changes"], [])
 
-    def test_daily_date_window_overflow_skips_only_invalid_rows(self):
+    def test_daily_date_window_overflow_rejects_file(self):
         contents = (
             b"meter_id,date,v1\n"
             b"CH-IMPORT-1,2026-06-09,1\n"
@@ -626,11 +610,11 @@ class CsvImportCharacterizationTests(TestCase):
             {"row": 4, "meter_id": "CH-IMPORT-1", "error": "Date '9999-12-31' is out of range for a daily profile."},
         ])
         self.assertEqual(upload.data["errors"], preview.data["errors"])
-        self.assertEqual(upload.data["rows_skipped"], 2)
-        self.assertEqual(upload.data["rows_imported"], 1)
-        self.assertEqual(self._timestamps(), [datetime(2026, 6, 9, tzinfo=ZURICH)])
+        self.assertEqual(upload.data["rows_skipped"], 3)
+        self.assertEqual(upload.data["rows_imported"], 0)
+        self.assertEqual(self._timestamps(), [])
 
-    def test_daily_slot_overflow_skips_only_invalid_rows(self):
+    def test_daily_slot_overflow_rejects_file(self):
         blanks = b"," * 199
         contents = (
             b"meter_id,date," + b",".join(b"v%d" % i for i in range(1, 201)) + b"\n"
@@ -650,8 +634,8 @@ class CsvImportCharacterizationTests(TestCase):
             {"row": 3, "meter_id": "CH-IMPORT-1", "error": "Date '9999-12-30' is out of range for a daily profile."},
         ])
         self.assertEqual(upload.data["errors"], preview.data["errors"])
-        self.assertEqual(upload.data["rows_skipped"], 1)
-        self.assertEqual(upload.data["rows_imported"], 1)
+        self.assertEqual(upload.data["rows_skipped"], 2)
+        self.assertEqual(upload.data["rows_imported"], 0)
 
     def test_daily_profile_duplicate_slot_writes_nothing(self):
         first = b"meter_id,date,v1,v2\nCH-IMPORT-1,2026-06-10,1.0000,2.0000\n"
@@ -715,7 +699,7 @@ class CsvImportCharacterizationTests(TestCase):
         )
         self.assertEqual(set(MeterReading.objects.values_list("resolution", flat=True)), {"hourly"})
 
-    def test_daily_upload_uses_current_meter_type_after_preview(self):
+    def test_daily_upload_rejects_changed_meter_type_after_preview(self):
         contents = b"meter_id,date,v1\nCH-IMPORT-1,2026-02-07,1\n"
         fields = dict(
             format_profile="daily_15min", col_timestamp="date", col_energy_start="v1",
@@ -726,10 +710,11 @@ class CsvImportCharacterizationTests(TestCase):
 
         self.metering_point.meter_type = MeteringPointType.PRODUCTION
         self.metering_point.save(update_fields=["meter_type"])
-        upload = upload_csv(self.client, "meter-type.csv", contents, **fields)
+        upload = upload_csv(self.client, "meter-type.csv", contents, confirmation=preview.data["confirmation"], **fields)
 
-        self.assertEqual(upload.status_code, 201)
-        self.assertEqual(MeterReading.objects.get().direction, "out")
+        self.assertEqual(upload.status_code, 409)
+        self.assertEqual(upload.data["code"], "unit_confirmation")
+        self.assertFalse(MeterReading.objects.exists())
 
     def test_overwrite_repeated_slots_compare_against_current_values(self):
         cases = (
@@ -817,9 +802,10 @@ class CsvImportCharacterizationTests(TestCase):
         resp = self._upload_quarters("numeric-blank.csv", csv_bytes)
 
         self.assertEqual(resp.status_code, 201)
-        self.assertEqual(resp.data["rows_imported"], 1)
+        self.assertEqual([e["row"] for e in resp.data["errors"]], [3])
+        self.assertEqual(resp.data["rows_imported"], 0)
         self.assertEqual(
-            MeterReading.objects.filter(metering_point=self.numeric_metering_point).count(), 1
+            MeterReading.objects.filter(metering_point=self.numeric_metering_point).count(), 0
         )
 
     def test_literal_nan_energy_value_is_rejected(self):
@@ -1075,6 +1061,6 @@ class CsvImportCharacterizationTests(TestCase):
         resp = upload_csv(self.client, "ragged.csv", csv_bytes, zev_id=str(self.zev.id))
 
         self.assertEqual(resp.status_code, 201)
-        self.assertEqual(resp.data["rows_imported"], 2)
-        self.assertEqual(resp.data["rows_skipped"], 1)
+        self.assertEqual(resp.data["rows_imported"], 0)
+        self.assertEqual(resp.data["rows_skipped"], 3)
         self.assertTrue(any("Missing numeric value" in err["error"] for err in resp.data["errors"]))

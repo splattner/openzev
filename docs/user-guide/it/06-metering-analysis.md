@@ -279,10 +279,11 @@ anche le segnalazioni, soprattutto se il periodo comprende stagioni con consumi 
 diversi.
 
 Faccia clic su una data per aprire il dettaglio del giorno. Può aprire più giorni
-contemporaneamente. Per ogni giorno vede un grafico dell’andamento giornaliero e una tabella con
-una riga per ora. Se i dati sono rilevati ogni 15 minuti, la tabella comprende una colonna per
-quarto d’ora e il totale orario (Σ). Una cella vuota indica una lettura mancante. La tabella
-permette di individuare singole anomalie che potrebbero sfuggire nel grafico aggregato.
+contemporaneamente. Per ogni giorno vede un grafico dell’andamento giornaliero e una tabella con una
+riga per ora. Se i dati sono rilevati ogni 15 minuti, la tabella comprende una colonna per quarto
+d’ora e il totale orario (Σ). Per le letture ogni mezz’ora le colonne sono :00 e :30. Una cella
+vuota indica una lettura mancante. La tabella permette di individuare singole anomalie che
+potrebbero sfuggire nel grafico aggregato.
 
 Se il contatore registra sia il consumo sia la produzione o l’immissione in rete, in alto
 compaiono entrambi i totali giornalieri. Usi i due pulsanti sopra la tabella per scegliere la
@@ -408,6 +409,7 @@ mancante.
 | Intervallo registrato | Giorno normale | Passaggio all’ora legale | Ritorno all’ora solare |
 | --- | ---: | ---: | ---: |
 | 15 minuti | 96 | 92 | 100 |
+| 30 minuti | 48 | 46 | 50 |
 | 1 ora | 24 | 23 | 25 |
 | 1 giorno | 1 | 1 | 1 |
 
