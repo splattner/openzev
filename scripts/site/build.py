@@ -65,6 +65,16 @@ GUIDE_ANCHORS = {
         "de": "rechnungen-prüfen",
         "it": "verifica-delle-fatture",
     },
+    "pdf": {
+        "en": "generating-and-managing-pdfs",
+        "de": "pdfs-generieren-und-verwalten",
+        "it": "generazione-e-gestione-dei-pdf",
+    },
+    "email": {
+        "en": "sending-invoices-by-email",
+        "de": "rechnungen-per-e-mail-versenden",
+        "it": "invio-delle-fatture-per-e-mail",
+    },
     "payment": {
         "en": "recording-payments",
         "de": "zahlungen-erfassen",
@@ -80,10 +90,10 @@ GUIDE_ANCHORS = {
         "de": "ansicht-für-teilnehmer-meine-dokumente",
         "it": "vista-del-partecipante-in-i-miei-documenti",
     },
-    "reports": {
-        "en": "reports-annual-report-statements-and-tax-overviews",
-        "de": "berichte-jahresbericht-jahresabrechnungen-und-steuerübersichten",
-        "it": "rapporti-e-conteggi-annuali",
+    "statements": {
+        "en": "delivered-documents",
+        "de": "zugestellte-dokumente",
+        "it": "documenti-consegnati",
     },
     "demo": {
         "en": "demo-and-local-development",
