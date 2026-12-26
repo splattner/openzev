@@ -1,10 +1,11 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck } from '@fortawesome/free-solid-svg-icons'
 import { useRef, useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
+import { allowNavigation } from '../../components/useDraftGuard'
 import { createSupplementarySource, updateSupplementarySource } from '../../lib/api/supplementary'
 import { formatApiError, apiErrorPayload } from '../../lib/api/errors'
 import { invalidateSourceQueries } from '../../lib/supplementary'
@@ -27,6 +28,8 @@ interface Props {
     point?: Pick<EligibleMeteringPoint, 'metering_point' | 'meter_id' | 'zev'>
     /** The ZEV, for the connection point. */
     zevId?: string
+    /** Replaces the form if the target becomes unavailable before submission. */
+    unavailable?: ReactNode
     /** What the point offers and does not have yet; a ZEV-operated meter and the connection point only offer live. */
     available?: ConnectCapability[]
     /** Preselected, when opened from one row's Connect. */
@@ -71,7 +74,7 @@ function firstMessage(body: Record<string, unknown> | null | undefined, key: str
  * Clear the write-only API key on success. Show a new push token once. Existing push sources
  * show only their endpoints.
  */
-export function SupplementarySourceModal({ holder = 'participant', point, zevId, available, initial, sources, onClose: close, onConnected }: Props) {
+export function SupplementarySourceModal({ holder = 'participant', point, zevId, unavailable, available, initial, sources, onClose: close, onConnected }: Props) {
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
@@ -87,14 +90,10 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
     const [consent, setConsent] = useState(false)
     const [errors, setErrors] = useState<FieldErrors>({})
     const [formError, setFormError] = useState<string | null>(null)
-    const [token, setToken] = useState<string | null>(null)
-    const [reused, setReused] = useState<SupplementarySource | null>(null)
-    const connected = useRef<SupplementarySource | null>(null)
-    function onClose() {
-        const source = connected.current
-        connected.current = null
+    const savedNavigation = useRef(false)
+    function finish(source: SupplementarySource) {
         close()
-        if (source) onConnected?.(source)
+        allowNavigation(savedNavigation, () => onConnected?.(source))
     }
 
     const history = chosen.includes('history')
@@ -151,18 +150,7 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
 
     const create = useMutation({
         mutationFn: () => createSupplementarySource(createPayload()),
-        onSuccess: (created) => {
-            connected.current = created
-            setApiKey('')
-            invalidateSourceQueries(queryClient)
-            if (created.push_token) {
-                setToken(created.push_token)
-                return
-            }
-            const liveOnly = live && !history
-            pushToast(t(liveOnly ? (chosenProvider === 'solar_manager' ? 'supplementary.modal.liveConnectedPull' : 'supplementary.modal.liveConnected') : 'supplementary.modal.connected'), 'success')
-            onClose()
-        },
+        onSuccess: () => invalidateSourceQueries(queryClient),
         onError: showErrors,
     })
 
@@ -174,25 +162,53 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
             if (live) update.provides_live = true
             return updateSupplementarySource(existing!.id, update)
         },
-        onSuccess: (updated) => {
-            connected.current = updated
-            invalidateSourceQueries(queryClient)
-            setReused(updated)
-        },
+        onSuccess: () => invalidateSourceQueries(queryClient),
         onError: showErrors,
     })
 
+    function submit() {
+        if (useExisting) return extend.mutate()
+        create.mutate(undefined, {
+            onSuccess: created => {
+                setApiKey('')
+                if (created.push_token) return
+                const liveOnly = created.provides_live && !created.provides_history
+                pushToast(t(liveOnly ? (created.provider === 'solar_manager' ? 'supplementary.modal.liveConnectedPull' : 'supplementary.modal.liveConnected') : 'supplementary.modal.connected'), 'success')
+                finish(created)
+            },
+        })
+    }
+
+    const created = create.data
+    const reused = extend.data
+    const completed = created?.push_token ? created : reused
+    const onClose = () => completed ? finish(completed) : close()
+    const pending = create.isPending || extend.isPending
+    // The source is saved, but closing the dialog loses the only copy of a new token.
+    const tokenPrompt = created?.push_token ? {
+        title: t('supplementary.push.closeTitle'),
+        message: t('supplementary.push.shownOnceBody'),
+        confirmText: t('common.close'),
+        cancelText: t('supplementary.push.keepOpen'),
+    } : undefined
+    // The unavailable notice replaces the controls, but Back still discards the manager's draft.
+    const dirty = completed ? Boolean(tokenPrompt) : zevHeld ? Boolean(label || consent) : undefined
+    // Completing the wizard also dismisses any pending discard prompt and its blocked navigation.
     const wrap = (title: string, body: ReactNode) => (
-        <FormModal isOpen size="md" title={title} onClose={onClose}>
+        <FormModal
+            key={completed ? 'complete' : 'edit'}
+            isOpen size="md" title={title} onClose={onClose} saving={pending}
+            dirty={dirty} discardPrompt={tokenPrompt} navigationBypassRef={savedNavigation}
+        >
             {body}
         </FormModal>
     )
 
-    if (token) {
+    if (created?.push_token) {
         return wrap(
             t('supplementary.modal.pushReadyTitle'),
             <div className="page-stack">
-                <PushTokenPanel token={token} capabilities={{ history, live }} />
+                <PushTokenPanel token={created.push_token} capabilities={{ history: created.provides_history, live: created.provides_live }} />
                 <div className="dialog-actions">
                     <button type="button" className="button button-primary" onClick={onClose}>
                         <FontAwesomeIcon icon={faCheck} fixedWidth />
@@ -221,6 +237,8 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
         holder === 'connection-point'
             ? t('supplementary.modal.connectionTitle')
             : t(holder === 'zev' ? 'supplementary.modal.zevLiveTitle' : 'supplementary.modal.title', { meter: point?.meter_id })
+
+    if (unavailable && !pending) return wrap(title, unavailable)
 
     if (step === 'what') {
         return wrap(
@@ -260,7 +278,6 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
     const agreeKey = zevHeld
         ? 'supplementary.consent.zevAgree'
         : history && live ? 'supplementary.consent.bothAgree' : live ? 'supplementary.consent.liveAgree' : 'supplementary.consent.agree'
-    const pending = create.isPending || extend.isPending
     const ready = consent && chosen.length > 0 && (!needsCredentials || (externalId.trim() !== '' && apiKey.trim() !== ''))
 
     return wrap(
@@ -269,10 +286,11 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
             className="form-grid"
             onSubmit={(event) => {
                 event.preventDefault()
+                if (pending || !ready) return
+                if (!onlineManager.isOnline()) return setFormError(t('common.offlineSave'))
                 setErrors({})
                 setFormError(null)
-                if (useExisting) extend.mutate()
-                else create.mutate()
+                submit()
             }}
         >
             {zevHeld && (
@@ -285,7 +303,7 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
                     <legend>{t('supplementary.modal.provider')}</legend>
                     {providers.map((choice) => (
                         <label key={choice} style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start' }}>
-                            <input type="radio" name="supplementary-provider" checked={chosenProvider === choice} onChange={() => setProvider(choice)} />
+                            <input disabled={pending} type="radio" name="supplementary-provider" checked={chosenProvider === choice} onChange={() => setProvider(choice)} />
                             <span>
                                 <strong>{choice === 'existing' ? t('supplementary.modal.existingPush') : t(`supplementary.provider.${choice}`)}</strong>
                                 <small className="muted" style={{ display: 'block' }}>
@@ -304,7 +322,7 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
                 <>
                     <label>
                         <span>{t('supplementary.modal.smId')}</span>
-                        <input type="text" value={externalId} onChange={(event) => setExternalId(event.target.value)} autoComplete="off" maxLength={24} required />
+                        <input disabled={pending} type="text" value={externalId} onChange={(event) => setExternalId(event.target.value)} autoComplete="off" maxLength={24} required />
                         <span className="field-messages">
                             <small className="muted">{t('supplementary.modal.smIdHint')}</small>
                             {errors.external_id && <small className="field-error">{errors.external_id}</small>}
@@ -312,7 +330,7 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
                     </label>
                     <label>
                         <span>{t('supplementary.modal.apiKey')}</span>
-                        <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="new-password" spellCheck={false} required />
+                        <input disabled={pending} type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="new-password" spellCheck={false} required />
                         <span className="field-messages">
                             <small className="muted">{t('supplementary.modal.apiKeyHint')}</small>
                             {errors.api_key && <small className="field-error">{errors.api_key}</small>}
@@ -324,7 +342,7 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
             {!useExisting && (
                 <label className="grid-span-full">
                     <span>{t('supplementary.modal.label')}</span>
-                    <input type="text" value={label} onChange={(event) => setLabel(event.target.value)} maxLength={100} />
+                    <input disabled={pending} type="text" value={label} onChange={(event) => setLabel(event.target.value)} maxLength={100} />
                 </label>
             )}
 
@@ -343,7 +361,7 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
                     )}
                 </ul>
                 <label className="checkbox-row">
-                    <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+                    <input disabled={pending} type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
                     <span>{t(agreeKey)}</span>
                 </label>
                 {errors.consent && <small className="field-error">{errors.consent}</small>}
@@ -358,9 +376,9 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
             {!consent && <small className="muted grid-span-full">{t('supplementary.modal.needsConsent')}</small>}
 
             <div className="dialog-actions grid-span-full mt-1">
-                <FormModalCancelButton onCancel={onClose} />
+                <FormModalCancelButton onCancel={onClose} disabled={pending} />
                 {offered.length > 1 && (
-                    <button type="button" className="button button-secondary" onClick={() => setStep('what')}>
+                    <button type="button" className="button button-secondary" disabled={pending} onClick={() => setStep('what')}>
                         {t('supplementary.modal.back')}
                     </button>
                 )}

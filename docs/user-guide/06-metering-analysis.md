@@ -136,6 +136,10 @@ participant by name and consumption site. The estimate uses official meter
 readings only. If you also participate in the ZEV, select your own entry
 marked **You** to see your solar data.
 
+If missing prices prevent the estimate, the link opens **Tariffs**. For
+missing readings or an allocation problem, **Data Quality** opens with the
+same dates. These links are available to admins and managers.
+
 ![Admin comparing Ben's flat with the ElCom H4 profile](screenshots/02g-managed-savings.png)
 
 ### If you have your own solar panels

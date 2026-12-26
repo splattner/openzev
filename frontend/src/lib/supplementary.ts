@@ -148,6 +148,7 @@ export function useEnergyDataEligibility() {
     const historyPoints = eligible.filter(historyEligible)
     const livePoints = eligible.filter(liveEligible)
     return {
+        data: query.data,
         isLoading: query.isLoading,
         /** The check itself failed: neither "feature off" nor "nothing to connect" is known. */
         isError: query.isError,

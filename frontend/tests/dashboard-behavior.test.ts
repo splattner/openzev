@@ -431,6 +431,7 @@ describe('dashboard behavior preservation', () => {
         const widths = cells.map(cell =>
             Array.from(cell.querySelectorAll<HTMLElement>('.consumption-bar > span'), part => part.style.width))
         expect(widths).toEqual([['75%', '25%'], ['12.5%', '37.5%'], []])
+        expect(container.querySelector('.own-system-legend')?.textContent).toContain('supplementary.rateHint')
         expect(cells[1].querySelector('.consumption-bar[aria-hidden="true"] + .own-system-kwh')).not.toBeNull()
         expect(container.querySelector('.consumption-bar-legend')?.textContent).toContain('pages.dashboard.chart.fromGrid')
     })
@@ -439,7 +440,7 @@ describe('dashboard behavior preservation', () => {
         const { container } = participantTable(managerSummary().participant_stats.map(row => ({
             ...row, total_consumed_kwh: 0, from_zev_kwh: 0, from_grid_kwh: 0,
         })))
-        expect(container.querySelector('.consumption-bar, .consumption-bar-legend')).toBeNull()
+        expect(container.querySelector('.consumption-bar, .consumption-bar-legend, .own-system-legend')).toBeNull()
     })
 
     it('manager sees the per-participant breakdown table and no metering migration card', async () => {
@@ -484,6 +485,8 @@ describe('dashboard behavior preservation', () => {
         // Alice (p1) is flagged: her from-ZEV share is suppressed, and the badge appears.
         expect(rows[0].textContent).toContain('—')
         expect(rows[0].textContent).toContain('behindMeter.badge')
+        const badge = rows[0].querySelector('.badge[title]')!
+        expect(badge.querySelector('.visually-hidden')?.textContent).toContain(badge.getAttribute('title'))
         // Bob (p2) is unaffected: his real 66.7 % share still shows, no badge.
         expect(rows[1].textContent).toContain('66.7 %')
         expect(rows[1].textContent).not.toContain('behindMeter.badge')
@@ -521,15 +524,34 @@ describe('dashboard behavior preservation', () => {
         return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(tab => tab.textContent === 'savings.tab')
     }
 
-    async function submitSavings(container: HTMLElement) {
+    async function submitSavings(container: HTMLElement, resultSelector = '.savings-values') {
         const price = () => container.querySelector<HTMLInputElement>('input[name=grid_chf_per_kwh]')
         await waitForCondition(() => !!price(), 'savings panel')
         expect(mockState.savings).not.toHaveBeenCalled()
         act(() => setInputValue(price()!, '0.32000'))
         act(() => price()!.form!.querySelector<HTMLButtonElement>('button[type=submit]')!.click())
-        await waitForCondition(() => !!container.querySelector('.savings-values'), 'savings results')
+        await waitForCondition(() => !!container.querySelector(resultSelector), 'savings results')
         return price
     }
+
+    it.each([
+        ['manager', 'tariff', '/tariffs'],
+        ['manager', 'allocation', '/metering/quality?period_start=2026-01-01&period_end=2026-01-31'],
+        ['participant', 'no_readings', null],
+        ['manager', 'no_readings', '/metering/quality?period_start=2026-01-01&period_end=2026-01-31'],
+        ['participant', 'tariff', null],
+        ['participant', 'allocation', null],
+    ] as const)('limits the %s recovery link for %s to accessible pages', async (role, unavailable, link) => {
+        mockState.relation = role
+        const missingMonth = unavailable === 'tariff' && role === 'participant'
+        mockState.savings.mockResolvedValueOnce({ unavailable, ...(missingMonth && { missing_month: '2026-01-01' }) })
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings&period_start=2026-01-01&period_end=2026-01-31')
+        await submitSavings(container, '.empty-state')
+        const state = container.querySelector('.empty-state')!
+        expect(state.textContent?.includes('savings.missingMonth')).toBe(missingMonth)
+        expect(state.textContent?.includes('savings.contactManager')).toBe(role === 'participant' && unavailable === 'tariff')
+        expect(state.querySelector('a')?.getAttribute('href') ?? null).toBe(link)
+    })
 
     it('requires a personal link for viewers and discards results on revocation', async () => {
         mockState.relation = 'viewer'
@@ -674,6 +696,20 @@ describe('dashboard behavior preservation', () => {
         expect(mockState.savings).toHaveBeenCalledTimes(1)
     })
 
+    it('keeps focus on a manager’s explicit choice of the only available site', async () => {
+        mockState.relation = 'manager'
+        mockState.participantMemberships = []
+        mockState.options = { participants: [sites[0]], references: [] }
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
+        await waitForCondition(() => !!container.querySelector('[name=participant_id]'), 'participant choice')
+        const selector = container.querySelector<HTMLSelectElement>('[name=participant_id]')!
+        expect(selector.value).toBe('')
+        selector.focus()
+        selectValue(selector, 'p1')
+        expect(document.activeElement).toBe(selector)
+        expect(selector.value).toBe('p1')
+    })
+
     it('keeps a manager’s own participation personal and shows the rounded H4 price', async () => {
         mockState.relation = 'manager'
         mockState.options = {
@@ -685,7 +721,8 @@ describe('dashboard behavior preservation', () => {
         const reference = container.querySelector<HTMLButtonElement>('[name=reference]')!
         expect(reference.value).toBe('H4')
         expect(reference.textContent).toContain('2026 · 0.3084 CHF/kWh')
-        expect(container.querySelectorAll('[name=participant_id] option')).toHaveLength(1)
+        expect(container.querySelector('[name=participant_id]')).toBeNull()
+        expect(container.textContent).toContain('Anna')
         const manual = await priceOption(reference, 'savings.manual')
         await act(async () => manual.click())
         mockState.savings.mockResolvedValue(estimate)

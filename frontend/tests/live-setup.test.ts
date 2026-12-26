@@ -167,7 +167,7 @@ describe('SupplementarySourceModal for live data', () => {
         expect(onConnected).toHaveBeenCalledWith(expect.objectContaining({ id: 'src-live' }))
     })
 
-    it('closes the push token screen with Escape like Done, and offers no separate clear there', async () => {
+    it('asks before Escape closes the push token screen and hands off the source only after confirmation', async () => {
         const onConnected = vi.fn()
         const onClose = vi.fn()
         const modal = await open('participant', { point, available: ['live'], onConnected, onClose })
@@ -177,6 +177,12 @@ describe('SupplementarySourceModal for live data', () => {
         expect(buttonWith(dialog()!, 'secretReveal.dismiss')).toBeUndefined()
 
         await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+
+        expect(onClose).not.toHaveBeenCalled()
+        expect(onConnected).not.toHaveBeenCalled()
+        const prompt = document.querySelector('.confirm-dialog')!
+        expect(prompt.textContent).toContain('supplementary.push.closeTitle')
+        await click(buttonWith(prompt, 'common.close')!)
 
         expect(onClose).toHaveBeenCalledOnce()
         expect(onConnected).toHaveBeenCalledWith(expect.objectContaining({ id: 'src-live' }))

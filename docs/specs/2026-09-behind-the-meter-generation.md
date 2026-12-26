@@ -239,10 +239,10 @@ None. The annual-statement ZIP export job renders the same PDF, so it picks up
 
 ### 7.2 Energy balance (owner/admin `DashboardPage`)
 
-- Participant table / Sankey rows with `has_behind_meter_generation` show `—`
-  for self-sufficiency / local share, and a badge or info icon with the tooltip
-  `behindMeter.participantHint`. Consumption stays as is, but its tooltip
-  labels it as grid draw.
+- Participant table rows with `has_behind_meter_generation` show the rate from
+  `grossRate(gross_energy)` when available, otherwise `—`. The badge hint comes
+  from `behindMeterHintKey('participant', gross_energy)`. The table legend appears
+  when a row shows own-system readings, even if no rate is available.
 - The per-participant rate the frontend computes (`fromZevRate` or
   equivalent, from `from_zev_kwh / total_consumed_kwh`) is suppressed for
   flagged rows. Suppress it in the frontend: the backend sends kWh, not a rate,
@@ -266,17 +266,16 @@ true.
 
 ### 7.4 Annual report (`AnnualReportSection`)
 
-- `ParticipantSavingsCard`: `self_sufficiency_rate` is already `null` for
-  flagged rows, so it renders `—`. Add the badge/info icon with
-  `behindMeter.participantHint`.
+- For flagged rows, use `grossRate(row.gross_energy)` when available and `—`
+  otherwise. Show the badge with the same hint as on the dashboard. The annual
+  report shows the legend only when a flagged row has an own-system rate.
 - `AnnualReportKpis`: when `has_behind_meter_generation` is true, render the
   `behindMeter.zevNote` note under the KPI row.
 
 ### 7.5 Components and i18n
 
-Reuse one small shared component for the badge/hint, e.g.
-`frontend/src/components/BehindMeterBadge.tsx`, with an info icon, tooltip,
-and accessible label. Put the ZEV note in the existing muted note / hint style.
+`frontend/src/components/BehindMeterBadge.tsx` uses a text badge.
+The title and visually hidden text both include the hint. Put the ZEV note in the existing muted note / hint style.
 Add no new colour literals.
 
 i18n keys in all four locales (`de`, `fr`, `it`, `en`):

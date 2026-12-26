@@ -2,23 +2,25 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
+import { Notice } from '../../components/Notice'
 import { useAuth } from '../../lib/auth'
-import type { SourceCapability, SupplementarySource, ZevEligibleSources } from '../../types/api'
-import { CapabilityRows, type RowCapability } from './CapabilityRows'
+import type { EligibleMeteringPoint, SourceCapability, SupplementarySource, ZevEligibleSources } from '../../types/api'
+import { CapabilityRows } from './CapabilityRows'
 import { ForecastConnectDialog } from './ForecastConnectDialog'
 import { SupplementarySourceModal } from './SupplementarySourceModal'
 
 const CONNECTION_POINT = 'connection-point'
 const ZEV_CAPABILITIES: SourceCapability[] = ['live', 'forecast']
 
+type ConnectionFlow =
+    | { kind: 'connection-point' }
+    | { kind: 'live' | 'forecast'; point: Pick<EligibleMeteringPoint, 'metering_point' | 'meter_id' | 'zev'> }
+
 interface Props {
     zevId: string
-    eligibility: ZevEligibleSources
+    targets: ReturnType<typeof connectableTargets>
     sources: SupplementarySource[] | undefined
     onClose: () => void
-    /** A source was connected from this dialog; the host opens it. */
-    onConnected: (source: SupplementarySource) => void
-    /** Open a source that is already connected (a row of the chosen meter). */
     onOpenSource: (source: SupplementarySource) => void
 }
 
@@ -36,45 +38,72 @@ export function connectableTargets(eligibility: ZevEligibleSources | undefined) 
  * connection point), then connect each thing that meter can provide. A participant's own meters are connected by the
  * participant, on My metering points. The connect flows are the ones the metering-point page used to open.
  */
-export function ZevConnectDialog({ zevId, eligibility, sources, onClose, onConnected, onOpenSource }: Props) {
+export function ZevConnectDialog({ zevId, targets, sources, onClose, onOpenSource }: Props) {
     const { t } = useTranslation()
     const { isImpersonating } = useAuth()
-    const targets = connectableTargets(eligibility)
-    const [target, setTarget] = useState(() => (targets.meters.length + (targets.connection ? 1 : 0) === 1 ? (targets.connection ? CONNECTION_POINT : targets.meters[0].metering_point) : ''))
-    const [flow, setFlow] = useState<'connect' | 'forecast' | null>(null)
+    function open(source: SupplementarySource) {
+        onClose()
+        onOpenSource(source)
+    }
+    const [choice, setChoice] = useState('')
+    const single = targets.meters.length + Number(targets.connection) === 1
+    const available = choice === CONNECTION_POINT
+        ? targets.connection
+        : targets.meters.some(candidate => candidate.metering_point === choice)
+    const target = single ? (targets.connection ? CONNECTION_POINT : targets.meters[0].metering_point)
+        : available ? choice : ''
+    // Only the picker follows the available targets. A refresh must never redirect consent
+    // to another meter or unmount the token screen when the new source takes the last slot.
+    const [flow, setFlow] = useState<ConnectionFlow | null>(null)
+    if (flow) {
+        const stillAvailable = flow.kind === 'connection-point' ? targets.connection : targets.meters.some(candidate =>
+            candidate.metering_point === flow.point.metering_point && candidate.missing.includes(flow.kind),
+        )
+        const back = () => setFlow(null)
+        const dialogProps = {
+            onClose: back,
+            onConnected: open,
+            unavailable: !stillAvailable && (
+                <div className="dialog-stack">
+                    <Notice tone="warning" role="alert">{t('supplementary.zev.targetUnavailable')}</Notice>
+                    <div className="dialog-actions">
+                        <FormModalCancelButton autoFocus onCancel={back} label={t('supplementary.modal.back')} />
+                    </div>
+                </div>
+            ),
+        }
+        if (flow.kind === 'connection-point') {
+            return <SupplementarySourceModal holder="connection-point" zevId={zevId} {...dialogProps} />
+        }
+        return flow.kind === 'forecast'
+            ? <ForecastConnectDialog holder="zev" point={flow.point} {...dialogProps} />
+            : <SupplementarySourceModal holder="zev" point={flow.point} {...dialogProps} />
+    }
 
     const meter = targets.meters.find((entry) => entry.metering_point === target)
-    // A meter that already has a source keeps its rows here, so a missing forecast can be added next to a live source.
-    const entry = eligibility.metering_points.find((candidate) => candidate.metering_point === target)
-    const point = entry ? { metering_point: entry.metering_point, meter_id: entry.meter_id, zev: zevId } : undefined
-
-    if (flow === 'connect' && target === CONNECTION_POINT) {
-        return <SupplementarySourceModal holder="connection-point" zevId={zevId} onClose={() => setFlow(null)} onConnected={(source) => { onClose(); onConnected(source) }} />
-    }
-    if (flow === 'connect' && point) {
-        return <SupplementarySourceModal holder="zev" point={point} sources={sources} onClose={() => setFlow(null)} onConnected={(source) => { onClose(); onConnected(source) }} />
-    }
-    if (flow === 'forecast' && point) {
-        return <ForecastConnectDialog holder="zev" point={point} onClose={() => setFlow(null)} onConnected={(source) => { onClose(); onConnected(source) }} />
-    }
-
-    const capabilities = (meter ? meter.missing : []) as RowCapability[]
     return (
         <FormModal isOpen size="md" title={t('supplementary.zev.connectTitle')} onClose={onClose}>
             <div className="dialog-stack">
-                <label>
-                    <span>{t('supplementary.zev.target')}</span>
-                    <select value={target} onChange={(event) => setTarget(event.target.value)}>
-                        {!target && <option value="">{t('supplementary.zev.pickTarget')}</option>}
-                        {targets.connection && <option value={CONNECTION_POINT}>{t('live.points.connection')}</option>}
-                        {targets.meters.map((candidate) => (
-                            <option key={candidate.metering_point} value={candidate.metering_point}>
-                                {candidate.meter_id} · {candidate.missing.map((capability) => t(`supplementary.capability.${capability}`)).join(', ')}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                {!target && <p className="muted m-0">{t('supplementary.zev.pickHint')}</p>}
+                {isImpersonating && targets.any && <Notice tone="warning">{t('account.impersonationRestrictions')}</Notice>}
+                {!targets.any ? (
+                    <p className="muted m-0">{t('supplementary.zev.nothingToConnect')}</p>
+                ) : single ? (
+                    <strong>{meter?.meter_id ?? t('live.points.connection')}</strong>
+                ) : (
+                    <label>
+                        <span>{t('supplementary.zev.target')}</span>
+                        <select value={target} onChange={(event) => setChoice(event.target.value)}>
+                            {!target && <option value="">{t('supplementary.zev.pickTarget')}</option>}
+                            {targets.connection && <option value={CONNECTION_POINT}>{t('live.points.connection')}</option>}
+                            {targets.meters.map((candidate) => (
+                                <option key={candidate.metering_point} value={candidate.metering_point}>
+                                    {candidate.meter_id} · {candidate.missing.map((capability) => t(`supplementary.capability.${capability}`)).join(', ')}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                )}
+                {targets.any && !target && <p className="muted m-0">{t('supplementary.zev.pickHint')}</p>}
                 {target === CONNECTION_POINT && (
                     <>
                         <p className="muted m-0">{t('supplementary.connection.description')}</p>
@@ -83,8 +112,7 @@ export function ZevConnectDialog({ zevId, eligibility, sources, onClose, onConne
                                 type="button"
                                 className="button button-primary"
                                 disabled={isImpersonating}
-                                title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
-                                onClick={() => setFlow('connect')}
+                                onClick={() => setFlow({ kind: 'connection-point' })}
                             >
                                 {t('supplementary.connection.connect')}
                             </button>
@@ -94,11 +122,14 @@ export function ZevConnectDialog({ zevId, eligibility, sources, onClose, onConne
                 {meter && (
                     <CapabilityRows
                         meteringPointId={meter.metering_point}
-                        capabilities={capabilities}
+                        capabilities={meter.missing}
                         sources={sources}
                         zevHeld
-                        onOpenSource={(source) => { onClose(); onOpenSource(source) }}
-                        onConnect={(capability) => setFlow(capability === 'forecast' ? 'forecast' : 'connect')}
+                        onOpenSource={open}
+                        onConnect={(capability) => setFlow({
+                            kind: capability === 'forecast' ? 'forecast' : 'live',
+                            point: { metering_point: meter.metering_point, meter_id: meter.meter_id, zev: zevId },
+                        })}
                     />
                 )}
                 <div className="actions-row actions-row-wrap">

@@ -149,7 +149,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
     const isDirty = draftIsSelected && isZevFormDirty(draft.form, draft.baseline)
     // Where the unsaved edits are: the draft is shared, so the bar and the tabs say which tabs hold them.
     const dirtyTabs = draftIsSelected ? dirtyZevTabs(draft.form, draft.baseline) : []
-    const registerPeopleDraft = useDraftNavigationScope({
+    const registerTabDraft = useDraftNavigationScope({
         additionalMessage: t('pages.zevSettings.unsavedGuardAdditionalDraft'),
         shouldBlock: ({ nextLocation }) => isDirty && !/^\/zev-settings(?:\/|$)/.test(nextLocation.pathname),
         ask: (proceed, reset) => confirm({
@@ -503,7 +503,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                 </AppTabs.Panel>
 
                 <AppTabs.Panel value="people">
-                    <DraftNavigationContext.Provider value={registerPeopleDraft}>
+                    <DraftNavigationContext.Provider value={registerTabDraft}>
                         <ZevPeopleSection
                             key={`${user?.id}:${selectedZevId}:${canWriteSelectedCommunity}`}
                             zevId={selectedZevId}
@@ -517,7 +517,9 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
 
 
                 <AppTabs.Panel value="energy">
-                    <ZevEnergySources zevId={selectedZevId} canManage={canWriteSelectedCommunity} />
+                    <DraftNavigationContext.Provider value={registerTabDraft}>
+                        <ZevEnergySources key={`${user?.id}:${selectedZevId}:${canWriteSelectedCommunity}`} zevId={selectedZevId} canManage={canWriteSelectedCommunity} />
+                    </DraftNavigationContext.Provider>
                 </AppTabs.Panel>
 
                 <AppTabs.Panel value="audit">
@@ -622,12 +624,14 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                 />
             )}
 
-            <ZevExportModal
-                isOpen={showExportModal}
-                zevId={selectedZevId}
-                zevName={selectedZev.name}
-                onClose={() => setShowExportModal(false)}
-            />
+            <DraftNavigationContext.Provider value={registerTabDraft}>
+                <ZevExportModal
+                    isOpen={showExportModal}
+                    zevId={selectedZevId}
+                    zevName={selectedZev.name}
+                    onClose={() => setShowExportModal(false)}
+                />
+            </DraftNavigationContext.Provider>
         </div>
     )
 

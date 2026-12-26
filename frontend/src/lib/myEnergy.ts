@@ -96,6 +96,7 @@ export function todayRows(
     history: OwnHistoryRow[],
     through: string | null,
     forecast?: { date: string; hours: ForecastHour[] },
+    includeOwnLive = true,
 ): TodayRow[] {
     const throughMs = through ? Date.parse(through) : null
     const byTs = new Map<number, TodayRow>()
@@ -109,7 +110,7 @@ export function todayRows(
         const target = row(live.ts)
         target.production = live.production
         target.consumption = live.consumption
-        if (throughMs === null || live.ts >= throughMs) {
+        if (includeOwnLive && (throughMs === null || live.ts >= throughMs)) {
             target.ownLive = live.own
             target.ownLiveProduction = live.ownProduction
         }

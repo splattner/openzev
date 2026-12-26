@@ -63,6 +63,7 @@ export function SavingsPanel({ userId, zevId, participants, canManage, period }:
         id, label: canManage && ownIds.has(id) ? `${label} (${t('pages.dashboard.youBadge')})` : label,
     }))
     const selected = choices.find(row => row.id === participant)
+    const singleDefault = choices.length === 1 && selected?.id === participants[0]?.id ? selected : undefined
     const references = options.data?.references ?? []
     const reference = references.find(row => row.source === (source ?? 'H4'))
     if (submitted && (submitted.date_from !== period.from || submitted.date_to !== period.to || !selected)) {
@@ -78,7 +79,9 @@ export function SavingsPanel({ userId, zevId, participants, canManage, period }:
             {t('savings.optionsFailed')}
         </Notice>
     )
-    if (!tooLong && !choices.length) return <EmptyState titleKey="savings.empty" />
+    if (!tooLong && !choices.length) return (
+        <EmptyState titleKey="savings.empty" actions={canManage ? [{ labelKey: 'nav.participants', to: '/participants' }] : undefined} />
+    )
 
     return (
         <>
@@ -92,7 +95,10 @@ export function SavingsPanel({ userId, zevId, participants, canManage, period }:
                         ...(reference ? { reference: reference.source } : { grid_chf_per_kwh: price }),
                     })
                 }}>
-                    {!tooLong && (canManage || choices.length > 1 || !selected) && (
+                    {!tooLong && canManage && singleDefault && (
+                        <p className="m-0">{singleDefault.label}</p>
+                    )}
+                    {!tooLong && !singleDefault && (
                         <label>
                             <span>{t(canManage ? 'savings.participantSite' : 'savings.site')}</span>
                             <span className="savings-site">
@@ -140,7 +146,7 @@ export function SavingsPanel({ userId, zevId, participants, canManage, period }:
                     {t('savings.assumptions')}
                 </p>
             </section>
-            {submitted && <SavingsResults userId={userId} params={submitted} />}
+            {submitted && <SavingsResults userId={userId} params={submitted} canManage={canManage} />}
         </>
     )
 }
@@ -151,7 +157,7 @@ const unavailableTitles = {
     allocation: 'savings.allocation',
 } as const
 
-function SavingsResults({ userId, params }: { userId: number; params: SavingsParams }) {
+function SavingsResults({ userId, params, canManage }: { userId: number; params: SavingsParams; canManage: boolean }) {
     const { t } = useTranslation()
     const query = useQuery({
         queryKey: queryKeys.metering.savings(userId, params),
@@ -171,7 +177,12 @@ function SavingsResults({ userId, params }: { userId: number; params: SavingsPar
     if (result.unavailable) return (
         <EmptyState titleKey={unavailableTitles[result.unavailable]}
             descriptionKey={result.missing_month ? 'savings.missingMonth' : undefined}
-            descriptionOptions={result.missing_month ? { month: savingsMonth(result.missing_month) } : undefined} />
+            descriptionOptions={result.missing_month ? { month: savingsMonth(result.missing_month) } : undefined}
+            note={!canManage && result.unavailable === 'tariff' ? t('savings.contactManager') : undefined}
+            actions={canManage ? [result.unavailable === 'tariff'
+                ? { labelKey: 'nav.tariffs', to: '/tariffs' }
+                : { labelKey: 'nav.meteringDataQuality', to: `/metering/quality?period_start=${params.date_from}&period_end=${params.date_to}` },
+            ] : undefined} />
     )
 
     return <SavingsComparison result={result} params={params} />

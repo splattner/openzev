@@ -5,6 +5,15 @@ import { formatPercent } from '../../lib/numbers'
 import { grossRate, withheldReasonKey } from '../../lib/supplementary'
 import type { GrossEnergy } from '../../types/api'
 
+export function OwnSystemLegend() {
+    const { t } = useTranslation()
+    return (
+        <p className="muted own-system-legend">
+            <FontAwesomeIcon icon={faCircleInfo} fixedWidth aria-hidden="true" /> {t('supplementary.rateHint')}
+        </p>
+    )
+}
+
 /**
  * A net meter cannot determine self-sufficiency. Show a rate only when the participant's system
  * supplies enough data and identify the source.

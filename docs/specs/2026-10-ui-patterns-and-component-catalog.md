@@ -217,7 +217,9 @@ a section. The backup restore tab keeps job status and the restore plan together
   close immediately when it has none or is read-only. Browser reload or tab
   close uses `beforeunload`. The guard is implemented once in `FormModal` (a
   `dirty` signal from the form) and reused by the pane, not written per form.
-  A hub with its own draft can share one router blocker with its child forms.
+  A page can share one router blocker across panes and dialogs, with or without a page draft.
+  The most recently registered form that blocks the navigation handles the
+  prompt. Opening and closing a clean dialog leaves an edited pane protected.
   Explicit discard resets the draft; reopening starts from saved data. A reload
   warning does not imply recovery after reload.
   A page-owned navigation that saves or preserves the draft can share a
@@ -225,6 +227,10 @@ a section. The backup restore tab keeps job status and the restore plan together
   update; other departures retain the guard.
   Read-only dialogs pass `dirty={false}` and register no router blocker, so a
   stacked read-only dialog cannot mask its parent's unsaved draft.
+  The new push token screen sets `dirty` and supplies `discardPrompt` with
+  its own title, message and button labels. The guard still includes any
+  warning about unsaved page edits.
+  The explicit **Done** action closes the result directly.
 - Focus, stacking, inertness and restoration: SPEC-2026-04 §4.1
   ([dialog behavior](2026-04-frontend-management-page-design.md#dialog-behavior)),
   owned by `useDialogBehavior.ts` / `dialogInertness.ts`. Escape closes the

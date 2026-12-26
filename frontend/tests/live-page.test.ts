@@ -93,10 +93,11 @@ describe('LiveEnergyView', () => {
     })
 
     it.each([
-        [{ isZevScope: true, canManage: true }, '/zev-settings/energy', 'pages.live.empty.manager', 'pages.live.empty.managerAction'],
-        [{ isZevScope: false, canManage: false }, '/me/metering-points', 'pages.live.empty.participant', 'pages.live.empty.participantAction'],
+        [{ isZevScope: true, canWriteSelectedCommunity: true }, '/zev-settings/energy', 'pages.live.empty.manager', 'pages.live.empty.managerAction'],
+        [{ isZevScope: false, canWriteSelectedCommunity: false }, '/me/metering-points', 'pages.live.empty.participant', 'pages.live.empty.participantAction'],
     ])('without a live source %j is pointed to %s', async (access, href, text, action) => {
         mockAccess.mockReturnValue(access)
+        eligibleApi.fetchEligibleOrNull.mockResolvedValue([{ zev: 'z1', eligible_capabilities: ['live'], sources: { live: null } }])
         api.fetchLiveSnapshotOrNull.mockResolvedValue(snapshot(0))
         const { container } = await render()
 
@@ -107,7 +108,7 @@ describe('LiveEnergyView', () => {
     })
 
     it('tells a viewer who can connect a source instead of offering a button they cannot use', async () => {
-        mockAccess.mockReturnValue({ isZevScope: true, canManage: false })
+        mockAccess.mockReturnValue({ isZevScope: true, canWriteSelectedCommunity: false })
         api.fetchLiveSnapshotOrNull.mockResolvedValue(snapshot(0))
         const { container } = await render()
 
@@ -136,7 +137,24 @@ describe('LiveEnergyView', () => {
             eligible_capabilities: ['live'], sources: { history: null, live, forecast: null },
         })
 
-        beforeEach(() => mockAccess.mockReturnValue({ isZevScope: false, canManage: false }))
+        beforeEach(() => mockAccess.mockReturnValue({ isZevScope: false, canWriteSelectedCommunity: false }))
+
+        it('does not offer to connect when the only eligible meter belongs to another community', async () => {
+            eligibleApi.fetchEligibleOrNull.mockResolvedValue([{ ...meter(null), zev: 'z2' }])
+            api.fetchLiveSnapshotOrNull.mockResolvedValue(snapshot(0))
+            const { container } = await render()
+            expect(container.textContent).toContain('pages.live.empty.viewer')
+            expect(container.querySelector('.empty-state a')).toBeNull()
+        })
+
+        it('links to the existing connection when the only live source is paused', async () => {
+            eligibleApi.fetchEligibleOrNull.mockResolvedValue([meter('paused')])
+            api.fetchLiveSnapshotOrNull.mockResolvedValue(snapshot(0))
+            const { container } = await render()
+            expect(container.textContent).toContain('live.ownQuiet')
+            expect(container.textContent).not.toContain('pages.live.empty.title')
+            expect(container.querySelector('a[href="/me/metering-points"]')?.textContent).toBe('myEnergy.toMeteringPoints')
+        })
 
         it('says why the own figures are missing and links to where a live source is connected', async () => {
             eligibleApi.fetchEligibleOrNull.mockResolvedValue([meter(null)])
@@ -155,7 +173,7 @@ describe('LiveEnergyView', () => {
             expect((await render()).container.textContent).not.toContain('myEnergy.noLiveSource')
             cleanups.splice(0).forEach((cleanup) => cleanup())
 
-            mockAccess.mockReturnValue({ isZevScope: true, canManage: true })
+            mockAccess.mockReturnValue({ isZevScope: true, canWriteSelectedCommunity: true })
             eligibleApi.fetchEligibleOrNull.mockResolvedValue([meter(null)])
             expect((await render()).container.textContent).not.toContain('myEnergy.noLiveSource')
         })

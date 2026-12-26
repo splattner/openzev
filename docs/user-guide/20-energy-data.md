@@ -349,14 +349,14 @@ went to the grid; the ZEV's **ZEV production**, **ZEV consumption**, **Spare now
 in one row (they wrap on a narrow screen). Where the ZEV's consumption is not known, the tile says in a note behind its
 info mark that the other participants' use is unknown. Nothing is estimated: a meter that does not
 report is simply missing. If your own source has stopped reporting, a warning under **Right now** says so and
-links to **My metering points**, where you can look at the connection. Without any live source the page
-says so: a manager or a participant gets a button to connect one, a viewer is told that the community's
-management can.
+links to **My metering points**, where you can look at the connection. Without a live source, managers with write access can open the community's
+energy settings. Participants get a connection button if they hold an eligible meter
+without a live source. Other users see an explanation.
 
 Managers and viewers also get **Live values per metering point**: a table (a small card per
 point on a phone) with each point's power, how old the value is and its state. A power reads
-in words (*6.2 kW produced*, *2.0 kW to the grid*), not with the meter's minus sign. The table is always open. For a point of the community with no source it
-offers **Connect**, and for one a participant holds it says the participant connects it.
+in words (*6.2 kW produced*, *2.0 kW to the grid*), not with the meter's minus sign. The table is always open. For a community meter without a source, a manager with write access can
+select **Connect**. For a personal meter the table explains who can connect it.
 
 Below it the views are chosen with the tabs **Today**, **Tomorrow** (when there is a
 forecast for it), **7 days** and **Period** (the billing period, with the usual period selector).
@@ -486,17 +486,22 @@ connect a source, it opens there by itself.
 The metering point list shows nothing about energy data. What a manager looks after is on the **Energy data** tab of
 **Settings** (it appears while the feature is on): every source of the community in one list, the grid connection point
 first, with who holds it and what it provides. Nothing is coloured while a source works; a source that has gone quiet or
-failed shows its problem in red text. Choose a source to open its details beside the list. Until the first source exists the tab shows a single explanation with one **Connect a source** button; the introduction and the button in the toolbar come with the first source.
-Both say where participants connect their own sources: a link to **My metering points** if you hold a meter yourself
-and have that page, the name of the page otherwise.
+failed shows its problem in red text. Choose a source to open its details beside the list. When there is a free target and live data is enabled, **Connect a source**
+appears in the empty state or above the list.
+The tab also shows where to connect a personal source. It links to **My metering points** if you hold a meter yourself
+and have that page. Otherwise, it names the page.
 
 The tab is only there while the energy data feature is on, so a community without it shows six tabs. It is not an
 empty tab with instructions, because only the platform administrator can switch the feature on (**Platform →
 Settings → Functions**).
 
-- **Your community's own sources.** **Connect a source** asks *Which data do you want to show?*, with the grid
-  connection point and every metering point nobody holds personally (a common area, a spare meter) to choose from.
-  For the choice it then lists what can still be connected: live data, or the production forecast of such a plant.
+- **Your community's own sources.** **Connect a source** shows the only available target
+  directly. For several targets, choose the grid connection point or a meter that
+  nobody holds personally, such as a common area meter.
+  You can then choose live data or a production forecast if available.
+  If another manager has already connected the source, select **Back** to see
+  the remaining choices. For a new push source, copy the token before
+  selecting **Done**. You can only see the token once.
   You have every action there, as a participant has on their own source.
 - **A participant's source.** You see its state and can **switch it off** (or on again), **delete its data** or
   **remove** it. You cannot test the connection, replace the key or issue a new push token.

@@ -10,14 +10,14 @@ import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, CHART_LOCAL } from '../.
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
 import { formatMonthName } from '../../lib/dates'
 import { formatChfAmount, formatKwh, formatPercent, formatPercentFigure } from '../../lib/numbers'
-import { behindMeterHintKey } from '../../lib/supplementary'
+import { behindMeterHintKey, grossRate } from '../../lib/supplementary'
 import { EmptyState } from '../../components/EmptyState'
 import { IconActionButton } from '../../components/IconActionButton'
 import { Notice } from '../../components/Notice'
 import { StatCard } from '../../components/StatCard'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { BehindMeterBadge } from '../../components/BehindMeterBadge'
-import { NetMeteredRate } from '../../components/dashboard/NetMeteredRate'
+import { NetMeteredRate, OwnSystemLegend } from '../../components/dashboard/NetMeteredRate'
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import type { AnnualReport, AnnualReportBalance } from '../../types/api'
 import { downloadMonthlyEnergy, downloadParticipantSavings, downloadProducerUplift, participantSelfSufficiency } from './annualReport'
@@ -298,7 +298,8 @@ function ParticipantSavingsCard({ report, canDownload, canImport }: ReportCardPr
                     </table>
                 </div>
             )}
-            <p className="muted" style={{ marginBottom: 0, fontSize: '0.875rem' }}>
+            {report.participants.some(row => row.has_behind_meter_generation && grossRate(row.gross_energy) !== null) && <OwnSystemLegend />}
+            <p className="muted m-0">
                 {t('pages.reports.annualReport.participants.note')}
             </p>
         </section>

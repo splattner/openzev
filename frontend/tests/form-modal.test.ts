@@ -3,6 +3,7 @@ import { act, createElement, StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DraftNavigationBlock } from '../src/components/DraftNavigationBlock'
 import { FormModal } from '../src/components/FormModal'
 import { FormModalFooter } from '../src/components/FormModalFooter'
 import { DraftNavigationContext, useDraftNavigationScope } from '../src/components/useDraftGuard'
@@ -331,6 +332,29 @@ describe('FormModal dirty guard', () => {
         await act(async () => undefined)
         expect(router.state.location.pathname).toBe('/other')
     })
+    it('keeps a dirty source pane guarded while the Connect dialog is clean and after it closes', async () => {
+        const askPane = vi.fn((_proceed, reset) => reset?.())
+        let toggle!: (open: boolean) => void
+        function Page() {
+            const [open, setOpen] = useState(false)
+            toggle = setOpen
+            const register = useDraftNavigationScope({ shouldBlock: () => false, ask: vi.fn() })
+            return createElement(DraftNavigationContext.Provider, { value: register },
+                createElement(DraftNavigationBlock, { isActive: () => true, ask: askPane, bypass: { current: false } }),
+                createElement(FormModal, { isOpen: open, title: 'Connect', onClose: () => setOpen(false) }),
+            )
+        }
+        const router = createMemoryRouter([{ path: '/', element: createElement(Page) }, { path: '/other', element: null }])
+        await act(async () => root.render(createElement(RouterProvider, { router })))
+        await act(async () => toggle(true))
+        await act(async () => { void router.navigate('/other') })
+        expect(askPane).toHaveBeenCalledOnce()
+        await act(async () => toggle(false))
+        await act(async () => { void router.navigate('/other') })
+        expect(askPane).toHaveBeenCalledTimes(2)
+        expect(router.state.location.pathname).toBe('/')
+    })
+
     it('lets a page draft block navigation again after the saving dialog closes', async () => {
         const askPage = vi.fn()
         let finish!: () => void

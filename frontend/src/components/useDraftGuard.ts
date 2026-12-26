@@ -12,6 +12,8 @@ export type ConfirmOptions = {
   onCancel: () => void
 }
 
+export type DiscardPrompt = Pick<ConfirmOptions, 'title' | 'message' | 'confirmText' | 'cancelText'>
+
 type DraftGuardParams = {
   /**
    * The open form has unsaved changes. A function is read at the moment of
@@ -20,6 +22,7 @@ type DraftGuardParams = {
   dirty: boolean | (() => boolean)
   /** A save is in flight: leaving does not stop it. */
   saving?: boolean
+  discardPrompt?: DiscardPrompt
   confirm: (options: ConfirmOptions) => void
   /** Raised while the page performs a navigation of its own, which must not be asked about. */
   bypass: RefObject<boolean>
@@ -40,7 +43,7 @@ export function allowNavigation(bypass: RefObject<boolean>, change: () => void) 
  * (`run`) drops unsaved input, and lets the browser warn on a reload or closed
  * tab (`beforeunload`, its own prompt, no recovery afterwards).
  */
-export function useDraftConfirm({ dirty, saving = false, confirm, bypass }: DraftGuardParams) {
+export function useDraftConfirm({ dirty, saving = false, discardPrompt, confirm, bypass }: DraftGuardParams) {
   const { t } = useTranslation()
   const dirtyRef = useRef(dirty)
   const savingRef = useRef(saving)
@@ -56,12 +59,15 @@ export function useDraftConfirm({ dirty, saving = false, confirm, bypass }: Draf
   }
 
   function ask(onDiscard: () => void, onStay?: () => void, additionalMessage?: string) {
-    const message = t(savingRef.current ? 'common.unsavedChanges.messageSaving' : 'common.unsavedChanges.message')
-    confirm({
+    const prompt = discardPrompt && !savingRef.current ? discardPrompt : {
       title: t('common.unsavedChanges.title'),
-      message: additionalMessage ? `${message} ${additionalMessage}` : message,
+      message: t(savingRef.current ? 'common.unsavedChanges.messageSaving' : 'common.unsavedChanges.message'),
       confirmText: t('common.unsavedChanges.discard'),
       cancelText: t('common.unsavedChanges.keepEditing'),
+    }
+    confirm({
+      ...prompt,
+      message: additionalMessage ? `${prompt.message} ${additionalMessage}` : prompt.message,
       isDangerous: true,
       onConfirm: () => allowNavigation(bypass, onDiscard),
       onCancel: () => onStay?.(),
@@ -105,18 +111,18 @@ function useDraftBlocker(shouldBlock: BlockerFunction, ask: NavigationDraft['ask
   }, [blocker])
 }
 
-/** A page with its own draft and one open form shares a React Router blocker. */
-export function useDraftNavigationScope(pageDraft: NavigationDraft & { additionalMessage?: string }) {
+/** A page, its detail pane and any open dialog share one React Router blocker. */
+export function useDraftNavigationScope(pageDraft?: NavigationDraft & { additionalMessage?: string }) {
   const page = useRef(pageDraft)
   useLayoutEffect(() => { page.current = pageDraft }, [pageDraft])
-  const child = useRef<NavigationDraft | null>(null)
+  const children = useRef<NavigationDraft[]>([])
   const selected = useRef<{ child: NavigationDraft | null; alsoPage: boolean } | null>(null)
   const active = useRef<{ child: NavigationDraft | null; reset: () => void } | null>(null)
 
   const register = useCallback((draft: NavigationDraft) => {
-    child.current = draft
+    children.current.push(draft)
     return () => {
-      if (child.current === draft) child.current = null
+      children.current = children.current.filter(item => item !== draft)
       // A successful save can unmount the dialog along with its prompt.
       if (active.current?.child === draft) {
         active.current.reset()
@@ -126,8 +132,9 @@ export function useDraftNavigationScope(pageDraft: NavigationDraft & { additiona
   }, [])
 
   const shouldBlock = useCallback<BlockerFunction>((navigation) => {
-    const editor = child.current?.shouldBlock(navigation) ? child.current : null
-    const alsoPage = page.current.shouldBlock(navigation)
+    // A clean or dismissed dialog must not hide the pane's unsaved changes.
+    const editor = children.current.findLast(draft => draft.shouldBlock(navigation)) ?? null
+    const alsoPage = page.current?.shouldBlock(navigation) ?? false
     selected.current = editor || alsoPage ? { child: editor, alsoPage } : null
     return selected.current !== null
   }, [])
@@ -135,7 +142,7 @@ export function useDraftNavigationScope(pageDraft: NavigationDraft & { additiona
   useDraftBlocker(shouldBlock, (proceed, reset) => {
     const request = selected.current
     if (!request || !reset) return
-    if (request.child && request.child !== child.current) {
+    if (request.child && !children.current.includes(request.child)) {
       reset()
       return
     }
@@ -147,10 +154,10 @@ export function useDraftNavigationScope(pageDraft: NavigationDraft & { additiona
       action()
     }
     const draft = request.child ?? page.current
-    draft.ask(
+    draft?.ask(
       () => finish(proceed),
       () => finish(reset),
-      request.child && request.alsoPage ? page.current.additionalMessage : undefined,
+      request.child && request.alsoPage ? page.current?.additionalMessage : undefined,
     )
   })
   return register
