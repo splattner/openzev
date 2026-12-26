@@ -1,3 +1,4 @@
+import { MantineProvider } from '@mantine/core'
 import { act, createElement, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -267,7 +268,7 @@ describe('FormModal stacking', () => {
     it('only the top dialog traps Tab; background modal stays inert', () => {
         const noop = () => undefined
         act(() => {
-            root.render(createElement('div', null,
+            root.render(createElement(MantineProvider, null,
                 createElement(FormModal, {
                     isOpen: true, title: 'Outer', onClose: noop,
                 }, createElement('button', { type: 'button' }, 'outer-btn')),
@@ -279,7 +280,7 @@ describe('FormModal stacking', () => {
         const dialogs = container.querySelectorAll('[role=dialog]')
         const outerBtn = dialogs[0].querySelector('button') as HTMLButtonElement
         const innerBtn = dialogs[1].querySelector('button') as HTMLButtonElement
-        outerBtn.focus()
+        act(() => outerBtn.focus())
         expect(document.activeElement).toBe(dialogs[1])
         act(() => {
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))

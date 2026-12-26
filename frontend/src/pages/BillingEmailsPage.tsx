@@ -252,7 +252,7 @@ function BillingEmailsContent() {
                                 <tr key={invoice.id}>
                                     <td>{invoice.invoice_number}</td>
                                     <td className="billing-period-cell">
-                                        {formatShortDate(invoice.period_start, settings)} →{' '}
+                                        {formatShortDate(invoice.period_start, settings)} –{' '}
                                         {formatShortDate(invoice.period_end, settings)}
                                     </td>
                                     <td>{invoice.participant_name}</td>

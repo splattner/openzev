@@ -1,10 +1,11 @@
 import { createContext, useContext, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { ActionTooltip } from './ActionTooltip'
 import { useTranslation } from 'react-i18next'
-import { UNSAFE_DataRouterContext } from 'react-router-dom'
+import { DraftNavigationBlock } from './DraftNavigationBlock'
 import { Z_MODAL } from '../lib/zLayers'
 import { ConfirmDialog } from './ConfirmDialog'
 import { useDialogBehavior } from './useDialogBehavior'
-import { DraftNavigationContext, useDraftConfirm, useRegisterDraftNavigation, useRouterDraftBlock, type ConfirmOptions } from './useDraftGuard'
+import { useDraftConfirm, type ConfirmOptions } from './useDraftGuard'
 import { useUnsavedInput } from './useUnsavedInput'
 
 /** Named widths, chosen for content (SPEC-2026-10-ui-patterns §6.1). Responsive bounds stay in CSS. */
@@ -50,16 +51,6 @@ export function useFormModalSaving() {
     return useContext(FormModalGuardContext)?.saving ?? false
 }
 
-function RouterDraftBlock(props: Parameters<typeof useRouterDraftBlock>[0]) {
-    useRouterDraftBlock(props)
-    return null
-}
-
-function ScopedDraftBlock(props: Parameters<typeof useRegisterDraftNavigation>[0]) {
-    useRegisterDraftNavigation(props)
-    return null
-}
-
 export function FormModal({ isOpen, ...props }: FormModalProps) {
     return isOpen ? <OpenFormModal {...props} /> : null
 }
@@ -67,9 +58,6 @@ export function FormModal({ isOpen, ...props }: FormModalProps) {
 function OpenFormModal({ title, children, onClose, size = 'sm', dirty, saving = false, navigationBypassRef, returnFocusRef }: Omit<FormModalProps, 'isOpen'>) {
     const { t } = useTranslation()
     const titleId = useId()
-    const hasDataRouter = useContext(UNSAFE_DataRouterContext) !== null
-    const hasDraftScope = useContext(DraftNavigationContext) !== null
-    const DraftBlock = hasDraftScope ? ScopedDraftBlock : RouterDraftBlock
     const [discard, setDiscard] = useState<ConfirmOptions | null>(null)
     const localBypass = useRef(false)
     const bypass = navigationBypassRef ?? localBypass
@@ -106,21 +94,23 @@ function OpenFormModal({ title, children, onClose, size = 'sm', dirty, saving = 
                     >
                         <div className="form-modal-header">
                             <h2 id={titleId}>{title}</h2>
-                            <button
-                                type="button"
-                                onClick={requestClose}
-                                disabled={saving}
-                                aria-label={t('common.close')}
-                                className="form-modal-close"
-                            >
-                                <span aria-hidden="true">✕</span>
-                            </button>
+                            <ActionTooltip label={t('common.close')} disabled={saving}>
+                                <button
+                                    type="button"
+                                    onClick={requestClose}
+                                    disabled={saving}
+                                    aria-label={t('common.close')}
+                                    className="form-modal-close"
+                                >
+                                    <span aria-hidden="true">✕</span>
+                                </button>
+                            </ActionTooltip>
                         </div>
                         {children}
                     </div>
                 </div>
             </FormModalGuardContext.Provider>
-            {hasDataRouter && (dirty !== false || saving) && <DraftBlock ask={guard.ask} isActive={guard.isActive} bypass={bypass} />}
+            {(dirty !== false || saving) && <DraftNavigationBlock ask={guard.ask} isActive={guard.isActive} bypass={bypass} />}
             {discard && (
                 <ConfirmDialog
                     {...discard}

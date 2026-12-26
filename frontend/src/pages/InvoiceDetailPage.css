@@ -39,7 +39,7 @@
 
 .invoice-data-review-evidence {
   gap: 0.5rem;
-  color: var(--muted);
+  color: var(--text-body);
   font-size: var(--font-size-14);
 }
 

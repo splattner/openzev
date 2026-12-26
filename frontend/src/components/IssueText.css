@@ -48,6 +48,7 @@
 
 .issue-legend {
   display: var(--issue-legend-display, none);
+  color: var(--text-body);
   align-items: center;
   gap: 0.375rem;
   font-size: var(--font-size-13);

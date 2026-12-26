@@ -6127,6 +6127,7 @@ export const en = {
         trigger: 'Notifications',
         triggerUnread: 'Notifications, {{count}} unread',
         markAllRead: 'Mark all as read',
+        markAllReadError: 'Could not mark all notifications as read.',
         empty: 'Nothing new.',
         loadError: 'Notifications could not be loaded.',
         unreadMarker: 'Unread:',
@@ -6140,7 +6141,7 @@ export const en = {
             'import.failed': 'Import failed: {{rows_skipped}} rows skipped, {{issues}} notes.',
             'invoices.generated': 'Invoices for {{period_start}} to {{period_end}} were generated: {{created}} created, {{failed}} failed.',
             'invoices.generation_failed': 'Generating the invoices for {{period_start}} to {{period_end}} failed.',
-            unknown: 'There is a new notification.',
+            unknown: 'Notification details unavailable.',
         },
     },
     importDiagnostics: {

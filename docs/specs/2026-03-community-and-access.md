@@ -1922,7 +1922,9 @@ up/down selector. The panel `#user-menu-list` opens upward. It shows the login
 email, Account, Privacy notice, language choices, Logout and the openZEV
 version linking to the source code in a new tab. Opening the panel focuses
 Account. Escape closes it and returns focus to the trigger. Tabbing out or
-clicking outside closes it. Selecting a language leaves it open.
+clicking outside closes it. Selecting a language keeps the panel open
+and focus on the chosen language. It ignores repeat activation and has
+`aria-current`, `aria-disabled` and `tabIndex={-1}`.
 On `/account` the trigger carries `is-current`.
 
 In the collapsed sidebar the button shows first and last initials, falling

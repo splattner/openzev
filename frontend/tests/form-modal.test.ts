@@ -1,3 +1,4 @@
+import { MantineProvider } from '@mantine/core'
 import { act, createElement, StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createMemoryRouter } from 'react-router-dom'
@@ -17,7 +18,8 @@ let root: ReturnType<typeof createRoot>
 
 function renderModal(isOpen: boolean, onClose: () => void) {
     act(() => {
-        root.render(createElement(StrictMode, null, createElement(FormModal, { isOpen, title: 'Title', onClose }, createElement('button', { type: 'button' }, 'inner'))))
+        root.render(createElement(StrictMode, null, createElement(MantineProvider, null,
+            createElement(FormModal, { isOpen, title: 'Title', onClose }, createElement('button', { type: 'button' }, 'inner')))))
     })
 }
 
@@ -87,7 +89,7 @@ describe('FormModal accessibility', () => {
         const dialog = container.querySelector('[role=dialog]') as HTMLElement
         const buttons = Array.from(dialog.querySelectorAll('button'))
         const last = buttons[buttons.length - 1]
-        last.focus()
+        act(() => last.focus())
         act(() => {
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
         })
@@ -127,7 +129,7 @@ describe('FormModal accessibility', () => {
         renderModal(true, () => undefined)
         const dialog = container.querySelector('[role=dialog]') as HTMLElement
         const inner = dialog.querySelector('button') as HTMLButtonElement
-        inner.focus()
+        act(() => inner.focus())
         expect(document.activeElement).toBe(inner)
         // Parent state updates recreate onClose every render: focus must stay.
         renderModal(true, () => undefined)
@@ -162,7 +164,8 @@ describe('FormModal dirty guard', () => {
     }
 
     function open(props: Record<string, unknown> = {}, cancel = false) {
-        act(() => root.render(createElement(FormModal, { isOpen: true, title: 'Title', onClose, ...props }, createElement(Form, { cancel }))))
+        act(() => root.render(createElement(MantineProvider, null,
+            createElement(FormModal, { isOpen: true, title: 'Title', onClose, ...props }, createElement(Form, { cancel })))))
     }
 
     /** What a user does: press a key in the field, then the value changes. */

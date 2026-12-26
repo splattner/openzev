@@ -336,7 +336,7 @@ section keeps Liberation Sans via `qrbill` (§15.1).
 | Role | Size | Treatment |
 |---|---|---|
 | Page title | `--font-size-28`, `--font-size-24` at ≤640px | 700, `-0.025em` tracking, `--text-heading` |
-| Page description | `--font-size-15` | Muted, up to 76ch |
+| Page description | `--font-size-15` | `--text-body`, up to 76ch |
 | Page kicker | `--font-size-11` | 650, `0.1em` tracking, uppercase, `--accent-rule` |
 | Form dialog title | `--font-size-18` | 650 |
 | Sheet title | `--font-size-16` | 650, `--text-heading` |
@@ -890,6 +890,9 @@ API contracts unchanged.
   draws neither, so the page shows one line: the tab strip's hairline with
   the active tab's `--accent-rule` underline. The templates hub keeps its two
   tab rows.
+- For contrast on the canvas, use `--text-body` for header descriptions, scope
+  notes, `.content-main > .page-stack > .muted`, inactive tabs, invoice review
+  evidence and the progress, issue and meter-type legends.
 - Scope line as community switch: with `communitySwitch`, `PageHeader`
   renders the eyebrow through `CommunitySwitcher`. With more than one
   community it is a button (`.community-switch`) with a building icon,

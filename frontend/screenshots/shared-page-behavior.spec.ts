@@ -12,21 +12,34 @@ function periodResponse(page: Page, endpoint: string, [from, to]: [string, strin
   }).then(response => response.finished())
 }
 
+test('keyboard focus reveals the translated period step labels', async ({ page }) => {
+  const errors = await mockApi(page, { populated: true })
+  await page.goto('/dashboard')
+  const trigger = page.locator('.period-selector-trigger')
+  for (const [key, name] of [['Shift+Tab', 'Previous period'], ['Tab', 'Next period']]) {
+    await trigger.focus()
+    await page.keyboard.press(key)
+    await expect(page.getByRole('button', { name, exact: true })).toBeFocused()
+    await expect(page.locator('.action-tooltip')).toHaveText(name)
+  }
+  expect(errors).toEqual([])
+})
+
 test('dashboard custom period links survive reload/back and edits retain query/hash', async ({ page }, testInfo) => {
   const state = { period: ['2026-02-12', '2026-03-14'] } satisfies ApiState
   const errors = await mockApi(page, state)
   const first = '/dashboard?period_start=2026-02-12&period_end=2026-03-14&source=bookmark#balance'
   const summary = () => periodResponse(page, '/dashboard-summary/', state.period, { zev_id: '42' })
   await Promise.all([summary(), page.goto(first)])
-  await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 → 14.03.2026')
+  await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 – 14.03.2026')
   await Promise.all([summary(), page.reload()])
-  await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 → 14.03.2026')
+  await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 – 14.03.2026')
   state.period = ['2026-04-01', '2026-04-30']
   await Promise.all([summary(), page.goto('/dashboard?period_start=2026-04-01&period_end=2026-04-30')])
-  await expect(page.locator('.period-selector-range')).toHaveText('01.04.2026 → 30.04.2026')
+  await expect(page.locator('.period-selector-range')).toHaveText('01.04.2026 – 30.04.2026')
   state.period = ['2026-02-12', '2026-03-14']
   await Promise.all([summary(), page.goBack()])
-  await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 → 14.03.2026')
+  await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 – 14.03.2026')
   await page.locator('.period-selector-trigger').click()
   state.period = ['2026-10-01', '2026-10-31']
   await Promise.all([summary(), page.getByRole('button', { name: 'Current period', exact: true }).click()])
@@ -50,7 +63,7 @@ test('legacy chart links resolve their meter before requesting data and survive 
   await Promise.all([readings(), page.goto(link)])
   const meter = page.getByRole('combobox', { name: 'Metering Point *', exact: true })
   await expect(meter).toHaveValue('mp42')
-  await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 → 14.03.2026')
+  await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 – 14.03.2026')
   await page.getByRole('tab', { name: 'Data Quality', exact: true }).click()
   await expect(page).toHaveURL(/\/metering\/quality\?from=2026-02-12&to=2026-03-14&metering_point=mp42&quality_severity=red#readings$/)
   await Promise.all([readings(), page.getByRole('tab', { name: 'Charts', exact: true }).click()])
@@ -66,7 +79,7 @@ test('legacy chart links resolve their meter before requesting data and survive 
   expect(url.hash).toBe('#readings')
   await Promise.all([readings(), page.reload()])
   await expect(meter).toHaveValue('mp42')
-  await expect(page.locator('.period-selector-range')).toHaveText('01.10.2026 → 31.10.2026')
+  await expect(page.locator('.period-selector-range')).toHaveText('01.10.2026 – 31.10.2026')
   expect(errors).toEqual([])
 })
 
@@ -89,12 +102,12 @@ test('invoices await interval data and keep historical periods below the aligned
   release()
   const invoiceRows = page.locator('.invoice-rows tbody tr')
   await expect(invoiceRows).toHaveCount(1)
-  await expect(page.locator('.period-selector-range')).toHaveText('15.02.2026 → 28.02.2026')
+  await expect(page.locator('.period-selector-range')).toHaveText('15.02.2026 – 28.02.2026')
   await expect(page.getByRole('button', { name: 'Previous period', exact: true })).toBeDisabled()
   await page.getByRole('tab', { name: 'Emails', exact: true }).click()
   expect(new URL(page.url()).hash).toBe('#invoices')
   await page.getByRole('tab', { name: 'Invoices', exact: true }).click()
-  await expect(page.locator('.period-selector-range')).toHaveText('15.02.2026 → 28.02.2026')
+  await expect(page.locator('.period-selector-range')).toHaveText('15.02.2026 – 28.02.2026')
   await expect(page.locator('main h1')).toHaveCount(1)
   for (const width of [1440, 400]) {
     await page.setViewportSize({ width, height: 900 })
@@ -121,7 +134,7 @@ test('scope switches clear invalid meters and participants before their next req
   // The unavailable meter is cleared; the chart falls back to the new community's total.
   await expect.poll(() => new URL(page.url()).searchParams.has('metering_point')).toBe(false)
   await expect(meter).toHaveValue('__zev_total__')
-  await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 → 14.03.2026')
+  await expect(page.locator('.period-selector-range')).toHaveText('12.02.2026 – 14.03.2026')
   expect(new URL(page.url()).hash).toBe('#readings')
 
   state.preferred = '42'
@@ -137,7 +150,7 @@ test('scope switches clear invalid meters and participants before their next req
   await page.getByRole('menuitem', { name: 'Other ZEV' }).click()
   await expect(participant.getByRole('radio', { name: 'All participants' })).toBeChecked()
   await expect(selected).toHaveCount(0)
-  await expect(page.locator('.period-selector-range')).toHaveText('01.10.2026 → 31.10.2026')
+  await expect(page.locator('.period-selector-range')).toHaveText('01.10.2026 – 31.10.2026')
   await expect(page.locator('main .eyebrow').first()).toHaveText('Other ZEV')
   expect(new URL(page.url()).hash).toBe('#balance')
   await page.waitForLoadState('networkidle')
