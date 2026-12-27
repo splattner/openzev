@@ -2202,6 +2202,7 @@ export const en = {
                 internalEnergyPriceModePercentage: '% of retail',
                 internalEnergyPriceComputed: '= {{value}}/kWh',
                 negativePrice: 'This calculator cannot estimate negative prices. Enter non-negative planning values to see results.',
+                priceTooHigh: 'Lower the price or percentage so each price stays below 1,000 CHF/kWh.',
                 internalEnergyPriceHint: 'What consumers pay the producer for local energy inside the vZEV.',
                 costsTitle: 'Costs & assumptions',
                 annualOpex: 'Annual operating cost (CHF)',

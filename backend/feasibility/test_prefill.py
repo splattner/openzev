@@ -2,15 +2,18 @@
 import random
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 
 from accounts.models import VatRate
 from allocation.errors import InvalidAllocationInputError
 from allocation.split import local_pool_kwh
+from allocation.validity import period_start_dt, period_window
 from metering.models import MeterReading, ReadingDirection
-from tariffs.models import BillingMode, EnergyType, PeriodType, TariffCategory
+from tariffs.models import BillingMode, EnergyType, FeedInRole, PeriodType, TariffCategory
 from testing import factories
+from testing.feed_in import make_source
 from testing.helpers import clear_vat_rates
 from zev.models import MeteringPointType, VatMode
 
@@ -417,6 +420,128 @@ class TestTariffPrefill:
 
         prefill = build_prefill(zev)
         assert prefill.retail_price_chf_per_kwh is None
+
+
+class TestDynamicTariffPrefill:
+    def _dynamic(self, zev, energy_type, **fields):
+        source = make_source(url="https://example.invalid/prices", tariff_type=energy_type)
+        factories.TariffFactory(zev=zev, energy_type=energy_type, dynamic_source=source, **fields)
+        return source
+
+    def _price_first_hour(self, source, first_quarter, remaining_quarters):
+        start = period_start_dt(date.today())
+        quarter = start + timedelta(minutes=15)
+        source.points.create(valid_from=start, valid_to=quarter, price_chf_per_kwh=Decimal(first_quarter))
+        source.points.create(
+            valid_from=quarter, valid_to=start + timedelta(hours=1), price_chf_per_kwh=Decimal(remaining_quarters),
+        )
+
+    def test_partial_grid_average_includes_fees_and_supplies_both_percentages(self):
+        clear_vat_rates()
+        VatRate.objects.create(rate=Decimal("0.0810"), valid_from=date(2020, 1, 1))
+        zev = factories.ZevFactory(vat_mode=VatMode.INCLUSIVE)
+        factories.flat_tariff(zev, energy_type=EnergyType.GRID, price="0.05005")
+        source = self._dynamic(zev, EnergyType.GRID, category=TariffCategory.GRID_FEES)
+        self._price_first_hour(source, "0.10", "0.30")
+        factories.percentage_tariff(zev, energy_type=EnergyType.GRID, percentage="10")
+        factories.flat_tariff(zev, price="0.01")
+        factories.percentage_tariff(zev, category=TariffCategory.ENERGY, percentage="60")
+
+        prefill = build_prefill(zev)
+
+        # (0.05005 + 0.25) × 1.081 = 0.32435405. Round only after applying each percentage.
+        assert prefill.retail_price_chf_per_kwh == Decimal("0.35679")
+        assert prefill.internal_energy_price_chf_per_kwh == Decimal("0.20461")
+
+    def test_missing_grid_price_withholds_dependent_estimates(self):
+        zev = factories.ZevFactory()
+        factories.flat_tariff(zev, energy_type=EnergyType.GRID)
+        self._dynamic(zev, EnergyType.GRID, category=TariffCategory.GRID_FEES)
+        factories.flat_tariff(zev, price="0.01")
+        factories.percentage_tariff(zev, category=TariffCategory.ENERGY, percentage="60")
+        factories.flat_tariff(zev, energy_type=EnergyType.FEED_IN, price="0.08")
+
+        prefill = build_prefill(zev)
+
+        assert prefill.retail_price_chf_per_kwh is None
+        assert prefill.internal_energy_price_chf_per_kwh is None
+        assert prefill.feed_in_price_chf_per_kwh == Decimal("0.08")
+
+    def test_zero_percent_local_price_needs_no_grid_average(self):
+        zev = factories.ZevFactory()
+        self._dynamic(zev, EnergyType.GRID)
+        local = factories.TariffFactory(zev=zev, billing_mode=BillingMode.PERCENTAGE_OF_ENERGY)
+        assert build_prefill(zev).internal_energy_price_chf_per_kwh is None
+
+        factories.TariffPeriodFactory(tariff=local, price_chf_per_kwh=None, percentage=Decimal("0"))
+        prefill = build_prefill(zev)
+        assert prefill.retail_price_chf_per_kwh is None
+        assert prefill.internal_energy_price_chf_per_kwh == Decimal("0")
+
+    def test_rounded_percentage_still_requires_a_grid_price(self):
+        zev = factories.ZevFactory()
+        self._dynamic(zev, EnergyType.GRID)
+        local = factories.TariffFactory(zev=zev, billing_mode=BillingMode.PERCENTAGE_OF_ENERGY)
+        # The annual average rounds to 0.00%, but the first four months need a price.
+        for months, percentage in [("1,2,3,4", "0.01"), ("5,6,7,8,9,10,11,12", "0")]:
+            local.periods.create(months=months, percentage=Decimal(percentage))
+
+        assert build_prefill(zev).internal_energy_price_chf_per_kwh is None
+
+    @pytest.mark.parametrize("mode", [BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY])
+    def test_dynamic_add_on_needs_a_priced_feed_in_base(self, mode):
+        zev = factories.ZevFactory()
+        factories.TariffFactory(zev=zev, energy_type=EnergyType.FEED_IN, billing_mode=mode)
+        add_on = self._dynamic(zev, EnergyType.FEED_IN, feed_in_role=FeedInRole.ADD_ON)
+        self._price_first_hour(add_on, "0.01", "0.01")
+
+        assert build_prefill(zev).feed_in_price_chf_per_kwh is None
+
+    def test_feed_in_percentage_and_dynamic_add_on_need_the_grid_base(self):
+        zev = factories.ZevFactory()
+        grid = self._dynamic(zev, EnergyType.GRID)
+        add_on = self._dynamic(zev, EnergyType.FEED_IN, feed_in_role=FeedInRole.ADD_ON)
+        factories.percentage_tariff(
+            zev, energy_type=EnergyType.FEED_IN, category=TariffCategory.ENERGY, percentage="30",
+        )
+        self._price_first_hour(add_on, "0.01", "0.01")
+        assert build_prefill(zev).feed_in_price_chf_per_kwh is None
+
+        self._price_first_hour(grid, "0.30", "0.30")
+        factories.percentage_tariff(zev, energy_type=EnergyType.GRID, percentage="10")
+        assert build_prefill(zev).feed_in_price_chf_per_kwh == Decimal("0.10000")
+
+    def test_feed_in_requires_the_dynamic_component_and_floors_each_interval(self):
+        zev = factories.ZevFactory(vat_mode=VatMode.INCLUSIVE)
+        factories.flat_tariff(zev, energy_type=EnergyType.FEED_IN, price="0.01")
+        source = self._dynamic(zev, EnergyType.FEED_IN, minimum_price_chf_per_kwh=Decimal("0.08"))
+        assert build_prefill(zev).feed_in_price_chf_per_kwh is None
+
+        self._price_first_hour(source, "0.04", "0.12")
+
+        assert build_prefill(zev).feed_in_price_chf_per_kwh == Decimal("0.12000")
+
+    @patch("feasibility.prefill.dt")
+    def test_zero_grid_average_and_fixed_share_coverage(self, clock):
+        zev = factories.ZevFactory()
+        today = date(2026, 7, 1)
+        clock.date.today.return_value = today
+        source = self._dynamic(zev, EnergyType.GRID, valid_from=today)
+        start, end = period_window(today, today)
+        first_hour = start + timedelta(hours=1)
+        source.points.create(valid_from=start, valid_to=first_hour, price_chf_per_kwh=Decimal("0"))
+        factories.flat_tariff(zev, energy_type=EnergyType.FEED_IN, price="0.08")
+        factories.TariffFactory(zev=zev, billing_mode=BillingMode.FIXED_SHARE, producer_share_percent=Decimal("50"))
+
+        prefill = build_prefill(zev)
+
+        assert prefill.retail_price_chf_per_kwh == Decimal("0.00000")
+        assert prefill.internal_energy_price_chf_per_kwh is None
+
+        source.points.create(valid_from=first_hour, valid_to=end, price_chf_per_kwh=Decimal("0"))
+        complete = build_prefill(zev)
+        assert complete.retail_price_chf_per_kwh == Decimal("0.00000")
+        assert complete.internal_energy_price_chf_per_kwh == Decimal("0.04000")
 
 
 class TestInclusiveVatTariffPrefill:

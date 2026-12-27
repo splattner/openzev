@@ -2193,6 +2193,7 @@ export const de = {
                 internalEnergyPriceModePercentage: '% des Netzstrompreises',
                 internalEnergyPriceComputed: '= {{value}}/kWh',
                 negativePrice: 'Der Rechner unterstützt keine negativen Preise. Für die Berechnung bitte Planwerte ab null eingeben.',
+                priceTooHigh: 'Preis oder Prozentsatz senken, damit alle Preise unter 1000 CHF/kWh liegen.',
                 internalEnergyPriceHint: 'Was Verbraucher dem Produzenten für lokale Energie innerhalb des vZEV zahlen.',
                 costsTitle: 'Kosten & Annahmen',
                 annualOpex: 'Jährliche Betriebskosten (CHF)',

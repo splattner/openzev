@@ -16,8 +16,8 @@ import {
     convertedInternalPriceForMode,
     defaultFeasibilityFormValues,
     feasibilityFormSchema,
-    hasNegativePrice,
     mapFormValuesToPayload,
+    priceRangeError,
     resolveAnnualProductionKwh,
     resolveInternalEnergyPriceChf,
     resolveParticipantTotals,
@@ -98,9 +98,8 @@ function FeasibilityCalculator() {
         return () => window.clearTimeout(timer)
     }, [watchedValues, form, mutate])
 
-    // A signed prefill is valid tariff data, but outside the planning model.
-    const negativePrice = hasNegativePrice(watchedValues)
-    const result = negativePrice ? undefined : mutation.data
+    const priceError = priceRangeError(watchedValues)
+    const result = priceError ? undefined : mutation.data
     const currentRatePct = Number(watchedValues.self_consumption_rate_pct) || 0
     const participantTotals = resolveParticipantTotals(watchedValues)
 
@@ -242,6 +241,7 @@ function FeasibilityCalculator() {
                         <span className="muted feasibility-hint">{t('pages.feasibility.form.internalEnergyPriceHint')}</span>
                     </label>
 
+                    {priceError && <Notice tone="error">{t(`pages.feasibility.form.${priceError}`)}</Notice>}
                     <h3>{t('pages.feasibility.form.costsTitle')}</h3>
                     <label>
                         <span>{t('pages.feasibility.form.annualOpex')}</span>
@@ -262,12 +262,11 @@ function FeasibilityCalculator() {
                 </form>
 
                 <div className="page-stack">
-                    {negativePrice && <Notice tone="error">{t('pages.feasibility.form.negativePrice')}</Notice>}
-                    {!negativePrice && mutation.isError && (
+                    {!priceError && mutation.isError && (
                         <Notice tone="error">{formatApiError(mutation.error, t('pages.feasibility.results.error'))}</Notice>
                     )}
 
-                    {!negativePrice && !result && !mutation.isError && (
+                    {!priceError && !result && !mutation.isError && (
                         <p className="muted">{t('pages.feasibility.results.calculating')}</p>
                     )}
 
