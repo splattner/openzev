@@ -26,8 +26,10 @@ from django.utils.text import slugify
 from django.views.decorators.debug import sensitive_variables
 from config.logging import Event
 from config.net import ProxyRequiredError, build_pinned_opener, resolve_destination
-from rest_framework import generics, status
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from drf_spectacular.utils import inline_serializer
+from rest_framework import generics, serializers, status
+from rest_framework.decorators import api_view, parser_classes, permission_classes, schema, throttle_classes
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from audit.models import AuditActionCategory, AuditEventStatus
@@ -37,8 +39,10 @@ from . import mfa
 from .api_keys import hash_secret
 from .cookies import (
     OAUTH_BINDING_COOKIE,
+    oauth_exchange_cookie_name,
     read_cookie,
     set_oauth_binding_cookie,
+    set_oauth_exchange_cookie,
 )
 from .jwt_utils import is_participant_link_session
 from .session_revocation import lock_current_session
@@ -53,7 +57,8 @@ from .models import (
     UserRole,
     oauth_url_has_verifier,
 )
-from .permissions import IsAdmin
+from .permissions import IsAdmin, SignInCsrf
+from .schema import RequiredJsonBody, sign_in_schema
 from .serializers import (
     OAuthProviderPublicSerializer,
     OAuthProviderSerializer,
@@ -384,11 +389,14 @@ def _start_authorization(
     return response
 
 
+@sign_in_schema(request={"application/json": {"type": "object", "example": {}}})
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@schema(RequiredJsonBody())
+@permission_classes([SignInCsrf])
+@parser_classes([JSONParser])
 @throttle_classes([AuthOAuthInitiateThrottle])
 def oauth_login_initiate(request, provider_slug: str):
-    """Return the provider authorization URL for a login flow."""
+    """Send an empty JSON object (``{}``) to get the provider authorization URL."""
     provider = get_object_or_404(OAuthProvider, name=provider_slug, enabled=True)
     return _start_authorization(provider)
 
@@ -707,19 +715,24 @@ def oauth_callback(request, provider_slug: str):
         user=user,
         metadata={"provider": provider_slug},
     )
-    return HttpResponseRedirect(f"{frontend_url}/oauth/callback?code={exchange_code}")
+    response = HttpResponseRedirect(f"{frontend_url}/oauth/callback?code={exchange_code}")
+    set_oauth_exchange_cookie(response, exchange_code, max_age=int(OAuthExchangeCode.TTL.total_seconds()))
+    return response
 
 
 # ── token exchange ────────────────────────────────────────────────────────────
 
+@sign_in_schema(request=inline_serializer("OAuthExchangeRequest", fields={"code": serializers.CharField()}))
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([SignInCsrf])
+@parser_classes([JSONParser])
 @throttle_classes([AuthOAuthExchangeThrottle])
 def oauth_token_exchange(request):
     """
     Exchange a short-lived OAuth exchange code for JWT tokens.
 
-    The frontend calls this after being redirected back from the OAuth callback.
+    Keep the signed HttpOnly cookie set by the provider callback. Exchange the code
+    in the same browser within 60 seconds, using its CSRF cookie and header.
     """
     code = request.data.get("code") if isinstance(request.data, dict) else None
     code = code.strip() if isinstance(code, str) else ""
@@ -732,6 +745,12 @@ def oauth_token_exchange(request):
         return Response({"detail": "Invalid or expired code."}, status=status.HTTP_400_BAD_REQUEST)
 
     invalid = Response({"detail": "Invalid or expired code."}, status=status.HTTP_400_BAD_REQUEST)
+    # The SPA auto-submits the URL code with its own CSRF token. Require
+    # proof that this browser also received the validated provider callback.
+    if request.get_signed_cookie(
+        oauth_exchange_cookie_name(code), default=None, max_age=int(OAuthExchangeCode.TTL.total_seconds()),
+    ) != "1":
+        return invalid
     code_hash = hash_secret(code)
     owner = OAuthExchangeCode.objects.filter(code_hash=code_hash).values("user_id").first()
     if owner is None:

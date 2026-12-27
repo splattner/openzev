@@ -83,7 +83,7 @@ export type LinkConsumeResult<T extends object = object> =
 
 /** Trade a one-time link for a session. Throws on an expired or used link. */
 export async function consumeMagicLink(token: string): Promise<LinkConsumeResult> {
-    const { data } = await api.post('/public/magic-link/consume/', { token })
+    const { data } = await api.post('/public/magic-link/consume/', { token }, { signIn: true })
     if (data?.mfa_required) {
         return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
     }
@@ -107,7 +107,7 @@ export async function consumeOnboardingLink(
     prefix: string,
     secret: string,
 ): Promise<LinkConsumeResult<OnboardingConsumeResult>> {
-    const { data } = await api.post('/public/onboarding/consume/', { prefix, s: secret })
+    const { data } = await api.post('/public/onboarding/consume/', { prefix, s: secret }, { signIn: true })
     if (data?.mfa_required) {
         return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
     }

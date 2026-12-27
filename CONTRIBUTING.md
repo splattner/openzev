@@ -103,10 +103,15 @@ celery -A config --quiet beat
 reviewed, typed `extra` fields for application logs. See the
 [logging contract](docs/specs/2026-09-observability-logging-and-metrics.md).
 
-Cookie sessions need the frontend and API to share an origin or a host. The
-`localhost:5173` → `localhost:8001` split works with `CORS_ALLOWED_ORIGINS` and
-`CSRF_TRUSTED_ORIGINS`; two different hostnames do not (JavaScript cannot read a
-cross-origin `csrftoken` cookie), so use a same-origin reverse proxy there.
+Prefer a same-origin proxy. A same-site split such as `localhost:5173` →
+`localhost:8001` needs the exact frontend origin in both `CORS_ALLOWED_ORIGINS`
+and `CSRF_TRUSTED_ORIGINS`. Cross-site requests cannot rely on the Lax cookies.
+
+For direct cookie sign-in, first GET `/api/v1/auth/csrf/` with a cookie jar.
+Keep the cookies, send the returned `csrfToken` in `X-CSRFToken`, and POST
+`application/json` to `/api/v1/auth/token/`. On HTTPS, include the actual
+`Origin` or a matching secure `Referer`. Successful sign-in rotates the token.
+Read the new cookie or bootstrap again before the next write.
 
 ## Checks before you open a pull request
 

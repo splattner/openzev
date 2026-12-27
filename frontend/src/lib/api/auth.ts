@@ -40,7 +40,7 @@ export type LoginResult =
   | { mfaRequired: true; mfaToken: string; methods: ('totp' | 'recovery_code')[] }
 
 export async function login(email: string, password: string): Promise<LoginResult> {
-  const { data } = await api.post('/auth/token/', { email, password })
+  const { data } = await api.post('/auth/token/', { email, password }, { signIn: true })
   if (data?.mfa_required) {
     return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
   }
@@ -50,7 +50,7 @@ export async function login(email: string, password: string): Promise<LoginResul
 /** Second step of a two-factor login: exchanges the challenge token from
  * login() plus a TOTP or recovery code for a session. */
 export async function submitMfaChallenge(mfaToken: string, code: string): Promise<void> {
-  await api.post('/auth/token/mfa/', { mfa_token: mfaToken, code })
+  await api.post('/auth/token/mfa/', { mfa_token: mfaToken, code }, { signIn: true })
 }
 
 export async function logout(): Promise<void> {
@@ -121,13 +121,13 @@ export async function removePasskey(id: string): Promise<void> {
 /** Options for navigator.credentials.get(). `email` only narrows the allowed
  * credentials as a hint; it is never required (discoverable credentials). */
 export async function passkeyAuthenticateBegin(email?: string): Promise<RequestOptionsJSON> {
-  const { data } = await api.post<RequestOptionsJSON>('/auth/passkeys/authenticate/begin/', email ? { email } : {})
+  const { data } = await api.post<RequestOptionsJSON>('/auth/passkeys/authenticate/begin/', email ? { email } : {}, { signIn: true })
   return data
 }
 
 /** Verifies the assertion and sets the session cookies — no password. */
 export async function passkeyAuthenticateComplete(credential: Record<string, unknown>): Promise<void> {
-  await api.post('/auth/passkeys/authenticate/complete/', { credential })
+  await api.post('/auth/passkeys/authenticate/complete/', { credential }, { signIn: true })
 }
 
 /** Admin-only: remove every second factor and recovery code for a user. */
@@ -290,7 +290,7 @@ export type VerificationPurpose = 'signup' | 'invitation'
 
 export async function verifyEmail(token: string): Promise<{ purpose: VerificationPurpose; challenge?: LinkChallenge }> {
   const { data } = await api.post<{ purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })>(
-    '/auth/verify-email/', { token },
+    '/auth/verify-email/', { token }, { signIn: true },
   )
   const purpose = data.purpose ?? 'signup'
   if (data.mfa_required) {
@@ -309,7 +309,7 @@ export async function fetchOAuthProviders(): Promise<OAuthProvider[]> {
 }
 
 export async function oauthLoginInitiate(providerSlug: string): Promise<OAuthLoginInitiateResponse> {
-  const { data } = await api.post<OAuthLoginInitiateResponse>(`/auth/oauth/login/${providerSlug}/`)
+  const { data } = await api.post<OAuthLoginInitiateResponse>(`/auth/oauth/login/${providerSlug}/`, {}, { signIn: true })
   return data
 }
 
@@ -319,7 +319,7 @@ export async function oauthLinkInitiate(providerSlug: string): Promise<OAuthLogi
 }
 
 export async function oauthTokenExchange(code: string): Promise<void> {
-  await api.post('/auth/oauth/token-exchange/', { code })
+  await api.post('/auth/oauth/token-exchange/', { code }, { signIn: true })
 }
 
 export async function fetchSocialAccounts(): Promise<SocialAccount[]> {

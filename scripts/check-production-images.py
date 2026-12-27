@@ -510,13 +510,21 @@ def main():
                                        referer=True, request_id=key)
                 body = json.dumps({"unused": "x" * 65536}).encode()
                 path = "/api/v1/public/magic-link/consume/"
+                check_private_response(name, path, 403, body=body)
+                status, headers, payload = request(name, "/api/v1/auth/csrf/")
+                assert status == 200 and headers.get_all("Cache-Control") == ["private, no-store"]
+                cookie = next(value for value in headers.get_all("Set-Cookie") if value.startswith("csrftoken="))
+                csrf = {
+                    "Origin": "https://localhost", "Cookie": cookie.split(";", 1)[0],
+                    "X-CSRFToken": json.loads(payload)["csrfToken"],
+                }
                 # Distinct addresses per component because they share Valkey.
                 client = f"192.0.2.{10 + len(containers)}"
                 other = f"192.0.2.{20 + len(containers)}"
-                check_private_response(name, path, 400, body=body, forwarded_for=client)
-                check_private_response(name, path, 429, body=b"{}", forwarded_for=f"198.51.100.7, {client}")
-                check_private_response(name, path, 400, body=b"{}", forwarded_for=other)
-                check_private_response(name, path, 301, body=b"{}", forwarded_for="invalid")
+                check_private_response(name, path, 400, body=body, extra_headers=csrf, forwarded_for=client)
+                check_private_response(name, path, 429, body=b"{}", extra_headers=csrf, forwarded_for=f"198.51.100.7, {client}")
+                check_private_response(name, path, 400, body=b"{}", extra_headers=csrf, forwarded_for=other)
+                check_private_response(name, path, 301, body=b"{}", extra_headers=csrf, forwarded_for="invalid")
             if component in ("backend", "fullstack"):
                 docker("exec", name, "test", "-S", "/tmp/gunicorn.ctl")
                 docker("exec", name, "python", "manage.py", "migrate", "--check")

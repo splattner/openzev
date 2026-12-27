@@ -310,12 +310,16 @@ All paths are under `/api/v1/auth/`.
 
 ### 5.1 Login
 
+All four POSTs use [JSON and pre-authentication CSRF](2026-03-community-and-access.md#51-jwt-authentication).
+The password step retains the CSRF secret while MFA is pending. Successful
+sign-in rotates it.
+
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
-| `token/` | POST | Public (empty permission classes) | Password step with [coded credential and rate-limit errors](2026-12-api-error-codes.md). Issues a session directly when the account has no factor. With one (TOTP or a passkey): returns `200` with `{"mfa_required": true, "mfa_token": "…", "methods": ["totp", "recovery_code"]}` (`["recovery_code"]` for a passkey-only account) and sets **no** auth cookies |
-| `token/mfa/` | POST | `AllowAny` | `{mfa_token, code}` → sets auth cookies, returns `{"detail": "Login successful."}`. `code` accepts a TOTP code or a recovery code. Rate-limited requests return 429, a TOTP code for an unreadable secret 503. |
-| `passkeys/authenticate/begin/` | POST | `AllowAny` | `{email?}` → WebAuthn `PublicKeyCredentialRequestOptions` with `userVerification: "required"`. A malformed `email` is ignored. Challenge cached 5 min |
-| `passkeys/authenticate/complete/` | POST | `AllowAny` | Verifies the assertion, **refusing one whose `uv` flag is false**, → sets auth cookies. **No password involved** (D1, ADR 0020) |
+| `token/` | POST | `SignInCsrf` | Password step with [coded credential and rate-limit errors](2026-12-api-error-codes.md). Issues a session directly when the account has no factor. With one (TOTP or a passkey): returns `200` with `{"mfa_required": true, "mfa_token": "…", "methods": ["totp", "recovery_code"]}` (`["recovery_code"]` for a passkey-only account) and sets **no** auth cookies |
+| `token/mfa/` | POST | `SignInCsrf` | `{mfa_token, code}` → sets auth cookies, returns `{"detail": "Login successful."}`. `code` accepts a TOTP code or a recovery code. Rate-limited requests return 429, a TOTP code for an unreadable secret 503. |
+| `passkeys/authenticate/begin/` | POST | `SignInCsrf` | `{email?}` → WebAuthn `PublicKeyCredentialRequestOptions` with `userVerification: "required"`. A malformed `email` is ignored. Challenge cached 5 min |
+| `passkeys/authenticate/complete/` | POST | `SignInCsrf` | Verifies the assertion, **refusing one whose `uv` flag is false**, → sets auth cookies. **No password involved** (D1, ADR 0020) |
 
 Successful exchanges follow the
 [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
@@ -875,8 +879,9 @@ are covered with the OAuth callback tests.
 | `test_missing_key_raises_mfa_not_configured` | Explicit exception, not a silent plaintext path |
 | `test_malformed_key_raises_mfa_key_invalid_without_the_key` | Still a `ValueError`, even next to a good key, and the key is not in the message |
 
-**`MfaThrottleTests`** (4 tests) covers the shared account limit for JSON tokens and upload
-filenames on `token/mfa/` and the per-IP fallback for invalid tokens and non-object bodies.
+**`MfaThrottleTests`** (4 tests) covers the shared account limit across IPs on
+`token/mfa/`, rejection of multipart uploads before charging that limit and the
+per-IP fallback for invalid tokens and non-object bodies.
 
 Expected new backend tests: **39**. Existing `accounts` and `audit` suites must pass unchanged —
 an account with no factor must behave exactly as it does today.

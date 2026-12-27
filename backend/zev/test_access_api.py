@@ -282,11 +282,11 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         self.assertEqual(response.status_code, 204)
         account.refresh_from_db()
         self.assertTrue(account.is_active)
-        self.assertEqual(APIClient().post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}).status_code, 400)
+        self.assertEqual(APIClient().post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}, format="json").status_code, 400)
         _url, onboarding = get_participant_onboarding_link(participant)
         client = APIClient()
         self.assertEqual(client.post(
-            "/api/v1/public/onboarding/consume/", {"prefix": onboarding.prefix, "s": onboarding.secret},
+            "/api/v1/public/onboarding/consume/", {"prefix": onboarding.prefix, "s": onboarding.secret}, format="json",
         ).status_code, 200)
         self.assertEqual(client.get("/api/v1/auth/me/").status_code, 200)
 

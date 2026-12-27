@@ -1,6 +1,7 @@
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import generics, serializers, status
-from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
+from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes, throttle_classes
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, ValidationError
@@ -12,6 +13,8 @@ import pyotp
 from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.middleware.csrf import get_token
+from django.views.decorators.cache import never_cache
 from redis.exceptions import RedisError
 from django.db.models import Prefetch, Q
 from django.utils.text import slugify
@@ -72,7 +75,8 @@ from .cookies import (
     retire_legacy_jwts,
     set_auth_cookies,
 )
-from .permissions import IsAdmin
+from .permissions import IsAdmin, SignInCsrf
+from .schema import sign_in_schema
 from .sign_in import SignInMethod, complete_sign_in
 from .throttling import AuthLoginThrottle, AuthMfaThrottle, AuthRefreshThrottle, AuthRegisterThrottle, AuthVerifyThrottle, RegistrationUnavailable
 from audit.models import AuditActionCategory, AuditEventStatus
@@ -86,14 +90,25 @@ from invoices.email_context import build_verification_email_context
 logger = logging.getLogger(__name__)
 
 
+@extend_schema(responses={200: inline_serializer("CsrfToken", fields={"csrfToken": serializers.CharField()})})
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@never_cache
+def csrf_token(request):
+    """Bootstrap a masked X-CSRFToken for JSON sign-in, even before a session exists."""
+    return Response({"csrfToken": get_token(request)})
+
 
 class CustomTokenObtainPairView(TokenViewBase):
     """JWT login — sets httpOnly cookies and returns a minimal JSON body."""
     serializer_class = CustomTokenObtainPairSerializer
+    permission_classes = [SignInCsrf]
+    parser_classes = [JSONParser]
     throttle_classes = [AuthLoginThrottle]
 
-    @extend_schema(responses={
-        200: dict, 400: dict, 401: ApiErrorSerializer, 429: ApiErrorSerializer, 503: ApiErrorSerializer,
+    @sign_in_schema(responses={
+        200: dict, 400: dict, 401: ApiErrorSerializer, 403: dict, 415: dict, 429: ApiErrorSerializer, 503: ApiErrorSerializer,
     })
     def post(self, request, *args, **kwargs):
         # The serializer verifies the password without minting any tokens.
@@ -136,14 +151,15 @@ class CustomTokenObtainPairView(TokenViewBase):
 class TokenMfaView(APIView):
     """Exchange a first-factor challenge and TOTP/recovery code for a session."""
 
-    permission_classes = [AllowAny]
+    permission_classes = [SignInCsrf]
+    parser_classes = [JSONParser]
     throttle_classes = [AuthMfaThrottle]
 
-    @extend_schema(
+    @sign_in_schema(
         request=inline_serializer("MfaChallengeRequest", fields={
             "mfa_token": serializers.CharField(), "code": serializers.CharField(),
         }),
-        responses={200: dict, 400: dict, 429: ApiErrorSerializer, 503: ApiErrorSerializer},
+        responses={200: dict, 400: dict, 403: dict, 415: dict, 429: ApiErrorSerializer, 503: ApiErrorSerializer},
     )
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -1008,8 +1024,10 @@ def register(request):
     return response
 
 
+@sign_in_schema(request=inline_serializer("VerifyEmailRequest", fields={"token": serializers.CharField()}))
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([SignInCsrf])
+@parser_classes([JSONParser])
 @throttle_classes([AuthVerifyThrottle])
 def verify_email(request):
     """Consume a one-time verification token and return JWT tokens to auto-login the user.

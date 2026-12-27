@@ -23,7 +23,7 @@ from rest_framework.test import APIClient, APIRequestFactory
 from audit.models import AuditEvent, AuditEventStatus
 from config.logging import SafeFormatter
 from testing.factories import ParticipantFactory
-from testing.helpers import authenticate as auth, make_user
+from testing.helpers import authenticate as auth, bind_oauth_exchange, make_user
 
 from .mfa import LocalMfa
 from .models import EmailVerificationToken, MfaRecoveryCode, OAuthExchangeCode, TotpDevice, User, UserRole
@@ -79,7 +79,7 @@ class TotpEnrolmentTests(TestCase):
     def test_unconfirmed_device_does_not_gate_login(self):
         self.client.post(TOTP_DEVICE_URL)
 
-        resp = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+        resp = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
 
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn("mfa_required", resp.data)
@@ -214,7 +214,7 @@ class TotpLoginTests(TestCase):
     def test_password_login_returns_a_challenge_not_a_session(self):
         # A token minted and discarded would also leave the response cookie-free.
         with patch("accounts.jwt_utils.RefreshToken.for_user") as mint:
-            resp = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+            resp = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
 
         mint.assert_not_called()
         self.assertEqual(resp.status_code, 200)
@@ -225,11 +225,11 @@ class TotpLoginTests(TestCase):
         self.assertFalse(AuditEvent.objects.filter(action_type="auth.login").exists())
 
     def test_challenge_exchange_sets_cookies_and_audits(self):
-        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
         mfa_token = challenge.data["mfa_token"]
 
         with totp_step(self.secret, 1) as code:
-            resp = self.client.post(MFA_URL, {"mfa_token": mfa_token, "code": code})
+            resp = self.client.post(MFA_URL, {"mfa_token": mfa_token, "code": code}, format="json")
 
         self.assertEqual(resp.status_code, 200)
         self.assertIn("openzev_access", resp.cookies)
@@ -239,11 +239,11 @@ class TotpLoginTests(TestCase):
         self.assertEqual(event.actor_user_id, self.user.pk)
 
     def test_expired_challenge_is_refused(self):
-        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
         mfa_token = challenge.data["mfa_token"]
 
         with patch("accounts.mfa.MFA_CHALLENGE_TTL", timedelta(seconds=-1)), totp_step(self.secret, 2) as code:
-            resp = self.client.post(MFA_URL, {"mfa_token": mfa_token, "code": code})
+            resp = self.client.post(MFA_URL, {"mfa_token": mfa_token, "code": code}, format="json")
 
         self.assertEqual(resp.status_code, 400)
         event = AuditEvent.objects.get(action_type="auth.mfa.challenge_failed")
@@ -251,31 +251,31 @@ class TotpLoginTests(TestCase):
         self.assertEqual(event.metadata_json["reason"], "expired_challenge")
 
     def test_replayed_code_is_refused(self):
-        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
         mfa_token = challenge.data["mfa_token"]
         with totp_step(self.secret, 3) as code:
-            self.assertEqual(self.client.post(MFA_URL, {"mfa_token": mfa_token, "code": code}).status_code, 200)
+            self.assertEqual(self.client.post(MFA_URL, {"mfa_token": mfa_token, "code": code}, format="json").status_code, 200)
 
             # A fresh challenge (the first is not single-use — §5.1), same
             # step deliberately reused: this is what makes it a replay.
-            challenge2 = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
-            resp = self.client.post(MFA_URL, {"mfa_token": challenge2.data["mfa_token"], "code": code})
+            challenge2 = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
+            resp = self.client.post(MFA_URL, {"mfa_token": challenge2.data["mfa_token"], "code": code}, format="json")
 
         self.assertEqual(resp.status_code, 400)
         event = AuditEvent.objects.filter(action_type="auth.mfa.challenge_failed").latest("created_at")
         self.assertEqual(event.metadata_json["reason"], "replayed_code")
 
     def test_recovery_code_completes_the_challenge_once(self):
-        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
         recovery_code = self.recovery_codes[0]
 
-        first = self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": recovery_code})
+        first = self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": recovery_code}, format="json")
         self.assertEqual(first.status_code, 200)
         used_event = AuditEvent.objects.get(action_type="auth.mfa.recovery_used")
         self.assertEqual(used_event.metadata_json["remaining"], 9)
 
-        challenge2 = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
-        second = self.client.post(MFA_URL, {"mfa_token": challenge2.data["mfa_token"], "code": recovery_code})
+        challenge2 = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
+        second = self.client.post(MFA_URL, {"mfa_token": challenge2.data["mfa_token"], "code": recovery_code}, format="json")
         self.assertEqual(second.status_code, 400)
 
     def test_a_code_with_a_lone_surrogate_is_refused_and_audited(self):
@@ -291,14 +291,14 @@ class TotpLoginTests(TestCase):
     def test_account_without_a_factor_is_unaffected(self):
         plain_user = make_user("totp_login_plain", UserRole.USER)
 
-        resp = self.client.post(TOKEN_URL, {"username": plain_user.username, "password": "pass1234"})
+        resp = self.client.post(TOKEN_URL, {"username": plain_user.username, "password": "pass1234"}, format="json")
 
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn("mfa_required", resp.data)
         self.assertIn("openzev_access", resp.cookies)
 
     def test_challenge_token_cannot_authenticate_a_request(self):
-        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
         mfa_token = challenge.data["mfa_token"]
 
         bare_client = APIClient()
@@ -342,11 +342,11 @@ class UnreadableTotpSecretTests(TestCase):
         for step, (cause, keys) in enumerate(self.CAUSES.items(), start=1):
             with self.subTest(cause=cause), override_settings(MFA_ENCRYPTION_KEYS=keys):
                 client = APIClient()
-                challenge = client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+                challenge = client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
                 mfa_token = challenge.data["mfa_token"]
 
                 with totp_step(self.secret, step) as code, self.assertLogs("accounts.models", "ERROR") as logs:
-                    refused = client.post(MFA_URL, {"mfa_token": mfa_token, "code": code})
+                    refused = client.post(MFA_URL, {"mfa_token": mfa_token, "code": code}, format="json")
 
                 self.assert_reported(refused, logs, code="totp_unavailable", cause=cause)
                 self.assertNotIn("openzev_access", refused.cookies)
@@ -355,13 +355,13 @@ class UnreadableTotpSecretTests(TestCase):
                 self.assertEqual(event.target_id, str(self.user.pk))
                 self.assertEqual(event.metadata_json, {"reason": cause})
 
-                recovered = client.post(MFA_URL, {"mfa_token": mfa_token, "code": recovery_codes[step]})
+                recovered = client.post(MFA_URL, {"mfa_token": mfa_token, "code": recovery_codes[step]}, format="json")
                 self.assertEqual(recovered.status_code, 200)
                 self.assertIn("openzev_access", recovered.cookies)
 
     @override_settings(MFA_ENCRYPTION_KEYS=[])
     def test_a_request_without_a_valid_challenge_learns_nothing(self):
-        resp = APIClient().post(MFA_URL, {"mfa_token": "forged", "code": "123456"})
+        resp = APIClient().post(MFA_URL, {"mfa_token": "forged", "code": "123456"}, format="json")
 
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.data, {"detail": "Invalid or expired code."})
@@ -408,7 +408,7 @@ class MfaDoorTests(TestCase):
 
         token = magic_links.issue(self.user)
 
-        resp = self.client.post("/api/v1/public/magic-link/consume/", {"token": token.token})
+        resp = self.client.post("/api/v1/public/magic-link/consume/", {"token": token.token}, format="json")
 
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.data["mfa_required"])
@@ -424,7 +424,7 @@ class MfaDoorTests(TestCase):
 
         resp = self.client.post(
             "/api/v1/public/onboarding/consume/",
-            {"prefix": link.prefix, "s": link.secret},
+            {"prefix": link.prefix, "s": link.secret}, format="json",
         )
 
         self.assertEqual(resp.status_code, 200)
@@ -437,8 +437,9 @@ class MfaDoorTests(TestCase):
         """Door 4's default: the IdP owns authentication, so a session mints
         directly even though the account has a local TOTP factor."""
         exchange = OAuthExchangeCode.objects.create(user=self.user, code=secrets.token_urlsafe(32))
+        bind_oauth_exchange(self.client, exchange.code)
 
-        resp = self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": exchange.code})
+        resp = self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": exchange.code}, format="json")
 
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn("mfa_required", resp.data)
@@ -467,7 +468,7 @@ class MfaDoorTests(TestCase):
         )
         token = EmailVerificationToken.objects.create(user=pending, token="verify-token-123")
 
-        resp = self.client.post("/api/v1/auth/verify-email/", {"token": token.token})
+        resp = self.client.post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
 
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn("mfa_required", resp.data)
@@ -482,7 +483,7 @@ class MfaDoorTests(TestCase):
             user=self.user, token="verify-with-factor", purpose=EmailVerificationToken.Purpose.INVITATION,
         )
 
-        challenge = self.client.post("/api/v1/auth/verify-email/", {"token": token.token})
+        challenge = self.client.post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
 
         self.assertEqual(challenge.status_code, 200)
         self.assertEqual(challenge.data["purpose"], EmailVerificationToken.Purpose.INVITATION)
@@ -493,7 +494,7 @@ class MfaDoorTests(TestCase):
         self.assertFalse(AuditEvent.objects.filter(action_type="auth.login").exists())
 
         with patch("accounts.mfa.verify_mfa_code", return_value=(True, LocalMfa.TOTP, None)):
-            completed = self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": "123456"})
+            completed = self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": "123456"}, format="json")
 
         self.assertEqual(completed.status_code, 200)
         self.assertIn("openzev_access", completed.cookies)
@@ -549,11 +550,11 @@ class MfaThrottleTests(TestCase):
     def test_budget_is_per_account_not_per_ip(self):
         # Exhaust the budget for THIS account with wrong codes.
         for _ in range(2):
-            challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
-            self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": "000000"})
+            challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
+            self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": "000000"}, format="json")
 
-        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
-        throttled = self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": "000000"})
+        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
+        throttled = self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": "000000"}, format="json")
         self.assertEqual(throttled.status_code, 429)
         self.assertEqual(throttled.data["code"], "throttled")
         self.assertEqual(throttled.data["params"], {"wait_seconds": int(throttled["Retry-After"])})
@@ -568,14 +569,14 @@ class MfaThrottleTests(TestCase):
             other_client.post(TOTP_CONFIRM_URL, {"code": code})
         other_client.credentials()
 
-        other_challenge = other_client.post(TOKEN_URL, {"username": other.username, "password": "pass1234"})
+        other_challenge = other_client.post(TOKEN_URL, {"username": other.username, "password": "pass1234"}, format="json")
         with totp_step(other_secret, 1) as code:
-            resp = other_client.post(MFA_URL, {"mfa_token": other_challenge.data["mfa_token"], "code": code})
+            resp = other_client.post(MFA_URL, {"mfa_token": other_challenge.data["mfa_token"], "code": code}, format="json")
         self.assertEqual(resp.status_code, 200)
 
     @mock.patch.object(AuthMfaThrottle, "THROTTLE_RATES", {"auth_mfa": "1/hour"})
-    def test_file_and_json_tokens_share_the_account_limit(self):
-        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+    def test_only_json_can_spend_the_account_limit_across_ips(self):
+        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
         token = challenge.data["mfa_token"]
 
         upload = self.client.post(
@@ -584,8 +585,12 @@ class MfaThrottleTests(TestCase):
             format="multipart",
             REMOTE_ADDR="203.0.113.1",
         )
-        self.assertEqual(upload.status_code, 400)
+        self.assertEqual(upload.status_code, 415)
 
+        first = self.client.post(
+            MFA_URL, {"mfa_token": token, "code": "invalid"}, format="json", REMOTE_ADDR="203.0.113.1",
+        )
+        self.assertEqual(first.status_code, 400)
         retry = self.client.post(
             MFA_URL, {"mfa_token": token, "code": "invalid"}, format="json", REMOTE_ADDR="203.0.113.2",
         )

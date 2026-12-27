@@ -180,7 +180,7 @@ link request still returns 202 unless throttled, but sends no mail (§5.3).
 | `/api/v1/public/invoices/<prefix>/pdf/` | GET | `AllowAny` | Tier 1: its stored PDF |
 | `/api/v1/public/invoices/<prefix>/charts/` | GET | `AllowAny` | Tier 1: its three figures |
 | `/api/v1/public/magic-link/request/` | POST | `AllowAny` | Tier 2: email a link |
-| `/api/v1/public/magic-link/consume/` | POST | `AllowAny` | Tier 2: mint a session |
+| `/api/v1/public/magic-link/consume/` | POST | `SignInCsrf` | Tier 2 sign-in |
 
 Routed under a new `public/` prefix so that "unauthenticated by design" is
 visible in the URL and greppable in the router, rather than a property you learn
@@ -317,6 +317,8 @@ per-IP limit. Exceeding either limit returns 429.
 ### 5.4 Tier 2 — consume
 
 `POST /api/v1/public/magic-link/consume/` with `{"token": "..."}`.
+The [JSON and pre-authentication CSRF checks](2026-03-community-and-access.md#51-jwt-authentication)
+run before spending the link, including in a new browser.
 
 Marks `consumed_at`, issues the normal auth cookies via the same helper
 `verify_email` uses, and returns `{"detail": "Signed in."}` or an MFA challenge.

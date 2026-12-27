@@ -35,6 +35,7 @@ function mockSignedOutSession() {
     const mock = new MockAdapter(api, { onNoMatch: 'throwException' })
     cleanups.push(() => mock.restore())
     mock.onGet('/auth/me/').reply(401)
+    mock.onGet('/auth/csrf/').reply(200, { csrfToken: 'masked' })
     mock.onPost('/auth/token/refresh/').reply(401)
     return mock
 }

@@ -433,7 +433,7 @@ class PasskeyGatesThePasswordRouteTests(TestCase):
 
         token = magic_links.issue(self.user)
 
-        resp = self.client.post("/api/v1/public/magic-link/consume/", {"token": token.token})
+        resp = self.client.post("/api/v1/public/magic-link/consume/", {"token": token.token}, format="json")
 
         self.assertTrue(resp.data["mfa_required"])
         self.assertEqual(resp.data["methods"], ["recovery_code"])

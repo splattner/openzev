@@ -6,6 +6,38 @@ telling a reader nothing about how to authenticate against it.
 """
 
 from drf_spectacular.extensions import OpenApiAuthenticationExtension
+from drf_spectacular.openapi import AutoSchema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+
+
+
+class RequiredJsonBody(AutoSchema):
+    """Initiation accepts {}, but clients still need to send JSON."""
+
+    def get_operation(self, *args, **kwargs):
+        operation = super().get_operation(*args, **kwargs)
+        if operation and "requestBody" in operation:
+            operation["requestBody"]["required"] = True
+        return operation
+
+
+
+def sign_in_schema(**kwargs):
+    """SignInCsrf allows anonymous callers, with the bootstrap cookie and header."""
+    return extend_schema(
+        auth=[],
+        parameters=[
+            OpenApiParameter(
+                "csrftoken", location=OpenApiParameter.COOKIE, required=True,
+                description="Retain the cookie from GET /api/v1/auth/csrf/.",
+            ),
+            OpenApiParameter(
+                "X-CSRFToken", location=OpenApiParameter.HEADER, required=True,
+                description="Send the csrfToken returned by GET /api/v1/auth/csrf/.",
+            ),
+        ],
+        **kwargs,
+    )
 
 
 class ApiKeyAuthenticationScheme(OpenApiAuthenticationExtension):

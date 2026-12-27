@@ -194,7 +194,7 @@ class ImpersonationCookieRoundTripTests(TestCase):
         self.target = make_user("ck_target", UserRole.USER)
 
     def _login_as_admin(self):
-        resp = self.client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"})
+        resp = self.client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"}, format="json")
         self.assertEqual(resp.status_code, 200)
         self.assertIn(ACCESS_COOKIE, resp.cookies)
         return resp.cookies[ACCESS_COOKIE].value, resp.cookies[REFRESH_COOKIE].value
@@ -263,7 +263,7 @@ class ImpersonationCookieRoundTripTests(TestCase):
 
     def test_invalid_parked_refresh_ends_only_the_browser_session(self):
         target_client = APIClient()
-        target_client.post(TOKEN, {"username": self.target.username, "password": "pass1234"})
+        target_client.post(TOKEN, {"username": self.target.username, "password": "pass1234"}, format="json")
         for invalid in ("missing", "expired", "malformed"):
             with self.subTest(refresh=invalid):
                 self._login_as_admin()
@@ -409,7 +409,7 @@ class StopImpersonationAuditTests(TestCase):
         self.target = make_user("end_target", UserRole.USER)
 
     def test_ending_a_session_is_recorded_against_the_impersonated_user(self):
-        self.client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"})
+        self.client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"}, format="json")
         self.client.post(impersonate_url(self.target.pk))
         AuditEvent.objects.all().delete()
 
@@ -426,7 +426,7 @@ class StopImpersonationAuditTests(TestCase):
     def test_the_admin_behind_the_session_is_recoverable(self):
         """request.user is the impersonated user by this point, so the only
         record of who was driving is the claim stamped on the token."""
-        self.client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"})
+        self.client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"}, format="json")
         self.client.post(impersonate_url(self.target.pk))
         AuditEvent.objects.all().delete()
 
@@ -535,7 +535,7 @@ class ImpersonationCredentialIssuerTests(TestCase):
     def test_the_session_can_still_refresh_and_end_itself(self):
         client = APIClient()
         self.assertEqual(
-            client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"}).status_code, 200,
+            client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"}, format="json").status_code, 200,
         )
         self.assertEqual(client.post(impersonate_url(self.target.pk)).status_code, 200)
 
@@ -548,7 +548,7 @@ class ImpersonationCredentialIssuerTests(TestCase):
     def test_the_cookie_session_is_limited_the_same_way(self):
         client = APIClient()
         self.assertEqual(
-            client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"}).status_code, 200,
+            client.post(TOKEN, {"username": self.admin.username, "password": "pass1234"}, format="json").status_code, 200,
         )
         self.assertEqual(client.post(impersonate_url(self.target.pk)).status_code, 200)
 

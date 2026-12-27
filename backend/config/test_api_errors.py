@@ -61,3 +61,33 @@ def test_openapi_documents_coded_auth_errors(db):
             fields = envelope["properties"]
             assert fields["code"]["type"] == fields["detail"]["type"] == "string"
             assert fields["params"]["type"] == "object"
+
+
+def test_openapi_documents_anonymous_sign_in_csrf(db):
+    schema = SchemaGenerator().get_schema(public=True)
+    paths = schema["paths"]
+    assert "200" in paths["/api/v1/auth/csrf/"]["get"]["responses"]
+    for path, fields in {
+        "auth/token/": {"email", "password"},
+        "auth/token/mfa/": {"mfa_token", "code"},
+        "auth/verify-email/": {"token"},
+        "auth/passkeys/authenticate/begin/": {"email"},
+        "auth/passkeys/authenticate/complete/": {"credential"},
+        "auth/oauth/login/{provider_slug}/": set(),
+        "auth/oauth/token-exchange/": {"code"},
+        "public/magic-link/consume/": {"token"},
+        "public/onboarding/consume/": {"prefix", "s"},
+    }.items():
+        operation = paths["/api/v1/" + path]["post"]
+        assert not operation.get("security")
+        required = {(p["in"], p["name"]) for p in operation["parameters"] if p.get("required")}
+        assert {("cookie", "csrftoken"), ("header", "X-CSRFToken")} <= required
+        assert operation["requestBody"]["required"] is True
+        content = operation["requestBody"]["content"]
+        assert set(content) == {"application/json"}
+        body = content["application/json"]["schema"]
+        if "$ref" in body:
+            body = schema["components"]["schemas"][body["$ref"].split("/")[-1]]
+        assert body["type"] == "object"
+        assert fields <= set(body.get("properties", {}))
+    assert "cookie" in paths["/api/v1/auth/oauth/token-exchange/"]["post"]["description"]

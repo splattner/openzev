@@ -18,7 +18,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
-from testing.helpers import authenticate as auth, make_user
+from testing.helpers import authenticate as auth, bind_oauth_exchange, make_user
 
 from . import password_reset
 from .models import EmailVerificationToken, OAuthExchangeCode, TotpDevice, User, UserRole
@@ -69,7 +69,7 @@ class VerifyEmailRecoveryTests(TransactionTestCase):
                 verify_url = "/api/v1/auth/verify-email/"
                 browser = APIClient(raise_request_exception=False)
                 with mock.patch("accounts.sign_in.record_audit_event", side_effect=DatabaseError("audit unavailable")):
-                    failed = browser.post(verify_url, {"token": token.token})
+                    failed = browser.post(verify_url, {"token": token.token}, format="json")
 
                 self.assertEqual(failed.status_code, 500)
                 self.assertNotIn("openzev_access", failed.cookies)
@@ -82,7 +82,7 @@ class VerifyEmailRecoveryTests(TransactionTestCase):
                 self.assertIsNone(user.last_login)
                 self.assertTrue(AuditEvent.objects.filter(action_type="email.verify", actor_user=user).exists())
                 self.assertFalse(AuditEvent.objects.filter(action_type="auth.login", actor_user=user).exists())
-                self.assertEqual(browser.post(verify_url, {"token": token.token}).status_code, 400)
+                self.assertEqual(browser.post(verify_url, {"token": token.token}, format="json").status_code, 400)
 
                 self.assertEqual(browser.post(REQUEST_URL, {"email": user.email}).status_code, 202)
                 self.assertEqual(mail.outbox[-1].to, [user.email])
@@ -90,7 +90,7 @@ class VerifyEmailRecoveryTests(TransactionTestCase):
                 self.assertEqual(browser.post(CONFIRM_URL, {
                     "token": reset_token, "new_password": NEW_PASSWORD,
                 }).status_code, 200)
-                login = browser.post(TOKEN_URL, {"email": user.email, "password": NEW_PASSWORD})
+                login = browser.post(TOKEN_URL, {"email": user.email, "password": NEW_PASSWORD}, format="json")
                 self.assertEqual(login.status_code, 200)
                 self.assertIn("openzev_access", login.cookies)
                 user.refresh_from_db()
@@ -195,7 +195,7 @@ class PasswordResetConfirmTests(PasswordResetBase):
         self.assertEqual(self.confirm(token).status_code, 200)
         self.user.refresh_from_db()
         self.assertFalse(self.user.password_from_participant_link)
-        login = self.client.post(TOKEN_URL, {"username": self.user.username, "password": NEW_PASSWORD})
+        login = self.client.post(TOKEN_URL, {"username": self.user.username, "password": NEW_PASSWORD}, format="json")
         self.assertEqual(login.status_code, 200)
         from .jwt_utils import is_participant_link_session
         from rest_framework_simplejwt.tokens import AccessToken
@@ -204,6 +204,7 @@ class PasswordResetConfirmTests(PasswordResetBase):
 
     def test_recovery_discards_pending_oauth_exchange_codes(self):
         code = OAuthExchangeCode.objects.create(user=self.user, code="before-mailbox-recovery")
+        bind_oauth_exchange(self.client, code.code)
         self.assertEqual(self.confirm(self.issue()).status_code, 200)
         self.assertFalse(OAuthExchangeCode.objects.filter(pk=code.pk).exists())
         response = self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": code.code}, format="json")
@@ -350,7 +351,7 @@ class PasswordResetConfirmTests(PasswordResetBase):
 
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.cookies)
-        old_link = APIClient().post("/api/v1/public/magic-link/consume/", {"token": link.token})
+        old_link = APIClient().post("/api/v1/public/magic-link/consume/", {"token": link.token}, format="json")
         self.assertEqual(old_link.status_code, 400)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(NEW_PASSWORD))
@@ -413,7 +414,7 @@ class PasswordResetKeepsMfaTests(PasswordResetBase):
         self.assertEqual(self.confirm(self.issue()).status_code, 200)
 
         self.assertTrue(TotpDevice.objects.filter(user=self.user, confirmed_at__isnull=False).exists())
-        login = self.client.post(TOKEN_URL, {"username": self.user.username, "password": NEW_PASSWORD})
+        login = self.client.post(TOKEN_URL, {"username": self.user.username, "password": NEW_PASSWORD}, format="json")
         self.assertEqual(login.status_code, 200)
         self.assertTrue(login.json().get("mfa_required"))
         self.assertNotIn("openzev_access", login.cookies)

@@ -17,6 +17,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from accounts.models import OAuthExchangeCode
 from audit.models import AuditEvent
 from testing.factories import ParticipantUserFactory
+from testing.helpers import bind_oauth_exchange
 
 pytestmark = pytest.mark.django_db
 
@@ -79,6 +80,7 @@ def test_oauth_token_exchange_sets_cookies_and_consumes_code_once():
     user = ParticipantUserFactory()
     exchange_code = OAuthExchangeCode.objects.create(code="one-time-code", user=user)
     client = APIClient()
+    bind_oauth_exchange(client, exchange_code.code)
 
     response = client.post("/api/v1/auth/oauth/token-exchange/", {"code": exchange_code.code}, format="json")
 
@@ -102,6 +104,7 @@ def test_oauth_token_exchange_stamps_last_login():
     assert user.last_login is None
     exchange_code = OAuthExchangeCode.objects.create(code="last-login-code", user=user)
     client = APIClient()
+    bind_oauth_exchange(client, exchange_code.code)
 
     client.post("/api/v1/auth/oauth/token-exchange/", {"code": exchange_code.code}, format="json")
 
@@ -115,6 +118,7 @@ def test_oauth_exchange_can_retry_after_sign_in_audit_failure():
     code = OAuthExchangeCode.objects.create(code="retryable-exchange", user=user)
     url = "/api/v1/auth/oauth/token-exchange/"
     client = APIClient(raise_request_exception=False)
+    bind_oauth_exchange(client, code.code)
 
     with patch("accounts.sign_in.record_audit_event", side_effect=DatabaseError("audit unavailable")) as audit:
         failed = client.post(url, {"code": code.code}, format="json")
@@ -145,6 +149,7 @@ def test_oauth_token_exchange_rejects_expired_code_and_deletes_it():
     exchange_code = OAuthExchangeCode.objects.create(code="expired-code", user=user)
     OAuthExchangeCode.objects.filter(pk=exchange_code.pk).update(created_at=timezone.now() - timedelta(seconds=61))
     client = APIClient()
+    bind_oauth_exchange(client, exchange_code.code)
 
     response = client.post("/api/v1/auth/oauth/token-exchange/", {"code": exchange_code.code}, format="json")
 

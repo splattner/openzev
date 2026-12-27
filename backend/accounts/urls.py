@@ -2,7 +2,7 @@ from django.urls import path
 from .views import (
     AdminApiKeyDetailView, AdminApiKeyListView,
     ApiKeyDetailView, ApiKeyListCreateView,
-    CustomTokenObtainPairView, CookieTokenRefreshView, TokenMfaView, logout_view,
+    CustomTokenObtainPairView, CookieTokenRefreshView, TokenMfaView, csrf_token, logout_view,
     MfaStatusView, MfaRecoveryCodesView, TotpDeviceView, TotpEnrolConfirmView,
     AdminMfaResetView,
     UserListCreateView,
@@ -43,6 +43,7 @@ from .views_credentials import AdminCredentialsView, MyCredentialsView
 from .views_system import InstallationStatisticsPreviewView, SystemHealthView
 
 urlpatterns = [
+    path("csrf/", csrf_token, name="csrf-token"),
     path("token/", CustomTokenObtainPairView.as_view(), name="token_obtain_pair"),
     path("token/refresh/", CookieTokenRefreshView.as_view(), name="token_refresh"),
     path("token/mfa/", TokenMfaView.as_view(), name="token-mfa"),

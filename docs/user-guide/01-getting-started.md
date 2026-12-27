@@ -443,6 +443,11 @@ address or missing header can cause an HTTPS redirect loop.
 Open the app at the public `https://` URL. Only an explicitly isolated local
 smoke test should set `SECURE_SSL_REDIRECT=False`.
 
+Deploy the frontend and API together. Sign-in needs cookies from the first
+request. Keep the browser's `Origin` header intact and bypass proxy caches
+for `/api/v1/auth/csrf/`. After an upgrade, reload any old sign-in tab
+and restart an unfinished provider sign-in in the same browser.
+
 **HSTS at the HTTPS proxy.** Leave `SECURE_HSTS_SECONDS=0` in Django.
 If you change `.env`, recreate the app with `docker compose up -d`.
 Check redirects, certificate renewal and sign-in, then uncomment the

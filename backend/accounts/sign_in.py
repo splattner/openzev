@@ -1,6 +1,7 @@
 from enum import StrEnum
 
 from django.db import transaction
+from django.middleware.csrf import rotate_token
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -89,7 +90,6 @@ def complete_sign_in(
             independent_setup=method in {SignInMethod.PASSKEY, SignInMethod.OAUTH, SignInMethod.EMAIL_VERIFICATION},
         )
         response = Response({"detail": "Login successful."} if success_body is None else success_body)
-        set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
         record_login(user)
         record_audit_event(
             request=request,
@@ -104,4 +104,8 @@ def complete_sign_in(
             user=user,
             metadata=metadata,
         )
+        # JWT sign-in does not call Django's login(). Rotate here, never on
+        # a pending challenge or routine cookie refresh.
+        rotate_token(request)
+        set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
     return response

@@ -482,9 +482,9 @@ it names a non-development host.
 
 ### Trusted origins
 
-Since 1.8.0 the backend enforces CSRF on cookie-authenticated writes. A domain
-deployment must tell Django which origin the browser sends, or write requests
-(imports, edits) fail with `CSRF Failed: Origin checking failed`:
+The backend enforces CSRF on sign-in and cookie-authenticated writes.
+Configure the browser's public origin so Django accepts sign-in, imports
+and edits.
 
 ```yaml
 backend:

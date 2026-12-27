@@ -496,6 +496,38 @@ refresh and saved impersonation credentials. Tokens from the former Django
 key or without the required claims fail validation. See
 [ADR 0075](../adr/0075-independent-jwt-signing.md) for the cutover.
 
+**Pre-authentication CSRF.** `GET /api/v1/auth/csrf/` (`AllowAny`, no authentication)
+calls Django's `get_token` and returns `200 {"csrfToken": "<masked>"}` with
+`Cache-Control` including `private, no-store` and `Vary` including `Cookie`.
+Django sets the host-only `csrftoken` cookie. Subsequent GETs change the mask
+and retain a valid cookie secret. No JWT or Django login is needed.
+
+`SignInCsrf` and `JSONParser` apply to the following POST routes under `/api/v1/`.
+
+- `auth/token/`, `auth/token/mfa/` and `auth/verify-email/`
+- `auth/passkeys/authenticate/begin/` and `auth/passkeys/authenticate/complete/`
+- `auth/oauth/login/<provider_slug>/` (send `{}`) and `auth/oauth/token-exchange/`
+- `public/magic-link/consume/` and `public/onboarding/consume/`
+
+OpenAPI requires a JSON body even for OAuth and passkey initiation, where
+all fields are optional and callers can send `{}`. OAuth exchange also
+requires the signed cookie from the provider callback in the same browser.
+
+Send `application/json`, the cookie and `X-CSRFToken` with the masked value
+or the current cookie value. The permission rejects other media types (415)
+and uses `SessionAuthentication.enforce_csrf` even for anonymous callers and
+requests with an Authorization header. Django checks the token and any
+`Origin` against the API origin or `CSRF_TRUSTED_ORIGINS`. HTTPS requests
+without `Origin` need a matching secure `Referer`. A CSRF failure returns
+403 before throttling, credential verification, account activation or link use.
+Existing authentication checks can refuse a request earlier.
+
+`accounts.sign_in.complete_sign_in` calls `rotate_token` on session issuance.
+Failures and pending challenges retain the pre-login secret. Routine refresh
+reissues the same CSRF secret. Cookie clients must use the rotated value for
+subsequent writes. Header-only bearer and API-key access to other resources
+is unchanged.
+
 **Token endpoint:** `POST /api/v1/auth/token/`
 
 **Payload:** `{ email, password }` (preferred) or `{ username, password }` (backward-compatible)
@@ -593,10 +625,19 @@ development. Production requires a public HTTPS trusted origin (`accounts.E005`)
 
 **Production configuration checks:** `accounts.checks.production_hosts_configured` rejects empty, wildcard, or loopback-only `ALLOWED_HOSTS` (`accounts.E003`) and requires `FRONTEND_URL` to be a public HTTPS origin (`accounts.E004`). `production_configuration_configured` rejects the console email backend and incomplete SMTP settings (`accounts.E006`/`E007`), and rejects empty or development WebAuthn relying-party settings (`accounts.E008`/`E009`). These checks are skipped when `DEBUG=True`, which is the development `.env.example` mode.
 
-The Axios instance uses `withCredentials` and `X-CSRFToken`. Its request
-interceptor selects `__Host-csrftoken` whenever present, otherwise `csrftoken`
-for development and older servers. It opts into cross-port CSRF only for the
-configured API origin on the same scheme and hostname.
+**Frontend.** The credentialed Axios instance in `frontend/src/lib/api/client.ts`
+bootstraps a mask for each `signIn: true` POST and for unsafe requests to the
+configured cross-origin API. Concurrent callers share the in-flight GET only.
+The client never refreshes or replays bootstrap and sign-in requests on 401.
+Other same-origin writes use Axios's current `csrftoken` → `X-CSRFToken` lookup.
+Separate frontend and API origins require credentialed CORS and CSRF trust
+for the exact frontend origin and a same-site deployment for Lax cookies.
+
+**Rollout.** Deploy or revert the UI and API together. No migration, new
+dependency, trust-list expansion or JWT invalidation is required. Reload old
+tabs and restart pending OAuth exchanges. A rollback removes pre-login
+enforcement and the extra exchange binding. Keep these checks on new sign-in
+paths and retain the callback proof if OAuth handling changes independently.
 
 **Audit.** Completed sessions follow the
 [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
@@ -670,7 +711,7 @@ would need a duplicate-data and blank-address policy across all provisioning pat
 
 ### 5.3 Email verification
 
-**Endpoint:** `POST /api/v1/auth/verify-email/` (AllowAny)
+**Endpoint.** `POST /api/v1/auth/verify-email/` (`SignInCsrf`, §5.1)
 
 **Payload:** `{ token }`
 
@@ -715,7 +756,8 @@ After a successful password write, retrying a failed profile refresh only reload
 Accounts eligible for community setup resume on the initial community page (§5.8).
 
 OAuth exchange codes are consumed under a user lock followed by the code lock.
-Redemption requires an active account and a valid 60-second code; concurrent
+Redemption requires an active account, a valid 60-second code and the matching
+signed exchange cookie from the provider callback. Concurrent
 redemptions allow one success. If the sign-in audit write fails, redemption
 rolls back and the code can be retried before it expires.
 Login and linking use S256 PKCE. Callbacks consume the provider-specific state,
@@ -2388,12 +2430,14 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 
 | Method | URL | Permission | Description |
 |---|---|---|---|
-| POST | `/token/` | AllowAny | JWT login issues the HttpOnly access and refresh cookies and the CSRF cookie (§5) |
-| POST | `/token/mfa/` | AllowAny | Complete a two-factor login: `{mfa_token, code}` (TOTP or recovery code) → sets the same cookies as `/token/`; `503 totp_unavailable` when the TOTP secret cannot be read |
-| POST | `/passkeys/authenticate/begin/`, `/passkeys/authenticate/complete/` | AllowAny | Passwordless passkey sign-in (user verification required); sets the same cookies as `/token/` |
-| POST | `/token/refresh/` | AllowAny | Reads the refresh cookie and enforces CSRF (§5) |
+| GET | `/csrf/` | AllowAny, no authentication | Masked `csrfToken` and CSRF cookie (§5.1) |
+| POST | `/token/` | SignInCsrf | Password login sets HttpOnly access and refresh cookies and rotates the CSRF secret on success |
+| POST | `/token/mfa/` | SignInCsrf | Complete a two-factor login with `{mfa_token, code}` (TOTP or recovery code). An unreadable TOTP secret returns `503 totp_unavailable` |
+| POST | `/passkeys/authenticate/begin/`, `/passkeys/authenticate/complete/` | SignInCsrf | Passwordless passkey sign-in requires user verification. Completion sets the same cookies as `/token/` |
+| POST | `/oauth/login/<provider_slug>/`, `/oauth/token-exchange/` | SignInCsrf | Start provider sign-in and redeem the browser-bound code |
+| POST | `/token/refresh/` | AllowAny | Refresh JWTs using the refresh cookie and an explicit CSRF check |
 | POST | `/register/` | AllowAny | Self-register an account that may set up a ZEV (`may_create_zev`) |
-| POST | `/verify-email/` | AllowAny | Consume verification token, activate user |
+| POST | `/verify-email/` | SignInCsrf | Consume verification token, activate user and start sign-in |
 | GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. During setup only a limited profile read is available (§5.6) |
 | POST | `/me/change-password/` | IsAuthenticated | Change password (requires old password) |
 | POST | `/me/set-initial-password/` | IsAuthenticated | Set a first password or replace a required initial password (§5.4) |
@@ -2743,6 +2787,7 @@ functions and count each parametrized case separately.
 | Module | Classes | Tests | Coverage |
 |---|---|---|---|
 | `test_jwt_signing.py` | 1 | 2 | Login signatures and refresh rotation, issuer and audience, cookie and Bearer validation, rejection of old sessions |
+| `test_csrf.py` | 2 | 19 | Anonymous bootstrap, JSON and origin policy, session creation and rotation, OAuth exchange binding, link and MFA state, authenticated cookie writes, bearer and API-key access |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
 | `test_browser_cookies.py` | 1 | 5 | Production cookie names, malformed and duplicate name rejection, refusal and retirement of legacy cookies, CSRF, impersonation, refresh and logout |
 | `test_independent_password_recovery.py` | 1 | 18 | Operator/admin recovery and password disabling, provenance, stale writes, source containment and OAuth exchange-code retirement |

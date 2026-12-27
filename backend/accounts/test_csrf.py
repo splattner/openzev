@@ -3,18 +3,232 @@
 from datetime import timedelta
 
 from django.conf import settings
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from testing.helpers import authenticate, clear_vat_rates
+from audit.models import AuditEvent
+from testing.factories import ParticipantFactory
+from testing.helpers import authenticate, clear_vat_rates, make_user
+from testing.passkeys import AUTH_BEGIN_URL, AUTH_COMPLETE_URL, ORIGIN, RP_ID, SoftAuthenticator, register_passkey
+from zev import onboarding
 
+from . import magic_links
 from .api_keys import generate_key
-from .cookies import ACCESS_COOKIE, REFRESH_COOKIE
-from .models import ApiKey, User, UserRole
+from .cookies import ACCESS_COOKIE, OAUTH_BINDING_COOKIE, REFRESH_COOKIE, oauth_exchange_cookie_name
+from .models import ApiKey, EmailVerificationToken, OAuthExchangeCode, OAuthState, User, UserRole
+from .test_oauth import fake_provider_http, make_provider
 
 _PW = {"old_password": "pass1234", "new_password": "new-password-1234"}
+BOOTSTRAP = "/api/v1/auth/csrf/"
+LOGIN = "/api/v1/auth/token/"
+MFA = "/api/v1/auth/token/mfa/"
+VERIFY = "/api/v1/auth/verify-email/"
+MAGIC = "/api/v1/public/magic-link/consume/"
+ONBOARD = "/api/v1/public/onboarding/consume/"
+OAUTH_LOGIN = "/api/v1/auth/oauth/login/testidp/"
+EXCHANGE = "/api/v1/auth/oauth/token-exchange/"
+SIGN_IN = (LOGIN, MFA, VERIFY, MAGIC, ONBOARD, OAUTH_LOGIN, EXCHANGE, AUTH_BEGIN_URL, AUTH_COMPLETE_URL)
+
+
+@override_settings(WEBAUTHN_RP_ID=RP_ID, WEBAUTHN_ORIGIN=ORIGIN)
+class SignInCsrfTests(TestCase):
+    def setUp(self):
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.user = make_user("csrf_sign_in")
+        self.password = {"email": self.user.email, "password": "pass1234"}
+
+    def bootstrap(self):
+        response = self.client.get(BOOTSTRAP)
+        self.assertEqual(response.status_code, 200)
+        self.client.credentials(HTTP_X_CSRFTOKEN=response.data["csrfToken"])
+        return self.client.cookies[settings.CSRF_COOKIE_NAME].value
+
+    def assert_signed_in(self, response, previous):
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.cookies[ACCESS_COOKIE]["httponly"])
+        self.assertTrue(response.cookies[REFRESH_COOKIE]["httponly"])
+        self.assertNotEqual(response.cookies[settings.CSRF_COOKIE_NAME].value, previous)
+
+    def test_bootstrap_is_anonymous_masked_and_not_cacheable(self):
+        self.client.cookies[ACCESS_COOKIE] = "expired"
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer stale")
+        response = self.client.get(BOOTSTRAP)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.cookies), {settings.CSRF_COOKIE_NAME})
+        self.assertEqual(set(response.data), {"csrfToken"})
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertIn("private", response["Cache-Control"])
+        self.assertIn("Cookie", response["Vary"])
+        secret = response.cookies[settings.CSRF_COOKIE_NAME].value
+        self.assertNotEqual(response.data["csrfToken"], secret)
+        again = self.client.get(BOOTSTRAP)
+        self.assertNotEqual(again.data["csrfToken"], response.data["csrfToken"])
+        self.assertEqual(again.cookies[settings.CSRF_COOKIE_NAME].value, secret)
+
+    def test_all_sign_in_posts_require_csrf_with_no_cookies(self):
+        for url in SIGN_IN:
+            with self.subTest(url=url):
+                client = APIClient(enforce_csrf_checks=True)
+                response = client.post(url, self.password, format="json")
+                self.assertEqual(response.status_code, 403)
+                self.assertIn("CSRF", str(response.data))
+                self.assertFalse(response.cookies)
+        self.assertFalse(AuditEvent.objects.filter(action_type__startswith="auth.login").exists())
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.last_login)
+
+    def test_only_json_is_accepted_even_with_matching_csrf(self):
+        self.bootstrap()
+        for url in SIGN_IN:
+            for content_type in ("application/x-www-form-urlencoded", "multipart/form-data", "text/plain", ""):
+                with self.subTest(url=url, content_type=content_type):
+                    response = self.client.generic("POST", url, b"{}", content_type=content_type)
+                    self.assertEqual(response.status_code, 415)
+                    self.assertFalse(response.cookies)
+
+    def test_password_requires_both_cookie_and_header_even_with_authorization(self):
+        secret = self.bootstrap()
+        self.client.credentials()
+        self.client.cookies[ACCESS_COOKIE] = "expired"
+        self.assertEqual(self.client.post(LOGIN, self.password, format="json").status_code, 403)
+        authenticate(self.client, self.user)
+        self.assertEqual(self.client.post(LOGIN, self.password, format="json").status_code, 403)
+        self.client.credentials(HTTP_X_CSRFTOKEN="x" * 32)
+        self.assertEqual(self.client.post(LOGIN, self.password, format="json").status_code, 403)
+        self.client.cookies.clear()
+        self.client.credentials(HTTP_X_CSRFTOKEN=secret)
+        self.assertEqual(self.client.post(LOGIN, self.password, format="json").status_code, 403)
+        self.assertFalse(AuditEvent.objects.filter(action_type__startswith="auth.login").exists())
+
+    def test_https_origin_and_referer_are_checked_before_login(self):
+        secret = self.bootstrap()
+        for headers in ({}, {"HTTP_ORIGIN": "null"}, {"HTTP_ORIGIN": "https://testserver.invalid"},
+                        {"HTTP_REFERER": "https://untrusted.example/"}):
+            with self.subTest(headers=headers):
+                response = self.client.post(LOGIN, self.password, format="json", secure=True, **headers)
+                self.assertEqual(response.status_code, 403)
+                self.assertFalse(response.cookies)
+        self.assert_signed_in(self.client.post(
+            LOGIN, self.password, format="json", secure=True, HTTP_REFERER="https://testserver/login",
+        ), secret)
+
+    @override_settings(
+        CORS_ALLOWED_ORIGINS=["https://ui.example", "https://read.example"],
+        CSRF_TRUSTED_ORIGINS=["https://ui.example"],
+    )
+    def test_trusted_frontend_can_bootstrap_login_and_refresh_across_origins(self):
+        trusted = {"secure": True, "HTTP_ORIGIN": "https://ui.example"}
+        preflight = self.client.options(
+            LOGIN, HTTP_ACCESS_CONTROL_REQUEST_METHOD="POST",
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS="content-type, x-csrftoken", **trusted,
+        )
+        self.assertIn("x-csrftoken", preflight["Access-Control-Allow-Headers"].lower())
+        response = self.client.get(BOOTSTRAP, **trusted)
+        self.assertEqual(response["Access-Control-Allow-Origin"], "https://ui.example")
+        self.assertEqual(response["Access-Control-Allow-Credentials"], "true")
+        secret = response.cookies[settings.CSRF_COOKIE_NAME].value
+        self.client.credentials(HTTP_X_CSRFTOKEN=response.data["csrfToken"])
+        self.assertEqual(self.client.post(
+            LOGIN, self.password, format="json", secure=True, HTTP_ORIGIN="https://read.example",
+        ).status_code, 403)
+        self.assert_signed_in(self.client.post(LOGIN, self.password, format="json", **trusted), secret)
+        refresh = "/api/v1/auth/token/refresh/"
+        self.assertEqual(self.client.post(refresh, **trusted).status_code, 403)
+        current = self.bootstrap()
+        self.assertEqual(self.client.post(refresh, **trusted).status_code, 200)
+        self.assertEqual(self.client.cookies[settings.CSRF_COOKIE_NAME].value, current)
+
+    def test_password_rotation_and_first_authenticated_write(self):
+        secret = self.bootstrap()
+        failure = self.client.post(LOGIN, {**self.password, "password": "wrong"}, format="json")
+        self.assertEqual(failure.status_code, 401)
+        self.assertFalse(failure.cookies)
+        response = self.client.post(LOGIN, self.password, format="json", secure=True, HTTP_ORIGIN="https://testserver")
+        self.assert_signed_in(response, secret)
+        url = "/api/v1/auth/me/change-password/"
+        self.assertEqual(self.client.post(url, _PW, format="json").status_code, 403)
+        self.client.credentials(HTTP_X_CSRFTOKEN=response.cookies[settings.CSRF_COOKIE_NAME].value)
+        self.assertEqual(self.client.post(url, _PW, format="json").status_code, 200)
+
+    def test_links_are_untouched_until_the_request_is_verified(self):
+        pending = User.objects.create_user(username="pending_csrf", email="pending@example.com", is_active=False)
+        verification = EmailVerificationToken.objects.create(user=pending, token="verification")
+        magic = magic_links.issue(self.user)
+        participant = ParticipantFactory(user=None, email="onboard@example.com")
+        link = onboarding.get_or_create_for_participant(participant)
+        requests = [
+            (VERIFY, {"token": verification.token}),
+            (MAGIC, {"token": magic.token}),
+            (ONBOARD, {"prefix": link.prefix, "s": link.secret}),
+        ]
+        for url, payload in requests:
+            self.assertEqual(self.client.post(url, payload, format="json").status_code, 403)
+        for instance in (pending, verification, magic, participant, link):
+            instance.refresh_from_db()
+        self.assertFalse(pending.is_active)
+        self.assertIsNone(verification.consumed_at)
+        self.assertIsNone(magic.consumed_at)
+        self.assertIsNone(participant.user_id)
+        self.assertIsNone(link.last_used_at)
+        for url, payload in requests:
+            with self.subTest(url=url):
+                self.client = APIClient(enforce_csrf_checks=True)
+                secret = self.bootstrap()
+                self.assert_signed_in(self.client.post(url, payload, format="json"), secret)
+
+    def test_passkey_and_recovery_code_survive_csrf_rejection(self):
+        account = APIClient(enforce_csrf_checks=True)
+        authenticate(account, self.user)
+        authenticator = SoftAuthenticator()
+        recovery_code = register_passkey(account, authenticator).data["recovery_codes"][0]
+        secret = self.bootstrap()
+        challenge = self.client.post(LOGIN, self.password, format="json")
+        self.assertFalse(challenge.cookies)
+        factor = {"mfa_token": challenge.data["mfa_token"], "code": recovery_code}
+        options = self.client.post(AUTH_BEGIN_URL, {}, format="json").data
+        assertion = {"credential": authenticator.assert_(options)}
+        for url, data in ((MFA, factor), (AUTH_COMPLETE_URL, assertion)):
+            with self.subTest(url=url):
+                self.client.credentials()
+                self.assertEqual(self.client.post(url, data, format="json").status_code, 403)
+                self.client.credentials(HTTP_X_CSRFTOKEN=secret)
+                self.assert_signed_in(self.client.post(url, data, format="json"), secret)
+                self.client = APIClient(enforce_csrf_checks=True)
+                secret = self.bootstrap()
+
+    def test_oauth_requires_csrf_and_the_browser_that_received_the_callback(self):
+        make_provider()
+        self.assertEqual(self.client.post(OAUTH_LOGIN, {}, format="json").status_code, 403)
+        self.assertFalse(OAuthState.objects.exists())
+        secret = self.bootstrap()
+        started = self.client.post(OAUTH_LOGIN, {}, format="json")
+        self.assertIn(OAUTH_BINDING_COOKIE, started.cookies)
+        state = OAuthState.objects.get()
+        profile = {"sub": "uid", "email": "oauth@example.com", "email_verified": True}
+        with fake_provider_http({"access_token": "at"}, profile):
+            callback = self.client.get("/api/v1/auth/oauth/callback/testidp/", {"state": state.state, "code": "c"})
+        code = OAuthExchangeCode.objects.get().code
+        self.assertTrue(callback.url.endswith(f"?code={code}"))
+        name = oauth_exchange_cookie_name(code)
+        cookie = callback.cookies[name]
+        self.assertTrue(cookie["httponly"])
+        self.assertEqual(cookie["path"], EXCHANGE)
+        self.assertEqual(cookie["max-age"], 60)
+        self.assertEqual(cookie["samesite"], "Lax")
+        self.assertEqual(bool(cookie["secure"]), not settings.DEBUG)
+        self.client.credentials()
+        self.assertEqual(self.client.post(EXCHANGE, {"code": code}, format="json").status_code, 403)
+        other = APIClient(enforce_csrf_checks=True)
+        other.credentials(HTTP_X_CSRFTOKEN=other.get(BOOTSTRAP).data["csrfToken"])
+        self.assertEqual(other.post(EXCHANGE, {"code": code}, format="json").status_code, 400)
+        other.cookies[name] = "invalid"
+        self.assertEqual(other.post(EXCHANGE, {"code": code}, format="json").status_code, 400)
+        self.assertTrue(OAuthExchangeCode.objects.filter(code=code).exists())
+        self.client.credentials(HTTP_X_CSRFTOKEN=secret)
+        self.assert_signed_in(self.client.post(EXCHANGE, {"code": code}, format="json"), secret)
+        self.assertFalse(OAuthExchangeCode.objects.exists())
 
 
 def _cookie_client(user, csrf_token=None):
@@ -78,7 +292,7 @@ class CookieCsrfTests(TestCase):
         self.assertEqual(resp.status_code, 200)
 
     def test_bearer_no_csrf_needed(self):
-        client = APIClient()
+        client = APIClient(enforce_csrf_checks=True)
         authenticate(client, self.user)
         resp = client.post(
             "/api/v1/auth/me/change-password/",
@@ -96,7 +310,7 @@ class CookieCsrfTests(TestCase):
         ApiKey.objects.create(
             user=admin, name="test", prefix=prefix, hashed_key=hashed, expires_at=timezone.now() + timedelta(days=1)
         )
-        client = APIClient()
+        client = APIClient(enforce_csrf_checks=True)
         client.credentials(HTTP_AUTHORIZATION=f"Api-Key {full_key}")
         clear_vat_rates()
         resp = client.post(

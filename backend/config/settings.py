@@ -119,8 +119,8 @@ MIDDLEWARE = [
     "accounts.cookies.browser_cookie_middleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    # Issues the CSRF cookie and protects Django admin. DRF views check CSRF explicitly.
     "django.middleware.csrf.CsrfViewMiddleware",
-    # API CSRF is in CookieJWTAuthentication; this middleware stays for admin and Django views.
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",

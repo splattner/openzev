@@ -1,7 +1,20 @@
+from rest_framework.exceptions import UnsupportedMediaType
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from .authentication import NOT_WHILE_IMPERSONATING, audit_impersonation_refusal
+from .authentication import NOT_WHILE_IMPERSONATING, audit_impersonation_refusal, enforce_csrf
 from .jwt_utils import impersonator_of
+
+
+class SignInCsrf(BasePermission):
+    """Check even anonymous requests, before throttles read MFA challenges or views consume links."""
+
+    def has_permission(self, request, view):
+        if request.method not in SAFE_METHODS:
+            if (request._request.content_type or "").lower() != "application/json":
+                raise UnsupportedMediaType(request.content_type)
+            # Django can check the header without DRF parsing the credentials first.
+            enforce_csrf(request._request)
+        return True
 
 
 class NotWhileImpersonating(BasePermission):
