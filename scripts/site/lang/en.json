@@ -92,7 +92,7 @@
   "install": "openZEV is free software under AGPL-3.0. For public access you need a domain and HTTPS. To send email you also need an SMTP account.",
   "demo": "Local demo",
   "demo_text": "The demo script in the source repository uses Docker Compose to create a community with sample data. Its passwords are public, so it’s for test data only.",
-  "compose_text": "The Compose file and configuration template from the same release run openZEV, PostgreSQL and Valkey on one server.",
+  "compose_text": "The Compose file and configuration template from the same release run openZEV, PostgreSQL and Valkey on one server. Before starting, create three database password files.",
   "helm_text": "The Helm chart requires a Kubernetes cluster with access to PostgreSQL and either Valkey or Redis.",
   "admin": "Create the first admin account",
   "origin": "Built by a Swiss ZEV owner for their own community, developed with AI assistance.",

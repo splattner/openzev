@@ -16,7 +16,8 @@ Installation [das erste Admin-Konto an](#erstes-admin-konto-anlegen).
 
 ## Voraussetzungen
 
-- Für Docker Compose: Docker mit Compose-Plugin (oder Podman mit `podman compose`). Für das Bauen
+- Für den Produktivbetrieb benötigen Sie Docker Compose oder einen Podman-Compose-Anbieter
+  mit Unterstützung für Datei-Secrets, `--wait` und `service_completed_successfully`. Für das Bauen
   aus dem Quellcode benötigen Sie ausserdem eine Kopie dieses Repositorys
   (`git clone https://github.com/splattner/openzev.git`)
 - Für Kubernetes: ein Cluster, `helm`, `kubectl` sowie eine PostgreSQL-Datenbank (Version 14 oder
@@ -38,6 +39,16 @@ scripts/start-demo-environment.sh
 Das Skript erstellt bei Bedarf `backend/.env` aus der Entwicklungsvorlage. Es verweigert das
 Befüllen mit Demodaten, wenn `DEBUG=False` gesetzt ist. Die lokale HTTP-Demo setzt
 `NUM_PROXIES=0` über eine zusätzliche Compose-Datei und ignoriert weitergeleitete Header.
+Mit OpenSSL erstellt es einmalig
+Passwörter und einen eigenen Projektnamen in `.db-secrets-demo`. Stoppen Sie vorher ältere
+Demos auf Port 8080. Ihre Volumes bleiben erhalten. So stoppen Sie nur diese Demo:
+
+```bash
+(
+  unset COMPOSE_PROJECT_NAME OPENZEV_DB_SECRETS_DIR
+  docker compose --env-file .db-secrets-demo/compose.env -f docker-compose.yml -f docker/compose.demo.yml stop
+)
+```
 
 Für die Entwicklung mit Live-Reload verwenden Sie den Dev-Stack.
 
@@ -64,6 +75,9 @@ Demodaten enthalten öffentlich bekannte Passwörter.
 
 ## Produktivbetrieb mit Docker Compose
 
+**Sind bereits Daten vorhanden?** Beachten Sie vor dem ersten Start mit getrennten
+PostgreSQL-Rollen den [Upgrade-Hinweis](#6-sicherungen-und-updates).
+
 Jedes Release enthält eine fertige `docker-compose.yml`, die die veröffentlichten openZEV-Images
 verwendet — auf Ihrem Server wird nichts gebaut. Sie startet die Anwendung (`app`: nginx liefert das
 Frontend aus und leitet `/api/` im selben Container an Django/gunicorn weiter), einen Celery-Worker,
@@ -87,13 +101,14 @@ curl -LO https://github.com/splattner/openzev/releases/download/$VERSION/docker-
 curl -LO https://github.com/splattner/openzev/releases/download/$VERSION/env.production.example
 ```
 
-Die Release-Datei legt die passende Image-Version fest. Falls Sie `OPENZEV_VERSION`
-in `.env` setzen, passen Sie die Version bei [Updates](#6-sicherungen-und-updates)
-an die Datei an.
+Nutzen Sie die Compose-Datei des gewünschten Releases. Sie legt das passende Image fest.
+Entfernen Sie `OPENZEV_VERSION` aus der Shell und aus `.env`. Älteren Images fehlen die
+Befehle zur Datenbankeinrichtung.
 
 ### 2. `.env` konfigurieren
 
 ```bash
+umask 077
 cp env.production.example .env
 ```
 
@@ -161,9 +176,40 @@ Was jeder Schlüssel schützt und was ein Verlust bedeutet:
 
 Das Backend prüft diese Konfiguration bei jedem Start. Fehlt ein Pflichtwert oder verweist er noch
 auf einen Entwicklungs-Host, bricht der Migrationsschritt mit einem Fehler wie `accounts.E003`
-(Hosts), `accounts.E005` (vertrauenswürdige Origins) oder `accounts.E006` (E-Mail-Backend) ab. Der
-Container `app` startet dann immer wieder neu und wiederholt den Fehler — lesen Sie ihn mit
-`docker compose logs app`, korrigieren Sie `.env` und führen Sie `docker compose up -d` aus.
+(Hosts), `accounts.E005` (vertrauenswürdige Origins) oder `accounts.E006` (E-Mail-Backend) ab.
+Prüfen Sie `docker compose logs migrate`, korrigieren Sie `.env` und führen Sie
+`docker compose up -d` aus.
+
+#### PostgreSQL-Passwörter
+
+Führen Sie diese Befehle bei einer **Neuinstallation** einmal neben der Compose-Datei aus,
+beim Bauen aus dem Quellcode im Hauptverzeichnis des Repositorys. Ein bestehendes
+Verzeichnis wird nicht überschrieben. Verwenden Sie für die Entwicklung ein separates
+Projekt mit eigenen Volumes.
+
+```bash
+(
+  set -e
+  umask 077
+  mkdir .db-secrets
+  for role in openzev openzev_migrate openzev_runtime; do
+    openssl rand -hex 32 > ".db-secrets/$role"
+    chmod 0444 ".db-secrets/$role"
+  done
+)
+```
+
+Schützen Sie das Verzeichnis (Modus `0700`, keine zusätzlichen ACLs) und den Docker-Zugriff.
+Die einzeln eingebundenen Dateien müssen auch für Container ohne Root-Rechte lesbar sein.
+Jede enthält ein anderes Passwort aus 64 kleinen Hexadezimalzeichen. Sichern Sie das
+Verzeichnis geschützt. Passwörter gehören weder in die gemeinsame `.env` noch in Git.
+Zum Wechseln siehe [PostgreSQL-Passwörter ändern](12-troubleshooting.md#postgresql-passwörter-ändern).
+
+| Datei und Rolle | Zugriff |
+|---|---|
+| `openzev` | Cluster-Administrator für Initialisierung, Rolleneinrichtung und Wiederherstellung des Zugangs |
+| `openzev_migrate` | Besitzt die Django-Tabellen und ändert das Schema |
+| `openzev_runtime` | Anwendung, Celery, Zustandsprüfung, Sicherung und Wiederherstellung. Kann Daten ändern und Zähler nach einer Wiederherstellung anpassen |
 
 #### Ausgehende Proxys
 
@@ -317,30 +363,35 @@ Freigabe des Dienstes [Schritt 4](#4-https-vorschalten).
 ### 3. Stack starten
 
 ```bash
+docker compose config --images
+docker compose run --rm --no-deps bootstrap python compose_postgres.py check
 docker compose up -d
-docker compose ps
+docker compose ps -a
 ```
 
-Der erste Start lädt die Images herunter. Die Anwendung führt bei jedem Start Datenbankmigrationen
-aus. Beim allerersten Start kann sich `app` beenden, während die Datenbank noch erstellt wird, und
-`beat`, solange die Migrationen seine Tabellen noch nicht angelegt haben. Beide starten von selbst
-neu.
+Vergleichen Sie die Images mit dem Release. Stoppen Sie bei jedem Fehler. `check` prüft
+die drei Dateien vor der Initialisierung. Sobald PostgreSQL bereit ist, legt `bootstrap`
+die Rollen an oder prüft sie. `migrate` führt die Migrationen aus und vergibt die Rechte.
+Erst danach starten Anwendung, Worker und Beat. Prüfen Sie bei Problemen
+`docker compose ps -a` und `docker compose logs bootstrap migrate`. Beheben Sie
+die Ursache und wiederholen Sie `docker compose up -d`. Siehe [Datenbank](12-troubleshooting.md#datenbank).
 
 #### Neustarts und Zustand
 
-Jeder Dienst startet nach einem Absturz, einem Docker-Neustart oder einem Server-Neustart
-selbständig wieder. Ein mit `docker compose stop` gestoppter Stack bleibt gestoppt, bis Sie
-`docker compose up -d` ausführen. Damit dies nach einem Server-Neustart funktioniert, muss Docker
+Dauerhaft laufende Dienste starten nach Abstürzen und Neustarts wieder.
+Ein mit `docker compose stop` gestoppter Stack bleibt bis zu `docker compose up -d`
+gestoppt. Damit die Dienste nach einem Neustart wieder laufen, muss Docker
 selbst beim Booten starten (auf den meisten Linux-Servern `sudo systemctl enable docker`). Bei
 Podman aktivieren Sie den Dienst `podman-restart` und prüfen, ob Ihre Version die Richtlinie
-`unless-stopped` unterstützt.
+`unless-stopped` unterstützt. Beim Neustart prüfen die Dienste, ob Migrationen ausstehen.
+Wiederholen Sie nach einem unterbrochenen Upgrade `docker compose up -d`.
 
 `docker compose ps` zeigt den Zustand von `app`:
 
 | Status | Bedeutung |
 |---|---|
 | `Up … (healthy)` | Die lokale Prüfung erreicht openZEV und die Datenbank. Prüfen Sie den öffentlichen HTTPS-Proxy separat. |
-| `Up … (health: starting)` | Startet noch. Grössere Migrationen können mehrere Minuten dauern |
+| `Up … (health: starting)` | Wartet auf die erste erfolgreiche Zustandsprüfung. Die Migrationen sind abgeschlossen |
 | `Up … (unhealthy)` | Läuft, aber Anfragen schlagen fehl. Prüfen Sie `docker compose logs app db`. Docker startet einen Container wegen `unhealthy` nicht automatisch neu |
 | `Restarting` | Der Container beendet sich immer wieder, meist wegen eines Konfigurationsfehlers. Prüfen Sie `docker compose logs app` |
 
@@ -550,6 +601,11 @@ Upgrade auf eine `postgres://`- oder `postgresql://`-URL. Compose setzt dies aut
 verwenden Sie `database.url` oder das bestehende Datenbank-Secret. Beide Anwendungs-Images enthalten
 keinen MySQL-Treiber mehr.
 
+**Der Wechsel auf getrennte PostgreSQL-Rollen erfordert ein Wartungsfenster.** Wechseln Sie
+von PostgreSQL 18 (auch bei openZEV v1.32.0) auf 19, [verschieben Sie Datenbank und Medien auf neue Volumes](12-troubleshooting.md#compose-datenbank-und-medien-auf-neue-volumes-verschieben).
+Bei gleicher Hauptversion und gleichem Mount [übernehmen Sie die bestehende Datenbank](12-troubleshooting.md#bestehende-compose-datenbank-übernehmen).
+Eine Änderung von `OPENZEV_VERSION` allein lässt alte Stacks mit Administratorrechten weiterlaufen.
+
 **Wiederaufnahme von Rechnungs-E-Mails.** Lassen Sie vor einem Upgrade über `invoices.0036` hinweg
 eingereihte Rechnungs-Jobs fertig laufen. Die erste Prüfung danach betrachtet auch ältere
 Rechnungen. Zeigt der neueste E-Mail-Logeintrag einen Versand bei oder nach der Freigabe, der
@@ -573,10 +629,11 @@ nach `invoice_link.legacy_retired`, um zu prüfen, wer ein [Ersatz-PDF](09-invoi
 
 - Richten Sie Sicherungen der Datenbank **und** des Volumes `backend_media` (Rechnungs-PDFs) ein,
   bevor Sie echte Teilnehmer abrechnen — siehe [Sicherungen](18-backups.md).
-- Lesen Sie vor dem Update die Release Notes und erstellen Sie eine Sicherung.
-  Ersetzen Sie `docker-compose.yml`, übernehmen Sie Ihre Netzwerk- und Portbeschränkungen
-  und aktualisieren oder entfernen Sie `OPENZEV_VERSION` in `.env`. Laden Sie die Images
-  und starten Sie neu. Die Migrationen laufen beim Start automatisch.
+- Lesen Sie vor späteren Updates die Release Notes und erstellen Sie eine Sicherung.
+  Sperren Sie den Zugriff, lassen Sie Aufträge abschliessen und stoppen Sie die Prozesse
+  mit `docker compose stop app worker beat`. Laden Sie die neue `docker-compose.yml` herunter.
+  Entfernen Sie Versionsvorgaben und prüfen Sie die Images mit `docker compose config --images`.
+  Übernehmen Sie Ihre Netzwerkeinstellungen und Portbeschränkungen wieder.
 
   ```bash
   docker compose pull
@@ -593,7 +650,8 @@ führen Sie dann `docker compose up -d` aus:
 - Setzen Sie `NUM_PROXIES: 2` unter `app.environment` (beim getrennten Build
   unter `backend.environment`). Dieser Wert hat Vorrang vor der Umgebungsdatei.
   Tragen Sie `TRUSTED_PROXY_CIDRS` in der Umgebungsdatei gemäss [Schritt 4](#4-https-vorschalten) ein.
-- `restart: unless-stopped` bei jedem Dienst, einschliesslich `db` und `valkey`.
+- Datenbank-Secrets, Einrichtungsjobs, Umgebung und Abhängigkeiten als Einheit.
+- `restart: unless-stopped` bei dauerhaft laufenden Diensten, einschliesslich `db` und `valkey`.
 - Den Block `healthcheck` von `app`. Falls Sie den Container-Port geändert haben, passen Sie ihn
   dort ebenfalls an.
 - `stop_grace_period: 5m` bei `worker`.
@@ -658,7 +716,9 @@ genannt). Sie benötigen DSM 7.2 oder neuer auf einem Modell, das den Container 
 2. Füllen Sie die Einstellungen aus [Schritt 2](#2-env-konfigurieren) aus und speichern Sie sie
    unter dem Namen `.env` im selben Ordner — beispielsweise indem Sie `env.production.example` auf
    Ihrem Computer bearbeiten und als `.env` hochladen. Die File Station blendet Namen aus, die mit
-   einem Punkt beginnen; die Datei ist dennoch vorhanden.
+   einem Punkt beginnen. Erstellen Sie dort auch die [PostgreSQL-Passwörter](#postgresql-passwörter)
+   per SSH. Prüfen Sie die Unterstützung für Datei-Secrets und Abhängigkeiten vom erfolgreichen
+   Abschluss eines Jobs.
    Tragen Sie vor der Projekterstellung die [Netzwerkeinstellungen](#proxy-adressen-reservieren)
    direkt in die Compose-Datei des Projekts ein. Jeder lokale Prozess, der den Port über das
    vertrauenswürdige Gateway erreicht, könnte die Client-IP vorgeben. Nutzen Sie DSM nur,
@@ -691,9 +751,10 @@ Was sich von einem normalen Linux-Server unterscheidet:
   Manager → Projekt**.
 - **Aktualisieren.** Befolgen Sie vor dem Neustart den
   [Upgrade-Hinweis](#6-sicherungen-und-updates). Ersetzen Sie `docker-compose.yml` durch die Datei
-  des neuen Releases. Übernehmen Sie Ihre festen Netzwerkeinstellungen und
-  Portbeschränkungen wieder. Führen Sie per SSH im Projektordner `sudo docker compose pull`
-  und danach `sudo docker compose up -d` aus. Erstellen Sie vorher eine Sicherung. Befolgen Sie beim ersten Upgrade auf UID 10001 ausserdem die
+  des neuen Releases und entfernen Sie `OPENZEV_VERSION`. Übernehmen Sie Ihre Netzwerkeinstellungen und Portbeschränkungen wieder.
+  Führen Sie für spätere Updates per SSH im
+  Projektordner `sudo docker compose pull` und danach `sudo docker compose up -d` aus. Erstellen Sie
+  vorher eine Sicherung. Befolgen Sie beim ersten Upgrade auf UID 10001 ausserdem die
   [Migration der Medien-Besitzrechte](#6-sicherungen-und-updates).
 - **Sicherungen.** Datenbank und Rechnungsdateien liegen in Docker-Volumes, die DSMs eigene
   Sicherungswerkzeuge standardmässig nicht erfassen. Richten Sie die unter
@@ -709,8 +770,12 @@ fertigen Images veröffentlicht werden — verwenden Sie stattdessen eine Kopie 
 git clone https://github.com/splattner/openzev.git
 cd openzev
 git checkout vX.Y.Z   # wählen Sie das neueste Release-Tag; main kann instabil sein
+umask 077
 cp backend/.env.production.example backend/.env   # ausfüllen und Netzwerk-Override wie in Schritt 2 anlegen
-docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d --build
+# PostgreSQL-Passwörter aus Schritt 2 neben den Compose-Dateien anlegen.
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml build
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml run --rm --no-deps bootstrap python compose_postgres.py check
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d
 ```
 
 Mit `docker-compose.fullstack.yml` laufen Frontend und Backend wie beim Release in einem gemeinsamen
@@ -905,7 +970,11 @@ PDF-Erstellung und Bereinigung laufen separat nach dem Datenbank-Commit.
 Um den Demo-Datensatz neu zu laden:
 
 ```bash
-docker compose exec backend python manage.py seed_demo
+(
+  unset COMPOSE_PROJECT_NAME OPENZEV_DB_SECRETS_DIR
+  docker compose --env-file .db-secrets-demo/compose.env -f docker-compose.yml -f docker/compose.demo.yml \
+    exec backend python manage.py seed_demo
+)
 ```
 
 Dies aktualisiert Messwerte, Rechnungen, Annas PDFs, Import- und E-Mail-Logs sowie Audit-Ereignisse.
@@ -1256,7 +1325,8 @@ docker compose logs db
 Alle drei Compose-Dateien (`docker-compose.yml`, `docker-compose.dev.yml`,
 `docker-compose.fullstack.yml`) teilen sich das Volume `postgres_data` und binden es unter
 `/var/lib/postgresql/data` ein, mit `PGDATA` auf dem Unterverzeichnis `pgdata` — ein Wechsel
-zwischen ihnen behält also eine Datenbank **innerhalb desselben Compose-Projekts** bei.
+innerhalb desselben Projekts kann also dieselbe Datenbank nutzen. Verwenden Sie für die Entwicklung
+ein separates Projekt. Die Zugangsdaten unterscheiden sich und der Datenbank-Port ist veröffentlicht.
 
 Ältere Versionen nutzten andere Mount-Pfade. Beim ersten Start mit einem neuen Pfad kann PostgreSQL
 einen leeren Cluster initialisieren, während die ursprünglichen Daten noch vorhanden sind.

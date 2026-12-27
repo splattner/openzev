@@ -247,13 +247,13 @@ need separate configuration.
 
 Nginx uses `/tmp/nginx.pid`; fullstack removes the Debian default site. Code,
 static assets, and nginx configuration stay root-owned. Python images use
-`XDG_CACHE_HOME=/tmp/openzev-cache` for rendering caches. Backend startup runs
-migrations before Gunicorn. Direct-image SQLite development needs `DEBUG=True`
+`XDG_CACHE_HOME=/tmp/openzev-cache` for rendering caches. Direct-image SQLite development needs `DEBUG=True`
 and a writable database path.
 
 ### Process lifetime
 
-`docker/start-web.sh` migrates, then starts the web processes. An explicit
+`docker/start-web.sh` checks for unapplied migrations in production Compose
+and applies migrations elsewhere before starting the web processes. An explicit
 command, as in the backend image and the Helm chart, controls the container on
 its own. The fullstack image passes none. The script then supervises gunicorn,
 nginx and, with `RUN_CELERY_IN_APP=1`, a Celery worker.
@@ -265,23 +265,73 @@ counts because requests still succeed without it, so nobody would notice that
 emails and invoice batches stay queued. The metrics exporter does not count.
 On SIGTERM the script forwards the signal, waits for its children and exits with 0.
 
+### Compose database roles
+
+The release, fullstack and split production stacks use a dedicated PostgreSQL
+cluster ([ADR 0079](../adr/0079-compose-postgresql-roles.md)). File secrets
+in `.db-secrets/` next to the Compose file mount under `/run/secrets/` by
+login name. The demo launcher uses the split stack's `OPENZEV_DB_SECRETS_DIR`
+override for its own `.db-secrets-demo` directory and a generated project name.
+Each file holds 64 lowercase hex digits with an optional final LF.
+Generate three independent values. Before initialization or a credential change,
+`python compose_postgres.py check` validates all three files without connecting.
+No password goes in the shared application
+environment or the database URLs.
+
+1. `db` receives only `openzev` via `POSTGRES_PASSWORD_FILE`. Preserve the
+   database name, initial superuser name, volume and `PGDATA`. Use TCP
+   `pg_isready` on loopback so the socket-only init server does not count.
+2. `bootstrap` runs `python compose_postgres.py bootstrap` with all three
+   secrets, no Django environment and no media. Require distinct files and
+   SCRAM authentication. Before creating roles on an empty database or
+   adopting a legacy schema, reject extra non-system roles, databases,
+   schemas, extensions, public routines and custom types, event triggers,
+   default grants, PUBLIC grants on public relations or columns, views and
+   standalone sequences. In an empty cluster create two login roles with
+   SCRAM verifiers. Remove public connect to `postgres` and `template1`,
+   public database privileges on `openzev` and public privileges on schema
+   `public`. Both logins get CONNECT and schema USAGE. Only `openzev_migrate`
+   gets schema CREATE. Check both logins on subsequent runs without resetting
+   their credentials. Refuse partial roles, memberships, administrative
+   attributes or unexpected public table owners.
+3. Explicit `adopt` requires unused role names, `django_migrations` and
+   administrator-owned public tables. Create roles and transfer those tables with
+   owned sequences in one transaction. Explicit `rotate` updates both existing
+   logins atomically. The administrator password is rotated separately through
+   local psql. See [operator recovery](../user-guide/12-troubleshooting.md#database).
+4. `migrate` receives only the migration password. Run Django's noninteractive
+   migration command with system checks under a session advisory lock, then
+   grant runtime SELECT on `django_migrations` and SELECT, INSERT, UPDATE and
+   DELETE on managed, non-proxy models including auto-created joins. Grant
+   sequence USAGE for auto keys and UPDATE for keys in `backups.registry.backed_up_labels`
+   so restore can use `setval`. Revoke direct UPDATE on other managed
+   auto-key sequences. Refresh grants in one transaction on every run.
+   Only the workloads depend on Valkey.
+5. Web, worker and Beat receive only `openzev_runtime`. For those and
+   `migrate`, `OPENZEV_COMPOSE_DB=true` selects the password file by the user
+   in `DATABASE_URL` and requires SCRAM. Reject non-PostgreSQL URLs, other
+   logins and embedded passwords. The setting defaults off, preserving
+   direct-image and Helm behavior. Runtime commands never need a privileged
+   login. The shared runtime role can read and change application data.
+   Tenant authorization remains in Django.
+
 ### Compose recovery
 
 The three production Compose files set:
 
 | Setting | Services | Value and reason |
 |---|---|---|
-| `restart` | all | `unless-stopped`. Docker skips `on-failure` containers after a daemon restart, and `always` would start a stack the operator had stopped. |
-| `healthcheck` | `app` (port 8080, through nginx), `backend` (port 8000) | Every `1m`, timeout `10s`, `2` retries, start period `5m` because migrations run before gunicorn binds. No `start_interval`: it needs Docker Engine 25. |
+| `restart` | long-running services | `unless-stopped`. Docker skips `on-failure` containers after a daemon restart, and `always` would start a stack the operator had stopped. |
+| `healthcheck` | `app` (port 8080, through nginx), `backend` (port 8000) | Every `1m`, timeout `10s`, `2` retries, start period `1m` for application startup after migrations. No `start_interval`: it needs Docker Engine 25. |
 | `stop_grace_period` | `worker` | `5m` for a running invoice batch or backup. An idle worker stops at once. |
 
-A service that starts too early exits and is restarted: `app` or `backend` until
-PostgreSQL accepts connections, `beat` until its tables exist. `depends_on` has no
-`service_healthy` conditions. After a failed first start they would leave the
-worker and beat created but never started, which no restart policy repairs.
+Compose waits for healthy PostgreSQL and each successful setup job before
+starting workloads. After a failure, fix it and run `docker compose up -d`
+again. Daemon restarts skip these checks, so web, worker and Beat run
+`migrate --check` and restart on failure.
 
-The probe is inline Python: the Python images have no curl or wget, and
-`OPENZEV_VERSION` can select an image older than the compose file. It requests the
+Use the Compose file and images from the same release. Older images lack
+the setup commands. The inline Python probe needs no curl or wget. It requests the
 public `/api/v1/auth/oauth/providers/` with the first `ALLOWED_HOSTS` entry as
 `Host` and `X-Forwarded-Proto: https`. It supplies one loopback XFF entry
 through nginx (which appends loopback) or two directly to the backend.
@@ -375,9 +425,10 @@ Regression coverage:
 - `testing/test_compose_postgres_volume.py` checks that the four Compose stacks
   and backend CI pin the same PostgreSQL major. Variants may differ. Renovate
   groups major upgrades across Compose and CI.
-- `config/test_compose_recovery.py` (4 cases): restart policy of every production
-  service, the worker's grace period, and the health checks against Django with
-  production transport settings.
+- `config/test_compose_recovery.py` covers secret and URL validation, the first and
+  repeated demo launches with a stub Compose command, per-service credentials
+  and dependencies, restart policy, worker grace period and
+  health checks against Django with production transport settings.
 - `config/test_net.py`, `tariffs/test_vse_import.py` and `accounts/test_oauth.py`
   exercise destination checks, timed fallback, redirects, private IdP access
   and proxy policy with synthetic DNS and sockets. An in-memory TLS handshake
@@ -385,13 +436,20 @@ Regression coverage:
 - `scripts/check-helm-render.py`: structured routing/transport assertions,
   independent negative cases, debug/production, map override/removal, and which
   encryption keys each workload receives.
-- `scripts/check-production-images.py` runs the production backend and Celery
-  with the PostgreSQL image from `deploy/docker-compose.yml`. Debug fullstack
-  and its Celery processes use SQLite. The script checks all three images for
-  UID/GID 10001. It also checks immutable code/config, fresh and migrated
-  media/PDF writes, buffered uploads, redirects/HSTS, and token-safe
-  success/failure logs for canonical and mixed-case token routes.
-  Each nginx variant checks compressed JS and CSS against their
+- `scripts/check-production-images.py` and `scripts/compose_postgres_smoke.py`
+  exercise production backend and Celery on the PostgreSQL image from
+  `deploy/docker-compose.yml`, fresh setup, migration,
+  a PostgreSQL 18 dump adopted on 19 with a pending migration, refusal of
+  custom grants, password rotation, privilege drift and encrypted instance
+  and community restores. The image job requires Docker Compose and starts a
+  temporary release project with local images to check failure gating and recovery.
+  Before starting workloads it runs `docker compose run --rm migrate` and
+  `rotate_credential_key --check-only` in one-off app and worker containers.
+  Other coverage includes
+  debug fullstack and Celery on SQLite, three images as UID/GID 10001,
+  immutable code/config, fresh and migrated media/PDF writes, buffered uploads,
+  redirects/HSTS, and token-safe success/failure logs for canonical and mixed-case
+  token routes. Each nginx variant checks compressed JS and CSS against their
   original bytes, entry and asset cache headers, and 404s for missing assets
   with and without a fingerprint. API responses, token pages and errors,
   including over-limit uploads, must carry one `Cache-Control: private, no-store`

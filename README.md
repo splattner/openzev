@@ -43,7 +43,10 @@ Every release includes a ready-made `docker-compose.yml` for the published conta
 
 Follow the [Getting Started guide](docs/user-guide/01-getting-started.md) to configure HTTPS, email delivery, your initial admin account, backups, and updates.
 
-Production requires a PostgreSQL `DATABASE_URL`. The supplied Compose files set it automatically.
+Production requires PostgreSQL. The production Compose files set `DATABASE_URL`
+and require [three password files](docs/user-guide/01-getting-started.md#postgresql-secrets).
+For existing volumes, [upgrade the database roles](docs/user-guide/12-troubleshooting.md#upgrade-an-existing-compose-database)
+before starting the new stack.
 
 ## Documentation
 

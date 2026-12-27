@@ -1,6 +1,6 @@
 """
 openZEV Django settings.
-All sensitive values are read from environment variables (or a .env file).
+Production Compose mounts database passwords separately from the environment.
 """
 import os
 import secrets
@@ -198,6 +198,23 @@ except (dj_database_url.UnknownSchemeError, dj_database_url.ParseError):
 
 if _require_postgres and _database.get("ENGINE") != "django.db.backends.postgresql":
     raise ImproperlyConfigured(_database_error)
+
+OPENZEV_COMPOSE_DB = env.bool("OPENZEV_COMPOSE_DB", default=False)
+if OPENZEV_COMPOSE_DB:
+    import compose_postgres
+
+    if (
+        _database.get("ENGINE") != "django.db.backends.postgresql"
+        or _database.get("USER") not in compose_postgres.ROLES
+        or _database.get("PASSWORD")
+        or _database.get("OPTIONS", {}).get("password")
+    ):
+        raise ImproperlyConfigured("Expected a Compose PostgreSQL role and no password in DATABASE_URL.")
+    try:
+        _database["PASSWORD"] = compose_postgres.password(_database["USER"])
+    except ValueError as error:
+        raise ImproperlyConfigured(str(error)) from None
+    _database.setdefault("OPTIONS", {})["require_auth"] = "scram-sha-256"
 
 DATABASES = {"default": _database}
 

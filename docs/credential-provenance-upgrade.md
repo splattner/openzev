@@ -17,25 +17,33 @@ Old and new authentication code must not run together after the backfill.
    then remove the maintenance response.
 
 For the published release stack (`deploy/docker-compose.yml`, downloaded as
-`docker-compose.yml`), follow the [Compose upgrade instructions](user-guide/01-getting-started.md#6-back-up-and-update)
-for proxy settings, the release file and image pins. Use the commands below
-while maintenance traffic blocking remains in place.
+`docker-compose.yml`), first stop writers and
+[upgrade any legacy PostgreSQL roles](user-guide/12-troubleshooting.md#upgrade-an-existing-compose-database)
+through `adopt`. Keep the application stopped. After `adopt`, select the target
+project with `export COMPOSE_PROJECT_NAME="$old"` for an in-place upgrade or
+`export COMPOSE_PROJECT_NAME="$new"` after moving volumes. Set
+`CREDENTIAL_ENCRYPTION_KEYS` before migrating across `accounts.0037`.
+Follow the [Compose upgrade instructions](user-guide/01-getting-started.md#6-back-up-and-update)
+for proxy settings and matching images. Keep traffic blocked and run the following commands.
 
 ```bash
 docker compose pull
 docker compose stop app worker beat
 docker compose up -d db valkey
-docker compose run --rm --no-deps app python manage.py migrate
+docker compose run --rm migrate
 ```
 
 **Pause here.** Check affected accounts against the pre-upgrade review below.
-Disable accounts with unconfirmed credentials before restarting.
+Disable accounts with unconfirmed credentials before restarting. If the upgrade
+also includes `accounts.0037`, run both [OAuth and link checks](user-guide/18-backups.md#migrate-and-check-credentials-in-compose)
+before starting the services.
 
 ```bash
 docker compose up -d app worker beat
 ```
 
-The fullstack image's normal startup runs migrations again; that is idempotent.
+Compose waits for successful role setup and migration before starting the
+workloads. Repeating the migration job refreshes runtime grants.
 For source builds, build the updated images first. The fullstack file also uses
 `app`. Pass `-f docker-compose.fullstack.yml` and, if using the proxy network
 override, `-f docker-compose.override.yml` to every Compose command. The
