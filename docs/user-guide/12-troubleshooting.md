@@ -42,7 +42,7 @@ curl -i https://your-openzev.example.com/api/v1/auth/privacy-notice/
 ```
 
 If the backend and its database work, it returns `200` and one entry per language,
-such as `{"en":"","de":"","fr":"","it":""}`. In production use the public address:
+such as `{"en":"","de":"","fr":"","it":"","rm":""}`. In production use the public address:
 `localhost` returns `400` unless it is in `ALLOWED_HOSTS`. The demo stack answers at
 `http://localhost:8080`, the development stack (`docker-compose.dev.yml`) at
 `http://localhost:8001`.

@@ -1079,7 +1079,7 @@ when the statement's participant personally held a metering point with
 generation behind it for a reading that year whose direction fits the meter
 type. Sufficient supplementary data can supply a gross rate instead. The template renders `—` for a
 `None` rate and, when the flag is set, a note below the figure tiles using
-the new `ANNUAL_TRANSLATIONS` key `behind_meter_note` (all four languages).
+the new `ANNUAL_TRANSLATIONS` key `behind_meter_note` (all five languages).
 The field catalog (`field_catalog_data.py`) documents both the
 `{{ has_behind_meter_generation }}` variable and the `{{ tr.behind_meter_note }}` key.
 
@@ -1221,7 +1221,7 @@ Email subjects and bodies resolve through a three-tier fallback chain:
 
 1. **Per-ZEV override** — `zev.email_subject_template` / `zev.email_body_template`.
 2. **Global admin override** — `EmailTemplate` row with `template_key = "invoice_email"` (§3.5, §7.4).
-3. **Shipped default** — `INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE[zev.invoice_language]` in `invoices.models` (`de`, `fr`, `it`, `en`; English if the language is unknown; subject like `"Rechnung {invoice_number} – {zev_name}"`, multi-line body with period, amount due and greeting). Overrides (tiers 1 and 2) are one text for every language; a template that fails to render falls back to the default in the ZEV's language.
+3. **Shipped default** — `INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE[zev.invoice_language]` in `invoices.models` (`de`, `fr`, `it`, `rm`, `en`; English if the language is unknown; subject like `"Rechnung {invoice_number} – {zev_name}"`, multi-line body with period, amount due and greeting). Overrides (tiers 1 and 2) are one text for every language; a template that fails to render falls back to the default in the ZEV's language.
 
 **Template variables** (available in both subject and body):
 
@@ -1346,7 +1346,7 @@ The global `EmailTemplate` overrides (§3.5) use the eight keys defined in `EMAI
 | Method | URL | Permission | Response / behavior |
 |---|---|---|---|
 | `GET` | `/invoices/invoices/email-templates/` | `IsAdmin` | Bare array of `{template_key, subject, body, is_customized}` for all eight keys; no `fields` |
-| `GET` | `/invoices/invoices/email-template/{key}/` | `HasZevAccess` for `invoice_email`; otherwise `IsAdmin` | `{template_key, subject, body, is_customized, fields}`; for `invoice_email` an optional `?language=de|fr|it|en` returns the shipped default in that language when there is no override (the ZEV editor sends the community's invoice language; the platform editor shows English); participant → `403`, unauthenticated → `401`; an unknown key returns `404` only after authorization succeeds |
+| `GET` | `/invoices/invoices/email-template/{key}/` | `HasZevAccess` for `invoice_email`; otherwise `IsAdmin` | `{template_key, subject, body, is_customized, fields}`; for `invoice_email` an optional `?language=de|fr|it|rm|en` returns the shipped default in that language when there is no override (the ZEV editor sends the community's invoice language; the platform editor shows English); participant → `403`, unauthenticated → `401`; an unknown key returns `404` only after authorization succeeds |
 | `PATCH` | `/invoices/invoices/email-template/{key}/` | `IsAdmin` | Save `subject`/`body` (`template.email.update`); return template metadata with `is_customized: true` plus `detail`; blank/non-string values → `400` |
 | `DELETE` | `/invoices/invoices/email-template/{key}/` | `IsAdmin` | Remove the DB override (`template.email.reset`); return the shipped subject/body, `is_customized: false`, and `detail` |
 
@@ -1548,7 +1548,11 @@ regenerate stored PDFs to apply the change.
 
 ### 8.3 Localization
 
-PDF content is rendered in the ZEV's `invoice_language` (de/fr/it/en).
+PDF content is rendered in the ZEV's `invoice_language` (de/fr/it/rm/en).
+For Rumantsch Grischun (`rm`), pass `de` only to `qrbill.QRBill` because
+the payment slip library has no Romansh labels. Keep the invoice, line items,
+public page, charts and shipped invoice email in Romansh. The payment
+reference and QR payload are independent of this label choice.
 Translation dictionaries provide all labels, headers, chart text, and page
 titles. Each language covers invoice structure,
 payment and insights page titles, KPI labels, charts, category names,
@@ -1970,7 +1974,7 @@ visibility, restored access, and strict selection with a second membership.
 | File | Test class | Validates |
 |---|---|---|
 | `test_document_parties.py` | `CopyContentTests`, `FreezeTests`, `BatchApprovalTests`, `BackfillMigrationTests` (10) | §3.1a: copy content (owner row or ZEV name), a draft follows today's data and stores it, approval freezes it (PDF context and QR bill unchanged after the owner, IBAN and participant move), a missing copy is filled once, a render racing an approval keeps the approved copy, live fields still reachable, `approve-all` writes it, the migration backfill |
-| `test_payment_reference.py` | Structured payment references | Draft warnings, allocation, validation, creditor changes, legacy invoices, QR payloads and slip-only references in both layouts and all four languages, nonpositive amounts, mixed approval, readiness, delivery and API fields |
+| `test_payment_reference.py` | Structured payment references | Draft warnings, allocation, validation, creditor changes, legacy invoices, QR payloads and slip-only references in both layouts and all five languages, nonpositive amounts, mixed approval, readiness, delivery and API fields |
 | `test_pdf_approval.py` | Function-based regressions | §3.1a/§8.1: approval invalidation, frozen PDF/QR values, email attachment selection, rollback, missing-PDF/manual-send lifecycle, concurrent publication/failure handling, clearing superseded pending renders, and batch query budget; real PostgreSQL row-lock coverage |
 | `test_invoice_list_filter.py` | `InvoiceStatusFilterTests`, `InvoiceStatusFilterScopingTests` | §5.1 list filters, including repeated and comma-separated statuses, whitespace, empty values, validation, pagination, and role and `zev_id` scoping for both `status` and `invoice_id` |
 | `test_invoice_list_filter.py` | `InvoiceParticipantAndPeriodFilterTests` | §5.1: `?participant_id=` narrows to that participant and composes with `?status=`, cannot widen an owner's scope, malformed UUID → 400; `?period_from=`/`?period_to=` narrow by period overlap (either alone, both together), malformed date → 400 |
@@ -2020,15 +2024,15 @@ visibility, restored access, and strict selection with a second membership.
 
 | Test class | Validates |
 |---|---|
-| `InvoicePdfQrTests` | §8.4: QR skip on missing debtor data, success path, text/binary writer compatibility, skip on `qrbill` rejection, QR built in all four languages. §8.2: context uses AppSettings date formats, invoice-number prefix/suffix split (hyphen, long prefix, no hyphen), translation dict is not mutated by context building, period-suffix stripping from item descriptions (§8.9), `status_display` translation, empty `due_date` formatting, `inline_qr_payment` enabled for small invoices and disabled for long invoices / invoices with notes / missing IBAN, sample invoice context exposes every key the default template uses. §8.5: energy comparison rendered with and without a prior period. §8.6: energy-flow SVG returns `None` without readings and renders with valid data; energy summary local-share computation and `None` case. §8.7: hourly profile buckets by local time (not UTC), returns `None` for daily-only resolution, and skips readings outside the participant's assignment window (ADR 0013). §8.8: savings `None` cases (no local energy, local rate ≥ grid rate) and bar-percentage computation. Default template structural layout checks (dedicated invoice/payment layouts) |
+| `InvoicePdfQrTests` | §8.4: QR skip on missing debtor data, success path, text/binary writer compatibility, skip on `qrbill` rejection, QR built for all five invoice languages, using German for the Romansh slip. §8.2: context uses AppSettings date formats, invoice-number prefix/suffix split (hyphen, long prefix, no hyphen), translation dict is not mutated by context building, period-suffix stripping from item descriptions (§8.9), `status_display` translation, empty `due_date` formatting, `inline_qr_payment` enabled for small invoices and disabled for long invoices / invoices with notes / missing IBAN, sample invoice context exposes every key the default template uses. §8.5: energy comparison rendered with and without a prior period. §8.6: energy-flow SVG returns `None` without readings and renders with valid data; energy summary local-share computation and `None` case. §8.7: hourly profile buckets by local time (not UTC), returns `None` for daily-only resolution, and skips readings outside the participant's assignment window (ADR 0013). §8.8: savings `None` cases (no local energy, local rate ≥ grid rate) and bar-percentage computation. Default template structural layout checks (dedicated invoice/payment layouts) |
 | `PeriodParticipantStatsTests` | §8.6: per-timestamp participant stats — mid-period transfer splits readings between both holders, gap readings appear on no participant, stats reconcile with engine invoice totals |
 | `SaveInvoicePdfConcurrencyTests` | §8.1: concurrent workflow changes survive the PDF save (only `pdf_file`/`pdf_status`/`updated_at` written back); concurrent delete raises instead of resurrecting the row; database-update failure cleans up the output, and cleanup errors preserve the original failure |
 | `AnnualStatementMonthlyDataTests` | Annual-statement monthly data: per-timestamp attribution across assignment changes, gap readings excluded |
 | `PdfLabelLayoutTests` | Savings rows, running margins, annual statement pagination and translated tax headings |
-| `InvoicePdfRenderingTests` | Full WeasyPrint rendering: short invoice → 2 pages, long invoice → 3 pages, savings + many items → 3 pages, all four languages render without error; recipient address-line rendering, escaping and frozen-copy preservation; long-recipient wrapping and QR fallback; inline QR and separate payment slip geometry (106 mm height, bottom-aligned with page bottom) via PDF content-stream inspection; no QR clip rect on the insights page. Regression coverage for the render-time guard: wrapping multi-line descriptions that overflow the inline height estimate still produce exactly one slip (`_count_qr_slips`), and a long dedicated-payment invoice keeps a single bottom-aligned slip on its payment page; a realistic EVU-style invoice with ~5 Abgaben across all four cost categories (energy, grid fees, levies, metering) paginates to ≥3 pages with exactly one slip |
-| `TranslationParityTests` | §8.3: all four locales have identical, non-empty translation keys and identical `status_values` keys |
+| `InvoicePdfRenderingTests` | Full WeasyPrint rendering: short invoice → 2 pages, long invoice → 3 pages, savings + many items → 3 pages, all five languages render without error; recipient address-line rendering, escaping and frozen-copy preservation; long-recipient wrapping and QR fallback; inline QR and separate payment slip geometry (106 mm height, bottom-aligned with page bottom) via PDF content-stream inspection; no QR clip rect on the insights page. Regression coverage for the render-time guard: wrapping multi-line descriptions that overflow the inline height estimate still produce exactly one slip (`_count_qr_slips`), and a long dedicated-payment invoice keeps a single bottom-aligned slip on its payment page; a realistic EVU-style invoice with ~5 Abgaben across all four cost categories (energy, grid fees, levies, metering) paginates to ≥3 pages with exactly one slip |
+| `TranslationParityTests` | §8.3: all five locales have identical, non-empty translation keys and identical `status_values` keys |
 | `PaletteConsistencyTests` | Chart color constants in `pdf_charts.py` match the CSS variables in the default template |
-| `StatusTranslationTests` | §8.2: `status_display` is localized from `tr["status_values"]` in the template context; an approved, sent or paid invoice has `document_marking` `None` and the default template renders no status line; a draft or cancelled invoice renders the localized marking in all four languages |
+| `StatusTranslationTests` | §8.2: `status_display` is localized from `tr["status_values"]` in the template context; an approved, sent or paid invoice has `document_marking` `None` and the default template renders no status line; a draft or cancelled invoice renders the localized marking in all five languages |
 | `InvoicePdfVatLabelTests` | §8.2: percent conversion, zero-rate omission, and sample preview rendering; the totals block lists the producer credit after the VAT when `vat_base_chf` differs from the subtotal, and keeps the plain layout when it is null or equal |
 
 ### Frontend
@@ -2269,5 +2273,5 @@ The annual statement context gains `gross_energy_source` (`"solar_manager" | "pu
 For a net-metered participant each civil month with enough coverage shows the self-sufficiency from
 the participant's own system and the year total follows its own coverage; other months stay `—`. When
 a figure is shown the template prints `behind_meter_supplementary_note` instead of
-`behind_meter_note` (new in all four languages; listed in `field_catalog_data.py`). Invoices and
+`behind_meter_note` (new in all five languages; listed in `field_catalog_data.py`). Invoices and
 invoice PDFs are not affected ([2026-10-supplementary-energy-data.md](2026-10-supplementary-energy-data.md), ADR 0030).

@@ -530,11 +530,12 @@ class AppSettings(models.Model):
     privacy_notice_en = models.TextField(max_length=4000, blank=True, default="")
     privacy_notice_de = models.TextField(max_length=4000, blank=True, default="")
     privacy_notice_fr = models.TextField(max_length=4000, blank=True, default="")
+    privacy_notice_rm = models.TextField(max_length=4000, blank=True, default="")
     privacy_notice_it = models.TextField(max_length=4000, blank=True, default="")
     updated_at = models.DateTimeField(auto_now=True)
 
     MFA_POLICY_FIELDS = ("mfa_required", "mfa_grace_period_days")
-    PRIVACY_NOTICE_FIELDS = {lang: f"privacy_notice_{lang}" for lang in ("en", "de", "fr", "it")}
+    PRIVACY_NOTICE_FIELDS = {lang: f"privacy_notice_{lang}" for lang in ("en", "de", "fr", "it", "rm")}
     DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 
     @staticmethod

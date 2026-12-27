@@ -214,6 +214,7 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                             <option value="de">Deutsch</option>
                             <option value="fr">Français</option>
                             <option value="it">Italiano</option>
+                            <option value="rm">Rumantsch Grischun</option>
                             <option value="en">English</option>
                         </select>
                         {inlineError('invoice_language')}

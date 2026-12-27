@@ -249,7 +249,7 @@ def test_draft_invoice_stays_draft_after_send(mailoutbox):
 
 @pytest.mark.parametrize(
     ("language", "subject_start", "body_start"),
-    [("de", "Rechnung ", "Guten Tag"), ("fr", "Facture ", "Bonjour"), ("it", "Fattura ", "Buongiorno"), ("en", "Invoice ", "Dear")],
+    [("de", "Rechnung ", "Guten Tag"), ("fr", "Facture ", "Bonjour"), ("it", "Fattura ", "Buongiorno"), ("rm", "Quint ", "Bun di"), ("en", "Invoice ", "Dear")],
 )
 def test_shipped_default_follows_the_zev_invoice_language(mailoutbox, language, subject_start, body_start):
     invoice = _approved_invoice_with_pdf()

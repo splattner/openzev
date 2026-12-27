@@ -4,6 +4,15 @@ import { useTranslation } from 'react-i18next'
 import 'dayjs/locale/de'
 import 'dayjs/locale/fr'
 import 'dayjs/locale/it'
+import dayjs from 'dayjs'
+import { calendarRm, monthRm } from '../i18n/calendarRm'
+
+// Register without changing the active language.
+dayjs.locale({
+    ...calendarRm,
+    // @ts-expect-error Day.js supports contextual months (as in pl), but types only list arrays.
+    months: monthRm,
+}, undefined, true)
 
 /**
  * Feeds the active UI language to Mantine's calendars via `DatesProvider`

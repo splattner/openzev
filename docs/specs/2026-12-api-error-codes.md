@@ -106,7 +106,7 @@ use the caller's fallback or the translated request failure.
 
 To add a code, raise it at its source, document the response with `ApiErrorSerializer`,
 and expose only public JSON parameters. Extend `translateApiError`, translate the
-message in en, de, fr and it, and test the endpoint and displayed message.
+message in en, de, fr, it and rm, and test the endpoint and displayed message.
 
 ## Coverage
 
@@ -120,6 +120,6 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `config/test_api_errors.py` (8 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate` and `test_openapi_documents_coded_auth_errors` check the exception boundary and schema. |
 | `invoices/test_batch_actions.py` · `TestInvoiceSendEmailAction` | `test_send_email_waits_while_an_attempt_is_at_the_mail_server` checks the 409 code of both email endpoints. |
 | `invoices/test_batch_actions.py` · `TestInvoiceRetryEmailAction` | `test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest` checks `email_attempt_outdated`. |
-| `api-errors.test.ts` (45 cases), `login-errors.test.ts` (16 cases), `totp-block.test.ts` (3 cases) | Four locales, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `api-errors.test.ts` (50 cases), `login-errors.test.ts` (16 cases), `totp-block.test.ts` (3 cases) | Five locales, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `notifications/test_metering_alerts.py` · `MeteringAlertTests` | `test_invalid_email_and_invalid_request_are_coded` checks the 400 code and schema. |
 | `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog. |

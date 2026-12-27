@@ -754,7 +754,7 @@ attempt in another tab replaces the previous pending attempt in that browser;
 if that happens, restart sign-in from the login page. An attempt whose callback
 has already been accepted can still finish.
 
-The interface follows your browser's language (German, French, Italian or
+The interface follows your browser's language (German, French, Italian, Rumantsch Grischun or
 English). Select your name or initials at the foot of the sidebar to change
 the **Language**, open **Account** or choose **Logout**. The menu also shows
 the openZEV version and links to the source code. This browser remembers

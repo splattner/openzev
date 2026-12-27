@@ -176,7 +176,7 @@ const layoutRows = [...rows, demanding, { ...demanding, participant_id: 'p5', pa
   missing_meter_ids: [], missing_meter_details: [], invoice: { ...demanding.invoice!, id: '5', invoice_number: 'R-5', pdf_status: 'ready', pdf_url: '/r5.pdf', last_email_status: null,
     credit_applied_chf: '100.00', amount_due_chf: '1234467.85' } }]
 
-for (const language of ['en', 'de', 'fr', 'it']) {
+for (const language of ['en', 'de', 'fr', 'it', 'rm']) {
   test(`compact invoice controls fit desktop and narrow widths in ${language}`, async ({ page }, testInfo) => {
     await mockApi(page, { periodRows: layoutRows })
     await page.addInitScript(lang => localStorage.setItem('openzev.language', lang), language)

@@ -264,7 +264,8 @@ and does not stop the others.
 commit, separate from the scan so that a slow mail server delays no other
 community. `notifications.emails.deliver_metering_alert` rechecks access, consent,
 address and that the notice is still current. It sends one plain-text message in
-the community's invoice language, with dates in the configured short format and a
+the community's invoice language (de, fr, it, rm or en, with German as fallback),
+with dates in the configured short format and a
 `FRONTEND_URL` link. The text and logs never contain names, meter IDs or
 addresses. Delivery is attempted once: a failure is logged and the bell remains.
 
@@ -349,7 +350,7 @@ this UI knows how to render (§4.2).
 - `test_metering_alerts.py` replays daily, weekly and monthly deliveries with complete, absent and
   overdue meters. It also covers grace, DST, validity, query count, manager selection, revocation,
   opt-in, address and key changes, coalescing, concurrent scans on PostgreSQL, rollback, operator
-  alerts and email redaction.
+  alerts, Romansh mail rendering and email redaction.
 - `test_visibility.py`: a manager sees manager notices of their ZEV and not of another; a viewer does not;
   a participant sees their own and not a colleague's; an ended participant link hides older notices and a
   restored one shows them again; a revoked grant hides; a disabled ZEV hides; a manager-and-participant

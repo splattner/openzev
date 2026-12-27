@@ -1516,6 +1516,434 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "notice in Appendix B of this agreement."
         ),
     },
+    "rm": {
+        "fixed_share_info": (
+            "Il pretsch local vegn calculà per mintga interval cun la part cunvegnida dal producent. Sche la "
+            "differenza da pretsch daventa negativa u sch'i vala ina limita inferiura da nulla, po il "
+            "pretsch local surpassar il pretsch da la rait. La calculaziun na fixescha nagina limita superiura. "
+            "Las limitas superiuras applitgablas ston vegnir controlladas separadamain."
+        ),
+        "fixed_share_info_capped": (
+            "Il pretsch local vegn calculà per mintga interval cun la part cunvegnida dal producent. "
+            "El importa maximalmain {cap} % dal pretsch da la rait en il medem interval. "
+            "Las limitas superiuras applitgablas ston vegnir controlladas separadamain."
+        ),
+        "fixed_share_vat": {
+            "inclusive": "Il pretsch da la rait cumpiglia la taglia preliminara applitgabla.",
+            "registered": "Il pretsch è inditgà net. La TPV vegn agiuntada al quint.",
+            "not_registered": "I na vegn agiuntada nagina TPV.",
+        },
+        "contract_title": "Contract da participaziun al vZEV",
+        "parties_title": "Parts contractantas",
+        "participant_label": "Participant al vZEV (qua sutvart «participant»)",
+        "owner_label": "Persuna responsabla dal vZEV (qua sutvart «responsabel dal vZEV»)",
+        "field_address": "Adressa, lieu",
+        "field_phone": "Telefon",
+        "field_email": "E-mail",
+        "field_meter": "Numer dal punct da mesiraziun",
+        "meter_none": "Anc nagin punct da mesiraziun attribuì",
+        "field_meter_pv": "Numer dal punct da mesiraziun (PV / alimentaziun)",
+        "subject_title": "Intent e champ d'applicaziun",
+        "subject_text": (
+            "Quest contract regla la participaziun al vZEV e las relaziuns internas tranter ils participants ed "
+            "il responsabel dal vZEV sin basa da la legislaziun svizra d'energia vertenta davart las cuminanzas "
+            "d'agen consum (LEn, OEn, Mantelerlass).\n\n"
+            "Vers il gestiunari da la rait sa preschenta il vZEV sco in sulet client. Quest contract regla "
+            "exclusivamain ils dretgs e las obligaziuns internas, la repartiziun interna da l'electricitad e la "
+            "facturaziun da l'energia locala.\n\n"
+            "Il responsabel dal vZEV concluda quest contract bilateralmain cun mintga participant. Ils contracts "
+            "da tut ils participants han il medem cuntegn e furman ensemen las reglas internas dal vZEV."
+        ),
+        "agreements_title": "Cunvegnas",
+        "local_tariff_label": "Vossa tariffa per l'electricitad solara locala",
+        "local_tariff_unit": "raps / kWh",
+        "local_tariff_note": "Ulteriuras disposiziuns davart las tariffas",
+        "local_tariff_note_placeholder": (
+            "Exempel: La tariffa per l'energia locala dal ZEV munta a 65 % dal pretsch total da l'electricitad "
+            "da la rait (energia incl. custs da rait, contribuziuns etc.). Ella correspunda dentant almain als "
+            "purs custs d'energia dal gestiunari da la rait per l'onn respectiv."
+        ),
+        "tariff_pct_of": "= {pct} % da la tariffa da standard dal gestiunari da la rait",
+        "tariff_valid_open": "a partir dals {date}",
+        "tariff_valid_label": "Validitad",
+        "reference_product_label": "Product da referenza",
+        "billing_interval_label": "Interval da facturaziun",
+        "payment_terms_label": "Cundiziuns da pajament",
+        "payment_terms_unit_sg": "di a partir da la data dal quint",
+        "payment_terms_unit_pl": "dis a partir da la data dal quint",
+        "vat_label": "TPV",
+        "vat_not_required": "Betg suttamess",
+        "vat_required": "Suttamess a la TPV",
+        "additional_label": "Cunvegnas supplementaras",
+        "additional_placeholder": (
+            "Endatai eventualas cunvegnas supplementaras, p.ex. il product d'electricitad tschernì tar il gestiunari "
+            "da la rait u la spediziun dal quint per e-mail."
+        ),
+        "signatures_title": "Suttascripziuns",
+        "sig_intro": (
+            "Cun lur suttascripziun conferman las parts contractantas d'avair legì e chapì il cuntegn da quest "
+            "contract e d'al acceptar."
+        ),
+        "sig_participant": "Participant al vZEV",
+        "sig_owner": "Responsabel dal vZEV",
+        "sig_place_date": "Lieu, data",
+        "sig_signature": "Suttascripziun",
+        "page_label": "Pagina",
+        "page_of": "da",
+        "billing_intervals": {
+            "monthly": "Mensil",
+            "quarterly": "Trimestrial",
+            "semi_annual": "Semestrial",
+            "annual": "Annual",
+        },
+        "tariff_ht": "HT (tariffa auta)",
+        "tariff_nt": "NT (tariffa bassa)",
+        "tariff_flat": "Tariffa unitara",
+        "tariff_band": "Fascha orara",
+        "tariff_other_hours": "tut las autras uras",
+        "tariff_months_short": [
+            "schan.",
+            "favr.",
+            "mars",
+            "avr.",
+            "matg",
+            "zercl.",
+            "fan.",
+            "avust",
+            "sett.",
+            "oct.",
+            "nov.",
+            "dec.",
+        ],
+        "tariff_season": "{label} ({season})",
+        "tariff_pct_prefix": "% dal pretsch da la rait",
+        "tariff_dynamic_average_note": (
+            "La basa per il pretsch da la rait cumpiglia ina media dinamica da maximalmain 30 dis avant la "
+            "data d'emissiun, ponderada tenor la durada dals intervals."
+        ),
+        "tariff_dynamic_partial_note": (
+            "La seria da pretschs dinamics è incumpletta per questa perioda da referenza. La media resguarda mo "
+            "ils intervals avant maun."
+        ),
+        "tariff_dynamic_unavailable_note": (
+            "Per la perioda da referenza n'è nagin pretsch dinamic da la rait disponibel. Perquai na vegn "
+            "inditgà nagin pretsch da substituziun."
+        ),
+        "tariff_rp_unit": "Rp./kWh",
+        "tariff_weekdays_short": [
+            "gli",
+            "ma",
+            "me",
+            "gie",
+            "ve",
+            "so",
+            "du",
+        ],
+        "tariff_weekday_range": "{first}–{last}",
+        "tariff_recurrence_join": "{days}, {hours}",
+        "tariff_none": "—",
+        "tariff_col_name": "Tariffa",
+        "tariff_col_price": "Pretsch (Rp./kWh)",
+        "tariff_col_calc": "Calculaziun",
+        "contract_date_label": "Data d'emissiun",
+        "participation_start_label": "Cumenzament da la participaziun",
+        "appendix_title": "Agiunta A – Infurmaziuns generalas (senza vigur lianta, il contract ha la precedenza)",
+        "meter_hint": "Il numer dal punct da mesiraziun figura sin il quint d'electricitad. El ha 33 caracters e cumenza cun CH.",
+        "info_subtitle": "Infurmaziuns generalas davart las cuminanzas d'agen consum en Svizra",
+        "precedence_note": (
+            "Questa agiunta cuntegna infurmaziuns generalas senza vigur lianta e na remplazza nagina "
+            "cussegliaziun giuridica. En cas da cuntradicziuns han las disposiziuns numeradas dal contract la "
+            "precedenza envers las indicaziuns en questa agiunta. Per l'elavuraziun da datas persunalas è "
+            "l'agiunta B lianta."
+        ),
+        "info_zev_title": "Tge è in ZEV?",
+        "info_zev_text": (
+            "Ina cuminanza d'agen consum (ZEV) permetta als proprietaris da bains immobigliars da duvrar "
+            "cuminaivlamain l'electricitad producida al lieu (p.ex. cun implants solars). Ils participants han "
+            "il medem punct da colliaziun cun la rait. Vers il gestiunari da la rait sa preschenta il ZEV sco in sulet "
+            "client ed organisescha sez la facturaziun interna da l'electricitad."
+        ),
+        "info_vzev_title": "Tge è in ZEV virtual (vZEV)?",
+        "info_vzev_text": (
+            "In ZEV virtual (vZEV) amplifitgescha il model dal ZEV. Ils participants na ston betg pli avair il "
+            "medem punct da colliaziun cun la rait. La participaziun è dentant permessa mo sche las premissas "
+            "legalas per la cuminanza d'agen consum èn ademplidas al lieu da producziun. En spezial sto il "
+            "dretg applitgabel permetter da duvrar las lingias da colliaziun e l'infrastructura electrica locala "
+            "al punct da colliaziun decisiv. Decisivas èn la valitaziun tecnica e la procedura d'annunzia e da "
+            "midada dal gestiunari da la rait. Mintga participant mantegna sia atgna colliaziun cun la rait. "
+            "L'agen consum vegn attribuì virtualmain sin basa da las datas dals quintaders intelligents."
+        ),
+        "info_legal_title": "Basas legalas",
+        "info_legal_items": [
+            "Lescha d'energia (LEn, CS 730.0), art. 16–18 — disposiziuns davart l'agen consum ed il ZEV",
+            "Ordinaziun d'energia (OEn, CS 730.01), art. 14–18 — disposiziuns executivas",
+            "Lescha davart il provediment d'electricitad (LPrEl, CS 734.7) — access a la rait e provediment da basa",
+            (
+                "Lescha federala davart in provediment d'electricitad segir cun energias regenerablas (Mantelerlass) "
+                "— extensiun al vZEV (art. 17a–17c LEn)"
+            ),
+        ],
+        "info_rights_title": "Dretgs ed obligaziuns dals participants",
+        "grid_limit_right": (
+            "La tariffa per l'electricitad locala na dastga betg surpassar la tariffa ordinaria dal gestiunari da la rait per l'electricitad da la rait."
+        ),
+        "info_rights_items": [
+            (
+                "La sortida e la disditga sa drizzan tenor la cifra 10 da quest contract ed il dretg stringent, en "
+                "spezial il dretg da locaziun, uschenavant che quel è applitgabel."
+            ),
+            "Il responsabel dal vZEV fa ils quints interns d'electricitad ed administrescha la cuminanza.",
+            "Midadas (partenza, midada da proprietari) ston vegnir annunziadas immediatamain al responsabel dal vZEV.",
+            "Il provediment da basa tras il gestiunari da la rait resta garantì da tut temp per tut ils participants.",
+        ],
+        "info_liability_title": "Responsabladad solidara",
+        "info_liability_text": (
+            "Tut ils participants d'in ZEV u vZEV stattan buns solidaricamain envers il gestiunari da la rait per "
+            "ils custs da rait e per l'electricitad retratga (art. 17 al. 2 LEn). Sch'in participant na po betg "
+            "pajar ses quint d'electricitad, pon ils auters participants vegnir obligads da pajar l'import "
+            "pendent. Il responsabel dal vZEV regla la repartiziun interna dals custs cun il quint "
+            "d'electricitad."
+        ),
+        "info_tariff_title": "Disposiziuns davart las tariffas",
+        "info_tariff_text": (
+            "La tariffa per l'electricitad producida al lieu sa drizza tenor la regla en la cifra 5 (ina procentuala dal pretsch dal "
+            "product da standard extern dal gestiunari da la rait u tariffa fixa). Tenor la lescha na dastga ella "
+            "betg surpassar la tariffa ordinaria d'electricitad dal gestiunari da la rait (incl. utilisaziun da la "
+            "rait, contribuziuns e supplements). La part da l'electricitad che na po betg vegnir cuverta "
+            "localmain vegn retratga vinavant dal gestiunari da la rait a la tariffa ordinaria."
+        ),
+        "duration_title": "Durada e disditga dal contract",
+        "duration_text": (
+            "Quest contract vegn concludì per ina durada illimitada ed entra en vigur cun la suttascripziun da "
+            "tuttas duas parts. Uschenavant ch'il dretg applitgabel lubescha quai, po in proprietari desdir en "
+            "scrit il contract per la fin d'ina perioda da facturaziun cun in termin da dus mais. Resalvada "
+            "resta la procedura da midada pretendida dal gestiunari da la rait. Per locataris e fittadins sa drizzan "
+            "la participaziun, la sortida ed il provediment ulteriur tenor il dretg svizzer da locaziun "
+            "stringent, il contract da locaziun e las prescripziuns dal dretg d'energia applitgablas. Sch'in "
+            "locatari ha il dretg da sortir, valan il termin e la procedura prescrits da la lescha. La sortida "
+            "ha effect pir cur ch'ella è realisada en la soluziun da mesiraziun e da provediment pretendida dal "
+            "gestiunari da la rait."
+        ),
+        "jurisdiction_title": "Communicaziun, regulaziun da dispitas e disposiziuns finalas",
+        "jurisdiction_text": (
+            "Quest contract è suttamess al dretg svizzer. Il lieu da dretg è la sedia dal vZEV resp. il domicil "
+            "dal responsabel dal vZEV. Midadas ston vegnir fatgas en scrit. Sch'ina disposiziun è senza effect, "
+            "restan las autras disposiziuns dal contract valaivlas. Las parts remplazzan la disposiziun senza effect cun ina "
+            "disposiziun valaivla che correspunda uschè bain sco pussaivel a l'intent oriund.\n\n"
+            "Sche las prescripziuns legalas u las pretensiuns dal gestiunari da la rait sa midan uschia ch'il vZEV "
+            "na po betg pli vegnir manà vinavant, po il responsabel dal vZEV al schliar cun in termin adequat. A "
+            "partir da quel mument vegnan las parts provedidas exclusivamain a la tariffa da standard externa."
+        ),
+        "definitions_title": "Noziuns",
+        "definitions_items": [
+            (
+                "«vZEV» è la cuminanza virtuala d'agen consum tenor ils art. 16–18 LEn, ils art. 14–18 OEn ed ils "
+                "art. 17a–17c LEn."
+            ),
+            (
+                "«Responsabel dal vZEV» è la part che annunzia il vZEV tar il gestiunari da la rait, administrescha il "
+                "vZEV ed organisescha la facturaziun interna."
+            ),
+            "«Participant» è mintga part che sa participescha al vZEV e retira energia locala (proprietari u locatari).",
+            "«Gestiunari da la rait» è l'interpresa da provediment d'electricitad, a la rait da la quala il vZEV è collià.",
+            (
+                "«Implant da producziun» è l'implant (en spezial fotovoltaic), dal qual la producziun locala vegn "
+                "attribuida als participants."
+            ),
+            (
+                "«Punct da mesiraziun» è il quintader intelligent che registrescha il consum u la producziun. "
+                "Ses numer ha 33 caracters e cumenza cun «CH»."
+            ),
+            (
+                "«Tariffa da standard externa» è la tariffa ordinaria dal gestiunari da la rait per energia, utilisaziun "
+                "da la rait e contribuziuns senza vZEV."
+            ),
+        ],
+        "manager_title": "Organisaziun ed incumbensas dal responsabel dal vZEV",
+        "manager_text": (
+            "Il responsabel dal vZEV represchenta il vZEV envers il gestiunari da la rait e las autoritads, procura "
+            "per l'annunzia e per tut las midadas currentas e garantescha che las premissas tecnicas e "
+            "giuridicas sajan ademplidas (en spezial quintaders intelligents e prestaziun da producziun "
+            "necessaria). El liquidescha las incumbensas operativas en atgna cumpetenza. Per recepir novs "
+            "participants e per midar quest contract dovri il consentiment da tut ils participants. Il "
+            "responsabel dal vZEV infurmescha ils participants almain ina giada l'onn davart las tariffas, la "
+            "producziun e l'attribuziun."
+        ),
+        "manager_duties": [
+            "far e trametter a temp ils quints interns d'electricitad,",
+            "manar la glista dals participants ed actualisar las tariffas,",
+            "organisar l'access a las datas dals quintaders intelligents,",
+            "transmetter il quint extern dal gestiunari da la rait e repartir ils custs internamain,",
+            "infurmar ils participants davart midadas da las prescripziuns che pertutgan il vZEV.",
+        ],
+        "clause_tariff_rule_lead": "Regla da tariffa.",
+        "clause_tariff_cap_lead": "Limita superiura da la tariffa.",
+        "clause_tariff_adjustment_lead": "Communicaziun e disditga.",
+        "clause_billing_lead": "Quint e retard da pajament.",
+        "clause_tariff_rule_pct": (
+            "Il pretsch per l'electricitad producida al lieu e consumada en il vZEV munta a {pct} % dal pretsch dal product "
+            "da standard extern dal gestiunari da la rait che vala per il participant (energia, utilisaziun da la "
+            "rait, contribuziuns e supplements, senza custs unics e senza taglia sin la plivalur, nun ch'i saja "
+            "vegnì cunvegnì explicitamain autramain). La tariffa inditgada vala exclusivamain per l'energia "
+            "producida localmain ed attribuida al participant. L'electricitad da la rait, l'utilisaziun da la "
+            "rait, las contribuziuns, ils custs da mesiraziun ed ils custs d'administraziun cunvegnids vegnan "
+            "facturads separadamain tenor las reglas d'attribuziun. La tariffa s'adattescha automaticamain "
+            "sch'il gestiunari da la rait mida ses pretschs. Il responsabel dal vZEV communitgescha la tariffa "
+            "vertenta als participants cun mintga quint u almain ina giada l'onn."
+        ),
+        "clause_tariff_rule_flat": (
+            "Per l'electricitad producida al lieu e consumada en il vZEV vala la tariffa fixa inditgada en la "
+            "tabella da tariffas da questa cifra. La tariffa inditgada vala exclusivamain per l'energia "
+            "producida localmain ed attribuida al participant. L'electricitad da la rait, l'utilisaziun da la "
+            "rait, las contribuziuns, ils custs da mesiraziun ed ils custs d'administraziun cunvegnids vegnan "
+            "facturads separadamain tenor las reglas d'attribuziun. La tariffa fixa vegn controllada mintg'onn ed adattada "
+            "sch'ils pretschs dal gestiunari da la rait sa midan. Las novas tariffas vegnan communitgadas als "
+            "participants almain in mais ordavant."
+        ),
+        "grid_limit_clause": (
+            "La tariffa per l'energia locala na dastga betg surpassar la tariffa da standard externa dal gestiunari "
+            "da la rait per la medema quantitad d'energia."
+        ),
+        "clause_tariff_cap": (
+            "Per locataris valan las reglas da pretschs e custs "
+            "applitgablas tenor il dretg da locaziun ed il dretg d'energia. Sche la metoda simplifitgada legala "
+            "dad 80 % vegn applitgada, vala questa procentuala per la basa da custs definida en la lescha. En "
+            "cas cuntrari ston la calculaziun dals custs effectivs e la limita superiura applitgabla vegnir "
+            "documentadas. La tariffa inditgada vala exclusivamain per l'energia producida localmain ed "
+            "attribuida al participant. L'electricitad da la rait, l'utilisaziun da la rait, las contribuziuns, "
+            "ils custs da mesiraziun ed ils custs d'administraziun cunvegnids vegnan facturads separadamain "
+            "tenor las reglas d'attribuziun. La regla da tariffa en questa cifra determinescha sche la taglia "
+            "sin la plivalur è cumpigliada. Il dretg stringent ha la precedenza."
+        ),
+        "clause_tariff_adjustment": (
+            "Midadas da tariffa vegnan communitgadas als participants almain in mais avant l'entrada en vigur. "
+            "Ils dretgs da desdir il contract u da sortir pervia d'ina midada da tariffa sa drizzan tenor la "
+            "cifra 10, il dretg stringent e, sche necessari, la procedura pretendida dal gestiunari da la rait."
+        ),
+        "clause_billing": (
+            "Il responsabel dal vZEV paja il quint dal gestiunari da la rait e reparta ils custs internamain tenor "
+            "las reglas d'attribuziun cunvegnidas. Ils quints ston vegnir pajads entaifer il termin cunvegnì. "
+            "Suenter in'admoniziun èn debitads in tschains da retard da 5 % l'onn sco er custs d'admoniziun "
+            "adequats. Sche quints restan repetidamain nunpajads, po il responsabel dal vZEV desdir la "
+            "participaziun tenor la cifra 10 suenter in'admoniziun e resguardond il dretg stringent. Ina midada "
+            "da la soluziun da mesiraziun u da provediment che resulta da quai sa drizza tenor il dretg "
+            "applitgabel e las pretensiuns dal gestiunari da la rait."
+        ),
+        "metering_title": "Mesiraziun ed attribuziun",
+        "metering_text": (
+            "Tut las parts dovran quintaders intelligents tenor las prescripziuns dal gestiunari da la rait. "
+            "L'attribuziun succeda per interval da mesiraziun. L'energia locala è la part da la producziun "
+            "consumada durant l'interval. Ella vegn repartida en proporziun al consum simultan da mintga "
+            "participant. La producziun betg duvrada e furnida a la rait vegn attribuida proporziunalmain als "
+            "implants da producziun. L'indemnisaziun per l'alimentaziun tutga als proprietaris da l'implant da "
+            "producziun. La facturaziun interna sa basa sin las valurs en kWh mesiradas per mintga perioda da "
+            "facturaziun. Sche las datas da mesiraziun mancan u n'èn betg plausiblas, las stima il responsabel "
+            "dal vZEV provisoricamain sin basa da las periodas precedentas. Uschespert che las datas validadas "
+            "èn avant maun, remplazzan ellas la stimaziun. Las differenzas vegnan creditadas u debitadas cun il "
+            "proxim quint."
+        ),
+        "liability_title": "Responsabladad e regress",
+        "liability_text": (
+            "Tut ils participants stattan buns solidaricamain envers il gestiunari da la rait per ils custs da rait "
+            "e da retratga (art. 17 LEn). En lur relaziun interna surpiglia mintga part sia cumpart. Sch'ina "
+            "part na cuvra betg sia cumpart, sto ella indemnisar las autras parts ed il responsabel dal vZEV. I "
+            "n'exista nagin dretg ad ina quantitad minimala d'energia locala. En cas da panna u da producziun "
+            "reducida da l'implant vegn la differenza cuverta a la tariffa da standard externa. I na dat nagina responsabladad "
+            "per eveniments ch'il responsabel dal vZEV na po betg influenzar (disturbis da la rait, "
+            "intervenziuns da las autoritads, pannas dal sistem). Il provediment da basa tras il gestiunari da la "
+            "rait resta garantì da tut temp."
+        ),
+        "membership_title": "Entrada, sortida e midadas",
+        "membership_text": (
+            "Novas parts pon entrar mo sche las premissas legalas per la cuminanza d'agen consum èn ademplidas "
+            "al lieu da producziun. En spezial sto l'utilisaziun da las lingias da colliaziun e da "
+            "l'infrastructura electrica locala esser permessa al punct da colliaziun decisiv. Decisivas èn la "
+            "valitaziun tecnica e la procedura d'annunzia e da midada dal gestiunari da la rait. Mintga part "
+            "mantegna sia atgna colliaziun cun la rait. Per entrar en il vZEV ston las novas parts suttascriver quest contract "
+            "en scrit. Midadas (partenza, vendita da la chasa euv.) ston vegnir annunziadas al responsabel dal "
+            "vZEV il pli tard 14 dis suenter ch'ellas èn vegnidas enconuschentas. En cas d'ina midada da "
+            "proprietari entra il nov proprietari en il contract cun ses consentiment en scrit. Uschiglio vegn "
+            "el provedì exclusivamain a la tariffa da standard externa. Sche ina part sorta, vegn sia cumpart da "
+            "la producziun e dals custs repartida proporziunalmain sin ils participants restants."
+        ),
+        "privacy_title": "Protecziun da datas",
+        "privacy_text": (
+            "Il responsabel dal vZEV è il responsabel en il senn da la Lescha davart la protecziun da datas "
+            "(LPD, CS 235.1). El elavura las datas da contact e dals puncts da mesiraziun sco er ils profils da "
+            "consum e da producziun exclusivamain per l'attribuziun, la facturaziun e l'administraziun dal vZEV. "
+            "Las datas vegnan transmessas mo al gestiunari da la rait ed als furniturs da servetschs da facturaziun "
+            "incumbensads, uschenavant che quai è necessari. Las datas vegnan conservadas durant la "
+            "participaziun e suenter mo uschè ditg sco che las obligaziuns legalas da conservaziun pretendan. "
+            "Datas che na vegnan betg pli duvradas vegnan stizzadas. Las parts han il dretg da survegnir "
+            "infurmaziuns davart lur datas e da las laschar rectifitgar e, uschenavant che quai è giuridicamain "
+            "pussaivel, stizzar."
+        ),
+        "privacy_short": (
+            "Il responsabel dal vZEV elavura las datas da contact e da mesiraziun exclusivamain per "
+            "l'attribuziun, la facturaziun e l'administraziun dal vZEV. El las transmetta al gestiunari da la rait "
+            "ed als furniturs da servetschs da facturaziun mo uschenavant che quai è necessari. La decleraziun "
+            "cumpletta davart la protecziun da datas sa chatta en l'agiunta B."
+        ),
+        "privacy_controller_title": "Persuna responsabla",
+        "privacy_controller_text": (
+            "Responsabel en il senn da la Lescha davart la protecziun da datas (LPD, CS 235.1) è il responsabel "
+            "dal vZEV designà en la cifra 1:"
+        ),
+        "privacy_purposes_title": "Datas elavuradas ed intents",
+        "privacy_purposes_items": [
+            (
+                "Datas da contact e d'identificaziun (num, adressa, e-mail, telefon) per exequir il contract e per "
+                "la communicaziun."
+            ),
+            "Datas dals puncts da mesiraziun e dals quintaders intelligents per attribuir il consum e la producziun.",
+            "Profils da consum e da producziun per la facturaziun e l'administraziun dal vZEV.",
+        ],
+        "privacy_recipients_title": "Destinaturs",
+        "privacy_recipients_text": (
+            "Las datas vegnan transmessas mo al gestiunari da la rait ed als furniturs da servetschs da facturaziun "
+            "incumbensads, uschenavant che quai è necessari per il manaschi dal vZEV. Ellas na vegnan betg "
+            "transmessas per auters intents. Ina transmissiun a l'exteriur ha lieu mo uschenavant ch'ella è "
+            "permessa da la lescha e necessaria."
+        ),
+        "privacy_retention_title": "Durada da conservaziun",
+        "privacy_retention_col_data": "Categoria da datas",
+        "privacy_retention_col_period": "Durada da conservaziun",
+        "privacy_retention_categories": [
+            "Documents da facturaziun e contracts",
+            "Datas da mesiraziun aggregadas",
+            "Datas da mesiraziun d'auta resoluziun",
+            "Datas da contact e da contract",
+        ],
+        "privacy_retention_periods": [
+            "10 onns (obligaziun legala da conservaziun)",
+            "10 onns (basa da la facturaziun)",
+            "Stizzadas uschespert ch'ellas n'èn betg pli necessarias per la facturaziun. Ils termins legals restan resalvads.",
+            "Durant la participaziun, suenter tenor ils termins legals",
+        ],
+        "privacy_rights_title": "Dretgs dals participants",
+        "privacy_rights_items": [
+            "Survegnir infurmaziuns davart las atgnas datas elavuradas.",
+            "Laschar rectifitgar datas falladas.",
+            (
+                "Laschar stizzar las datas, uschenavant che quai è giuridicamain pussaivel e che naginas obligaziuns "
+                "da conservaziun na s'opponan."
+            ),
+            "Restrenscher l'elavuraziun e survegnir las datas u las laschar transferir tenor la LPD.",
+            "Inoltrar in recurs tar l'Incumbensà federal per la protecziun da datas e per la transparenza (IFPDT).",
+        ],
+        "appendix_b_title": "Agiunta B",
+        "appendix_b_subtitle": "Decleraziun davart la protecziun da datas – part integranta dal contract",
+        "communication_text": (
+            "Communicaziuns tramessas per e-mail a l'ultima adressa enconuschenta valan sco consegnadas trais "
+            "dis suenter la spediziun. En cas da dispitas tschertgan las parts l'emprim ina soluziun consensuala. "
+            "Sch'ellas na chattan nagina soluziun, decida la dretgira cumpetenta."
+        ),
+        "info_privacy_title": "Protecziun da datas",
+        "info_privacy_text": (
+            "La decleraziun lianta davart la protecziun da datas en l'agiunta B da quest contract regla co ch'il "
+            "responsabel dal vZEV elavura las datas persunalas e da mesiraziun."
+        ),
+    },
 }
 
 

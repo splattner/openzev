@@ -267,7 +267,7 @@ The tab has three sections.
 | Setting | Purpose | Required |
 | --- | --- | --- |
 | **Billing interval** | Invoice frequency (see below) | Yes |
-| **Invoice language** | Language for generated PDFs (de/fr/it/en) | Yes |
+| **Invoice language** | Language for generated PDFs (de/fr/it/rm/en). For Rumantsch Grischun the QR payment slip remains in German. | Yes |
 | **Payment term (days)** | Days from the invoice date until payment is due (default 30, 1–365). The invoice date is the day you approve the invoice | Yes |
 | **Invoice-number prefix** | Prefix for invoice numbers (default: `INV`); 1–10 uppercase letters, digits or hyphens | No |
 | **Credit-note-number prefix** | Prefix for credit-note numbers | No |

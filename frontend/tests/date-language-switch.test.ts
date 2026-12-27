@@ -55,7 +55,22 @@ describe('date labels on a language switch', () => {
         expect(details.open).toBe(true)
         expect(meter()).toEqual(['CH-1', '2 jours manquants', 'Premier jour avec des lacunes 02/06/2026', 'Dernier jour avec des lacunes 28/06/2026'])
 
+        await act(() => i18n.changeLanguage('rm'))
+        expect(heading?.textContent).toBe('Zercladur 2026')
+        expect(details.open).toBe(true)
+
         act(() => root.unmount())
         container.remove()
     })
+})
+
+it('uses Romansh month names and Monday-first calendars', async () => {
+    await import('../src/components/DateLocaleProvider')
+    const { default: dayjs } = await import('dayjs')
+    await act(() => i18n.changeLanguage('rm'))
+    const day = dayjs('2026-06-03').locale(i18n.language)
+    expect(day.format('dddd D MMMM YYYY')).toBe('mesemna 3 da zercladur 2026')
+    expect(day.month(3).format('D MMMM YYYY')).toBe("3 d'avrigl 2026")
+    expect(day.month(3).format('MMMM YYYY')).toBe('avrigl 2026')
+    expect(day.startOf('week').format('dddd')).toBe('glindesdi')
 })

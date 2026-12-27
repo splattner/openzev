@@ -153,8 +153,10 @@ unused pending account or spends the token and reactivates a linked participant
 when no independent access remains. An invitation send failure keeps the
 audited change and permits resend. The editable `team_invitation` template
 uses `team_name`, `link_url` and `valid_days` from the invitation lifetime.
-Both messages use the request language by default (de, fr, it, en, fallback
-en). Send after the write transaction. Audit delivery failures and return
+Both messages use the request language by default (de, fr, it, rm, en, fallback
+en). Accept `rm` and `rm-CH` for Rumantsch Grischun even though Django has
+no built-in translation for it. The language cookie takes priority over the
+weighted Accept-Language header. Send after the write transaction. Audit delivery failures and return
 `email_sent: false` even if the secondary audit write fails. Log that failure.
 
 Offer actions `team.offer`, `team.accept`, `team.decline` (including withdrawal)
@@ -207,7 +209,7 @@ team reference in the restored parties.
   access, parties and session data after changes. Refresh both sides' offer
   and access data on 403, 404 or 409 responses to offer actions. Suppress
   repeat acceptance of a rejected offer while its error is shown. `CommunitySwitcher` shows
-  direct and team sources. Translate controls in de, fr, it and en.
+  direct and team sources. Translate controls in de, fr, it, rm and en.
 
 ## 8. Risks and recovery
 

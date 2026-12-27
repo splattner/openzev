@@ -21,6 +21,7 @@ it.each([
     ['de', 'Zu viele Anfragen. Versuchen Sie es in 30\u00a0s erneut.'],
     ['fr', 'Trop de requêtes. Réessayez dans 30\u00a0s.'],
     ['it', 'Troppe richieste. Riprovi tra 30\u00a0s.'],
+    ['rm', 'Memia bleras dumondas. Empruvai danovamain en 30\u00a0s.'],
 ])('translates a coded throttle response with its wait time in %s', async (language, expected) => {
     await i18n.changeLanguage(language)
     const error = failed({ code: 'throttled', detail: 'Request was throttled.', params: { wait_seconds: 30 } })
@@ -39,6 +40,7 @@ it.each([
     ['de', 'Verkürzen Sie den Zeitraum'],
     ['fr', 'Réduisez la période'],
     ['it', 'Riduca l’intervallo di date'],
+    ['rm', 'Reduci il spazi da temp'],
 ])('translates the audit export limit and narrowing guidance in %s', async (language, guidance) => {
     await i18n.changeLanguage(language)
     const error = failed({ code: 'audit_export_limit_exceeded', detail: 'Too many events.', params: { limit: 123 } })
@@ -53,6 +55,7 @@ it.each([
     ['de', 'nicht geprüft werden', 'Wiederherstellungscode', 'beginnen Sie die Einrichtung neu'],
     ['fr', 'ne peuvent pas être vérifiés', 'code de récupération', 'recommencez la configuration'],
     ['it', 'non è possibile verificare', 'codice di recupero', 'Annulli la configurazione e ricominci'],
+    ['rm', 'na pon actualmain betg vegnir controllads', 'code da restabiliment', 'cumenzai danovamain cun la configuraziun'],
 ])('explains an authenticator the server cannot check in %s', async (language, problem, signIn, setup) => {
     await i18n.changeLanguage(language)
     for (const [code, guidance] of [['totp_unavailable', signIn], ['totp_setup_unavailable', setup]]) {
@@ -67,6 +70,7 @@ it.each([
     ['de', 'Fügen Sie stattdessen einen Passkey hinzu'],
     ['fr', 'Ajoutez plutôt une clé d’accès'],
     ['it', 'Aggiunga invece una passkey'],
+    ['rm', 'Agiuntai empè da quai ina passkey'],
 ])('does not name the server setting when setup cannot start in %s', async (language, guidance) => {
     await i18n.changeLanguage(language)
     const message = formatApiError(failed({ code: 'totp_not_configured', detail: 'MFA_ENCRYPTION_KEYS is missing or invalid.' }))
@@ -95,6 +99,7 @@ it.each([
     ['de', 'Prüfen Sie zuerst die E-Mail-Adresse in Ihrem Konto.'],
     ['fr', 'Vérifiez d’abord l’adresse e-mail de votre compte.'],
     ['it', 'Controlli prima l’indirizzo e-mail del suo account.'],
+    ['rm', "Controllai l'adressa dad e-mail da Voss conto avant che activar quests avis."],
 ])('explains a refused address for metering alerts in %s', async (language, expected) => {
     await i18n.changeLanguage(language)
     expect(formatApiError(failed({ code: 'invalid_metering_alert_email', detail: 'Check your address.' }))).toBe(expected)

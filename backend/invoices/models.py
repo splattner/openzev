@@ -912,6 +912,16 @@ INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "Cordiali saluti,\n{zev_name}"
         ),
     },
+    "rm": {
+        "subject": "Quint {invoice_number} – {zev_name}",
+        "body": (
+            "Bun di {participant_name}\n\n"
+            "En l'agiunta chattais Vus Voss quint d'energia per la perioda dals {period_start} fin ils {period_end}.\n\n"
+            "Import da pajar: CHF {amount_due_chf}\n\n"
+            "Cordials salids\n"
+            "{zev_name}"
+        ),
+    },
 }
 
 
@@ -967,6 +977,17 @@ DOCUMENT_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "Lo trova in «I miei documenti» e può scaricarlo da lì:\n\n"
             "{inbox_url}\n\n"
             "Cordiali saluti\n{zev_name}"
+        ),
+    },
+    "rm": {
+        "subject": "Nov document da {zev_name}: {title}",
+        "body": (
+            "Bun di {participant_name}\n\n"
+            "{zev_name} As ha tramess in document: {title}.\n\n"
+            "Vus al chattais sut «Mes documents», nua che Vus al pudais telechargiar:\n\n"
+            "{inbox_url}\n\n"
+            "Cordials salids\n"
+            "{zev_name}"
         ),
     },
 }
@@ -1094,6 +1115,20 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "Cordiali saluti\nopenZEV"
         ),
     },
+    "rm": {
+        "subject": "Voss link per As annunziar tar openZEV",
+        "body": (
+            "Bun di {participant_name}\n\n"
+            "Qua è Voss link per As annunziar tar {zev_name}. El As permetta da consultar Voss quints e Voss "
+            "consum senza pled-clav:\n\n"
+            "{link_url}\n\n"
+            "Il link vala {valid_minutes} minutas e po vegnir utilisà ina suletta giada.\n\n"
+            "Sche Vus n'avais betg dumandà il link, pudais Vus ignorar quest e-mail. Voss conto è restà senza "
+            "midadas.\n\n"
+            "Cordials salids\n"
+            "openZEV"
+        ),
+    },
 }
 
 
@@ -1107,6 +1142,10 @@ ZEV_ACCESS_ROLE_NAMES_BY_LANGUAGE = {
     "de": {"manager": "Verwaltung", "viewer": "Einsicht (nur lesen)"},
     "fr": {"manager": "gestion", "viewer": "consultation (lecture seule)"},
     "it": {"manager": "gestione", "viewer": "consultazione (sola lettura)"},
+    "rm": {
+        "manager": "Administraziun",
+        "viewer": "Invista (mo leger)",
+    },
 }
 
 TEAM_INVITATION_DEFAULTS = {
@@ -1125,6 +1164,14 @@ TEAM_INVITATION_DEFAULTS = {
     "it": {
         "subject": "Invito al team {team_name} su openZEV",
         "body": "La invitiamo a far parte del team {team_name}. Configuri il suo account entro {valid_days} giorni.\n\n{link_url}",
+    },
+    "rm": {
+        "subject": "Invitaziun a la squadra {team_name} sin openZEV",
+        "body": (
+            "Nus As envidain da far part da la squadra {team_name}. Endrizzai Voss conto entaifer {valid_days} "
+            "dis.\n\n"
+            "{link_url}"
+        ),
     },
 }
 
@@ -1190,6 +1237,19 @@ ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "Cordiali saluti\nopenZEV"
         ),
     },
+    "rm": {
+        "subject": "Access a {zev_name} sin openZEV",
+        "body": (
+            "Bun di\n\n"
+            "{inviter_name} As ha dà access a {zev_name} sin openZEV cun la rolla «{role_name}».\n\n"
+            "Avri quest link per endrizzar Voss conto e tscherner in pled-clav:\n\n"
+            "{link_url}\n\n"
+            "Il link vala {valid_days} dis e po vegnir utilisà ina suletta giada.\n\n"
+            "Sche Vus n'avais betg spetgà quest e-mail, al pudais Vus ignorar.\n\n"
+            "Cordials salids\n"
+            "openZEV"
+        ),
+    },
 }
 
 ZEV_ACCESS_GRANTED_EMAIL_DEFAULTS_BY_LANGUAGE = {
@@ -1233,6 +1293,17 @@ ZEV_ACCESS_GRANTED_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "il ruolo {role_name}. Acceda con il suo account esistente:\n\n"
             "{link_url}\n\n"
             "Cordiali saluti\nopenZEV"
+        ),
+    },
+    "rm": {
+        "subject": "Ussa avais Vus access a {zev_name} sin openZEV",
+        "body": (
+            "Bun di\n\n"
+            "{inviter_name} As ha dà access a {zev_name} sin openZEV cun la rolla «{role_name}». As annunziai "
+            "cun Voss conto existent:\n\n"
+            "{link_url}\n\n"
+            "Cordials salids\n"
+            "openZEV"
         ),
     },
 }

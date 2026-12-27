@@ -43,7 +43,7 @@ FADP) before release.
 |---|---|
 | Templates | New shared partial `pdf/shared_pdf_base.html`; `invoices/invoice_pdf.html` refactored to include it (CSS extraction only — markup untouched); `contracts/participant_contract_pdf.html` fully redesigned to the same anatomy |
 | Context | `invoices/dates.py` (shared date formatting), `_build_contract_context` additions (formatted contract date, participation start, document id, VAT rate display), `build_sample_contract_context` extended |
-| Tests | `invoices/test_contract_context.py`: context fields, translation + placeholder parity, tariff rule, blank-box placeholders, four-language end-to-end renders and contract issuance; `invoices/test_template_admin.py`: override-integrity tests (save-time validation, staleness), include-through-override compatibility; `invoices/test_field_catalog.py`: catalog resolution, named-field coverage, and response smoke checks; `frontend/tests/field-reference.test.ts` (21 tests) and `frontend/tests/email-template-parity.test.ts` (5 tests): insertion/token normalization, syntax-aware counting, and backend-key/i18n parity |
+| Tests | `invoices/test_contract_context.py`: context fields, translation + placeholder parity, tariff rule, blank-box placeholders, five-language end-to-end renders and contract issuance; `invoices/test_template_admin.py`: override-integrity tests (save-time validation, staleness), include-through-override compatibility; `invoices/test_field_catalog.py`: catalog resolution, named-field coverage, and response smoke checks; `frontend/tests/field-reference.test.ts` (21 tests) and `frontend/tests/email-template-parity.test.ts` (5 tests): insertion/token normalization, syntax-aware counting, and backend-key/i18n parity |
 | Template admin | `PdfTemplate` overrides are validated before they are stored (PATCH rejects syntax errors and unknown output variables with `400`), and customizations are stale-tracked via `PdfTemplate.default_digest` + `is_stale` (migration `invoices/0009`, admin UI stale banner) — see §5.2 |
 | Docs | This baseline spec |
 | Legal wording | Clause texts were updated alongside the layout (see §7): clauses 2 (purpose/scope with EnG/EnV citations), 4 (mandate + annual information duty), 5 (binding tariff rule, cap with tenancy-law reservation, notification/termination, billing), 6 (per-interval allocation, feed-in remuneration), 7 (universal-service guarantee), 8 (grid-operator-area join condition), 10 (communication) and 12 (regulatory-change dissolution). `Anhang B` adds a **binding** privacy notice (controller, purposes, recipients, retention table, data-subject rights) |
@@ -397,7 +397,7 @@ issue date right.
 ### 6.2 Removed in the redesign
 
 - The always-empty `Gebäude / Wohnung` field row and its `field_building`
-  translation keys (all four locales).
+  translation keys (all five locales).
 - Legacy per-page manually repeated header divs and hardcoded colors — all
   styling now uses tokens from the shared partial.
 - The running header on pages 2+ and the named `contract` `@page` rule it
@@ -416,7 +416,7 @@ issue date right.
   conditional cross-border transfer ("nur, soweit gesetzlich zulässig und
   erforderlich").
 - The closing `.info-note` disclaimer box of Appendix A
-  (`info_note_title`/`info_note_text`, all four locales) plus its CSS: the
+  (`info_note_title`/`info_note_text`, all five locales) plus its CSS: the
   heading parenthetical and `precedence_note` already stated that the
   appendix is non-binding and the agreement prevails, so the box was a third
   copy of the same sentence. `precedence_note` absorbed its only unique
@@ -428,8 +428,8 @@ issue date right.
 ## 7. Translation content
 
 `CONTRACT_TRANSLATIONS` in `invoices/contract_translations.py` (pure data
-module, mirroring `invoices/pdf_translations.py`): four locales
-(`de`, `fr`, `it`, `en`), **111 keys each**, identical key sets and
+module, mirroring `invoices/pdf_translations.py`): five locales
+(`de`, `fr`, `it`, `rm`, `en`), **126 top-level keys each**, identical key sets and
 structure (guarded by `test_all_locales_have_identical_keys_and_structure`).
 
 New keys by change phase:
@@ -517,8 +517,8 @@ contracts never do. The existing sample keys already include
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Deployments with a customized contract template keep the legacy design until reset | Low | Documented here and in the admin UI: the redesign ships with the on-disk default; `DELETE` on the template endpoint adopts it |
-| Template refactors silently change rendered PDFs (regression found: multi-line `{#` comment corrupted the invoice head, adding a page) | Medium | Render smoke tests assert real PDF page counts for invoice (2/3-page layout) and contract (3–7 pages, no nearly-empty page, signature block never split) in all four languages |
-| WeasyPrint tolerance of layout edge cases (signature block split, running elements, limited flexbox) | Medium | `.sig-section` (intro + grid) and `.info-block` use `break-inside: avoid`; heading rules use absolute positioning + span masking instead of flex; manual eyeball of de/fr/it/en sample renders before release |
+| Template refactors silently change rendered PDFs (regression found: multi-line `{#` comment corrupted the invoice head, adding a page) | Medium | Render smoke tests assert real PDF page counts for invoice (2/3-page layout) and contract (3–7 pages, no nearly-empty page, signature block never split) in all five languages |
+| WeasyPrint tolerance of layout edge cases (signature block split, running elements, limited flexbox) | Medium | `.sig-section` (intro + grid) and `.info-block` use `break-inside: avoid`; heading rules use absolute positioning + span masking instead of flex; manual eyeball of de/fr/it/rm/en sample renders before release |
 | Clause wording was drafted alongside the redesign, not yet legally reviewed | Medium | Treat `contract_translations.py` as a reviewable draft: a human EnG/EnV/FADP pass is a merge gate before production issuance; the pure-data module keeps the prose reviewable without touching render code |
 | `document_id` traceability and collisions | Low | Issued contracts carry `CTR-YYYY-NNNN`, a per-ZEV sequence minted under the counter row lock (§13) — collisions impossible; only the pure render path (previews/samples) falls back to an 8-char truncated participant-pk string, a traceability aid, not a legal reference |
 
@@ -582,9 +582,9 @@ contracts never do. The existing sample keys already include
 
 | Test | Asserts |
 |---|---|
-| `test_all_locales_have_identical_keys_and_structure` | All four locales have identical key sets, dict/list/str structure, and list lengths |
+| `test_all_locales_have_identical_keys_and_structure` | All five locales have identical key sets, dict/list/str structure, and list lengths |
 | `test_translation_values_carry_no_html_markup` | No translation string or list item in any locale contains an HTML tag — markup (bold lead-ins) lives in the template, so nothing needs `|safe` |
-| `test_all_locales_use_identical_placeholder_sets` | Every `{placeholder}` in a key's value matches across all four locales (catches a typo that would only blow up at render time in one language) |
+| `test_all_locales_use_identical_placeholder_sets` | Every `{placeholder}` in a key's value matches across all five locales (catches a typo that would only blow up at render time in one language) |
 
 **`ContractPdfRenderingTests`** (12 tests) — end-to-end smoke tests rendering
 real PDFs (WeasyPrint) and asserting markup with the `<style>` blocks stripped
@@ -592,7 +592,7 @@ real PDFs (WeasyPrint) and asserting markup with the `<style>` blocks stripped
 
 | Test | Asserts |
 |---|---|
-| `test_renders_pdf_in_all_four_languages_with_running_page_machinery` | `generate_contract_pdf` yields a PDF (`%PDF-1.7`) of 3–7 pages (pypdf) in de/fr/it/en; markup contains the translated title, `running(footer-meta)`, `page-meta--footer`, `counter(page)`, `counter(pages)`, and asserts `running(header-meta)` is absent (footer-only furniture) |
+| `test_renders_pdf_in_all_languages_with_running_page_machinery` | `generate_contract_pdf` yields a PDF (`%PDF-1.7`) of 3–7 pages (pypdf) in de/fr/it/rm/en; markup contains the translated title, `running(footer-meta)`, `page-meta--footer`, `counter(page)`, `counter(pages)`, and asserts `running(header-meta)` is absent (footer-only furniture) |
 | `test_page_1_uses_the_invoice_document_header_anatomy` | `document-header`, `document-label`, `document-number`, `document-status`, `Ausstellungsdatum`, `parties-grid` present |
 | `test_known_values_are_prefilled_and_vat_rate_is_rendered` | Participant/owner names, assigned meter ids, `8.10 %`, VAT number, and participation start all render |
 | `test_sample_contract_context_renders` | `build_sample_contract_context()` renders without error and contains the sample `document_id` |
@@ -694,7 +694,7 @@ described in §5.1.
 - `node --version`; `npm run lint`; `npm run lint:style`; `node ../scripts/check-frontend-hex.mjs`; `npm run test:unit`; `npm run build` — green.
 - Manual: inspect the contract PDF in the admin Templates hub, or POST
   `/api/v1/invoices/invoices/preview-pdf-template/` with `template_type: "contract"`
-  and `output: "pdf"` to check pagination. Inspect the de/fr/it/en PDFs exercised
+  and `output: "pdf"` to check pagination. Inspect the de/fr/it/rm/en PDFs exercised
   by `ContractPdfRenderingTests`; the preview sample context is English-only.
 
 ### Acceptance criteria

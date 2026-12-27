@@ -12,6 +12,7 @@ on:
             - "mkdocs.yml"
             - "mkdocs.de.yml"
             - "mkdocs.it.yml"
+            - "mkdocs.rm.yml"
             - "scripts/site/**"
             - ".github/workflows/docs-check.yml"
 
@@ -38,4 +39,5 @@ jobs:
                   mkdocs build --strict
                   mkdocs build -f mkdocs.de.yml --strict
                   mkdocs build -f mkdocs.it.yml --strict
+                  mkdocs build -f mkdocs.rm.yml --strict
                   python scripts/site/check_guide.py

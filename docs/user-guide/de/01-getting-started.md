@@ -750,7 +750,7 @@ Anmelde- oder Verknüpfungsversuchs in einem anderen Tab ersetzt den vorherigen 
 diesem Browser; passiert das, starten Sie die Anmeldung erneut von der Anmeldeseite. Ein Versuch,
 dessen Callback bereits akzeptiert wurde, kann noch abgeschlossen werden.
 
-Die Oberfläche folgt der Sprache Ihres Browsers (Deutsch, Französisch, Italienisch oder Englisch).
+Die Oberfläche folgt der Sprache Ihres Browsers (Deutsch, Französisch, Italienisch, Rumantsch Grischun oder Englisch).
 Wählen Sie Ihren Namen oder Ihre Initialen unten in der Seitenleiste, um die **Sprache** zu ändern, **Konto**
 zu öffnen oder **Abmelden** zu wählen. Das Menü zeigt ausserdem die openZEV-Version und Links zum
 Quellcode. Dieser Browser merkt sich Ihre Sprachwahl. Rechnungs- und Vertrags-PDFs verwenden die **Rechnungssprache**

@@ -243,7 +243,7 @@ safeguards or exceptions.
 
 Enter up to 4,000 characters of plain text per language and choose **Save**.
 Invitations use the reader's language and invoices use the invoice language.
-If a translation is missing, openZEV tries English, German, French, then Italian.
+If a translation is missing, openZEV tries English, German, French, Italian, then Romansh.
 If all fields are empty, readers see that the operator has yet to publish a notice.
 Review each translation via **Privacy notice** in the login footer or account menu.
 
@@ -535,7 +535,7 @@ openZEV uses eight email templates.
 | **Document Delivered Email** | Sent when a manager ticks **Also notify participants by email** while delivering a document (see [Delivered documents](09-invoice-management.md#delivered-documents)); a link to **My documents**, without the file |
 
 The sign-in link, the two access emails and the document email are sent in each community's invoice
-language until you save your own text, which then replaces all four languages.
+language until you save your own text, which then replaces all languages.
 Team invitations use the sender’s app language. Participant invitations and registration
 verification emails default to Italian when the sender uses openZEV in Italian and to English
 otherwise. A custom template replaces all translations of that message. The editor shows the
@@ -675,6 +675,8 @@ The backend and frontend both read the same feature flag state.
 | Flag name | Default | Purpose |
 | --- | --- | --- |
 | `zev_self_registration_enabled` | `true` | Allows self-registration (setting up one's own ZEV) from the login page |
+| `analytics_tokens_enabled` | `false` | Lets managers and participants create [read-only analytics tokens](21-analytics-and-grafana.md). Metering data goes to the system running the external tool. |
+| `live_energy_data_enabled` | `false` | Shows [live power](20-energy-data.md) for information only. Requires `supplementary_energy_data_enabled`. Live values never enter billing. |
 | `feasibility_calculator_enabled` | `false` | Shows the [feasibility calculator](13-feasibility-calculator.md) to admins and managers |
 | `participant_geocoding_enabled` | `false` | Looks up building outlines on OpenStreetMap for the [participants map](03-participant-management.md#map); sends building addresses to the public Nominatim service |
 | `supplementary_energy_data_enabled` | `true` once `INTEGRATION_ENCRYPTION_KEYS` is set, otherwise `false` | Lets participants with a PV system behind their meter connect their [own energy data](20-energy-data.md) (Solar Manager, push or file) for statistics, never for billing; Solar Manager sources call the vendor's cloud and need `INTEGRATION_ENCRYPTION_KEYS`. Switching it off here stays off, whatever the key |

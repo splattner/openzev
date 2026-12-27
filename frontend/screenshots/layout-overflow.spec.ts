@@ -45,7 +45,7 @@ for (const [name, path, selector] of [
   })
 }
 
-for (const language of ['en', 'de', 'fr', 'it']) {
+for (const language of ['en', 'de', 'fr', 'it', 'rm']) {
   test(`participant cards retain sorting and focus across the container boundary in ${language}`, async ({ page }, testInfo) => {
     await page.addInitScript(lang => localStorage.setItem('openzev.language', lang), language)
     await pinDemoZev(page)

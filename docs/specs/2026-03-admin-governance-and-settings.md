@@ -73,7 +73,7 @@ Singleton pattern with `pk=1` enforced by `save()` plus a `singleton_enforcer = 
 | `date_time_format` | CharField(25) | `dd.MM.yyyy HH:mm` | `dd.MM.yyyy HH:mm`, `dd/MM/yyyy HH:mm`, `MM/dd/yyyy HH:mm`, `yyyy-MM-dd HH:mm` |
 | `map_tile_url` | CharField(2048) | `""` | Optional HTTPS tile template |
 | `map_tile_attribution` | CharField(250) | `""` | Plain-text credit, required with a custom URL |
-| `privacy_notice_en`, `privacy_notice_de`, `privacy_notice_fr`, `privacy_notice_it` | TextField(max_length=4000) each | `""` | Optional, public plain text |
+| `privacy_notice_en`, `privacy_notice_de`, `privacy_notice_fr`, `privacy_notice_it`, `privacy_notice_rm` | TextField(max_length=4000) each | `""` | Optional, public plain text |
 | `updated_at` | DateTimeField | auto_now | — |
 
 **Key methods:**
@@ -88,7 +88,7 @@ The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_po
 
 **Serializers:**
 - `PublicAppSettingsSerializer` — what a non-admin reads: `date_format_short`, `date_format_long`, `date_time_format`, `updated_at`, all read-only.
-- `AppSettingsSerializer` reads and writes the date formats, both tile fields, the four notice fields, `mfa_required`, `mfa_grace_period_days` and `analytics_min_participants_for_aggregate` for admins. `analytics_min_participants_default`, `analytics_min_participants_floor` and `updated_at` are read-only. `validate_mfa_required` delegates to `AppSettings.validate_mfa_required`.
+- `AppSettingsSerializer` reads and writes the date formats, both tile fields, the five notice fields, `mfa_required`, `mfa_grace_period_days` and `analytics_min_participants_for_aggregate` for admins. `analytics_min_participants_default`, `analytics_min_participants_floor` and `updated_at` are read-only. `validate_mfa_required` delegates to `AppSettings.validate_mfa_required`.
 
 ### 4.2 VatRate
 
@@ -143,7 +143,7 @@ The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_po
 | `invoice_prefix` | CharField(10) | `INV` | Prefix of `next_invoice_number()`. API writes must match `\A[A-Z0-9-]{1,10}\Z`; updates preserve unchanged raw legacy values (including blanks/whitespace), and a blank wizard value means the default. Newly assigned whitespace is refused on updates. Migration `0043` only reports invalid legacy values. |
 | `invoice_counter` | PositiveIntegerField | `1` | Next invoice sequence value; read-only via API |
 | `contract_counter` | PositiveIntegerField | `1` | Next participation-contract sequence value; read-only via API |
-| `invoice_language` | CharField(2) | `de` | Choices: `de`, `fr`, `it`, `en` (from `InvoiceLanguage` TextChoices). Used for PDF + contract translation lookups. |
+| `invoice_language` | CharField(2) | `de` | Choices: `de`, `fr`, `it`, `rm`, `en` (from `InvoiceLanguage` TextChoices). Used for PDF + contract translation lookups. |
 | `payment_term_days` | PositiveIntegerField | `30` | Days from the invoice date until payment is due. Validators: min 1, max 365. See the invoice lifecycle spec §3.1. |
 | `scor_enabled` | BooleanField | true for new ZEVs | Generate SCOR references on new invoices using an ordinary CH/LI account. Migration `zev.0051` sets this to false for existing ZEVs. QR-IBANs always use QRR. |
 | `qr_creditor_number` | CharField(6) | blank | Optional six ASCII digits including leading zeros, supplied by the bank for QRR. |
@@ -159,7 +159,7 @@ The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_po
 | `additional_contract_notes` | TextField | blank | Additional agreements on contract PDF |
 | `notes` | TextField | blank | General notes |
 
-**Shipped invoice email (`invoices.models`):** `INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE` holds subject and body for `de`, `fr`, `it` and `en`; `invoice_email_defaults(language)` returns the English text for an unknown language. The former `zev.models.DEFAULT_EMAIL_*` constants are gone. A per-ZEV or global override is one text for every language.
+**Shipped invoice email (`invoices.models`):** `INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE` holds subject and body for `de`, `fr`, `it`, `rm` and `en`; `invoice_email_defaults(language)` returns the English text for an unknown language. The former `zev.models.DEFAULT_EMAIL_*` constants are gone. A per-ZEV or global override is one text for every language.
 
 **Invoice numbering:**
 - `next_invoice_number()` generates `"{prefix}-{counter:05d}"` (e.g. `INV-00001`).
@@ -195,7 +195,7 @@ Django admin can still write counters directly.
 |---|---|---|---|
 | `/api/v1/auth/app-settings/` | GET | `IsAuthenticated` | Returns the singleton via `AppSettings.load()` using `AppSettingsSerializer` for an admin and `PublicAppSettingsSerializer` (date formats + `updated_at` only) for anyone else |
 | `/api/v1/auth/app-settings/` | PATCH | `IsAuthenticated`, manual admin check | Partial update through `AppSettingsSerializer` (§4.1), returning the updated singleton. The `app_settings.update` audit event lists changed tile and notice field names in `metadata_json.changed_fields` without copying their values. |
-| `/api/v1/auth/privacy-notice/` | GET | `AllowAny`, empty authentication classes | `accounts.views.privacy_notice` selects only the four notice columns and returns `{en, de, fr, it}` strings. Missing singleton gives four empty strings without creating a row. No link or session required. |
+| `/api/v1/auth/privacy-notice/` | GET | `AllowAny`, empty authentication classes | `accounts.views.privacy_notice` selects only the five notice columns and returns `{en, de, fr, it, rm}` strings. Missing singleton gives five empty strings without creating a row. No link or session required. |
 
 **View:** `accounts.views.app_settings` — function-based view decorated with `@api_view(["GET", "PATCH"])` and `@permission_classes([IsAuthenticated])`. GET picks the serializer by `request.user.is_admin`. Admin check for PATCH: `if not request.user.is_admin: raise PermissionDenied(…)` — produces a DRF `{"detail": "…"}` 403 response.
 
@@ -368,7 +368,7 @@ organisation's name in place of last and first name. `GET` on the same
 path is a pure read of an already-issued snapshot — issuance is a `POST` so
 the write stays under CSRF protection (#448).
 
-**Multi-language support:** `CONTRACT_TRANSLATIONS` dict with keys `de`, `fr`, `it`, `en`. Language is determined by `zev.invoice_language or "de"`.
+**Multi-language support:** `CONTRACT_TRANSLATIONS` dict with keys `de`, `fr`, `it`, `rm`, `en`. Language is determined by `zev.invoice_language or "de"`.
 
 **Context built by `_build_contract_context(participant)`:**
 
@@ -526,17 +526,18 @@ are configured outside AppSettings and the health response.
     - Live preview section showing formatted output for a sample date (`2026-03-18`) and datetime (`2026-03-18T14:35:00Z`).
     - Saves via `updateAppSettings` and applies the response through the provider (§9.1).
 - **Privacy tab** (#796)
-    - `PrivacySettingsSection` edits four public texts, tile template and credit. Explain foreign transfers and tile visibility. Show localized errors beside the affected field. **Use OpenStreetMap** clears both tile inputs in the draft. `useDraftGuard` protects unsaved edits and pending saves. Send changed fields via `updateAppSettings`, apply the response (§9.1) and invalidate the public notice and map configuration.
-    - `PrivacyNotice` calls `fetchPrivacyNotice()` without credentials or referrer. Render plain text with line breaks. Prefer the page language (document language on valid invoices), then the first nonblank translation in `APP_LANGUAGES` order (EN, DE, FR, IT). Mark the text's language. Show a localized placeholder if all four fields are blank. Request failures offer a retry in the page language without blocking the document.
+    - `PrivacySettingsSection` edits five public texts, tile template and credit. Explain foreign transfers and tile visibility. Show localized errors beside the affected field. **Use OpenStreetMap** clears both tile inputs in the draft. `useDraftGuard` protects unsaved edits and pending saves. Send changed fields via `updateAppSettings`, apply the response (§9.1) and invalidate the public notice and map configuration.
+    - `PrivacyNotice` calls `fetchPrivacyNotice()` without credentials or referrer. Render plain text with line breaks. Prefer the page language (document language on valid invoices), then the first nonblank translation in `APP_LANGUAGES` order (EN, DE, FR, IT, RM). Mark the text's language. Show a localized placeholder if all five fields are blank. Request failures offer a retry in the page language without blocking the document.
     - `PrivacyPage` at `/privacy` is public with a language selector. Both the login footer and the signed-in sidebar account menu link to it. Invitation and invoice links render the notice inline, including invalid links.
 - **Features tab:**
     - Uses `fetchFeatureFlags` with query key `queryKeys.auth.featureFlags()` (`['auth', 'feature-flags']`).
+    - Keep flag names unchanged. Show the descriptions of all eight built-in flags in the selected interface language. For unknown flags show the server description, or an em dash if it is empty.
     - Displays the registered feature flags in a table with toggle switches inside the shared `.table-scroll` wrapper. Load states follow the catalogue (§10.2 of SPEC-2026-ui-patterns-and-component-catalog): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`features.loadError`) with **Retry**, and an `EmptyState` titled `features.emptyTitle` when none is registered.
     - A flag whose row has `follows_default` (a flag with a computed default, such as `supplementary_energy_data_enabled`, until an admin chooses) shows its current effective value and a hint that it follows the instance's default; toggling it stores a choice (`follows_default` becomes `false`). Every flag reads as its effective value, so a flag whose `controlled_by_env` is true (a `FEATURE_<NAME>` variable is set) shows the variable's name and a disabled switch. See [ADR 0033](../adr/0033-energy-data-flag-follows-the-integration-key.md).
     - Toggling uses `updateFeatureFlag`. After a successful toggle the flag list, account and admin credential queries, system health, energy data (eligibility, sources, metering points) and the nav's Feasibility and Live entries (`queryKeys.feasibility.enabled()`, `queryKeys.live.enabled()`) refresh.
     - The Accounts hub's second tab is **Tokens & keys** (`/admin/accounts/tokens`; `/admin/accounts/api-keys` and `/admin/api-keys` redirect): API keys, analytics tokens, price feed tokens and energy data tokens of every account with owner, type, scope and status, filters for owner, type and status, and revoke through each kind's endpoint (SPEC-2026-tokens-and-keys §7.4). An empty inventory hides filters. A filtered empty result retains the filters and offers **Clear filters**. Counts appear when the result contains credentials.
     - `price_feed_enabled` (default off) gates [price feed token](2026-12-price-feed.md) creation and authentication. Users can still list and revoke their own tokens, and admins can list and revoke all of them.
-    - `analytics_tokens_enabled` (default off) gates creating analytics tokens and authenticating with them ([SPEC-2026-analytics-dataset-api](2026-10-analytics-dataset-api.md) §4.2); its description comes from the backend registry.
+    - `analytics_tokens_enabled` (default off) gates creating analytics tokens and authenticating with them ([SPEC-2026-analytics-dataset-api](2026-10-analytics-dataset-api.md) §4.2).
 - **OAuth tab:**
     - Uses `fetchOAuthProviderConfigs` with query key `['oauth-provider-configs']`.
     - Displays configured providers in a table with enabled badges and compact Edit/Delete actions. Load states follow the catalogue (§10.2): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`adminSystemSettings.oauth.loadError`) with **Retry**, and an `EmptyState` titled `adminOAuth.emptyTitle` when none is configured (the **Add provider** button stays in the section header).
@@ -652,7 +653,7 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
   controls and a full-width tariff URL whose guidance ends in a `.text-link` to `/tariffs` (the import runs there; omitted when `readOnly`). Native fields, autocomplete, and the
   shared civil-date picker inherit the same field tokens and neutral border;
   no caller-specific Mantine size prop is required. URL placeholders are
-  translated in all four locales.
+  translated in all five locales.
 - **Billing & payment** (`billing`): three captioned `.form-section`s, no box
   inside the sheet (SPEC-2026-10-ui-patterns §8.1). *Invoices*: billing
   interval, invoice language, payment term, invoice- and credit-note-number
@@ -733,7 +734,7 @@ type ShortDateFormat = 'dd.MM.yyyy' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd'
 type LongDateFormat = 'd MMMM yyyy' | 'd. MMMM yyyy' | 'MMMM d, yyyy' | 'yyyy-MM-dd'
 type DateTimeFormat = 'dd.MM.yyyy HH:mm' | 'dd/MM/yyyy HH:mm' | 'MM/dd/yyyy HH:mm' | 'yyyy-MM-dd HH:mm'
 
-type PrivacyNotices = Record<'en' | 'de' | 'fr' | 'it', string>
+type PrivacyNotices = Record<'en' | 'de' | 'fr' | 'it' | 'rm', string>
 type PrivacySettings = Partial<Record<`privacy_notice_${keyof PrivacyNotices}` | 'map_tile_url' | 'map_tile_attribution', string>>
 
 interface AppSettings extends PrivacySettings {
@@ -947,7 +948,7 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
 - `frontend/tests/settings-load-states.test.ts` covers the VAT list's load
   failure, retry, empty state, active row, and dates with no applicable rate.
   It also covers the two-factor status skeleton and recovery action.
-- `templates-hub.test.ts` covers the two-row hub, all PDF/email template keys, category switching, and fallbacks. `field-reference.test.ts` covers token parsing, whitespace/filter normalization, syntax-aware occurrence counting, and caret insertion; `zev-email-template-fields.test.ts` checks keyboard focusability, example rendering, catalog loading/error states, insertion into the last-focused subject, and the pending per-field inheritance cue. `admin-email-template-source.test.ts` and `admin-pdf-template-source.test.ts` cover dirty refetches, definitive mutation responses after failed refreshes, reset confirmation, single failure reporting, and preservation of server validation messages. `admin-pdf-template-source.test.ts` also verifies that delayed error bodies from older previews cannot overwrite a newer successful or failed render. `zev-email-template-fields.test.ts` also covers clearing and retyping inherited subject/body text without losing focus; `zev-settings-tabs.test.ts` covers returning to the inherited preview after Discard or Save. `email-template-parity.test.ts` checks frontend/backend email-key parity, tabs, and that every backend email/PDF catalog description key has an English translation; `locale-parity.test.ts` covers structural parity across all four locales. The hub tests mock the editor pages; real PDF preview rendering remains outside the unit tests.
+- `templates-hub.test.ts` covers the two-row hub, all PDF/email template keys, category switching, and fallbacks. `field-reference.test.ts` covers token parsing, whitespace/filter normalization, syntax-aware occurrence counting, and caret insertion; `zev-email-template-fields.test.ts` checks keyboard focusability, example rendering, catalog loading/error states, insertion into the last-focused subject, and the pending per-field inheritance cue. `admin-email-template-source.test.ts` and `admin-pdf-template-source.test.ts` cover dirty refetches, definitive mutation responses after failed refreshes, reset confirmation, single failure reporting, and preservation of server validation messages. `admin-pdf-template-source.test.ts` also verifies that delayed error bodies from older previews cannot overwrite a newer successful or failed render. `zev-email-template-fields.test.ts` also covers clearing and retyping inherited subject/body text without losing focus; `zev-settings-tabs.test.ts` covers returning to the inherited preview after Discard or Save. `email-template-parity.test.ts` checks frontend/backend email-key parity, tabs, and that every backend email/PDF catalog description key has an English translation; `locale-parity.test.ts` covers structural parity across all five locales. The hub tests mock the editor pages; real PDF preview rendering remains outside the unit tests.
 - `frontend/tests/admin-dashboard-page.test.ts` covers status order and counts, shares including cancellations, zero totals, unknown deliveries, both links and cached counts with retry after a failed 30-second poll.
 - `accounts/test_system_health.py` (18 tests, 22 cases): 401 unauthenticated,
   403 for owner/participant, response shape for all probes, the `mfa` probe
@@ -976,6 +977,6 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
 - [x] Admin can view and edit the invoice PDF HTML template through the browser
 - [x] ZEV owner can configure billing interval, invoice prefix, language, banking, email templates, and contract notes for their ZEV
 - [x] Invoice email resolution falls back per ZEV override → global `invoice_email` override → shipped default; `KeyError`/`ValueError` rendering failures fall back, while other formatting errors are not guaranteed to degrade gracefully
-- [x] Contract PDFs render in the ZEV's configured language (de/fr/it/en) and include local tariff notes and additional contract notes
+- [x] Contract PDFs render in the ZEV's configured language (de/fr/it/rm/en) and include local tariff notes and additional contract notes
 - [x] Invoice PDFs use `AppSettings.date_format_short` for all formatted dates
 - [x] Changing settings does not retroactively modify already-generated PDFs or sent emails

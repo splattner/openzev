@@ -228,7 +228,7 @@ Sie die Zielländer und anwendbare Garantien oder Ausnahmen.
 
 Erfassen Sie bis zu 4'000 Zeichen Klartext pro Sprache und klicken auf **Speichern**. Einladungen
 nutzen die Sprache des Lesers, Rechnungen die Rechnungssprache. Fehlt eine Übersetzung, versucht
-openZEV Englisch, Deutsch, Französisch, dann Italienisch. Sind alle Felder leer, sehen Leser, dass
+openZEV Englisch, Deutsch, Französisch, Italienisch, dann Rumantsch Grischun. Sind alle Felder leer, sehen Leser, dass
 der Betreiber noch keinen Hinweis veröffentlicht hat. Prüfen Sie jede Übersetzung über **Datenschutzhinweis**
 in der Anmelde-Fusszeile oder im Kontomenü.
 
@@ -525,7 +525,7 @@ openZEV nutzt acht E-Mail-Vorlagen.
 | **E-Mail Dokument zugestellt** | Wird gesendet, wenn eine Verwaltung bei der Dokumentenzustellung **Teilnehmer zusätzlich per E-Mail benachrichtigen** anhakt (siehe [Zugestellte Dokumente](09-invoice-management.md#zugestellte-dokumente)); ein Link zu **Meine Dokumente** ohne Datei |
 
 Anmeldelink-, Zugangs- und Dokumenten-E-Mails werden in der Rechnungssprache jeder Gemeinschaft
-versandt, bis Sie eigenen Text speichern, der dann alle vier Sprachen ersetzt. Teameinladungen
+versandt, bis Sie eigenen Text speichern, der dann alle Sprachen ersetzt. Teameinladungen
 verwenden die in openZEV gewählte Sprache des Absenders. Einladungen zur Teilnahme und
 Bestätigungsanfragen bei der Registrierung sind bei italienischer Oberfläche auf Italienisch,
 sonst auf Englisch. Eigene Vorlagen ersetzen alle Übersetzungen der jeweiligen Nachricht.
@@ -681,6 +681,8 @@ Backend und Frontend lesen denselben Feature-Flag-Status.
 | Flag-Name | Standard | Zweck |
 | --- | --- | --- |
 | `zev_self_registration_enabled` | `true` | Erlaubt Selbstregistrierung (eigenen ZEV gründen) auf der Anmeldeseite |
+| `analytics_tokens_enabled` | `false` | Erlaubt Verwaltern und Teilnehmern, [Analyse-Tokens mit Lesezugriff](21-analytics-and-grafana.md) zu erstellen. Die Messdaten gelangen auf das System, auf dem die externe Anwendung läuft. |
+| `live_energy_data_enabled` | `false` | Zeigt die [aktuelle Leistung](20-energy-data.md) zur Orientierung an. Erfordert auch `supplementary_energy_data_enabled`. Live-Werte fliessen nie in die Abrechnung ein. |
 | `feasibility_calculator_enabled` | `false` | Zeigt Admins und Verwaltern den [Wirtschaftlichkeitsrechner](13-feasibility-calculator.md) |
 | `participant_geocoding_enabled` | `false` | Sucht Gebäudeumrisse auf OpenStreetMap für die [Teilnehmer-Karte](03-participant-management.md#karte); sendet Gebäudeadressen an den öffentlichen Nominatim-Dienst |
 | `supplementary_energy_data_enabled` | `true` sobald `INTEGRATION_ENCRYPTION_KEYS` gesetzt ist, sonst `false` | Erlaubt Teilnehmern mit PV-Anlage hinter dem Zähler, ihre [eigenen Energiedaten](20-energy-data.md) zu verbinden (Solar Manager, Push oder Datei) — nur für Statistiken, nie für die Abrechnung; Solar-Manager-Quellen rufen die Hersteller-Cloud auf und benötigen `INTEGRATION_ENCRYPTION_KEYS`. Hier ausgeschaltet bleibt es unabhängig vom Schlüssel aus |

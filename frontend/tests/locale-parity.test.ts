@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { de } from '../src/i18n/locales/de'
 import { en } from '../src/i18n/locales/en'
 import { fr } from '../src/i18n/locales/fr'
+import { rm } from '../src/i18n/locales/rm'
 import { it as itLocale } from '../src/i18n/locales/it'
 
 function getLeafPaths(
@@ -32,6 +33,7 @@ describe('locale parity and integrity', () => {
     ['de', de],
     ['fr', fr],
     ['it', itLocale],
+    ['rm', rm],
   ])('%s matches en key structure exactly', (_name, locale) => {
     const localeKeys = getLeafPaths(locale)
       .map((l) => l.path)
@@ -40,7 +42,7 @@ describe('locale parity and integrity', () => {
   })
 
   it('every leaf is a non-empty string', () => {
-    const allLocales = { en, de, fr, it: itLocale }
+    const allLocales = { en, de, fr, it: itLocale, rm }
     for (const [name, dict] of Object.entries(allLocales)) {
       const bad = getLeafPaths(dict)
         .filter(
@@ -54,7 +56,7 @@ describe('locale parity and integrity', () => {
   })
 
   it('interpolation placeholders match across all locales', () => {
-    const otherLocales = { de, fr, it: itLocale }
+    const otherLocales = { de, fr, it: itLocale, rm }
     for (const [name, dict] of Object.entries(otherLocales)) {
       const leaves = getLeafPaths(dict)
         .filter((e) => typeof e.value === 'string')
@@ -88,6 +90,7 @@ describe('locale parity and integrity', () => {
   })
 
   it('uses Accounts (not Accounts & Participants) for the admin users page', () => {
+    expect(rm.nav.adminAccounts).toBe('Contos')
     expect(en.nav.adminAccounts).toBe('Accounts')
     expect(de.nav.adminAccounts).toBe('Konten')
     expect(fr.nav.adminAccounts).toBe('Comptes')
@@ -95,6 +98,7 @@ describe('locale parity and integrity', () => {
   })
 
   it('names the manager performance page Energy balance in every locale', () => {
+    expect(rm.nav.energyBalance).toBe('Bilantscha energetica')
     expect(en.nav.energyBalance).toBe('Energy balance')
     expect(de.nav.energyBalance).toBe('Energiebilanz')
     expect(fr.nav.energyBalance).toBe('Bilan énergétique')

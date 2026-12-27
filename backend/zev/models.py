@@ -29,6 +29,7 @@ class InvoiceLanguage(models.TextChoices):
     DE = "de", "Deutsch"
     FR = "fr", "Français"
     IT = "it", "Italiano"
+    RM = "rm", "Rumantsch Grischun"
     EN = "en", "English"
 
 

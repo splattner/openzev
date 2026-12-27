@@ -118,7 +118,7 @@ Nutzen Sie Platzhalter zur Personalisierung:
 ### Standardvorlage
 
 Der mitgelieferte Text folgt der **Rechnungssprache** der Gemeinschaft (Tab Abrechnung & Zahlung):
-Deutsch, Französisch, Italienisch oder Englisch. **Plattform-Standard verwenden** zeigt ihn in
+Deutsch, Französisch, Italienisch, Rumantsch Grischun oder Englisch. **Plattform-Standard verwenden** zeigt ihn in
 dieser Sprache an. Ein von Ihnen oder dem Plattform-Administrator gespeicherter Text wird
 unverändert für jede Sprache genutzt und schaltet die Übersetzung damit ab. Der deutsche Text ist
 unten abgebildet.

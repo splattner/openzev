@@ -7,6 +7,7 @@ import { en } from '../src/i18n/locales/en'
 import { de } from '../src/i18n/locales/de'
 import { fr } from '../src/i18n/locales/fr'
 import { it as italian } from '../src/i18n/locales/it'
+import { rm } from '../src/i18n/locales/rm'
 import { ImportDiagnostic } from '../src/components/ImportDiagnostic'
 import { formatImportDiagnostic, importNoticeParameters, importRequestFailure } from '../src/lib/importDiagnostics'
 import { renderWithProviders } from './helpers/render'
@@ -14,7 +15,7 @@ import { renderWithProviders } from './helpers/render'
 const translations = i18n.createInstance()
 beforeAll(async () => {
   await translations.init({ lng: 'de', fallbackLng: false, resources: {
-    en: { translation: en }, de: { translation: de }, fr: { translation: fr }, it: { translation: italian },
+    en: { translation: en }, de: { translation: de }, fr: { translation: fr }, it: { translation: italian }, rm: { translation: rm },
   }, interpolation: { escapeValue: false } })
 })
 const cleanups: (() => void)[] = []
@@ -26,7 +27,7 @@ const values: Record<string, string | number> = {
   field: 'billing_mode', existing: 'energy', requested: 'monthly_fee',
 }
 
-it.each(['en', 'de', 'fr', 'it'])('translates normal import notices in %s without backend catalogs', language => {
+it.each(['en', 'de', 'fr', 'it', 'rm'])('translates normal import notices in %s without backend catalogs', language => {
   const t = translations.getFixedT(language)
   for (const [code, required] of Object.entries(importNoticeParameters)) {
     const params = Object.fromEntries(required.map(key => [key, values[key]]))

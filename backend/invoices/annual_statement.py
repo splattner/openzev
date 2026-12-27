@@ -202,6 +202,65 @@ ANNUAL_TRANSLATIONS: dict[str, dict[str, str]] = {
         "months": ["January", "February", "March", "April", "May", "June",
                     "July", "August", "September", "October", "November", "December"],
     },
+    "rm": {
+        "title": "Quint annual",
+        "statement_date": "Data da creaziun",
+        "from_label": "Da",
+        "to_label": "A",
+        "total_consumption": "Consum total",
+        "from_zev": "Dal ZEV",
+        "from_grid": "Da la rait",
+        "self_sufficiency": "Autoprovediment",
+        "autarky": "Grad d'autonomia",
+        "behind_meter_note": (
+            "Voss implant fotovoltaic sa chatta davos il quintader. Il quintader registrescha mo il surpli furnì "
+            "a la rait e la retratga da la rait. Voss agen consum direct da l'implant n'è betg cumpiglià. "
+            "Perquai na vegn inditgà nagin grad d'autonomia."
+        ),
+        "behind_meter_supplementary_note": (
+            "Voss implant fotovoltaic sa chatta davos il quintader. Il grad d'autonomia inditgà sa basa sin las "
+            "valurs mesiradas da Voss agen sistem (p.ex. Solar Manager) enstagl sin la lectura dal quintader "
+            "tras il gestiunari da la rait. Ils mais cun datas insuffizientas èn marcads cun —."
+        ),
+        "monthly_breakdown": "Survista mensila",
+        "monthly_chart_description": "Consum d'energia per mais, repartì sin energia locala dal ZEV ed energia da la rait.",
+        "month_col": "Mais",
+        "consumption_col": "Consum",
+        "from_zev_col": "Dal ZEV",
+        "from_grid_col": "Da la rait",
+        "production_col": "Producziun",
+        "self_sufficiency_col": "Autonomia",
+        "total_label": "Total",
+        "invoices_title": "Quints",
+        "invoice_number_col": "Nr. dal quint",
+        "period_col": "Perioda",
+        "status_col": "Status",
+        "subtotal_col": "Total intermediar",
+        "vat_col": "TPV",
+        "total_col": "Total",
+        "no_invoices": "Nagins quints per quest onn.",
+        "credit_note": "Nota da credit",
+        "savings_title": "Respargn grazia a l'energia solara locala",
+        "savings_local_label": "Energia locala dal ZEV (messa a quint)",
+        "savings_grid_label": "Custs ipotetics da la rait (medems kWh)",
+        "savings_saved_label": "Voss respargn",
+        "rp_unit": "Rp./kWh",
+        "generated_on": "Creà ils",
+        "months": [
+            "schaner",
+            "favrer",
+            "mars",
+            "avrigl",
+            "matg",
+            "zercladur",
+            "fanadur",
+            "avust",
+            "settember",
+            "october",
+            "november",
+            "december",
+        ],
+    },
 }
 
 

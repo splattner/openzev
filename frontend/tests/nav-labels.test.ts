@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { de } from '../src/i18n/locales/de'
 import { en } from '../src/i18n/locales/en'
 import { fr } from '../src/i18n/locales/fr'
+import { rm } from '../src/i18n/locales/rm'
 import { it as itLocale } from '../src/i18n/locales/it'
 
-const LOCALES = { de, en, fr, it: itLocale }
+const LOCALES = { de, en, fr, it: itLocale, rm }
 
 const COMMUNITY = ['overview', 'energyBalance', 'metering', 'billing', 'reports', 'participants', 'meteringPoints', 'tariffs', 'zevSettings', 'feasibility'] as const
 const PLATFORM = ['adminOverview', 'adminAccounts', 'adminTemplates', 'adminSystemSettings'] as const

@@ -22,7 +22,7 @@ class GuidePage(HTMLParser):
 
 def main():
     build = Path("build")
-    roots = {"en": "/docs/", "de": "/docs/de/", "it": "/docs/it/"}
+    roots = {"en": "/docs/", "de": "/docs/de/", "it": "/docs/it/", "rm": "/docs/rm/"}
     english = build / "site-docs"
     chapters = {path.relative_to(english) for path in english.rglob("index.html")}
     for lang, root in roots.items():

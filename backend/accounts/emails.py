@@ -46,6 +46,21 @@ _TEAM_NOTICES = {
         "Per visualizzare o lasciare il team, apra Account → Team. Se non si aspettava questa modifica, "
         "contatti il suo amministratore.",
     ),
+    "rm": (
+        "Vus faschais ussa part d'ina squadra dad openZEV",
+        (
+            "L'administraziun As ha agiuntà a la squadra «{name}». Ussa avais Vus ils medems dretgs d'access "
+            "als ZEV sco la squadra."
+        ),
+        (
+            "Vossas sesidas sin tut ils apparats èn terminadas. Las clavs API, ils tokens per ils pretschs da "
+            "l'electricitad ed ils links d'annunzia d'enfin ussa per participants na valan betg pli."
+        ),
+        (
+            "Per controllar u bandunar la squadra, avri Conto → Squadras. Sche Vus n'avais betg spetgà questa "
+            "midada, As drizzai a l'administraziun."
+        ),
+    ),
 }
 
 

@@ -1402,6 +1402,27 @@ DESCRIPTION_TRANSLATIONS: dict[str, dict] = {
         "dynamic_effective_rate": "consumption-weighted dynamic average rate",
         "pct_average_prefix": "Ø",
     },
+    "rm": {
+        "charge_shared": "part dals custs cuminaivels",
+        "yearly_fee_sg": "rata mensila da la taxa annuala",
+        "yearly_fee_pl": "ratas mensilas da la taxa annuala",
+        "mp_yearly_sg": "rata mensila per punct da mesiraziun",
+        "mp_yearly_pl": "ratas mensilas per punct da mesiraziun",
+        "mp_monthly_sg": "mais per punct da mesiraziun",
+        "mp_monthly_pl": "mais per punct da mesiraziun",
+        "monthly_sg": "mais",
+        "monthly_pl": "mais",
+        "shared_monthly_sg": "mais, part dals custs cuminaivels",
+        "shared_monthly_pl": "mais, part dals custs cuminaivels",
+        "shared_yearly_sg": "rata mensila da la taxa annuala, part dals custs cuminaivels",
+        "shared_yearly_pl": "ratas mensilas da la taxa annuala, part dals custs cuminaivels",
+        "pct_of": "da CHF",
+        "community_marker": "Part da la cuminanza",
+        "local_purchase": "Retratga locala",
+        "local_sale": "Vendita locala",
+        "dynamic_effective_rate": "pretsch dinamic mesaun ponderà tenor il consum",
+        "pct_average_prefix": "Ø",
+    },
 }
 
 

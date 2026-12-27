@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest'
 import { de } from '../src/i18n/locales/de'
 import { en } from '../src/i18n/locales/en'
 import { fr } from '../src/i18n/locales/fr'
+import { rm } from '../src/i18n/locales/rm'
 import { it as itLocale } from '../src/i18n/locales/it'
 
-const locales = { en, de, fr, it: itLocale }
+const locales = { en, de, fr, it: itLocale, rm }
 
 function leaves(obj: Record<string, unknown>, prefix = ''): Array<[string, unknown]> {
     return Object.entries(obj).flatMap(([key, value]) => value !== null && typeof value === 'object'
@@ -26,6 +27,8 @@ describe('plural keys', () => {
         ['en', 'pages.dynamicSources.reuseTariffs', 1, '1 tariff'],
         ['en', 'pages.dynamicSources.reuseTariffs', 2, '2 tariffs'],
         ['en', 'pages.dynamicSources.reuseZevs', 1, '1 ZEV'],
+        ['rm', 'pages.dynamicSources.reuseTariffs', 1, '1 tariffa'],
+        ['rm', 'pages.dynamicSources.reuseTariffs', 2, '2 tariffas'],
         ['de', 'pages.dynamicSources.reuseTariffs', 1, '1 Tarif'],
         ['fr', 'pages.dynamicSources.history.coverage', 1, '1 point stocké · couverture A – B'],
         ['fr', 'pages.dynamicSources.history.coverage', 0, '0 point stocké · couverture A – B'],

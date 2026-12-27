@@ -1,0 +1,73 @@
+# Rumantsch Grischun edition, sharing screenshots and assets with the other guides.
+# Preview with mkdocs serve -f mkdocs.rm.yml
+INHERIT: mkdocs.yml
+
+site_name: Documentaziun dad openZEV
+site_url: https://www.openzev.ch/docs/rm/
+site_description: Manual dad openZEV, la software da funtauna averta per la facturaziun en las cuminanzas d'agen consum (ZEV e vZEV) en Svizra.
+site_dir: build/site-docs-rm
+
+exclude_docs: |
+  /*.md
+  /de/
+  /it/
+
+theme:
+  language: rm
+  custom_dir: scripts/site/overrides
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Activar il modus stgir
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Activar il modus cler
+
+plugins:
+  - search:
+      # Lunr has no Romansh stemmer. Index the original words, including stop words.
+      lang: en
+      pipeline: []
+      separator: "[\\s\\-’']+"
+
+nav:
+  - Pagina iniziala: rm/README.md
+  - Emprims pass:
+      - Emprims pass cun openZEV: rm/01-getting-started.md
+      - Rollas e dretgs d'access: rm/11-roles-and-permissions.md
+      - Communicaziuns: rm/22-notifications.md
+  - Planisaziun:
+      - Calculatur da rentabilitad per in vZEV: rm/13-feasibility-calculator.md
+  - Endrizzar Voss ZEV:
+      - Endrizzar e configurar il ZEV: rm/02-zev-setup.md
+      - Administrar ils participants: rm/03-participant-management.md
+      - Puncts da mesiraziun: rm/04-metering-points.md
+  - Manaschi:
+      - Importar datas da mesiraziun: rm/05-metering-import.md
+      - Analisar datas da mesiraziun: rm/06-metering-analysis.md
+      - Atgnas datas d'energia: rm/20-energy-data.md
+      - Configurar las tariffas: rm/07-tariff-configuration.md
+  - Repartiziun e facturaziun:
+      - Co funcziunan la repartiziun da l'energia e la facturaziun: rm/08-billing-allocation-explained.md
+      - Administrar ils quints: rm/09-invoice-management.md
+      - Configurar ils e-mails: rm/10-email-configuration.md
+  - Administraziun:
+      - Administrar la plattafurma: rm/14-admin-console.md
+      - Exportar ed importar in ZEV: rm/17-zev-transfer.md
+      - Copias da segirezza: rm/18-backups.md
+  - Automatisaziun:
+      - Clavs API: rm/16-api-keys.md
+      - Assistents d'intelligenza artifiziala (MCP): rm/19-ai-assistants.md
+      - Datas d'analisa e Grafana: rm/21-analytics-and-grafana.md
+      - Pretschs da l'electricitad per evcc e Home Assistant: rm/23-price-feed.md
+  - Per consultar:
+      - Schliar problems: rm/12-troubleshooting.md
+      - Glossari: rm/15-glossary.md

@@ -582,6 +582,16 @@ class TeamTests(TestCase):
         self.assertEqual(member.user.email_verification_tokens.count(), 2)
         self.assertEqual(sum("Could not audit" in message for message in logs.output), 3)
 
+    def test_romansh_team_invitation_respects_browser_preferences(self):
+        result = self.lead_api.post(
+            self.members, {"email": "nov@example.org"}, HTTP_ACCEPT_LANGUAGE="de-CH;q=0.7,rm-CH"
+        )
+        self.assertEqual(mail.outbox[-1].subject, "Invitaziun a la squadra Agency sin openZEV")
+        self.lead_api.post(
+            f"{self.members}{result.data['id']}/resend-invitation/", HTTP_ACCEPT_LANGUAGE="fr-CH,rm;q=0.7"
+        )
+        self.assertIn("rejoindre Agency", mail.outbox[-1].subject)
+
     def test_localized_invitation_and_override(self):
         from invoices.models import EmailTemplate
 

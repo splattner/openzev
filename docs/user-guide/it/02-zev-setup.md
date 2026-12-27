@@ -268,7 +268,7 @@ La scheda ha tre sezioni.
 | Impostazione | Oggetto | Obbligatorio |
 | --- | --- | --- |
 | **Intervallo di fatturazione** | Frequenza delle fatture (si veda sotto) | Sì |
-| **Lingua della fattura** | Lingua dei PDF generati (de/fr/it/en) | Sì |
+| **Lingua della fattura** | Lingua dei PDF generati (de/fr/it/rm/en). In romancio, la sezione pagamento QR resta in tedesco. | Sì |
 | **Termine di pagamento (giorni)** | Giorni dalla data della fattura alla scadenza (da 1 a 365, 30 per impostazione predefinita). La data della fattura coincide con il giorno dell’approvazione. | Sì |
 | **Prefisso dei numeri di fattura** | Da 1 a 10 lettere maiuscole, cifre o trattini (valore predefinito `INV`) | No |
 | **Prefisso dei numeri di nota di credito** | Prefisso per la numerazione delle note di credito | No |

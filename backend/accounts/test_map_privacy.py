@@ -38,15 +38,15 @@ def test_public_defaults_are_read_only_and_ignore_stale_credentials():
     AppSettings.objects.all().delete()
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION="Bearer expired")
-    assert client.get(NOTICE).json() == {"de": "", "en": "", "fr": "", "it": ""}
+    assert client.get(NOTICE).json() == {"de": "", "en": "", "fr": "", "it": "", "rm": ""}
     assert client.patch(NOTICE, {"en": "changed"}, format="json").status_code == 405
     assert not AppSettings.objects.exists()
     assert client.get(SETTINGS).status_code == 401
     assert client.get(MAP).status_code == 401
 
 
-def test_only_the_four_notice_texts_are_public(admin):
-    notices = {"en": "Operator\nContact", "de": "Betreiber", "fr": "Exploitant", "it": "<b>Gestore</b>"}
+def test_only_the_notice_texts_are_public(admin):
+    notices = {"en": "Operator\nContact", "de": "Betreiber", "fr": "Exploitant", "it": "<b>Gestore</b>", "rm": "Operatur"}
     payload = {
         **{f"privacy_notice_{lang}": text for lang, text in notices.items()},
         "map_tile_url": URL,

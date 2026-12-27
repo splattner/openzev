@@ -306,4 +306,75 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
             "shared_yearly_fee": "Shared yearly fee",
         },
     },
+    "rm": {
+        "fixed_share_vat": (
+            "En cas d'ina part fixa dal producent cumpiglia il pretsch mesaun dal di per l'energia da la rait "
+            "gia la taglia preliminara applitgabla. Las cumponentas da la rait èn inditgadas net."
+        ),
+        "document_label": "Survista da las tariffas",
+        "all_versions": "Tut las versiuns",
+        "vat_label": "TPV",
+        "vat_not_registered": "Betg inscrit en il register da la TPV",
+        "vat_registered": "Inscrit en il register da la TPV",
+        "vat_inclusive": "TPV inclusa",
+        "vat_note_registered": "Tut ils pretschs èn inditgads senza TPV.",
+        "vat_note_inclusive": (
+            "Ils pretschs èn inditgads net. La TPV vegn agiuntada al quint, perquai ch'ella è gia cumpigliada en "
+            "las prestaziuns preliminaras retratgas."
+        ),
+        "valid_open": "a partir dals {date}",
+        "illustrative_grid_price": "Pretsch d'exempel cun las tariffas da la rait dals {date}",
+        "grid_reference_date": "Di da referenza per las tariffas da rait {date}",
+        "valid_span": "{start} – {end}",
+        "no_tariffs": "Per questa data n'èn naginas tariffas configuradas.",
+        "unit_rp": "Rp./kWh",
+        "unit_chf_month": "CHF/mais",
+        "unit_chf_year": "CHF/onn",
+        "unit_percent": "%",
+        "dynamic_average_label": "Media dinamica ponderada tenor la durada",
+        "dynamic_partial_label": "Media dinamica incumpletta",
+        "dynamic_unavailable_label": "Pretsch dinamic betg disponibel",
+        "dynamic_reference_dates": " ({start} – {end})",
+        "dynamic_minimum": ", almain {price} {unit}",
+        "premium_reference_dates": " ({quarter}: {start} – {end})",
+        "premium_formula": ", pretsch da martgà + max(0, {price} {unit} − pretsch da martgà da referenza dal quartal)",
+        "quarter": "Q{number} {year}",
+        "fee_per_metering_point": "per punct da mesiraziun",
+        "fee_shared_equal": "Custs cuminaivels, repartids en parts egualas",
+        "fee_shared_weight": "Custs cuminaivels, repartids tenor il pais",
+        "footnote_multiband_base": (
+            "Il pretsch da basa inditgà vala ordaifer las faschas oraras cun tariffas specificas. Il pretsch "
+            "effectiv dependa da la perioda da tariffa che vala il mument dal consum."
+        ),
+        "footnote_dynamic_average": (
+            "Questa tariffa vegn facturada cun in pretsch dinamic. Il pretsch inditgà è la media da maximalmain "
+            "30 dis entaifer la durada da validitad da la tariffa, ponderada tenor la durada dals intervals. La "
+            "tariffa n'è betg fixa."
+        ),
+        "footnote_dynamic_partial": (
+            "La seria da pretschs dinamics è incumpletta per la perioda inditgada. La media resguarda mo ils "
+            "intervals avant maun."
+        ),
+        "footnote_dynamic_unavailable": (
+            "Per la perioda inditgada n'è vegnì consultà nagin pretsch dinamic. Perquai na vegn mussà nagin "
+            "pretsch da substituziun."
+        ),
+        "footnote_premium_average": "Media ponderada tenor la durada per ils dis inditgads, inclus la premia dal quartal.",
+        "footnote_premium_partial": (
+            "Media dals intervals avant maun per ils dis inditgads, inclus la premia dal quartal. I mancan "
+            "singuls pretschs da martgà."
+        ),
+        "footnote_premium_unavailable": "Per questa tariffa mancan ils pretschs da martgà u il pretsch da martgà da referenza dal quartal.",
+        "billing_modes": {
+            "energy": "Tenor l'energia",
+            "fixed_share": "Energia locala",
+            "percentage_of_energy": "Procentuala da las tariffas d'energia",
+            "monthly_fee": "Taxa mensila",
+            "yearly_fee": "Taxa annuala",
+            "per_metering_point_monthly_fee": "Taxa mensila per punct da mesiraziun",
+            "per_metering_point_yearly_fee": "Taxa annuala per punct da mesiraziun",
+            "shared_monthly_fee": "Taxa mensila repartida",
+            "shared_yearly_fee": "Taxa annuala repartida",
+        },
+    },
 }

@@ -210,7 +210,8 @@ def _build_qr_bill(invoice, issuer, recipient):
             debtor=debtor,
             amount=str(invoice.amount_due_chf),
             currency="CHF",
-            language=lang,
+            # qrbill supports de/fr/it/en. Only the payment slip uses the German fallback.
+            language="de" if lang == "rm" else lang,
             reference_number=invoice.payment_reference or None,
             additional_information=invoice.invoice_number or "",
         )

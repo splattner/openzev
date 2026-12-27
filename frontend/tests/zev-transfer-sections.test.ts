@@ -10,6 +10,7 @@ import { de } from '../src/i18n/locales/de'
 import { en } from '../src/i18n/locales/en'
 import { fr } from '../src/i18n/locales/fr'
 import { it as italian } from '../src/i18n/locales/it'
+import { rm } from '../src/i18n/locales/rm'
 
 const all = DEFAULT_SECTIONS.map((section) => section.name)
 const byName = (name: TransferSectionName) =>
@@ -83,7 +84,7 @@ describe('toggleSection', () => {
 })
 
 describe('locale coverage', () => {
-  const locales = { en, de, fr, it: italian } as Record<string, { zevTransfer: Record<string, unknown> }>
+  const locales = { en, de, fr, it: italian, rm } as Record<string, { zevTransfer: Record<string, unknown> }>
 
   it('defines zevTransfer in every language with the same keys', () => {
     const reference = Object.keys(en.zevTransfer).sort()

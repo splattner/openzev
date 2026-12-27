@@ -1,4 +1,4 @@
-export const APP_LANGUAGES = ['en', 'de', 'fr', 'it'] as const
+export const APP_LANGUAGES = ['en', 'de', 'fr', 'it', 'rm'] as const
 
 export const BILLING_INTERVAL_OPTIONS = [
     { value: 'monthly', labelKey: 'pages.zevs.billingIntervals.monthly' },

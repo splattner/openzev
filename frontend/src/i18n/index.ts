@@ -5,11 +5,13 @@ import { en } from './locales/en'
 
 type Lang = (typeof langs)[number]
 
-const normalize = (lang?: string | null): Lang =>
-    langs.includes(lang as Lang) ? (lang as Lang) : 'en'
+const normalize = (lang?: string | null): Lang => {
+    const base = lang?.split('-')[0].toLowerCase()
+    return langs.find(code => code === base) ?? 'en'
+}
 
 const initial = normalize(
-    localStorage.getItem('openzev.language') ?? navigator.language?.split('-')[0],
+    localStorage.getItem('openzev.language') ?? navigator.language,
 )
 
 // English is the fallback and ships in the entry; each other dictionary is a
@@ -17,6 +19,7 @@ const initial = normalize(
 const otherLocales: Record<string, () => Promise<ResourceKey>> = {
     de: () => import('./locales/de').then((m) => m.de),
     fr: () => import('./locales/fr').then((m) => m.fr),
+    rm: () => import('./locales/rm').then((m) => m.rm),
     it: () => import('./locales/it').then((m) => m.it),
 }
 

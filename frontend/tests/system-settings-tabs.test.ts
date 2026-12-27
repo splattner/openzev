@@ -124,10 +124,10 @@ describe('system settings tab strip', () => {
         expect(activePanel(container).textContent).toContain('backup-stub')
     })
 
-    it('edits four public translations and saves only changed privacy settings', async () => {
+    it('edits all five public translations and saves only changed privacy settings', async () => {
         const container = await render('/admin/system-settings?tab=privacy')
         const notices = activePanel(container).querySelectorAll('textarea')
-        expect(Array.from(notices, el => el.lang)).toEqual(['en', 'de', 'fr', 'it'])
+        expect(Array.from(notices, el => el.lang)).toEqual(['en', 'de', 'fr', 'it', 'rm'])
         expect(notices[0].value).toBe('Original')
         const url = container.querySelector<HTMLInputElement>('[name="map_tile_url"]')!
         const credit = container.querySelector<HTMLInputElement>('[name="map_tile_attribution"]')!
@@ -140,11 +140,13 @@ describe('system settings tab strip', () => {
             setInputValue(credit, 'Provider')
             Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(notices[2], 'Texte')
             notices[2].dispatchEvent(new Event('input', { bubbles: true }))
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(notices[4], 'Avis')
+            notices[4].dispatchEvent(new Event('input', { bubbles: true }))
         })
         const invalidate = vi.spyOn(lastClient, 'invalidateQueries')
         await act(async () => save.click())
         expect(vi.mocked(updateAppSettings).mock.calls.at(-1)?.[0]).toEqual({
-            privacy_notice_fr: 'Texte', map_tile_url: template, map_tile_attribution: 'Provider',
+            privacy_notice_fr: 'Texte', privacy_notice_rm: 'Avis', map_tile_url: template, map_tile_attribution: 'Provider',
         })
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['public', 'privacy-notice'] })
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['zev', 'building-map-tiles'] })
@@ -232,6 +234,19 @@ describe('the Functions tab', () => {
     it('explains the instance-wide price feed in the selected language', async () => {
         const container = await renderFeatures([flag({ name: 'price_feed_enabled' })])
         expect(container.textContent).toContain('features.priceFeed')
+    })
+
+    it('localizes built-in flag descriptions and preserves the server description of unknown flags', async () => {
+        const container = await renderFeatures([
+            flag(),
+            flag({ id: 2, name: 'analytics_tokens_enabled' }),
+            flag({ id: 3, name: 'future_flag', description: 'Server-provided description' }),
+        ])
+
+        expect(container.textContent).toContain('features.energyData')
+        expect(container.textContent).toContain('features.analyticsTokens')
+        expect(container.textContent).not.toContain('Energy data')
+        expect(container.textContent).toContain('Server-provided description')
     })
 
     it('invalidates dependent queries after a flag toggle', async () => {

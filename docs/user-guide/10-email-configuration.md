@@ -119,7 +119,7 @@ Use placeholders to personalize emails:
 ### Default Template
 
 The shipped text follows the community's **invoice language** (Billing &
-payment tab): German, French, Italian or English. **Use platform default**
+payment tab): German, French, Italian, Rumantsch Grischun or English. **Use platform default**
 shows it in that language. A text you or the platform administrator saved is
 used as written for every language, so it opts out of translation. The English
 text is shown below.
