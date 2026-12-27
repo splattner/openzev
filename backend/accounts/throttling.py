@@ -148,7 +148,8 @@ class AuthMfaThrottle(InstrumentedRateThrottle):
     def get_cache_key(self, request, view):
         from . import mfa
 
-        token = str((request.data or {}).get("mfa_token") or "")
+        # Match TokenMfaView's conversion, including multipart upload filenames.
+        token = str(request.data.get("mfa_token") or "") if isinstance(request.data, dict) else ""
         try:
             challenge = mfa.resolve_challenge(token)
             ident = str(challenge.user.pk)

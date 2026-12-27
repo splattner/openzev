@@ -156,7 +156,8 @@ def test_oauth_token_exchange_rejects_expired_code_and_deletes_it():
 def test_oauth_token_exchange_requires_code():
     client = APIClient()
 
-    response = client.post("/api/v1/auth/oauth/token-exchange/", {}, format="json")
+    for body in ({}, [1], {"code": 1}):
+        response = client.post("/api/v1/auth/oauth/token-exchange/", body, format="json")
 
-    assert response.status_code == 400
-    assert response.data["detail"] == "code is required."
+        assert response.status_code == 400, body
+        assert response.data["detail"] == "code is required."

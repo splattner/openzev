@@ -5,6 +5,7 @@ from django.test.utils import override_settings
 from rest_framework.test import APIClient
 from urllib.parse import parse_qs, urlparse
 import hashlib
+import json
 import os
 from unittest import mock
 
@@ -203,6 +204,21 @@ class PasswordLoginAuditTests(TestCase):
 				self.assertEqual(response.status_code, 400)
 				self.assertEqual(set(response.data), {field})
 				self.assertEqual([error.code for error in response.data[field]], [error_code])
+
+	def test_malformed_logins_are_refused_and_audited(self):
+		for payload, identifier in (
+			([1], ""),
+			({"username": "a\x00b", "password": "x"}, "a?b"),
+			({"email": "a\ud800b", "password": "x"}, "a?b"),
+		):
+			with self.subTest(payload=payload):
+				response = APIClient().post(
+					"/api/v1/auth/token/", json.dumps(payload), content_type="application/json",
+				)
+				self.assertEqual(response.status_code, 400)
+				event = AuditEvent.objects.filter(action_type="auth.login_failed").latest("created_at")
+				self.assertEqual(event.target_display, identifier)
+		self.assertEqual(AuditEvent.objects.filter(action_type="auth.login_failed").count(), 3)
 
 	def test_an_inactive_account_login_is_audited_as_a_failure(self):
 		"""Django's ModelBackend rejects inactive users the same way as a
@@ -549,13 +565,15 @@ class RegistrationTests(TestCase):
 		self.assertNotIn("openzev_access", response.cookies)
 
 	def test_invalid_verification_payloads_are_refused_before_lookup(self):
-		invalid = ([], "token", None, {}, *({"token": value} for value in (None, 123, True, [], {}, "", "x" * 65)))
+		invalid = ([], "token", None, {}, *({"token": value} for value in (None, 123, True, [], {}, "", "x" * 65, "a\x00b", "\ud800")))
 		for payload in invalid:
 			with (
 				self.subTest(payload=payload),
 				mock.patch.object(EmailVerificationToken.objects, "filter", side_effect=AssertionError("Invalid token queried")),
 			):
-				response = APIClient().post("/api/v1/auth/verify-email/", payload, format="json")
+				response = APIClient().post(
+					"/api/v1/auth/verify-email/", json.dumps(payload), content_type="application/json",
+				)
 			self.assertEqual(response.status_code, 400)
 
 	def test_verification_accepts_a_maximum_length_token(self):

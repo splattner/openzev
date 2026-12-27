@@ -145,6 +145,8 @@ class EmailChangeConfirmView(APIView):
 
     def post(self, request, *args, **kwargs):
         invalid = Response({"detail": "This link is invalid or has expired."}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(request.data, dict):
+            return invalid
         try:
             token = str(request.data.get("token") or "").strip()
             user, new_email = email_change.resolve_token(token)

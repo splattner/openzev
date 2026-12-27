@@ -49,7 +49,7 @@ def resolve_token(token: str, *, user: User | None = None) -> User:
     try:
         data = signing.loads(token, salt=SALT, max_age=LIFETIME_SECONDS)
         user_id, fingerprint = data["u"], data["f"]
-    except (signing.BadSignature, KeyError, TypeError):
+    except (signing.BadSignature, KeyError, TypeError, UnicodeError):
         raise PasswordResetError from None
 
     if user is None:

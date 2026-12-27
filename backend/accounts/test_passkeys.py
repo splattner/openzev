@@ -187,6 +187,13 @@ class PasskeyLoginTests(TestCase):
         self.assertEqual(options["userVerification"], "required")
         self.assertEqual(options["rpId"], RP_ID)
 
+    def test_begin_refuses_a_non_object_and_ignores_a_malformed_email(self):
+        self.assertEqual(self.client.post(AUTH_BEGIN_URL, [1], format="json").status_code, 400)
+        for email in (None, [1], "a\x00b", "\ud800"):
+            resp = self.client.post(AUTH_BEGIN_URL, json.dumps({"email": email}), content_type="application/json")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.data["allowCredentials"], [])
+
     def test_authentication_without_a_password_sets_cookies(self):
         resp = sign_in_with(self.client, self.authenticator)
 
@@ -332,9 +339,28 @@ class PasskeyLoginTests(TestCase):
         self.assertEqual(resp.status_code, 200)
 
     def test_malformed_input_is_a_clean_400(self):
-        for body in ({}, {"credential": "nope"}, {"credential": {}}, {"credential": {"response": {"clientDataJSON": "!!"}}}):
+        for body in ([1], {}, {"credential": "nope"}, {"credential": {}}, {"credential": {"response": {"clientDataJSON": "!!"}}}):
             resp = self.client.post(AUTH_COMPLETE_URL, body, format="json")
             self.assertEqual(resp.status_code, 400, body)
+
+        # Redis cannot encode a lone surrogate in a cache key; the test cache can.
+        client_data = bytes_to_base64url(json.dumps({"challenge": "\ud800"}).encode())
+        credential = {"response": {"clientDataJSON": client_data}}
+        resp = self.client.post(AUTH_COMPLETE_URL, {"credential": credential}, format="json")
+        self.assertEqual(resp.status_code, 400)
+        event = AuditEvent.objects.filter(action_type="auth.mfa.challenge_failed").latest("created_at")
+        self.assertEqual(event.metadata_json["reason"], "invalid_assertion")
+
+    def test_deeply_nested_client_data_is_refused_and_audited(self):
+        client_data = b"[" * 60_000 + b"]" * 60_000
+        credential = {"response": {"clientDataJSON": bytes_to_base64url(client_data)}}
+
+        resp = self.client.post(AUTH_COMPLETE_URL, {"credential": credential}, format="json")
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.data, {"detail": "Passkey verification failed."})
+        event = AuditEvent.objects.get(action_type="auth.mfa.challenge_failed")
+        self.assertEqual(event.metadata_json["reason"], "invalid_assertion")
 
 
 @override_settings(MFA_ENCRYPTION_KEYS=[TEST_KEY], WEBAUTHN_RP_ID=RP_ID, WEBAUTHN_ORIGIN=ORIGIN)

@@ -1316,11 +1316,18 @@ class OAuthFlowAuditTests(OAuthTestCase):
 
     def test_an_invalid_state_is_audited_as_a_failure(self):
         """The clearest CSRF/replay signal the flow produces."""
-        self.callback(code="c", state="forged")
+        for state in ("forged", "for\x00ged"):
+            with self.subTest(state=state):
+                AuditEvent.objects.all().delete()
+                self.callback(code="c", state=state)
 
-        event = self._event("oauth.login_failed")
-        self.assertEqual(event.status, AuditEventStatus.FAILED)
-        self.assertEqual(event.metadata_json["reason"], "invalid_state")
+                event = self._event("oauth.login_failed")
+                self.assertEqual(event.status, AuditEventStatus.FAILED)
+                self.assertEqual(event.metadata_json["reason"], "invalid_state")
+
+    def test_a_null_byte_in_the_provider_slug_is_not_found(self):
+        self.assertEqual(self.client.get("/api/v1/auth/oauth/callback/a%00b/?code=c&state=s").status_code, 404)
+        self.assertEqual(self.client.post("/api/v1/auth/oauth/login/a%00b/").status_code, 404)
 
     def test_an_inactive_account_is_audited_against_that_account(self):
         user = make_user("audit_inactive", UserRole.USER)

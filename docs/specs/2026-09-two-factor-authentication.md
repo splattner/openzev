@@ -314,13 +314,14 @@ All paths are under `/api/v1/auth/`.
 |---|---|---|---|
 | `token/` | POST | Public (empty permission classes) | Password step with [coded credential and rate-limit errors](2026-12-api-error-codes.md). Issues a session directly when the account has no factor. With one (TOTP or a passkey): returns `200` with `{"mfa_required": true, "mfa_token": "…", "methods": ["totp", "recovery_code"]}` (`["recovery_code"]` for a passkey-only account) and sets **no** auth cookies |
 | `token/mfa/` | POST | `AllowAny` | `{mfa_token, code}` → sets auth cookies, returns `{"detail": "Login successful."}`. `code` accepts a TOTP code or a recovery code. Rate-limited requests return 429, a TOTP code for an unreadable secret 503. |
-| `passkeys/authenticate/begin/` | POST | `AllowAny` | `{email?}` → WebAuthn `PublicKeyCredentialRequestOptions` with `userVerification: "required"`. Challenge cached 5 min |
+| `passkeys/authenticate/begin/` | POST | `AllowAny` | `{email?}` → WebAuthn `PublicKeyCredentialRequestOptions` with `userVerification: "required"`. A malformed `email` is ignored. Challenge cached 5 min |
 | `passkeys/authenticate/complete/` | POST | `AllowAny` | Verifies the assertion, **refusing one whose `uv` flag is false**, → sets auth cookies. **No password involved** (D1, ADR 0020) |
 
 Successful exchanges follow the
 [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
 Invalid or expired challenges and rejected codes return `400` and record
-`auth.mfa.challenge_failed` with the reason.
+`auth.mfa.challenge_failed` with the reason. A non-object JSON body
+returns `400` without an event.
 
 If the server cannot read the TOTP secret (§4.5), a six-digit code returns
 [`503 totp_unavailable`](2026-12-api-error-codes.md) and records the cause as the reason. The response
@@ -392,8 +393,9 @@ still signs it, and py_webauthn still verifies it. `authenticate/begin/` returns
 whether or not the optional `email` matches an account (an unknown one yields an empty
 `allowCredentials`), so it cannot enumerate accounts. Every failure on `authenticate/complete/` is
 the same generic `400`; the audit reason distinguishes `expired_challenge`, `unknown_credential`,
-`invalid_assertion` (which includes an authenticator that did not verify the user, a wrong origin
-and a bad signature) and `inactive_user`. The library's own counter check is neutralised so a
+`invalid_assertion` (including malformed or excessively nested `clientDataJSON`, an authenticator
+that did not verify the user, a wrong origin or a bad signature) and `inactive_user`.
+The library's own counter check is neutralised so a
 regression can be audited as `auth.passkey.sign_count_regression` (`DENIED`) rather than as a bare
 failure.
 
@@ -783,12 +785,12 @@ provider without the requirement unaffected). TOTP tests pin the clock
 with a `totp_step` helper so replay protection never collides with a real 30-second step. The
 Passkeys, the policy, the removal guard and the admin reset shipped with PR 3 (below).
 
-**Passkey coverage**: `accounts/test_passkeys.py`, 65 tests, driving py_webauthn end to end
+**Passkey coverage**: `accounts/test_passkeys.py`, 68 tests, driving py_webauthn end to end
 through a small software authenticator (real `none` attestations, real ES256 assertions, nothing
-about the library mocked): `PasskeyRegistrationTests` (13), `PasskeyLoginTests` (16, including that a
+about the library mocked): `PasskeyRegistrationTests` (13), `PasskeyLoginTests` (18, including that a
 successful login stamps `User.last_login`),
 `PasskeyGatesThePasswordRouteTests` (7, the passkey-gated password / magic-link routes and the recovery-code second step), `PasskeyThrottleTests` (1), `MfaPolicyTests` (11), `MfaRemovalGuardTests` (6),
-`MfaAdminResetTests` (7) and `WebAuthnRpCheckTests` (4). These replace the illustrative
+`MfaAdminResetTests` (7), `WebAuthnRpCheckTests` (4) and `PasskeyImpersonationTests` (1). These replace the illustrative
 `PasskeyTests`, `MfaAdminTests`, `TotpEnrolmentTests` and `MfaDoorTests` tables below
 (where such a table states a different count, the as-shipped list above is the shipped
 one) and additionally cover replay of a spent ceremony,
@@ -812,7 +814,7 @@ decision table (`lib/mfaGate.ts`).
 | `test_enrolment_refused_when_encryption_key_unset` | 503 `totp_not_configured` naming `MFA_ENCRYPTION_KEYS` |
 | `test_removal_refused_when_policy_requires_a_factor` | 409 when no passkey remains |
 
-**`TotpLoginTests`** (7 tests):
+**`TotpLoginTests`** (8 tests):
 
 | Test | Asserts |
 |---|---|
@@ -821,6 +823,7 @@ decision table (`lib/mfaGate.ts`).
 | `test_expired_challenge_is_refused` | 400 after `MFA_CHALLENGE_TTL`, `auth.mfa.challenge_failed` reason `expired_challenge` |
 | `test_replayed_code_is_refused` | Second use of the same code fails, reason `replayed_code` |
 | `test_recovery_code_completes_the_challenge_once` | First use succeeds and marks `used_at`; second fails |
+| `test_a_code_with_a_lone_surrogate_is_refused_and_audited` | 400, `auth.mfa.challenge_failed` reason `invalid_code` |
 | `test_account_without_a_factor_is_unaffected` | Response byte-identical to today's |
 | `test_challenge_token_cannot_authenticate_a_request` | Presented as a bearer token → 401 |
 
@@ -869,8 +872,8 @@ are covered with the OAuth callback tests.
 | `test_missing_key_raises_mfa_not_configured` | Explicit exception, not a silent plaintext path |
 | `test_malformed_key_raises_mfa_key_invalid_without_the_key` | Still a `ValueError`, even next to a good key, and the key is not in the message |
 
-**`MfaThrottleTests`** (3 tests) covers the shared account limit for JSON tokens and upload
-filenames on `token/mfa/` and the per-IP fallback for invalid tokens.
+**`MfaThrottleTests`** (4 tests) covers the shared account limit for JSON tokens and upload
+filenames on `token/mfa/` and the per-IP fallback for invalid tokens and non-object bodies.
 
 Expected new backend tests: **39**. Existing `accounts` and `audit` suites must pass unchanged —
 an account with no factor must behave exactly as it does today.
