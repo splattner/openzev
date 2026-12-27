@@ -971,8 +971,10 @@ il contatore.
 
 Sotto il rapporto trova la sezione **Documenti annuali**.
 
-- **Panoramica fiscale** — scarichi la panoramica fiscale annuale del RCP per i produttori in
-  formato PDF.
+- **Panoramica fiscale** — scarichi il PDF aggiornato per l’anno scelto. Anche in assenza di
+  una tariffa, il PDF riporta le vendite e gli acquisti locali e le immissioni in rete in kWh,
+  con un importo di CHF 0.00. Queste quantità da sole non danno luogo alla consegna in
+  **I miei documenti**. Per consegnare una copia corretta, emetta nuovamente la panoramica.
 - **Elettricità fatturata** — scarichi la
   [cartella di lavoro Excel](#esportazione-dellelettricità-fatturata-in-excel) per un anno o un
   periodo personalizzato.
@@ -989,9 +991,9 @@ un documento. La scheda **Panoramica fiscale** è riservata ai produttori e comp
 disponibile un documento.
 
 Se la comunità non ha ancora emesso documenti, la pagina lo indica. Appena emessi, i documenti
-compaiono qui e in **I miei documenti**. Se il caricamento non riesce, scelga **Riprova**. Un
-conteggio riemesso sostituisce il precedente in questa pagina. Quello precedente rimane in **I miei
-documenti** con la dicitura **Sostituito**.
+compaiono qui e in **I miei documenti**. Se il caricamento non riesce, scelga **Riprova**.
+Quando il gestore riemette uno dei due documenti, il PDF precedente rimane in **I miei documenti**
+con la dicitura **Sostituito**.
 
 Il **conteggio annuale consegnato al partecipante** comprende solo le fatture già inviate e
 non annullate, anche se ancora da pagare. Il rapporto annuale, i conteggi nell’archivio ZIP e la
@@ -999,6 +1001,14 @@ non annullate, anche se ancora da pagare. Il rapporto annuale, i conteggi nell�
 possono quindi differire. La panoramica fiscale indica il ricavo netto dei produttori dall’energia
 locale e la remunerazione per l’immissione in rete. Verifichi il trattamento fiscale degli
 importi con l’autorità fiscale competente.
+
+I prezzi negativi per l’immissione in rete riducono i ricavi mensili e annuali. Se un supplemento
+si applica a 100 dei 150 kWh immessi in rete, le due righe tariffarie riportano 150 e 100 kWh.
+Il totale rimane di 150 kWh. Il prezzo medio di ogni riga si basa sugli importi arrotondati in fattura.
+
+La panoramica riprende le quantità immesse in rete registrate nelle fatture. Nelle prime fatture
+queste quantità possono includere anche le vendite locali. Se il totale manca al momento
+dell’importazione, vale zero anche se le righe tariffarie riportano delle quantità.
 
 Per le nuove fatture la panoramica fiscale distingue le vendite dagli acquisti locali anche quando
 il prezzo è nullo o negativo. Se il prezzo è negativo, il produttore paga l’acquirente.

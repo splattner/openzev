@@ -1050,8 +1050,10 @@ point and exclude electricity used directly behind the meter.
 
 Below the report, under **Annual documents**:
 
-- **Tax Overview** — download the ZEV's yearly tax overview for producers as a
-  PDF.
+- **Tax Overview** — download a fresh PDF for the year. It shows local sales,
+  purchases and grid exports without a tariff in kWh at CHF 0.00. These
+  quantities alone do not qualify a producer for delivery to **My documents**.
+  Reissue the overview to deliver a corrected copy.
 - **Billed electricity costs** — download the [Excel workbook](#export-billed-electricity-costs-as-excel)
   for a year or a custom period.
 - **Annual Statement** — prepare a ZIP of the selected ZEV's annual statements
@@ -1066,11 +1068,18 @@ to save the document. **Open in new tab** shows the same PDF. The year list offe
 only appears if you have one (it is for producers). If your community has not
 issued anything yet, the page says so; it appears here and under **My documents**
 as soon as it does. Select **Retry** if loading fails.
-Issuing a statement again replaces the earlier one on this page (the earlier one
-stays under **My documents**, marked **Superseded**). The tax overview shows
-producers' net local-energy revenue and feed-in compensation. The statement and the
-tax overview count the same invoices as the annual report: those that have been
-approved and not cancelled, whether or not they are paid yet.
+When your operator reissues either document, the earlier PDF stays under
+**My documents**, marked **Superseded**.
+
+The tax overview shows producers' net local-energy revenue and feed-in
+compensation from approved, uncancelled invoices, paid or unpaid. Charges at
+negative export rates reduce monthly and annual proceeds. If an add-on covers
+100 of 150 exported kWh, the tariff rows show 150 and 100 kWh. Total exports
+stay at 150 kWh. Each row's average price uses the amounts rounded on the invoices.
+
+The overview uses stored export totals. Early invoices can include local sales
+in this figure. A missing export total on import counts as zero, even if the
+tariff rows show quantities.
 
 New invoices keep local sales and purchases apart in the tax overview even at a
 zero or negative rate. At a negative rate the producer pays the buyer.

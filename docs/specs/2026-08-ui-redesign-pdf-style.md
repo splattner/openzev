@@ -1197,11 +1197,17 @@ API contracts unchanged.
   `document-number`), summary band (recipient left; facts right), figure tiles
   (annual statement: consumption, from ZEV, from grid, self-sufficiency as the
   accent tile), sections with forest headings, `.doc-table` tables with a total row,
-  `.summary-box` for savings and taxable income, and the running footer
+  `.summary-box` for savings and net energy proceeds, and the running footer
   (`N / M`). The annual statement keeps its page break before the ledger
-  (invoices and savings). Both use exactly the translation keys and output
-  variables they used before (the field-catalog coverage tests pin this for the
-  annual statement).
+  (invoices and savings). The field-catalog coverage tests pin the annual
+  statement's output variables.
+- The tax overview shows signed CHF amounts to two decimals and average
+  CHF/kWh to five, without negative zeros. Quantities use two decimals,
+  or four if a nonzero quantity would round to zero. A `.summary-note` flags
+  nonzero tariff quantities on invoices with zero exports. Without tariff
+  rows, recorded local sales, purchases and grid exports appear in the
+  summary alone.
+  See [invoice lifecycle §5.4](2026-03-invoice-lifecycle-and-communication.md#54-pdf-and-email).
 - The invoice's tile/section styles and its recipient/facts styles moved into
   the shared base (§8); `invoice_pdf.html` markup is unchanged.
 

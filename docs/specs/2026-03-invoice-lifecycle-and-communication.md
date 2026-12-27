@@ -711,16 +711,32 @@ coverage runs against PostgreSQL only (§13, `test_workflow.py`).
 
 The financial summary uses `InvoiceItem.sold` to separate sales and
 purchases at negative or zero prices. Proceeds negate the invoice line total.
-For invoices with a stored direction, sold and purchased kWh come from the
-invoice totals, so a separate levy does not count a kWh twice. Older items
-without direction count as sales if their total is negative.
+Sold and purchased kWh come from invoice totals, even without local tariff
+lines. On older invoices where all local lines lack direction, the report
+sums line quantities by amount sign (negative for sales, positive for purchases).
 
-Reports follow [access-grants §7.8](2026-10-zev-access-grants.md#78-reports-self-service-invoicesviews_reportspy),
-including strict ZEV selection for participant self-service.
+After resolving overlaps newest first, the tax overview counts
+`Invoice.total_feed_in_kwh` once per billed invoice. A base and an add-on can
+cover the same kWh. Each `FEED_IN` line contributes `-item.total_chf` to annual
+proceeds, split evenly across the invoice's calendar months. Monthly and annual
+net proceeds equal net local revenue plus signed feed-in proceeds. Each month
+rounds independently to cents. Tariff rows group line quantities and amounts
+by category and description. Average price is the signed amount divided by
+kWh (zero for zero kWh), to five decimals.
 
-The single-document endpoints below are consumed from the **/reports** route
-(`frontend/src/pages/ReportsPage.tsx`) — the owner/admin Reports view;
-participants reach the same page (participant branch) via **/me/statement**
+`total_feed_in_kwh` is non-null and defaults to zero. ZEV archives include it,
+but a missing or null import value becomes indistinguishable from a measured
+zero. The report keeps that zero and flags any nonzero feed-in line quantities.
+Before #55, both totals and lines recorded all outgoing production, so they
+cannot separate grid exports from local sales.
+
+With no tariff rows, any positive quantity of local energy sold, local energy
+consumed or grid exports still produces a summary with zero CHF. If all three
+are zero, the PDF shows the empty state. Quantities alone do not qualify a
+participant for inbox delivery.
+
+The management view of **/reports** downloads a fresh tax overview.
+Participants reach the same page (participant branch) via **/me/statement**
 in the sidebar. The whole-ZEV ZIP is produced asynchronously and lives on
 the page's community branch under **Annual documents** with the tax overview
 and [billed electricity costs workbook](#billed-electricity-costs-workbook). The former Billing
@@ -732,17 +748,17 @@ need no export job.
 
 | Method | URL | Permission | Frontend usage |
 |---|---|---|---|
-| `GET` | `/invoices/invoices/annual-statement/` | Authenticated (participant sees own, admin/owner ZEV-scoped) | `downloadAnnualStatement({year}, signal?)` (no `zev_id`, backend scopes by participant) behind the participant Annual Statement tab; owners/admins supply `participant_id` + `zev_id`, which this page does not do. The participant's own download calls `generate_annual_statement_pdf(..., sent_only=True)`, so its invoice table and totals count only invoices already sent to them (§6.1); an owner/admin-requested statement and the whole-ZEV export keep every billed invoice — issued (`approved_at` set or status approved/sent/paid) and not cancelled (`invoices.models.billed_invoices`, the same rule the financial summary and the annual report use; #388) |
+| `GET` | `/invoices/invoices/annual-statement/` | ZEV read access | Requires `year`, `participant_id` and `zev_id`. This download, the whole-ZEV export and the tax overview count issued, uncancelled invoices (`billed_invoices`). Only the statement issued to the inbox uses `sent_only=True` (§6.1). |
 | `GET` | `/invoices/invoices/ancillary-costs/` | Community read access | `downloadAncillaryCosts(params, signal)` for a year or explicit date range |
-| `GET` | `/invoices/invoices/financial-summary/` | Authenticated (optional `zev_id` / `participant_id`) | `downloadFinancialSummary({year}, signal?)` behind the participant Tax Overview tab; manager card passes `zev_id` |
+| `GET` | `/invoices/invoices/financial-summary/` | ZEV read access | The management card calls `downloadFinancialSummary` with `year` and `zev_id`. If `participant_id` is omitted, use the caller’s participation, then the year-end issuer’s. |
 
-`ParticipantYearDocuments` shows Annual Statement (generated on entry) and Tax
-Overview (generated on first selection) under one year selector. Download saves
-the displayed blob as `annual-statement-YYYY.pdf` or
-`financial-summary-YYYY.pdf`; Open in new tab uses the same blob. Revisiting a
+`ParticipantYearDocuments` loads Annual Statement and Tax Overview from the
+[participant inbox](2026-11-participant-document-inbox.md#73-participant-pages-on-the-inbox-phase-6b).
+To deliver a corrected tax overview, the operator must issue it again.
+Download and Open in new tab use the same blob. Revisiting a
 tab retains its loading, ready, or error state; Retry refetches that document.
 Changing year fetches only the active tab, and changing user clears both.
-Reloading generates fresh PDFs. `PdfPreview` opens a new tab before awaiting
+`PdfPreview` opens a new tab before awaiting
 an invoice PDF fetch to preserve popup permission. Browser aborts do not stop
 server rendering.
 
@@ -2030,7 +2046,7 @@ visibility, restored access, and strict selection with a second membership.
 | `test_pdf_approval.py` | Function-based regressions | §3.1a/§8.1: approval invalidation, frozen PDF/QR values, email attachment selection, rollback, missing-PDF/manual-send lifecycle, concurrent publication/failure handling, clearing superseded pending renders, and batch query budget; real PostgreSQL row-lock coverage |
 | `test_invoice_list_filter.py` | `InvoiceStatusFilterTests`, `InvoiceStatusFilterScopingTests` | §5.1 list filters, including repeated and comma-separated statuses, whitespace, empty values, validation, pagination, and role and `zev_id` scoping for both `status` and `invoice_id` |
 | `test_invoice_list_filter.py` | `InvoiceParticipantAndPeriodFilterTests` | §5.1: `?participant_id=` narrows to that participant and composes with `?status=`, cannot widen an owner's scope, malformed UUID → 400; `?period_from=`/`?period_to=` narrow by period overlap (either alone, both together), malformed date → 400 |
-| `test_participant_invoice_visibility.py` | `ParticipantInvoiceVisibilityTests`, `ParticipantAnnualStatementSentOnlyTests` | §6.1 (#861): participant list shows only sent/paid/cancelled-after-sending invoices, owner list unnarrowed, unsent invoices 404 on detail and `/pdf`, a `sent`/`paid` row without `sent_at` stays visible; `sent_only=True` leaves unsent invoices out of the annual statement, default keeps every issued invoice (approved and sent, not the draft), participant download passes `sent_only=True` and owner download `False` |
+| `test_participant_invoice_visibility.py` | `ParticipantInvoiceVisibilityTests`, `ParticipantAnnualStatementSentOnlyTests` | §6.1 (#861): participant list shows only sent/paid/cancelled-after-sending invoices, owner list unnarrowed, unsent invoices 404 on detail and `/pdf`, a `sent`/`paid` row without `sent_at` stays visible; `sent_only=True` leaves unsent invoices out of the annual statement, default keeps every issued invoice (approved and sent, not the draft), participant requests for fresh statements and tax overviews return 404 |
 | `tests.py` | `InvoiceRBACTests` | §6: admin sees all, owner sees own ZEV, participant sees own sent invoices; participant cannot approve/cancel; PDF template access restricted to admin; deletion rules by role and status; generic POST create returns 405 (creation only via generate); serializer ignores forged billing/workflow fields |
 | `tests.py` | `InvoiceBillingIntegrationTests` | §5.2: end-to-end generation via API with metering data; allocation failures reported as 400, not the 409 duplicate-invoice message |
 | `test_payments.py` | `PaymentWorkflowTests` (10), `PaymentApiTests` (12), `RetentionTests` (7), `BillingRuleTests` (1), `BackfillMigrationTests` (1) | §3.6/§4/§5.3 (#388): partial payments keep `sent`, covering payments move to `paid`, over-payment / non-sent / future / non-positive refused, mark-paid books the outstanding amount (dated), a payout is paid with one negative payment, a zero total has none, removing a payment reverts `paid` → `sent`, `approved_at` stamped by approve and approve-all; API echoes `paid_chf`/`outstanding_chf` and payments, list annotation, removal and unknown id, audit events, cancel refused with payments, viewer read-only, participant sees totals but no rows (`payments` null, list `403`), disabled ZEV refused; regeneration keeps an issued cancelled invoice and deletes a never-issued one, owner cannot delete an issued cancelled invoice, admin cannot delete one with payments, period overview shows the replacement and readiness ignores the retained original; `billed_invoices`; the `0023` backfill |
@@ -2057,6 +2073,7 @@ visibility, restored access, and strict selection with a second membership.
 | `test_email_task.py` | Function-based tests | §7.2: pre-delivery PDF conflict/deletion, audit on exhausted PDF retries, recipient guards, send logging/retry, status transitions, no duplicate delivery after a bookkeeping failure, the shipped default per invoice language, overrides applying to every language, and a broken template falling back to the default in the ZEV's language |
 | `test_job_recovery.py` | `TestPdfs`, `TestSweepingEmails`, `TestSendingEmails`, `TestGenerationRuns`, `test_the_sweep_is_scheduled` | §7.2/§7.3a/§8.1a: lost PDFs, emails and batches, slow but healthy work, renewal between query and update, late PDFs and emails, one email per attempt, refused and uncertain sends, delivered emails without a sent invoice, runs reported as lost, rows and jobs from before the upgrade, archived recipients, deactivated communities, several communities |
 | `test_reports.py` | `AnnualStatementTests` (12), `FinancialSummaryTests` (6), `MalformedInputTests` (5), `AnnualStatementMonthlyDataTests` (4) | §5.4/§8.2: single-statement report permissions and self-service scoping, malformed/out-of-range input handling, financial-summary fallbacks, `/auth/me` label-vs-download agreement for multi-membership users, and per-timestamp monthly data attribution (ADR 0013). The whole-ZEV ZIP tests moved to `exports/tests.py` with the job flow |
+| `test_financial_summary.py` | 6 functions (12 cases) | §5.4 covers a direct feed-in base and HKN add-on, signed monthly and annual totals, historical overlaps, stored zero, unpriced local energy and exports, the empty state and tariff averages in the rendered HTML. |
 | `exports/tests.py` | `ExportJobCreateTests` (19), `ExportJobListTests` (5), `ExportJobRunnerTests` (11), `ExportJobDownloadTests` (7), `ExportJobSweepTests` (5), `AnnualStatementExportBuilderTests` (15), `AnnualStatementExportRealRenderTests` (1, slow) | §5.4/§8.1 (ADR 0017): `202` creation with year/participant validation and `queued` audit, in-flight dedupe on the full validated params dict across any matching active job (not just the newest), per-type audit display/summaries/metadata from `ExportDefinition`, enqueue-after-commit wiring, enqueue failure → `503` + `failed`, requester-scoped list/status/download (including loss of ZEV ownership), task-level soft/hard time limits, one-claim duplicate delivery, retention anchored at completion, late completion never resurrecting a swept-failed job, soft time limits aborting a mid-batch render without publishing a (partial) ZIP, partial → completed with `omitted.txt` manifest and counts, all-fail / unexpected / publish failures → `failed` without an artifact, expired → `410` + `expired` flag, sweep file deletion with metadata retention, stale running / lost queued recovery that never fails a job claimed meanwhile (backlog-safe queued window), ZIP entry byte-budget + sanitization rules with pk appended only on collisions (including a final guard against readable names mimicking a pk-suffixed entry), storage roundtrip, and one real-render end-to-end job |
 | `test_invoice_numbering.py` | `TestInvoiceNumberAllocation`, `TestNumberingIsScopedToTheZev`, `TestDuplicatesWithinOneZevAreStillRejected` | §4.1: persisted numbering state, instance refresh, rollback reuse, and per-ZEV uniqueness |
 | `test_invoice_numbering.py` | `test_concurrent_invoice_allocations_serialize` (2 PostgreSQL cases) | §4.1: overlapping allocations serialize across commit and rollback |

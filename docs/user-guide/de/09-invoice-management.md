@@ -1028,7 +1028,11 @@ Anschlusspunkt und schliessen direkt hinter dem Zähler verbrauchten Strom aus.
 
 Unter dem Bericht, unter **Jahresdokumente**:
 
-- **Steuerübersicht** — lädt die jährliche Steuerübersicht des ZEV für Produzenten als PDF herunter.
+- **Steuerübersicht** — lädt ein neu erstelltes PDF für das Jahr herunter. Es zeigt
+  lokale Verkäufe und Bezüge sowie Netzeinspeisungen auch ohne Tarif in kWh mit
+  einem Betrag von CHF 0.00. Diese Mengen allein reichen für eine Zustellung unter
+  **Meine Dokumente** nicht aus. Stellen Sie die Übersicht erneut aus, um eine
+  korrigierte Fassung zuzustellen.
 - **Verrechnete Stromkosten** — lädt die
   [Excel-Arbeitsmappe](#verrechnete-stromkosten-als-excel-exportieren) für ein Jahr oder einen
   eigenen Zeitraum herunter.
@@ -1043,11 +1047,18 @@ Die Seite nennt das Ausstellungsdatum; **PDF herunterladen** speichert das Dokum
 öffnen** zeigt dasselbe PDF. Die Jahresliste bietet die Jahre mit vorhandenem Dokument, und **Steuerübersicht**
 erscheint nur, wenn Sie eine besitzen (für Produzenten). Hat Ihre Gemeinschaft noch nichts
 ausgestellt, meldet die Seite dies; sobald sie ein Dokument ausstellt, erscheint es hier und unter **Meine
-Dokumente**. Wählen Sie **Erneut versuchen**, falls das Laden fehlschlägt. Erneutes Ausstellen
-ersetzt die frühere Abrechnung auf dieser Seite (die frühere bleibt unter **Meine Dokumente** als **Ersetzt**).
+Dokumente**. Wählen Sie **Erneut versuchen**, falls das Laden fehlschlägt. Stellt der Betreiber
+eines der Dokumente erneut aus, bleibt das frühere PDF unter **Meine Dokumente** als **Ersetzt** sichtbar.
+
 Die Steuerübersicht zeigt die Nettoerlöse der Produzenten aus Lokalenergie und Einspeisevergütung.
-Abrechnung und Steuerübersicht zählen dieselben Rechnungen wie der Jahresbericht: freigegebene,
-nicht stornierte Rechnungen, unabhängig vom Zahlungsstatus.
+Sie berücksichtigt alle freigegebenen, nicht stornierten Rechnungen, ob bezahlt oder offen.
+Negative Einspeisepreise mindern den Monats- und Jahreserlös. Gilt ein Zuschlag für 100 von
+150 eingespeisten kWh, zeigen die Tarifzeilen 150 und 100 kWh. Die Netzeinspeisung bleibt bei
+150 kWh. Der Durchschnittspreis je Zeile beruht auf den gerundeten Rechnungsbeträgen.
+
+Die Übersicht übernimmt die gespeicherte Netzeinspeisung. Bei frühen Rechnungen kann diese
+auch lokale Verkäufe enthalten. Fehlt die Gesamtmenge beim Import, zählt sie als null,
+auch wenn die Tarifzeilen Mengen ausweisen.
 
 Neue Rechnungen weisen lokale Verkäufe und Käufe in der Steuerübersicht auch bei einem Preis von
 null oder darunter getrennt aus. Bei einem negativen Preis zahlt der Produzent dem Käufer.
