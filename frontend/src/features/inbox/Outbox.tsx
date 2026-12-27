@@ -17,7 +17,7 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import { fetchParticipants } from '../../lib/api/zev'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { useCommunityAccess } from '../../lib/communityAccess'
-import { todayBusinessIso } from '../../lib/dates'
+import { useBusinessDate } from '../../lib/useBusinessDate'
 import { useManagedZev } from '../../lib/managedZev'
 import { useToast } from '../../lib/toast'
 import type { DeliveredDocument, DocumentKind } from '../../types/api'
@@ -47,7 +47,7 @@ export function Outbox() {
   const [participantId, setParticipantId] = useState('')
   const [kind, setKind] = useState<'' | DocumentKind>('')
   const [year, setYear] = useState('')
-  const [dialogOpen, setDialogOpen] = useState<'upload' | 'issue' | null>(null)
+  const [dialogOpen, setDialogOpen] = useState<{ kind: 'upload' | 'issue'; date: string } | null>(null)
 
   const filters = {
     zevId: selectedZevId ?? undefined,
@@ -64,8 +64,10 @@ export function Outbox() {
   // Waits for the selection like the documents query: a fetch under the empty key was repeated under the selected one.
   const participantsQuery = useQuery({ queryKey: queryKeys.zev.participants(selectedZevId ?? undefined), queryFn: () => fetchParticipants(selectedZevId), enabled: !!selectedZevId })
   const participants = useMemo(() => participantsQuery.data ?? [], [participantsQuery.data])
-  const today = todayBusinessIso()
-  const current = participants.filter((participant) => !participant.anonymized_at && (!participant.valid_to || participant.valid_to >= today))
+  const today = useBusinessDate()
+  // Named recipients remain selectable for the lifetime of the open form.
+  const asOf = dialogOpen?.date ?? today
+  const current = participants.filter((participant) => !participant.anonymized_at && (!participant.valid_to || participant.valid_to >= asOf))
   const byId = useMemo(() => new Map(participants.map((participant) => [participant.id, participant])), [participants])
 
   const withdraw = useMutation({
@@ -121,7 +123,7 @@ export function Outbox() {
     status: row => statusOf(row).standing ?? (statusOf(row).withoutAccount > 0 ? 'no_account' : null),
   })
   const isGroup = (entry: OutboxEntry) => entry.documents.length > 1
-  const years = issueYears(today)
+  const years = issueYears(today, filters.year)
   const filtered = !!(participantId || kind || year)
 
   const participantCell = (entry: OutboxEntry) => {
@@ -181,11 +183,11 @@ export function Outbox() {
       <Toolbar
         actions={canWriteSelectedCommunity && selectedZevId ? (
           <>
-            <button type="button" className="button button-secondary" onClick={() => setDialogOpen('issue')}>
+            <button type="button" className="button button-secondary" onClick={() => setDialogOpen({ kind: 'issue', date: today })}>
               <FontAwesomeIcon icon={faPaperPlane} fixedWidth />
               {t('inbox.outbox.issue')}
             </button>
-            <button type="button" className="button button-primary" onClick={() => setDialogOpen('upload')}>
+            <button type="button" className="button button-primary" onClick={() => setDialogOpen({ kind: 'upload', date: today })}>
               <FontAwesomeIcon icon={faFileArrowUp} fixedWidth />
               {t('inbox.outbox.upload')}
             </button>
@@ -305,8 +307,8 @@ export function Outbox() {
 
       {selectedZevId && (
         <>
-          <UploadDocumentDialog isOpen={dialogOpen === 'upload'} onClose={() => setDialogOpen(null)} zevId={selectedZevId} participants={current} />
-          <IssueReportsDialog isOpen={dialogOpen === 'issue'} onClose={() => setDialogOpen(null)} zevId={selectedZevId} participants={current} />
+          <UploadDocumentDialog isOpen={dialogOpen?.kind === 'upload'} onClose={() => setDialogOpen(null)} zevId={selectedZevId} participants={current} />
+          <IssueReportsDialog isOpen={dialogOpen?.kind === 'issue'} onClose={() => setDialogOpen(null)} zevId={selectedZevId} participants={current} />
         </>
       )}
       {dialog && (

@@ -123,8 +123,10 @@ list and its legend. Give each series its own row so one levy cannot hide
 a gap in another.
 
 - Start with the community's whole billing period containing today in Zurich.
-  Use the same date for recent periods. Stepping or selecting a period leaves
-  the list and PDF unchanged. Opening and closing a version preserves the
+  Use the same date for recent periods and current tariff versions.
+  The list, default and menu share the [Swiss date](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts).
+  Keep selected periods fixed. Stepping or
+  selecting a period leaves the list and PDF unchanged. Opening and closing a version preserves the
   period. Reset to the current period when the account, community, write
   access or billing interval changes.
 - Clip version dates (including open ends) and server-reported gaps to the

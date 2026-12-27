@@ -246,11 +246,18 @@ Order when `isZevScopedRole && hasValidZev`:
 
 The `pages.reports.ownerComing` placeholder card and its keys are gone.
 
-`ReportsPage` supplies the year range/default and reconciles a stale selection
-to the previous year on a later render after rollover. `YearPicker` only
-renders the native control. `ParticipantYearDocuments` uses the same control
-with its associated visible Year label and existing id; changing year still
-aborts/disposes old document state and generates only the active document.
+`ReportsPage` offers the Swiss calendar year and the four preceding years.
+The default is the last completed Swiss year. Keep a selected year even
+outside this five-year window. Starting a ZIP or restoring a queued or
+running ZIP selects its year. On remount look up the latest job for the
+displayed year again. A completed ZIP does not pin the default.
+Tax overview requests retain the selected community and year while offline.
+The filename uses the requested year.
+
+`YearPicker` renders a native select. `ParticipantYearDocuments` uses it
+with a visible Year label and limits the options to years with issued
+documents when available. Changing the year disposes of the old preview
+and loads the issued document for the active tab if present.
 
 ### 7.2 AnnualReportSection
 
@@ -496,8 +503,8 @@ selected-producer exports, mixed personal/community energy and separate ZEV pool
   precision, name escaping, missing figures, rate sources and negative uplift.
 - `tests/participant-documents.test.ts` checks that participant document tabs
   omit the report downloads.
-- `tests/annual-statements-export.test.ts`: the page-level export tests render
-  `ReportsPage` instead of the deleted `BillingStatementsPage`.
+- `tests/annual-statements-export.test.ts` renders `ReportsPage` and checks
+  active exports at Swiss New Year and completed exports after remount.
 - `tests/billing-hub-order.test.ts`: two tabs.
 - `tests/route-guard-matrix.test.ts`: `/billing/statements` resolves to the
   Reports page for all roles.

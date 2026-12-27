@@ -24,7 +24,7 @@ import { fetchMeteringDataQualityStatus } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { invalidateReadingQueries } from '../../lib/api/invalidateReadingQueries'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
-import { todayBusinessIso } from '../../lib/dates'
+import { useBusinessDate } from '../../lib/useBusinessDate'
 import { isAssignmentCurrent, METERING_POINT_FILTER_KEYS } from '../../lib/meteringPoints'
 import { formatParticipantName } from '../../lib/participantFormat'
 import { createSearch } from '../../lib/search'
@@ -180,7 +180,7 @@ export function useMeteringPointActions({
         assertWritable(submittingScope, isManagedScope)
     }
 
-    const todayIso = todayBusinessIso()
+    const todayIso = useBusinessDate()
 
     const [mpForm, setMpFormState] = useState<MeteringPointInput>(defaultMeteringPointForm())
     const [editingMpId, setEditingMpId] = useState<string | null>(null)

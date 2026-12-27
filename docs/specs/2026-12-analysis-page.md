@@ -71,7 +71,9 @@ The client consumes the following subset in `frontend/src/types/api.ts`.
 
 - `useBillingPeriodParams` honours inclusive `period_start` and `period_end`.
   Balance defaults to the current billing period, Analysis to the last 28 Swiss
-  days ending yesterday. Changing community or interval resets to the active
+  days ending yesterday. Use the [same Swiss date](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts)
+  for the shortcuts and closed-month cutoff.
+  Changing community or interval resets to the active
   default. On both tabs `PeriodSelector` steps aligned periods by billing interval
   and other ranges by their length. Analysis offers labelled 7, 28 and 91-day shortcuts
   and a single-day selection. Over 100 days offer the 28-day shortcut and trend

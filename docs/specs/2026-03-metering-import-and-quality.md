@@ -1637,7 +1637,8 @@ arrive as whole aligned periods, while user-picked custom ranges (including
 dates not aligned to the billing interval) survive navigation and
 metering-point changes verbatim. Only malformed input falls back: missing,
 non-ISO, impossible dates (e.g. `2026-02-30`) or a reversed range reset to the
-current period. The community's earliest billable period (see the
+[current Swiss billing period](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts).
+Explicit dates stay fixed. The community's earliest billable period (see the
 navigation-regroup spec §7 floor rule) disables the previous-period button at
 the boundary. This floor limits period navigation; it does not clamp a valid
 custom URL range to the aligned floor.

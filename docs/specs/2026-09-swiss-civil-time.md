@@ -425,11 +425,29 @@ record `timestamp_timezone="Europe/Zurich"`. `seed_demo`'s UTC-midnight
 - `formatDateParts` takes a `ParsedDateValue { date, dateOnly }` from
   `parseDateValue`; month names for instants use
   `timeZone: BUSINESS_TIME_ZONE`.
-- `formatIsoDate`, `formatUtcIsoDate`, `daysInPeriod` and
-  `lib/billingPeriod.ts` stay as they are: they operate on date strings, not
-  instants. `todayLocalIso` is renamed `todayBusinessIso()` (today's date in
-  `Europe/Zurich`, matching the backend's `timezone.localdate()`), with every
-  call site updated.
+- `todayBusinessIso()` returns today's date in `Europe/Zurich`, matching
+  the backend's `timezone.localdate()`.
+
+#### Period defaults and shortcuts
+
+Use `useBusinessDate()` to refresh defaults and open menus at Swiss midnight,
+on focus, when the tab becomes visible and on page restoration. Recalculate
+from the current instant even after multiple missed days or a DST change.
+
+- `billingPeriodContaining` and `getPreviousBillingPeriod` take the interval
+  and an ISO date. Return inclusive calendar dates for the containing or
+  preceding month, quarter, half-year or year. Never shift explicit dates
+  into the viewer's timezone.
+- `PeriodSelector` and `MeteringDeleteDataModal` share `QUICK_PRESETS` and
+  `quickRangeToDates`. This month, quarter or year ends today. Last month,
+  quarter or year covers the entire previous interval. All six shortcuts in
+  one menu use the same business date.
+- Refresh open menus and implicit defaults, including the previous complete
+  billing period for Invoices and Savings, and the last 28 complete days for
+  Analysis. A valid URL pair, a calendar selection in progress or a chosen
+  deletion range stays fixed. Selecting a shortcut records concrete dates.
+  The [shared period policies](2026-04-frontend-management-page-design.md#shared-period-and-navigation-behavior)
+  govern URL precedence, community changes and the first billable period.
 
 ### 7.2 Metering bucket labels — `frontend/src/lib/meteringLabels.ts`
 
@@ -682,6 +700,9 @@ Tests that encoded UTC days or hours now express the same intent in Swiss time:
 - `tests/date-utils.test.ts` (under `TZ=America/New_York`): `BUSINESS_TIME_ZONE`,
   `zonedParts` in winter and summer, `businessDayStartMs` on ordinary and both
   DST days, `nextIsoDate` across month and year ends, `todayBusinessIso`.
+- Period tests cover viewer zones east and west of Zurich, leap years, both
+  DST transitions, stale tabs and explicit choices. Browser cases check open
+  menus, calendar drafts and the confirmed deletion payload.
 - `tests/metering-labels.test.ts` (under `TZ=America/New_York`): day and month
   buckets with offsets label as the Swiss day/month; UTC hour buckets label as
   the Swiss hour; both 02:00 hours of the autumn change label 02:00.

@@ -274,6 +274,12 @@ any reading is counted or deleted:
 | `date_from` | `DateField` | When `delete_all=false` | Inclusive civil-date lower bound (Swiss midnight, via `period_window`) |
 | `date_to` | `DateField` | When `delete_all=false` | Inclusive civil-date upper bound (to the next Swiss midnight); must be on or after `date_from` |
 
+The range picker opens on the selected start or today's Swiss date.
+Its [six shortcuts](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts)
+sit above the calendar at widths up to 500px. A date change never replaces
+the selected endpoints.
+The confirmation and bounded deletion request use the same dates.
+
 An omitted `delete_all` value defaults to false. Missing, malformed, or
 reversed date ranges and invalid boolean values return HTTP 400 with field-keyed
 serializer errors and perform no writes. When `delete_all=true`, dates are
@@ -567,10 +573,9 @@ The data-quality-status endpoint (see `SPEC-2026-metering-import-quality`)
 resolves current participant assignment to display participant names alongside
 gap detection results.
 
-The metering-point health indicators query today minus 30 days through
-yesterday (`getMeteringPointHealthWindow`): today's readings only arrive with
-the next import, so a window ending today would flag every meter with a
-one-day gap.
+The metering-point health indicators query the 30 complete Swiss days
+ending yesterday (`getMeteringPointHealthWindow`). Today's readings arrive with
+the next import, so ending today would flag every meter with a one-day gap.
 Management views wait for a selected community and send its `zev_id`;
 participant views leave scoping to the endpoint.
 

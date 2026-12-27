@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Charge, Invoice, InvoicePeriodParticipantRow, Payment, User } from '../src/types/api'
+import { setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 import { queryKeys } from '../src/lib/api/queryKeys'
 import { AuthProvider, useAuth } from '../src/lib/auth'
@@ -12,7 +13,7 @@ import { cacheUpdatedInvoice } from '../src/features/invoices/refreshInvoiceView
 
 const api = vi.hoisted(() => ({
     overview: vi.fn(), detail: vi.fn(), approve: vi.fn(), charges: vi.fn(), pushToast: vi.fn(), fetchMe: vi.fn(),
-    recordPayment: vi.fn(), markPaid: vi.fn(), deletePayment: vi.fn(),
+    createCharge: vi.fn(), recordPayment: vi.fn(), markPaid: vi.fn(), deletePayment: vi.fn(),
 }))
 const selection = vi.hoisted(() => ({ zevId: '42' }))
 
@@ -26,7 +27,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('../src/lib/api/auth', async importOriginal => ({
     ...await importOriginal(), fetchMe: api.fetchMe, login: vi.fn(async () => ({ mfaRequired: false })), logout: vi.fn(async () => {}),
 }))
-vi.mock('../src/lib/api/charges', async importOriginal => ({ ...await importOriginal(), fetchCharges: api.charges }))
+vi.mock('../src/lib/api/charges', async importOriginal => ({ ...await importOriginal(), fetchCharges: api.charges, createCharge: api.createCharge }))
 vi.mock('../src/lib/api/zev', async importOriginal => ({ ...await importOriginal(), fetchParticipants: async () => [] }))
 vi.mock('../src/lib/managedZev', () => {
     const useManagedZev = () => ({
@@ -167,15 +168,13 @@ async function openDetail(container: HTMLElement) {
     return container.querySelector<HTMLElement>('[aria-labelledby="invoice-payments-title"]')!
 }
 
-function savePayment() {
+function submitForm() {
     return act(async () => { document.querySelector<HTMLButtonElement>('.form-modal button[type="submit"]')!.click() })
 }
 
 function setPaymentAmount(amount: string) {
     return act(async () => {
-        const input = document.querySelector<HTMLInputElement>('.form-modal input[type="number"]')!
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, amount)
-        input.dispatchEvent(new Event('input', { bubbles: true }))
+        setInputValue(document.querySelector<HTMLInputElement>('.form-modal input[type="number"]')!, amount)
     })
 }
 
@@ -351,6 +350,64 @@ describe('single invoice approval', () => {
     })
 })
 
+describe.each(['payment', 'charge'])('billing rollover during %s entry', kind => {
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-02-28T22:59:59Z') })
+        if (kind === 'charge') api.overview.mockResolvedValue({ rows: [{ ...rows[0], invoice: null }] })
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    async function edit() {
+        const { container, rerender } = await render()
+        const open = kind === 'payment'
+            ? await paymentMenuItem(container)
+            : container.querySelector<HTMLButtonElement>('.period-charges-header button')!
+        await act(async () => { open.click() })
+        document.querySelector('.form-modal input[type="number"]')!.dispatchEvent(new Event('beforeinput', { bubbles: true }))
+        await setPaymentAmount('17')
+        return rerender
+    }
+
+    function rollover() {
+        vi.setSystemTime(new Date('2026-02-28T23:00:00Z'))
+        act(() => { window.dispatchEvent(new Event('pageshow')) })
+    }
+
+    it('holds the implicit month until the form closes', async () => {
+        await edit()
+        rollover()
+        expect(document.querySelector<HTMLInputElement>('.form-modal input[type="number"]')?.value).toBe('17')
+        expect(api.overview.mock.calls.at(-1)?.[0].period_start).toBe('2026-01-01')
+        await act(async () => { document.querySelector<HTMLButtonElement>('.form-modal-close')!.click() })
+        const discard = [...document.querySelectorAll('button')].find(button => button.textContent === 'common.unsavedChanges.discard')
+        await act(async () => { discard!.click() })
+        expect(api.overview.mock.calls.at(-1)?.[0].period_start).toBe('2026-02-01')
+    })
+
+    it('saves against the original invoice or charge date', async () => {
+        await edit()
+        rollover()
+        if (kind === 'charge') {
+            act(() => setInputValue(document.querySelector<HTMLInputElement>('.form-modal input[type="text"]')!, 'Postage'))
+        }
+        await submitForm()
+        if (kind === 'charge') {
+            expect(api.createCharge).toHaveBeenCalledWith(expect.objectContaining({ zev: '42', charge_date: '2026-01-31', amount_chf: '17.00' }))
+        } else {
+            expect(api.recordPayment).toHaveBeenCalledWith('i1', expect.objectContaining({ amount_chf: '17.00' }))
+        }
+    })
+
+    it('releases the draft on community change before rollover', async () => {
+        const rerender = await edit()
+        selection.zevId = '43'
+        await rerender()
+        rollover()
+        expect(document.querySelector('.form-modal input[type="number"]')).toBeNull()
+        expect(api.overview.mock.calls.at(-1)?.[0]).toMatchObject({ zev_id: '43', period_start: '2026-02-01' })
+    })
+})
+
 describe('recording a payment from the period row menu', () => {
     it.each(['record', 'markPaid'] as const)('submits %s only once when clicked twice before the next render', async action => {
         const booking = Promise.withResolvers<Invoice>()
@@ -386,7 +443,7 @@ describe('recording a payment from the period row menu', () => {
         expect(dialog.textContent).toContain('pages.invoiceDetail.payments.outstandingHint')
         expect(dialog.querySelector<HTMLInputElement>('input[type="number"]')!.value).toBe('75.00')
 
-        await savePayment()
+        await submitForm()
         await waitForCondition(() => api.recordPayment.mock.calls.length === 1, 'the recorded payment')
         expect(api.recordPayment).toHaveBeenCalledWith('i1', expect.objectContaining({ amount_chf: '75.00', note: '' }))
         expect(api.pushToast).toHaveBeenCalledWith('pages.invoiceDetail.payments.recorded', 'success')
@@ -414,7 +471,7 @@ describe('recording a payment from the period row menu', () => {
         const item = await paymentMenuItem(container)
         await act(async () => { item.click() })
         const dialog = document.querySelector('.form-modal')!
-        await savePayment()
+        await submitForm()
         await waitForCondition(() => api.recordPayment.mock.calls.length === 1, 'the pending payment')
         await waitForCondition(() => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled, 'the disabled payment form')
         const markPaidButtons = [...container.querySelectorAll<HTMLButtonElement>('tbody tr button')]
@@ -472,7 +529,7 @@ describe('recording a payment from the period row menu', () => {
         const invalidate = vi.spyOn(client, 'invalidateQueries')
         const item = await paymentMenuItem(container)
         await act(async () => { item.click() })
-        await savePayment()
+        await submitForm()
         await waitForCondition(() => api.recordPayment.mock.calls.length === 1, 'the pending payment')
         const submitted = api.overview.mock.calls[0][0]
         await act(async () => { document.querySelector<HTMLButtonElement>('.form-modal-close')!.click() })
@@ -512,7 +569,7 @@ describe('recording a payment from the period row menu', () => {
         client.setQueryData(detailKey, invoice)
         const item = await paymentMenuItem(container)
         await act(async () => { item.click() })
-        await savePayment()
+        await submitForm()
         expect(api.pushToast).toHaveBeenCalledWith('pages.invoiceDetail.payments.recordFailed', 'error')
         expect(client.getQueryData(detailKey)).toEqual(invoice)
         expect(document.querySelector('.form-modal')).not.toBeNull()
@@ -527,7 +584,7 @@ describe('payment completion after navigation', () => {
         const card = await openDetail(container)
         const record = [...card.querySelectorAll('button')].find(button => button.textContent === 'pages.invoiceDetail.payments.record')!
         await act(async () => { record.click() })
-        await savePayment()
+        await submitForm()
         await act(async () => { document.querySelector<HTMLButtonElement>('.form-modal-close')!.click() })
         const removeButtons = () => card.querySelectorAll<HTMLButtonElement>('[aria-label="pages.invoiceDetail.payments.remove"]')
         expect(removeButtons()[0].disabled).toBe(true)
@@ -558,7 +615,7 @@ describe('payment completion after navigation', () => {
         const record = await paymentMenuItem(container)
         await act(async () => { record.click() })
         await setPaymentAmount('10')
-        await savePayment()
+        await submitForm()
         expect(api.recordPayment).toHaveBeenCalledWith(invoice.id, expect.objectContaining({ amount_chf: '10.00' }))
         await act(async () => { document.querySelector<HTMLButtonElement>('.form-modal-close')!.click() })
         // The server committed the instalment. Its POST response is still in transit.
@@ -593,7 +650,7 @@ describe('payment completion after navigation', () => {
         const cancel = vi.spyOn(client, 'cancelQueries').mockReturnValueOnce(cancellation.promise)
         const record = await paymentMenuItem(container)
         await act(async () => { record.click() })
-        await savePayment()
+        await submitForm()
         await waitForCondition(() => cancel.mock.calls.length > 0, 'the pending detail cancellation')
         await signInAgain({ ...manager, id: 2 })
         await act(async () => { cancellation.resolve() })
@@ -608,7 +665,7 @@ describe('payment completion after navigation', () => {
         expect(card.textContent).toContain('"outstanding":"CHF 75.00"')
         const record = [...card.querySelectorAll('button')].find(button => button.textContent === 'pages.invoiceDetail.payments.record')!
         await act(async () => { record.click() })
-        await savePayment()
+        await submitForm()
         await waitForCondition(() => card.textContent?.includes('"outstanding":"CHF 0.00"') === true, 'the settled balance')
         expect(card.textContent).toContain('Balance')
         expect(client.getQueryData(detailKey)).toEqual(settledInvoice)
@@ -656,7 +713,7 @@ describe('payment completion after navigation', () => {
             const record = entry === 'period' ? await paymentMenuItem(container) :
                 [...(await openDetail(container)).querySelectorAll('button')].find(button => button.textContent === 'pages.invoiceDetail.payments.record')!
             await act(async () => { record.click() })
-            await savePayment()
+            await submitForm()
             expect(api.recordPayment).toHaveBeenCalledOnce()
         }
         const incoming = { ...invoice, allowed_actions: [], payments: null }

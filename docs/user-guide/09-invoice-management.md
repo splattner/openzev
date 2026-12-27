@@ -254,6 +254,8 @@ Invoices arrive here by themselves when they are sent, by email or by
   summaries are rendered when you issue them, so issue them once the year's
   invoices are final.
 
+The year and recipients in an open form stay selected overnight.
+
 Participants with an account always get a notification in the app. Both dialogs
 also offer **Also notify participants by email**, off by default: it sends a short
 email with a link to **My documents** and no attachment, and the result says how
@@ -304,8 +306,9 @@ The period is automatically set based on the selected ZEV's billing interval.
 
 **How the period is chosen and kept consistent:**
 
-- **Default:** the most recent **completed** billing period (nothing older is
-  silently implied — you can move further back with **Prev**).
+- By default, openZEV shows the most recent **completed** billing period in Swiss time.
+  Selected periods stay fixed. If you are entering
+  a payment or editing a charge, the default waits until you close the form.
 - **New community:** with no completed period yet, the page opens on the
   community's **first aligned period** instead of an empty one.
 - **Deep links:** opening a link that carries a period (`?period_start=…&
@@ -991,7 +994,7 @@ Deletion is permanent; the invoice is removed from the database.
 ## Reports: Annual Report, Statements and Tax Overviews
 
 Open **Reports** (`/reports`) and select a year at the top of the page. The
-default is the last completed year.
+default is the last completed Swiss calendar year. A year you select stays selected.
 
 ![Reports page](screenshots/23-reports.png)
 
@@ -1055,8 +1058,8 @@ Below the report, under **Annual documents**:
 - **Billed electricity costs** — download the [Excel workbook](#export-billed-electricity-costs-as-excel)
   for a year or a custom period.
 - **Annual Statement** — prepare a ZIP of the selected ZEV's annual statements
-  for all participants. Download it when ready. You can return after
-  reloading; links expire after 24 hours. Partial exports include an
+  for all participants. Download it when ready. After a reload, select the
+  same year to resume checking the ZIP. Links expire after 24 hours. Partial exports include an
   `omitted.txt` listing statements that could not be generated.
 
 **Participants:** Open **Annual statement** (`/me/statement`) to read the annual

@@ -143,8 +143,9 @@ or the participant name if no meter exists. Disambiguate by start date,
 then meter IDs or short participation ID. Management sees the participant
 name and must explicitly select anyone else's entry. Submit the participation ID.
 
-Keep explicit dates or default to the previous billing period. Offer last
-year, twelve complete Swiss months and custom dates. Suggest H4 when available,
+Keep explicit dates or default to the previous complete Swiss billing period.
+Offer [shortcuts](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts) for last year
+and twelve complete Swiss months, plus custom dates. Suggest H4 when available,
 otherwise manual entry. Explain that extra points apply even at night.
 Show each profile's description, code, annual kWh and rounded CHF/kWh by
 year before and after selection. Explain H and C below the picker. Hide

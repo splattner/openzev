@@ -102,8 +102,9 @@ Entwurf bei.
 ## Tarifdaten für eine Abrechnungsperiode vergleichen
 
 Scrollen Sie unter **Tarifbestandteile** unter die Liste zu **Gültigkeit pro Abrechnungsperiode**.
-Das Diagramm startet mit der aktuellen Abrechnungsperiode. Nutzen Sie die Pfeile zum Wechseln oder
-wählen Sie eine kürzliche Periode aus dem Menü. Die Liste oben bleibt unverändert.
+Das Diagramm folgt der aktuellen Abrechnungsperiode nach Schweizer Zeit, bis Sie eine Periode wählen.
+Nutzen Sie die Pfeile zum Wechseln oder wählen Sie eine kürzliche Periode aus dem Menü. Die Liste
+oben bleibt unverändert.
 
 Jeder Tarif hat einen eigenen Balken, sodass Sie eine fehlende Abgabe auch dann erkennen, wenn eine
 andere Abgabe weiterläuft. Streifen und die Beschriftung **Lücke** markieren Daten zwischen

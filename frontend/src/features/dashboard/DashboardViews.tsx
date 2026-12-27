@@ -4,7 +4,8 @@ import { AppTabs } from '../../components/AppTabs'
 import { ChoiceFilter } from '../../components/ChoiceFilter'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { PeriodSelector } from '../../components/PeriodSelector'
-import { daysInPeriod, shiftIsoDate, todayBusinessIso } from '../../lib/dates'
+import { daysInPeriod, shiftIsoDate } from '../../lib/dates'
+import { useBusinessDate } from '../../lib/useBusinessDate'
 import { usePageNavigation } from '../../lib/usePageNavigation'
 import { lastCompleteDays, type ComparisonMode } from '../analysis/consumption'
 import { savingsPeriods, type DashboardBodyProps } from './dashboardShared'
@@ -24,6 +25,7 @@ export function DashboardViews({ tab = 'balance', savingsScope, interval, period
     const analysis = tab === 'analysis'
     const savings = tab === 'savings'
     const { t } = useTranslation()
+    const today = useBusinessDate()
     const { searchParams, updateParams } = usePageNavigation()
     const days = periodReady ? daysInPeriod(period.from, period.to) : 28
     const weeks = Math.ceil(days / 7)
@@ -33,8 +35,8 @@ export function DashboardViews({ tab = 'balance', savingsScope, interval, period
     const overview = t(participantId !== undefined ? 'pages.analysis.balance' : 'nav.overview')
     const labels = { previous: t('savings.previous'), year: t('common.periodSelector.lastYear'), twelve: t('pages.analysis.trend') }
     const shortcuts = analysis ? [7, 28, 91].map(days => ({
-        id: String(days), label: t('pages.analysis.lastDays', { days }), range: lastCompleteDays(todayBusinessIso(), days),
-    })) : savings && interval ? Object.entries(savingsPeriods(todayBusinessIso(), interval))
+        id: String(days), label: t('pages.analysis.lastDays', { days }), range: lastCompleteDays(today, days),
+    })) : savings && interval ? Object.entries(savingsPeriods(today, interval))
         .map(([id, range]) => ({ id, label: labels[id as keyof typeof labels], range })) : undefined
     const stepRange = (direction: -1 | 1) => {
         const delta = direction * days

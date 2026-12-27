@@ -185,14 +185,14 @@ straight to the period it actually covers instead of a dead end.
 
 #### Date Range Presets
 
-The date range picker offers:
-- **Current period** — the ZEV's billing period containing today
-- **This month** / **Last month**
-- **This quarter** / **Last quarter**
-- **This year** / **Last year**
-- A calendar to pick a custom start/end date
+Presets and defaults update at Swiss midnight, even when you are abroad.
+Dates you picked or opened from a link stay fixed.
 
-Scroll inside the picker to reach the calendar. Press **Escape** to close
+**Current period** covers the whole billing period, including future days.
+**This** month, quarter or year runs through today. **Last** covers the
+whole previous one.
+
+Scroll inside the picker to reach the calendar and choose custom dates. Press **Escape** to close
 the picker without changing the dates.
 
 Selecting a period updates the page's URL, so a link to a specific

@@ -6,7 +6,6 @@ import {
   daysInPeriod,
   formatBusinessIsoDate,
   formatBusinessWeekday,
-  formatIsoDate,
   formatUtcIsoDate,
   nextIsoDate,
   todayBusinessIso,
@@ -32,7 +31,7 @@ afterAll(() => {
 describe('formatUtcIsoDate', () => {
   it('renders UTC-midnight instants without shifting the date west of UTC', () => {
     const utcMidnight = new Date('2026-01-01T00:00:00Z')
-    expect(formatIsoDate(utcMidnight)).toBe('2025-12-31') // the local-getter drift
+    expect(utcMidnight.getDate()).toBe(31) // the local-getter drift
     expect(formatUtcIsoDate(utcMidnight)).toBe('2026-01-01')
   })
 

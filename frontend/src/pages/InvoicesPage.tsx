@@ -77,11 +77,14 @@ export function InvoicesContent() {
         [communityStart, interval],
     )
 
+    const [recordPaymentInvoiceId, setRecordPaymentInvoiceId] = useState<string | null>(null)
+    const [editingCharge, setEditingCharge] = useState(false)
     const { period: range, setPeriod, isReady: periodReady } = useBillingPeriodParams({
         interval,
         ready: !!selectedZev,
         scopeId: selectedZevId,
         fallback: 'previous-complete',
+        holdDefault: recordPaymentInvoiceId !== null || editingCharge,
         minimumRangeStart: communityStart,
         minimumFallback: minPeriod,
         scopeChange: 'align',
@@ -98,7 +101,6 @@ export function InvoicesContent() {
     }, [user?.id, selectedZevId, period.period_start, period.period_end, stopPdfWatch])
 
     const [deleteModalInvoiceId, setDeleteModalInvoiceId] = useState<string | null>(null)
-    const [recordPaymentInvoiceId, setRecordPaymentInvoiceId] = useState<string | null>(null)
     const [historyId, setHistoryId] = useState<string | null>(null)
     const [rowFilter, setRowFilter] = useState<InvoiceRowFilter>(null)
     const [searchTerm, setSearchTerm] = useState('')
@@ -239,6 +241,9 @@ export function InvoicesContent() {
     const recordPaymentInvoice = recordPaymentInvoiceId
         ? rows.find((row) => row.invoice?.id === recordPaymentInvoiceId)?.invoice ?? null
         : null
+    useEffect(() => {
+        if (recordPaymentInvoiceId && !recordPaymentInvoice) setRecordPaymentInvoiceId(null)
+    }, [recordPaymentInvoiceId, recordPaymentInvoice])
     // A late success must not close a dialog opened for another invoice.
     const handleRecordPaymentSubmit = (values: RecordPaymentValues) => {
         if (!recordPaymentInvoice) return
@@ -391,6 +396,7 @@ export function InvoicesContent() {
                     periodStart={period.period_start}
                     periodEnd={period.period_end}
                     periodLocked={periodHasIssuedInvoice}
+                    onEditingChange={setEditingCharge}
                 />
             ) : null}
 

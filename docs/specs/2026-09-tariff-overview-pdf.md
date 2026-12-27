@@ -427,25 +427,16 @@ Reuses `_pdf_response(..., disposition="attachment")`.
 |---|---|---|
 | `downloadTariffOverview()` | GET | `/invoices/invoices/tariff-overview/` |
 
-```typescript
-export async function downloadTariffOverview(params: {
-  zev_id: string
-  scope?: 'valid' | 'all'
-  as_of?: string
-}): Promise<Blob> {
-  const { data } = await api.get('/invoices/invoices/tariff-overview/', {
-    params,
-    responseType: 'blob',
-  })
-  return data as Blob
-}
-```
+The client returns `{ blob: Blob, filename: string }`. Use the server's
+`Content-Disposition` filename so a request spanning Swiss midnight keeps
+the PDF's effective date. If absent, use the requested `as_of` date or
+the Swiss date when the request started.
 
 No TanStack Query key: this is a download, not cached state.
 
 ### i18n
 
-`pages.tariffs.overviewPdf.{action,busy,error,filename}` in all four locales
+`pages.tariffs.overviewPdf.{action,busy,error,scope.valid,scope.all}` in all four locales
 (`frontend/src/i18n/locales/{de,fr,it,en}.ts`). The existing dead-key guard
 test covers them.
 
@@ -589,10 +580,8 @@ was verbatim.
 
 ### Frontend — `frontend/tests/tariff-overview.test.ts` (3 tests)
 
-The download itself is browser plumbing; what is worth testing is the pure
-mapping. `tariffOverviewParams(zevId, validityFilter)` returns `scope: 'valid'`
-and `scope: 'all'` for the two filter values, and the filename helper produces
-`tariff-overview-<date>.pdf`.
+Check both scope values and that the client uses the server filename when
+the download crosses Swiss midnight.
 
 ### Frontend — `frontend/tests/tariff-actions.test.ts` (3 tests)
 

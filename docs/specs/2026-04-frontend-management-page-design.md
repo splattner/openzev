@@ -217,9 +217,15 @@ interval data exists. Canonical parameters are `period_start`/`period_end`;
 `legacyParams: true` also reads `from`/`to` only if neither canonical key is
 present. Dates must be real ISO calendar days with `from <= to`.
 
+The [Swiss period defaults](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts)
+refresh without rewriting the URL. Calendar drafts and valid URL ranges stay fixed, even when equal to the old default.
+
 - `InvoicesContent`: `fallback: 'previous-complete'`, `minimumRangeStart`
   equals community start, `minimumFallback` is the first aligned period,
-  `scopeChange: 'align'`. Historical/custom URL ranges from community
+  `scopeChange: 'align'`. Set `holdDefault` while a payment or charge form
+  is open. Only the implicit default for that community and interval is
+  held. On close use the latest Swiss date again without changing the URL.
+  Historical/custom URL ranges from community
   start remain valid even before today's aligned floor. A scope/interval change
   revalidates the URL before querying the new scope, and a range that is not a
   whole period of the new community becomes the whole period holding its last
@@ -239,7 +245,7 @@ present. Dates must be real ISO calendar days with `from <= to`.
   loading or failure preserves it until scope resolves. Confirmed participant
   scope or confirmed absence of a community clears it.
 - `DashboardPage` defaults to the current billing period on Balance / Overview.
-  Analysis supplies a `BillingRange` fallback for 28 complete Swiss days ending yesterday.
+  Analysis supplies a fallback function of the Swiss date for 28 complete days ending yesterday.
   Savings defaults to the previous complete billing period.
   All three tabs use the same explicit dates, no legacy reads or minimum range,
   `scopeChange: 'reset'`. Deep links are honoured on entry, reload and history

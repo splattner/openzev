@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation } from '@tanstack/react-query'
 import { downloadFinancialSummary } from '../lib/api/invoices'
+import { reportYears } from '../lib/dateRangePresets'
+import { useBusinessDate } from '../lib/useBusinessDate'
 import { downloadBlob } from '../lib/downloadBlob'
 import { AncillaryCostsCard } from '../features/reports/AncillaryCostsCard'
 import { useAuth } from '../lib/auth'
@@ -28,19 +30,16 @@ export function ReportsPage() {
     const participantZevId = isParticipant && (entries?.length ?? 0) > 1 ? selectedZevId : undefined
     const scopeName = selectedCommunityName({ selectedZev, entries, selectedZevId })
 
-    // Recomputed per render so a long-lived session picks up the year rollover.
-    const years = Array.from({ length: YEAR_COUNT }, (_, i) => new Date().getFullYear() - i)
-    const [year, setYear] = useState(() => new Date().getFullYear() - 1)
-    const selectedYear = years.includes(year) ? year : years[1]
+    const today = useBusinessDate()
+    const [year, setYear] = useState<number>()
+    const years = reportYears(today, YEAR_COUNT, year)
+    const selectedYear = year ?? years[1]
     // Disable the shared year selector while the ZIP export is preparing.
     const [zipBusy, setZipBusy] = useState(false)
 
     const financialSummaryMutation = useMutation({
-        mutationFn: () => downloadFinancialSummary({
-            year: selectedYear,
-            ...(isZevScopedRole && selectedZevId ? { zev_id: selectedZevId } : {}),
-        }),
-        onSuccess: (blob) => downloadBlob(blob, `financial-summary-${selectedYear}.pdf`),
+        mutationFn: (request: { year: number; zev_id: string }) => downloadFinancialSummary(request),
+        onSuccess: (blob, { year }) => downloadBlob(blob, `financial-summary-${year}.pdf`),
     })
 
     return (
@@ -77,7 +76,7 @@ export function ReportsPage() {
                                 descriptionKey="pages.reports.financialSummary.ownerDescription"
                                 busy={financialSummaryMutation.isPending}
                                 error={financialSummaryMutation.isError ? t('pages.reports.financialSummary.error') : null}
-                                onDownload={() => financialSummaryMutation.mutate()}
+                                onDownload={() => financialSummaryMutation.mutate({ year: selectedYear, zev_id: selectedZevId })}
                                 actionLabelKey="pages.reports.financialSummary.download"
                             />
                             {selectedZevId && (
@@ -91,6 +90,7 @@ export function ReportsPage() {
                                 zevId={selectedZevId}
                                 year={selectedYear}
                                 enabled={!!selectedZevId}
+                                onPrepare={setYear}
                                 onBusyChange={setZipBusy}
                             />
                         </div>

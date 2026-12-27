@@ -19,7 +19,6 @@ type AudienceFieldsProps = {
   disabled?: boolean
 }
 
-/** Everyone, or a chosen few: the audience choice shared by the upload and issue dialogs. */
 export function AudienceFields({
   audience, onAudienceChange, participants, selected, onSelectedChange, name, allLabel, disabled,
 }: AudienceFieldsProps) {

@@ -766,6 +766,9 @@ unveränderte Dateien. Batch-Meldungen zählen diese getrennt. Messwertänderung
 aktualisieren Rechnungsprüfungs- und Abrechnungsbereitschaftsstatus. **Daten löschen** entfernt
 abrechenbare und zurückgehaltene Beobachtungen im gewählten Zeitraum und meldet beide Zahlen.
 
+Die [Zeitraum-Schnellwahl](06-metering-analysis.md#zeitraum-schnellwahl) richtet sich nach Schweizer
+Datum. Die gewählten Daten bleiben unverändert. Prüfen Sie sie, bevor Sie die Löschung bestätigen.
+
 Historische Zuweisungsänderungen bleiben eine separate Verwaltungsoperation: Die hier beschriebenen
 Korrekturmarkierungen verfolgen Importe, geschützte Löschung und Zeitstempelreparatur, nicht jede
 Änderung an Zuweisungszeiträumen. Prüfen Sie betroffene Abrechnungsperioden, wenn Sie historische

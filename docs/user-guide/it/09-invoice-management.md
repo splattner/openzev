@@ -258,6 +258,8 @@ inviata**. Per gli altri documenti è lei a decidere quando effettuare la conseg
   al partecipante con la dicitura **Sostituito**. I conteggi e le panoramiche vengono generati
   al momento dell’emissione. Attenda quindi che le fatture dell’anno siano definitive.
 
+L’anno e i destinatari scelti in un modulo aperto restano selezionati anche dopo la mezzanotte.
+
 I partecipanti con un account ricevono sempre una notifica nell’app. In entrambe le finestre può
 attivare **Avvisa anche i partecipanti per e-mail**, disattivato per impostazione predefinita.
 openZEV invia una breve e-mail con un link a **I miei documenti**, senza allegati. Il risultato
@@ -310,8 +312,9 @@ Il periodo predefinito dipende dalla frequenza di fatturazione del RCP seleziona
 
 **Selezione del periodo**
 
-- Per impostazione predefinita appare l’ultimo periodo di fatturazione **concluso**. Per
-  consultare quelli precedenti usi **Periodo precedente**.
+- Per impostazione predefinita appare l’ultimo periodo di fatturazione **concluso** secondo l’ora
+  svizzera. I periodi scelti da lei restano invariati. Se sta registrando un pagamento o modificando
+  un costo aggiuntivo, il periodo predefinito si aggiorna solo dopo la chiusura del modulo.
 - Se la comunità è nuova e nessun periodo si è ancora concluso, la pagina mostra il **primo
   periodo** che corrisponde all’intervallo di fatturazione della comunità.
 - Un link con le date del periodo (`?period_start=…&period_end=…`), ad esempio da una scheda
@@ -910,7 +913,7 @@ e confermi nella finestra di dialogo.
 ## Rapporti e conteggi annuali
 
 Apra **Rapporti** (`/reports`) e selezioni un anno in alto. Per impostazione predefinita compare
-l’ultimo anno concluso.
+l’ultimo anno civile concluso secondo l’ora svizzera. L’anno scelto da lei resta selezionato.
 
 ![Pagina dei rapporti](../screenshots/23-reports.png)
 
@@ -977,9 +980,9 @@ Sotto il rapporto trova la sezione **Documenti annuali**.
   [cartella di lavoro Excel](#esportazione-dellelettricità-fatturata-in-excel) per un anno o un
   periodo personalizzato.
 - **Conteggio annuale** — prepari un archivio ZIP con i conteggi annuali di tutti i partecipanti al
-  RCP selezionato. Lo scarichi appena è pronto. Può tornare anche dopo aver ricaricato la pagina. I
-  link scadono dopo 24 ore. In caso di esportazione parziale, il file `omitted.txt` elenca i
-  conteggi che non è stato possibile generare.
+  RCP selezionato. Lo scarichi appena è pronto. Se ricarica la pagina, selezioni lo stesso anno per
+  riprendere il controllo dello stato dello ZIP. I link scadono dopo 24 ore. In caso di esportazione
+  parziale, il file `omitted.txt` elenca i conteggi che non è stato possibile generare.
 
 **Per i partecipanti.** Apra **Conteggio annuale** (`/me/statement`) per leggere il conteggio
 annuale **emesso** dalla comunità oppure scelga **Panoramica fiscale** per il riepilogo finanziario.

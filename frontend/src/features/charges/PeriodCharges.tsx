@@ -28,6 +28,7 @@ type PeriodChargesProps = {
     periodEnd: string
     /** An invoice of the period is approved or further: the charges are frozen. */
     periodLocked: boolean
+    onEditingChange?: (editing: boolean) => void
 }
 
 /**
@@ -35,7 +36,7 @@ type PeriodChargesProps = {
  * the period's invoices, since that is where they end up. New charges are dated
  * within the period; once an invoice of it is approved the list is read-only.
  */
-export function PeriodCharges({ zevId, periodStart, periodEnd, periodLocked }: PeriodChargesProps) {
+export function PeriodCharges({ zevId, periodStart, periodEnd, periodLocked, onEditingChange }: PeriodChargesProps) {
     const { t, i18n } = useTranslation()
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
@@ -51,6 +52,12 @@ export function PeriodCharges({ zevId, periodStart, periodEnd, periodLocked }: P
     const canEdit = canWriteSelectedCommunity && !periodLocked
     const [formOpen, setFormOpen] = useState(false)
     const [editing, setEditing] = useState<Charge | null>(null)
+
+    useEffect(() => {
+        if (!formOpen) return
+        onEditingChange?.(true)
+        return () => onEditingChange?.(false)
+    }, [formOpen, onEditingChange])
 
     const chargesQuery = useQuery({
         queryKey: queryKeys.charges.list(zevId, periodStart, periodEnd),

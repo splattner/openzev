@@ -918,6 +918,26 @@ describe('dashboard behavior preservation', () => {
         expect(mockState.summaryCalls.at(-1)).toMatchObject({ dateFrom: '2026-07-09', dateTo: '2026-08-05' })
     })
 
+    it('moves the implicit Analysis window after sleep but leaves a stepped window alone', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(new Date('2026-09-30T21:30:00Z'))
+        mockState.relation = 'manager'
+        mockState.summary = managerSummary()
+        mockState.summaryCalls = []
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=analysis')
+        const range = () => container.querySelector('.period-selector-range')?.textContent
+        expect(range()).toContain('2026-09-02 – 2026-09-29')
+        vi.setSystemTime(new Date('2026-09-30T22:30:00Z'))
+        act(() => { window.dispatchEvent(new Event('pageshow')) })
+        await flush()
+        expect(range()).toContain('2026-09-03 – 2026-09-30')
+        expect(mockState.summaryCalls.at(-1)).toMatchObject({ dateFrom: '2026-09-03', dateTo: '2026-09-30' })
+        await previousPeriod(container)
+        vi.setSystemTime(new Date('2026-10-03T12:00:00Z'))
+        act(() => { window.dispatchEvent(new Event('focus')) })
+        expect(range()).toContain('2026-08-06 – 2026-09-02')
+    })
+
     it('offers both choices directly when there is only one participant', async () => {
         mockState.relation = 'manager'
         const summary = managerSummary()

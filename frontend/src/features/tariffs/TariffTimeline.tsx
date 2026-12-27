@@ -3,25 +3,26 @@ import { useTranslation } from 'react-i18next'
 import { IssueText } from '../../components/IssueText'
 import { PeriodSelector } from '../../components/PeriodSelector'
 import { formatShortDate } from '../../lib/appSettings'
-import { alignedPeriodEndingWith, type BillingInterval } from '../../lib/billingPeriod'
-import { daysInPeriod, todayBusinessIso } from '../../lib/dates'
+import { billingPeriodContaining, type BillingInterval, type BillingRange } from '../../lib/billingPeriod'
+import { daysInPeriod } from '../../lib/dates'
 import type { AppSettings, TariffSeries } from '../../types/api'
 import { validityRange } from './datePresentation'
 import { seriesKeyOf } from './useTariffDisplay'
 import { validitySegments, versionBefore } from './validity'
 
 type Props = {
+    today: string
     series: TariffSeries[]
     interval: BillingInterval
     settings: AppSettings
     onOpenDetail: (series: TariffSeries, versionId: string, trigger: HTMLButtonElement) => void
 }
 
-export function TariffTimeline({ series, interval, settings, onOpenDetail }: Props) {
+export function TariffTimeline({ today, series, interval, settings, onOpenDetail }: Props) {
     const { t } = useTranslation()
-    const today = todayBusinessIso()
-    const current = alignedPeriodEndingWith({ from: today, to: today }, interval)
-    const [period, setPeriod] = useState(current)
+    const current = billingPeriodContaining(interval, today)
+    const [selection, setPeriod] = useState<BillingRange | null>(null)
+    const period = selection ?? current
     const days = daysInPeriod(period.from, period.to)
     const rows = series.map(entry => ({ entry, segments: validitySegments(entry, period) }))
         .filter(row => row.segments.length > 0)
