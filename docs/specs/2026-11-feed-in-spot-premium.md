@@ -188,13 +188,15 @@ These are openZEV precision choices. For 70 kWp with self-consumption, `1.80 / 7
 
 HKN stays outside `rate(i)`. An `add_on` credits the same exported kWh separately. Use it only when its actual scope and pricing can be represented. EKZ suspends HKN at negative **spot** prices, applies seasonal limits and excludes some plants (S13, S14). Aarwangen's agreed HKN rate continues during negative intervals (S27). A constant supplement would over-credit the EKZ case even when the premium makes the final energy price positive.
 
-BFE and the cited tariffs quote net prices (S11, S13, S21, S27). In `inclusive` mode, feed-in energy should be excluded from input VAT regardless of category, including when negative remuneration results in a charge. Under `registered`, feed-in lines still reduce the participant invoice's VAT base while local producer-credit groups are excluded. Registered VAT accounting remains unchanged pending confirmation of the contractual arrangement. [Billing spec §4.8](2026-03-tariffs-and-billing-engine.md) records the existing treatment and the outstanding question in [#969](https://github.com/splattner/openzev/issues/969).
+BFE and the cited tariffs quote net prices (S11, S13, S21, S27).
+
+In `registered` mode, openZEV excludes the signed, rounded totals of local producer credits and all feed-in lines from the participant VAT base. Personal and shared exports enter the subtotal as credits at positive rates and charges at negative rates.
+
+In `inclusive` mode, openZEV adds no input VAT to per-kWh or percentage feed-in lines in any tariff category, even when a negative rate produces a charge. Percentage feed-in uses the gross grid base.
 
 ESTV distinguishes the energy-law ZEV from the taxable entity. A taxable community's domestic electricity sale to the DSO is taxable at the standard rate. Example 3 describes a producer's supply to the community and separate supplies between the community and the DSO (S29). Check who contracts, sells and receives each credit and each party's VAT status. The example does not decide every agency or pass-through arrangement. Producer-side VAT remains unmodelled. The settlement confirmation cannot establish tax treatment.
 
-In `inclusive` mode this holds in every tariff category, including when a
-negative rate turns the line into a charge. For `registered` mode, see the
-[billing spec §4.8](2026-03-tariffs-and-billing-engine.md#48-vat-resolution).
+openZEV applies the same `registered` calculation whether the ZEV buys and resells electricity or collects payment on the producer's behalf. **Release of this VAT treatment remains on hold** pending written confirmation from an external accountant for both arrangements. [Billing spec §4.8](2026-03-tariffs-and-billing-engine.md#48-vat-resolution) defines the calculation and the scope of that confirmation.
 
 ## 7. Integration points
 
@@ -359,7 +361,7 @@ The [fixed-share implementation](2026-12-fixed-share-local.md) uses the full bas
 | [#690](https://github.com/splattner/openzev/issues/690) internal cost limits | Under Art. 16b EnV (S3), for tenants and lessees with comparable non-participation costs of CHF 100 the flat-rate cap is CHF 80. Under actual costs, CHF 90 costs less CHF 20 external sale proceeds leaves CHF 70, plus at most half of the CHF 30 difference, or CHF 85 total. A midpoint alone cannot prove compliance. |
 | [#1023](https://github.com/splattner/openzev/issues/1023) price feed | For an unpublished quarter report the final rate as unavailable. Never silently substitute the last quarter, a zero premium or restricted live data. Enforce scope and redistribution rights before exposing any indicative series. |
 | [#727](https://github.com/splattner/openzev/issues/727) tariff audience | A participant opting into an internal certificate charge in April pays nothing for March. Keep that choice separate from the DSO's export HKN contract and any common grid product. |
-| [#969](https://github.com/splattner/openzev/issues/969) registered VAT | A CHF 20 local producer credit plus CHF 10 feed-in credit currently gives a −CHF 10 VAT base and −CHF 0.81 VAT at 8.1%. If exclusion is confirmed, test zero base and VAT for personal and shared export credits, with producer-side obligations assessed separately (§6.4). |
+| [#969](https://github.com/splattner/openzev/issues/969) registered VAT (implemented) | With only a CHF 20.00 local producer credit and a CHF 10.00 feed-in credit (personal or shared), the subtotal and total are −CHF 30.00. The participant VAT base and VAT at 8.1% are both CHF 0.00 (§6.4). |
 | [#515](https://github.com/splattner/openzev/issues/515) and [LEG draft](2026-06-leg-billing-model.md) | A participant whose grid operator settles import and export directly must receive no duplicate grid charges or feed-in credits from the community. Verify the producer's applicable VAT status for the supply period before issuing any producer document. |
 
 ## 13. Test plan
