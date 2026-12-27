@@ -221,7 +221,7 @@ sugli altri dispositivi.
 
 Se un amministratore ha richiesto un cambio di password, l’accesso tramite un link per
 partecipanti cancella la vecchia password. Scelga **Imposta password** in **Account →
-Sicurezza**. In questo caso il limite di 15 minuti non si applica.
+Sicurezza**. Imposti la prima password o passkey entro 15 minuti dall’accesso tramite link.
 
 Entrambi i metodi revocano i link di invito e i link di accesso richiesti tramite fattura ancora
 validi in tutte le comunità dell’account. Per l’accesso esterno o il recupero senza e-mail,

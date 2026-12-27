@@ -14,6 +14,22 @@ def request_language(request):
     return translation.get_language_from_request(request).split("-")[0]
 
 
+def setup_code(request, code):
+    if request_language(request) == "it":
+        return (
+            "Confermi il primo metodo di accesso locale a openZEV",
+            f"Per impostare la prima password o passkey, inserisca questo codice solo in openZEV: {code}\n"
+            "Il codice scade cinque minuti dopo l’inizio della verifica, anche se ne richiede un altro. "
+            "Se non ha avviato la verifica, contatti il suo amministratore.",
+        )
+    return (
+        "Confirm your first local sign-in method for openZEV",
+        f"Enter this code only in openZEV to set your first password or passkey: {code}\n"
+        "The code expires five minutes after you started verification. A new code does not extend this deadline. "
+        "If you did not start setup, contact your administrator.",
+    )
+
+
 _TEAM_NOTICES = {
     "en": (
         "You were added to an openZEV team",

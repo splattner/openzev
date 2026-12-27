@@ -36,6 +36,7 @@ from zev.serializers import ParticipantSerializer
 
 
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
+from testing.reauth import sensitive
 
 
 EXPORT_URL = "/api/v1/audit/events/export/"
@@ -1207,10 +1208,11 @@ class AuditPhase3InstrumentationTests(TestCase):
 
     def test_user_update_emits_audit_event_with_field_changes(self):
         auth(self.client, self.admin)
-        response = self.client.patch(
+        response = sensitive(
+            self.client,
             f"/api/v1/auth/users/{self.participant_user.id}/",
             {"first_name": "Updated", "last_name": "Name", "must_change_password": True},
-            format="json",
+            method="patch",
         )
         self.assertEqual(response.status_code, 200)
 

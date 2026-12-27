@@ -27,7 +27,7 @@ from django.views.decorators.debug import sensitive_variables
 from config.logging import Event
 from config.net import ProxyRequiredError, build_pinned_opener, resolve_destination
 from drf_spectacular.utils import inline_serializer
-from rest_framework import generics, serializers, status
+from rest_framework import exceptions, generics, serializers, status
 from rest_framework.decorators import api_view, parser_classes, permission_classes, schema, throttle_classes
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -35,7 +35,8 @@ from rest_framework.response import Response
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import build_diff, build_instance_snapshot, record_audit_event
 
-from . import mfa
+from . import mfa, notifications, reauth
+from .authentication import CookieJWTAuthentication
 from .api_keys import hash_secret
 from .cookies import (
     OAUTH_BINDING_COOKIE,
@@ -266,7 +267,9 @@ class OAuthProviderListCreateView(generics.ListCreateAPIView):
     serializer_class = OAuthProviderSerializer
     permission_classes = [IsAdmin]
 
+    @transaction.atomic
     def perform_create(self, serializer):
+        reauth.require_admin(self.request)
         provider = serializer.save()
         _record_provider_event(
             self.request,
@@ -293,6 +296,7 @@ class OAuthProviderDetailView(generics.RetrieveUpdateDestroyAPIView):
         return super().update(request, *args, **kwargs)
 
     def perform_update(self, serializer):
+        reauth.require_admin(self.request)
         before = build_instance_snapshot(serializer.instance, PROVIDER_TRACKED_FIELDS)
         provider = serializer.save()
         _record_provider_event(
@@ -304,7 +308,9 @@ class OAuthProviderDetailView(generics.RetrieveUpdateDestroyAPIView):
             metadata={"client_secret_rotated": serializer.secret_rotated},
         )
 
+    @transaction.atomic
     def perform_destroy(self, instance):
+        reauth.require_admin(self.request)
         provider_id = str(instance.pk)
         name = instance.name
         linked_accounts = instance.social_accounts.count()
@@ -374,16 +380,19 @@ def _authorization_url(provider: OAuthProvider, state_token: str, challenge: str
 
 def _start_authorization(
     provider: OAuthProvider, *, user: User | None = None, from_participant_link: bool = False,
+    approval: reauth.Approval | None = None,
 ) -> Response:
     state_token = secrets.token_urlsafe(32)
     cookie = secrets.token_urlsafe(32)
     binding = _browser_binding(provider, state_token, cookie)
     challenge = _pkce_challenge(_pkce_verifier(binding))
-    OAuthState.objects.create(
+    state = OAuthState.objects.create(
         state=state_token, provider=provider, binding=binding, user=user,
         session_version=user.session_version if user else None,
         from_participant_link=from_participant_link,
     )
+    if approval is not None:
+        reauth.remember(_link_key(state.state_hash, provider), approval)
     response = Response({"redirect_url": _authorization_url(provider, state_token, challenge)})
     set_oauth_binding_cookie(response, cookie, max_age=int(OAuthState.TTL.total_seconds()))
     return response
@@ -411,18 +420,47 @@ def oauth_link_initiate(request, provider_slug: str):
     user = lock_current_session(request)
     return _start_authorization(
         provider, user=user, from_participant_link=is_participant_link_session(request.auth),
+        approval=reauth.require(request, user),
     )
 
 
 # ── callback (browser-facing, redirects back to frontend) ────────────────────
 
-def _provider_proves_account_email(user_info, account_email):
-    email = user_info.get("email")
-    return (
-        isinstance(email, str) and bool(email.strip())
-        and user_info.get("email_verified") is True
-        and email.strip().casefold() == account_email.strip().casefold()
-    )
+def _link_key(state, provider):
+    return f"link:{state}:{provider.pk}:{provider.updated_at}"
+
+
+def _link_authorized(request, state, user, provider):
+    # This is a plain Django GET. Require the same live access JWT in addition
+    # to the separate browser binding, including after provider I/O.
+    try:
+        result = CookieJWTAuthentication().authenticate(request)
+        return result and reauth.current(_link_key(state, provider), reauth.binding(user, result[1]))
+    except exceptions.APIException:
+        return False
+
+
+def _lock_provider_revision(provider):
+    """After locking the owner, hold the expected provider policy through the link write."""
+    return OAuthProvider.objects.select_for_update().filter(
+        pk=provider.pk, enabled=True, updated_at=provider.updated_at,
+        require_mfa_claim=provider.require_mfa_claim, trust_missing_email_verified=provider.trust_missing_email_verified,
+    ).exists()
+
+
+def _upgrade_legacy_identity(social, user_info, email, *, trust_missing=False):
+    social.from_participant_link = False
+    if reauth.provider_proves_email(user_info, email, trust_missing=trust_missing):
+        # Migrated identities may have no stored profile. Keep just the new
+        # mailbox evidence needed to establish a first local credential.
+        profile = social.extra_data if isinstance(social.extra_data, dict) else {}
+        social.extra_data = {**profile, "email": email}
+        # An omission trusted by policy must not become an explicit assertion.
+        if "email_verified" in user_info:
+            social.extra_data["email_verified"] = True
+        else:
+            social.extra_data.pop("email_verified", None)
+    social.save(update_fields=["from_participant_link", "extra_data"])
 
 
 def _binding_problem(request, state_obj: OAuthState, state_value: str) -> str | None:
@@ -437,6 +475,72 @@ def _binding_problem(request, state_obj: OAuthState, state_value: str) -> str | 
         return "state_not_bound"
     return None
 
+
+@transaction.atomic
+def _finish_link(request, state, provider_uid, user_info, frontend_url):
+    provider = state.provider
+    provider_slug = provider.name
+    linking_user = User.objects.locked().filter(
+        pk=state.user_id, is_active=True,
+    ).first()
+    if linking_user is None:
+        return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=account_inactive")
+    if (linking_user.must_change_password or state.session_version is None
+            or state.session_version != linking_user.session_version):
+        _record_auth_event(
+            request, action_type="oauth.link_refused", user=linking_user,
+            summary="Refused OAuth linking: authorizing session revoked.",
+            event_status=AuditEventStatus.DENIED,
+            metadata={"provider": provider_slug, "reason": "session_revoked"},
+        )
+        return HttpResponseRedirect(f"{frontend_url}/account?oauth_error=session_revoked")
+    if state.from_participant_link and not reauth.provider_proves_email(user_info, linking_user.email):
+        _record_auth_event(
+            request, action_type="oauth.link_refused", user=linking_user,
+            summary="Refused participant-session OAuth linking: account email not verified.",
+            event_status=AuditEventStatus.DENIED,
+            metadata={"provider": provider_slug, "reason": "email_not_verified"},
+        )
+        return HttpResponseRedirect(f"{frontend_url}/account?oauth_error=email_not_verified")
+    if not _lock_provider_revision(provider) or not _link_authorized(request, state.state_hash, linking_user, provider):
+        _record_auth_event(
+            request, action_type="oauth.link_refused", user=linking_user,
+            summary="Refused OAuth linking without current verification.",
+            event_status=AuditEventStatus.DENIED,
+            metadata={"provider": provider_slug, "reason": "reauth_expired"},
+        )
+        return HttpResponseRedirect(f"{frontend_url}/account?oauth_error=session_revoked")
+    social, created = SocialAccount.objects.get_or_create(
+        provider=provider,
+        uid=provider_uid,
+        defaults={"user": linking_user, "extra_data": user_info},
+    )
+    if social.user_id != linking_user.pk:
+        # The provider account is already linked to a different user
+        _record_auth_event(
+            request,
+            action_type="oauth.link_refused",
+            summary=f"Refused to link an OAuth identity to {linking_user.email or linking_user.username}: already linked to another account.",
+            event_status=AuditEventStatus.DENIED,
+            user=linking_user,
+            metadata={"provider": provider_slug, "reason": "already_linked_other"},
+        )
+        return HttpResponseRedirect(
+            f"{frontend_url}/account?oauth_error=already_linked_other"
+        )
+    if created or social.from_participant_link:
+        transaction.on_commit(lambda: notifications.notify(linking_user, "login_linked", detail=provider_slug, request=request))
+    if social.from_participant_link:
+        _upgrade_legacy_identity(social, user_info, linking_user.email)
+    if created:
+        _record_auth_event(
+            request,
+            action_type="oauth.link",
+            summary=f"Linked OAuth identity from {provider_slug} to {linking_user.email or linking_user.username}.",
+            user=linking_user,
+            metadata={"provider": provider_slug},
+        )
+    return HttpResponseRedirect(f"{frontend_url}/account?oauth_linked=true")
 
 def oauth_callback(request, provider_slug: str):
     """Plain Django view because the provider callback redirects to the frontend."""
@@ -480,9 +584,20 @@ def oauth_callback(request, provider_slug: str):
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=invalid_state")
 
     linking_user = state_obj.user
-    link_session_version = state_obj.session_version
-    participant_link = state_obj.from_participant_link
+    linking = linking_user is not None or state_obj.session_version is not None
     provider = state_obj.provider
+    return_page = "account" if linking else "login"
+
+    # Avoid exchanging a code under changed settings or after confirmation expired.
+    # The locked write checks the full binding again after provider I/O.
+    if linking_user and not reauth.pending(_link_key(state_obj.state_hash, provider)):
+        _record_auth_event(
+            request, action_type="oauth.link_refused", user=linking_user,
+            summary="Refused OAuth linking without current verification.",
+            event_status=AuditEventStatus.DENIED,
+            metadata={"provider": provider_slug, "reason": "reauth_expired"},
+        )
+        return HttpResponseRedirect(f"{frontend_url}/account?oauth_error=session_revoked")
 
     # Exchange authorisation code for tokens and fetch user profile
     failure_stage = "oauth_token_request"
@@ -513,61 +628,24 @@ def oauth_callback(request, provider_slug: str):
         _record_login_failure(request, provider_slug, "missing_uid")
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=missing_uid")
 
-    if linking_user is not None or link_session_version is not None:
-        with transaction.atomic():
-            linking_user = User.objects.locked().filter(
-                pk=linking_user.pk if linking_user else None, is_active=True,
-            ).first()
-            if linking_user is None:
-                return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=account_inactive")
-            if (linking_user.must_change_password or link_session_version is None
-                    or link_session_version != linking_user.session_version):
-                _record_auth_event(
-                    request, action_type="oauth.link_refused", user=linking_user,
-                    summary="Refused OAuth linking: authorizing session revoked.",
-                    event_status=AuditEventStatus.DENIED,
-                    metadata={"provider": provider_slug, "reason": "session_revoked"},
-                )
-                return HttpResponseRedirect(f"{frontend_url}/account?oauth_error=session_revoked")
-            # ── Link flow: attach to the (already authenticated) user ────────
-            if participant_link and not _provider_proves_account_email(user_info, linking_user.email):
-                _record_auth_event(
-                    request, action_type="oauth.link_refused", user=linking_user,
-                    summary="Refused participant-session OAuth linking: account email not verified.",
-                    event_status=AuditEventStatus.DENIED,
-                    metadata={"provider": provider_slug, "reason": "email_not_verified"},
-                )
-                return HttpResponseRedirect(f"{frontend_url}/account?oauth_error=email_not_verified")
-            social, created = SocialAccount.objects.get_or_create(
-                provider=provider,
-                uid=provider_uid,
-                defaults={"user": linking_user, "extra_data": user_info},
-            )
-            if social.user_id != linking_user.pk:
-                # The provider account is already linked to a different user
-                _record_auth_event(
-                    request,
-                    action_type="oauth.link_refused",
-                    summary=f"Refused to link an OAuth identity to {linking_user.email or linking_user.username}: already linked to another account.",
-                    event_status=AuditEventStatus.DENIED,
-                    user=linking_user,
-                    metadata={"provider": provider_slug, "reason": "already_linked_other"},
-                )
-                return HttpResponseRedirect(
-                    f"{frontend_url}/account?oauth_error=already_linked_other"
-                )
-            if social.from_participant_link:
-                social.from_participant_link = False
-                social.save(update_fields=["from_participant_link"])
-            if created:
-                _record_auth_event(
-                    request,
-                    action_type="oauth.link",
-                    summary=f"Linked OAuth identity from {provider_slug} to {linking_user.email or linking_user.username}.",
-                    user=linking_user,
-                    metadata={"provider": provider_slug},
-                )
-            return HttpResponseRedirect(f"{frontend_url}/account?oauth_linked=true")
+    if not OAuthProvider.objects.filter(pk=provider.pk, enabled=True, updated_at=provider.updated_at).exists():
+        _record_login_failure(request, provider_slug, "invalid_state")
+        return HttpResponseRedirect(f"{frontend_url}/{return_page}?oauth_error=invalid_state")
+    if provider.require_mfa_claim and not mfa.amr_satisfies_mfa(user_info.get("amr")):
+        target = linking_user
+        if not linking:
+            known = SocialAccount.objects.select_related("user").filter(provider=provider, uid=provider_uid).first()
+            target = known.user if known else None
+        _record_auth_event(
+            request, action_type="oauth.login_failed",
+            summary=f"Provider {provider_slug} did not assert a second factor.",
+            event_status=AuditEventStatus.DENIED, user=target,
+            metadata={"provider": provider_slug, "reason": "mfa_claim_missing"},
+        )
+        return HttpResponseRedirect(f"{frontend_url}/{return_page}?oauth_error=mfa_claim_missing")
+
+    if linking:
+        return _finish_link(request, state_obj, provider_uid, user_info, frontend_url)
 
     # ── Login flow: find or create the local user ─────────────────────────
     try:
@@ -596,11 +674,8 @@ def oauth_callback(request, provider_slug: str):
                 return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=email_not_verified")
             user = None
         else:
-            # A provider identity we have never seen is claiming an account
-            # that already exists — and inheriting it means inheriting its
-            # role. Only proceed if the provider vouches for the address;
-            # otherwise anyone able to register that email at a configured
-            # provider could take the account over.
+            # Matching even a verified mailbox cannot replace the account's
+            # existing credentials. Only explicit linking may add a login.
             if user_info.get("email_verified") is not True:
                 logger.warning(
                     "Refused OAuth account takeover: provider %s asserted unverified email for an existing user",
@@ -619,6 +694,13 @@ def oauth_callback(request, provider_slug: str):
                     },
                 )
                 return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=email_not_verified")
+            _record_auth_event(
+                request, action_type="oauth.link_refused", user=user,
+                summary="An existing account requires explicit linking.",
+                event_status=AuditEventStatus.DENIED,
+                metadata={"provider": provider_slug, "reason": "link_required"},
+            )
+            return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=link_required")
 
     if user is not None and not user.is_active:
         # Valid provider credentials presented for a disabled account.
@@ -631,21 +713,6 @@ def oauth_callback(request, provider_slug: str):
             metadata={"provider": provider_slug, "reason": "account_inactive"},
         )
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=account_inactive")
-
-    if provider.require_mfa_claim and not mfa.amr_satisfies_mfa(user_info.get("amr")):
-        # Spec 2026-09-two-factor-authentication.md §5.4 (door 4): the IdP
-        # owns authentication and this login is never challenged for a local
-        # TOTP factor — but an admin can opt this provider into requiring the
-        # IdP's own assertion that it verified a second factor.
-        _record_auth_event(
-            request,
-            action_type="oauth.login_failed",
-            summary=f"OAuth login refused: provider {provider_slug} did not assert a second factor.",
-            event_status=AuditEventStatus.DENIED,
-            user=user,
-            metadata={"provider": provider_slug, "reason": "mfa_claim_missing"},
-        )
-        return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=mfa_claim_missing")
 
     # Issue a short-lived exchange code for the frontend to convert to JWT
     exchange_code = secrets.token_urlsafe(32)
@@ -668,46 +735,40 @@ def oauth_callback(request, provider_slug: str):
             if current is None or current.session_version != user.session_version:
                 return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=account_inactive")
             user = current
-            if social is None and not _provider_proves_account_email(user_info, user.email):
-                _record_login_failure(request, provider_slug, "email_not_verified")
-                return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=email_not_verified")
-
-        # A verified provider can authenticate a pending user for setup, but
-        # may only persist or upgrade the identity on a subsequent sign-in.
-        if social is not None and social.from_participant_link:
-            social = SocialAccount.objects.select_for_update().filter(pk=social.pk, user=user).first()
+        # Older deployments could clear the legacy marker without saving
+        # verified mailbox evidence. Repair only from a fresh matching claim.
+        trust_missing = provider.trust_missing_email_verified
+        refresh_mailbox = (
+            social is not None and not user.has_usable_password()
+            and reauth.provider_proves_email(user_info, user.email, trust_missing=trust_missing)
+            and not reauth.provider_proves_email(social.extra_data, user.email, trust_missing=trust_missing)
+        )
+        if social is not None and (social.from_participant_link or refresh_mailbox):
+            if not _lock_provider_revision(provider):
+                return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=invalid_state")
+            social = SocialAccount.objects.select_for_update().filter(
+                pk=social.pk, user=user, provider=provider, uid=provider_uid,
+            ).first()
             if social is None:
                 _record_login_failure(request, provider_slug, "identity_removed")
                 return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=identity_removed")
-            if not _provider_proves_account_email(user_info, user.email):
+            trust_missing = provider.trust_missing_email_verified and not social.from_participant_link
+            if not reauth.provider_proves_email(user_info, user.email, trust_missing=trust_missing):
                 _record_login_failure(request, provider_slug, "email_not_verified")
                 return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=email_not_verified")
             if not user.must_change_password:
-                social.from_participant_link = False
-                social.save(update_fields=["from_participant_link"])
-        elif social is None and not user.must_change_password:
+                _upgrade_legacy_identity(social, user_info, user.email, trust_missing=trust_missing)
+        elif provisioned:
             SocialAccount.objects.create(
-                provider=provider,
-                uid=provider_uid,
-                user=user,
-                extra_data=user_info,
+                provider=provider, uid=provider_uid, user=user, extra_data=user_info,
             )
-            if provisioned:
-                _record_auth_event(
-                    request,
-                    action_type="oauth.provision",
-                    summary=f"Provisioned a new account for {user.email} from {provider_slug}.",
-                    user=user,
-                    metadata={"provider": provider_slug, "role": user.role},
-                )
-            else:
-                _record_auth_event(
-                    request,
-                    action_type="oauth.link",
-                    summary=f"Linked OAuth identity from {provider_slug} to existing account {user.email or user.username}.",
-                    user=user,
-                    metadata={"provider": provider_slug, "matched_by": "verified_email"},
-                )
+            _record_auth_event(
+                request,
+                action_type="oauth.provision",
+                summary=f"Provisioned a new account for {user.email} from {provider_slug}.",
+                user=user,
+                metadata={"provider": provider_slug, "role": user.role},
+            )
         OAuthExchangeCode.objects.create(code=exchange_code, user=user)
     _record_auth_event(
         request,
@@ -783,11 +844,17 @@ def social_accounts_list(request):
 
 @api_view(["DELETE"])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def social_account_delete(request, pk: int):
     """Unlink a social account from the current user."""
-    account = get_object_or_404(SocialAccount, pk=pk, user=request.user)
+    user = lock_current_session(request)
+    account = get_object_or_404(SocialAccount, pk=pk, user=user)
+    if not reauth.has_other_login(user, identity=account.pk):
+        return Response({"code": "last_login_method", "detail": "Add another sign-in method first."}, status=409)
+    reauth.require(request, user)
     provider_name = account.provider.name
     account.delete()
+    transaction.on_commit(lambda: notifications.notify(user, "login_unlinked", detail=provider_name, request=request))
     _record_auth_event(
         request,
         action_type="oauth.unlink",

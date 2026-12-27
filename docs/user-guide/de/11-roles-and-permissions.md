@@ -210,7 +210,9 @@ die Verknüpfung mit einem Teilnehmer fehlt.
 Klicken Sie unter **Plattform → Konten → Benutzer** auf **Neues Konto** für ein Konto ohne
 Gemeinschaftsbezug — einen zweiten Administrator, ein Dienstkonto oder ein Konto auf Vorrat. Geben
 Sie Benutzername, E-Mail, Vor- und Nachname sowie Plattformrolle ein und klicken auf **Konto
-erstellen**.
+erstellen**. Bestätigen Sie anschliessend Ihre Identität. Diese Bestätigung ist auch nötig,
+wenn Sie eine Plattformrolle oder Anmeldedaten ändern, ein Konto reaktivieren oder die
+Zwei-Faktor-Authentifizierung zurücksetzen.
 
 openZEV zeigt das temporäre Passwort nur einmal an. Wählen Sie **Kopieren**,
 geben Sie es der Person auf sicherem Weg weiter und wählen Sie **Gespeichert,
@@ -363,6 +365,30 @@ Einzurichten unter **Mein Konto → Sicherheit → Zwei-Faktor-Authentifizierung
 
 ![Tab Sicherheit im Konto](../screenshots/16b-account-security.png)
 
+### Identität bestätigen
+
+Bevor Sie Anmeldemethoden oder die Zwei-Faktor-Authentifizierung ändern,
+Wiederherstellungscodes ersetzen oder einen API-Schlüssel erstellen, fordert
+openZEV Sie auf, Ihre Identität zu bestätigen. Verwenden Sie einen vorhandenen
+Passkey oder geben Sie Ihr aktuelles Passwort und bei Bedarf einen Code aus
+der Authenticator-App oder einen Wiederherstellungscode ein. Jeder
+Wiederherstellungscode gilt nur einmal. Beim Ändern der E-Mail-Adresse oder
+des Passworts brauchen Sie weiterhin Ihr aktuelles Passwort.
+
+Schliessen Sie die Änderung innerhalb von fünf Minuten im selben Browser ab.
+Wenn die Sitzung erneuert wird oder Sie das Konto wechseln, beginnen Sie erneut.
+Sind seit der Aktivierung per Einladung oder Registrierung mehr als 15 Minuten
+vergangen und fehlt Ihnen noch das erste Passwort, wählen Sie auf der Anmeldeseite
+**Passwort vergessen?**.
+
+Melden Sie sich ausschliesslich über einen externen Anbieter an, richten Sie
+unter **Sicherheit** zuerst ein Passwort oder einen Passkey ein. Fordern Sie
+einen Code an Ihre bestätigte E-Mail-Adresse an und geben Sie ihn innerhalb
+von fünf Minuten ein. Falls Sie keinen Code erhalten können, wenden Sie sich
+an Ihre Administration. Um einen Anbieter hinzuzufügen, melden Sie sich wie
+gewohnt an und verknüpfen den Anbieter auf Ihrer Kontoseite. Richten Sie eine
+weitere Anmeldemethode ein, bevor Sie die letzte entfernen.
+
 ### Passkeys (ohne Passwort)
 
 Ein Passkey erlaubt die Anmeldung mit Fingerabdruck, Gesicht oder Geräte-PIN — ohne Passwort. Er ist
@@ -475,7 +501,8 @@ der aktuellen. Nutzen Sie dies nach Geräteverlust oder bei Verdacht auf fremden
 keine Liste einzelner Geräte — die Aktion umfasst immer alle anderen.
 
 openZEV mailt Ihnen ausserdem bei jeder Änderung Ihrer Kontosicherheit — Passkey oder
-Authenticator-App hinzugefügt/entfernt, Wiederherstellungscodes neu generiert, Passwort geändert
+Authenticator-App hinzugefügt/entfernt, Wiederherstellungscodes neu generiert,
+API-Schlüssel erstellt, externes Konto verknüpft oder getrennt, Passwort geändert
 oder Admin-Zurücksetzung der Zwei-Faktor-Authentifizierung bzw. Abmeldung überall. Diese Nachricht
 geht immer an Ihre eigene Adresse, nennt Ereignis und Zeitpunkt und lässt sich nicht abschalten.
 Wenn eine eintrifft, die Sie nicht ausgelöst haben, ändern Sie Ihr Passwort und informieren Sie
@@ -517,7 +544,7 @@ früher schon angemeldet hat. Wählen Sie bei aktiven Konten die passende Wieder
    einen Einladungslink senden oder kopieren. Öffnen Sie nach Anmeldung und allfälliger
    Zwei-Faktor-Prüfung **Konto → Sicherheit**. Nutzen Sie **Passwort zurücksetzen** innerhalb von 15
    Minuten zum Ersetzen eines bestehenden Passworts. Nach Ablauf melden Sie sich erneut über den
-   Link an. **Passwort festlegen** erlaubt ein erstes Passwort ohne diese Frist.
+   Link an. Die gleiche Frist gilt für ein erstes Passwort über **Passwort festlegen**.
 2. **E-Mail.** Konten mit Passwort oder eigenständigem Zugriff können auf der Anmeldeseite **Passwort
    vergessen?** nutzen — auch nach Aktivierung ohne gewähltes Passwort. Der Link erfordert
    funktionierenden [E-Mail-Versand](10-email-configuration.md).

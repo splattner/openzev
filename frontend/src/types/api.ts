@@ -1285,6 +1285,12 @@ export type FeedInRole = Tariff['feed_in_role']
 /** The technology column a BFE reference-market-price source reads. */
 export type BfeRmpTechnology = 'pv' | 'wasserkraft' | 'windenergie' | 'biomasse'
 
+export interface ReauthChallenge {
+  challenge: string
+  methods: ('password' | 'email' | 'passkey' | 'totp' | 'recovery_code')[]
+  user_id: string
+}
+
 export interface ApiErrorResponse {
     code: string
     detail: string

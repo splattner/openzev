@@ -18,7 +18,7 @@ import {
     updateFeatureFlag,
     updateOAuthProviderConfig,
 } from '../lib/api/auth'
-import { apiErrorPayload, formatApiError } from '../lib/api/errors'
+import { apiErrorPayload, formatApiError, onAuthError } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
 import {
     DATE_TIME_FORMAT_OPTIONS,
@@ -86,7 +86,7 @@ export function AdminSystemSettingsPage() {
     const [showOAuthForm, setShowOAuthForm] = useState(false)
     const [oauthEditTarget, setOauthEditTarget] = useState<OAuthProviderConfig | null>(null)
     const [oauthForm, setOauthForm] = useState<OAuthProviderConfigInput>(EMPTY_OAUTH_FORM)
-    const [oauthFormError, setOauthFormError] = useState<Error | null>(null)
+    const [oauthFormError, setOauthFormError] = useState<unknown>(null)
     const tokenUrlInput = useRef<HTMLInputElement>(null)
     const staticVerifier = apiErrorPayload(oauthFormError)?.code === 'oauth_static_verifier'
 
@@ -143,7 +143,7 @@ export function AdminSystemSettingsPage() {
             pushToast(t('adminOAuth.createSuccess'), 'success')
             closeOAuthForm()
         },
-        onError: setOauthFormError,
+        onError: onAuthError(setOauthFormError),
     })
 
     const updateOAuthMutation = useMutation({
@@ -153,7 +153,7 @@ export function AdminSystemSettingsPage() {
             pushToast(t('adminOAuth.updateSuccess'), 'success')
             closeOAuthForm()
         },
-        onError: setOauthFormError,
+        onError: onAuthError(setOauthFormError),
     })
 
     const deleteOAuthMutation = useMutation({
@@ -162,7 +162,7 @@ export function AdminSystemSettingsPage() {
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.oauthProviderConfigs() })
             pushToast(t('adminOAuth.deleteSuccess'), 'success')
         },
-        onError: (error) => pushToast(formatApiError(error), 'error'),
+        onError: onAuthError((error) => pushToast(formatApiError(error), 'error')),
     })
 
     const previewDate = '2026-03-18'
@@ -665,7 +665,7 @@ export function AdminSystemSettingsPage() {
                     />
                     <small className="muted">{t('adminOAuth.fieldTrustMissingEmailVerifiedHint')}</small>
 
-                    {oauthFormError && !staticVerifier && <Notice tone="error">{formatApiError(oauthFormError)}</Notice>}
+                    {oauthFormError != null && !staticVerifier && <Notice tone="error">{formatApiError(oauthFormError)}</Notice>}
 
                     <div className="actions-row actions-row-end actions-row-wrap">
                         <FormModalCancelButton onCancel={closeOAuthForm} disabled={oauthMutationPending} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />

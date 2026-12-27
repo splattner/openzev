@@ -71,8 +71,9 @@ revokes tokens of their ZEV is removed: a participant's token is their own busin
 for it (a manager can already read everything in the ZEV, and an account losing its access takes its tokens
 with it, SPEC-2026-analytics-dataset-api §8). Admin oversight is kept, as for API keys.
 
-Creating a credential is unchanged *for an ordinary session*: API key by any session, analytics
-token by the rules of `analytics.scope.can_create_token`, price feed token by [its scope rules](2026-12-price-feed.md#2-access-and-credential-lifecycle), push token with a source. An
+Issuing an API key requires fresh confirmation (§5). Analytics tokens follow
+`analytics.scope.can_create_token`, price feed tokens follow [their scope rules](2026-12-price-feed.md#2-access-and-credential-lifecycle)
+and push tokens are created with a source. An
 impersonation session is refused all four (`403`): each one outlives the impersonation
 (`SPEC-2026-10-account-creation-and-sign-in` §5.10). Revocation remains available for all four kinds.
 
@@ -123,6 +124,11 @@ The admin list adds `owner: {id, username, email}` to each row; it is `null` for
 belongs to the ZEV rather than to one account, and a `user` filter leaves such rows out.
 
 ## 5. API
+
+Issuing an API key at `POST /api/v1/auth/me/api-keys/` requires
+[fresh credential confirmation](2026-12-sensitive-action-reauthentication.md).
+The owner receives an email after creation. Revocation remains available
+without this extra step.
 
 ### 5.1 `GET /api/v1/auth/me/credentials/`
 

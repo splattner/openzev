@@ -11,6 +11,7 @@ import logging
 import secrets
 import pyotp
 from django.conf import settings
+from django.contrib.auth.hashers import check_password
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.middleware.csrf import get_token
@@ -28,7 +29,7 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.views import TokenViewBase
-from . import email_change, emails, magic_links, mfa, mfa_crypto, notifications
+from . import email_change, emails, magic_links, mfa, mfa_crypto, notifications, reauth
 from config.api_errors import ApiErrorSerializer
 from config.logging import Event
 from config.safe_format import render_with_fallback
@@ -57,7 +58,7 @@ from .serializers import (
 )
 from .authentication import enforce_csrf
 from .initial_password import validate_replacement
-from .jwt_utils import impersonator_of, is_participant_link_session, password_recovery_deadline
+from .jwt_utils import has_initial_setup, impersonator_of, is_participant_link_session, password_recovery_deadline
 from .session_revocation import (
     is_session_current,
     keep_current_session,
@@ -392,7 +393,9 @@ class UserListCreateView(generics.ListCreateAPIView):
         headers = self.get_success_headers(serializer.data)
         return Response(data, status=status.HTTP_201_CREATED, headers=headers)
 
+    @transaction.atomic
     def perform_create(self, serializer):
+        reauth.require_admin(self.request)
         user = serializer.save()
         record_audit_event(
             request=self.request,
@@ -412,6 +415,7 @@ class UserDetailView(AuditedUpdateMixin, generics.RetrieveUpdateDestroyAPIView):
     queryset = User.objects.all()
     serializer_class = UserSerializer
     permission_classes = [IsAdmin]
+    sensitive_fields = ("email", "username", "must_change_password", "role")
 
     audit_action_category = AuditActionCategory.AUTH
     audit_action_type = "user.update"
@@ -429,11 +433,19 @@ class UserDetailView(AuditedUpdateMixin, generics.RetrieveUpdateDestroyAPIView):
 
     def update(self, request, *args, **kwargs):
         with transaction.atomic():
+            # Lock in the same order as an MFA reset before DRF validates the body.
+            list(User.objects.locked().filter(pk__in=[kwargs["pk"], request.user.pk]).order_by("pk"))
             return super().update(request, *args, **kwargs)
 
     def perform_update(self, serializer):
         was_active = serializer.instance.is_active
         was_pending = serializer.instance.must_change_password
+        reactivating = not was_active and serializer.validated_data.get("is_active")
+        if reactivating or any(
+            field in serializer.validated_data and serializer.validated_data[field] != getattr(serializer.instance, field)
+            for field in self.sensitive_fields
+        ):
+            reauth.require_admin(self.request)
         super().perform_update(serializer)
         # Deactivation also ends the sessions: otherwise reactivating the account
         # later would bring back whatever tokens were still unexpired.
@@ -654,12 +666,26 @@ def _finish_password_change(request, user):
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
+@throttle_classes([reauth.ReauthThrottle])
 def change_password(request):
     with transaction.atomic():
         request.user = lock_current_session(request)
         serializer = ChangePasswordSerializer(data=request.data, context={"request": request})
         if not serializer.is_valid():
             return _password_field_errors(serializer, "new_password")
+        if mfa.has_any_factor(request.user) and not (
+            request.user.must_change_password and has_initial_setup(request.auth)
+        ):
+            reauth.require(request, request.user, purpose="change_password")
+        # A failed check must not upgrade the hash and invalidate reset links.
+        if not check_password(serializer.validated_data["old_password"], request.user.password):
+            record_audit_event(
+                request=request, action_category=AuditActionCategory.AUTH, action_type="auth.reauthenticate",
+                target_type="accounts.User", target=request.user, target_id=str(request.user.pk), user=request.user,
+                summary="Current password verification failed.", status=AuditEventStatus.FAILED,
+                metadata={"method": "password"},
+            )
+            return Response({"old_password": ["Old password is incorrect."]}, status=status.HTTP_400_BAD_REQUEST)
         serializer.save()
         response, metadata = _finish_password_change(request, request.user)
         record_audit_event(
@@ -1144,6 +1170,11 @@ def set_initial_password(request):
     except DjangoValidationError as exc:
         return _password_policy_error(exc)
 
+    # Only a fresh signup, invitation, temporary password or participant recovery may skip confirmation.
+    if (not has_initial_setup(request.auth)
+            and not password_recovery_deadline(request.auth, user)):
+        reauth.require(request, user, purpose="set_password")
+
     was_pending = user.must_change_password
     user.set_password(new_password)
     user.password_from_participant_link = is_participant_link_session(request.auth)
@@ -1207,7 +1238,7 @@ class TotpDeviceView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(request=None, responses={200: dict, 409: dict, 503: ApiErrorSerializer})
+    @extend_schema(request=None, responses={200: dict, 403: ApiErrorSerializer, 409: dict, 503: ApiErrorSerializer})
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         request.user = lock_current_session(request)
@@ -1218,6 +1249,8 @@ class TotpDeviceView(APIView):
                     {"detail": "Two-factor authentication is already enabled. Remove it before setting up a new device."},
                     status=status.HTTP_409_CONFLICT,
                 )
+        approval = reauth.require(request, request.user)
+        if existing is not None:
             # An abandoned enrolment attempt (closed the tab before
             # confirming) must not accumulate rows or block starting over.
             existing.delete()
@@ -1236,6 +1269,7 @@ class TotpDeviceView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         device.save()
+        reauth.remember(f"totp:{device.pk}", approval)
 
         provisioning_uri = pyotp.TOTP(secret).provisioning_uri(
             name=request.user.email or request.user.username, issuer_name="openZEV"
@@ -1261,6 +1295,7 @@ class TotpDeviceView(APIView):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        reauth.require(request, request.user)
         was_active = device.is_active
         device.delete()
         mfa.drop_recovery_codes_if_unprotected(request.user)
@@ -1291,7 +1326,7 @@ class TotpEnrolConfirmView(APIView):
 
     @extend_schema(
         request=inline_serializer("TotpConfirmRequest", fields={"code": serializers.CharField()}),
-        responses={200: dict, 400: dict, 503: ApiErrorSerializer},
+        responses={200: dict, 400: dict, 403: ApiErrorSerializer, 503: ApiErrorSerializer},
     )
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -1300,6 +1335,8 @@ class TotpEnrolConfirmView(APIView):
         if device is None or device.is_active:
             return Response({"detail": "No pending two-factor setup to confirm."}, status=status.HTTP_400_BAD_REQUEST)
 
+        if not reauth.current(f"totp:{device.pk}", reauth.binding(request.user, request.auth)):
+            return Response(reauth.EXPIRED, status=403)
         code = str(request.data.get("code") or "").strip()
         ok, reason = device.check_code(code)
         if reason in mfa_crypto.KEY_FAILURE_REASONS:
@@ -1350,6 +1387,7 @@ class MfaRecoveryCodesView(APIView):
         if not mfa.has_any_factor(request.user):
             return Response({"detail": "Two-factor authentication is not enabled."}, status=status.HTTP_400_BAD_REQUEST)
 
+        reauth.require(request, request.user)
         recovery_codes = mfa.issue_recovery_codes(
             request.user, participant_link=is_participant_link_session(request.auth),
         )
@@ -1381,18 +1419,17 @@ class AdminMfaResetView(APIView):
 
     permission_classes = [IsAuthenticated, IsAdmin]
 
+    @transaction.atomic
     def delete(self, request, pk, *args, **kwargs):
-        target = User.objects.filter(pk=pk).first()
+        # Consistent lock order even if two admins reset each other.
+        users = User.objects.locked().filter(pk__in=[pk, request.user.pk]).order_by("pk")
+        target = {user.pk: user for user in users}.get(pk)
         if target is None:
             return Response(status=status.HTTP_404_NOT_FOUND)
-
-        with transaction.atomic():
-            totp_removed = TotpDevice.objects.filter(user=target).delete()[0]
-            passkeys_removed = target.webauthn_credentials.all().delete()[0]
-            codes_removed = MfaRecoveryCode.objects.filter(user=target).delete()[0]
-
-        # Whoever was inside the account may have been let in by the factors that
-        # were just removed; end their sessions too.
+        reauth.require_admin(request)
+        totp_removed = TotpDevice.objects.filter(user=target).delete()[0]
+        passkeys_removed = target.webauthn_credentials.all().delete()[0]
+        codes_removed = MfaRecoveryCode.objects.filter(user=target).delete()[0]
         revoke_sessions(target)
         removed = {"totp": totp_removed, "passkeys": passkeys_removed, "recovery_codes": codes_removed}
         record_audit_event(
@@ -1410,7 +1447,7 @@ class AdminMfaResetView(APIView):
         # Only when there was something to remove: resetting an account with no
         # factors changes nothing the person could act on.
         if any(removed.values()):
-            notifications.notify(target, "mfa_reset_by_admin", request=request)
+            transaction.on_commit(lambda: notifications.notify(target, "mfa_reset_by_admin", request=request))
         return Response({"removed": removed})
 
 
@@ -1442,6 +1479,7 @@ class ApiKeyListCreateView(generics.ListCreateAPIView):
 
         with transaction.atomic():
             user = lock_current_session(request)
+            reauth.require(request, user)
             api_key = ApiKey.objects.create(
                 user=user,
                 name=serializer.validated_data["name"],
@@ -1469,6 +1507,7 @@ class ApiKeyListCreateView(generics.ListCreateAPIView):
 
         # The only response that carries the secret. It is not stored anywhere
         # and cannot be retrieved again.
+        notifications.notify(user, "api_key_created", detail=api_key.name, request=request)
         data = ApiKeySerializer(api_key).data
         data["key"] = full_key
         return Response(data, status=status.HTTP_201_CREATED)

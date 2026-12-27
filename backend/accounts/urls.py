@@ -1,4 +1,5 @@
 from django.urls import path
+from .reauth import ReauthenticateView
 from .views import (
     AdminApiKeyDetailView, AdminApiKeyListView,
     ApiKeyDetailView, ApiKeyListCreateView,
@@ -59,6 +60,7 @@ urlpatterns = [
     path("users/<int:user_id>/impersonate/", ImpersonateParticipantView.as_view(), name="impersonate-participant"),
     path("users/stop-impersonation/", StopImpersonationView.as_view(), name="stop-impersonation"),
     path("me/", me, name="me"),
+    path("me/reauth/", ReauthenticateView.as_view(), name="reauth"),
     path("me/change-password/", change_password, name="change-password"),
     path("me/set-initial-password/", set_initial_password, name="set-initial-password"),
     path("me/reset-password/", reset_password, name="reset-password"),

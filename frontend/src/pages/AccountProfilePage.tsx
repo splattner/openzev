@@ -53,9 +53,13 @@ export function AccountProfilePage() {
                 params.set('tab', 'security')
             })
         } else if (oauthError) {
-            pushToast(oauthError === 'email_not_verified'
-                ? t('account.linkEmailNotVerified')
-                : t('auth.oauth.errors.generic', { code: oauthError }), 'error')
+            const messages = new Map([
+                ['email_not_verified', 'account.linkEmailNotVerified'],
+                ['session_revoked', 'reauth.expired'],
+                ['invalid_state', 'reauth.expired'],
+                ['mfa_claim_missing', 'auth.oauth.errors.mfa_claim_missing'],
+            ])
+            pushToast(t(messages.get(oauthError) ?? 'auth.oauth.errors.generic', { code: oauthError }), 'error')
             updateParams(params => {
                 params.delete('oauth_error')
                 params.set('tab', 'security')

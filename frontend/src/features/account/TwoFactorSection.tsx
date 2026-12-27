@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { fetchMfaStatus, regenerateRecoveryCodes } from '../../lib/api/auth'
-import { formatApiError } from '../../lib/api/errors'
+import { formatApiError, onAuthError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatDateTime, useAppSettings } from '../../lib/appSettings'
 import { useToast } from '../../lib/toast'
@@ -41,7 +41,7 @@ export function TwoFactorSection({ readOnly, onRemoveTotp, onRemovePasskey, onRe
             setFreshCodes(recovery_codes)
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.mfa() })
         },
-        onError: (error) => pushToast(formatApiError(error, t('common.error')), 'error'),
+        onError: onAuthError((error) => pushToast(formatApiError(error, t('common.error')), 'error')),
     })
 
     if (!statusQuery.data) {

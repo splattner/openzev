@@ -100,6 +100,12 @@ def complete_sign_in(
             user, participant_link=participant_link, password_recovery=password_recovery,
             setup_until=deadline.timestamp() if deadline else None,
             independent_setup=method in {SignInMethod.PASSKEY, SignInMethod.OAUTH, SignInMethod.EMAIL_VERIFICATION},
+            initial_setup=(
+                user.must_change_password and method in {SignInMethod.EMAIL_VERIFICATION, SignInMethod.PASSWORD}
+            ) or (
+                method is SignInMethod.EMAIL_VERIFICATION and not user.has_usable_password()
+                and not user.social_accounts.exists() and not mfa.has_any_factor(user)
+            ),
         )
         response = Response({"detail": "Login successful."} if success_body is None else success_body)
         record_login(user)

@@ -49,6 +49,7 @@ export function EmailChangeForm() {
             close()
         } catch (err) {
             const code = apiErrorPayload(err)?.code
+            if (code === 'reauth_cancelled') return
             if (code === 'bad_password') {
                 errors.setFieldErrors({ current_password: t('account.emailChange.invalidPassword') })
             } else if (code === 'invalid_email' || code === 'unchanged_email') {

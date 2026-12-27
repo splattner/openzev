@@ -245,7 +245,8 @@ provider I/O, the callback locks the active account and requires the recorded ve
 to match before writing an identity; missing versions and revoked sessions are refused
 with `session_revoked`. It checks ownership of the row returned by `get_or_create`
 before changing trust. Deleted linking accounts cannot become login flows.
-Independent linking trusts the authenticated owner, including a different provider email.
+Both link flows also require the [fresh credential proof](2026-12-sensitive-action-reauthentication.md)
+and the initiating access JWT at callback. Independent linking accepts a different provider email.
 Participant-origin linking and marked legacy social login require a
 nonempty provider email, `email_verified is True`, and a case-insensitive match to
 the current account email. Proof clears the social marker; failure uses
@@ -654,7 +655,7 @@ the locale and template-key changes.
 | `test_independent_passkeys_survive_promotion_alongside_link_enrolled_credentials` | Keep the independently enrolled passkey usable; remove marked passkeys |
 | `test_participant_origin_survives_each_mfa_login_door` | All three challenged login doors preserve source |
 | `test_link_regenerated_codes_are_retired_but_independent_totp_survives` | Retire link-issued codes; retain independent TOTP and allow owner regeneration |
-| `test_totp_origin_is_sticky_across_setup_and_confirmation_sessions` | Both mixed-origin ceremony directions stay marked |
+| `test_totp_confirmation_refuses_a_different_session` | Both mixed-origin ceremony directions are refused and leave the device unconfirmed |
 | `test_admin_promotion_does_not_restore_a_retired_password_from_its_loaded_instance` | Preserve verified social login and clear the marked password on a plain admin-promotion save |
 | `test_stale_profile_save_does_not_restore_retired_password` | Retired hash remains unusable; password login fails without issuing cookies |
 | `test_promotion_retires_an_outstanding_mfa_challenge` | Reject challenge with an old session version |

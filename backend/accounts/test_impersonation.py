@@ -15,6 +15,7 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from audit.models import AuditActionCategory, AuditEvent, AuditEventStatus
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
+from testing.reauth import sensitive
 from zev.models import Participant
 
 from .authentication import NOT_WHILE_IMPERSONATING
@@ -590,10 +591,11 @@ class ImpersonationCredentialIssuerTests(TestCase):
         client = APIClient()
         auth(client, self.target)
 
-        created = client.post("/api/v1/auth/me/api-keys/", {"name": "mine"}, format="json")
+        created = sensitive(client, "/api/v1/auth/me/api-keys/", {"name": "mine"})
         self.assertEqual(created.status_code, 201, created.content)
-        self.assertEqual(client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/").status_code, 200)
-        enrolment = client.post("/api/v1/auth/me/mfa/totp/")
+        self.assertEqual(sensitive(client, f"/api/v1/auth/oauth/link/{self.provider.name}/").status_code, 200)
+        self.assertEqual(sensitive(client, "/api/v1/auth/me/passkeys/register/begin/").status_code, 200)
+        enrolment = sensitive(client, "/api/v1/auth/me/mfa/totp/")
         self.assertEqual(enrolment.status_code, 200, enrolment.content)
         self.assertIn("provisioning_uri", enrolment.json())
         # The remaining ceremony endpoints answer their own validation errors
@@ -601,8 +603,7 @@ class ImpersonationCredentialIssuerTests(TestCase):
         for path in (
             "/api/v1/auth/me/mfa/totp/confirm/",
             "/api/v1/auth/me/mfa/recovery-codes/",
-            "/api/v1/auth/me/passkeys/register/begin/",
             "/api/v1/auth/me/passkeys/register/complete/",
         ):
             with self.subTest(path=path):
-                self.assertNotEqual(client.post(path).status_code, 403)
+                self.assertEqual(client.post(path).status_code, 400)

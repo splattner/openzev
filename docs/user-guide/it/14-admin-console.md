@@ -62,7 +62,8 @@ Con la procedura guidata può creare un RCP e affidarne la gestione a un account
 openZEV crea la comunità, una scheda di partecipante per l’emittente e i punti di misura indicati.
 L’account dell’emittente può gestire la comunità.
 
-Per un **nuovo account**, copi la password temporanea, visibile una sola volta alla fine della
+Per un **nuovo account**, confermi la sua identità prima di creare la comunità.
+Copi la password temporanea, visibile una sola volta alla fine della
 procedura, e la comunichi alla persona responsabile tramite un canale sicuro. La persona ha
 **24 ore** per accedere e scegliere una password diversa. Se la password temporanea scade,
 può [richiedere un link per reimpostarla](12-troubleshooting.md#password-dimenticata).
@@ -207,14 +208,16 @@ e riattivi OAuth. Ripeta le operazioni interrotte. Se torna a una versione
 senza PKCE, tale obbligo può impedire l’accesso. Consulti le
 [istruzioni per Helm](https://github.com/splattner/openzev/blob/main/charts/openzev/README.md#oauth-upgrades).
 
-Per impostazione predefinita, per creare un account o associarne uno esistente in base
-all’indirizzo e-mail occorre che il fornitore restituisca `email_verified: true`. Se un fornitore
-attendibile verifica la titolarità dell’indirizzo ma omette questo campo, **Consenti l’assenza
-dell’indicazione di verifica e-mail** permette di creare nuovi account. Lasci disattivata
-l’opzione finché non ha accertato che il fornitore effettui la verifica. Un valore esplicitamente
-falso viene sempre rifiutato. L’eccezione non consente mai di associare un account esistente in
-base all’indirizzo e-mail. Gli utenti possono registrarsi o accedere con l’e-mail e collegare il
-fornitore dalla pagina del proprio account.
+Per creare un account o ricevere un codice via e-mail per la prima password o passkey,
+di norma occorre `email_verified: true`. Attivi **Consenti l’assenza dell’indicazione di
+verifica e-mail** solo se il fornitore verifica la titolarità dell’indirizzo ma omette il campo.
+Un valore esplicito `false` non è sufficiente. Neppure un indirizzo verificato collega
+automaticamente un account esistente. L’utente accede con un metodo esistente e conferma
+il collegamento nella pagina dell’account. Se richiede un secondo fattore al fornitore, questi
+deve confermarlo sia per l’accesso sia per il collegamento.
+
+Una password o passkey locale continua a funzionare anche dopo il blocco dell’accesso presso
+il fornitore. Quando una persona lascia l’organizzazione, disattivi anche il suo account openZEV.
 
 Per token e userinfo usi gli URL HTTPS finali. openZEV rifiuta i reindirizzamenti, controlla tutti
 gli indirizzi di ogni endpoint, si collega direttamente a uno degli indirizzi verificati e

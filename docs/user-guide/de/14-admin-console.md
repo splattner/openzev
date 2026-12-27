@@ -59,7 +59,8 @@ Legen Sie einen ZEV an und weisen ein neues oder bestehendes Konto zu seiner Ver
 openZEV erstellt die Gemeinschaft, einen Teilnehmer-Eintrag für den Rechnungssteller und die
 aufgeführten Messpunkte. Das Konto des Rechnungsstellers kann die Gemeinschaft verwalten.
 
-Bei einem **neuen Konto** kopieren Sie das am Ende einmalig angezeigte temporäre Passwort und
+Bei einem **neuen Konto** bestätigen Sie Ihre Identität, bevor Sie die Gemeinschaft erstellen.
+Kopieren Sie das am Ende einmalig angezeigte temporäre Passwort und
 übergeben es der verantwortlichen Person auf sicherem Weg. Sie hat **24 Stunden** Zeit,
 sich anzumelden und ein anderes Passwort zu wählen. Nach Ablauf kann sie einen
 [Link zum Zurücksetzen anfordern](12-troubleshooting.md#passwort-vergessen).
@@ -196,12 +197,16 @@ diesen Client, falls verfügbar, und geben Sie OAuth wieder frei. Starten Sie
 unterbrochene Vorgänge neu. Bei einer Rückkehr zu einer Version ohne PKCE
 kann die PKCE-Pflicht die Anmeldung verhindern. Siehe [Helm-Upgrades](https://github.com/splattner/openzev/blob/main/charts/openzev/README.md#oauth-upgrades).
 
-Neue Konten und E-Mail-basierte Kontozuordnungen verlangen standardmässig `email_verified: true`. **Fehlende
-E-Mail-Verifizierungsangabe zulassen** erlaubt neue Konten, wenn ein vertrauenswürdiger Anbieter den
-E-Mail-Besitz prüft, den Claim aber weglässt. Lassen Sie die Option aus, sofern dies nicht gesichert
-ist. Ein explizites `false` wird immer abgelehnt, und die Option aktiviert nie die E-Mail-Zuordnung
-zu bestehenden Konten. Benutzer können sich stattdessen zuerst per E-Mail registrieren oder
-anmelden und den Anbieter anschliessend auf der Kontoseite verknüpfen.
+Neue Konten und E-Mail-Codes für das erste Passwort oder den ersten Passkey erfordern
+normalerweise `email_verified: true`. Aktivieren Sie **Fehlende E-Mail-Verifizierungsangabe
+zulassen** nur, wenn der Anbieter den E-Mail-Besitz prüft, den Claim aber weglässt.
+Ein ausdrückliches `false` reicht nie aus. Auch eine bestätigte Adresse verknüpft bestehende
+Konten nie automatisch. Benutzer melden sich wie gewohnt an und bestätigen die Verknüpfung
+auf ihrer Kontoseite. Ein verlangter zweiter Faktor muss sowohl bei der Anmeldung als auch
+beim Verknüpfen vom Anbieter bestätigt werden.
+
+Lokale Passwörter und Passkeys funktionieren auch nach der Sperrung beim Anbieter.
+Deaktivieren Sie bei einem Austritt deshalb auch das openZEV-Konto.
 
 Nutzen Sie die endgültigen HTTPS-URLs für Token und Userinfo. openZEV lehnt Weiterleitungen ab,
 prüft jede Adresse jedes Endpunkts und verbindet sich direkt mit einer geprüften Adresse. Es prüft

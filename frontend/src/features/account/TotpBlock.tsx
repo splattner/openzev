@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { beginTotpEnrolment, confirmTotpEnrolment, removeTotp } from '../../lib/api/auth'
-import { formatApiError, requestFailureMessage } from '../../lib/api/errors'
+import { apiErrorPayload, formatApiError, onAuthError, requestFailureMessage } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { useToast } from '../../lib/toast'
 import { Badge } from '../../components/Badge'
@@ -36,7 +36,7 @@ export function TotpBlock({ device, onRecoveryCodes, onRemove }: Props) {
             setEnrolment(data)
             setConfirmCode('')
         },
-        onError: (error) => pushToast(formatApiError(error, t('common.error')), 'error'),
+        onError: onAuthError((error) => pushToast(formatApiError(error, t('common.error')), 'error')),
     })
 
     const confirmMutation = useMutation({
@@ -48,7 +48,13 @@ export function TotpBlock({ device, onRecoveryCodes, onRemove }: Props) {
             if (recovery_codes.length > 0) onRecoveryCodes(recovery_codes)
             pushToast(t('account.mfa.enabledSuccess'), 'success')
         },
-        onError: (error) => pushToast(requestFailureMessage(error, t) ?? t('account.mfa.invalidCode'), 'error'),
+        onError: (error) => {
+            if (apiErrorPayload(error)?.code === 'reauth_expired') {
+                setEnrolment(null)
+                setConfirmCode('')
+            }
+            pushToast(requestFailureMessage(error, t) ?? t('account.mfa.invalidCode'), 'error')
+        },
     })
 
     const removeMutation = useMutation({
@@ -57,7 +63,7 @@ export function TotpBlock({ device, onRecoveryCodes, onRemove }: Props) {
             refresh()
             pushToast(t('account.mfa.removedSuccess'), 'success')
         },
-        onError: (error) => pushToast(formatApiError(error, t('common.error')), 'error'),
+        onError: onAuthError((error) => pushToast(formatApiError(error, t('common.error')), 'error')),
     })
 
     return (

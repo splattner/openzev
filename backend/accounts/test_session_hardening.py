@@ -14,6 +14,7 @@ from django.core.cache import cache
 from django.db import connections, transaction
 from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from rest_framework.exceptions import AuthenticationFailed
+from testing.reauth import sensitive
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -126,7 +127,7 @@ class SelfServiceProfileTests(TestCase):
         admin = make_user("ss_admin", UserRole.ADMIN)
         client = APIClient()
         authenticate(client, admin)
-        response = client.patch(f"/api/v1/auth/users/{self.user.pk}/", {"email": "new@example.com"}, format="json")
+        response = sensitive(client, f"/api/v1/auth/users/{self.user.pk}/", {"email": "new@example.com"}, method="patch")
         self.assertEqual(response.status_code, 200)
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, "new@example.com")
@@ -205,7 +206,8 @@ class SessionRevocationTests(TestCase):
         client.cookies["openzev_refresh"] = session["refresh"]
         self.assertEqual(client.post(REFRESH).status_code, 401)
 
-        admin_client.patch(f"/api/v1/auth/users/{self.user.pk}/", {"is_active": True}, format="json")
+        response = sensitive(admin_client, f"/api/v1/auth/users/{self.user.pk}/", {"is_active": True}, method="patch")
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(_bearer(session["access"]).get(ME).status_code, 401)
         self.assertEqual(client.post(REFRESH).status_code, 401)
 
@@ -480,7 +482,7 @@ class RevokeSessionsEndpointTests(TestCase):
     def test_admin_mfa_reset_signs_the_account_out(self):
         client = APIClient()
         authenticate(client, self.admin)
-        self.assertEqual(client.delete(f"/api/v1/auth/users/{self.user.pk}/mfa/").status_code, 200)
+        self.assertEqual(sensitive(client, f"/api/v1/auth/users/{self.user.pk}/mfa/", method="delete").status_code, 200)
         self.assertEqual(_bearer(self.this_device["access"]).get(ME).status_code, 401)
 
 

@@ -17,6 +17,7 @@ import type {
   OAuthProviderConfig,
   OAuthProviderConfigInput,
   RegisterInput,
+  ReauthChallenge,
   SocialAccount,
   SystemHealth,
   TotpEnrolment,
@@ -53,6 +54,25 @@ export function login(email: string, password: string): Promise<LoginResult> {
  * login() plus a TOTP or recovery code for a session. */
 export async function submitMfaChallenge(mfaToken: string, code: string): Promise<void> {
   await postSession('/auth/token/mfa/', { mfa_token: mfaToken, code })
+}
+
+type Verification =
+  | { method: 'password'; password: string; code?: string }
+  | { method: 'email'; email_code: string; code?: string }
+  | { method: 'passkey'; credential: Record<string, unknown> }
+
+export async function reauthenticate({ challenge }: ReauthChallenge, input: Verification) {
+  const { data } = await api.post<{ proof: string }>('/auth/me/reauth/', { challenge, ...input }, { skipAuthReplay: true })
+  return data.proof
+}
+
+export async function beginReauthPasskey({ challenge }: ReauthChallenge) {
+  const { data } = await api.post<RequestOptionsJSON>('/auth/me/reauth/', { challenge, method: 'begin_passkey' }, { skipAuthReplay: true })
+  return data
+}
+
+export async function sendReauthCode({ challenge }: ReauthChallenge) {
+  await api.post('/auth/me/reauth/', { challenge, method: 'send_email' }, { skipAuthReplay: true })
 }
 
 export async function logout(): Promise<void> {

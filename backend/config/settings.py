@@ -292,6 +292,8 @@ REST_FRAMEWORK = {
         # Per-ACCOUNT (not per-IP) budget on the MFA challenge exchange —
         # see accounts.throttling.AuthMfaThrottle.
         "auth_mfa": env("AUTH_MFA_THROTTLE_RATE", default="10/hour"),
+        # Shared by credential confirmation and the current-password check.
+        "auth_reauth": env("AUTH_REAUTH_THROTTLE_RATE", default="20/hour"),
         # Per-account budget on requesting an email-address change (checks the password).
         "auth_email_change": env("AUTH_EMAIL_CHANGE_THROTTLE_RATE", default="5/hour"),
         # Per-IP budget on the passkey authentication ceremony (begin and
@@ -452,7 +454,7 @@ CORS_ALLOWED_ORIGINS = env.list(
     default=["http://localhost:5173", "http://localhost:3000"],
 )
 CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOW_HEADERS = (*default_headers, "content-range", "x-chunk-sha256")
+CORS_ALLOW_HEADERS = (*default_headers, "content-range", "x-chunk-sha256", "x-reauth-token")
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=CORS_ALLOWED_ORIGINS)
 
 # ── DRF Spectacular (OpenAPI) ─────────────────────────────────────────────────

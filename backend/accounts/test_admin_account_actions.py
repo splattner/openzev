@@ -8,6 +8,7 @@ from django.test import TestCase
 
 from audit.models import AuditEvent
 from testing.helpers import authenticate, make_user
+from testing.reauth import sensitive
 
 from .models import User, UserRole
 from rest_framework.test import APIClient
@@ -31,7 +32,7 @@ class AccountCreationTests(TestCase):
             "first_name": "New", "last_name": "Account", "role": "user",
             **overrides,
         }
-        return self.client.post(USERS_URL, payload, format="json")
+        return sensitive(self.client, USERS_URL, payload)
 
     def test_omitting_a_password_generates_one_and_returns_it_once(self):
         response = self._create()

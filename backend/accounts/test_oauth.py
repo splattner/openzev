@@ -18,9 +18,11 @@ from urllib.parse import parse_qs, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
+from django.core import mail
 from django.db import close_old_connections, connection, connections
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
+from testing.reauth import sensitive
 from rest_framework.test import APIClient
 
 from audit.models import AuditActionCategory, AuditEvent, AuditEventStatus
@@ -251,6 +253,16 @@ class OAuthTestCase(TestCase):
 
     def start_state(self, state="state-token", *, user=None, binding="browser-binding"):
         """Create a state row and give this client its matching binding."""
+        if user:
+            auth(self.client, user)
+            # Give the test a predictable state while exercising real link authorization.
+            with patch("accounts.views_oauth.secrets") as random:
+                random.token_urlsafe.side_effect = [state, binding]
+                response = sensitive(self.client, f"/api/v1/auth/oauth/link/{self.provider.name}/")
+            self.assertEqual(response.status_code, 200, response.data)
+            row = OAuthState.objects.get(state_hash=hash_secret(state))
+            row.state = redirect_state(response)
+            return row
         row = OAuthState.objects.create(
             state=state, provider=self.provider, user=user,
             session_version=user.session_version if user else None,
@@ -308,7 +320,7 @@ class InitiateTests(OAuthTestCase):
         user = make_user("linker", UserRole.USER)
         auth(self.client, user)
 
-        resp = self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/")
+        resp = sensitive(self.client, f"/api/v1/auth/oauth/link/{self.provider.name}/")
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(OAuthState.objects.get().user, user)
@@ -316,7 +328,7 @@ class InitiateTests(OAuthTestCase):
     def test_link_initiate_requires_authentication(self):
         self.client.credentials()
 
-        self.assertEqual(self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/").status_code, 401)
+        self.assertEqual(sensitive(self.client, f"/api/v1/auth/oauth/link/{self.provider.name}/").status_code, 401)
 
     def test_unknown_or_disabled_provider_is_404(self):
         make_provider("switched-off", enabled=False)
@@ -327,7 +339,8 @@ class InitiateTests(OAuthTestCase):
 
 class OAuthPkceTests(OAuthTestCase):
     def initiate(self, flow="login"):
-        response = self.client.post(f"/api/v1/auth/oauth/{flow}/{self.provider.name}/", {}, format="json")
+        url = f"/api/v1/auth/oauth/{flow}/{self.provider.name}/"
+        response = sensitive(self.client, url) if flow == "link" else self.client.post(url, {}, format="json")
         self.assertEqual(response.status_code, 200)
         params = parse_qs(urlsplit(response.data["redirect_url"]).query, keep_blank_values=True)
         self.assertEqual(params["code_challenge_method"], ["S256"])
@@ -594,13 +607,20 @@ class OAuthStateBindingTests(OAuthTestCase):
     def test_an_older_callback_preserves_the_latest_attempt(self):
         user = make_user("latest_oauth_attempt", UserRole.USER)
         auth(self.client, user)
+        SocialAccount.objects.create(user=user, provider=self.provider, uid=self.PROFILE["sub"])
         for flow in ("login", "link"):
             with self.subTest(flow=flow):
                 url = f"/api/v1/auth/oauth/{flow}/{self.provider.name}/"
-                first = self.client.post(url, {}, format="json")
+
+                def initiate():
+                    if flow == "link":
+                        return sensitive(self.client, url, {})
+                    return self.client.post(url, {}, format="json")
+
+                first = initiate()
                 self.assertEqual(first.status_code, 200)
                 older = OAuthState.objects.get()
-                latest = self.client.post(url, {}, format="json")
+                latest = initiate()
                 self.assertEqual(latest.status_code, 200)
 
                 refused = self.callback(code="old-code", state=redirect_state(first))
@@ -722,7 +742,7 @@ class OAuthStateBindingTests(OAuthTestCase):
     def test_the_link_flow_is_refused_from_another_client(self):
         user = make_user("binding_link_owner", UserRole.USER)
         auth(self.client, user)
-        response = self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/")
+        response = sensitive(self.client, f"/api/v1/auth/oauth/link/{self.provider.name}/")
         self.assertEqual(response.status_code, 200)
         state = redirect_state(response)
         victim = APIClient()
@@ -736,11 +756,14 @@ class OAuthStateBindingTests(OAuthTestCase):
     def test_the_link_flow_completes_in_the_initiating_browser(self):
         user = make_user("binding_link_same_browser", UserRole.USER)
         auth(self.client, user)
-        state = redirect_state(self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/"))
+        state = redirect_state(sensitive(self.client, f"/api/v1/auth/oauth/link/{self.provider.name}/"))
 
-        with fake_provider_http({"access_token": "at"}, {"sub": "uid-linked", "email": user.email}):
+        with self.captureOnCommitCallbacks(execute=True), fake_provider_http(
+            {"access_token": "at"}, {"sub": "uid-linked", "email": user.email},
+        ):
             response = self.callback(code="c", state=state)
 
+        self.assertEqual(mail.outbox[0].to, [user.email])
         self.assertEqual(response.url, f"{FRONTEND}/account?oauth_linked=true")
         self.assertEqual(SocialAccount.objects.get(uid="uid-linked").user, user)
 
@@ -953,13 +976,7 @@ class CallbackLoginTests(OAuthTestCase):
 
 
 class CallbackExistingAccountTests(OAuthTestCase):
-    """Taking over an existing local account requires a verified email.
-
-    An unrecognised ``sub`` matched to a local user by email inherits that
-    user's role, so anyone able to register the address at a configured
-    provider could otherwise claim the account. The provider has to vouch for
-    the address before that link is made.
-    """
+    """Verified email alone must not add a new credential to an existing account."""
 
     def _attempt(self, state, victim, **extra_claims):
         self.start_state(state)
@@ -969,25 +986,25 @@ class CallbackExistingAccountTests(OAuthTestCase):
         ):
             return self.callback(code="c", state=state)
 
-    def test_a_verified_email_links_to_the_existing_account(self):
+    def test_a_verified_email_requires_explicit_linking(self):
         user = make_user("verified_owner", UserRole.USER)
 
         resp = self._attempt("verified", user, email_verified=True)
 
-        self.assertEqual(SocialAccount.objects.get(uid="uid-verified").user, user)
-        self.assertEqual(OAuthExchangeCode.objects.get().user, user)
-        self.assertTrue(resp.url.startswith(f"{FRONTEND}/oauth/callback?code="))
+        self.assertFalse(SocialAccount.objects.exists())
+        self.assertFalse(OAuthExchangeCode.objects.exists())
+        self.assertEqual(resp.url, f"{FRONTEND}/login?oauth_error=link_required")
 
     def test_verified_email_does_not_persist_an_identity_during_setup_or_a_refused_login(self):
         user = make_user("pending_oauth")
         User.objects.filter(pk=user.pk).update(is_active=False)
         response = self._attempt("inactive", user, email_verified=True)
-        self.assertIn("account_inactive", response.url)
+        self.assertIn("link_required", response.url)
         self.assertFalse(user.social_accounts.exists())
         User.objects.filter(pk=user.pk).update(is_active=True, must_change_password=True)
         response = self._attempt("setup", user, email_verified=True)
-        self.assertTrue(response.url.startswith(f"{FRONTEND}/oauth/callback?code="))
-        self.assertTrue(OAuthExchangeCode.objects.filter(user=user).exists())
+        self.assertIn("link_required", response.url)
+        self.assertFalse(OAuthExchangeCode.objects.filter(user=user).exists())
         self.assertFalse(user.social_accounts.exists())
         User.objects.filter(pk=user.pk).update(must_change_password=False)
         self.provider.require_mfa_claim = True
@@ -1114,7 +1131,8 @@ class CallbackExistingAccountTests(OAuthTestCase):
         ):
             self.callback(code="c", state="case")
 
-        self.assertEqual(SocialAccount.objects.get(uid="uid-case").user, user)
+        self.assertFalse(SocialAccount.objects.exists())
+        self.assertEqual(User.objects.filter(email__iexact=user.email).count(), 1)
 
 
 class CallbackLinkFlowTests(OAuthTestCase):
@@ -1127,7 +1145,7 @@ class CallbackLinkFlowTests(OAuthTestCase):
                 user = make_user(f"revoked_link_{participant_origin}_{existing}")
                 tokens = make_jwt_for_user(user, participant_link=participant_origin)
                 self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
-                initiation = self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/")
+                initiation = sensitive(self.client, f"/api/v1/auth/oauth/link/{self.provider.name}/")
                 self.assertEqual(initiation.status_code, 200)
                 state = OAuthState.objects.get(user=user)
                 self.assertEqual(state.session_version, user.session_version)
@@ -1232,7 +1250,7 @@ class CallbackLinkFlowTests(OAuthTestCase):
         user = make_user("participant_linker", UserRole.USER)
         tokens = make_jwt_for_user(user, participant_link=True)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
-        response = self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/")
+        response = sensitive(self.client, f"/api/v1/auth/oauth/link/{self.provider.name}/")
         self.assertEqual(response.status_code, 200)
         self.assertTrue(OAuthState.objects.get().from_participant_link)
 
@@ -1286,7 +1304,7 @@ class CallbackLinkFlowTests(OAuthTestCase):
         raw, prefix, hashed = generate_key()
         ApiKey.objects.create(user=user, name="OAuth refusal", prefix=prefix, hashed_key=hashed)
         self.client.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
-        response = self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/")
+        response = sensitive(self.client, f"/api/v1/auth/oauth/link/{self.provider.name}/")
         self.assertEqual(response.status_code, 403)
         self.assertFalse(OAuthState.objects.exists())
 
@@ -1313,7 +1331,7 @@ class CallbackLinkFlowTests(OAuthTestCase):
                     self.assertEqual(response.url, f"{FRONTEND}/account?oauth_error=email_not_verified")
 
     def test_unproven_legacy_social_identity_requires_verified_account_email_on_login(self):
-        user = make_user("legacy_participant_social", UserRole.USER)
+        user = make_user("legacy_participant_social", UserRole.USER, password=None)
         social = SocialAccount.objects.create(
             provider=self.provider, uid="legacy-identity", user=user, from_participant_link=True,
         )
@@ -1323,10 +1341,56 @@ class CallbackLinkFlowTests(OAuthTestCase):
                 with fake_provider_http({"access_token": "at"}, {
                     "sub": social.uid, "email": email, "email_verified": True,
                 }):
-                    self.callback(code="c", state="legacy-login")
+                    callback = self.callback(code="c", state="legacy-login")
                 self.assertEqual(OAuthExchangeCode.objects.filter(user=user).exists(), expected)
                 social.refresh_from_db()
                 self.assertEqual(social.from_participant_link, not expected)
+        self.assertEqual(social.extra_data, {"email": user.email, "email_verified": True})
+        code = parse_qs(urlsplit(callback.url).query)["code"][0]
+        exchange = self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": code}, format="json")
+        self.assertEqual(exchange.status_code, 200)
+        initial = self.client.post("/api/v1/auth/me/set-initial-password/", {"new_password": "New-Password42!"})
+        self.assertEqual(initial.data["params"]["methods"], ["email"])
+        self.assertEqual(self.client.post("/api/v1/auth/me/api-keys/", {"name": "No"}).status_code, 403)
+
+    def test_policy_trusted_omission_does_not_become_a_verified_claim(self):
+        self.provider.trust_missing_email_verified = True
+        self.provider.save()
+        user = make_user("trusted_identity", password=None)
+        identity = SocialAccount.objects.create(provider=self.provider, uid="trusted", user=user)
+        self.start_state("trusted-login")
+        with fake_provider_http({"access_token": "at"}, {"sub": identity.uid, "email": user.email}):
+            self.callback(code="c", state="trusted-login")
+        identity.refresh_from_db()
+        self.assertEqual(identity.extra_data, {"email": user.email})
+        auth(self.client, user)
+        path = "/api/v1/auth/me/set-initial-password/"
+        data = {"new_password": "New-Password42!"}
+        self.assertEqual(self.client.post(path, data).data["params"]["methods"], ["email"])
+        self.provider.trust_missing_email_verified = False
+        self.provider.save()
+        self.assertEqual(self.client.post(path, data).data["code"], "reauth_unavailable")
+
+    def test_established_passwordless_identity_can_recover_missing_mailbox_evidence(self):
+        user = make_user("old_identity", password=None)
+        social = SocialAccount.objects.create(provider=self.provider, uid="established", user=user)
+        for email, verified in (("different@example.com", False), (user.email, True)):
+            with self.subTest(email=email):
+                self.start_state("known-login")
+                with fake_provider_http({"access_token": "at"}, {
+                    "sub": social.uid, "email": email, "email_verified": True, "given_name": "Unneeded",
+                }):
+                    callback = self.callback(code="c", state="known-login")
+                code = parse_qs(urlsplit(callback.url).query)["code"][0]
+                exchange = self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": code}, format="json")
+                self.assertEqual(exchange.status_code, 200)
+                social.refresh_from_db()
+                self.assertEqual(social.extra_data, {"email": user.email, "email_verified": True} if verified else {})
+                initial = self.client.post("/api/v1/auth/me/set-initial-password/", {"new_password": "New-Password42!"})
+                self.assertEqual(initial.data["code"], "reauth_required" if verified else "reauth_unavailable")
+                if verified:
+                    self.assertEqual(initial.data["params"]["methods"], ["email"])
+                self.assertEqual(self.client.post("/api/v1/auth/me/api-keys/", {"name": "No"}).status_code, 403)
 
     def test_linking_attaches_the_identity_to_the_state_owner(self):
         user = make_user("owner_link", UserRole.USER)
@@ -1382,8 +1446,10 @@ class SocialAccountTests(OAuthTestCase):
     def test_a_caller_can_unlink_their_own_account(self):
         auth(self.client, self.user)
 
-        resp = self.client.delete(f"{SOCIAL_ACCOUNTS}{self.mine.pk}/")
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = sensitive(self.client, f"{SOCIAL_ACCOUNTS}{self.mine.pk}/", method="delete")
 
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
         self.assertEqual(resp.status_code, 204)
         self.assertFalse(SocialAccount.objects.filter(pk=self.mine.pk).exists())
 
@@ -1428,7 +1494,7 @@ class ProviderConfigAuditTests(OAuthTestCase):
         return payload
 
     def test_creating_a_provider_is_audited(self):
-        resp = self.client.post(PROVIDERS_CONFIG, self._payload(), format="json")
+        resp = sensitive(self.client, PROVIDERS_CONFIG, self._payload())
 
         self.assertEqual(resp.status_code, 201)
         event = AuditEvent.objects.get(action_type="oauth_provider.create")
@@ -1437,7 +1503,7 @@ class ProviderConfigAuditTests(OAuthTestCase):
         self.assertEqual(event.changes_json["token_url"]["after"], "https://new.example/token")
 
     def test_a_created_providers_secret_is_never_stored_in_the_event(self):
-        self.client.post(PROVIDERS_CONFIG, self._payload(), format="json")
+        sensitive(self.client, PROVIDERS_CONFIG, self._payload())
 
         event = AuditEvent.objects.get(action_type="oauth_provider.create")
         self.assertNotIn("new-secret", json.dumps(event.changes_json))
@@ -1466,8 +1532,8 @@ class ProviderConfigAuditTests(OAuthTestCase):
         self.provider.token_url = f"{clean}?tenant=one&code%5Fverifier=static-value"
         self.provider.client_secret = secret
         self.provider.save(update_fields=["token_url", "client_secret_encrypted"])
-        response = self.client.patch(
-            f"{PROVIDERS_CONFIG}{self.provider.pk}/", {"token_url": clean}, format="json",
+        response = sensitive(
+            self.client, f"{PROVIDERS_CONFIG}{self.provider.pk}/", {"token_url": clean}, method="patch",
         )
         self.assertEqual(response.status_code, 200)
         event = AuditEvent.objects.get(action_type="oauth_provider.update")
@@ -1483,9 +1549,9 @@ class ProviderConfigAuditTests(OAuthTestCase):
         self.provider.authorization_url = first
         self.provider.userinfo_url += "?code_verifier=other-value"
         self.provider.save()
-        response = self.client.patch(
-            f"{PROVIDERS_CONFIG}{self.provider.pk}/",
-            {"authorization_url": first.replace("tenant=one", "tenant=two")}, format="json",
+        response = sensitive(
+            self.client, f"{PROVIDERS_CONFIG}{self.provider.pk}/",
+            {"authorization_url": first.replace("tenant=one", "tenant=two")}, method="patch",
         )
         self.assertEqual(response.status_code, 200)
         event = AuditEvent.objects.get(action_type="oauth_provider.update")
@@ -1495,7 +1561,7 @@ class ProviderConfigAuditTests(OAuthTestCase):
     def test_repointing_the_token_url_shows_before_and_after(self):
         url = f"{PROVIDERS_CONFIG}{self.provider.pk}/"
 
-        resp = self.client.patch(url, {"token_url": "https://attacker.example/token"}, format="json")
+        resp = sensitive(self.client, url, {"token_url": "https://attacker.example/token"}, method="patch")
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["redirect_url"], self.provider.redirect_url)
@@ -1508,13 +1574,13 @@ class ProviderConfigAuditTests(OAuthTestCase):
     def test_trusted_missing_claim_policy_is_admin_only_and_audited(self):
         url = f"{PROVIDERS_CONFIG}{self.provider.pk}/"
         auth(self.client, make_user("trust_non_admin", UserRole.USER))
-        denied = self.client.patch(url, {"trust_missing_email_verified": True}, format="json")
+        denied = sensitive(self.client, url, {"trust_missing_email_verified": True}, method="patch")
         self.assertEqual(denied.status_code, 403)
         self.provider.refresh_from_db()
         self.assertFalse(self.provider.trust_missing_email_verified)
 
         auth(self.client, make_user("trust_admin", UserRole.ADMIN))
-        response = self.client.patch(url, {"trust_missing_email_verified": True}, format="json")
+        response = sensitive(self.client, url, {"trust_missing_email_verified": True}, method="patch")
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data["trust_missing_email_verified"])
         event = AuditEvent.objects.get(action_type="oauth_provider.update")
@@ -1525,7 +1591,7 @@ class ProviderConfigAuditTests(OAuthTestCase):
         exactly the kind of change worth being able to see after the fact."""
         url = f"{PROVIDERS_CONFIG}{self.provider.pk}/"
 
-        self.client.patch(url, {"client_secret": "rotated-secret"}, format="json")
+        sensitive(self.client, url, {"client_secret": "rotated-secret"}, method="patch")
 
         event = AuditEvent.objects.get(action_type="oauth_provider.update")
         self.assertTrue(event.metadata_json["client_secret_rotated"])
@@ -1535,7 +1601,7 @@ class ProviderConfigAuditTests(OAuthTestCase):
     def test_an_unrelated_edit_does_not_claim_the_secret_rotated(self):
         url = f"{PROVIDERS_CONFIG}{self.provider.pk}/"
 
-        self.client.patch(url, {"scope": "openid"}, format="json")
+        sensitive(self.client, url, {"scope": "openid"}, method="patch")
 
         self.assertFalse(AuditEvent.objects.get(action_type="oauth_provider.update")
                          .metadata_json["client_secret_rotated"])
@@ -1544,7 +1610,7 @@ class ProviderConfigAuditTests(OAuthTestCase):
         user = make_user("linked_to_doomed", UserRole.USER)
         SocialAccount.objects.create(provider=self.provider, uid="doomed", user=user)
 
-        resp = self.client.delete(f"{PROVIDERS_CONFIG}{self.provider.pk}/")
+        resp = sensitive(self.client, f"{PROVIDERS_CONFIG}{self.provider.pk}/", method="delete")
 
         self.assertEqual(resp.status_code, 204)
         event = AuditEvent.objects.get(action_type="oauth_provider.delete")
@@ -1597,7 +1663,7 @@ class OAuthFlowAuditTests(OAuthTestCase):
         self.assertEqual(provision.target_display, "brand@example.com")
         self.assertTrue(AuditEvent.objects.filter(action_type="oauth.login").exists())
 
-    def test_claiming_an_existing_account_with_a_verified_email_is_audited_as_a_link(self):
+    def test_existing_account_match_is_audited_as_refused(self):
         user = make_user("audit_claim", UserRole.USER)
         self.start_state("s")
 
@@ -1607,7 +1673,7 @@ class OAuthFlowAuditTests(OAuthTestCase):
         ):
             self.callback(code="c", state="s")
 
-        self.assertEqual(self._event("oauth.link").metadata_json["matched_by"], "verified_email")
+        self.assertEqual(self._event("oauth.link_refused").metadata_json["reason"], "link_required")
 
     def test_an_invalid_state_is_audited_as_a_failure(self):
         """The clearest CSRF/replay signal the flow produces."""
@@ -1679,7 +1745,7 @@ class OAuthFlowAuditTests(OAuthTestCase):
 
         auth(self.client, user)
         account = SocialAccount.objects.get(uid="uid-l")
-        self.client.delete(f"{SOCIAL_ACCOUNTS}{account.pk}/")
+        sensitive(self.client, f"{SOCIAL_ACCOUNTS}{account.pk}/", method="delete")
 
         unlink = self._event("oauth.unlink")
         self.assertEqual(unlink.target_id, str(user.pk))
@@ -1723,6 +1789,7 @@ class OAuthMfaClaimTests(OAuthTestCase):
         event = AuditEvent.objects.get(action_type="oauth.login_failed")
         self.assertEqual(event.status, AuditEventStatus.DENIED)
         self.assertEqual(event.metadata_json["reason"], "mfa_claim_missing")
+        self.assertEqual(event.target_id, str(user.pk))
         self.assertFalse(OAuthExchangeCode.objects.exists())
 
     def test_missing_amr_claim_entirely_is_refused(self):
@@ -1895,29 +1962,34 @@ class OAuthLinkConcurrencyTests(TransactionTestCase):
     def test_competing_links_only_succeed_for_the_identity_owner(self):
         provider = make_provider()
         users = [make_user(f"concurrent_link_{index}") for index in range(2)]
-        states = [OAuthState.objects.create(
-            state=user.username, provider=provider, user=user, session_version=user.session_version,
-            binding=_browser_binding(provider, user.username, f"binding-{user.username}"),
-        ) for user in users]
-        original = SocialAccount.objects.get_or_create
-        inserts = Barrier(2)
-
-        def competing_insert(**kwargs):
-            inserts.wait(timeout=10)
-            return original(**kwargs)
-
-        def callback(state):
+        clients = {}
+        for user in users:
             client = APIClient()
-            client.cookies[OAUTH_BINDING_COOKIE] = f"binding-{state.state}"
+            auth(client, user)
+            response = sensitive(client, f"/api/v1/auth/oauth/link/{provider.name}/")
+            self.assertEqual(response.status_code, 200)
+            clients[user.pk] = client, redirect_state(response)
+        from .views_oauth import _lock_provider_revision
+
+        # The provider lock now serializes the actual inserts. Rendezvous
+        # just before it, once both callbacks have locked their own user.
+        callbacks = Barrier(2)
+
+        def competing_link(provider):
+            callbacks.wait(timeout=10)
+            return _lock_provider_revision(provider)
+
+        def callback(user_id):
+            client, state = clients[user_id]
             response = client.get(f"/api/v1/auth/oauth/callback/{provider.name}/", {
-                "code": "provider-code", "state": state.state,
+                "code": "provider-code", "state": state,
             })
-            return state.user_id, response.url
+            return user_id, response.url
 
         with patch("accounts.views_oauth._exchange_code_for_tokens", return_value={"access_token": "at"}), patch(
             "accounts.views_oauth._fetch_user_info", return_value={"sub": "same-identity", "email": "idp@example.com"},
-        ), patch("accounts.views_oauth.SocialAccount.objects.get_or_create", side_effect=competing_insert):
-            results = _simultaneously(*(lambda state=state: callback(state) for state in states))
+        ), patch("accounts.views_oauth._lock_provider_revision", side_effect=competing_link):
+            results = _simultaneously(*(lambda uid=uid: callback(uid) for uid in clients))
         social = SocialAccount.objects.get(provider=provider, uid="same-identity")
         for user_id, url in results:
             expected = "oauth_linked=true" if user_id == social.user_id else "oauth_error=already_linked_other"

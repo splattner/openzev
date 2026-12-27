@@ -215,7 +215,9 @@ Changes take effect immediately. You cannot change your own role.
 Click **New account** on **Platform → Accounts → Users** for an account that is
 not tied to any community — a second administrator, a service account, or any
 account you want ready before it is needed. Enter a username, email, first and
-last name, and the platform role, then click **Create account**.
+last name, and the platform role, then click **Create account** and confirm
+your identity. You also confirm your identity when you change a platform role,
+reactivate an account, change sign-in details or reset two-factor authentication.
 
 openZEV shows the temporary password once. Use **Copy**, share it securely
 with the account holder, then select **Saved, remove**. It expires **24 hours
@@ -359,6 +361,26 @@ up under **My Account → Security → Two-Factor Authentication**.
 
 ![Account security tab](screenshots/16b-account-security.png)
 
+### Confirming your identity
+
+Before you change sign-in methods, manage two-factor authentication, replace
+recovery codes or create an API key, openZEV asks you to confirm your identity.
+Use an existing passkey, or enter your current password and any requested
+authenticator or recovery code. A recovery code works once. When changing
+your email or password, you still need your current password.
+
+Finish the change within five minutes in the same browser. If your session
+refreshes or you switch accounts, start the change again.
+If you activated an invitation or signup more than 15 minutes ago and still
+need a first password, choose **Forgot your password?** on the sign-in page.
+
+If you only sign in through an external provider, set up a password or
+passkey under **Security** first. Request a code at your verified account
+email address and enter it within five minutes. If you cannot receive a code,
+contact your administrator. To add a provider to an existing account, sign in
+using an existing method and link the provider from your account page.
+Add another way to sign in before removing the last one.
+
 ### Passkeys (no password needed)
 
 A passkey lets you sign in with your fingerprint, face or device PIN — no password. It is
@@ -461,7 +483,8 @@ one you are using. Do it if you lost a device or suspect someone else has access
 of individual devices — the action always covers all of them.
 
 openZEV also emails you whenever how your account is secured changes — a passkey or authenticator
-app added or removed, recovery codes regenerated, your password changed, or an administrator
+app added or removed, recovery codes regenerated, an API key created, an external
+account linked or unlinked, your password changed, or an administrator
 resetting your two-factor authentication or signing you out everywhere. It always goes to your own
 address, says what happened and when, and cannot be turned off — think of it as a smoke detector for
 your account. If one of these arrives and you did not do it, change your password and check with
@@ -505,8 +528,8 @@ method based on how they sign in.
    copy an onboarding link from **⋯** on the participant’s row. After signing in
    and completing any two-factor check, open **Account → Security**.
    Use **Reset password** within 15 minutes to replace an existing password.
-   If the window expires, sign in through the link again. **Set password**
-   lets someone choose a first password without this time limit.
+   The same window applies to **Set password** for a first password.
+   If it expires, sign in through the link again.
 2. **Email.** Accounts with a password or independent access can use
    **Forgot your password?** on the sign-in page. This also works if someone
    activated an independent account but left before choosing a password.

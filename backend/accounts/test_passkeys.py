@@ -16,6 +16,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.test.utils import override_settings
 from django.utils import timezone
+from testing.reauth import sensitive
 from rest_framework.test import APIClient
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
@@ -47,7 +48,7 @@ class PasskeyRegistrationTests(TestCase):
     def test_begin_demands_user_verification_and_excludes_existing_credentials(self):
         register_passkey(self.client, self.authenticator)
 
-        options = self.client.post(REGISTER_BEGIN_URL).data
+        options = sensitive(self.client, REGISTER_BEGIN_URL).data
 
         self.assertEqual(options["authenticatorSelection"]["userVerification"], "required")
         self.assertEqual(options["authenticatorSelection"]["residentKey"], "preferred")
@@ -107,7 +108,7 @@ class PasskeyRegistrationTests(TestCase):
         self.assertFalse(WebAuthnCredential.objects.exists())
 
     def test_a_ceremony_cannot_be_completed_twice(self):
-        options = self.client.post(REGISTER_BEGIN_URL).data
+        options = sensitive(self.client, REGISTER_BEGIN_URL).data
         credential = self.authenticator.register(options)
         body = {"credential": credential, "name": "Once"}
 
@@ -137,16 +138,16 @@ class PasskeyRegistrationTests(TestCase):
         self.assertEqual(stranger.patch(f"{PASSKEYS_URL}{stored.pk}/", {"name": "x"}, format="json").status_code, 404)
         self.assertEqual(stranger.delete(f"{PASSKEYS_URL}{stored.pk}/").status_code, 404)
 
-        renamed = self.client.patch(f"{PASSKEYS_URL}{stored.pk}/", {"name": "Work laptop"}, format="json")
+        renamed = sensitive(self.client, f"{PASSKEYS_URL}{stored.pk}/", {"name": "Work laptop"}, method="patch")
         self.assertEqual(renamed.data["name"], "Work laptop")
-        self.assertEqual(self.client.delete(f"{PASSKEYS_URL}{stored.pk}/").status_code, 204)
+        self.assertEqual(sensitive(self.client, f"{PASSKEYS_URL}{stored.pk}/", method="delete").status_code, 204)
         self.assertTrue(AuditEvent.objects.filter(action_type="auth.passkey.removed").exists())
 
     def test_rename_cannot_change_read_only_fields(self):
         register_passkey(self.client, self.authenticator)
         stored = WebAuthnCredential.objects.get()
 
-        self.client.patch(f"{PASSKEYS_URL}{stored.pk}/", {"name": "n", "aaguid": "evil", "transports": ["usb"]}, format="json")
+        sensitive(self.client, f"{PASSKEYS_URL}{stored.pk}/", {"name": "n", "aaguid": "evil", "transports": ["usb"]}, method="patch")
 
         stored.refresh_from_db()
         self.assertEqual(stored.transports, ["internal"])
@@ -157,7 +158,7 @@ class PasskeyRegistrationTests(TestCase):
         stored = WebAuthnCredential.objects.get()
         self.assertEqual(MfaRecoveryCode.objects.filter(user=self.user).count(), 10)
 
-        self.client.delete(f"{PASSKEYS_URL}{stored.pk}/")
+        sensitive(self.client, f"{PASSKEYS_URL}{stored.pk}/", method="delete")
 
         self.assertFalse(MfaRecoveryCode.objects.filter(user=self.user).exists())
 
@@ -165,7 +166,7 @@ class PasskeyRegistrationTests(TestCase):
         register_passkey(self.client, SoftAuthenticator())
         register_passkey(self.client, SoftAuthenticator(), name="Second")
 
-        self.client.delete(f"{PASSKEYS_URL}{WebAuthnCredential.objects.first().pk}/")
+        sensitive(self.client, f"{PASSKEYS_URL}{WebAuthnCredential.objects.first().pk}/", method="delete")
 
         self.assertEqual(MfaRecoveryCode.objects.filter(user=self.user).count(), 10)
 
@@ -330,9 +331,9 @@ class PasskeyLoginTests(TestCase):
         second = SoftAuthenticator()
         owner = APIClient()
         auth(owner, self.user)
-        register_passkey(owner, second, name="Second")
+        register_passkey(owner, second, name="Second", passkey=self.authenticator)
         first = WebAuthnCredential.objects.get(credential_id=self.authenticator.credential_id)
-        owner.delete(f"{PASSKEYS_URL}{first.pk}/")
+        sensitive(owner, f"{PASSKEYS_URL}{first.pk}/", method="delete", passkey=self.authenticator)
 
         resp = sign_in_with(self.client, second)
 
@@ -442,7 +443,7 @@ class PasskeyGatesThePasswordRouteTests(TestCase):
     def test_removing_the_last_passkey_restores_password_only_login(self):
         owner = APIClient()
         auth(owner, self.user)
-        owner.delete(f"{PASSKEYS_URL}{WebAuthnCredential.objects.get().pk}/")
+        sensitive(owner, f"{PASSKEYS_URL}{WebAuthnCredential.objects.get().pk}/", method="delete", passkey=self.authenticator)
 
         resp = self._password_login()
 
@@ -605,16 +606,16 @@ class MfaRemovalGuardTests(TestCase):
 
     def test_removal_allowed_while_another_factor_remains(self):
         self._totp()
-        register_passkey(self.client, SoftAuthenticator())
+        register_passkey(self.client, SoftAuthenticator(), code=pyotp.TOTP("JBSWY3DPEHPK3PXP").now())
 
-        resp = self.client.delete("/api/v1/auth/me/mfa/totp/")
+        resp = sensitive(self.client, "/api/v1/auth/me/mfa/totp/", method="delete")
 
         self.assertEqual(resp.status_code, 204)
 
     def test_last_passkey_cannot_be_removed_when_required(self):
         register_passkey(self.client, SoftAuthenticator())
 
-        resp = self.client.delete(f"{PASSKEYS_URL}{WebAuthnCredential.objects.get().pk}/")
+        resp = sensitive(self.client, f"{PASSKEYS_URL}{WebAuthnCredential.objects.get().pk}/", method="delete")
 
         self.assertEqual(resp.status_code, 409)
         self.assertEqual(WebAuthnCredential.objects.count(), 1)
@@ -623,7 +624,7 @@ class MfaRemovalGuardTests(TestCase):
         AppSettings.objects.update(mfa_required=False)
         self._totp()
 
-        resp = self.client.delete("/api/v1/auth/me/mfa/totp/")
+        resp = sensitive(self.client, "/api/v1/auth/me/mfa/totp/", method="delete", code=pyotp.TOTP("JBSWY3DPEHPK3PXP").now())
 
         self.assertEqual(resp.status_code, 204)
 
@@ -632,7 +633,7 @@ class MfaRemovalGuardTests(TestCase):
         before = set(MfaRecoveryCode.objects.filter(user=self.user).values_list("pk", flat=True))
         self.assertEqual(len(before), 10)
 
-        begun = self.client.post("/api/v1/auth/me/mfa/totp/")
+        begun = sensitive(self.client, "/api/v1/auth/me/mfa/totp/")
         resp = self.client.post(
             "/api/v1/auth/me/mfa/totp/confirm/", {"code": pyotp.TOTP(begun.data["secret"]).now()}, format="json"
         )
@@ -645,7 +646,7 @@ class MfaRemovalGuardTests(TestCase):
     def test_recovery_codes_can_be_regenerated_with_only_a_passkey(self):
         register_passkey(self.client, SoftAuthenticator())
 
-        resp = self.client.post("/api/v1/auth/me/mfa/recovery-codes/")
+        resp = sensitive(self.client, "/api/v1/auth/me/mfa/recovery-codes/")
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.data["recovery_codes"]), 10)
@@ -670,7 +671,7 @@ class MfaAdminResetTests(TestCase):
         return f"/api/v1/auth/users/{pk or self.target.pk}/mfa/"
 
     def test_admin_reset_removes_all_factors_and_audits(self):
-        resp = self.admin_client.delete(self._url())
+        resp = sensitive(self.admin_client, self._url(), method="delete")
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["removed"], {"totp": 1, "passkeys": 1, "recovery_codes": 10})
@@ -683,7 +684,7 @@ class MfaAdminResetTests(TestCase):
         self.assertEqual(event.metadata_json["removed"]["passkeys"], 1)
 
     def test_reset_leaves_the_user_able_to_sign_in_with_a_password_alone(self):
-        self.admin_client.delete(self._url())
+        sensitive(self.admin_client, self._url(), method="delete")
 
         resp = APIClient().post(
             "/api/v1/auth/token/", {"email": self.target.email, "password": "pass1234"}, format="json"
@@ -709,7 +710,7 @@ class MfaAdminResetTests(TestCase):
         self.assertEqual(self.admin_client.delete(self._url(999999)).status_code, 404)
 
     def test_admin_cannot_read_any_secret(self):
-        resp = self.admin_client.delete(self._url())
+        resp = sensitive(self.admin_client, self._url(), method="delete")
         body = json.dumps(resp.data)
 
         for forbidden in ("secret", "public_key", "credential_id", "code_hash"):

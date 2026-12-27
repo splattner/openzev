@@ -93,7 +93,7 @@ class CookieJWTAuthentication(JWTAuthentication):
 SETUP_METHODS = {
     "GET": {"me", "mfa-status", "oauth-providers-public", "oauth-callback", "registration-enabled"},
     "POST": {
-        "change-password", "set-initial-password", "reset-password",
+        "change-password", "set-initial-password", "reset-password", "reauth",
         "password-reset-request", "password-reset-confirm", "sessions-revoke-own",
         "token_refresh", "token-mfa", "stop-impersonation", "verify-email",
         "passkey-authenticate-begin", "passkey-authenticate-complete",
@@ -212,6 +212,7 @@ MFA_ENROLMENT_EXEMPT_URL_NAMES: dict[str, frozenset[str] | None] = {
     "token-mfa": None,
     # SelfUserSerializer keeps email, role and account status read-only.
     "me": None,
+    "reauth": None,
     "change-password": None,
     "set-initial-password": None,
     "reset-password": None,

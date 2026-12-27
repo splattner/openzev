@@ -219,7 +219,7 @@ device signed in and signs out other devices.
 
 If an admin required a password change, signing in through a participant link
 clears the old password. Choose **Set password** under **Account → Security**.
-The 15-minute limit does not apply in this case.
+Set your first password or passkey within 15 minutes of signing in through the link.
 
 Both methods revoke outstanding onboarding and invoice sign-in links across
 the account’s communities. For external sign-in or recovery without email, see

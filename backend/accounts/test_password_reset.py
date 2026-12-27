@@ -15,6 +15,7 @@ from django.db import DatabaseError
 from django.test import TestCase, TransactionTestCase
 from django.test.utils import override_settings
 from django.utils import timezone
+from testing.reauth import sensitive
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
@@ -405,7 +406,7 @@ class PasswordResetKeepsMfaTests(PasswordResetBase):
         self.user.must_change_password = False
         self.user.save(update_fields=["must_change_password"])
         auth(self.client, self.user)
-        secret = self.client.post(TOTP_DEVICE_URL).data["secret"]
+        secret = sensitive(self.client, TOTP_DEVICE_URL).data["secret"]
         self.assertEqual(self.client.post(TOTP_CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}).status_code, 200)
         self.client.credentials()
         self.user.must_change_password = True

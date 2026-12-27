@@ -59,7 +59,8 @@ Create a ZEV and assign a new or existing account to manage it.
 openZEV creates the community, a participant record for the issuer and the listed
 metering points. The issuer’s account can manage the community.
 
-For a **new account**, copy the temporary password shown once at the end and pass it
+For a **new account**, confirm your identity before creating the community.
+Copy the temporary password shown once at the end and pass it
 securely to the responsible person. They have **24 hours** to sign in and
 choose a different password. If the password expires, they can
 [request a reset link](12-troubleshooting.md#forgot-password).
@@ -204,13 +205,15 @@ enable a policy requiring PKCE for this client, if available, and resume OAuth.
 Restart interrupted attempts. A rollback to a version without PKCE can block
 sign-in while the policy is active. See [Helm upgrades](https://github.com/splattner/openzev/blob/main/charts/openzev/README.md#oauth-upgrades).
 
-New accounts and email-based account matching require the provider to return
-`email_verified: true` by default. **Allow missing email-verification
-claim** permits new accounts when a trusted provider verifies email ownership
-but omits the claim. Leave it off unless that guarantee has been verified.
-An explicit false claim is always refused, and the option never enables
-email-based matching to an existing account. Users can instead register or
-sign in through email first and link the provider from their account page.
+New accounts and email codes for a first password or passkey normally require
+`email_verified: true`. Enable **Allow missing email-verification claim** only
+if the provider verifies email ownership but omits the claim. An explicit
+`false` never qualifies. A verified email match cannot link an existing account.
+Users sign in with an existing method and confirm the link on their account page.
+If you require a second factor from the provider, it must report it for both sign-in and linking.
+
+A local password or passkey still works after you disable the provider login.
+When someone leaves, deactivate their openZEV account too.
 
 Use the final HTTPS URLs for token and userinfo. openZEV refuses redirects,
 checks every address for each endpoint and connects directly to a checked

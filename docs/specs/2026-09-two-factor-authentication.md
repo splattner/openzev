@@ -347,6 +347,12 @@ after successful link sign-in. See
 
 ### 5.2 Self-service enrolment
 
+Follow the [credential confirmation contract](2026-12-sensitive-action-reauthentication.md)
+before starting TOTP or passkey enrolment, removing or renaming factors,
+regenerating codes or resetting another account's MFA as an admin. Completion
+is bound to the initiating session and deadline. Overdue enrolment permits
+`POST /auth/me/reauth/` so users can complete this check.
+
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
 | `me/mfa/` | GET | `IsAuthenticated` | `{totp: {...}\|null, passkeys: [...], recovery_codes_remaining: int, required: bool, grace_until: date\|null}` |
@@ -357,7 +363,7 @@ after successful link sign-in. See
 | `me/passkeys/` | GET | `IsAuthenticated` | List (`WebAuthnCredentialSerializer`) |
 | `me/passkeys/register/begin/` | POST | `IsAuthenticated` | `PublicKeyCredentialCreationOptions`; `residentKey: "preferred"`, `userVerification: "required"` (ADR 0020) |
 | `me/passkeys/register/complete/` | POST | `IsAuthenticated` | `{credential, name}` → verifies attestation (user verification required), stores the credential, returns `{passkey, recovery_codes}`. `409` if the credential ID is already registered anywhere |
-| `me/passkeys/<uuid:pk>/` | PATCH, DELETE | `IsAuthenticated` | Rename or remove own credential. Same `409` guard as TOTP removal |
+| `me/passkeys/<uuid:pk>/` | PATCH, DELETE | `IsAuthenticated` | Rename or remove own credential. Removal also refuses the last sign-in method with `409 last_login_method` in addition to the MFA policy guard |
 
 **As shipped.** `me/mfa/` returns `required` (the policy is on — for every account since #761) and
 `grace_until` as an ISO **datetime** (a moment the gate compares with now, not a bare date), which is
@@ -431,7 +437,7 @@ behalf (`2026-03-community-and-access.md`).
 | Magic link (5) | If the account has any factor (TOTP or a passkey), the consume endpoint returns an MFA challenge instead of a session | MFA must not be bypassable by requesting an email |
 | Onboarding link (6) | Same as (5) | Same |
 | Email verification (2) | The verification page handles a challenge with `MfaChallengeForm` before loading the account or showing password setup | Normally reached before enrolment. A challenge response sets no session cookies. |
-| Initial password (3) | `set_initial_password` is `IsAuthenticated`, so it never mints a session from an unauthenticated request; there is no moment to challenge. Documented in the view rather than enforced | The door exists for a session the user already holds |
+| Initial password (3) | `set_initial_password` requires a live initial setup or participant recovery grant, or [restricted credential confirmation](2026-12-sensitive-action-reauthentication.md) | The browser session alone cannot establish a password |
 | Impersonation (7) | The target is **not** challenged; the admin already authenticated | The right control here is step-up on the admin's side, which is out of scope (§2) |
 
 ### 5.5 Throttling

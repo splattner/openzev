@@ -5,6 +5,7 @@ import { useReducedMotion } from '@mantine/hooks'
 import { useTranslation } from 'react-i18next'
 import { QueryErrorNotice } from '../../components/Notice'
 import { deleteSocialAccount, fetchOAuthProviders, fetchSocialAccounts, oauthLinkInitiate } from '../../lib/api/auth'
+import { apiErrorPayload, formatApiError, onAuthError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { useToast } from '../../lib/toast'
@@ -33,7 +34,7 @@ export function LinkedAccountsCard({ onUnlink, readOnly }: Props) {
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.socialAccounts() })
             pushToast(t('account.unlinkSuccess'), 'success')
         },
-        onError: () => pushToast(t('common.error'), 'error'),
+        onError: onAuthError((error) => pushToast(formatApiError(error, t('common.error')), 'error')),
     })
 
     async function handleLink(providerSlug: string) {
@@ -41,9 +42,9 @@ export function LinkedAccountsCard({ onUnlink, readOnly }: Props) {
         try {
             const { redirect_url } = await oauthLinkInitiate(providerSlug)
             window.location.assign(redirect_url)
-        } catch {
-            pushToast(t('auth.oauth.errors.initFailed'), 'error')
+        } catch (error) {
             setLinkingProvider(null)
+            if (apiErrorPayload(error)?.code !== 'reauth_cancelled') pushToast(formatApiError(error, t('auth.oauth.errors.initFailed')), 'error')
         }
     }
 

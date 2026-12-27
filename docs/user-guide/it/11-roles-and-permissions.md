@@ -229,7 +229,8 @@ I cambiamenti hanno effetto immediato. Non può cambiare il suo ruolo.
 Per creare un account senza associarlo a una comunità, ad esempio per un secondo amministratore,
 per un servizio o in vista di un uso futuro, apra **Piattaforma → Account → Utenti** e scelga
 **Nuovo account**. Inserisca nome utente, indirizzo e-mail, nome, cognome e ruolo sulla
-piattaforma, quindi scelga **Crea account**.
+piattaforma, quindi scelga **Crea account** e confermi la sua identità. La conferma è richiesta anche
+per modificare il ruolo o i dati di accesso, riattivare un account o reimpostare il secondo fattore.
 
 openZEV mostra la password temporanea una sola volta. Selezioni **Copia**, la comunichi al
 titolare dell’account tramite un canale sicuro e scelga **Salvato, rimuovi**. Il titolare ha
@@ -389,6 +390,23 @@ configuri in **Account → Sicurezza → Autenticazione a due fattori**.
 
 ![Scheda Sicurezza dell’account](../screenshots/16b-account-security.png)
 
+### Conferma dell’identità
+
+Per modificare i metodi di accesso o l’autenticazione a due fattori, sostituire i codici di
+recupero o creare una chiave API, confermi la sua identità con una passkey già registrata oppure
+con la password e l’eventuale codice dell’app o di recupero. Ogni codice di recupero vale una sola
+volta. Per modificare l’e-mail o la password occorre comunque la password attuale.
+
+Completi la modifica entro cinque minuti nello stesso browser. Se la sessione viene rinnovata
+o cambia account, ripeta la procedura. Se sono trascorsi 15 minuti dall’attivazione tramite invito
+o registrazione e non ha ancora una password, scelga **Password dimenticata?** nella pagina di accesso.
+
+Se accede solo tramite un fornitore esterno, configuri prima una password o una passkey in
+**Sicurezza**. Richieda un codice al suo indirizzo e-mail verificato e lo inserisca entro cinque
+minuti. Se non riesce a riceverlo, contatti il suo amministratore. Per collegare un fornitore,
+acceda con un metodo esistente e lo colleghi dalla pagina dell’account. Aggiunga un altro metodo
+di accesso prima di rimuovere l’ultimo.
+
 ### Passkey (senza password)
 
 Una passkey consente di accedere con l’impronta digitale, il riconoscimento facciale o il PIN del
@@ -509,7 +527,8 @@ da parte di terzi. Non è possibile selezionare singoli dispositivi.
 
 openZEV le invia un’e-mail a ogni modifica che riguarda la sicurezza dell’account. Riceve un avviso
 quando viene aggiunta o rimossa una passkey o un’app di autenticazione, quando vengono rigenerati i
-codici di recupero, quando cambia la password o quando un amministratore reimposta l’autenticazione
+codici di recupero, quando viene creata una chiave API, quando viene collegato o scollegato
+un account esterno, quando cambia la password o quando un amministratore reimposta l’autenticazione
 a due fattori o chiude tutte le sessioni. Questi avvisi vengono sempre inviati al suo indirizzo,
 indicano che cosa è successo e quando e non possono essere disattivati. Se non riconosce
 l’operazione, cambi la password e contatti il suo amministratore.
@@ -551,8 +570,8 @@ accede.
    copiare un link di invito dal menu **⋯** della riga del partecipante. Per sostituire una password esistente, salvi la
    nuova password in **Account → Sicurezza → Reimposta password** entro 15 minuti dal completamento
    dell’accesso, compresa l’eventuale verifica del secondo fattore. Se il termine è scaduto,
-   acceda di nuovo tramite il link. Per impostare la prima password con **Imposta password**
-   non vale questo limite di tempo.
+   acceda di nuovo tramite il link. Lo stesso termine vale per la prima password
+   con **Imposta password**.
 2. **E-mail.** Chi dispone di una password o di un accesso indipendente può scegliere **Password
    dimenticata?** nella pagina di accesso. Questo vale anche per chi ha attivato un account
    indipendente ma ha interrotto la procedura prima di scegliere una password. È necessario che
