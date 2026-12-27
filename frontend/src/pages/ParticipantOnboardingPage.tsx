@@ -23,7 +23,7 @@ export function ParticipantOnboardingPage() {
     const { prefix = '' } = useParams<{ prefix: string }>()
     const secret = useLinkCredential()
     const exchange = useLinkExchange()
-    const { refreshUser } = useAuth()
+    const { completeLinkSignIn } = useAuth()
     const [step, setStep] = useState<Step>('signing-in')
     const [zevName, setZevName] = useState('')
     const [challenge, setChallenge] = useState<LinkChallenge | null>(null)
@@ -53,7 +53,7 @@ export function ParticipantOnboardingPage() {
                 setStep('mfa-required')
                 return
             }
-            await refreshUser(current)
+            await completeLinkSignIn(current)
             if (!current()) return
             setZevName(result.zev_name)
             setStep('welcome')
@@ -63,7 +63,7 @@ export function ParticipantOnboardingPage() {
             setError(requestFailureMessage(err, t) ?? null)
             setStep('error')
         })
-    }, [exchange, prefix, secret, refreshUser, navigate, state, t])
+    }, [exchange, prefix, secret, completeLinkSignIn, navigate, state, t])
 
     const errorTitle = error ? 'auth.pageTitle' : 'pages.onboarding.errorTitle'
     useDocumentTitle(step === 'welcome'

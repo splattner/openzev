@@ -491,8 +491,9 @@ paying the wrong thing is the only failure here that costs money.
   and referrers, and disables redirects and HTTP caching. Each PDF button
   press fetches a fresh blob. `downloadBlob` revokes the temporary object URL
   after the click. Discard late downloads after leaving the visit. Strip
-  controls and replace path separators with underscores in the download name. A failed download
-  shows a translated error.
+  controls and replace path separators with underscores in the download name.
+  A failed download shows a translated error. A request for a sign-in email
+  queued while offline also checks that the visit is still active before dispatch.
 - Renders: ZEV name, participant name, period, status, line items grouped by
   category, total, and a PDF download when `has_pdf` is true.
 - The operator's [privacy notice](2026-03-admin-governance-and-settings.md#94-adminsystemsettingspage) appears before the sign-in link action. The notice and its retry button use the invoice language. Loading and invalid-link cards use the app language. Notice requests omit the invoice credential.

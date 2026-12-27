@@ -19,7 +19,7 @@ export function MfaChallengeForm({ challenge, prompt, className, children }: {
 }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const { refreshUser } = useAuth()
+    const { completeLinkSignIn } = useAuth()
     const exchange = useLinkExchange()
     const [code, setCode] = useState('')
     const [error, setError] = useState<string | null>(null)
@@ -36,7 +36,7 @@ export function MfaChallengeForm({ challenge, prompt, className, children }: {
             await exchange(async current => {
                 await submitMfaChallenge(challenge.mfaToken, code)
                 if (!current()) return
-                await refreshUser(current)
+                await completeLinkSignIn(current)
                 if (current()) navigate('/', { replace: true })
             })
         } catch (err) {

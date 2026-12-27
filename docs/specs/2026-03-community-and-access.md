@@ -1112,6 +1112,9 @@ fires the reset without awaiting it, matching its existing fire-and-forget
 in `invalidateSessionRequests()`, so late identity responses cannot overwrite
 the incoming account or restore cleared local authentication. The user snapshot exposes
 `isCurrentSession()` so a pending write can check that its session still owns the shared cache.
+`completeLinkSignIn()` retires earlier identity reads and clears the query cache
+after a public link or its MFA challenge establishes a session. A late boot
+response cannot replace that identity or sign the new user out.
 `refreshUser()` updates the same-account user snapshot without clearing the
 query cache. Account link/unlink changes in another session are picked up
 on page reload or an explicit `refreshUser()` call; the client has no polling
@@ -2016,8 +2019,8 @@ Only a fresh random visit identifier goes into history state during that
 exchange. Each visit mounts a separate consumer. Back and Forward cannot
 reuse a different visit's credential or form. `useLinkExchange` serializes
 session exchanges in the document, including link MFA and account setup.
-It skips work for abandoned visits. The `refreshUser` guard prevents late
-identity reads from updating the new visit. The account APIs receive
+It skips work for abandoned visits. Both `completeLinkSignIn` and `refreshUser`
+check the active visit before applying an identity read. The account APIs receive
 credentials in POST bodies. See [ADR 0061](../adr/0061-public-link-transport.md).
 
 `LoginPage` and `OAuthCallbackPage` translate `oauth_error=invalid_state` into a

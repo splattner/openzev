@@ -23,7 +23,7 @@ export function MagicSignInPage() {
     const navigate = useNavigate()
     const token = useLinkCredential()
     const exchange = useLinkExchange()
-    const { refreshUser } = useAuth()
+    const { completeLinkSignIn } = useAuth()
     const [step, setStep] = useState<Step>('signing-in')
     const [challenge, setChallenge] = useState<LinkChallenge | null>(null)
     const [error, setError] = useState<string | null>(null)
@@ -46,13 +46,13 @@ export function MagicSignInPage() {
                 setStep('mfa-required')
                 return
             }
-            await refreshUser(current)
+            await completeLinkSignIn(current)
             if (current()) navigate('/', { replace: true })
         }).catch(err => {
             setError(requestFailureMessage(err, t) ?? null)
             setStep('error')
         })
-    }, [exchange, token, refreshUser, navigate, t])
+    }, [exchange, token, completeLinkSignIn, navigate, t])
 
     const errorTitle = error ? 'auth.pageTitle' : 'pages.magicSignIn.errorTitle'
     useDocumentTitle(t({

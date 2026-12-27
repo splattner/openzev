@@ -250,6 +250,7 @@ export const it = {
         invoiceTakesNoPayment: 'Questa fattura non accetta più un pagamento di questo importo. Ricarichi la pagina e verifichi l’importo dovuto.',
     },
     auth: {
+        linkDelay: 'Ancora in attesa? Verifichi la connessione. Se necessario, chiuda questa scheda e riapra il link. Potrebbe dover richiedere un nuovo link monouso.',
         pageTitle: 'Accedi',
         welcome: 'Benvenuto',
         signIn: 'Accedi a openZEV',
@@ -336,7 +337,7 @@ export const it = {
         verify: {
             step: 'Passaggio {{step}} di 2',
             verifying: 'Verifica della sua e-mail…',
-            missingToken: 'Il link di verifica è incompleto. Lo apra di nuovo dall’e-mail.',
+            missingToken: 'Apra il link completo dall’e-mail. Se ha già verificato il suo indirizzo, acceda o reimposti la password.',
             errorTitle: 'Verifica fallita',
             passwordTitle: 'Imposta la password',
             passwordDescription: 'Scelga una password sicura per proteggere il suo account.',
@@ -2974,7 +2975,8 @@ export const it = {
             mfaPrompt: 'L\'autenticazione a due fattori è attiva per questo account. Inserisca il codice dell\'app di autenticazione o un codice di recupero per completare l\'accesso.',
             signingIn: 'Accesso in corso …',
             errorTitle: 'Link di accesso non disponibile',
-            errorBody: 'Richieda un nuovo link tramite il codice QR sulla fattura.',
+            missingLink: 'Apra il link completo dall’e-mail. Se l’ha già usato, ne richieda uno nuovo dalla fattura.',
+            errorBody: 'Il link è scaduto o è già stato usato. Scansioni il codice QR sulla fattura per richiederne uno nuovo.',
         },
         onboarding: {
             mfaPrompt: 'L\'autenticazione a due fattori è attiva per questo account. Inserisca il codice dell\'app di autenticazione o un codice di recupero per completare l\'accesso.',
@@ -2983,7 +2985,7 @@ export const it = {
             welcomeBody: 'Accesso effettuato.',
             openAccount: 'Apri il mio account',
             errorTitle: 'Link di invito non disponibile',
-            errorBody: 'Riapra l’invito. Se non funziona, chieda un nuovo link a chi l’ha invitata.',
+            errorBody: 'Riapra l’invito. Se non funziona, chieda un nuovo link.',
         },
         publicInvoice: {
             title: 'Fattura {{number}}',

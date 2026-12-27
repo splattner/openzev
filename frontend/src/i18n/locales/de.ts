@@ -250,6 +250,7 @@ export const de = {
         invoiceTakesNoPayment: 'Diese Rechnung nimmt keine Zahlung in dieser Höhe mehr an. Laden Sie die Seite neu und prüfen Sie den offenen Betrag.',
     },
     auth: {
+        linkDelay: 'Warten Sie noch? Prüfen Sie Ihre Verbindung. Schliessen Sie bei Bedarf diesen Tab und öffnen Sie den Link erneut. Für einen Einmallink brauchen Sie eventuell Ersatz.',
         pageTitle: 'Anmelden',
         welcome: 'Willkommen',
         signIn: 'Melden Sie sich bei openZEV an',
@@ -336,7 +337,7 @@ export const de = {
         verify: {
             step: 'Schritt {{step}} von 2',
             verifying: 'E-Mail wird verifiziert…',
-            missingToken: 'Der Bestätigungslink ist unvollständig. Öffnen Sie ihn erneut aus Ihrer E-Mail.',
+            missingToken: 'Öffnen Sie den vollständigen Link aus Ihrer E-Mail. Wenn Sie Ihre E-Mail-Adresse bereits bestätigt haben, melden Sie sich an oder setzen Sie Ihr Passwort zurück.',
             errorTitle: 'Verifizierung fehlgeschlagen',
             passwordTitle: 'Passwort festlegen',
             passwordDescription: 'Wählen Sie ein sicheres Passwort für Ihr Konto.',
@@ -2974,7 +2975,8 @@ export const de = {
             mfaPrompt: 'Für dieses Konto ist die Zwei-Faktor-Authentifizierung aktiviert. Geben Sie Ihren Authenticator-Code oder einen Wiederherstellungscode ein, um die Anmeldung abzuschliessen.',
             signingIn: 'Sie werden angemeldet …',
             errorTitle: 'Anmeldelink nicht verfügbar',
-            errorBody: 'Öffnen Sie den ursprünglichen Link in Ihrer E-Mail. Falls das nicht funktioniert, fordern Sie über den QR-Code auf Ihrer Rechnung einen neuen an.',
+            missingLink: 'Öffnen Sie den vollständigen Link aus Ihrer E-Mail. Falls Sie ihn schon verwendet haben, fordern Sie über Ihre Rechnung einen neuen an.',
+            errorBody: 'Dieser Link ist abgelaufen oder wurde bereits verwendet. Scannen Sie den QR-Code auf Ihrer Rechnung, um einen neuen anzufordern.',
         },
         onboarding: {
             mfaPrompt: 'Für dieses Konto ist die Zwei-Faktor-Authentifizierung aktiviert. Geben Sie Ihren Authenticator-Code oder einen Wiederherstellungscode ein, um die Anmeldung abzuschliessen.',
@@ -2983,7 +2985,7 @@ export const de = {
             welcomeBody: 'Sie sind angemeldet.',
             openAccount: 'Mein Konto öffnen',
             errorTitle: 'Einladungslink nicht verfügbar',
-            errorBody: 'Öffnen Sie die ursprüngliche Einladung erneut. Falls das nicht funktioniert, bitten Sie die Person, die Sie eingeladen hat, um einen neuen Link.',
+            errorBody: 'Öffnen Sie Ihre Einladung erneut. Falls das nicht klappt, bitten Sie um einen neuen Link.',
         },
         publicInvoice: {
             title: 'Rechnung {{number}}',
@@ -2991,7 +2993,7 @@ export const de = {
             loadFailed: 'Die Rechnung konnte nicht geladen werden.',
             offline: 'Sie sind offline. Sobald die Verbindung wieder besteht, wird die Rechnung erneut geladen.',
             invalidTitle: 'Rechnungslink nicht verfügbar',
-            invalidBody: 'Scannen Sie den QR-Code auf Ihrer Rechnung erneut. Falls das nicht funktioniert, wenden Sie sich an den Rechnungssteller.',
+            invalidBody: 'Scannen Sie den QR-Code Ihrer Rechnung erneut. Falls das nicht klappt, wenden Sie sich an den Rechnungssteller.',
             amountDue: 'Zu zahlen nach Gutschrift: {{amount}}',
             localEnergy: 'Lokale Energie',
             gridEnergy: 'Netzbezug',

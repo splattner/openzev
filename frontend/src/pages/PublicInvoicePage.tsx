@@ -95,16 +95,15 @@ export function PublicInvoicePage() {
                 .join('').replaceAll('/', '_').replaceAll('\\', '_')
             downloadBlob(blob, `${number}.pdf`)
         },
-        gcTime: 0,
-        retry: false,
+        // Pending mutations reschedule collection after the last observer leaves.
+        gcTime: 30_000,
     })
 
-    const [linkRequested, setLinkRequested] = useState(false)
     const magicLink = useMutation({
-        mutationFn: () => requestMagicLink(prefix, secret),
-        gcTime: 0,
-        // Keep the same acknowledgement regardless of delivery or throttling.
-        onSettled: () => setLinkRequested(true),
+        mutationFn: async () => {
+            if (current()) await requestMagicLink(prefix, secret)
+        },
+        gcTime: 30_000,
     })
 
     // Swiss formatting in the document's language, so the figures on screen
@@ -273,11 +272,16 @@ export function PublicInvoicePage() {
                 <PrivacyNotice language={language} />
 
                 <section className="public-invoice-more">
-                    {linkRequested ? (
+                    {magicLink.isSuccess ? (
                         <p className="muted">{t('pages.publicInvoice.linkSent')}</p>
                     ) : (
                         <>
                             <p className="muted">{t('pages.publicInvoice.moreBody')}</p>
+                            {magicLink.isError && (
+                                <div className="mb-1">
+                                    <Notice tone="error">{requestFailureMessage(magicLink.error, t) ?? t('apiErrors.requestFailed')}</Notice>
+                                </div>
+                            )}
                             <button
                                 type="button"
                                 className="button button-primary"

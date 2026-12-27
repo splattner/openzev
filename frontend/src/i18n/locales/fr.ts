@@ -250,6 +250,7 @@ export const fr = {
         invoiceTakesNoPayment: 'Cette facture n’accepte plus un paiement de ce montant. Rechargez la page et vérifiez le montant dû.',
     },
     auth: {
+        linkDelay: 'Toujours en attente ? Vérifiez votre connexion. Si nécessaire, fermez cet onglet et rouvrez le lien. Il faudra peut-être remplacer un lien à usage unique.',
         pageTitle: 'Connexion',
         welcome: 'Bienvenue',
         signIn: 'Connectez-vous à openZEV',
@@ -336,7 +337,7 @@ export const fr = {
         verify: {
             step: 'Étape {{step}} sur 2',
             verifying: 'Vérification de votre e-mail…',
-            missingToken: 'Le lien de vérification est incomplet. Ouvrez-le à nouveau depuis votre e-mail.',
+            missingToken: 'Ouvrez le lien complet depuis votre e-mail. Si votre adresse est déjà vérifiée, connectez-vous ou réinitialisez votre mot de passe.',
             errorTitle: 'Échec de la vérification',
             passwordTitle: 'Définir votre mot de passe',
             passwordDescription: 'Choisissez un mot de passe sécurisé pour protéger votre compte.',
@@ -2974,7 +2975,8 @@ export const fr = {
             mfaPrompt: 'L’authentification à deux facteurs est activée pour ce compte. Saisissez votre code d’authentification ou un code de récupération pour terminer la connexion.',
             signingIn: 'Connexion en cours …',
             errorTitle: 'Lien de connexion indisponible',
-            errorBody: 'Ouvrez le lien dans l’e-mail d’origine. Si le problème persiste, demandez un nouveau lien via le code QR de votre facture.',
+            missingLink: 'Ouvrez le lien complet depuis votre e-mail. Si vous l’avez déjà utilisé, demandez-en un nouveau depuis votre facture.',
+            errorBody: 'Ce lien a expiré ou a déjà été utilisé. Scannez le code QR de votre facture pour demander un nouveau lien.',
         },
         onboarding: {
             mfaPrompt: 'L’authentification à deux facteurs est activée pour ce compte. Saisissez votre code d’authentification ou un code de récupération pour terminer la connexion.',
@@ -2983,7 +2985,7 @@ export const fr = {
             welcomeBody: 'Vous êtes connecté.',
             openAccount: 'Ouvrir mon compte',
             errorTitle: 'Lien d’invitation indisponible',
-            errorBody: 'Rouvrez l’invitation d’origine. Si le problème persiste, demandez un nouveau lien à la personne qui vous a invité.',
+            errorBody: 'Rouvrez votre invitation. Si elle ne fonctionne pas, demandez un nouveau lien.',
         },
         publicInvoice: {
             title: 'Facture {{number}}',
@@ -2991,7 +2993,7 @@ export const fr = {
             loadFailed: 'Impossible de charger la facture.',
             offline: 'Vous êtes hors ligne. Le chargement reprendra à la reconnexion.',
             invalidTitle: 'Lien vers la facture indisponible',
-            invalidBody: 'Scannez à nouveau le code QR de votre facture. Si le problème persiste, contactez l’émetteur.',
+            invalidBody: 'Scannez à nouveau le code QR de votre facture. En cas d’échec, contactez l’émetteur.',
             amountDue: 'Montant dû après avoir : {{amount}}',
             localEnergy: 'Énergie locale',
             gridEnergy: 'Import réseau',

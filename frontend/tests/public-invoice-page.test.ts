@@ -31,6 +31,7 @@ vi.mock('react-router-dom', () => ({
 const fetchPublicInvoice = vi.fn()
 const fetchPublicInvoiceCharts = vi.fn()
 const fetchPublicInvoicePdf = vi.fn()
+const requestMagicLink = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const save = vi.hoisted(() => vi.fn())
 vi.mock('../src/lib/downloadBlob', () => ({ downloadBlob: save }))
 const fetchPrivacyNotice = vi.fn()
@@ -40,7 +41,7 @@ vi.mock('../src/lib/api/public', () => ({
     fetchPublicInvoice: (...args: unknown[]) => fetchPublicInvoice(...args),
     fetchPublicInvoiceCharts: (...args: unknown[]) => fetchPublicInvoiceCharts(...args),
     fetchPublicInvoicePdf: (...args: unknown[]) => fetchPublicInvoicePdf(...args),
-    requestMagicLink: vi.fn(() => Promise.resolve()),
+    requestMagicLink,
 }))
 
 import { PublicInvoicePage } from '../src/pages/PublicInvoicePage'
@@ -90,7 +91,6 @@ async function renderPage() {
         })
     }
     return {
-        client,
         container,
         client,
         unmount: () => {
@@ -219,6 +219,22 @@ describe('PublicInvoicePage rendering', () => {
         expect(save).toHaveBeenCalledTimes(1)
     })
 
+    it('discards a queued email request when the reader leaves while offline', async () => {
+        const { container, client, unmount } = await renderPage()
+        onlineManager.setOnline(false)
+        try {
+            await act(async () => container.querySelector<HTMLButtonElement>('.public-invoice-more button')!.click())
+            expect(client.isMutating()).toBe(1)
+            unmount()
+            onlineManager.setOnline(true)
+            await client.resumePausedMutations()
+            expect(requestMagicLink).not.toHaveBeenCalled()
+        } finally {
+            onlineManager.setOnline(true)
+            client.clear()
+        }
+    })
+
     it('renders the invoice without charts', async () => {
         const { container, unmount } = await renderPage()
 
@@ -330,7 +346,7 @@ describe('PublicInvoicePage rendering', () => {
             fetchPublicInvoice.mockRejectedValueOnce(outage)
             await client.refetchQueries({ queryKey: ['public-invoice'] })
         })
-        expect(client.getQueryData(['public-invoice', 'abc123', 'sekret'])).toBeNull()
+        expect(client.getQueryCache().find({ queryKey: ['public-invoice', 'abc123'], exact: false })?.state.data).toBeNull()
         expect(container.textContent).toContain('invalidTitle')
         expect(container.querySelector('.public-invoice-sheet, button, a[href="/pdf"]')).toBeNull()
         unmount()
