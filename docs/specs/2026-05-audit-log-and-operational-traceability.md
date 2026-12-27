@@ -262,9 +262,13 @@ Redaction recursively traverses dictionaries, lists and tuples, including nested
 before/after diff values. Keys are compared case-insensitively against
 `SENSITIVE_KEYS` (password, initial_password_hash, temporary_password,
 generated_password, user_password, token, access_token, refresh, access,
-client_secret, secret_key, email_host_password, authorization, api_key,
+client_secret, code_verifier, secret_key, email_host_password, authorization, api_key,
 api_key_value, push_token, refresh_token), plus
 body/template keys (`email_body_template`, `body`, `template_content`, `content`).
+For OAuth provider URLs, compare raw values before masking each changed
+side. Replace the entire query with `[redacted]` if a decoded parameter
+name matches `code_verifier` case-insensitively. Keep both sides even when
+they now look identical. Historical events remain unchanged.
 Fields named `iban` or ending in `_iban` retain only the final four characters;
 values of four characters or fewer are fully masked. Diff sides inherit their
 field’s masking policy.

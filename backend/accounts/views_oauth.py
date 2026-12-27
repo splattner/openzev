@@ -31,7 +31,7 @@ from rest_framework.decorators import api_view, permission_classes, throttle_cla
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from audit.models import AuditActionCategory, AuditEventStatus
-from audit.services import build_diff, record_audit_event
+from audit.services import build_diff, build_instance_snapshot, record_audit_event
 
 from . import mfa
 from .cookies import (
@@ -79,8 +79,16 @@ PROVIDER_TRACKED_FIELDS = (
 )
 
 
-def _provider_snapshot(provider: OAuthProvider) -> dict:
-    return {field: getattr(provider, field) for field in PROVIDER_TRACKED_FIELDS}
+def _provider_changes(provider: OAuthProvider, before: dict | None = None) -> dict:
+    after = build_instance_snapshot(provider, PROVIDER_TRACKED_FIELDS)
+    changes = build_diff(before, after, PROVIDER_TRACKED_FIELDS)
+    # Compare first so a query-only edit stays visible even when both sides are masked.
+    for field, sides in changes.items():
+        if field.endswith("_url"):
+            for side, url in sides.items():
+                if url and oauth_url_has_verifier(url):
+                    sides[side] = url.partition("?")[0] + "?[redacted]"
+    return changes
 
 
 def _record_auth_event(request, *, action_type, summary, event_status=AuditEventStatus.SUCCESS,
@@ -258,7 +266,7 @@ class OAuthProviderListCreateView(generics.ListCreateAPIView):
             action_type="oauth_provider.create",
             provider=provider,
             summary=f"Created OAuth provider {provider.name}.",
-            changes=build_diff({}, _provider_snapshot(provider), PROVIDER_TRACKED_FIELDS),
+            changes=_provider_changes(provider),
         )
 
 
@@ -269,15 +277,15 @@ class OAuthProviderDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAdmin]
 
     def perform_update(self, serializer):
-        before = _provider_snapshot(self.get_object())
-        old_secret = self.get_object().client_secret
+        before = build_instance_snapshot(serializer.instance, PROVIDER_TRACKED_FIELDS)
+        old_secret = serializer.instance.client_secret
         provider = serializer.save()
         _record_provider_event(
             self.request,
             action_type="oauth_provider.update",
             provider=provider,
             summary=f"Updated OAuth provider {provider.name}.",
-            changes=build_diff(before, _provider_snapshot(provider), PROVIDER_TRACKED_FIELDS),
+            changes=_provider_changes(provider, before),
             metadata={"client_secret_rotated": provider.client_secret != old_secret},
         )
 

@@ -1443,6 +1443,35 @@ class ProviderConfigAuditTests(OAuthTestCase):
         self.assertFalse(AuditEvent.objects.filter(action_type__startswith="oauth_provider.").exists())
         self.assertEqual(OAuthProvider.objects.get().token_url, self.provider.token_url)
 
+    def test_removing_a_legacy_verifier_keeps_its_value_out_of_the_audit_diff(self):
+        clean = self.provider.token_url
+        OAuthProvider.objects.filter(pk=self.provider.pk).update(
+            token_url=f"{clean}?tenant=one&code%5Fverifier=static-value",
+        )
+        response = self.client.patch(
+            f"{PROVIDERS_CONFIG}{self.provider.pk}/", {"token_url": clean}, format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        event = AuditEvent.objects.get(action_type="oauth_provider.update")
+        self.assertEqual(response.data["redirect_url"], self.provider.redirect_url)
+        self.assertEqual(event.changes_json, {"token_url": {"before": f"{clean}?[redacted]", "after": clean}})
+        self.assertNotIn("static-value", str(event.metadata_json))
+
+    def test_redacted_query_edit_identifies_only_the_changed_field(self):
+        url = self.provider.authorization_url
+        first = f"{url}?tenant=one&Code%5FVerifier=static-value"
+        self.provider.authorization_url = first
+        self.provider.userinfo_url += "?code_verifier=other-value"
+        self.provider.save()
+        response = self.client.patch(
+            f"{PROVIDERS_CONFIG}{self.provider.pk}/",
+            {"authorization_url": first.replace("tenant=one", "tenant=two")}, format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        event = AuditEvent.objects.get(action_type="oauth_provider.update")
+        masked = f"{url}?[redacted]"
+        self.assertEqual(event.changes_json, {"authorization_url": {"before": masked, "after": masked}})
+
     def test_repointing_the_token_url_shows_before_and_after(self):
         url = f"{PROVIDERS_CONFIG}{self.provider.pk}/"
 
