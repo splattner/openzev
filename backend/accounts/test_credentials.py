@@ -131,7 +131,7 @@ class MyCredentialsTests(CredentialsTestCase):
 
         client = APIClient()
         client.credentials(
-            HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(self.holder_user, impersonated_by=self.admin.pk)['access']}"
+            HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(self.holder_user, impersonator=(self.admin.pk, self.admin.session_version))['access']}"
         )
 
         body = client.get(ME).json()

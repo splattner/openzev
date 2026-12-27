@@ -21,17 +21,33 @@ from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .cookies import set_auth_cookies
-from .jwt_utils import SESSION_CLAIM, SETUP_DEADLINE_CLAIM, impersonator_of, is_participant_link_session, make_jwt_for_user
+from .jwt_utils import (
+    IMPERSONATOR_SESSION_CLAIM, INDEPENDENT_SETUP_CLAIM, SESSION_CLAIM, SETUP_DEADLINE_CLAIM,
+    impersonator_of, is_participant_link_session, make_jwt_for_user,
+)
 from .models import OAuthExchangeCode, User
 
 
-def is_session_current(token, user) -> bool:
+def is_session_current(token, user, *, ending_impersonation=False) -> bool:
     """True when ``token`` was issued in ``user``'s current session.
 
     Participant-derived sessions also fail once independent access is required.
     ``is_active`` stays at the call sites.
     """
     if token.get(SESSION_CLAIM, 0) != user.session_version:
+        return False
+    # The parked admin cannot lose access while retaining the target's.
+    # Only the stop endpoint can still clear a stale impersonation.
+    issuer_id = impersonator_of(token)
+    if issuer_id and not ending_impersonation:
+        issuer = User.objects.filter(
+            pk=issuer_id, is_active=True, must_change_password=False,
+            session_version=token.get(IMPERSONATOR_SESSION_CLAIM),
+        ).only("is_superuser", "role").first()
+        if issuer is None or not issuer.is_admin:
+            return False
+    # Legacy sessions have no proof of an independent sign-in.
+    if user.temporary_password_expired and token.get(INDEPENDENT_SETUP_CLAIM) is not True:
         return False
     deadline = token.get(SETUP_DEADLINE_CLAIM)
     if deadline is not None and (not user.must_change_password or timezone.now().timestamp() >= deadline):
@@ -81,9 +97,11 @@ def keep_current_session(request, response, user) -> None:
     An impersonation session stays an impersonation session: the claim is
     carried over rather than silently promoting the admin to the target.
     """
+    issuer = impersonator_of(request.auth)
     tokens = make_jwt_for_user(
-        user, impersonated_by=impersonator_of(request.auth),
+        user, impersonator=(issuer, request.auth[IMPERSONATOR_SESSION_CLAIM]) if issuer else None,
         participant_link=is_participant_link_session(request.auth),
         setup_until=request.auth.get(SETUP_DEADLINE_CLAIM) if user.must_change_password else None,
+        independent_setup=request.auth.get(INDEPENDENT_SETUP_CLAIM) is True,
     )
     set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])

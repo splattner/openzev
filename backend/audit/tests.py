@@ -1254,7 +1254,8 @@ class ImpersonationAttributionTests(TestCase):
         admin = make_user("attr_admin")
         target = make_user("attr_target")
 
-        event = self._record(self._Request(self._token(target, impersonated_by=admin.pk), user=target))
+        token = self._token(target, impersonator=(admin.pk, admin.session_version))
+        event = self._record(self._Request(token, user=target))
 
         self.assertEqual(event.metadata_json["impersonated_by"], admin.pk)
         # The actor is still the impersonated account; the marker is the only

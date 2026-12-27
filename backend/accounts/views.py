@@ -1016,6 +1016,9 @@ def verify_email(request):
         user.is_active = True
         update_fields = ["is_active"]
         if token.purpose == EmailVerificationToken.Purpose.INVITATION:
+            # Reactivation must not restore an earlier browser or exchange code
+            # before the invitee has completed the new sign-in (including MFA).
+            revoke_sessions(user)
             user.independent_login_required = True
             update_fields.append("independent_login_required")
             # A first-use invitation has only the link. Do not impose a local

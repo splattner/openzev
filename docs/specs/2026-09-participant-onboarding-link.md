@@ -231,7 +231,7 @@ Password/passkey login and session renewal preserve `src=participant_link` witho
 granting or renewing that permission. Recovery writes a participant-derived password,
 retires sessions and links, and never supplies independent proof for promotion.
 
-`has_independent_login_credentials` accepts an unmarked usable password, unmarked
+`has_independent_login_credentials` accepts an unmarked, unexpired usable password, unmarked
 passkey, or unmarked social identity on an enabled provider. TOTP and recovery
 codes alone do not qualify. Otherwise access creation uses an inactive-account
 invitation; direct promotion fails until an invitation exists. Verification

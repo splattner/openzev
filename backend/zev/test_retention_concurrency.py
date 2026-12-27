@@ -12,6 +12,7 @@ from django.db import connection, connections, transaction
 from django.test import TransactionTestCase
 from rest_framework.test import APIClient
 
+from accounts.jwt_utils import SESSION_CLAIM
 from accounts.models import UserRole
 from audit.models import AuditEvent
 from exports.models import ExportJob, ExportType
@@ -43,7 +44,9 @@ class RetentionLockTests(TransactionTestCase):
 
     def request(self, verb, url, **data):
         client = APIClient()
-        client.force_authenticate(self.admin)
+        # Supply the session version for credential writes without running
+        # authentication queries inside the transaction being observed.
+        client.force_authenticate(self.admin, token={SESSION_CLAIM: self.admin.session_version})
         return getattr(client, verb)(url, data, format="json")
 
     def anonymize(self):
@@ -227,7 +230,12 @@ class RetentionLockTests(TransactionTestCase):
         enable_feature()
         meter = MeteringPoint.objects.create(zev=self.zev, meter_id="SOURCE", meter_type="bidirectional")
         source = SupplementarySource.objects.create(metering_point=meter, participant=self.member, provider="push")
-        response = self.during_archive("post", f"{SOURCES_URL}{source.pk}/rotate-push-token/")
+        # The issuer lock precedes the source lock. Wait for actual contention
+        # with the archiving transaction before allowing it to commit.
+        archived, response = contend(self.anonymize, lambda: self.request(
+            "post", f"{SOURCES_URL}{source.pk}/rotate-push-token/",
+        ))
+        self.assertEqual(archived.status_code, 200, archived.content)
         self.assertEqual(response.status_code, 400)
         source.refresh_from_db()
         self.assertFalse(source.enabled or source.push_token_hash)

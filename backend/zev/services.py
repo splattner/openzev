@@ -263,7 +263,7 @@ def link_account_for(participant):
 def has_independent_login_credentials(user):
     """Return whether the account has an independent login credential."""
     return (
-        (user.has_usable_password() and not user.password_from_participant_link)
+        (user.has_usable_password() and not user.temporary_password_expired and not user.password_from_participant_link)
         or user.social_accounts.filter(provider__enabled=True, from_participant_link=False).exists()
         or user.webauthn_credentials.filter(from_participant_link=False).exists()
     )

@@ -509,22 +509,8 @@ def oauth_callback(request, provider_slug: str):
             provider=provider, uid=provider_uid
         )
         user = social.user
-        if social.from_participant_link:
-            with transaction.atomic():
-                user = User.objects.locked().filter(pk=user.pk, is_active=True).first()
-                if user is None:
-                    return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=account_inactive")
-                social = SocialAccount.objects.select_for_update().filter(pk=social.pk).first()
-                if social is None:
-                    _record_login_failure(request, provider_slug, "identity_removed")
-                    return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=identity_removed")
-                if not _provider_proves_account_email(user_info, user.email):
-                    _record_login_failure(request, provider_slug, "email_not_verified")
-                    return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=email_not_verified")
-                social.from_participant_link = False
-                social.save(update_fields=["from_participant_link"])
     except SocialAccount.DoesNotExist:
-        provisioned = False
+        social = None
         if not email:
             _record_login_failure(request, provider_slug, "no_email")
             return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=no_email")
@@ -542,18 +528,7 @@ def oauth_callback(request, provider_slug: str):
                     metadata={"provider": provider_slug, "reason": "email_not_verified", "email_verified": _claim_for_audit(user_info.get("email_verified"))},
                 )
                 return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=email_not_verified")
-            # Verified or explicitly trusted new accounts land on the lowest role.
-            username = _generate_username_from_email(email)
-            user = User.objects.create_user(
-                username=username,
-                email=email,
-                first_name=first_name,
-                last_name=last_name,
-                password=None,
-                is_active=True,
-                role=UserRole.USER,
-            )
-            provisioned = True
+            user = None
         else:
             # A provider identity we have never seen is claiming an account
             # that already exists — and inheriting it means inheriting its
@@ -579,30 +554,7 @@ def oauth_callback(request, provider_slug: str):
                 )
                 return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=email_not_verified")
 
-        SocialAccount.objects.create(
-            provider=provider,
-            uid=provider_uid,
-            user=user,
-            extra_data=user_info,
-        )
-        if provisioned:
-            _record_auth_event(
-                request,
-                action_type="oauth.provision",
-                summary=f"Provisioned a new account for {user.email} from {provider_slug}.",
-                user=user,
-                metadata={"provider": provider_slug, "role": user.role},
-            )
-        else:
-            _record_auth_event(
-                request,
-                action_type="oauth.link",
-                summary=f"Linked OAuth identity from {provider_slug} to existing account {user.email or user.username}.",
-                user=user,
-                metadata={"provider": provider_slug, "matched_by": "verified_email"},
-            )
-
-    if not user.is_active:
+    if user is not None and not user.is_active:
         # Valid provider credentials presented for a disabled account.
         _record_auth_event(
             request,
@@ -622,7 +574,7 @@ def oauth_callback(request, provider_slug: str):
         _record_auth_event(
             request,
             action_type="oauth.login_failed",
-            summary=f"OAuth login refused for {user.email or user.username}: provider {provider_slug} did not assert a second factor.",
+            summary=f"OAuth login refused: provider {provider_slug} did not assert a second factor.",
             event_status=AuditEventStatus.DENIED,
             user=user,
             metadata={"provider": provider_slug, "reason": "mfa_claim_missing"},
@@ -632,10 +584,65 @@ def oauth_callback(request, provider_slug: str):
     # Issue a short-lived exchange code for the frontend to convert to JWT
     exchange_code = secrets.token_urlsafe(32)
     with transaction.atomic():
-        current = User.objects.locked().filter(pk=user.pk, is_active=True).first()
-        if current is None or current.session_version != user.session_version:
-            return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=account_inactive")
-        OAuthExchangeCode.objects.create(code=exchange_code, user=current)
+        provisioned = user is None
+        if provisioned:
+            # Verified or explicitly trusted new accounts land on the lowest role.
+            username = _generate_username_from_email(email)
+            user = User.objects.create_user(
+                username=username,
+                email=email,
+                first_name=first_name,
+                last_name=last_name,
+                password=None,
+                is_active=True,
+                role=UserRole.USER,
+            )
+        else:
+            current = User.objects.locked().filter(pk=user.pk, is_active=True).first()
+            if current is None or current.session_version != user.session_version:
+                return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=account_inactive")
+            user = current
+            if social is None and not _provider_proves_account_email(user_info, user.email):
+                _record_login_failure(request, provider_slug, "email_not_verified")
+                return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=email_not_verified")
+
+        # A verified provider can authenticate a pending user for setup, but
+        # may only persist or upgrade the identity on a subsequent sign-in.
+        if social is not None and social.from_participant_link:
+            social = SocialAccount.objects.select_for_update().filter(pk=social.pk, user=user).first()
+            if social is None:
+                _record_login_failure(request, provider_slug, "identity_removed")
+                return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=identity_removed")
+            if not _provider_proves_account_email(user_info, user.email):
+                _record_login_failure(request, provider_slug, "email_not_verified")
+                return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=email_not_verified")
+            if not user.must_change_password:
+                social.from_participant_link = False
+                social.save(update_fields=["from_participant_link"])
+        elif social is None and not user.must_change_password:
+            SocialAccount.objects.create(
+                provider=provider,
+                uid=provider_uid,
+                user=user,
+                extra_data=user_info,
+            )
+            if provisioned:
+                _record_auth_event(
+                    request,
+                    action_type="oauth.provision",
+                    summary=f"Provisioned a new account for {user.email} from {provider_slug}.",
+                    user=user,
+                    metadata={"provider": provider_slug, "role": user.role},
+                )
+            else:
+                _record_auth_event(
+                    request,
+                    action_type="oauth.link",
+                    summary=f"Linked OAuth identity from {provider_slug} to existing account {user.email or user.username}.",
+                    user=user,
+                    metadata={"provider": provider_slug, "matched_by": "verified_email"},
+                )
+        OAuthExchangeCode.objects.create(code=exchange_code, user=user)
     _record_auth_event(
         request,
         action_type="oauth.login",

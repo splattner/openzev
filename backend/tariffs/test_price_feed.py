@@ -177,7 +177,8 @@ def test_no_other_credential_can_read_or_issue(community, feed, issued):
 
 
 def test_impersonation_cannot_issue(community):
-    jwt = make_jwt_for_user(community.manager, impersonated_by=factories.AdminFactory().pk)
+    admin = factories.AdminFactory()
+    jwt = make_jwt_for_user(community.manager, impersonator=(admin.pk, admin.session_version))
     response = bearer(jwt["access"]).post(TOKENS, {"name": "x", "zev": str(community.zev.pk)}, format="json")
     assert response.status_code == 403 and not PriceFeedToken.objects.exists()
 

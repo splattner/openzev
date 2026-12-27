@@ -495,7 +495,7 @@ Password fields preserve surrounding whitespace on creation, sign-in, setup, cha
 
 **Two-factor challenge:** if the account has a second factor (a confirmed `TotpDevice` or a registered passkey), the password step returns `200 {"mfa_required": true, "mfa_token": "<signed>", "methods": ["totp", "recovery_code"]}` and sets **no** cookies. `POST /api/v1/auth/token/mfa/` `{mfa_token, code}` then completes the login (TOTP code or one-time recovery code). Magic-link consume and onboarding-link consume return the same challenge shape; the OAuth door honours an IdP `amr` claim instead (`OAuthProvider.require_mfa_claim`, default `False`). `methods` is `["recovery_code"]` for an account whose only factor is a passkey. A passkey (WebAuthn) itself signs in on its own via `POST /auth/passkeys/authenticate/{begin,complete}/` with no password and is never challenged. Accounts without a factor see the pre-2FA behaviour unchanged. Full contract: `2026-09-two-factor-authentication.md` §5.
 
-Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonated_by=None, participant_link=False, password_recovery=False, setup_until=None) -> dict` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
+Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, participant_link=False, password_recovery=False, setup_until=None, independent_setup=False) -> dict` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
 
 | Claim | Value |
 |---|---|
@@ -504,8 +504,10 @@ Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonated_by=None, part
 | `full_name` | `user.get_full_name()` |
 | `must_change_password` | Snapshot for clients. Authorization uses the current user row (§5.8). |
 | `setup_until` | Absolute Unix deadline for temporary-password sessions only. Checked on access, refresh and locked session rechecks. |
+| `independent_setup` | True only for pending sessions authenticated by verified email, passkey or OAuth. Without it the live temporary password deadline applies even if `setup_until` is absent. |
+| `impersonator_sv` | Session version of the admin starting impersonation. Required on access and refresh (§5.7). |
 | `sv` | `user.session_version` — the account's session version when the token was issued (§5.6b) |
-| `impersonated_by` | admin id; only on impersonation sessions |
+| `impersonated_by` | admin ID from the supplied (ID, session version) pair, only on impersonation sessions |
 | `src` | `"participant_link"` when `participant_link=True`; retains participant origin through credential login and session renewal, independently of recovery authority |
 | `password_recovery_until` | set only with `password_recovery=True`: absolute Unix deadline, 15 minutes after completed participant-link login; preserved without extension by refresh, absent after recovery |
 
@@ -644,7 +646,8 @@ would need a duplicate-data and blank-address policy across all provisioning pat
    Missing, cancelled, consumed, expired and already-active cases return `400`.
 4. Mark it consumed, delete other unused verification tokens, activate the user,
    and record `email.verify` in the same transaction. Invitation acceptance sets
-   `independent_login_required` and requires initial password setup if
+   `independent_login_required`, revokes earlier sessions and OAuth exchange codes,
+   and requires initial password setup if
    `has_independent_login_credentials` is false.
 5. After commit, call `accounts.sign_in.complete_sign_in` to return an MFA
    challenge or issue and audit the session. Both responses include the token's
@@ -779,7 +782,7 @@ shows only a masked new address), audit `auth.email_change.confirmed` (actor =
 the account, diff of `email`). No session is minted; the person signs in again
 with the new address.
 
-Resolution also refuses a token while the account password is participant-derived,
+Resolution also refuses a token during initial password setup or while the password is participant-derived,
 including a token issued before credential provenance was recorded on upgrade.
 Confirmation repeats the active-account, password/hash, provenance and email checks
 under the user lock before applying the new address.
@@ -988,7 +991,7 @@ participant row). Impersonating an admin or an inactive account returns 400
 metadata `is_admin` / `is_active`).
 
 **Flow:**
-1. Generate via `_make_jwt_for_user(target)` + `impersonated_by = request.user.id` claim, set as httpOnly cookies `openzev_access` / `openzev_refresh` (+ `csrftoken` via `get_token`); park caller tokens in `ADMIN_ACCESS_COOKIE` / `ADMIN_REFRESH_COOKIE`.
+1. Issue the target refresh and access pair with `impersonated_by = request.user.id` and `impersonator_sv = request.user.session_version`. Set as httpOnly cookies `openzev_access` / `openzev_refresh` (+ `csrftoken` via `get_token`); park caller tokens in `ADMIN_ACCESS_COOKIE` / `ADMIN_REFRESH_COOKIE`.
 2. Return `{ impersonated_user, impersonator }` (tokens are cookies, not body).
 
 **Frontend flow (`AuthContext.startImpersonation`):**
@@ -997,7 +1000,11 @@ metadata `is_admin` / `is_active`).
    actions while earlier callbacks stay invalid. If identity verification
    fails, clear local authentication. A newer session takes precedence.
 
-**Restrictions:** impersonation cannot create credentials or change account security settings.
+**Restrictions.** Access and refresh require an active admin with a matching
+session version and no pending setup. Legacy impersonations without this version
+are refused. Only `StopImpersonationAuthentication` may accept a stale issuer
+for cleanup, and the parked refresh must match both issuer and version for
+restoration. Impersonation cannot create credentials or change account security settings.
 Account writes are default-denied in authentication; external credential issuers use
 `NotWhileImpersonating`. Refusals are audited with the admin's id. The account page disables
 security controls and shows disabled credential creation/rotation with explanatory tooltips while profile names and token revocation
@@ -1075,7 +1082,8 @@ frontend query cache.
 CSRF and impersonation checks. For a live `must_change_password=True` it
 allows only these methods on named accounts views. All other requests using
 that session, including reads, return 403 `initial_password_required` before
-view permissions. Each allowed endpoint retains its own checks.
+view permissions. The first refusal per minute for each account version and read/write category
+records `auth.initial_password_required` with method and route. Each allowed endpoint retains its own checks.
 
 - GET/HEAD (where supported) for `me`, `mfa-status`, `registration-enabled`,
   `oauth-providers-public`, `oauth-callback`. OAuth linking also checks the
@@ -1092,7 +1100,7 @@ view permissions. Each allowed endpoint retains its own checks.
   wait for password setup. An overdue MFA policy permits password setup first.
 - Pending owners' API keys (including MCP), analytics and price feed tokens
   fail authentication (401) before usage tracking. Existing keys remain
-  independent and resume after setup. Source-bound device push tokens have
+  independent and resume after setup except those revoked during migration. Source-bound device push tokens have
   no account session. The optional Django admin refuses pending staff at
   login and on existing sessions. Its add form requires an email for a usable
   password so staff can complete setup through the browser.
@@ -1118,18 +1126,15 @@ sensitive instance backups. There is no general password history. Plain profile
 saves omit the flag, deadline and verifier. A password write that also clears
 the flag clears the deadline.
 
-**Deployment.** Drain older application processes before migrating.
-`accounts.0033_initial_password_deadline` follows `0032_appsettings_map_and_privacy`.
-Merge parallel accounts migration leaves before deployment. For legacy flagged
-users with a usable hash it records that hash, sets the deadline to 24 hours
-after the earlier of date joined and migration time, bumps `session_version`
-and deletes OAuth exchange codes. This also expires old manually flagged
-passwords because issuance origin is unknown. Existing unflagged accounts and
-passwordless activations keep their state. Advise affected people to request
-a fresh emailed reset (§5.6d) or use verified operator recovery (§5.6b) if
-email is unavailable. Reversing drops the fields, preserves revocations and
-loses reuse protection. Before running older code, disable pending password
-logins or complete recovery to avoid reviving expired passwords.
+**Deployment.** Follow the [maintenance rollout and recovery procedure](../credential-provenance-upgrade.md#initial-password-setup).
+Resolve parallel accounts migration leaves before deploying.
+`accounts.0033_initial_password_deadline` follows `0032_appsettings_map_and_privacy`,
+`analytics.0001_initial` and `tariffs.0025_price_feed_token`. For flagged users
+with a usable hash it saves the verifier, sets the deadline to 24 hours after
+the earlier of date joined and migration time, bumps `session_version`, deletes
+OAuth exchange codes and revokes API keys, analytics and price feed tokens.
+This includes manually flagged passwords of unknown origin. Reversal drops
+deadlines and verifiers but leaves revocations in place.
 
 `ProtectedRoute` sends pending accounts to `/account` with
 `state.forcePasswordChange = true`. It renders only `InitialPasswordForm`,
@@ -2507,12 +2512,12 @@ functions and count each parametrized case separately.
 | `test_security_notifications.py` | 5 | 26 | Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
 | `test_last_login.py` | 4 | 8 | `last_login` tracking for successful, failed and pending sign-ins. Refresh, password writes and impersonation preserve the stamp and add no `auth.login` event |
-| `test_initial_password.py` | 2 | 14 | Staff creation, password whitespace, legacy reuse, pending session and key restrictions, self-state, migration, deadline, reuse, MFA, independent sign-in, participant retirement, invitations and revocation |
+| `test_initial_password.py` | 2 | 17 | Staff creation, password whitespace, legacy reuse, pending session and key restrictions, self-state, migration, deadline, reuse, MFA, independent sign-in, participant retirement, invitations and revocation |
 | `test_password_writes.py` | 1 | 4 | Stale profile saves, intentional usable/unusable writes, synchronous/asynchronous hash upgrades and concurrent password replacement |
 | `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
 | `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password passes the validators, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
 | `test_api_keys.py` | 11 | 83 | Generation, hashing, auth, read-only keys, scope deny-list, audit, throttling, CRUD, admin management; an impersonation session cannot create a key |
-| `test_oauth.py` | 17 | 109 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration, callback guards, verified-email provisioning/linking and MFA claims. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
+| `test_oauth.py` | 17 | 110 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration, callback guards, verified-email provisioning/linking and MFA claims. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 68 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
 | `test_mfa.py` | 7 | 38 | TOTP enrolment/removal/recovery codes, unreadable TOTP secrets, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
 | `test_registration_concurrency.py` | — (3 functions) | 7 cases | PostgreSQL cancellation/verification/resend row-lock ordering; SMTP outside transactions; transitions during delivery; late cleanup preserves newer links |

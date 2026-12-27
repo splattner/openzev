@@ -7,6 +7,8 @@ from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.models import User
+from accounts.test_api_keys import create_api_key
 from audit.models import AuditEvent
 from metering.models import SupplementaryReading, SupplementarySource, SupplementaryStatus
 from metering.supplementary import providers
@@ -52,6 +54,25 @@ class FeatureFlagTests(SupplementaryApiTestCase):
 
 
 class CreatePushSourceTests(SupplementaryApiTestCase):
+    def test_api_key_is_rechecked_under_lock_before_issuing_a_push_token(self):
+        key, raw = create_api_key(self.holder_user)
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
+        payload = {"metering_point": str(self.point.pk), "provider": "push", "consent": True}
+        response = client.post(SOURCES_URL, payload, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        body = response.json()
+        lock = User.objects.locked
+
+        def revoke_before_lock():
+            type(key).objects.filter(pk=key.pk).update(revoked_at=timezone.now())
+            return lock()
+
+        with mock.patch.object(User.objects, "locked", side_effect=revoke_before_lock):
+            response = client.post(f"{SOURCES_URL}{body['id']}/rotate-push-token/")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(SupplementarySource.objects.get().push_token_prefix, body["push_token_prefix"])
+
     def test_holder_creates_a_push_source_and_gets_the_token_once(self):
         response = self.create_push_source()
         self.assertEqual(response.status_code, 201, response.content)
@@ -65,6 +86,22 @@ class CreatePushSourceTests(SupplementaryApiTestCase):
 
         detail = client_for(self.holder_user).get(f"{SOURCES_URL}{body['id']}/").json()
         self.assertNotIn("push_token", detail)
+
+    def test_revocation_before_the_write_blocks_creation_and_rotation(self):
+        lock = User.objects.locked
+
+        def revoke_before_lock():
+            User.objects.filter(pk=self.holder_user.pk).update(session_version=self.holder_user.session_version + 1)
+            return lock()
+
+        with mock.patch.object(User.objects, "locked", side_effect=revoke_before_lock):
+            self.assertEqual(self.create_push_source().status_code, 401)
+        self.assertFalse(SupplementarySource.objects.exists())
+        body = self.create_push_source().json()
+        url = f"{SOURCES_URL}{body['id']}/rotate-push-token/"
+        with mock.patch.object(User.objects, "locked", side_effect=revoke_before_lock):
+            self.assertEqual(client_for(self.holder_user).post(url).status_code, 401)
+        self.assertEqual(SupplementarySource.objects.get().push_token_prefix, body["push_token_prefix"])
 
     def test_an_organisation_is_named_by_its_own_name(self):
         self.holder.kind = PartyKind.ORGANISATION
@@ -154,6 +191,16 @@ class CreateSolarManagerSourceTests(SupplementaryApiTestCase):
 
     def create(self, **extra):
         return client_for(self.holder_user).post(SOURCES_URL, solar_payload(self.point, **extra), format="json")
+
+    @override_settings(INTEGRATION_ENCRYPTION_KEYS=[INTEGRATION_KEY])
+    def test_revocation_during_vendor_verification_stops_the_write(self):
+        def verify(*args):
+            User.objects.filter(pk=self.holder_user.pk).update(session_version=self.holder_user.session_version + 1)
+            return "rotated"
+
+        with mock.patch.object(self.vendor, "verify", side_effect=verify):
+            self.assertEqual(self.create().status_code, 401)
+        self.assertFalse(SupplementarySource.objects.exists())
 
     @override_settings(INTEGRATION_ENCRYPTION_KEYS=[INTEGRATION_KEY])
     def test_the_key_is_verified_and_the_rotated_credential_is_stored_encrypted(self):
@@ -540,7 +587,7 @@ class ImpersonationTests(SupplementaryApiTestCase):
 
         client = APIClient()
         client.credentials(
-            HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(self.holder_user, impersonated_by=self.admin.pk)['access']}"
+            HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(self.holder_user, impersonator=(self.admin.pk, self.admin.session_version))['access']}"
         )
         return client
 

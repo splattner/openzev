@@ -86,6 +86,7 @@ def complete_sign_in(
         tokens = make_jwt_for_user(
             user, participant_link=participant_link, password_recovery=password_recovery,
             setup_until=deadline.timestamp() if deadline else None,
+            independent_setup=method in {SignInMethod.PASSKEY, SignInMethod.OAUTH, SignInMethod.EMAIL_VERIFICATION},
         )
         response = Response({"detail": "Login successful."} if success_body is None else success_body)
         set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])

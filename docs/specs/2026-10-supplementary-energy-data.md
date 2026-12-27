@@ -122,6 +122,7 @@ require the holder-or-admin check). Disabled ZEVs follow the existing rule: read
 non-admins. The viewset also lists `accounts.permissions.NotWhileImpersonating`: an
 impersonation session is refused `create` and `rotate_push_token` (`403`, the
 `NOT_WHILE_IMPERSONATING` body) and audited as `auth.impersonation.refused` (`DENIED`).
+Source creation and push token rotation recheck the issuing session or API key and pending password state under the user lock before writing. Vendor verification precedes the lock. If the vendor rotates the supplied key and the local write is refused, no replacement is stored. Obtain a new vendor key before retrying.
 Data-management actions stay available
 (`SPEC-2026-10-account-creation-and-sign-in` §5.10).
 
@@ -930,15 +931,15 @@ ciphertext and the key never does, the manifest records key fingerprints only) a
 `IntegrationKeyWarningTests` (5). `backups/fixtures.build_world` now includes a flagged meter
 with a source and two readings, so every existing backup and restore round trip covers them.
 
-### Backend — sources, push and CSV (74 tests)
+### Backend — sources, push and CSV (77 tests)
 
-**`metering/test_supplementary_api.py`** (43): `FeatureFlagTests` (1: everything is `404` while
-the flag is off), `CreatePushSourceTests` (14: holder creates and gets the token once; an organisation is named by its own name; consent
+**`metering/test_supplementary_api.py`** (64 tests across all sections): `FeatureFlagTests` (1: everything is `404` while
+the flag is off), `CreatePushSourceTests` (16: locked API-key recheck, concurrent revocation prevents creation and rotation, holder creates and gets the token once; an organisation is named by its own name; consent
 required; unflagged meter refused; one source per meter; a manager gets `403`; a participant who
 does not hold it gets `400`; a community holder `403`; a stranger cannot even name the meter; an
 admin creates on behalf of the holder and must name one who holds it; a push source takes no id or
 key; a disabled ZEV refuses; the audit event never carries the token),
-`CreateSolarManagerSourceTests` (7, against a fake provider: key verified and the rotated
+`CreateSolarManagerSourceTests` (8, against a fake provider: revocation during verification stops the write, key verified and the rotated
 credential stored encrypted; `503` naming the setting without a key; a rejected key and an
 unreachable vendor save nothing; id and key required; an unregistered provider refused; the key
 never reaches the audit log), `ReadScopingTests` (5: owner, manager, viewer and admin see it;

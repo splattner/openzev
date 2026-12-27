@@ -10,8 +10,10 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 #: (see ``accounts.session_revocation`` and ADR 0022).
 SESSION_CLAIM = "sv"
 SETUP_DEADLINE_CLAIM = "setup_until"
+INDEPENDENT_SETUP_CLAIM = "independent_setup"
 
 IMPERSONATOR_CLAIM = "impersonated_by"
+IMPERSONATOR_SESSION_CLAIM = "impersonator_sv"
 SOURCE_CLAIM = "src"
 PARTICIPANT_LINK_SOURCE = "participant_link"
 PASSWORD_RECOVERY_CLAIM = "password_recovery_until"
@@ -19,18 +21,20 @@ PASSWORD_RECOVERY_WINDOW = timedelta(minutes=15)
 
 
 def make_jwt_for_user(
-    user, *, impersonated_by=None, participant_link: bool = False, password_recovery: bool = False,
-    setup_until: float | None = None,
+    user, *, impersonator: tuple[int, int] | None = None, participant_link: bool = False, password_recovery: bool = False,
+    setup_until: float | None = None, independent_setup: bool = False,
 ) -> dict:
     refresh = RefreshToken.for_user(user)
     add_custom_claims(refresh, user)
     if setup_until is not None:
         refresh[SETUP_DEADLINE_CLAIM] = setup_until
+    if independent_setup and user.must_change_password:
+        refresh[INDEPENDENT_SETUP_CLAIM] = True
     if participant_link:
         refresh[SOURCE_CLAIM] = PARTICIPANT_LINK_SOURCE
     # Impersonation cannot authorize password recovery.
-    if impersonated_by:
-        refresh[IMPERSONATOR_CLAIM] = impersonated_by
+    if impersonator is not None:
+        refresh[IMPERSONATOR_CLAIM], refresh[IMPERSONATOR_SESSION_CLAIM] = impersonator
     elif password_recovery:
         refresh[PASSWORD_RECOVERY_CLAIM] = int((timezone.now() + PASSWORD_RECOVERY_WINDOW).timestamp())
     return {"access": str(refresh.access_token), "refresh": str(refresh)}

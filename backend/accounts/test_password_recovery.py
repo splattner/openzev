@@ -15,7 +15,7 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from accounts import email_change, magic_links, mfa
 from accounts.api_keys import generate_key
 from accounts.jwt_utils import PASSWORD_RECOVERY_CLAIM, make_jwt_for_user, password_recovery_deadline
-from accounts.models import ApiKey, AppSettings, MagicLinkToken, OAuthExchangeCode, TotpDevice, User
+from accounts.models import ApiKey, AppSettings, MagicLinkToken, OAuthExchangeCode, TotpDevice, User, UserRole
 from accounts.session_revocation import revoke_sessions
 from audit.models import AuditEvent, AuditEventSource
 from testing.factories import ParticipantFactory
@@ -290,7 +290,8 @@ class ParticipantPasswordRecoveryTests(TestCase):
 
     def test_ordinary_and_impersonated_sessions_cannot_recover(self):
         self.choose_password()
-        for tokens in (make_jwt_for_user(self.user), make_jwt_for_user(self.user, impersonated_by=123)):
+        admin = make_user("impersonator", UserRole.ADMIN)
+        for tokens in (make_jwt_for_user(self.user), make_jwt_for_user(self.user, impersonator=(admin.pk, admin.session_version))):
             self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
             self.assertIsNone(self.client.get(ME).data["password_recovery_expires_at"])
             self.assertEqual(self.client.post(RESET, {"new_password": "Another-password42!"}).status_code, 403)

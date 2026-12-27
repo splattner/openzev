@@ -61,7 +61,7 @@ def resolve_token(token: str, *, user: User | None = None) -> tuple[User, str]:
     """The account and the address a valid token would move it to.
 
     Raises ``EmailChangeError`` for anything else: a bad or expired signature,
-    a deactivated account, an account whose address or password has changed
+    a deactivated or pending account, an account whose address or password has changed
     since the token was issued, or a target address someone else now holds.
     Pass the locked user to revalidate the complete contract after a lock wait.
     """
@@ -74,7 +74,7 @@ def resolve_token(token: str, *, user: User | None = None) -> tuple[User, str]:
     if user is None:
         user = User.objects.filter(pk=user_id).first()
     if (user is None or user.pk != user_id or not user.is_active
-            or is_managed(user) or user.password_from_participant_link
+            or user.must_change_password or is_managed(user) or user.password_from_participant_link
             or _state_fingerprint(user) != fingerprint):
         raise EmailChangeError
     if address_in_use(new, excluding=user):

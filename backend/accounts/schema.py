@@ -31,6 +31,7 @@ class ApiKeyAuthenticationScheme(OpenApiAuthenticationExtension):
 
 class CookieJWTAuthenticationScheme(OpenApiAuthenticationExtension):
     target_class = "accounts.authentication.CookieJWTAuthentication"
+    match_subclasses = True
     name = "CookieJwtAuth"
 
     def get_security_definition(self, _auto_schema):

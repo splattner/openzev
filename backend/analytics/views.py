@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.api_keys import generate_key
-from accounts.authentication import ApiKeyAuthentication, CookieJWTAuthentication
+from accounts.authentication import ApiKeyAuthentication, CookieJWTAuthentication, lock_credential_issuer
 from accounts.permissions import NotWhileImpersonating
 from accounts.throttling import ApiKeyRateThrottle
 from audit.models import AuditActionCategory
@@ -148,11 +148,12 @@ class AnalyticsTokenViewSet(
         data = serializer.validated_data
         full_key, prefix, hashed_key = generate_key(TOKEN_NAMESPACE)
         with transaction.atomic():
+            user = lock_credential_issuer(request)
             token = AnalyticsToken.objects.create(
                 name=data["name"],
                 zev=data["zev"],
                 participant=data.get("participant"),
-                created_by=request.user,
+                created_by=user,
                 prefix=prefix,
                 hashed_key=hashed_key,
                 expires_at=data.get("expires_at"),

@@ -8,7 +8,7 @@ from django.core.cache import cache
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import FeatureFlag
+from accounts.models import FeatureFlag, User
 from analytics.authentication import AnalyticsTokenThrottle
 from analytics.models import AnalyticsToken
 from analytics.testing import DAY, Community, enable_tokens
@@ -67,6 +67,18 @@ def test_manager_creates_a_zev_token_and_the_secret_is_shown_once(community):
     listed = client_for(community.manager).get(TOKENS).json()
     assert [t["id"] for t in listed] == [body["id"]]
     assert "token" not in listed[0] and "hashed_key" not in listed[0]
+
+
+def test_revocation_during_creation_stops_issuance(community):
+    lock = User.objects.locked
+
+    def revoke_before_lock():
+        User.objects.filter(pk=community.manager.pk).update(session_version=community.manager.session_version + 1)
+        return lock()
+
+    with mock.patch.object(User.objects, "locked", side_effect=revoke_before_lock):
+        assert create(community.manager, community).status_code == 401
+    assert not AnalyticsToken.objects.exists()
 
 
 def test_creation_is_audited_without_the_secret(community):
@@ -299,10 +311,10 @@ def test_an_impersonation_session_cannot_mint_a_token(community):
     """The token outlives the impersonation and is used as the account afterwards."""
     from accounts.jwt_utils import make_jwt_for_user
 
-    admin = make_user("an_token_imp_admin")
+    admin = AdminFactory()
     client = APIClient()
     client.credentials(
-        HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(community.manager, impersonated_by=admin.pk)['access']}"
+        HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(community.manager, impersonator=(admin.pk, admin.session_version))['access']}"
     )
 
     response = client.post(TOKENS, {"name": "planted", "zev": str(community.zev.pk)}, format="json")
@@ -323,7 +335,7 @@ def test_an_impersonation_session_can_revoke_a_token(community):
     admin = AdminFactory()
     client = APIClient()
     client.credentials(
-        HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(community.manager, impersonated_by=admin.pk)['access']}"
+        HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(community.manager, impersonator=(admin.pk, admin.session_version))['access']}"
     )
 
     assert client.delete(f"{TOKENS}{token['id']}/").status_code == 204

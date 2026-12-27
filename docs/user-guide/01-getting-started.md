@@ -410,7 +410,7 @@ The upgrade can disable codes even on reprints. A rollback leaves them disabled.
 Search the [audit log](14-admin-console.md#audit-logs) for `invoice_link.legacy_retired`
 to find invoices that may need [replacement PDFs](09-invoice-management.md#revoking-a-link).
 
-> **Credential-provenance upgrade:** when upgrading across `accounts.0028`/`0029`,
+> **Authentication upgrades** crossing `accounts.0028`/`0029` or `accounts.0033` must
 > use the [maintenance rollout](../credential-provenance-upgrade.md) instead of
 > the ordinary restart commands below. Old and new authentication workers must not overlap.
 
@@ -599,7 +599,7 @@ chart).
 
 4. [Create the first admin account](#creating-the-first-admin-account).
 
-For an existing installation crossing the credential-provenance boundary, follow
+For upgrades across `accounts.0028`/`0029` or `accounts.0033`, follow
 the [maintenance rollout](../credential-provenance-upgrade.md); a normal rolling
 Helm upgrade is insufficient.
 
@@ -752,9 +752,14 @@ pages look the same, just without data.
 1. Navigate to http://localhost:8080 (or your instance's `https://` URL)
 2. Sign in with your email address and password. If you forgot your password, select [**Forgot your password?**](12-troubleshooting.md#forgot-password).
 3. Managers land on **Overview** and participants on their personal dashboard.
-   Unlinked guest accounts see an explanation and a link to **Account settings**.
+   Self-registrants without a community can set up their ZEV. Other unlinked accounts see a link to **Account settings**.
 
 ![Login page](screenshots/01-login.png)
+
+A temporary password expires 24 hours after the account was created. Complete
+any two-factor challenge and choose a different password before opening your
+account or community. If the password expires, [request a reset link](12-troubleshooting.md#forgot-password).
+You can also sign out during setup.
 
 To set up your own community, select **Create account** if
 [self-registration](02-zev-setup.md#option-a-self-registration) is enabled.

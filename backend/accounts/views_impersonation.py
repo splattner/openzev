@@ -11,11 +11,11 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
-from rest_framework_simplejwt.tokens import RefreshToken
 
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
 
+from .authentication import CookieJWTAuthentication
 from .cookies import (
     ACCESS_COOKIE,
     ADMIN_ACCESS_COOKIE,
@@ -24,7 +24,7 @@ from .cookies import (
     clear_auth_cookies,
     set_auth_cookies,
 )
-from .jwt_utils import IMPERSONATOR_CLAIM, add_custom_claims, impersonator_of
+from .jwt_utils import IMPERSONATOR_SESSION_CLAIM, SESSION_CLAIM, impersonator_of, make_jwt_for_user
 from .models import User
 from .permissions import IsAdmin
 from .serializers import UserSerializer
@@ -113,9 +113,7 @@ class ImpersonateParticipantView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        refresh = RefreshToken.for_user(target_user)
-        add_custom_claims(refresh, target_user)
-        refresh[IMPERSONATOR_CLAIM] = request.user.id
+        tokens = make_jwt_for_user(target_user, impersonator=(request.user.pk, request.user.session_version))
 
         _record(
             request,
@@ -146,8 +144,13 @@ class ImpersonateParticipantView(APIView):
                 access_cookie=ADMIN_ACCESS_COOKIE,
                 refresh_cookie=ADMIN_REFRESH_COOKIE,
             )
-        set_auth_cookies(request, response, access=str(refresh.access_token), refresh=str(refresh))
+        set_auth_cookies(request, response, **tokens)
         return response
+
+
+class StopImpersonationAuthentication(CookieJWTAuthentication):
+    # Allow only this endpoint to clean up a stale impersonation.
+    ending_impersonation = True
 
 
 class StopImpersonationView(APIView):
@@ -158,6 +161,7 @@ class StopImpersonationView(APIView):
     If restoration fails, clear browser auth cookies without revoking sessions.
     """
 
+    authentication_classes = [StopImpersonationAuthentication]
     permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
@@ -171,7 +175,8 @@ class StopImpersonationView(APIView):
         admin_refresh = request.COOKIES.get(ADMIN_REFRESH_COOKIE, "")
         try:
             token = validate_refresh_token(admin_refresh)
-            if str(token[jwt_settings.USER_ID_CLAIM]) != str(impersonator_id) or impersonator_of(token):
+            if (str(token[jwt_settings.USER_ID_CLAIM]) != str(impersonator_id) or impersonator_of(token)
+                    or token.get(SESSION_CLAIM, 0) != request.auth.get(IMPERSONATOR_SESSION_CLAIM)):
                 raise TokenError("The parked session does not belong to this impersonation.")
             serializer = TokenRefreshSerializer(data={"refresh": admin_refresh})
             serializer.is_valid(raise_exception=True)

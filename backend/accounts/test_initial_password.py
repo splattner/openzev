@@ -8,15 +8,21 @@ from django.core.exceptions import ValidationError
 from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
 
-from testing.helpers import authenticate, make_user
+from analytics.testing import enable_tokens
+from audit.models import AuditEvent
+from testing.helpers import authenticate, create_managed_zev, make_user
 from testing.migrations import MigrationTestCase
 from testing.passkeys import ORIGIN, RP_ID, SoftAuthenticator, register_passkey, sign_in_with
+from zev.models import Zev
+from zev.services import has_independent_login_credentials
 
-from . import magic_links, mfa, password_reset
-from .jwt_utils import make_jwt_for_user
+from . import email_change, magic_links, mfa, password_reset
+from .jwt_utils import IMPERSONATOR_CLAIM, SESSION_CLAIM, make_jwt_for_user
 from .models import AppSettings, EmailVerificationToken, OAuthExchangeCode, User, UserRole
 from .passwords import recover_password
+from .session_revocation import revoke_sessions
 from .test_api_keys import create_api_key
 
 AUTH = "/api/v1/auth/"
@@ -72,7 +78,10 @@ class InitialPasswordTests(TestCase):
             "old_password": TEMPORARY, "new_password": "5678",
         }).data)
 
+    @override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                                          "LOCATION": "pending-admin-refusals"}})
     def test_pending_admin_cookie_and_bearer_have_no_business_or_credential_access(self):
+        enable_tokens()
         self.assertEqual(self.login().status_code, 200)
         bearer = APIClient()
         bearer.credentials(HTTP_AUTHORIZATION="Bearer " + self.client.cookies["openzev_access"].value)
@@ -98,6 +107,8 @@ class InitialPasswordTests(TestCase):
                     self.assertEqual(response.status_code, 403)
                     self.assertEqual(response.data["code"], "initial_password_required")
         self.assertFalse(self.user.api_keys.exists())
+        denied = AuditEvent.objects.filter(action_type="auth.initial_password_required", status="denied")
+        self.assertCountEqual([event.metadata_json["method"] for event in denied], ["GET", "POST"])
         self.assertEqual(self.client.post(AUTH + "logout/").status_code, 200)
         self.assertEqual(bearer.get(ME).status_code, 401)
 
@@ -153,7 +164,11 @@ class InitialPasswordTests(TestCase):
         self.assertEqual(self.client.post(REFRESH).status_code, 200)
         self.assertEqual(self.client.post(ME + "sessions/revoke/").status_code, 200)
         self.user.refresh_from_db()
+        legacy = APIClient()
+        legacy.credentials(HTTP_AUTHORIZATION="Bearer " + make_jwt_for_user(self.user)["access"])
         with patch("django.utils.timezone.now", return_value=expiry):
+            self.assertFalse(has_independent_login_credentials(self.user))
+            self.assertEqual(legacy.post(SET, {"new_password": CHOSEN}).status_code, 401)
             self.assertEqual(self.client.post(SET, {"new_password": CHOSEN}).status_code, 401)
             self.assertEqual(self.client.post(REFRESH).status_code, 401)
             self.assertEqual(self.login().data["code"], "invalid_credentials")
@@ -210,6 +225,51 @@ class InitialPasswordTests(TestCase):
         for url in (SET, ME + "reset-password/"):
             self.assertEqual(self.client.post(url, {"new_password": TEMPORARY}).status_code, 400)
         self.assertEqual(self.client.post(SET, {"new_password": CHOSEN}).status_code, 200)
+
+    def test_preexisting_email_change_is_refused_even_without_a_cookie(self):
+        user = make_user("old_address")
+        token = email_change.issue_token(user, "new@example.com")
+        User.objects.filter(pk=user.pk).update(must_change_password=True)
+        response = self.client.post(AUTH + "confirm-email-change/", {"token": token})
+        self.assertEqual(response.status_code, 400)
+        user.refresh_from_db()
+        self.assertEqual(user.email, "old_address@example.com")
+
+    def test_reactivated_invitation_revokes_old_sessions_before_the_mfa_challenge(self):
+        user = User.objects.create_user(username="returning", independent_login_required=True)
+        old = APIClient()
+        authenticate(old, user)
+        User.objects.filter(pk=user.pk).update(is_active=False)
+        token = EmailVerificationToken.objects.create(
+            user=user, token="returning", purpose=EmailVerificationToken.Purpose.INVITATION,
+        )
+        with patch("accounts.mfa.requires_challenge", return_value=True):
+            response = self.client.post(AUTH + "verify-email/", {"token": token.token})
+        self.assertTrue(response.data["mfa_required"])
+        self.assertEqual(old.post(SET, {"new_password": CHOSEN}).status_code, 401)
+        self.assertEqual(self.client.get(ME).status_code, 401)
+
+    def test_impersonation_requires_a_current_nonpending_admin_for_access_and_refresh(self):
+        admin = make_user("issuer", UserRole.ADMIN)
+        target = make_user("impersonated")
+        create_managed_zev(name="Impersonated community", owner=target)
+        authenticate(self.client, admin)
+        response = self.client.post(f"{AUTH}users/{target.pk}/impersonate/")
+        self.assertEqual(response.status_code, 200)
+        self.client.credentials()
+        self.assertEqual(self.client.get(ZEVS).status_code, 200)
+        User.objects.filter(pk=admin.pk).update(must_change_password=True)
+        self.assertEqual(self.client.get(ZEVS).status_code, 401)
+        self.assertEqual(self.client.post(REFRESH).status_code, 401)
+        revoke_sessions(admin)
+        User.objects.filter(pk=admin.pk).update(must_change_password=False)
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + response.cookies["openzev_access"].value)
+        self.assertEqual(self.client.get(ZEVS).status_code, 401)
+        legacy = RefreshToken.for_user(target)
+        legacy[SESSION_CLAIM] = target.session_version
+        legacy[IMPERSONATOR_CLAIM] = admin.pk
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + str(legacy.access_token))
+        self.assertEqual(self.client.get(ZEVS).status_code, 401)
 
     def test_staff_creation_requires_email_only_when_issuing_a_password(self):
         request = RequestFactory().get("/admin/")
@@ -276,22 +336,38 @@ class InitialPasswordTests(TestCase):
 
 class InitialPasswordMigrationTests(MigrationTestCase):
     def test_only_existing_pending_passwords_gain_a_deadline_and_lose_old_sessions(self):
-        old = self.migrate([("accounts", "0032_appsettings_map_and_privacy")])
+        zev = Zev.objects.create(name="Existing community")
+        old = self.migrate([
+            ("accounts", "0032_appsettings_map_and_privacy"),
+            ("analytics", "0001_initial"), ("tariffs", "0025_price_feed_token"),
+        ])
         Users = old.get_model("accounts", "User").objects
         joined = timezone.now() - timedelta(days=30)
         pending = Users.create(username="pending", date_joined=joined, password=make_password(TEMPORARY),
                                must_change_password=True)
+        old.get_model("accounts", "ApiKey").objects.create(user=pending, prefix="legacy", hashed_key="unused")
         Codes = old.get_model("accounts", "OAuthExchangeCode").objects
         Codes.create(user=pending, code="pending-exchange")
         Users.create(username="verified", password=make_password(None), must_change_password=True)
-        Users.create(username="established", password=make_password(CHOSEN))
+        established = Users.create(username="established", password=make_password(CHOSEN))
+        token_models = (("analytics", "AnalyticsToken"), ("tariffs", "PriceFeedToken"))
+        for model in token_models:
+            for owner in (pending, established):
+                old.get_model(*model).objects.create(
+                    created_by_id=owner.pk, zev_id=zev.pk, name=owner.username, prefix=owner.username, hashed_key="unused",
+                )
         new = self.migrate([("accounts", "0033_initial_password_deadline")])
         users = new.get_model("accounts", "User").objects
         issued = users.get(pk=pending.pk)
         self.assertEqual(issued.initial_password_hash, pending.password)
         self.assertEqual(issued.temporary_password_expires_at, joined + timedelta(hours=24))
         self.assertEqual(issued.session_version, 1)
+        self.assertIsNotNone(new.get_model("accounts", "ApiKey").objects.get(prefix="legacy").revoked_at)
         self.assertFalse(new.get_model("accounts", "OAuthExchangeCode").objects.filter(user_id=pending.pk).exists())
+        for model in token_models:
+            tokens = new.get_model(*model).objects
+            self.assertIsNotNone(tokens.get(created_by_id=pending.pk).revoked_at)
+            self.assertIsNone(tokens.get(created_by_id=established.pk).revoked_at)
         for name in ("verified", "established"):
             untouched = users.get(username=name)
             self.assertEqual(untouched.session_version, 0)

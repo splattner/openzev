@@ -513,6 +513,14 @@ See [team access](2026-12-access-teams.md) for actions and visibility.
 reading `request.auth` while authentication is still running. The impersonated account remains
 the actor; explicit caller attribution is preserved. Ordinary sessions and API keys add no marker.
 Both account and external credential refusals record `auth.impersonation.refused` (`DENIED`).
+The initial password gate records `auth.initial_password_required` (`DENIED`) with
+the method and URL name. To limit writes before request throttling, the cache
+admits the first event per minute for each account, session version and read/write
+category. If the cache is unavailable each refusal is recorded. This covers
+authentication refusals. A subsequent locked credential recheck can reject a
+stale credential with 401 and roll back the write without a gate event.
+An expired temporary password uses the ordinary
+`auth.login_failed` event.
 
 Mixin-driven events (`AuditedUpdateMixin`, `AuditedCreateDestroyMixin` in
 `backend/audit/mixins.py`) run the model write and the audit insert inside

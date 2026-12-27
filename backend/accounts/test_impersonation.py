@@ -371,8 +371,8 @@ class StopImpersonationTests(TestCase):
         admin = make_user("stop_original", UserRole.ADMIN)
         other = make_user("stop_other", UserRole.ADMIN)
         target = make_user("stop_target", UserRole.USER)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(target, impersonated_by=admin.pk)['access']}")
-        for tokens in (make_jwt_for_user(other), make_jwt_for_user(admin, impersonated_by=other.pk)):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(target, impersonator=(admin.pk, admin.session_version))['access']}")
+        for tokens in (make_jwt_for_user(other), make_jwt_for_user(admin, impersonator=(other.pk, other.session_version))):
             with self.subTest(refresh=tokens["refresh"]):
                 self.client.cookies[ADMIN_REFRESH_COOKIE] = tokens["refresh"]
                 with patch("accounts.views_impersonation.TokenRefreshSerializer") as serializer:
@@ -464,7 +464,7 @@ class ImpersonationCredentialIssuerTests(TestCase):
 
     def impersonating(self):
         client = APIClient()
-        token = make_jwt_for_user(self.target, impersonated_by=self.admin.pk)["access"]
+        token = make_jwt_for_user(self.target, impersonator=(self.admin.pk, self.admin.session_version))["access"]
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
         return client
 
