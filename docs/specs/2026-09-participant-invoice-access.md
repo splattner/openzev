@@ -490,8 +490,8 @@ paying the wrong thing is the only failure here that costs money.
 - `invoiceRequest` uses Fetch with the bearer header, omits session cookies
   and referrers, and disables redirects and HTTP caching. Each PDF button
   press fetches a fresh blob. `downloadBlob` revokes the temporary object URL
-  after the click. Discard late downloads after leaving the visit. Replace
-  controls and path separators in the download name. A failed download
+  after the click. Discard late downloads after leaving the visit. Strip
+  controls and replace path separators with underscores in the download name. A failed download
   shows a translated error.
 - Renders: ZEV name, participant name, period, status, line items grouped by
   category, total, and a PDF download when `has_pdf` is true.

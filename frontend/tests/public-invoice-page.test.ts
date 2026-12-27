@@ -210,7 +210,7 @@ describe('PublicInvoicePage rendering', () => {
         const { container, unmount } = await renderPage()
         const button = container.querySelector<HTMLButtonElement>('footer button')!
         await act(async () => button.click())
-        expect(save).toHaveBeenCalledWith(blob, 'INV"_old__.pdf')
+        expect(save).toHaveBeenCalledWith(blob, 'INV"_old.pdf')
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
         await act(async () => button.click())
         expect(fetchPublicInvoicePdf).toHaveBeenCalledTimes(2)

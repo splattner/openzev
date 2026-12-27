@@ -89,9 +89,10 @@ export function PublicInvoicePage() {
             if (!current() || !data?.has_pdf) return
             const blob = await fetchPublicInvoicePdf(prefix, secret)
             if (!current()) return
-            const number = Array.from(data.invoice_number, char =>
-                char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127 || '/\\'.includes(char) ? '_' : char,
-            ).join('')
+            // Match the server's sanitize_filename for legacy invoice numbers.
+            const number = Array.from(data.invoice_number)
+                .filter(char => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127)
+                .join('').replaceAll('/', '_').replaceAll('\\', '_')
             downloadBlob(blob, `${number}.pdf`)
         },
         gcTime: 0,
