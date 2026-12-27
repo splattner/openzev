@@ -15,7 +15,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User, UserRole
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
-from testing.helpers import authenticate as auth, make_user, create_managed_zev
+from testing.helpers import authenticate as auth, create_managed_zev, invalidate_during_grant_lookup, make_user
 
 from . import onboarding
 from invoices.models import EmailTemplate
@@ -278,8 +278,25 @@ class OnboardingConsumeViewTests(TestCase):
             self.CONSUME_URL, {"prefix": self.token.prefix, "s": self.token.secret}, format="json",
         )
 
-        event = AuditEvent.objects.filter(action_type="participant_onboarding.consumed").latest("created_at")
+        event = AuditEvent.objects.get(action_type="participant_onboarding.consumed")
         self.assertEqual(event.source, AuditEventSource.ONBOARDING_LINK)
+
+    def test_onboarding_is_audited_on_cache_invalidation(self):
+        with invalidate_during_grant_lookup():
+            response = self.client.post(
+                self.CONSUME_URL, {"prefix": self.token.prefix, "s": self.token.secret}, format="json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("openzev_access", response.cookies)
+        self.participant.refresh_from_db()
+        self.assertIsNotNone(self.participant.user_id)
+        event = AuditEvent.objects.get(action_type="participant_onboarding.consumed")
+        self.assertEqual(event.actor_user_id, self.participant.user_id)
+        self.assertEqual(event.zev_id, self.zev.pk)
+        self.assertEqual(event.status, AuditEventStatus.SUCCESS)
+        self.assertEqual(event.source, AuditEventSource.ONBOARDING_LINK)
+        self.assertNotIn("via_teams", event.metadata_json)
 
     def test_stamps_last_login(self):
         self.client.post(self.CONSUME_URL, {"prefix": self.token.prefix, "s": self.token.secret}, format="json")

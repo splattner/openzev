@@ -80,16 +80,20 @@ def audit_teams(user, zev):
         return []
     memo = getattr(user, _CACHE_ATTR, {})
     if "via_teams" not in memo or memo["day"] != _today():
-        _grant_sets(user)
-        memo = _memo(user)
+        # Re-reading the cache can discard the team paths just loaded.
+        memo = _grant_memo(user)
     return memo["via_teams"].get(_zev_id(zev), [])
 
 
 def _grant_sets(user) -> tuple[frozenset, frozenset]:
+    return _grant_memo(user)["grants"]
+
+
+def _grant_memo(user) -> dict:
     memo = _memo(user)
     if "grants" not in memo:
         managed, viewable = set(), set()
-        sources = memo["via_teams"] = {}
+        sources = {}
         rows = active_on(_grants_for(user), memo["day"]).values_list("zev_id", "role", "team_id", "team__name")
         for zev_id, role, team_id, name in rows:
             if team_id:
@@ -103,8 +107,9 @@ def _grant_sets(user) -> tuple[frozenset, frozenset]:
             if row.via_team:
                 team = row.party.team
                 sources.setdefault(row.zev_id, []).append(_team_source(team.pk, team.name, ZevAccessRole.MANAGER, row.role))
+        memo["via_teams"] = sources
         memo["grants"] = (frozenset(managed), frozenset(viewable))
-    return memo["grants"]
+    return memo
 
 
 def _party_of_account_q(user, prefix: str = "") -> Q:

@@ -548,6 +548,7 @@ phase 2 — see `2026-03-community-and-access.md` §7.1a).
 
 `zev/test_onboarding.py` covers token creation, reuse, expiry, revocation, public
 consumption, audit source, unlinking and onboarding-status transitions.
+For participant-only sign-in, the audit records the account and ZEV without `via_teams`.
 `OwnLoginLinkTests` checks that independent accounts cannot receive or consume
 participant links, while participant-only accounts can still sign in.
 

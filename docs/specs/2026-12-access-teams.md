@@ -60,11 +60,11 @@ use non-editable UUID primary keys with uuid4 defaults.
 | `ZevAccessGrant` | Nullable user FK and nullable team FK, both CASCADE and both named `zev_grants` in reverse. Database XOR and one open row per ZEV per user or team. Recipient and ZEV immutable. Existing roles, inclusive Swiss dates, revoke and change semantics apply to both. |
 | `Party` | Optional `team` FK SET_NULL (`parties`), database check requires `kind=organisation` when populated. Own login and participation links remain independent. |
 
-`zev.access._grant_sets` reads direct grants and grants through membership,
-then current managing roles through a party login, participation or team.
-Use the union, with manager winning over viewer. The memo holds the day,
-generation and per-ZEV team sources. Saves and deletes of teams and
-memberships invalidate it along with the existing senders. Participation, former-participant and default-deny write scopes stay
+Access checks combine direct and team grants with current managing roles
+through a party login, participation or team. Manager takes precedence
+over viewer. The memo holds the day, generation and per-ZEV team sources.
+Saving or deleting a team or membership also invalidates the memo.
+Participation, former-participant and default-deny write scopes stay
 unchanged. `party_accounts` still selects only individual logins for an email
 grant. `role_managers` also includes the linked team's accounts.
 `has_manager` counts active users only, including members, across both paths.
@@ -172,6 +172,8 @@ Grant events retain `zev_access.*` and carry team identity. Team deletion
 records revocation of each unended grant in the same transaction. Role assignment
 carries `manager_team`. ZEV events preserve the actor and applicable
 `via_teams` at authorization, including overlapping grants and self-revocation.
+If the cache generation or Swiss date changes during lookup, the audit
+keeps the paths it loaded. The next grant check revalidates access.
 The standard audit limit retains 20 paths and an omitted-count marker.
 
 Manager notifications include current members once per account. Transfer
@@ -232,9 +234,9 @@ Do not reset permanent independent-login protection.
 ## 9. Verification
 
 `zev/test_teams.py` exercises database constraints, visibility, independent
-administration, union, revocation, audit rollback, party roles, invitations,
-notices, self-removal, disabled communities, consent and participant protection.
-PostgreSQL tests cover team deletion
+administration, union, revocation, audit attribution and rollback, party roles,
+invitations, notices, self-removal, disabled communities, consent and participant
+protection. PostgreSQL tests cover team deletion
 versus direct revocation, relationship discovery during roster removal
 and authority lost while waiting. The migration regression preserves
 manager and viewer grants across the schema upgrade. Backup tests cover full round trip, live
