@@ -545,6 +545,12 @@ wieder gültig machen.
 
 #### Weitere Voraussetzungen für das Upgrade
 
+**Beim Umstieg auf die neuen Links** aktualisieren Sie Frontend, API und alle Worker
+gemeinsam. Leiten Sie den Header `Authorization` weiter. Leeren Sie den Cache für Einstiegsseiten
+und öffentliche API-Antworten und laden Sie offene Tabs neu. Alte QR-Codes bleiben gültig.
+Bereits zugestellte PDFs behalten ihren QR-Code. Damit auch neue Links funktionieren, wechseln
+Sie nur auf Versionen zurück, die Links mit `#` und die zugehörigen API-Anfragen unterstützen.
+
 **Der Produktivbetrieb erfordert PostgreSQL.** Setzen Sie bei `DEBUG=False` `DATABASE_URL` vor dem
 Upgrade auf eine `postgres://`- oder `postgresql://`-URL. Compose setzt dies automatisch. Bei Helm
 verwenden Sie `database.url` oder das bestehende Datenbank-Secret. Beide Anwendungs-Images enthalten

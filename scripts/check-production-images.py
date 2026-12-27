@@ -505,11 +505,10 @@ def main():
                 elif component == "fullstack":
                     check_impersonation(name, name, "")
                 for resource in ("", "pdf/", "charts/"):
-                    # request_id also sends the canary as a bearer credential.
-                    assert request(name, f"/api/v1/public/invoices/prefix/{resource}",
-                                   request_id=str(uuid.uuid4()))[0] == 404
-                assert request(name, "/api/v1/public/magic-link/consume/",
-                               body=json.dumps({"token": CANARY}).encode())[0] == 400
+                    check_private_response(name, f"/api/v1/public/invoices/prefix/{resource}", 404,
+                                           extra_headers={"Authorization": f"Bearer {CANARY}"})
+                check_private_response(name, "/api/v1/public/magic-link/request/", 202,
+                                       body=json.dumps({"prefix": "prefix", "s": CANARY}).encode())
                 key = str(uuid.uuid4())
                 access_ids[key] = containers[0] if component == "compose" else name
                 check_private_response(name, f"/api/missing/{CANARY}/?secret={CANARY}", 404,
@@ -602,6 +601,10 @@ def main():
         wait_for(proxy, "/", 200)
         for name in (proxy, compose):
             wait_for(name, f"/api/v1/public/invoices/prefix/?s={CANARY}", 502)
+            check_browser_headers(check_private_response(
+                name, "/api/v1/public/invoices/prefix/pdf/", 502,
+                extra_headers={"Authorization": f"Bearer {CANARY}"},
+            ))
             check_browser_headers(check_private_response(name, f"/api/v1/auth/token/?s={CANARY}", 502, referer=True))
         for path in IMPORT_PATHS:
             check_browser_headers(check_private_response(proxy, path, 502))

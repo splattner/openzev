@@ -556,6 +556,12 @@ negli eventi delle loro comunità. Le esportazioni del registro omettono gli IP.
 automatica li cancella dopo `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS` giorni (365 per
 impostazione predefinita, 0 per conservarli).
 
+**Quando passa ai nuovi link**, aggiorni insieme frontend, API e tutti i worker. Inoltri
+l’intestazione `Authorization`. Escluda le pagine di accesso e le risposte API pubbliche dalle
+cache condivise, elimini le copie già salvate e ricarichi le schede aperte. I vecchi codici QR
+restano validi e i PDF già consegnati conservano il proprio codice. Per mantenere validi i nuovi
+link, torni solo a versioni che supportano i link con `#` e le relative richieste API.
+
 **In produzione è necessario PostgreSQL.** Con `DEBUG=False`, prima di aggiornare imposti
 `DATABASE_URL` su un URL `postgres://` o `postgresql://`. Compose lo fa automaticamente. Con Helm
 usi `database.url` o il Secret esistente della banca dati. Nessuna delle due immagini

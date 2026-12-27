@@ -743,7 +743,7 @@ They also cover retry focus, reconnect, throttling and revocation during concurr
 
 The [image smoke check](../../scripts/check-production-images.py) uses a
 dummy marker in the Authorization header for all three invoice GETs, in a
-sign-in exchange body, on legacy page requests and on public API upstream errors. It
+sign-in link request body, on legacy page requests and on public API upstream errors. It
 checks that the marker stays out of container logs. External proxies and
 telemetry still need the deployment check in §9.1.
 
