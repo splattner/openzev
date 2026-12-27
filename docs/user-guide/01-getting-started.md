@@ -123,7 +123,8 @@ Fill in every value. The examples below assume the instance is reached at
 | `BACKUP_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts backup archives. In production, openZEV refuses to create backups without a key unless you explicitly set `BACKUP_REQUIRE_ENCRYPTION=False` to allow unencrypted backups. See [Backups](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(optional, a Fernet key as for `MFA_ENCRYPTION_KEYS`)* | Encrypts the API keys participants enter to connect Solar Manager. Setting it also switches the [own energy data](20-energy-data.md) feature on (an admin can still switch it off); without it only push and file sources work |
 
-**OAuth upgrades:** new accounts need `email_verified: true` unless an admin
+Before **OAuth upgrades**, check that your provider supports PKCE with `S256`.
+New accounts need `email_verified: true` unless an admin
 enables **Allow missing email-verification claim** for a trusted provider that
 omits it. Review the [OAuth upgrade requirements](14-admin-console.md#oauth)
 before upgrading an existing deployment.

@@ -66,6 +66,7 @@ This directory captures key architectural decisions for openZEV.
 - [0060: Separate SDAT custody, tenant delivery and consumption](0060-private-sdat-reception.md)
 - [0061: Price local energy from the allocation pool](0061-supply-demand-local-pricing.md) (proposed)
 - [0062: One spendable balance per shared bank credit](0062-shared-bank-credits.md)
+- [0067: Bind OAuth authorization codes to one browser transaction with S256 PKCE](0067-oauth-s256-pkce.md)
 - [0069: Verify the client address across the trusted proxy chain](0069-trusted-proxy-chain.md)
 - [0074: Evaluate security alerts outside the application](0074-security-alerting.md)
 

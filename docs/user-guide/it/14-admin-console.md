@@ -189,6 +189,14 @@ OAuth**.
 - **Scope** — ambiti OIDC separati da spazi (valore predefinito `openid email profile`).
 - **Abilitato** — attiva o disattiva il fornitore.
 
+Per l’accesso e il collegamento degli account openZEV usa PKCE con `S256`.
+Verifichi che il fornitore controlli il codice di verifica per ogni richiesta
+con una challenge. Un accesso riuscito non basta a confermarlo.
+
+Aggiorni insieme tutte le istanze del backend prima di rendere PKCE
+obbligatorio per il client. Ripeta gli accessi e i collegamenti interrotti.
+Se torna a una versione precedente, l’obbligo di usare PKCE può impedire l’accesso.
+
 Per impostazione predefinita, per creare un account o associarne uno esistente in base
 all’indirizzo e-mail occorre che il fornitore restituisca `email_verified: true`. Se un fornitore
 attendibile verifica la titolarità dell’indirizzo ma omette questo campo, **Consenti l’assenza

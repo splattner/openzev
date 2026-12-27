@@ -124,7 +124,8 @@ sull’interfaccia di loopback (`127.0.0.1:8080`) per un proxy TLS sullo stesso 
 | `BACKUP_ENCRYPTION_KEYS` | *(da generare, si veda sotto)* | Cifra gli archivi di backup. In produzione, senza chiave openZEV crea backup solo se ha autorizzato esplicitamente i backup non cifrati con `BACKUP_REQUIRE_ENCRYPTION=False`. Consulti [Backup](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(facoltativa, una chiave Fernet come per `MFA_ENCRYPTION_KEYS`)* | Cifra le chiavi API inserite dai partecipanti per collegare Solar Manager. Attiva anche la funzione [Dati energetici personali](20-energy-data.md), che un amministratore può comunque disattivare. Senza questa chiave funzionano solo le fonti push e i file. |
 
-**Aggiornamenti OAuth:** Per i nuovi account è necessario `email_verified: true`, salvo se un
+Prima di un **aggiornamento OAuth**, verifichi che il fornitore supporti PKCE con `S256`.
+Per i nuovi account è necessario `email_verified: true`, salvo se un
 amministratore abilita **Consenti l’assenza dell’indicazione di verifica e-mail** per un fornitore
 di fiducia che omette il campo. Prima di aggiornare un’installazione esistente, consulti i
 [requisiti per l’aggiornamento di OAuth](14-admin-console.md#oauth).

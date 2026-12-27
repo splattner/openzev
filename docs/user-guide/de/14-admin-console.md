@@ -177,6 +177,21 @@ Konfigurieren Sie externe OAuth-Anmeldeanbieter unter **Plattform → Einstellun
 - **Scope** — Leerzeichengetrennte OIDC-Scopes (Standard: `openid email profile`)
 - **Aktiv** — Schalter zum Aktivieren oder Deaktivieren des Anbieters
 
+**Prüfen Sie vor der Aktivierung und vor einem Upgrade die PKCE-Unterstützung.**
+Anmeldung und Kontoverknüpfung verwenden `S256`. Prüfen Sie die Dokumentation
+des Anbieters oder suchen Sie in seinen Metadaten unter
+`code_challenge_methods_supported` nach `S256`. Stellen Sie sicher, dass der
+Anbieter diese Methode für Ihren Client erzwingt. Eine erfolgreiche Anmeldung
+allein belegt das nicht, da manche Anbieter unbekannte Parameter ignorieren.
+Lassen Sie die PKCE-Parameter in den Endpunkt-URLs weg. openZEV erzeugt sie für
+jeden Versuch neu und wiederholt die Anfrage weder mit `plain` noch ohne PKCE.
+
+Aktualisieren Sie alle Backend-Instanzen gleichzeitig und verwenden Sie überall
+denselben `SECRET_KEY`. Starten Sie unterbrochene Anmeldungen und
+Kontoverknüpfungen erneut. Nach der Rückkehr zu einer Version ohne PKCE kann
+die Anmeldung scheitern, wenn der Anbieter PKCE voraussetzt. Halten Sie eine
+alternative Anmeldemöglichkeit für ein Administratorkonto bereit.
+
 Neue Konten und E-Mail-basierte Kontozuordnungen verlangen standardmässig `email_verified: true`. **Fehlende
 E-Mail-Verifizierungsangabe zulassen** erlaubt neue Konten, wenn ein vertrauenswürdiger Anbieter den
 E-Mail-Besitz prüft, den Claim aber weglässt. Lassen Sie die Option aus, sofern dies nicht gesichert

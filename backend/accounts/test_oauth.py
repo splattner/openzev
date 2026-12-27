@@ -3,6 +3,8 @@
 Stub transport and public DNS separately so address validation still runs.
 """
 
+import base64
+import hashlib
 import io
 import json
 import socket
@@ -12,6 +14,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from unittest import skipUnless
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -35,6 +38,7 @@ from .models import (
     User,
     UserRole,
 )
+from .views_oauth import _browser_binding, _pkce_challenge
 
 FRONTEND = "http://localhost:5173"
 PROVIDERS_PUBLIC = "/api/v1/auth/oauth/providers/"
@@ -108,7 +112,7 @@ class OAuthEndpointSafetyTests(SimpleTestCase):
         from .views_oauth import _exchange_code_for_tokens, _fetch_user_info
 
         if endpoint == "token_url":
-            return _exchange_code_for_tokens(self.provider, "code", "https://app.example/callback")
+            return _exchange_code_for_tokens(self.provider, "code", "https://app.example/callback", "v" * 43)
         return _fetch_user_info(self.provider, "access-token")
 
     @override_settings(DEBUG=False, OAUTH_ALLOW_PRIVATE_HOSTS=False)
@@ -135,6 +139,7 @@ class OAuthEndpointSafetyTests(SimpleTestCase):
                 if endpoint == "token_url":
                     self.assertTrue(request.startswith(b"POST /token "))
                     self.assertIn(b"client_secret=secret", request)
+                    self.assertIn(b"code_verifier=" + b"v" * 43, request)
                 else:
                     self.assertTrue(request.startswith(b"GET /userinfo "))
                     self.assertIn(b"Authorization: Bearer access-token\r\n", request)
@@ -199,6 +204,13 @@ class OAuthEndpointSafetyTests(SimpleTestCase):
                 sockets[0].connect.assert_called_once_with(("93.184.216.34", 443))
                 tls.assert_called_once()
 
+    def test_token_url_cannot_override_the_verifier(self):
+        self.provider.token_url += "?tenant=one&code%5Fverifier="
+        with patch("accounts.views_oauth._open_oauth_json") as send:
+            with self.assertRaisesRegex(ValueError, "code verifier"):
+                self._call("token_url")
+        send.assert_not_called()
+
     def test_non_object_json_is_refused(self):
         for endpoint in ("token_url", "userinfo_url"):
             for value in ([], None, "profile", 42):
@@ -235,7 +247,7 @@ class OAuthTestCase(TestCase):
         row = OAuthState.objects.create(
             state=state, provider=self.provider, user=user,
             session_version=user.session_version if user else None,
-            binding=hash_secret(binding),
+            binding=_browser_binding(self.provider, state, binding),
         )
         self.client.cookies[OAUTH_BINDING_COOKIE] = binding
         return row
@@ -306,6 +318,169 @@ class InitiateTests(OAuthTestCase):
         self.assertEqual(self.client.post("/api/v1/auth/oauth/login/switched-off/").status_code, 404)
 
 
+class OAuthPkceTests(OAuthTestCase):
+    def initiate(self, flow="login"):
+        response = self.client.post(f"/api/v1/auth/oauth/{flow}/{self.provider.name}/", {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        params = parse_qs(urlsplit(response.data["redirect_url"]).query, keep_blank_values=True)
+        self.assertEqual(params["code_challenge_method"], ["S256"])
+        self.assertNotIn("code_verifier", {key.lower() for key in params})
+        challenge, = params["code_challenge"]
+        self.assertRegex(challenge, r"^[A-Za-z0-9_-]{43}$")
+        return response, params
+
+    def test_rfc_7636_appendix_b(self):
+        self.assertEqual(
+            _pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        )
+
+    def assert_token_request(self, token, params, code):
+        self.assertEqual(token.full_url, self.provider.token_url)
+        self.assertEqual(token.get_method(), "POST")
+        self.assertEqual(token.get_header("Content-type"), "application/x-www-form-urlencoded")
+        form = parse_qs(token.data.decode(), keep_blank_values=True)
+        verifier, = form.pop("code_verifier")
+        self.assertRegex(verifier, r"^[A-Za-z0-9_-]{43}$")
+        digest = hashlib.sha256(verifier.encode("ascii")).digest()
+        self.assertEqual(params["code_challenge"], [base64.urlsafe_b64encode(digest).decode().rstrip("=")])
+        self.assertEqual(form, {
+            "grant_type": ["authorization_code"], "code": [code],
+            "client_id": params["client_id"], "redirect_uri": params["redirect_uri"],
+            "client_secret": [self.provider.client_secret],
+        })
+        return verifier
+
+    def test_login_and_link_redeem_only_their_own_s256_code(self):
+        self.provider.authorization_url += "?tenant=one&code_challenge_method=plain&code_challenge=old&Code_Verifier=old"
+        self.provider.save()
+        owner = make_user("pkce_owner")
+        SocialAccount.objects.create(provider=self.provider, user=owner, uid="login-sub")
+        linker = make_user("pkce_linker")
+        verifiers = set()
+        for flow in ("login", "link"):
+            with self.subTest(flow=flow):
+                if flow == "link":
+                    auth(self.client, linker)
+                start, params = self.initiate(flow)
+                state = OAuthState.objects.get()
+                self.assertEqual(params["tenant"], ["one"])
+                self.assertEqual(params["state"], [state.state])
+                self.assertEqual(params["client_id"], [self.provider.client_id])
+                self.assertEqual(params["redirect_uri"], [self.provider.redirect_url])
+                with patch("accounts.views_oauth._open_oauth_json", side_effect=[
+                    {"access_token": "provider-token"}, {"sub": f"{flow}-sub"},
+                ]) as provider:
+                    result = self.callback(state=state.state, code=f"{flow}-code")
+
+                token, profile = [call.args[0] for call in provider.call_args_list]
+                verifier = self.assert_token_request(token, params, f"{flow}-code")
+                self.assertNotIn(verifier, verifiers)
+                verifiers.add(verifier)
+                self.assertEqual(profile.full_url, self.provider.userinfo_url)
+                self.assertIsNone(profile.data)
+                self.assertEqual(profile.get_header("Authorization"), "Bearer provider-token")
+                for public in (start.data, start.cookies, result.url, result.cookies, state.__dict__,
+                               token.headers, profile.headers, list(AuditEvent.objects.values())):
+                    self.assertNotIn(verifier, str(public))
+                self.assertFalse(OAuthState.objects.exists())
+                if flow == "login":
+                    self.assertTrue(result.url.startswith(f"{FRONTEND}/oauth/callback?code="))
+                    self.assertEqual(OAuthExchangeCode.objects.get().user, owner)
+                else:
+                    self.assertEqual(result.url, f"{FRONTEND}/account?oauth_linked=true")
+                    self.assertEqual(SocialAccount.objects.get(uid="link-sub").user, linker)
+                    self.assertFalse(OAuthExchangeCode.objects.filter(user=linker).exists())
+
+    def test_provider_refuses_a_code_from_another_attempt_without_retry_or_disclosure(self):
+        auth(self.client, make_user("pkce_switch"))
+        for flow in ("login", "link"):
+            with self.subTest(flow=flow):
+                _, first = self.initiate(flow)
+                _, second = self.initiate(flow)
+                self.assertNotEqual(first["code_challenge"], second["code_challenge"])
+                state, = second["state"]
+
+                def reject(request):
+                    # Even an exception that echoes the whole request must stay private.
+                    raise urllib.error.HTTPError(request.full_url, 400, request.data.decode(), {}, None)
+
+                with (
+                    patch("accounts.views_oauth._open_oauth_json", side_effect=reject) as provider,
+                    self.assertLogs("accounts.views_oauth", level="ERROR") as logs,
+                ):
+                    result = self.callback(state=state, code="first-code")
+                    replay = self.callback(state=state, code="second-code")
+                provider.assert_called_once()
+                verifier = self.assert_token_request(provider.call_args.args[0], second, "first-code")
+                self.assertEqual(result.url, f"{FRONTEND}/login?oauth_error=token_exchange_failed")
+                self.assertEqual(replay.url, f"{FRONTEND}/login?oauth_error=invalid_state")
+                self.assertEqual(OAuthState.objects.get().state, first["state"][0])
+                OAuthState.objects.all().delete()
+                self.assertFalse(SocialAccount.objects.exists())
+                self.assertFalse(OAuthExchangeCode.objects.exists())
+                self.assertEqual(User.objects.count(), 1)
+                record, = logs.records
+                self.assertIsNone(record.exc_info)
+                self.assertEqual(record.exception_class, urllib.error.HTTPError)
+                for output in (logs.output, SafeFormatter("json").format(record), list(AuditEvent.objects.values())):
+                    self.assertNotIn(verifier, str(output))
+
+    def test_token_error_even_with_an_access_token_stops_before_userinfo(self):
+        _, params = self.initiate()
+        with patch("accounts.views_oauth._open_oauth_json", return_value={
+            "error": "invalid_grant", "access_token": "unexpected",
+        }) as provider:
+            result = self.callback(state=params["state"][0], code="rejected")
+        provider.assert_called_once()
+        self.assertEqual(result.url, f"{FRONTEND}/login?oauth_error=token_exchange_failed")
+        self.assertFalse(OAuthState.objects.exists())
+        self.assertFalse(User.objects.exists())
+
+    def test_legacy_browser_binding_never_redeems_even_with_the_correct_cookie(self):
+        for user in (None, make_user("pkce_legacy")):
+            with self.subTest(user=user):
+                row = self.start_state(user=user)
+                OAuthState.objects.filter(pk=row.pk).update(binding=hash_secret("browser-binding"))
+                with patch("accounts.views_oauth._exchange_code_for_tokens") as exchange:
+                    result = self.callback(state=row.state, code="legacy")
+                self.assertEqual(result.url, f"{FRONTEND}/login?oauth_error=invalid_state")
+                exchange.assert_not_called()
+                self.assertFalse(OAuthState.objects.exists())
+
+    def test_changed_provider_binding_stops_before_exchange(self):
+        for field, replacement in (
+            ("client_id", "different"), ("redirect_url", "https://app.example/new"),
+            ("token_url", "https://other.example/token"), ("userinfo_url", "https://other.example/profile"),
+            ("authorization_url", "https://other.example/auth"), ("enabled", False),
+        ):
+            with self.subTest(field=field), patch("accounts.views_oauth._exchange_code_for_tokens") as exchange:
+                _, params = self.initiate()
+                OAuthProvider.objects.filter(pk=self.provider.pk).update(**{field: replacement})
+                result = self.callback(state=params["state"][0], code="changed")
+                self.assertEqual(result.url, f"{FRONTEND}/login?oauth_error=invalid_state")
+                exchange.assert_not_called()
+                self.assertFalse(OAuthState.objects.exists())
+                self.provider.save()
+
+    def test_expired_or_rekeyed_transaction_never_reconstructs_a_verifier(self):
+        auth(self.client, make_user("pkce_expiry"))
+        for flow in ("login", "link"):
+            with self.subTest(flow=flow):
+                _, params = self.initiate(flow)
+                OAuthState.objects.update(created_at=timezone.now() - OAuthState.TTL)
+                with patch("accounts.views_oauth._pkce_verifier") as derive:
+                    result = self.callback(state=params["state"][0], code="expired")
+                self.assertEqual(result.url, f"{FRONTEND}/login?oauth_error=state_expired")
+                derive.assert_not_called()
+                _, params = self.initiate(flow)
+                with override_settings(SECRET_KEY="changed"), patch("accounts.views_oauth._pkce_verifier") as derive:
+                    result = self.callback(state=params["state"][0], code="rekeyed")
+                self.assertEqual(result.url, f"{FRONTEND}/login?oauth_error=invalid_state")
+                derive.assert_not_called()
+                self.assertFalse(OAuthState.objects.exists())
+
+
 class OAuthStateBindingTests(OAuthTestCase):
     """Callbacks must come from the browser that started the flow."""
 
@@ -333,12 +508,13 @@ class OAuthStateBindingTests(OAuthTestCase):
                 self.assertEqual(cookie["max-age"], 600)
                 self.assertEqual(bool(cookie.get("secure")), not debug)
 
-    def test_binding_is_stored_as_hash(self):
+    def test_binding_is_stored_as_a_versioned_digest(self):
         raw = self.initiate().cookies[OAUTH_BINDING_COOKIE].value
         row = OAuthState.objects.get()
 
         self.assertNotEqual(row.binding, raw)
-        self.assertEqual(row.binding, hash_secret(raw))
+        self.assertEqual(row.binding, _browser_binding(self.provider, row.state, raw))
+        self.assertNotEqual(row.binding, hash_secret(raw))
 
     def test_the_initiating_browser_completes_the_flow(self):
         self.initiate()
@@ -433,7 +609,9 @@ class OAuthStateBindingTests(OAuthTestCase):
 
         self.assertTrue(completed.url.startswith(f"{FRONTEND}/oauth/callback?code="))
         self.assertNotIn(OAUTH_BINDING_COOKIE, completed.cookies)
-        self.assertEqual(newer[0].binding, hash_secret(self.client.cookies[OAUTH_BINDING_COOKIE].value))
+        self.assertEqual(newer[0].binding, _browser_binding(
+            self.provider, newer[0].state, self.client.cookies[OAUTH_BINDING_COOKIE].value,
+        ))
         with fake_provider_http({"access_token": "at"}, self.PROFILE):
             response = self.callback(code="new-code", state=newer[0].state)
         self.assertTrue(response.url.startswith(f"{FRONTEND}/oauth/callback?code="))
@@ -445,16 +623,17 @@ class OAuthStateBindingTests(OAuthTestCase):
         other = APIClient()
         other.cookies[OAUTH_BINDING_COOKIE] = "browser-binding"
         responses = []
-        is_valid = OAuthState.is_valid
+        filter_states = OAuthState.objects.filter
 
-        with patch.object(OAuthState, "is_valid", autospec=True) as check, patch(
+        # Interrupt after the initial lookup, just before the atomic DELETE.
+        with patch.object(OAuthState.objects, "filter") as claim, patch(
             "accounts.views_oauth._exchange_code_for_tokens", return_value={"access_token": "at"},
         ) as exchange, patch("accounts.views_oauth._fetch_user_info", return_value=self.PROFILE):
-            def race(snapshot):
-                check.side_effect = is_valid
+            def race(**kwargs):
+                claim.side_effect = filter_states
                 responses.append(other.get(self.callback_url(), {"code": "other", "state": state.state}))
-                return is_valid(snapshot)
-            check.side_effect = race
+                return filter_states(**kwargs)
+            claim.side_effect = race
             refused = self.callback(code="c", state=state.state)
 
         self.assertTrue(responses[0].url.startswith(f"{FRONTEND}/oauth/callback?code="))
@@ -1605,7 +1784,7 @@ class OAuthLinkConcurrencyTests(TransactionTestCase):
         users = [make_user(f"concurrent_link_{index}") for index in range(2)]
         states = [OAuthState.objects.create(
             state=user.username, provider=provider, user=user, session_version=user.session_version,
-            binding=hash_secret(f"binding-{user.username}"),
+            binding=_browser_binding(provider, user.username, f"binding-{user.username}"),
         ) for user in users]
         original = SocialAccount.objects.get_or_create
         inserts = Barrier(2)

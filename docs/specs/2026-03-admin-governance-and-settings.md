@@ -542,6 +542,10 @@ are configured outside AppSettings and the health response.
     - Uses `fetchOAuthProviderConfigs` with query key `['oauth-provider-configs']`.
     - Displays configured providers in a table with enabled badges and compact Edit/Delete actions. Load states follow the catalogue (§10.2): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`adminSystemSettings.oauth.loadError`) with **Retry**, and an `EmptyState` titled `adminOAuth.emptyTitle` when none is configured (the **Add provider** button stays in the section header).
     - Provider create/edit uses a shared modal form; delete uses `ConfirmDialog`.
+    - Every provider must enforce [S256 PKCE](2026-10-account-creation-and-sign-in.md#57-oauth)
+      for both login and linking. The configured endpoints are static. Operators
+      verify support before enabling a provider. There is no downgrade switch or
+      automatic retry without PKCE.
     - `require_mfa_claim` and `trust_missing_email_verified` are admin-editable,
       audited switches. New accounts need `email_verified is True`, unless
       `trust_missing_email_verified` is set and the claim is absent (false,

@@ -819,7 +819,7 @@ class OAuthState(models.Model):
     TTL = timedelta(minutes=10)
 
     state = models.CharField(max_length=64, unique=True, db_index=True)
-    # SHA-256 of the browser cookie; empty legacy bindings are refused.
+    # Versioned browser and provider binding. Never store the PKCE verifier.
     binding = models.CharField(max_length=64, default="", editable=False)
     provider = models.ForeignKey(OAuthProvider, on_delete=models.CASCADE)
     # If set, this is a *link* request; the completed callback attaches the
