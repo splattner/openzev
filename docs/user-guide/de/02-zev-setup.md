@@ -9,11 +9,8 @@ Ein ZEV oder vZEV ist eine Eigenverbrauchsgemeinschaft gemäss Schweizer Energie
 - Die Energie wird fair mithilfe eines zeitstempelgenauen Zuteilungsmodells aufgeteilt
 - Die Abrechnung ist transparent und für die Gemeinschaft nachvollziehbar
 
-openZEV unterstützt den Betrieb eines oder mehrerer ZEVs mit jeweils unabhängigen:
-- Teilnehmer
-- Messpunkten
-- Tarifen
-- Abrechnungsintervallen
+Sie können mit openZEV einen oder mehrere ZEVs betreiben. Jeder ZEV hat eigene Teilnehmer,
+Messpunkte, Tarife und Abrechnungsintervalle.
 
 Es gibt zwei Typen:
 - **ZEV** — Zusammenschluss zum Eigenverbrauch: Die Mitglieder befinden sich hinter einem
@@ -73,9 +70,9 @@ unter **Plattform → Einstellungen → Funktionen** ausschalten).
 2. Klicken Sie auf **ZEV erstellen & fertigstellen**
 3. Sie werden als Rechnungssteller und Verwaltung Ihres neuen ZEV auf das Dashboard weitergeleitet
 
-> **Hinweis:** Ein selbst registriertes Konto darf einen eigenen ZEV einrichten und wird dessen
-> Verwaltung. Auf diesem Weg kann ein einzelner ZEV erstellt werden; für weitere legt ein Admin sie
-> an oder eine andere Verwaltung erteilt Zugang.
+> **Hinweis:** Wenn Sie sich selbst registrieren, können Sie einen eigenen ZEV einrichten
+> und verwalten. Auf diesem Weg können Sie nur einen ZEV erstellen. Weitere ZEVs kann ein Admin
+> für Sie erstellen. Eine andere Verwaltung kann Ihnen auch Zugriff auf bestehende ZEVs geben.
 >
 > Die IBAN gehört zum Konto, auf dem die Zahlungen der Teilnehmer eingehen. Wenn Sie eine eingeben,
 > hinterlegen Sie auch die Adresse des Zahlungsempfängers, damit QR-Rechnungen erstellt werden
@@ -188,10 +185,10 @@ jene Partei nennen, die an diesem Stichtag zuständig war:
   fragt nach dem letzten Tag und einer Bestätigung. **Beenden** erscheint als Schaltfläche oder
   unter **⋯**, wenn die Zeile auch Zugriffsaktionen hat. Eine Partei mit zwei Gebäuden hat zwei
   Grundeigentümer-Zeilen. Das Beenden einer Rolle vor ihrem Startdatum entfernt sie.
-- Wer einen ZEV gründet — per Selbstregistrierung oder über den Admin-Assistenten — ist ab dem
-  Startdatum Rechnungssteller und Grundeigentümer und verwaltet ihn über die Rolle des
-  Rechnungsstellers. Bei einem ZEV mit späterem Startdatum erhält die Person bis zum Startdatum
-  Verwaltungszugriff, um alles vorab einzurichten.
+- Die Person, für die der ZEV bei der Selbstregistrierung oder über den Admin-Assistenten
+  erstellt wird, ist ab dem Startdatum Rechnungssteller und Grundeigentümer. Über die Rolle des
+  Rechnungsstellers verwaltet sie den ZEV. Liegt das Startdatum in der Zukunft, erhält sie bis
+  dahin Verwaltungszugriff, um den ZEV vorab einzurichten.
 
 #### Zugang je Zeile
 
@@ -215,8 +212,9 @@ vorzuziehen, wählen Sie **Heute starten** im Menü **⋯** und bestätigen.
 **Einladung offen** markiert ein noch nicht eingerichtetes Login. Ein ZEV behält mindestens eine
 Verwaltung — per Zugriff oder über eine Rolle —, ausser ein Admin deaktiviert dieses Konto. Das
 Entfernen oder Herabstufen der letzten Verwaltung wird verweigert, ebenso alles andere, was die
-letzte Verwaltung entfernen würde: Beenden oder Übergeben der Rechnungssteller-Rolle, Trennen des
-Kontos des Rechnungsstellers, Löschen dieses Teilnehmers oder Löschen des Kontos. Geben Sie zuerst
+letzte Verwaltung entfernen würde: Beenden oder Übergeben der Rechnungssteller-Rolle, Aufheben der
+Verknüpfung zwischen dem Benutzerkonto und dem Teilnehmereintrag des Rechnungsstellers, Löschen
+dieses Teilnehmereintrags oder Löschen des Benutzerkontos. Geben Sie zuerst
 jemand anderem Verwaltungszugriff. Bevor Sie Ihren eigenen Verwaltungszugriff entfernen, stellen Sie
 sicher, dass sich eine andere Verwaltung anmelden kann. Falls Sie diese eingeladen haben, warten
 Sie, bis sie annimmt. Jede Änderung wird im Audit-Log des ZEV protokolliert.
@@ -272,7 +270,7 @@ Der Tab besitzt drei Abschnitte.
 | --- | --- | --- |
 | **Abrechnungsintervall** | Häufigkeit der Rechnungsstellung (siehe unten) | Ja |
 | **Rechnungssprache** | Sprache für generierte PDFs (de/fr/it/en) | Ja |
-| **Zahlungsziel (Tage)** | Tage ab Ausstellungsdatum bis zur Fälligkeit (Standard 30, 1–365) | Ja |
+| **Zahlungsziel (Tage)** | Tage ab Rechnungsdatum bis zur Fälligkeit (Standard 30, 1–365). Das Rechnungsdatum ist der Tag, an dem Sie die Rechnung freigeben. | Ja |
 | **Rechnungsnummern-Präfix** | Präfix für Rechnungsnummern (Standard: `INV`); 1–10 Grossbuchstaben, Ziffern oder Bindestriche | Nein |
 | **Gutschriftsnummern-Präfix** | Präfix für Gutschriftsnummern | Nein |
 | **Tarifperioden auf der Rechnung einzeln ausweisen** | Jede Preisstufe eines mehrstufigen Tarifs als eigene Zeile anzeigen (siehe [unten](#tarifperioden-auf-der-rechnung)) | Nein |
@@ -390,7 +388,8 @@ und eine Änderung betrifft nur künftig erstellte Rechnungen und Gutschriften.
 
 Ein Tarif kann mehrere Preisstufen enthalten — Hoch- und Niedertarif, einen Wochenendtarif oder
 einen anderen Winterpreis. Standardmässig erscheint ein solcher Tarif auf der Rechnung als **eine
-Zeile** zum gewichteten Durchschnitt der Stufen, die der Teilnehmer tatsächlich genutzt hat.
+Zeile** mit einem Durchschnittspreis. Dabei wird der Preis jeder Stufe nach dem Verbrauch des
+Teilnehmers in dieser Stufe gewichtet.
 
 Dieser Durchschnitt entspricht keinem veröffentlichten Tarif. Er unterscheidet sich auch von Person
 zu Person: Wer nachts wäscht, erhält einen tieferen Wert als der Nachbar — beim selben Tarif.
@@ -429,8 +428,9 @@ Anfrage für einen Anmeldelink sendet es im Request-Body. Prüfen Sie, dass Prox
 Monitoring-Tools das Geheimnis auch bei fehlgeschlagenen Anfragen weglassen oder maskieren. Wer
 einen gültigen Link in einem Log findet, kann ihn nutzen.
 
-Der Zugangscode erscheint auf der Detailseite, getrennt vom Zahlungs-QR-Code. Reine
-Gebührenrechnungen ohne Verbrauch und Rechnungen anonymisierter Teilnehmer haben keinen Zugangscode.
+Der Zugangscode erscheint im Rechnungs-PDF auf der Seite «Weitere Informationen», getrennt vom
+Zahlungs-QR-Code. Reine Gebührenrechnungen ohne Verbrauch und Rechnungen anonymisierter Teilnehmer
+haben keinen Zugangscode.
 
 **Jede Person mit einer Kopie des Codes kann diese Rechnung ohne Anmeldung öffnen.** Sie sieht
 Betrag, Zahlungsstatus, Positionen, Verbrauch und Diagramme und kann das PDF herunterladen, falls

@@ -125,9 +125,9 @@ Einige Endpunkte verweigern die Schlüssel-Authentifizierung unabhängig von Ihr
 | Endpunkt | Warum |
 | --- | --- |
 | `auth/token/refresh/` | Ein Schlüssel darf nicht zu einer Browsersitzung hochgestuft werden |
-| `auth/me/change-password/`, `auth/me/set-initial-password/`, `auth/me/reset-password/` | Sonst könnte ein geleakter Schlüssel die echte Person aussperren |
-| `auth/me/` (PATCH), `auth/me/email-change/` | Ein Wechsel der Konto-E-Mail verschiebt auch die Passwort-Wiederherstellung |
-| `auth/me/sessions/revoke/`, `auth/users/<id>/revoke-sessions/` | Ein Schlüssel darf die eigene Person nicht abmelden können |
+| `auth/me/change-password/`, `auth/me/set-initial-password/`, `auth/me/reset-password/` | Wer Ihren Schlüssel kennt, könnte Sie sonst aus Ihrem Konto aussperren |
+| `auth/me/` (PATCH), `auth/me/email-change/` | Nach einer Änderung der E-Mail-Adresse gehen Links zum Zurücksetzen des Passworts an die neue Adresse |
+| `auth/me/sessions/revoke/`, `auth/users/<id>/revoke-sessions/` | Niemand soll Sie mit Ihrem Schlüssel abmelden können |
 | `auth/users/`-Schreibzugriffe, `auth/users/<id>/impersonate/` | Ein Admin-Schlüssel darf sich nicht als jemand anderes ausgeben |
 | `auth/me/api-keys/` | Ein Schlüssel, der neue Schlüssel ausstellen kann, macht den Widerruf sinnlos |
 
@@ -141,14 +141,16 @@ Nicht-Admin-Schlüssel wird dort abgelehnt.
 
 ## Ratenlimits
 
-Schlüssel-authentifizierte Anfragen sind auf **600 Anfragen pro Stunde und Schlüssel** begrenzt
-(konfigurierbar über `API_KEY_THROTTLE_RATE`). Eine Überschreitung liefert HTTP 429 mit
+Für Anfragen mit API-Schlüssel gilt standardmässig ein Limit von **600 Anfragen pro Stunde und
+Schlüssel**. Ihr Administrator kann es über `API_KEY_THROTTLE_RATE` ändern. Bei einer
+Überschreitung antwortet der Server mit HTTP 429 sowie
 `"code": "throttled"` und einer lesbaren `detail`-Meldung.
 
 Dieses allgemeine Limit gilt pro Schlüssel. Audit-Liste und JSON-Export teilen sich standardmässig
 ein separates Limit von 60 Anfragen pro Minute und Konto über alle Schlüssel und Browsersitzungen
-(`AUDIT_LIST_THROTTLE_RATE`). Browsersitzungen sind vom allgemeinen Schlüssel-Limit ausgenommen;
-Login-, Registrierungs-, Refresh-, Bestätigungs- und OAuth-Endpunkte besitzen eigene Limits pro IP
+(`AUDIT_LIST_THROTTLE_RATE`). Browsersitzungen sind vom allgemeinen Schlüssel-Limit ausgenommen.
+Für Anmeldung, Registrierung, Token-Erneuerung und Bestätigung sowie für den Start der
+OAuth-Anmeldung und das Einlösen des OAuth-Codes gelten eigene Limits pro IP-Adresse
 (siehe `AUTH_*_THROTTLE_RATE`).
 
 Kann der Server die Wartezeit schätzen, nennen der Header `Retry-After` und `params.wait_seconds`
@@ -174,8 +176,9 @@ Widerrufen Sie einen Schlüssel, wenn:
   Chat gesendet
 - eine Person mit Zugriff darauf ausscheidet
 
-Ein Widerruf lässt sich nicht rückgängig machen. Jedes Skript, das den Schlüssel weiter nutzt,
-schlägt sofort mit `401` fehl; prüfen Sie daher vorher die Spalte **Zuletzt verwendet**.
+Ein Widerruf lässt sich nicht rückgängig machen. Klären Sie deshalb vorher, welche Skripte den
+Schlüssel verwenden. Die Spalte **Zuletzt verwendet** zeigt, wann er zuletzt zum Einsatz kam.
+Jede weitere Anfrage mit diesem Schlüssel schlägt mit `401` fehl.
 
 ### Ein Administrator kann Ihren Schlüssel widerrufen
 
@@ -189,8 +192,9 @@ werden Ihrem Konto zugerechnet.
 
 Eine Passwortänderung meldet Ihre anderen Browsersitzungen ab, Schlüssel sind jedoch separate
 Zugangsdaten. Das ist gewollt, damit ein Routine-Passwortwechsel keine Automatisierung lahmlegt.
-Wenn Sie Ihr Passwort aber **wegen eines Verdachts auf Kompromittierung** ändern, müssen Sie Ihre
-Schlüssel ebenfalls widerrufen.
+Wenn Sie Ihr Passwort ändern, **weil Sie einen unbefugten Zugriff auf Ihr Konto vermuten**,
+sollten Sie auch Ihre Schlüssel widerrufen. Wer einen Ihrer Schlüssel kennt, kann ihn auch nach
+der Passwortänderung weiterverwenden.
 
 ## Audit-Pfad
 

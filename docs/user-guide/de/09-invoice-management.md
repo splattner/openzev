@@ -44,7 +44,7 @@ können eine neue Quartalsrechnung blockieren. Reicht ein Entwurf über die Peri
 Sie dessen gesamte Periode neu oder löschen Sie ihn.
 
 Für die
-[Einspeisung mit gesetzlicher Minimalvergütung](07-tariff-configuration.md#einspeisung-mit-gesetzlicher-minimalvergütung)
+[Einspeisung mit gesetzlicher Prämie](07-tariff-configuration.md#einspeisung-mit-gesetzlicher-prämie)
 listet die Karte die gefundenen Probleme auf. Brauchen sowohl Messwerte als auch Preise
 Aufmerksamkeit, öffnet die Schaltfläche zuerst den Messwertimport.
 
@@ -107,9 +107,10 @@ Bereitschaftsschritte oder Einrichtungshinweise abgedeckt.
 
 Unter der Rechnungstabelle listet der Abschnitt **Zusatzkosten** die einmaligen Zusatzkosten der
 Periode und bietet bis zur ersten Freigabe **Zusatzkosten hinzufügen**. Scrollen Sie die Tabelle
-seitwärts für weitere Spalten. Ab zwei Einträgen sortiert ein Klick auf einen Spaltenkopf. **Getragen
-von** gruppiert zuerst alle Teilnehmer, dann ausgewählte Personen alphabetisch in der aktuellen
-Sprache. Fehlende Namen nutzen ihre IDs.
+seitwärts für weitere Spalten. Ab zwei Einträgen können Sie die Zusatzkosten per Klick auf einen
+Spaltenkopf sortieren. **Getragen von** zeigt zuerst die Zusatzkosten für alle Teilnehmer. Danach
+folgen die übrigen Zusatzkosten, alphabetisch nach den Namen der ausgewählten Teilnehmer in der
+aktuellen Sprache sortiert. Fehlt ein Name, verwendet openZEV die Teilnehmer-ID.
 
 Enthält eine Periode [einmalige Zusatzkosten](07-tariff-configuration.md#zusatzkosten), erhält die
 Periodenkarte einen Schritt **Zusatzkosten** zwischen Erstellen und Freigeben. Er markiert Entwürfe
@@ -121,7 +122,7 @@ weiterhin gelten.
 
 Unter **Meine Dokumente** (`/me/documents`) finden Teilnehmer alles, was ihnen die Gemeinschaft
 zugestellt hat — Rechnungen inklusive —, neueste zuerst, in derselben Tabelle wie andere Listen:
-versandte Rechnungen, Gutschriften, Jahresabrechnungen, Finanzübersichten, Tarifübersichten, der
+versandte Rechnungen, Gutschriften, Jahresabrechnungen, Steuerübersichten, Tarifübersichten, der
 Teilnahmevertrag und Mitteilungen der Verwaltung. Jede Zeile zeigt Typ, Jahr, Zustelldatum und die
 Schaltfläche **Herunterladen**. Nutzen Sie die Typ-Tabs, den Jahresfilter bei mehreren Jahren und
 den Gemeinschaftsfilter bei mehreren Mitgliedschaften. Ein Gemeinschaftswechsel entfernt ein nicht
@@ -171,9 +172,9 @@ Entwurf → Freigegeben → Versandt → Bezahlt
 Die Plattform-Rechnungsliste zeigt **Datenprüfung** getrennt vom Rechnungsstatus an: Sie weist auf
 Prüfbedarf hin.
 
-Sobald eine Rechnung freigegeben wurde, behält sie ihre Nummer dauerhaft: Wird sie später storniert,
-legt ein erneutes Generieren der Periode eine neue Rechnung daneben an statt sie zu ersetzen, sodass
-keine Rechnungsnummer verloren geht. Nur ein Entwurf oder eine nie freigegebene stornierte Rechnung
+Eine freigegebene Rechnung behält ihre Nummer auch nach einer Stornierung. Generieren Sie die
+Periode erneut, erstellt openZEV eine neue Rechnung. Die stornierte Rechnung bleibt mit ihrer
+ursprünglichen Nummer erhalten. Nur ein Entwurf oder eine nie freigegebene stornierte Rechnung
 wird ersetzt oder kann von Verwaltern gelöscht werden. Admins können auch andere Rechnungen löschen,
 ausser solchen mit Zahlungen oder Gutschriften.
 
@@ -235,15 +236,15 @@ zugestellte Datei.
 Rechnungen landen hier automatisch beim Versand per E-Mail oder über **Als versendet markieren**.
 Alles andere stellen Sie gezielt zu:
 
-- **Dokument hochladen** — ein PDF (bis 10 MB) mit Titel, für alle oder ausgewählte Teilnehmer. Nur
+- **Dokument hochladen** — ein PDF (standardmässig bis 10 MiB) mit Titel, für alle oder ausgewählte Teilnehmer. Nur
   Personen, die **jetzt** Teilnehmer sind, erhalten es; wer später eintritt, erhält nichts. Das
   Ergebnis nennt die Anzahl Empfänger und wie viele noch kein Konto haben.
 - **Dokumente ausstellen** — die **Jahresabrechnung** für ein Jahr (eine pro Teilnehmer mit
-  versandter Rechnung in diesem Jahr), die **Steuerübersicht / Finanzübersicht** (eine pro
+  versandter Rechnung in diesem Jahr), die **Steuerübersicht** (eine pro
   Produzent) oder die **Tarifübersicht** (die heute gültigen Tarife für alle aktuellen Teilnehmer).
   Erneutes Ausstellen ersetzt das frühere Dokument in der Liste der Teilnehmer; das frühere bleibt
   als ersetzt sichtbar. Abrechnungen und Übersichten werden beim Ausstellen gerendert; stellen Sie
-  sie erst aus, wenn alle Jahresrechnungen final sind.
+  sie erst aus, wenn alle Rechnungen für das betreffende Jahr endgültig sind.
 
 Teilnehmer mit Konto erhalten immer eine Benachrichtigung in der App. Beide Dialoge bieten zudem **Teilnehmer
 zusätzlich per E-Mail benachrichtigen** (standardmässig aus): Es sendet eine kurze E-Mail mit einem
@@ -330,8 +331,9 @@ ausgeblendet, bis diese Entwürfe geklärt sind.
 | **Betrag (CHF)** | Rechnungsbetrag; *-* ohne aktive Rechnung. |
 | **Aktionen** | Nächster Schritt und **Mehr**. Einsicht-Rollen und Verwalter deaktivierter Gemeinschaften behalten **Konflikt prüfen**, **PDF öffnen** und **E-Mail-Verlauf anzeigen**. |
 
-- Organisationen tragen ein Gebäudesymbol; eine zweite Namenszeile folgt dem Namen. Namen stammen
-  aus den aktuellen Teilnehmerdaten; das Rechnungs-PDF behält den abgerechneten Empfänger. **Eintritt**/**Austritt**
+- Ein Gebäudesymbol kennzeichnet Organisationen. Bei Haushalten folgt auf den Namen gegebenenfalls
+  eine zweite Namenszeile. Die Namen stammen aus den aktuellen Teilnehmerdaten. Das Rechnungs-PDF
+  behält den abgerechneten Empfänger. **Eintritt**/**Austritt**
   erklärt Teilnahmen innerhalb der Periode.
 - Die Rechnungsnummer öffnet die Details und behält die Periode für die Rücknavigation. Zeilen ohne
   Rechnung zeigen **Nicht erstellt** oder **Rechnung wird erstellt…**; stornierte Rechnungen
@@ -382,7 +384,7 @@ Admins sehen **Rechnung löschen** auch bei freigegebenen, versandten und bezahl
 Zahlungen oder Gutschriften. Eine früher freigegebene, stornierte Rechnung bietet Verwaltern kein **Rechnung
 löschen**: Sie bleibt mit ihrer Nummer archiviert.
 
-Bei mehreren Zeilen suchen Sie nach Name, Rechnungsnummer oder fehlender Zähler-ID. Bei Teilnehmern
+Bei mehreren Zeilen suchen Sie nach Name, Rechnungsnummer oder fehlender Messpunkt-ID. Bei Teilnehmern
 mit mehreren Zeilen können Sie auch nach Zählerstandort suchen. Wörter dürfen in beliebiger
 Reihenfolge stehen, z. B. findet `muller 014` Müllers Rechnung `OZV-00014`.
 
@@ -486,9 +488,9 @@ verfügbare Aktion. Verwalter und Einsicht-Rollen sehen auf der Detailseite Quel
 oder CSV-Dateiname, geänderte Intervalle). Die Bereitschaftsprüfung auf der **Übersicht** erhält
 einen Schritt **Datenkorrekturen** mit Link zur Abrechnungsseite der Periode.
 
-Der Link **Importprotokoll öffnen** öffnet die
+Über den Link **Importprotokoll öffnen →** gelangen Sie zu den
 [protokollierten Messwertänderungen](05-metering-import.md#protokollierte-messwertänderungen) des
-Quellimports mit den betroffenen Daten als Kontext. Er zeigt weiterhin den gesamten gespeicherten
+Quellimports mit den betroffenen Daten als Kontext. Sie sehen weiterhin den gesamten gespeicherten
 Verlauf des Imports. Das Ansehen entfernt die Markierung der Rechnung nicht.
 
 | Rechnungsstatus | Vorgehen |
@@ -614,6 +616,10 @@ Die Freigabe sperrt eine Rechnung und signalisiert, dass sie geprüft wurde.
 
 Während eine einzelne Freigabe läuft, können Sie die Ansicht wechseln. Eine Bestätigung oder einen
 Fehler sehen Sie nur, wenn Sie auf derselben Rechnung oder Periode bleiben.
+
+Der Tag der Freigabe ist das Rechnungsdatum. An diesem Tag beginnt die Zahlungsfrist. Versenden
+Sie die Rechnung deshalb möglichst bald nach der Freigabe. Im Entwurf sind das Rechnungsdatum und
+das Fälligkeitsdatum vorläufig.
 
 **Alle freigeben** zeigt, wie viele Rechnungen freigegeben wurden, und erklärt jeden blockierten
 Entwurf. Ein Entwurf mit unvollständigen Zahlungsdaten lässt sich dennoch öffnen; sein PDF zeigt
@@ -763,8 +769,9 @@ einen Ersatz.
 
 Geben Sie einen **Grund** ein; er wird auf die Gutschrift gedruckt. Gutschriften erhalten eigene
 Nummern (Präfix **CN** als Standard, änderbar in den Gemeinschaftseinstellungen unter *Abrechnung &
-Zahlung*) und ein PDF, basierend auf der **Gutschrifts-PDF-Vorlage**, die Admins unter *Vorlagen*
-bearbeiten. Teilnehmer finden ihre Gutschriften unter **Meine Dokumente** (Typ *Gutschrift*), sobald
+Zahlung*) und ein PDF, das Sie auf der Karte **Gutschriften** öffnen können. Es basiert auf der
+**Gutschrifts-PDF-Vorlage**, die Admins unter *Vorlagen* bearbeiten. Teilnehmer finden ihre
+Gutschriften unter **Meine Dokumente** (Typ *Gutschrift*), sobald
 das PDF existiert, und werden benachrichtigt. Diese Kopie ist fix: Ein späteres erneutes Rendern
 ändert das Zugestellte nicht. Zeigt die Karte **PDF fehlgeschlagen**, klicken Sie daneben auf **PDF
 erstellen**.
@@ -807,13 +814,13 @@ keine Zahlung).
 - **Stornieren gibt Gutschriften frei.** **Rechnung stornieren** gibt die genutzte Gutschrift für
   die nächste Rechnung frei, auch wenn die Rechnung bereits bezahlt ist. Die stornierte Rechnung
   zeigt weiterhin ihren ursprünglichen Stand.
-- **Eine bezahlte Rechnung mit Gutschrift stornieren** schreibt nur das bar Bezahlte gut und gibt
-  die verrechnete Gutschrift frei, sodass die Person exakt das Gezahlte und Genutzte zurückerhält.
-  Eine **allein durch Gutschrift** beglichene Rechnung lässt sich ebenfalls stornieren: Ihre
-  Gutschrift wird freigegeben, ohne dass eine neue Gutschrift ausgestellt wird.
-- **Teilgutschriften sind auf Barzahlungen beschränkt.** Eine allein durch Gutschrift beglichene
-  Rechnung kann nicht teilweise gutgeschrieben werden; stornieren Sie sie und generieren Sie sie
-  neu.
+- **Beim Stornieren einer Rechnung mit verrechneter Gutschrift** schreibt openZEV nur die
+  eingegangenen Zahlungen abzüglich früherer Teilgutschriften gut. Die verrechnete Gutschrift steht
+  wieder zur Verfügung. Wurde die Rechnung **allein durch Gutschrift** beglichen, gibt openZEV
+  diese frei, ohne eine neue Gutschrift auszustellen.
+- **Teilgutschriften** sind nur bis zur Höhe der eingegangenen Zahlungen abzüglich früherer
+  Teilgutschriften möglich. Wurde die Rechnung allein durch Gutschrift beglichen, stornieren Sie
+  sie und generieren Sie sie neu.
 
 ### Gutschrift rückerstatten
 
@@ -871,16 +878,18 @@ abgeschlossene Jahr.
   Vergleich berücksichtigt alle anwendbaren Einspeisetarife jedes Intervalls, einschliesslich
   Prozentperioden auf Basis des Netzpreises, vertraglicher Minima und abgerufener Preise. Ein
   negativer Mehrerlös bedeutet, dass der ZEV-Preis unter dem Einspeisetarif lag. Ein **—** bedeutet,
-  der Vergleich ist für diese Person nicht verfügbar: Eine Jahresrechnung wurde vor Speicherung
-  dieser Kennzahl ausgestellt (Entwürfe neu generieren, um sie zu ergänzen), oder ein benötigter
-  Tarif, eine Prozentperiode oder ein Preis fehlte. Fehlende Preise nur für den Vergleich blockieren
-  die Abrechnung nicht.
+  der Vergleich ist für diese Person nicht verfügbar: Eine der Rechnungen für dieses Jahr wurde
+  ausgestellt, bevor openZEV diese Kennzahl speicherte (generieren Sie Entwürfe neu, um sie zu
+  ergänzen), oder ein benötigter Tarif, eine Prozentperiode oder ein Preis fehlte. Fehlende Preise
+  nur für den Vergleich blockieren die Abrechnung nicht.
 
 Die Quoten nutzen dieselben Definitionen wie die **Energiebilanz**, sodass die Zahlen
 übereinstimmen. Ein Jahr ohne Messdaten zeigt stattdessen einen kurzen Hinweis.
 
 Wählen Sie das Download-Symbol neben einer Diagramm- oder Tabellenüberschrift, um diesen Bereich als
-CSV zu speichern. **Verlauf über das Jahr** exportiert monatliche kWh und beide Jahresquoten. Monate
+CSV zu speichern. **Verlauf über das Jahr** exportiert die monatlichen Energiemengen in kWh für das
+gewählte Jahr sowie die monatlichen Eigenverbrauchsquoten und Autarkiegrade für das gewählte Jahr
+und das Vorjahr. Monate
 ohne Messwerte haben null kWh und leere Quoten. Tabellendownloads enthalten Namen und Teilnehmer-IDs
 in der gezeigten Reihenfolge ohne Summen. Fehlende Vergleiche bleiben leer.
 
@@ -976,9 +985,10 @@ Prüfen Sie den [E-Mail-Verlauf](#e-mail-verlauf) und befolgen Sie dann die
   [So funktionieren Energieaufteilung und Abrechnung](08-billing-allocation-explained.md)
 - **Tarife verwalten:** [Tarifkonfiguration](07-tariff-configuration.md)
 
-Legacy-CSV-Zeitstempelreparaturen markieren Rechnungen ebenfalls zur Prüfung, auch Perioden
-beidseits einer Schweizer Datumsgrenze. Ihr Beleg nennt eine CSV-Zeitstempelkorrektur statt einer
-SDAT-Lieferung oder Importlöschung.
+Auch wenn Zeitstempel aus älteren CSV-Importen korrigiert werden, markiert openZEV die betroffenen
+Rechnungen zur Prüfung. Verschiebt sich ein Messwert über Mitternacht (Schweizer Zeit) in eine
+andere Abrechnungsperiode, markiert openZEV die Rechnungen beider Perioden. Der Prüfhinweis nennt
+als Grund die Korrektur der CSV-Zeitstempel.
 
 Der Hinweis zur Datenprüfung listet anfangs die neuesten 20 Korrekturen. Öffnen Sie die
 Rechnungsdetails und wählen **Alle anzeigen**, um einen längeren offenen Verlauf zu prüfen; **Neueste

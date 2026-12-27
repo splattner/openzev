@@ -211,9 +211,8 @@ Netznutzung Basis (Grundpreis)     CHF 7.00/month
 Netznutzung Basis (Arbeitspreis)   CHF 0.284/kWh
 ```
 
-Those suffixes are your operator's own words, and they appear on invoice lines,
-so a participant comparing an invoice against the published tariff sheet sees
-matching vocabulary.
+During import, openZEV adds “Grundpreis” or “Arbeitspreis” to the tariff name.
+These suffixes also appear on invoice lines.
 
 ### Choosing how a fee is billed
 

@@ -42,8 +42,8 @@ Ein Umschalter oben wechselt zwischen **Gesamt** und **Teilnehmer**.
   Zeile hinzu. Die Szenario-Summen nutzen nur die benannten Zeilen, und die Ergebnisse zeigen eine
   Aufschlüsselung pro Mitglied.
 - **Eigenverbrauchsquote** — der Anteil der Produktion, der zeitgleich vor Ort verbraucht wird. Dies
-  ist der grösste Treiber des Ergebnisses; ein typischer Bereich liegt bei 30–70 %. Das Vorausfüllen
-  kann ihn aus echten Daten bestimmen — siehe unten.
+  ist der grösste Treiber des Ergebnisses; ein typischer Bereich liegt bei 30–70 %. Beim Vorausfüllen
+  kann der Rechner die Quote aus Messwerten bestimmen — siehe unten.
 
 ### Tarife
 
@@ -75,16 +75,22 @@ auf **Laden**. Prüfen Sie diese Schätzungen, bevor Sie sich auf die Ergebnisse
   Standardwert.
 - **Eigenverbrauchsquote** — der Rechner bestätigt die Quote, wenn er sie aus Messwerten ableiten
   kann.
-- **Tarife** — aus den aktuell aktiven Tarifen des ZEV: Netzstrompreis als Gesamtpreis (Energie +
-  Netznutzung + Abgaben inkl. prozentualer Abgaben), Einspeisevergütung und interner Preis
-  (einschliesslich als Prozentsatz vom Netzpreis konfigurierter Lokalpreise).
+- **Tarife** — der Netzstrompreis umfasst Energie, Netznutzung und Abgaben. Beim internen
+  Energiepreis und bei der Einspeisevergütung berücksichtigt der Rechner auch Energietarife,
+  die als Prozentsatz des Netzstrompreises festgelegt sind.
 
-Bei einem festen Produzentenanteil ist der interne Preis der heutige Tagesdurchschnitt, sofern der
-ganze Tag verfügbar ist. Prüfen Sie Datum und Preis, bevor Sie ihn als Jahresschätzung verwenden.
-Ist ein Preis negativ, blendet der Rechner die bisherigen Ergebnisse aus. Geben Sie einen Planwert
-ab null ein, um fortzufahren. Ihr Tarif und Ihre Rechnungen ändern sich dadurch nicht.
+Bei dynamischen Tarifen verwendet der Rechner wie die Tarifübersicht den zeitgewichteten
+Durchschnitt der Intervalle, für die Preise vorliegen. Bei einem festen Produzentenanteil
+übernimmt er den heutigen Durchschnittspreis nur, wenn für den ganzen Tag Preise vorliegen.
+Prüfen Sie, ob sich diese Preise für Ihre Jahresschätzung eignen.
 
-Was nicht bestimmt werden kann, behält den Standardwert des Rechners zum eigenen Ausfüllen.
+Fehlt ein Preis, behält der Rechner Ihre aktuelle Einstellung bei. Fehlt beispielsweise der
+interne Energiepreis und haben Sie ihn als Prozentsatz festgelegt, berechnet der Rechner ihn
+aus dem aktualisierten Netzstrompreis. Einen Preis von null übernimmt der Rechner.
+
+Ist ein Preis negativ oder beträgt er mindestens 1’000 CHF/kWh, blendet der Rechner die Ergebnisse
+aus, bis Sie den Planwert oder den Prozentsatz anpassen. Ihre Tarife und Rechnungen bleiben
+unverändert.
 
 ## Ergebnisse lesen
 
@@ -117,8 +123,8 @@ Eigenverbrauch vs. Einspeisung sowie Netzbezug → Verbraucher. Sichtbar im Modu
   erreichbar — die geschätzte Quote zur Deckung der jährlichen Betriebskosten (ohne
   Einrichtungskosten).
 - **Fairness des internen Preises** — wie sich der Wert zwischen Produzent und Verbrauchern bei
-  wechselndem internem Energiepreis aufteilt, mit empfohlenem Bereich und Markierung «Gleiche
-  Aufteilung». Eine gleiche Aufteilung ist nicht zwingend fair: Der Produzent trägt allein
+  wechselndem internem Energiepreis aufteilt, mit empfohlenem Bereich und Markierung «Gleichverteilung».
+  Eine gleiche Aufteilung ist nicht zwingend fair: Der Produzent trägt allein
   Einrichtungskosten und Betriebsverantwortung; der empfohlene Bereich stellt daher sicher, dass
   sein Gewinn auch seinen Anteil an den laufenden Kosten deckt.
 - **Kumulierter Cashflow** — der laufende Saldo über den Betrachtungszeitraum; startet negativ bei

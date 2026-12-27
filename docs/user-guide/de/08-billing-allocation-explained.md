@@ -37,12 +37,12 @@ Dabei gilt:
 
 ### 2) Lokaler Energieanteil pro Teilnehmer
 
-Ein Teilnehmer, der in einem Intervall 20 % des Gemeinschaftsstroms verbraucht, erhält 20 % des
-lokalen Pools, begrenzt auf seinen eigenen Verbrauch.
+Entfallen in einem Intervall 20 % des gesamten Stromverbrauchs des ZEV auf einen Teilnehmer,
+erhält er 20 % des lokalen Pools, höchstens jedoch so viel, wie er selbst verbraucht.
 
 $$E_{local,p}(t) = \begin{cases}
-\min\left(C_p(t),\; L(t) \cdot \frac{C_p(t)}{C_z(t)}\right) & \text{if } C_z(t) > 0 \\
-0 & \text{if } C_z(t) = 0
+\min\left(C_p(t),\; L(t) \cdot \frac{C_p(t)}{C_z(t)}\right) & \text{falls } C_z(t) > 0 \\
+0 & \text{falls } C_z(t) = 0
 \end{cases}$$
 
 Dabei gilt:
@@ -56,9 +56,8 @@ Das Netz liefert den Rest des Verbrauchs jedes Teilnehmers.
 
 $$E_{grid,p}(t) = C_p(t) - E_{local,p}(t)$$
 
-Die Produktion fliesst in den Gemeinschaftspool. Ein Teilnehmer, der mehr produziert als er
-verbraucht, kann dennoch einen Netzbezug haben, wenn die Gemeinschaft als Ganzes in diesem Intervall
-Netzenergie benötigt.
+Die Produktion fliesst in den Gemeinschaftspool. Benötigt der ZEV in einem Intervall Strom aus dem
+Netz, kann openZEV auch Teilnehmern Netzstrom verrechnen, die mehr produzieren als sie verbrauchen.
 
 ## Aggregation über die Periode
 
@@ -85,7 +84,8 @@ Sobald die Energie aufgeteilt ist, werden die Tarife je Energietyp angewendet:
 
 Bei einem [festen Produzentenanteil](07-tariff-configuration.md#fester-produzentenanteil) entspricht
 der Lokalpreis dem Einspeisepreis (mit Zuschlägen, falls der Tarif sie einbezieht) plus dem Anteil
-des Produzenten an der Differenz zum Netzpreis. Käufer zahlen und Produzenten erhalten in jedem
+des Produzenten an der Differenz zum Netzpreis. Ist im Tarif eine Preisobergrenze festgelegt,
+begrenzt sie den so berechneten Lokalpreis. Käufer zahlen und Produzenten erhalten in jedem
 Intervall denselben Preis. Rechnungszeilen zeigen den nach den eigenen kWh gewichteten Durchschnitt.
 Zwei Teilnehmer können deshalb unterschiedliche Durchschnitte sehen.
 
@@ -153,9 +153,10 @@ Dave erhält weiterhin eine Rechnung für die Periode — jeder, der irgendwann 
 eine — und zahlt für den einen Monat seiner Mitgliedschaft. Januar wird durch drei geteilt, weil
 Dave da war; Februar und März durch drei, weil Carol ihn ersetzt hat.
 
-Geht der Betrag nicht glatt auf, rundet jede Rechnung für sich auf den Rappen, sodass die
-Gemeinschaft wenige Rappen weniger oder mehr einnimmt: CHF 100 auf 3 Teilnehmer ergibt 33.33 pro
-Person (Total CHF 99.99); auf 6 ergibt es 16.67 pro Person (Total CHF 100.02). Siehe
+Geht der Betrag nicht glatt auf, rundet openZEV den Anteil auf jeder Rechnung einzeln auf den
+nächsten Rappen. Dadurch nimmt die Gemeinschaft einige Rappen mehr oder weniger ein. Bei CHF 100
+und 3 Teilnehmern sind es je CHF 33.33 (Total CHF 99.99), bei 6 Teilnehmern je CHF 16.67
+(Total CHF 100.02). Siehe
 [Rundung und MWST](#rundung-und-mwst) unten.
 
 Eine geteilte Gebühr kann auch nach **Zuteilungsgewicht** statt pro Kopf aufgeteilt werden — siehe
@@ -200,8 +201,9 @@ endet an ihrem Austrittsdatum.
 
 ### Produktion wird symmetrisch geteilt
 
-Ist der Gemeinschaftszähler ein Produktions- oder bidirektionaler Zähler, wird seine Einspeisung
-nach denselben Gewichten und derselben Berechtigungsregel gutgeschrieben wie der Verbrauch.
+Misst ein Gemeinschaftszähler die Produktion oder beide Richtungen, schreibt openZEV den
+berechtigten Teilnehmern die gemessene Produktion gut. Für die Aufteilung gelten dieselben Gewichte
+und Berechtigungsregeln wie beim Verbrauch.
 
 ### Ein Zähler kann mitten in der Periode wechseln
 
@@ -283,7 +285,7 @@ Tag zusammen, sodass selbst Abendverbrauch einen Anteil der Mittagsproduktion er
 ### Kein Gemeinschaftsverbrauch
 
 Wenn niemand Energie verbraucht, ist der lokale Pool null. Die gesamte Produktion geht ins Netz und
-wird zum Einspeisetarif vergütet.
+wird zum Einspeisetarif abgerechnet.
 
 ### Teilweise Messung
 
