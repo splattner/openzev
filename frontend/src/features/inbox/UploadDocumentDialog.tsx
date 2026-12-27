@@ -1,83 +1,48 @@
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faPaperPlane } from '@fortawesome/free-solid-svg-icons'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FormModal } from '../../components/FormModal'
-import { FormModalFooter } from '../../components/FormModalFooter'
-import { formatApiError } from '../../lib/api/errors'
 import { uploadInboxDocument } from '../../lib/api/inbox'
-import { queryKeys } from '../../lib/api/queryKeys'
 import { formatBytes } from '../../lib/numbers'
-import type { DeliveryResult, Participant } from '../../types/api'
-import { AudienceFields, type Audience } from './AudienceFields'
-import { DeliveryResultNotice } from './DeliveryResultNotice'
+import { AudienceFields, useAudience } from './AudienceFields'
+import { DeliveryDialog, useDelivery, type DeliveryActionProps } from './DeliveryDialog'
 import { NotifyField } from './NotifyField'
 import { MAX_UPLOAD_BYTES, uploadFileProblem } from './documentPresentation'
 import './inbox.css'
 
-type UploadDocumentDialogProps = {
-  isOpen: boolean
-  onClose: () => void
-  zevId: string
-  participants: readonly Participant[]
-}
-
 /** Deliver one PDF to the whole community or to chosen participants (spec §7.2). */
-export function UploadDocumentDialog({ isOpen, onClose, zevId, participants }: UploadDocumentDialogProps) {
+export function UploadDocumentDialog({ onClose, zevId, recipients }: DeliveryActionProps) {
   const { t } = useTranslation()
-  return (
-    <FormModal isOpen={isOpen} title={t('inbox.upload.title')} onClose={onClose} size="md">
-      {isOpen ? <UploadForm onClose={onClose} zevId={zevId} participants={participants} /> : null}
-    </FormModal>
-  )
-}
-
-function UploadForm({ onClose, zevId, participants }: Omit<UploadDocumentDialogProps, 'isOpen'>) {
-  const { t } = useTranslation()
-  const queryClient = useQueryClient()
   const [title, setTitle] = useState('')
   const [file, setFile] = useState<File | null>(null)
-  const [audience, setAudience] = useState<Audience>('all')
-  const [selected, setSelected] = useState<string[]>([])
+  const { audience, selected, blocked, missing, fields } = useAudience(recipients, true)
   const [notify, setNotify] = useState(false)
-  const [result, setResult] = useState<DeliveryResult | null>(null)
   // Errors show after the first submit, by the field, instead of a button that is dead for no stated reason.
   const [submitted, setSubmitted] = useState(false)
 
-  const mutation = useMutation({
-    mutationFn: uploadInboxDocument,
-    onSuccess: (data) => {
-      setResult(data)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.all })
-    },
-  })
+  const delivery = useDelivery(() =>
+    uploadInboxDocument({ zev: zevId, title: title.trim(), file: file as File, audience, participantIds: selected, notify }),
+  )
 
   const problem = file ? uploadFileProblem(file) : null
   const titleMissing = !title.trim()
   const fileMissing = !file
-  const audienceMissing = audience === 'selected' && selected.length === 0
+  const invalid = titleMissing || fileMissing || problem !== null || missing || blocked
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
+  const submit = () => {
     setSubmitted(true)
-    if (titleMissing || !file || problem || audienceMissing || mutation.isPending) return
-    mutation.mutate({ zev: zevId, title: title.trim(), file, audience, participantIds: selected, notify })
+    if (!invalid) delivery.send()
   }
 
-  if (result) {
-    return (
-      <div className="grid">
-        <DeliveryResultNotice result={result} />
-        <div className="dialog-actions">
-          <button type="button" className="button button-primary" onClick={onClose}>{t('common.close')}</button>
-        </div>
-      </div>
-    )
-  }
-
+  const dirty = title !== '' || file !== null || audience === 'selected' || notify
   return (
-    <form className="inline-form grid" onSubmit={submit} noValidate>
+    <DeliveryDialog
+      title={t('inbox.upload.title')}
+      onClose={onClose}
+      dirty={dirty}
+      delivery={delivery}
+      onSubmit={submit}
+      disabled={blocked}
+      submitLabel={t('inbox.upload.submit')}
+    >
       <label className="grid-span-full">
         <span>{t('inbox.upload.titleField')}</span>
         <input
@@ -86,6 +51,7 @@ function UploadForm({ onClose, zevId, participants }: Omit<UploadDocumentDialogP
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           aria-invalid={submitted && titleMissing ? true : undefined}
+          disabled={delivery.isPending}
           required
         />
         {submitted && titleMissing && <small className="text-error">{t('inbox.upload.error.title')}</small>}
@@ -97,6 +63,7 @@ function UploadForm({ onClose, zevId, participants }: Omit<UploadDocumentDialogP
           accept="application/pdf,.pdf"
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           aria-invalid={problem || (submitted && fileMissing) ? true : undefined}
+          disabled={delivery.isPending}
           required
         />
         <small className={problem || (submitted && fileMissing) ? 'text-error' : 'muted'}>
@@ -109,25 +76,12 @@ function UploadForm({ onClose, zevId, participants }: Omit<UploadDocumentDialogP
       </label>
       <AudienceFields
         name="inbox-upload-audience"
-        audience={audience}
-        onAudienceChange={setAudience}
-        participants={participants}
-        selected={selected}
-        onSelectedChange={setSelected}
+        {...fields}
         allLabel={t('inbox.upload.audienceAll')}
-        disabled={mutation.isPending}
+        disabled={delivery.isPending}
       />
-      {submitted && audienceMissing && <p role="alert" className="text-error grid-span-full m-0">{t('inbox.upload.error.audience')}</p>}
-      <NotifyField checked={notify} onChange={setNotify} disabled={mutation.isPending} />
-      {mutation.isError && (
-        <p role="alert" className="text-error grid-span-full m-0">{formatApiError(mutation.error, t('common.error'))}</p>
-      )}
-      <FormModalFooter
-        onCancel={onClose}
-        isPending={mutation.isPending}
-        submitIcon={<FontAwesomeIcon icon={faPaperPlane} fixedWidth />}
-        submitLabel={t('inbox.upload.submit')}
-      />
-    </form>
+      {submitted && missing && <p role="alert" className="text-error grid-span-full m-0">{t('inbox.audience.required')}</p>}
+      <NotifyField checked={notify} onChange={setNotify} disabled={delivery.isPending} />
+    </DeliveryDialog>
   )
 }

@@ -152,6 +152,21 @@ describe('DocumentsPage', () => {
         page.unmount()
     })
 
+    it('omits the community filter when the other membership is management only', async () => {
+        mockAuth.mockReturnValue({
+            user: { id: 1, memberships: [
+                membership('z1', 'Sonnenhof', 'p1'),
+                { ...membership('z2', 'Bergblick', 'p2'), participants: [], access: 'manager' },
+            ] },
+        })
+        vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([doc({})])
+        const page = render()
+        await settled(page, 'House rules')
+        expect(page.container.textContent).toContain('Sonnenhof')
+        expect(page.container.querySelector('select[aria-label="inbox.filter.community"]')).toBeNull()
+        page.unmount()
+    })
+
     it('clears a year that is unavailable in the newly selected community', async () => {
         mockAuth.mockReturnValue({
             user: { id: 1, memberships: [membership('z1', 'Sonnenhof', 'p1'), membership('z2', 'Bergblick', 'p2')] },
@@ -170,6 +185,8 @@ describe('DocumentsPage', () => {
                 field.dispatchEvent(new Event('change', { bubbles: true }))
             })
         }
+        expect([...page.container.querySelectorAll('select')].map(field => field.getAttribute('aria-label')))
+            .toEqual(['inbox.filter.community', 'inbox.outbox.year'])
         await select('inbox.outbox.year', '2025')
         expect(page.container.textContent).not.toContain('Bergblick 2026')
         await select('inbox.filter.community', 'z2')

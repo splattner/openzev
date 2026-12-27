@@ -254,10 +254,8 @@ displayed year again. A completed ZIP does not pin the default.
 Tax overview requests retain the selected community and year while offline.
 The filename uses the requested year.
 
-`YearPicker` renders a native select. `ParticipantYearDocuments` uses it
-with a visible Year label and limits the options to years with issued
-documents when available. Changing the year disposes of the old preview
-and loads the issued document for the active tab if present.
+Participants choose from issued years as described in [inbox §7.3](2026-11-participant-document-inbox.md#73-participant-pages-on-the-inbox-phase-6b).
+Both use the native `YearPicker` when a choice is available.
 
 ### 7.2 AnnualReportSection
 

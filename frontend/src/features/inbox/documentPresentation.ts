@@ -1,13 +1,3 @@
-import {
-  faFileContract,
-  faFileInvoice,
-  faFileLines,
-  faFileSignature,
-  faReceipt,
-  faTags,
-  faChartPie,
-  type IconDefinition,
-} from '@fortawesome/free-solid-svg-icons'
 import type { DeliveredDocument, DocumentKind } from '../../types/api'
 
 export const DOCUMENT_KINDS: readonly DocumentKind[] = [
@@ -19,16 +9,6 @@ export const DOCUMENT_KINDS: readonly DocumentKind[] = [
   'contract',
   'operator',
 ]
-
-export const KIND_ICON: Record<DocumentKind, IconDefinition> = {
-  invoice: faFileInvoice,
-  contract: faFileContract,
-  credit_note: faReceipt,
-  annual_statement: faFileSignature,
-  financial_summary: faChartPie,
-  tariff_overview: faTags,
-  operator: faFileLines,
-}
 
 /** What a row says about its own standing; a document is never deleted, only marked. */
 export type DocumentStanding = 'withdrawn' | 'cancelled' | 'superseded' | null
@@ -43,6 +23,20 @@ export function documentStanding(document: Pick<DeliveredDocument, 'withdrawn_at
 /** The year a document belongs to: its period when it has one, else the year it was delivered. */
 export function documentYear(document: Pick<DeliveredDocument, 'period_start' | 'delivered_at'>): number {
   return Number((document.period_start ?? document.delivered_at).slice(0, 4))
+}
+
+/** Reports carry their period or as-of date in the stored title, possibly in another language. */
+export function documentCaption(document: DeliveredDocument, kindLabel: string): string {
+  const year = documentYear(document)
+  const title = document.title.trim()
+  if (document.kind === 'annual_statement' || document.kind === 'financial_summary') {
+    if (title.toLowerCase() === `${kindLabel.toLowerCase()} ${year}`) return ''
+    if (title.endsWith(` ${year}`)) return kindLabel
+  }
+  if (document.kind === 'tariff_overview' && title.endsWith(`.${year}`)) {
+    return title.startsWith(`${kindLabel} `) ? '' : kindLabel
+  }
+  return title === kindLabel ? String(year) : `${kindLabel} · ${year}`
 }
 
 /** What the outbox shows once for everybody it reached: the same file, sent in one batch. */

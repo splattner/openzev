@@ -1017,6 +1017,7 @@ export const it = {
         },
     },
     inbox: {
+        offline: 'È offline. Il caricamento riprenderà al ripristino della connessione.',
         title: 'I miei documenti',
         description: 'Documenti ricevuti dalla comunità, tra cui fatture con importo e stato del pagamento, note di credito, conteggi, contratti e avvisi.',
         allCommunities: 'Tutte le sue comunità',
@@ -1049,7 +1050,7 @@ export const it = {
             contract: 'Contratto di partecipazione',
             annual_statement: 'Conteggio annuale',
             financial_summary: 'Panoramica fiscale',
-            tariff_overview: 'Panoramica delle tariffe',
+            tariff_overview: 'Panoramica tariffe',
             operator: 'Avviso',
         },
         standing: {
@@ -1058,6 +1059,11 @@ export const it = {
             superseded: 'Sostituito',
         },
         audience: {
+            empty: 'Al momento non ci sono partecipanti in questa comunità.',
+            refreshing: 'Aggiornamento dei destinatari…',
+            changed: 'Alcuni destinatari selezionati non sono più disponibili.',
+            removeUnavailable: 'Rimuovi i destinatari non disponibili',
+            required: 'Scelga almeno un partecipante.',
             legend: 'Consegna a',
             selected: 'Partecipanti scelti',
             participants: 'Partecipanti',
@@ -1081,7 +1087,6 @@ export const it = {
             error: {
                 title: 'Inserisca un titolo.',
                 file: 'Scelga un file PDF.',
-                audience: 'Scelga almeno un partecipante.',
             },
         },
         issue: {
@@ -5064,10 +5069,11 @@ export const it = {
             year: 'Anno',
             downloading: 'Generazione…',
             download: 'Scarica',
-            preparingDocument: 'Preparazione di {{document}} per {{year}}…',
+            preparingDocument: 'Caricamento di {{document}} per il {{year}}…',
+            documentLoadFailed: 'Impossibile caricare il PDF.',
             documentTitle: '{{document}} — {{year}}',
             issuedOn: 'Emesso il {{date}}',
-            notIssued: 'La sua comunità non ha ancora emesso il documento «{{document}}» per il {{year}}. Appena disponibile, comparirà qui e in «I miei documenti».',
+            notIssued: 'La sua comunità non ha ancora emesso documenti annuali a suo nome.',
             documentTabs: 'Documenti annuali',
             annualStatement: {
                 title: 'Conteggio annuale',

@@ -3,9 +3,10 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DeliveredDocument } from '../src/types/api'
-import { flush } from './pdf-test-utils'
+import type { DeliveredDocument, Participant } from '../src/types/api'
+import { waitForCondition } from './helpers/waitForCondition'
 import { setInputValue } from './helpers/render'
+import { deferred, flush } from './pdf-test-utils'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/appSettings', async (importOriginal) => ({
@@ -18,6 +19,7 @@ let canWrite = true
 vi.mock('../src/lib/communityAccess', () => ({ useCommunityAccess: () => ({ canWriteSelectedCommunity: canWrite }) }))
 vi.mock('../src/lib/api/inbox', () => ({
     listInboxDocuments: vi.fn(),
+    issueTariffOverview: vi.fn(),
     withdrawInboxDocument: vi.fn(),
     downloadInboxDocument: vi.fn(),
     uploadInboxDocument: vi.fn().mockResolvedValue({ delivered: 1 }),
@@ -26,11 +28,12 @@ vi.mock('../src/lib/api/inbox', () => ({
 vi.mock('../src/lib/api/zev', () => ({
     fetchParticipants: vi.fn(() => Promise.resolve([
         { id: 'p1', zev: 'z1', first_name: 'Anna', last_name: 'A', user: 7, valid_to: null },
-        { id: 'p2', zev: 'z1', first_name: 'Ben', last_name: 'B', user: null, valid_to: '2026-12-31' },
+        { id: 'p2', zev: 'z1', first_name: 'Ben', last_name: 'B', user: null, valid_to: null },
     ])),
 }))
 vi.mock('../src/lib/downloadBlob', () => ({ downloadBlob: vi.fn() }))
-
+import { fetchParticipants } from '../src/lib/api/zev'
+import { queryKeys } from '../src/lib/api/queryKeys'
 import { Outbox } from '../src/features/inbox/Outbox'
 import * as inboxApi from '../src/lib/api/inbox'
 
@@ -50,15 +53,16 @@ function render() {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     act(() => root.render(createElement(
         MantineProvider, null,
-        createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, createElement(Outbox)),
+        createElement(QueryClientProvider, { client }, createElement(Outbox)),
     )))
-    return { container, unmount: () => { act(() => root.unmount()); container.remove() } }
+    return { container, client, unmount: () => { act(() => root.unmount()); client.clear(); container.remove() } }
 }
 
 async function settled(page: { container: HTMLElement }, text: string) {
-    for (let attempt = 0; attempt < 20 && !page.container.textContent?.includes(text); attempt += 1) await flush()
+    await waitForCondition(() => page.container.textContent?.includes(text) ?? false, text)
 }
 
 const headers = (container: HTMLElement) =>
@@ -76,6 +80,10 @@ describe('Outbox over Swiss New Year', () => {
     async function open(dialog: string) {
         vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:59:59Z') })
         vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([])
+        vi.mocked(fetchParticipants).mockResolvedValueOnce([
+            { id: 'p1', first_name: 'Anna', last_name: 'A', user: 7, valid_to: null },
+            { id: 'p2', first_name: 'Ben', last_name: 'B', user: null, valid_to: '2026-12-31' },
+        ] as Participant[])
         const page = render()
         await settled(page, 'Ben B')
         await click(button(`inbox.outbox.${dialog}`))
@@ -87,7 +95,7 @@ describe('Outbox over Swiss New Year', () => {
         vi.clearAllMocks()
     })
 
-    it('keeps an offline issue request and its disabled picker on the submitted year', async () => {
+    it('keeps the year and requires resubmission after reconnecting', async () => {
         const page = await open('issue')
         try {
             onlineManager.setOnline(false)
@@ -95,9 +103,12 @@ describe('Outbox over Swiss New Year', () => {
             await flush()
             expect(inboxApi.issueAnnualStatements).not.toHaveBeenCalled()
             restore()
-            expect(year().disabled).toBe(true)
+            expect(year().disabled).toBe(false)
             expect(year().value).toBe('2025')
             await act(async () => { onlineManager.setOnline(true) })
+            await flush()
+            expect(inboxApi.issueAnnualStatements).not.toHaveBeenCalled()
+            await click(submit())
             await flush()
             expect(vi.mocked(inboxApi.issueAnnualStatements).mock.calls[0][0]).toMatchObject({ zev: 'z1', year: 2025 })
         } finally {
@@ -139,6 +150,78 @@ describe('Outbox over Swiss New Year', () => {
 describe('Outbox table', () => {
     afterEach(() => { vi.clearAllMocks(); canWrite = true })
 
+    it('blocks a named delivery during a refresh and keeps the other recipient after review', async () => {
+        vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([])
+        const page = render()
+        const { container, client } = page
+        await settled(page, 'inbox.outbox.allParticipants')
+        const issue = container.querySelector<HTMLButtonElement>('.toolbar-actions button')!
+        act(() => issue.click())
+        const report = container.querySelector<HTMLSelectElement>('form select')!
+        act(() => {
+            report.value = 'tariff_overview'
+            report.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        const selected = container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]
+        act(() => selected.click())
+        for (const box of container.querySelectorAll<HTMLInputElement>('.inbox-audience-list input')) act(() => box.click())
+
+        const refresh = deferred<Participant[]>()
+        vi.mocked(fetchParticipants).mockReturnValueOnce(refresh.promise)
+        const submit = container.querySelector<HTMLButtonElement>('button[type="submit"]')!
+        act(() => { void client.invalidateQueries({ queryKey: queryKeys.zev.participants('z1') }) })
+        await waitForCondition(() => submit.disabled, 'refresh guard')
+        expect(container.querySelectorAll('.inbox-audience-list input:checked')).toHaveLength(2)
+        act(() => { submit.form!.dispatchEvent(new Event('submit', { bubbles: true })) })
+        expect(inboxApi.issueTariffOverview).not.toHaveBeenCalled()
+        refresh.resolve([
+            { id: 'p1', valid_to: '2000-01-01' } as Participant,
+            { id: 'p2', first_name: 'Ben', valid_to: null } as Participant,
+        ])
+        await settled(page, 'inbox.audience.changed')
+        expect(submit.disabled).toBe(true)
+        const remove = container.querySelector<HTMLButtonElement>('form .warning-banner button')!
+        act(() => { remove.focus(); remove.click() })
+        expect(document.activeElement).toBe(selected)
+        expect(selected.checked).toBe(true)
+        expect(submit.disabled).toBe(false)
+        vi.mocked(inboxApi.issueTariffOverview).mockResolvedValue({ delivered: 1, without_account: 0, documents: [], batch_id: 'b', emailed: 0, without_email: 0 })
+        await act(async () => submit.click())
+        expect(inboxApi.issueTariffOverview).toHaveBeenCalledWith({ zev: 'z1', participantIds: ['p2'], notify: false })
+        page.unmount()
+    })
+
+    it('keeps deliveries during a failed lookup and restores the participant filter on retry', async () => {
+        vi.mocked(fetchParticipants).mockRejectedValueOnce(new Error('lookup failed'))
+        vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([doc({})])
+        const page = render()
+        await settled(page, 'common.participantsLoadFailed')
+        expect(page.container.textContent).toContain('House rules')
+        expect(page.container.textContent).not.toContain('inbox.outbox.allParticipants')
+        act(() => page.container.querySelector<HTMLButtonElement>('.notice--retry button')!.click())
+        await settled(page, 'inbox.outbox.allParticipants')
+        expect(page.container.textContent).toContain('inbox.outbox.allParticipants')
+        page.unmount()
+    })
+
+    it('clears filters from the no matches state', async () => {
+        vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([doc({})])
+        const page = render()
+        await settled(page, 'House rules')
+        const participant = page.container.querySelector('select')!
+        vi.mocked(inboxApi.listInboxDocuments).mockResolvedValueOnce([])
+        act(() => {
+            participant.value = 'p2'
+            participant.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await settled(page, 'inbox.outbox.noMatch')
+        act(() => page.container.querySelector<HTMLButtonElement>('.empty-state button')!.click())
+        await settled(page, 'House rules')
+        expect(participant.value).toBe('')
+        expect(page.container.textContent).toContain('House rules')
+        page.unmount()
+    })
+
     it('leaves out the empty Status column when no row has a badge', async () => {
         vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([doc({ id: 'a', participant: 'p1' })])
         const page = render()
@@ -175,7 +258,7 @@ describe('Outbox table', () => {
         page.unmount()
     })
 
-    it('shows one notice sent to several people as one row that opens to the addressees', async () => {
+    it('shows a small group of recipients inline on both the table and the phone card', async () => {
         vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([
             doc({ id: 'a', participant: 'p1', participant_name: 'Anna', batch_id: 'b1' }),
             doc({ id: 'b', participant: 'p2', participant_name: 'Ben', batch_id: 'b1' }),
@@ -186,11 +269,26 @@ describe('Outbox table', () => {
 
         const rows = [...page.container.querySelectorAll('.doc-wide tbody tr')]
         expect(rows).toHaveLength(2)
-        expect(rows[0].textContent).toContain('inbox.outbox.recipients')
+        expect(page.container.querySelector('details.doc-recipients')).toBeNull()
+        expect(page.container.querySelector('.doc-card .doc-recipients')?.textContent).toContain('Ben')
         expect([...rows[0].querySelectorAll('.doc-recipients li')].map((item) => item.textContent)).toEqual([
             'Anna', expect.stringContaining('Ben'),
         ])
         expect(rows[1].textContent).toContain('Anna')
+        page.unmount()
+    })
+
+    it('makes longer recipient lists expandable on both layouts', async () => {
+        vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue(
+            ['Anna', 'Ben', 'Clara', 'Dan'].map((name) => doc({ id: name, participant_name: name, batch_id: 'b1' })),
+        )
+        const page = render()
+        await settled(page, 'House rules')
+        for (const layout of ['.doc-wide', '.doc-card']) {
+            const group = page.container.querySelector(`${layout} details.doc-recipients`)
+            expect(group?.querySelector('summary')?.textContent).toContain('inbox.outbox.recipients')
+            expect(group?.querySelectorAll('li')).toHaveLength(4)
+        }
         page.unmount()
     })
 

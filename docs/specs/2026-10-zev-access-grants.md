@@ -669,28 +669,16 @@ The admin accounts list filters by role on the client; the choices are
 
 ### 7.8 Reports self-service (`invoices/views_reports.py`)
 
-`AnnualStatementView` and `FinancialSummaryView` decide through
-`_self_service(request) -> (is_self_service, participant)`:
+After validating the year, `AnnualStatementView` and `FinancialSummaryView`
+return 404 for participant calls. `_is_participant_call` applies the following rules in order.
 
-1. The caller can view the requested `zev_id` → manager branch
-   (`participant_id` required for the statement).
-2. The caller manages or views anything (admin, or a grant) → self-service only when it names a `zev_id`
-   in which it holds a current participant row (that row); otherwise the
-   manager branch, where naming a ZEV it cannot view is a 403.
-3. A participant-only account gets its current row in the named `zev_id`, or
-   its first current row only when no ZEV is named. Rows in disabled ZEVs are
-   ineligible. An unavailable explicit selection returns 404 without rendering
-   another community's document. An account that never took part is served by
-   the manager branch (400 without IDs).
+1. Read access to the named ZEV takes precedence. Use the management endpoint.
+2. For admins and accounts with read access elsewhere, only a current
+   participation in the named ZEV counts as a participant call.
+3. For other accounts, any participation counts, including a past one.
 
-The participant Reports page names the selected community (`zev_id`) when the
-account has more than one (§9.4), so a participant of two ZEVs gets the
-statement of the one it is looking at.
-
-Disabling suspends participant-only reads; manager/viewer/admin report reads
-remain available. Re-enabling restores eligible participant access.
-
-Self-service statements keep `sent_only=True` (#861).
+Participants read the copies delivered to their inbox under [inbox §7.3](2026-11-participant-document-inbox.md#73-participant-pages-on-the-inbox-phase-6b).
+For multiple communities the page filters by the selected ZEV.
 
 ### 7.9 JWT claims
 
@@ -893,11 +881,11 @@ Overview; shell role `none` → `GuestHomePage`, explaining how to obtain a gran
 or a participant link and offering a secondary Account link; otherwise the
 dashboard.
 
-**Community labels (PR 7).** Pages that list across every membership (My
-invoices, metering points, the chart) name the community only when the account
-has exactly one membership (`soleCommunityName(user)` in `lib/membership.ts`);
-My documents adds a community column with more than one. The participant
-dashboard and Reports name the selected entry, because they ask about it:
+**Community labels (PR 7).** My documents offers a community filter only
+when the account has participations in several communities. It names the
+sole or selected community in the header and shows a community column when
+listing across communities. The participant dashboard, metering points,
+chart and Reports name the selected switcher entry.
 `ReportsPage` passes `zevId` to `ParticipantYearDocuments` (statement and tax
 overview downloads) when the account has more than one entry.
 

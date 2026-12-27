@@ -11,7 +11,7 @@ import { downloadInboxDocument } from '../../lib/api/inbox'
 import { downloadBlob } from '../../lib/downloadBlob'
 import { useToast } from '../../lib/toast'
 import type { DeliveredDocument } from '../../types/api'
-import { documentStanding, documentYear, KIND_ICON } from './documentPresentation'
+import { documentCaption, documentStanding } from './documentPresentation'
 import './DocumentCards.css'
 
 export function StandingBadge({ document }: { document: DeliveredDocument }) {
@@ -115,8 +115,7 @@ export function DocumentsList({ documents, showCommunity }: { documents: readonl
   })
   const meta = (document: DeliveredDocument) =>
     [
-      t(`inbox.kind.${document.kind}`),
-      documentYear(document),
+      documentCaption(document, t(`inbox.kind.${document.kind}`)),
       document.credit_figures?.source_invoice_number ? `${t('inbox.credit.forInvoice')} ${document.credit_figures.source_invoice_number}` : null,
       document.size_bytes ? formatBytes(document.size_bytes) : null,
     ].filter(Boolean).join(' · ')
@@ -150,7 +149,6 @@ export function DocumentsList({ documents, showCommunity }: { documents: readonl
             {sorting.rows.map((document) => (
               <tr key={document.id}>
                 <td>
-                  <FontAwesomeIcon icon={KIND_ICON[document.kind]} fixedWidth aria-hidden="true" />{' '}
                   {document.title}
                   <small className="muted doc-note">{meta(document)}</small>
                 </td>
@@ -168,12 +166,15 @@ export function DocumentsList({ documents, showCommunity }: { documents: readonl
         {sorting.rows.map((document) => (
           <li key={document.id} className="doc-card">
             <div className="doc-card-head">
-              <strong><FontAwesomeIcon icon={KIND_ICON[document.kind]} fixedWidth aria-hidden="true" /> {document.title}</strong>
+              <strong>{document.title}</strong>
               {showAmount && <span className="doc-card-amount"><AmountCell document={document} /></span>}
             </div>
             <p className="muted doc-card-meta">
-              {meta(document)} · {t('inbox.deliveredOn', { date: formatShortDate(document.delivered_at.slice(0, 10), settings) })}
-              {showCommunity ? ` · ${document.zev_name}` : ''}
+              {[
+                meta(document),
+                t('inbox.deliveredOn', { date: formatShortDate(document.delivered_at.slice(0, 10), settings) }),
+                showCommunity ? document.zev_name : null,
+              ].filter(Boolean).join(' · ')}
             </p>
             {hasStatus(document) && <div><StatusCell document={document} /></div>}
             {downloadButton(document, false)}

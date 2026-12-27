@@ -2,12 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 vi.mock('react-i18next', () => ({
-    useTranslation: () => ({ t: (k: string) => k }),
+    useTranslation: () => ({
+        t: (key: string, values?: { document?: string; year?: number }) => key === 'pages.reports.documentTitle'
+            ? `${values?.document} — ${values?.year}`
+            : key,
+    }),
 }))
 
 const mockAuth = vi.fn()
@@ -49,6 +53,7 @@ import { queryKeys } from '../src/lib/api/queryKeys'
 import * as invoicesApi from '../src/lib/api/invoices'
 import * as inboxApi from '../src/lib/api/inbox'
 import { downloadBlob } from '../src/lib/downloadBlob'
+import { waitForCondition } from './helpers/waitForCondition'
 import { deferred, flush, pdfBlob } from './pdf-test-utils'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -78,7 +83,7 @@ function useIssuedDocuments() {
 
 const OWN_PARTICIPATION = { memberships: [{ zev: 'zev-1', zev_name: 'Demo', participants: [{ id: 'p1' }] }] }
 
-function renderReportsPage(component = ReportsPage, documents: unknown[] = issuedDocuments()) {
+function renderReportsPage(component = ReportsPage, documents: unknown[] = issuedDocuments(), cached = true) {
     const container = document.createElement('div')
     document.body.appendChild(container)
     // What the list request answers when the page asks again in the background.
@@ -86,7 +91,7 @@ function renderReportsPage(component = ReportsPage, documents: unknown[] = issue
     const client = new QueryClient()
     // The issued documents are already loaded, as when the participant opens the page again: these
     // tests are about the preview lifecycle, not about the list request.
-    client.setQueryData(
+    if (cached) client.setQueryData(
         queryKeys.inbox.list('mine', { kinds: ['annual_statement', 'financial_summary'] }),
         documents,
     )
@@ -104,7 +109,7 @@ function renderReportsPage(component = ReportsPage, documents: unknown[] = issue
         root.render(render())
     })
     return {
-        container,
+        container, client,
         rerender: (target = component) => act(() => root.render(render(target))),
         unmount: () => {
             act(() => root.unmount())
@@ -268,6 +273,39 @@ describe('ReportsPage participant annual documents', () => {
         return click(tab as HTMLButtonElement)
     }
 
+    it.each(['statement', 'summary'])('keeps an open %s when the other document arrives', async kind => {
+        const year = swissYear() - 1
+        const both = issuedDocuments().filter(row => row.period_start === `${year}-01-01`)
+        const page = renderReportsPage(ReportsPage, both.filter(row => row.id === `${kind}-${year}`))
+        await flush()
+        const viewer = page.container.querySelector('iframe')
+        expect(viewer).toBeTruthy()
+        act(() => {
+            page.client.setQueryData(queryKeys.inbox.list('mine', { kinds: ['annual_statement', 'financial_summary'] }), both)
+        })
+        await waitForCondition(() => tabs(page.container).length === 2, 'second document')
+        expect(tabs(page.container)[kind === 'statement' ? 0 : 1].getAttribute('aria-selected')).toBe('true')
+        expect(page.container.querySelector('iframe')).toBe(viewer)
+        expect(inboxApi.downloadInboxDocument).toHaveBeenCalledOnce()
+        page.unmount()
+    })
+
+    it('explains a paused first request and loads the statement on reconnect', async () => {
+        onlineManager.setOnline(false)
+        const page = renderReportsPage(ReportsPage, issuedDocuments(), false)
+        try {
+            expect(page.container.textContent).toContain('inbox.offline')
+            expect(page.container.textContent).not.toContain('pages.reports.notIssued')
+            expect(inboxApi.listInboxDocuments).not.toHaveBeenCalled()
+            act(() => onlineManager.setOnline(true))
+            await waitForCondition(() => !!page.container.querySelector('iframe'), 'reconnected preview')
+            expect(page.container.textContent).not.toContain('inbox.offline')
+        } finally {
+            onlineManager.setOnline(true)
+            page.unmount()
+        }
+    })
+
     it('loads the annual statement on entry without touching the tax endpoint', async () => {
         const blob = statementBlob()
         vi.mocked(invoicesApi.downloadAnnualStatement).mockResolvedValue(blob)
@@ -296,7 +334,7 @@ describe('ReportsPage participant annual documents', () => {
         expect(container.querySelector('[role="tabpanel"]')).toBeTruthy()
         const frames = container.querySelectorAll('iframe')
         expect(frames).toHaveLength(1)
-        expect(frames[0].getAttribute('title')).toBe('pages.reports.documentTitle')
+        expect(frames[0].getAttribute('title')).toBe(`pages.reports.annualStatement.title — ${swissYear() - 1}`)
         expect(container.querySelectorAll('.pdf-frame a[target="_blank"]')).toHaveLength(1)
         expect(findButton(container, 'pdf.download')).toBeTruthy()
         expect(findButton(container, 'pdf.download')!.disabled).toBe(false)
@@ -305,7 +343,7 @@ describe('ReportsPage participant annual documents', () => {
         expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:annual-1')
     })
 
-    it('generates the tax overview only on first selection and reuses both documents on revisit', async () => {
+    it('loads the tax overview only on first selection and reuses both documents on revisit', async () => {
         vi.mocked(invoicesApi.downloadAnnualStatement).mockResolvedValue(statementBlob())
         vi.mocked(invoicesApi.downloadFinancialSummary).mockResolvedValue(taxBlob())
         const { container, unmount } = renderReportsPage()
@@ -508,7 +546,7 @@ describe('ReportsPage participant annual documents', () => {
 
         const { container, unmount } = renderReportsPage()
         await flush()
-        expect(container.textContent).toContain('pages.reports.annualStatement.error')
+        expect(container.textContent).toContain('pages.reports.documentLoadFailed')
 
         await selectTab(container, 'pages.reports.financialSummary.title')
         await flush()
@@ -517,7 +555,7 @@ describe('ReportsPage participant annual documents', () => {
         await selectTab(container, 'pages.reports.annualStatement.title')
         await flush()
         expect(invoicesApi.downloadAnnualStatement).toHaveBeenCalledTimes(1)
-        expect(container.textContent).toContain('pages.reports.annualStatement.error')
+        expect(container.textContent).toContain('pages.reports.documentLoadFailed')
         expect(container.querySelector('[role="alert"]')).toBeTruthy()
         expect(container.querySelector('iframe')).toBeNull()
         unmount()
@@ -632,7 +670,7 @@ describe('ReportsPage participant annual documents', () => {
         const { container, unmount } = renderReportsPage()
         await flush()
 
-        expect(container.textContent).toContain('pages.reports.annualStatement.error')
+        expect(container.textContent).toContain('pages.reports.documentLoadFailed')
         expect(container.querySelector('[role="alert"]')).toBeTruthy()
         expect(container.querySelector('iframe')).toBeNull()
         expect(container.querySelector('.pdf-frame a')).toBeNull()
@@ -797,14 +835,52 @@ describe('ReportsPage participant: only what was issued is on offer', () => {
         expect(Array.from(select.options).map((option) => option.value)).toEqual([String(lastYear - 1), String(lastYear - 3)])
         // The default year (last year) has none, so the newest issued year is shown instead.
         expect(select.value).toBe(String(lastYear - 1))
-        expect(Array.from(container.querySelectorAll('[role="tab"]')).map((tab) => tab.textContent)).toEqual([
-            'pages.reports.annualStatement.title',
-        ])
+        expect(container.querySelector('[role="tablist"]')).toBeNull()
+        expect(container.querySelector('#yearly-documents-preview h2')?.textContent).toBe('pages.reports.annualStatement.title')
         expect(inboxApi.downloadInboxDocument).toHaveBeenCalledWith(`statement-${lastYear - 1}`, expect.any(AbortSignal))
         unmount()
     })
 
-    it('shows the tax overview tab once a financial summary exists in any year', async () => {
+    it('selects an issued statement older than the five-year management range', async () => {
+        const lastYear = swissYear() - 1
+        const oldYear = lastYear - 7
+        const recent = statementsOnly(lastYear)[0]
+        const old = { ...recent, id: `statement-${oldYear}`, period_start: `${oldYear}-01-01` }
+        const { container, unmount } = renderReportsPage(ReportsPage, [recent, old])
+        await flush()
+        const select = container.querySelector('select') as HTMLSelectElement
+        await changeYear(select, String(oldYear))
+        expect(select.value).toBe(String(oldYear))
+        expect(inboxApi.downloadInboxDocument).toHaveBeenLastCalledWith(old.id, expect.any(AbortSignal))
+        unmount()
+    })
+
+    it('shows a lone document with its year as a heading', async () => {
+        const year = swissYear() - 1
+        const { container, unmount } = renderReportsPage(ReportsPage, statementsOnly(year))
+        await flush()
+        expect(container.querySelector('select, [role="tablist"], [role="tabpanel"]')).toBeNull()
+        expect(container.querySelector('#yearly-documents-preview h2')?.textContent)
+            .toBe(`pages.reports.annualStatement.title — ${year}`)
+        expect(inboxApi.downloadInboxDocument).toHaveBeenCalledWith(`statement-${year}`, expect.any(AbortSignal))
+        unmount()
+    })
+
+    it('keeps both types reachable when there is only one year', async () => {
+        const year = swissYear() - 1
+        const documents = issuedDocuments().filter((document) => document.period_start === `${year}-01-01`)
+        const { container, unmount } = renderReportsPage(ReportsPage, documents)
+        await flush()
+        expect(container.querySelector('select')).toBeNull()
+        expect(container.querySelector('#yearly-documents-preview')?.textContent).toContain(String(year))
+        const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+        expect(tabs).toHaveLength(2)
+        await act(async () => tabs[1].click())
+        expect(inboxApi.downloadInboxDocument).toHaveBeenLastCalledWith(`summary-${year}`, expect.any(AbortSignal))
+        unmount()
+    })
+
+    it('opens the only issued type when the next year has just a tax overview', async () => {
         const thisYear = swissYear()
         const documents = [
             ...statementsOnly(thisYear - 1),
@@ -812,20 +888,20 @@ describe('ReportsPage participant: only what was issued is on offer', () => {
         ]
         const { container, unmount } = renderReportsPage(ReportsPage, documents)
         await flush()
-
-        expect(Array.from(container.querySelectorAll('[role="tab"]')).map((tab) => tab.textContent)).toEqual([
-            'pages.reports.annualStatement.title',
-            'pages.reports.financialSummary.title',
-        ])
+        await changeYear(container.querySelector('select')!, String(thisYear - 3))
+        expect(container.querySelector('[role="tablist"]')).toBeNull()
+        expect(container.querySelector('#yearly-documents-preview h2')?.textContent).toBe('pages.reports.financialSummary.title')
+        expect(inboxApi.downloadInboxDocument).toHaveBeenLastCalledWith(`summary-${thisYear - 3}`, expect.any(AbortSignal))
         unmount()
     })
 
-    it('keeps the plain year list and says so when nothing was issued', async () => {
+    it('explains an empty inbox without year or type controls', async () => {
         const { container, unmount } = renderReportsPage(ReportsPage, [])
         await flush()
 
-        expect((container.querySelector('select') as HTMLSelectElement).options.length).toBe(5)
+        expect(container.querySelector('select, [role="tablist"]')).toBeNull()
         expect(container.textContent).toContain('pages.reports.notIssued')
+        expect(inboxApi.downloadInboxDocument).not.toHaveBeenCalled()
         unmount()
     })
 })

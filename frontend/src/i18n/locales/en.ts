@@ -1026,6 +1026,7 @@ export const en = {
         },
     },
     inbox: {
+        offline: 'You’re offline. Loading will resume when you reconnect.',
         title: 'My documents',
         description: 'Everything your community has delivered to you: invoices with their amounts and payment state, credit notes, statements, contracts and notices.',
         allCommunities: 'All your communities',
@@ -1057,7 +1058,7 @@ export const en = {
             credit_note: 'Credit note',
             contract: 'Participation contract',
             annual_statement: 'Annual statement',
-            financial_summary: 'Financial summary',
+            financial_summary: 'Tax overview',
             tariff_overview: 'Tariff overview',
             operator: 'Notice',
         },
@@ -1067,6 +1068,11 @@ export const en = {
             superseded: 'Superseded',
         },
         audience: {
+            empty: 'There are no current participants in this community.',
+            refreshing: 'Updating recipients…',
+            changed: 'Some selected recipients are no longer available.',
+            removeUnavailable: 'Remove unavailable recipients',
+            required: 'Choose at least one participant.',
             legend: 'Deliver to',
             selected: 'Selected participants',
             participants: 'Participants',
@@ -1090,7 +1096,6 @@ export const en = {
             error: {
                 title: 'Enter a title.',
                 file: 'Choose a PDF file.',
-                audience: 'Choose at least one participant.',
             },
         },
         issue: {
@@ -1098,7 +1103,7 @@ export const en = {
             report: 'Document',
             year: 'Year',
             hint: {
-                annual_statement: 'One statement per participant who was sent an invoice that year.',
+                annual_statement: 'For participants with a sent, uncancelled invoice whose billing period falls entirely within the selected year.',
                 financial_summary: 'One summary per producer: participants with feed-in or local energy credits that year.',
                 tariff_overview: 'The tariffs valid on the chosen date, for every current participant.',
             },
@@ -5075,10 +5080,11 @@ export const en = {
             year: 'Year',
             downloading: 'Generating…',
             download: 'Download',
-            preparingDocument: 'Preparing {{document}} for {{year}}…',
+            preparingDocument: 'Loading {{document}} for {{year}}…',
+            documentLoadFailed: 'Could not load the PDF.',
             documentTitle: '{{document}} — {{year}}',
             issuedOn: 'Issued on {{date}}',
-            notIssued: 'Your community has not issued your {{document}} for {{year}} yet. It appears here, and in My documents, as soon as it does.',
+            notIssued: 'This community hasn’t issued you any annual documents yet.',
             documentTabs: 'Annual documents',
             annualStatement: {
                 title: 'Annual Statement',

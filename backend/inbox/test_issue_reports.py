@@ -71,6 +71,8 @@ class IssueBase(TestCase):
 
 class AnnualStatementTests(IssueBase):
     def test_issues_to_participants_with_sent_invoices_of_the_year(self):
+        self.zev.invoice_language = "it"
+        self.zev.save(update_fields=["invoice_language"])
         sent_invoice(self.zev, self.anna)
         # A draft, a cancelled invoice and another year do not make a statement.
         make_invoice(self.zev, self.ben, InvoiceStatus.DRAFT, period=(date(YEAR, 4, 1), date(YEAR, 4, 28)))
@@ -86,7 +88,7 @@ class AnnualStatementTests(IssueBase):
         self.assertEqual(document.participant, self.anna)
         self.assertEqual((document.period_start, document.period_end), (date(YEAR, 1, 1), date(YEAR, 12, 31)))
         self.assertEqual(document.delivered_by, self.owner)
-        self.assertIn(str(YEAR), document.title)
+        self.assertEqual(document.title, f"Conteggio annuale {YEAR}")
         with document.open_file() as handle:
             self.assertEqual(handle.read(), b"%PDF-1.4 for " + str(self.anna.pk).encode())
 

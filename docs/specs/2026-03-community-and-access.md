@@ -2052,11 +2052,10 @@ phone notification panel clear the strip and the app bar when present. A wide
 pane scrolls independently. A narrow pane's heading sticks below the shell as
 the page scrolls. Keyboard focus scrolls controls clear of the shell and of the
 narrow pane's heading.
-My documents, the one participant page that lists across
-every membership, shows the community name only when the account has exactly
-one membership (`soleCommunityName(user)`, from `/auth/me` `memberships`) and
-otherwise names the broader scope (`inbox.allCommunities`), so a
-single name never mislabels it. The participant dashboard, statement page,
+My documents considers only memberships with a participation from `/auth/me`.
+It names the sole community or the one chosen in its filter. When the filter
+covers several communities, the page shows `inbox.allCommunities` and names
+the community on each row. The participant dashboard, statement page,
 metering points and chart name the selected community, because they ask about
 it (`zev_id`): `selectedCommunityName` (`frontend/src/lib/membership.ts`) takes
 the readable ZEV record, else the selected switcher entry. Viewers get

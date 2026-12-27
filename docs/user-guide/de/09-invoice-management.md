@@ -246,14 +246,18 @@ Alles andere stellen Sie gezielt zu:
 - **Dokument hochladen** — ein PDF (standardmässig bis 10 MiB) mit Titel, für alle oder ausgewählte Teilnehmer. Nur
   Personen, die **jetzt** Teilnehmer sind, erhalten es; wer später eintritt, erhält nichts. Das
   Ergebnis nennt die Anzahl Empfänger und wie viele noch kein Konto haben.
-- **Dokumente ausstellen** — die **Jahresabrechnung** für ein Jahr (eine pro Teilnehmer mit
-  versandter Rechnung in diesem Jahr), die **Steuerübersicht** (eine pro
-  Produzent) oder die **Tarifübersicht** (die am gewählten Datum gültigen Tarife, standardmässig heute, für alle aktuellen
-  Teilnehmer). Erneutes Ausstellen für dasselbe Jahr bzw. dasselbe Datum ersetzt das frühere Dokument
-  in der Liste der Teilnehmer; das frühere bleibt als ersetzt sichtbar. Übersichten für verschiedene
-  Daten bleiben nebeneinander gültig, sodass Sie die Preise des nächsten Jahres ausstellen können,
-  ohne die diesjährigen zu ersetzen. Abrechnungen und Übersichten werden beim Ausstellen gerendert; stellen Sie
-  sie erst aus, wenn alle Rechnungen für das betreffende Jahr endgültig sind.
+- **Dokumente ausstellen** — die **Jahresabrechnung** erhält, wer eine versandte,
+  nicht stornierte Rechnung mit einer Abrechnungsperiode vollständig im gewählten Jahr hat.
+  Die **Steuerübersicht** ist für Produzenten mit Einspeisung oder Gutschriften für lokale
+  Energie in diesem Jahr bestimmt. Die **Tarifübersicht** zeigt die am gewählten Datum
+  (standardmässig heute) gültigen Tarife für alle aktuellen Teilnehmer. Stellen Sie die
+  Jahresdokumente erst aus, wenn alle Rechnungen endgültig sind. Bei erneuter Ausstellung
+  für dasselbe Jahr bzw. dasselbe Datum bleibt die frühere Version als **Ersetzt** sichtbar.
+  Übersichten für verschiedene Daten bleiben nebeneinander gültig, sodass Sie die Preise des
+  nächsten Jahres ausstellen können, ohne die diesjährigen zu ersetzen.
+
+Wenn Sie die Empfängerliste erneut laden, bleiben Ihre Eingaben erhalten. Es wird nichts versandt.
+Mit **Nicht verfügbare Empfänger entfernen** behalten Sie die übrigen Empfänger in der Auswahl.
 
 Jahr und Empfänger in einem offenen Formular bleiben auch über Mitternacht hinaus ausgewählt.
 
@@ -262,6 +266,7 @@ zusätzlich per E-Mail benachrichtigen** (standardmässig aus): Es sendet eine k
 Link auf **Meine Dokumente** ohne Anhang, und das Ergebnis nennt die Anzahl eingereihter E-Mails und
 übersprungener Teilnehmer ohne E-Mail-Adresse. Den Text bearbeiten Admins unter **Plattform →
 Vorlagen → E-Mail-Vorlagen**.
+
 - **Zurückziehen** neben **Herunterladen** nimmt eine hochgeladene Mitteilung von den Teilnehmern
   zurück (z. B. an die falsche Person gesandt). Eintrag und Datei bleiben hier als zurückgezogen
   erhalten. Rechnungen, Abrechnungen und andere ausgestellte Dokumente werden durch erneutes
@@ -271,8 +276,8 @@ Vorlagen → E-Mail-Vorlagen**.
   auch bei Vorschau oder Druck ausgestellt wird. Wurde noch kein Vertrag ausgestellt, laden Sie ihn
   zuerst herunter.
 
-Einsicht-Rollen können diesen Tab lesen, aber nichts hochladen, ausstellen, zurückziehen oder
-zustellen.
+Mit Lesezugriff können Sie die zugestellten Dokumente einsehen und herunterladen. Zum Hochladen,
+Ausstellen, Zurückziehen und Zustellen benötigen Sie Schreibzugriff.
 
 ## Periodenbasierte Rechnungsansicht
 
@@ -1054,14 +1059,14 @@ Unter dem Bericht, unter **Jahresdokumente**:
   damit openZEV den Stand des ZIP weiter prüft. Links laufen nach 24 Stunden ab. Teilweise Exporte
   enthalten eine Datei `omitted.txt` mit Abrechnungen, die nicht erstellt werden konnten.
 
-**Teilnehmer:** Öffnen Sie **Jahresabrechnung** (`/me/statement`), um Ihre von der Gemeinschaft **ausgestellte**
-Jahresabrechnung zu lesen, oder wechseln Sie zum Tab **Steuerübersicht** für die Finanzübersicht.
-Die Seite nennt das Ausstellungsdatum; **PDF herunterladen** speichert das Dokument. **In neuem Tab
-öffnen** zeigt dasselbe PDF. Die Jahresliste bietet die Jahre mit vorhandenem Dokument, und **Steuerübersicht**
-erscheint nur, wenn Sie eine besitzen (für Produzenten). Hat Ihre Gemeinschaft noch nichts
-ausgestellt, meldet die Seite dies; sobald sie ein Dokument ausstellt, erscheint es hier und unter **Meine
-Dokumente**. Wählen Sie **Erneut versuchen**, falls das Laden fehlschlägt. Stellt der Betreiber
-eines der Dokumente erneut aus, bleibt das frühere PDF unter **Meine Dokumente** als **Ersetzt** sichtbar.
+Unter **Jahresabrechnung** (`/me/statement`) finden Sie die zuletzt für Sie ausgestellte
+Jahresabrechnung und Steuerübersicht für das gewählte Jahr. Frühere Versionen bleiben
+unter **Meine Dokumente** als **Ersetzt** sichtbar.
+
+Ihre Jahresabrechnung umfasst versandte, nicht stornierte Rechnungen, auch wenn sie noch offen sind.
+Der Jahresbericht, die Abrechnungen im ZIP-Archiv und die Steuerübersicht berücksichtigen
+auch freigegebene Rechnungen, die noch nicht versandt wurden. Die Beträge können daher
+abweichen.
 
 Die Steuerübersicht zeigt die Nettoerlöse der Produzenten aus Lokalenergie und Einspeisevergütung.
 Sie berücksichtigt alle freigegebenen, nicht stornierten Rechnungen, ob bezahlt oder offen.
@@ -1077,10 +1082,6 @@ Neue Rechnungen weisen lokale Verkäufe und Käufe in der Steuerübersicht auch 
 null oder darunter getrennt aus. Bei einem negativen Preis zahlt der Produzent dem Käufer.
 
 ![Jährliche Dokumente der Teilnehmer mit eingebetteter Abrechnung](../screenshots/23b-participant-annual-statement.png)
-
-Diese Dokumente nutzen Ihren Verbrauch, Ihre Rechnungen und Ihre Ersparnis. Sie werden vom Betreiber
-Ihrer Gemeinschaft ausgestellt, meist nach Abschluss der Jahresabrechnung. Die ausgewählte
-Gemeinschaft steht über dem Seitentitel.
 
 ## Fehlerbehebung
 

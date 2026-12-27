@@ -98,6 +98,14 @@ describe('locale parity and integrity', () => {
     expect(itLocale.nav.adminAccounts).toBe('Account')
   })
 
+  it.each([en, de, fr, itLocale])('uses consistent annual statement terms in navigation, the inbox and templates (%#)', locale => {
+    expect(locale.pages.reports.annualStatement.title.toLowerCase()).toBe(locale.nav.annualStatement.toLowerCase())
+    expect(locale.inbox.kind.annual_statement).toBe(locale.nav.annualStatement)
+    expect(locale.admin.fields.annualStatementData).toBe(locale.pages.reports.annualStatement.title)
+    expect(locale.admin.fields.annualFromZev).toContain(locale.admin.fields.zev)
+    expect(locale.admin.fields.annualMonthFromZev).toContain(locale.admin.fields.zev)
+  })
+
   it('names the manager performance page Energy balance in every locale', () => {
     expect(en.nav.energyBalance).toBe('Energy balance')
     expect(de.nav.energyBalance).toBe('Energiebilanz')

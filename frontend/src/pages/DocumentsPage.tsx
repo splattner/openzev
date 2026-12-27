@@ -17,7 +17,7 @@ import { DocumentsList } from '../features/inbox/DocumentsList'
 import { listInboxDocuments } from '../lib/api/inbox'
 import { queryKeys } from '../lib/api/queryKeys'
 import { useAuth } from '../lib/auth'
-import { ownParticipantIds, soleCommunityName } from '../lib/membership'
+import { ownParticipantIds } from '../lib/membership'
 import type { DocumentKind } from '../types/api'
 
 type KindFilter = 'all' | DocumentKind
@@ -41,9 +41,10 @@ export function DocumentsPage() {
     [query.data, own],
   )
 
-  const memberships = user?.memberships ?? []
+  const memberships = (user?.memberships ?? []).filter((membership) => membership.participants.length > 0)
   const showCommunity = memberships.length > 1
-  const inCommunity = zevId ? documents.filter((document) => document.zev === zevId) : documents
+  const selectedCommunity = showCommunity ? memberships.find((membership) => membership.zev === zevId) : undefined
+  const inCommunity = selectedCommunity ? documents.filter((document) => document.zev === selectedCommunity.zev) : documents
   const years = [...new Set(inCommunity.map(documentYear))].sort((a, b) => b - a)
   const selectedYear = years.some((value) => String(value) === year) ? year : ''
   const inYear = selectedYear ? inCommunity.filter((document) => String(documentYear(document)) === selectedYear) : inCommunity
@@ -64,7 +65,7 @@ export function DocumentsPage() {
   return (
     <div className="page-stack issue-scope">
       <PageHeader
-        eyebrow={showCommunity ? t('inbox.allCommunities') : soleCommunityName(user)}
+        eyebrow={showCommunity ? selectedCommunity?.zev_name ?? t('inbox.allCommunities') : memberships[0]?.zev_name}
         title={t('inbox.title')}
         description={t('inbox.description')}
       />
@@ -72,11 +73,13 @@ export function DocumentsPage() {
       {query.isError && query.data && (
         <Notice tone="warning" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>{t('inbox.failed')}</Notice>
       )}
-      {query.isLoading ? (
+      {query.isPending && query.isPaused ? (
+        <Notice tone="warning">{t('inbox.offline')}</Notice>
+      ) : query.isLoading ? (
         <PageSkeleton variant="tableRows" />
       ) : query.isError && !query.data ? (
         <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>{t('inbox.failed')}</Notice>
-      ) : documents.length === 0 && kind === 'all' && !zevId ? (
+      ) : documents.length === 0 && kind === 'all' && !selectedCommunity ? (
         <EmptyState titleKey="inbox.empty.title" descriptionKey="inbox.empty.description" />
       ) : (
         <>
@@ -84,26 +87,26 @@ export function DocumentsPage() {
             <section className="page-toolbar">
               <Toolbar>
                 <div className="list-filters">
-                  <FilterTabs<KindFilter>
-                    label={t('inbox.filter.kind')}
-                    value={kind}
-                    onChange={setKind}
-                    tabs={tabs}
-                  />
+                  {showCommunity && (
+                    <select value={selectedCommunity?.zev ?? ''} onChange={(event) => changeCommunity(event.target.value)} aria-label={t('inbox.filter.community')}>
+                      <option value="">{t('inbox.allCommunities')}</option>
+                      {memberships.map((membership) => (
+                        <option key={membership.zev} value={membership.zev}>{membership.zev_name}</option>
+                      ))}
+                    </select>
+                  )}
                   {years.length > 1 && (
                     <select value={selectedYear} onChange={(event) => setYear(event.target.value)} aria-label={t('inbox.outbox.year')}>
                       <option value="">{t('inbox.outbox.allYears')}</option>
                       {years.map((value) => <option key={value} value={value}>{value}</option>)}
                     </select>
                   )}
-                  {showCommunity && (
-                    <select value={zevId} onChange={(event) => changeCommunity(event.target.value)} aria-label={t('inbox.filter.community')}>
-                      <option value="">{t('inbox.allCommunities')}</option>
-                      {memberships.filter((membership) => membership.participants.length > 0).map((membership) => (
-                        <option key={membership.zev} value={membership.zev}>{membership.zev_name}</option>
-                      ))}
-                    </select>
-                  )}
+                  <FilterTabs<KindFilter>
+                    label={t('inbox.filter.kind')}
+                    value={kind}
+                    onChange={setKind}
+                    tabs={tabs}
+                  />
                 </div>
               </Toolbar>
             </section>
@@ -111,7 +114,7 @@ export function DocumentsPage() {
           {visible.length === 0 ? (
             <p className="muted" role="status">{t('inbox.filter.none')}</p>
           ) : (
-            <DocumentsList documents={visible} showCommunity={showCommunity && !zevId} />
+            <DocumentsList documents={visible} showCommunity={showCommunity && !selectedCommunity} />
           )}
           <IssueLegend />
         </>

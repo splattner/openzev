@@ -121,7 +121,7 @@ them if the membership dates still apply.
 **My documents** (`/me/documents`) is where a participant finds everything the
 community has delivered to them, invoices included, newest first, in the same
 table as the other lists: sent invoices, credit notes, annual statements,
-financial summaries, tariff overviews, the participation contract, and notices
+tax overviews, tariff overviews, the participation contract, and notices
 from the operator. Each row shows the type, the year, the delivery date and a
 **Download** button. Use the type tabs, the year filter when documents span
 several years, and the community filter when you take part in more than one.
@@ -248,16 +248,19 @@ Invoices arrive here by themselves when they are sent, by email or by
   community or for chosen participants. Only people who are participants **now**
   receive it; someone who joins later gets nothing. The result says how many
   received it and how many of them have no account yet.
-- **Issue documents** — the **annual statement** for a year (one per participant
-  who was sent an invoice that year), the **financial summary** (one per producer),
-  or the **tariff overview** (the tariffs valid on the date you choose, today
-  by default, for every current participant). Issuing a statement or summary again
-  for the same year, or an overview for the same date, replaces the earlier
-  document in the participant's list; the earlier one stays visible to them as
-  superseded. Overviews for different dates stay current side by side, so you can
-  issue next year's prices without replacing this year's. Statements and
-  summaries are rendered when you issue them, so issue them once the year's
-  invoices are final.
+- **Issue documents** — issue an **annual statement** to each participant with
+  a sent, uncancelled invoice whose billing period falls entirely within the
+  selected year. Producers with feed-in or local energy credits that year can
+  receive a **tax overview**. The **tariff overview** shows the tariffs valid on
+  the date you choose (today by default) for current participants. Wait until
+  billing is final before issuing annual documents. Issuing a statement or
+  summary again for the same year, or an overview for the same date, marks the
+  previous copy as **Superseded**. Overviews for different dates stay current
+  side by side, so you can issue next year's prices without replacing this
+  year's.
+
+Retrying a failed recipient lookup keeps your draft and sends nothing.
+**Remove unavailable recipients** keeps everyone else selected.
 
 The year and recipients in an open form stay selected overnight.
 
@@ -267,6 +270,7 @@ email with a link to **My documents** and no attachment, and the result says how
 many emails were queued and how many participants were skipped because they have
 no email address. The text of that email is edited by admins under **Platform →
 Templates → Email templates**.
+
 - **Withdraw**, beside **Download**, takes an uploaded notice back from participants (for example sent
   to the wrong person). The record and the file are kept and the row stays here,
   marked as withdrawn. Invoices, statements and the other issued documents are
@@ -277,7 +281,8 @@ Templates → Email templates**.
   it to preview or print it. If no contract has been issued yet, download it
   first.
 
-Viewers can read this tab but not upload, issue, withdraw or deliver.
+Viewers can review delivered documents and download the files. Only users with
+write access can upload, issue, withdraw or deliver documents.
 
 ## Period-Based Invoice View
 
@@ -1070,15 +1075,14 @@ Below the report, under **Annual documents**:
   same year to resume checking the ZIP. Links expire after 24 hours. Partial exports include an
   `omitted.txt` listing statements that could not be generated.
 
-**Participants:** Open **Annual statement** (`/me/statement`) to read the annual
-statement your community **issued** to you, or select the **Tax Overview** tab for
-the financial summary. The page shows the date it was issued; use **Download PDF**
-to save the document. **Open in new tab** shows the same PDF. The year list offers the years for which you have a document, and **Tax Overview**
-only appears if you have one (it is for producers). If your community has not
-issued anything yet, the page says so; it appears here and under **My documents**
-as soon as it does. Select **Retry** if loading fails.
-When your operator reissues either document, the earlier PDF stays under
-**My documents**, marked **Superseded**.
+Under **Annual statement** (`/me/statement`), participants see the latest
+statement and tax overview issued to them for the selected year. Earlier
+copies remain in **My documents** marked **Superseded**.
+
+The issued statement includes sent, uncancelled invoices even if still unpaid.
+The annual report, statements in the ZIP archive and the
+tax overview also include approved invoices awaiting delivery, so totals may
+differ.
 
 The tax overview shows producers' net local-energy revenue and feed-in
 compensation from approved, uncancelled invoices, paid or unpaid. Charges at
@@ -1094,10 +1098,6 @@ New invoices keep local sales and purchases apart in the tax overview even at a
 zero or negative rate. At a negative rate the producer pays the buyer.
 
 ![Participant annual documents with embedded statement](screenshots/23b-participant-annual-statement.png)
-
-These documents use your consumption, invoices, and savings. They are issued by
-your community's operator, usually after the year's billing. The selected community
-appears above the page title.
 
 ## Troubleshooting
 

@@ -283,15 +283,13 @@ quantities in kWh sit above the document. The PDF supplies the line items.
 **Participant annual documents**
 
 `ReportsPage` mounts [`ParticipantYearDocuments`](../../frontend/src/features/reports/ParticipantYearDocuments.tsx)
-with a labelled `YearPicker`. The tabs fetch delivered copies through the
-inbox (§7.11). The [inbox selection rules](2026-11-participant-document-inbox.md#73-participant-pages-on-the-inbox-phase-6b)
-determine the current copy, available years and Tax Overview visibility.
-
-Annual Statement opens first. Each tab loads its file on first use or shows
-that none was issued. Panels are keyed by kind, user, ZEV and year. Each
-keeps its `usePdfObjectUrl` state above `AppTabs.Panel`.
-Revisits, Download and Open in new tab reuse the blob. Retry targets the
-failed document. Changing the user, ZEV or year resets the panels.
+for issued copies from the inbox (§7.11). See [inbox §7.3](2026-11-participant-document-inbox.md#73-participant-pages-on-the-inbox-phase-6b)
+for the year and document choices. `YearPreview` resets on user, ZEV or
+year change. It keeps the same panel mounted when a second type arrives.
+A single preview is a labelled group. With both types, the panels belong
+to a tab list. Each `AnnualDocumentPanel` keeps its own `usePdfObjectUrl`
+state above `AppTabs.Panel`. First selection loads the PDF, revisits and
+download actions reuse it, and retry reloads only the failed document.
 Admins, managers and viewers have the [annual ZEV report](2026-09-annual-zev-report.md),
 tax overview, [billed electricity costs workbook](2026-03-invoice-lifecycle-and-communication.md#billed-electricity-costs-workbook) and whole-ZEV ZIP export.
 
@@ -462,7 +460,7 @@ The planned mockup routes never shipped (§14).
 | [Analysis](2026-12-analysis-page.md) | `frontend/src/features/analysis/AnalysisPanel.tsx` inside `DashboardViews` | `?tab=analysis` on Energy balance or Dashboard | `queryKeys.metering.analysis(zevId, …)` per scope, period and granularity | Read-only comparisons, recorded ZEV feed-in or personal source mix, heatmap and monthly trend |
 | [Savings](2026-12-participant-savings.md) | `SavingsPanel` inside `DashboardViews` | `/dashboard?tab=savings` with a live personal link or management access | `queryKeys.metering.savingsOptions(userId, managed, range)` and `queryKeys.metering.savings(userId, params)` | Load choices on entry, estimate on submit |
 | Reports | `frontend/src/pages/ReportsPage.tsx` | `/reports` (`/billing/statements` redirects here) | `queryKeys.invoices.annualReport(zevId, year)` and `['annualStatementExport', 'latest', zevId, year]` for the ZEV view | `ScopeGuard` wraps both views. The ZEV view shows `AnnualReportSection` with [section CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads), the `downloadFinancialSummary` card, `AncillaryCostsCard` and `AnnualStatementsExportCard`. The year selector is disabled during the tax download or while the ZIP job is queued or running. |
-| Participant statement | `frontend/src/features/reports/ParticipantYearDocuments.tsx` in `ReportsPage` | `/me/statement` and the participant view of `/reports` | `queryKeys.inbox.list('mine', { kinds: ['annual_statement', 'financial_summary'] })` | Read-only. The selected year and community determine which delivered documents the tabs display (§6.2). |
+| Participant statement | `frontend/src/features/reports/ParticipantYearDocuments.tsx` in `ReportsPage` | `/me/statement` and the participant view of `/reports` | `queryKeys.inbox.list('mine', { kinds: ['annual_statement', 'financial_summary'] })` | Read-only. The selected year and community determine the available documents. Tabs appear only for two document types (§6.2). |
 | Invoices list | `frontend/src/pages/InvoicesPage.tsx` (`InvoicesContent` shared with Billing hub) | `/billing/invoices` | `queryKeys.invoices.periodOverview(...)` = `['invoices', 'period-overview', zevId, periodStart, periodEnd]` (`lib/api/queryKeys.ts`) | `generate/approve-all/send-all` invalidates period-overview. `useAncillaryCostsDownload` uses the selected range independently of the CSV. |
 | Invoice detail | `frontend/src/pages/InvoiceDetailPage.tsx` | `/billing/invoices/:invoiceId` | `queryKeys.invoices.detail(invoiceId)` = `['invoices', 'detail', invoiceId]` | `generate-pdf` → refresh `pdf_url`. `fetchInvoicePdfBlob` → `usePdfObjectUrl` → `PdfPreview`. |
 | Template editor | `frontend/src/pages/AdminPdfTemplatesPage.tsx` | `/admin/templates/pdf` (alias `/admin/pdf-templates`) | `queryKeys.admin.invoicePdfTemplate()`, `.contractPdfTemplate()`, `.annualStatementPdfTemplate()`, `.creditNotePdfTemplate()` → `['admin', 'pdf-template', key]` with `invoice`, `contract`, `annual-statement`, `credit-note` respectively | `previewPdfTemplateBlob` → object URL (§6.1) |

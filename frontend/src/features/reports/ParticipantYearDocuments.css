@@ -10,7 +10,7 @@
   width: auto;
 }
 
-/* Hold the viewer height while generating. */
+/* Hold the viewer height while loading. */
 
 .yearly-document-skeleton {
   min-height: 72vh;

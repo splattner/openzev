@@ -744,15 +744,16 @@ consumed or grid exports still produces a summary with zero CHF. If all three
 are zero, the PDF shows the empty state. Quantities alone do not qualify a
 participant for inbox delivery.
 
-The management view of **/reports** downloads a fresh tax overview.
-Participants reach the same page (participant branch) via **/me/statement**
-in the sidebar. The whole-ZEV ZIP is produced asynchronously and lives on
-the page's community branch under **Annual documents** with the tax overview
-and [billed electricity costs workbook](#billed-electricity-costs-workbook). The former Billing
-tab **/billing/statements** redirects to **/reports**. For the ZIP,
-`AnnualStatementsExportCard` creates an export job, polls its status and
-downloads the artifact when it completes
-(§8.1, ADR 0017). The [annual report CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads)
+The management view of **/reports** (`ReportsPage`) offers live reports
+to users with community read access. Participants use **/me/statement** to
+read the issued copies from their inbox (ADR 0045).
+
+The management view offers the whole-ZEV ZIP under **Annual documents**
+next to the tax overview and the
+[billed electricity costs workbook](#billed-electricity-costs-workbook).
+`AnnualStatementsExportCard` creates an export job,
+polls its status and downloads the artifact when it completes (§8.1, ADR 0017).
+The former Billing tab **/billing/statements** redirects to **/reports**. The [annual report CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads)
 need no export job.
 
 | Method | URL | Permission | Frontend usage |
@@ -761,12 +762,13 @@ need no export job.
 | `GET` | `/invoices/invoices/ancillary-costs/` | Community read access | `downloadAncillaryCosts(params, signal)` for a year or explicit date range |
 | `GET` | `/invoices/invoices/financial-summary/` | ZEV read access | The management card calls `downloadFinancialSummary` with `year` and `zev_id`. If `participant_id` is omitted, use the caller’s participation, then the year-end issuer’s. |
 
-`ParticipantYearDocuments` loads Annual Statement and Tax Overview from the
-[participant inbox](2026-11-participant-document-inbox.md#73-participant-pages-on-the-inbox-phase-6b).
+`ParticipantYearDocuments` reads issued statements and tax overviews
+under the [selection rules in inbox §7.3](2026-11-participant-document-inbox.md#73-participant-pages-on-the-inbox-phase-6b).
+It loads each PDF on first display and retries only the failed file.
+Download and Open in new tab reuse the displayed blob. Downloads keep the
+issued filename, falling back to `annual-statement-YYYY.pdf` or
+`financial-summary-YYYY.pdf`. Previously issued titles and PDFs stay intact.
 To deliver a corrected tax overview, the operator must issue it again.
-Download and Open in new tab use the same blob. Revisiting a
-tab retains its loading, ready, or error state; Retry refetches that document.
-Changing year fetches only the active tab, and changing user clears both.
 `PdfPreview` opens a new tab before awaiting
 an invoice PDF fetch to preserve popup permission. Browser aborts do not stop
 server rendering.

@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Outbox } from '../features/inbox/Outbox'
+import { ScopeGuard } from '../components/ScopeGuard'
 import { PageHeader } from '../components/PageHeader'
 import { useManagedZev } from '../lib/managedZev'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
@@ -11,7 +12,7 @@ import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 export function ParticipantDocumentsPage() {
     const { t } = useTranslation()
     const scopeNote = useScopeNote()
-    const { selectedZev } = useManagedZev()
+    const { selectedZev, selectedZevId } = useManagedZev()
     const { canWriteSelectedCommunity } = useCommunityAccess()
 
     return (
@@ -23,7 +24,9 @@ export function ParticipantDocumentsPage() {
                 title={t('nav.documents')}
                 description={t(canWriteSelectedCommunity ? 'pages.participantDocuments.description' : 'pages.participantDocuments.descriptionReadOnly')}
             />
-            <Outbox />
+            <ScopeGuard>
+                <Outbox key={`${selectedZevId}:${canWriteSelectedCommunity}`} />
+            </ScopeGuard>
         </div>
     )
 }
