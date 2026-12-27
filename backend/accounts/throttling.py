@@ -142,6 +142,17 @@ class MfaSetupThrottle(AccountRateThrottle):
 
     scope = "mfa_setup"
 
+    def allow_request(self, request, view):
+        return request.method != "POST" or super().allow_request(request, view)
+
+
+class MfaSetupPreflightThrottle(MfaSetupThrottle):
+    """Check before a device creates a credential. Charge only at completion."""
+
+    def throttle_success(self):
+        # Leave the history untouched. Completion rechecks the shared budget.
+        return True
+
 
 class AuthMfaThrottle(InstrumentedRateThrottle):
     """Limit MFA attempts per account. Use the client IP when the challenge cannot be resolved."""

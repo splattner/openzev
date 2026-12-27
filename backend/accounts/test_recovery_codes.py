@@ -83,13 +83,21 @@ class RecoveryRollbackTests(TestCase):
         client = APIClient()
         authenticate(client, user)
         regenerate = "/api/v1/auth/me/mfa/recovery-codes/"
+        charged = (regenerate, "/api/v1/auth/me/mfa/totp/confirm/", "/api/v1/auth/me/passkeys/register/complete/")
+        for url in charged:
+            self.assertEqual(client.options(url).status_code, 200)
         issued = client.post(regenerate)
         self.assertEqual(issued.status_code, 200)
         with patch("accounts.mfa.make_password") as encode:
-            for url in (regenerate, "/api/v1/auth/me/mfa/totp/confirm/", "/api/v1/auth/me/passkeys/register/complete/"):
-                self.assertEqual(client.post(url).status_code, 429)
+            for url in charged:
+                response = client.post(url)
+                self.assertEqual(response.status_code, 429)
+                self.assertEqual(response.data["code"], "throttled")
+                self.assertEqual(response.data["params"]["wait_seconds"], int(response["Retry-After"]))
+                self.assertEqual(client.options(url).status_code, 200)
             encode.assert_not_called()
         self.assertEqual(redeem(user, issued.data["recovery_codes"][0]).status_code, 200)
+        self.assertEqual(client.delete("/api/v1/auth/me/mfa/totp/").status_code, 204)
         authenticate(client, make_user("other_recovery_user"))
         self.assertEqual(client.post(regenerate).status_code, 400)
 

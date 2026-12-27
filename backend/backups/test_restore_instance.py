@@ -29,6 +29,7 @@ from django.db import IntegrityError, connection
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
+from accounts import mfa
 from accounts.models import TotpDevice, User, VatRate
 from audit.models import AuditEvent, AuditEventSource
 from backups import archive, crypto, restore, storage
@@ -223,6 +224,18 @@ class RoundTripTests(RestoreTestCase):
         wipe()
         restore_from(raw)
         self.assertEqual(snapshot(), self.original)
+
+    def test_restore_keeps_unused_recovery_codes_and_does_not_revive_spent_ones(self):
+        owner = self.world.owner
+        spent, unused, *_ = mfa.issue_recovery_codes(owner)
+        self.assertTrue(mfa.verify_mfa_code(owner, spent)[0])
+        raw, _ = build()
+        wipe()
+        restore_from(raw)
+        restored = User.objects.get(pk=owner.pk)
+        self.assertFalse(mfa.verify_mfa_code(restored, spent)[0])
+        self.assertTrue(mfa.verify_mfa_code(restored, unused)[0])
+        self.assertFalse(mfa.verify_mfa_code(restored, unused)[0])
 
     def test_teams_and_grants_survive_whole_instance_restore(self):
         from zev import access
@@ -432,6 +445,25 @@ class RefusalTests(RestoreTestCase):
             self.assertRaisesMessage(restore.RestoreError, "has not applied migrations"),
         ):
             restore_from(self.raw, dry_run=True, force=True)
+
+    def test_pre_upgrade_archive_requires_matching_release_even_on_a_downgraded_target(self):
+        def before_recovery_upgrade(members, manifest):
+            for name in ("0033_recovery_code_slots", "0034_wrap_recovery_codes"):
+                manifest["migrations"]["accounts"].remove(name)
+
+        raw = tamper(self.raw, before_recovery_upgrade)
+        with self.assertRaisesMessage(restore.RestoreError, "MFA recovery code upgrade") as error:
+            restore_from(raw, force=True)
+        self.assertNotIn("manage.py migrate", str(error.exception))
+        self.assertEqual(snapshot(), self.original)
+        wipe()
+        migrations = restore.MigrationRecorder(connection).applied_migrations()
+        old = {key: value for key, value in migrations.items() if key[1] not in restore._RECOVERY_MIGRATIONS}
+        with (
+            mock.patch.object(restore.MigrationRecorder, "applied_migrations", return_value=old),
+            self.assertRaisesMessage(restore.RestoreError, "separate installation"),
+        ):
+            restore_from(raw, dry_run=True)
 
     def test_dry_run_requires_sdat_tables_even_for_an_old_backup(self):
         applied = restore.MigrationRecorder(connection).applied_migrations()

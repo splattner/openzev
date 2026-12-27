@@ -73,7 +73,7 @@ from .schema import sign_in_schema
 from .sign_in import SignInMethod, complete_sign_in, sign_in_payload
 from .throttling import (
     AuthLoginThrottle, AuthMfaThrottle, AuthRefreshThrottle, AuthRegisterThrottle,
-    AuthVerifyThrottle, MfaSetupThrottle, RegistrationUnavailable,
+    AuthVerifyThrottle, MfaSetupPreflightThrottle, MfaSetupThrottle, RegistrationUnavailable,
 )
 from .views_impersonation import EXPIRED_IMPERSONATION
 from audit.models import AuditActionCategory, AuditEventStatus
@@ -1138,9 +1138,10 @@ class TotpDeviceView(APIView):
     client reads current state from."""
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [MfaSetupPreflightThrottle]
 
     @extend_schema(request=None, responses={
-        200: dict, 403: ApiErrorSerializer, 409: dict, 503: ApiErrorSerializer,
+        200: dict, 403: ApiErrorSerializer, 409: dict, 429: ApiErrorSerializer, 503: ApiErrorSerializer,
     })
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -1286,6 +1287,7 @@ class MfaRecoveryCodesView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [MfaSetupThrottle]
 
+    @extend_schema(request=None, responses={200: dict, 400: dict, 429: ApiErrorSerializer})
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         request.user = lock_current_session(request)

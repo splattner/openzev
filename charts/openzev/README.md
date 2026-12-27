@@ -21,6 +21,10 @@ Kubernetes. See the [production install](#use-as-a-helm-repo) or the
 
 ## Production hardening
 
+**MFA recovery code upgrade.** Follow the [maintenance procedure](../../docs/credential-provenance-upgrade.md).
+Stop old replicas and complete one migration Job before starting new replicas.
+A rolling upgrade would mix incompatible versions.
+
 Production renders reject missing signing keys, database URLs and frontend
 origins, along with their development defaults. Django checks the resolved
 credentials at startup. See [Example values](#example-values).

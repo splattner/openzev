@@ -859,6 +859,12 @@ write is one transaction.
      In production Compose, direct operators to the `migrate` job for pending
      migrations. For any older schema, require the matching release on isolated
      volumes. Reversing migrations in place can recreate tables without runtime grants.
+     Both restore modes first refuse an archive missing
+     `accounts.0033_recovery_code_slots` or `accounts.0034_wrap_recovery_codes`,
+     even if the target database was downgraded. The current models require the
+     slot column and recovery code hashes cannot be reversed. Restore the archive
+     separately on the release that created it, then follow the
+     [maintenance procedure](../credential-provenance-upgrade.md).
 3. **Empty-instance guard.** Refuse when any `Zev` or any non-superuser `User` exists,
    unless `--force`. A bootstrap superuser does not count and is replaced with the
    backup's accounts.

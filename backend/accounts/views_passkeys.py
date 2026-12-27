@@ -7,7 +7,7 @@ ADR 0020 for why a user-verified passkey replaces the password.
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
-from drf_spectacular.utils import inline_serializer
+from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers, status
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
+from config.api_errors import ApiErrorSerializer
 
 from . import mfa, notifications, passkeys, reauth
 from .jwt_utils import is_participant_link_session
@@ -25,7 +26,7 @@ from .permissions import SignInCsrf
 from .schema import RequiredJsonBody, sign_in_schema
 from .session_revocation import lock_current_session
 from .serializers import WebAuthnCredentialSerializer
-from .throttling import AuthPasskeyThrottle, MfaSetupThrottle
+from .throttling import AuthPasskeyThrottle, MfaSetupPreflightThrottle, MfaSetupThrottle
 
 GENERIC_FAILURE = {"detail": "Passkey verification failed."}
 
@@ -67,7 +68,9 @@ class PasskeyRegisterBeginView(APIView):
     ``navigator.credentials.create()``."""
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [MfaSetupPreflightThrottle]
 
+    @extend_schema(request=None, responses={200: dict, 403: ApiErrorSerializer, 429: ApiErrorSerializer})
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         user = lock_current_session(request)
@@ -89,6 +92,13 @@ class PasskeyRegisterCompleteView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [MfaSetupThrottle]
 
+    @extend_schema(
+        request=inline_serializer("PasskeyRegistrationRequest", fields={
+            "credential": serializers.DictField(),
+            "name": serializers.CharField(required=False, allow_blank=True),
+        }),
+        responses={201: dict, 400: dict, 409: dict, 429: ApiErrorSerializer},
+    )
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         user = request.user = lock_current_session(request)

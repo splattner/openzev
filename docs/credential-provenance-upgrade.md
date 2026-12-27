@@ -1,18 +1,25 @@
-# Credential provenance upgrade
+# Credential upgrades during maintenance
 
-Use a maintenance window when crossing either of these boundaries.
+Use this procedure when crossing any of these accounts migration boundaries.
+An installation crossing multiple boundaries can use one maintenance window.
 
-- Participant credentials in `accounts.0028_participant_link_provenance` and
-  `accounts.0029_mark_legacy_participant_credentials`.
-- Initial password setup in `accounts.0034_initial_password_deadline`.
+- **Credential provenance** (`0028_participant_link_provenance` and
+  `0029_mark_legacy_participant_credentials`). Old processes can issue credentials
+  without recording their participant origin.
+- **Initial password setup** in `accounts.0034_initial_password_deadline`.
   Review the [account recovery steps](#initial-password-setup) before starting.
+- **MFA recovery codes** (`0033_recovery_code_slots` and `0034_wrap_recovery_codes`).
+  Old processes cannot supply the required slot or verify wrapped codes. Allow one
+  password hash per unused code, up to ten per account. Estimate the maintenance
+  window on a protected copy with the production password hasher before upgrading.
 
-Old and new authentication code must not run together after the backfill.
-
-1. Take a database backup and put the application behind a maintenance response.
+1. Put the application behind a maintenance response.
 2. Stop accepting requests and drain in-flight requests, including OAuth callbacks.
-   Stop all old web, worker and scheduler processes; none may restart automatically.
-3. With the new application image/code, run `python manage.py migrate` once.
+   Stop all old web, worker and scheduler processes. Prevent automatic restarts.
+   Take and verify a protected backup of the database and media on the old release.
+3. With the new application image/code, run `python manage.py migrate` once. If
+   interrupted, keep traffic blocked and rerun the command. Do not take a backup
+   from a partially migrated database.
 4. Complete the credential review below. Start only the new application processes. Check login and participant-link access,
    then remove the maintenance response.
 
@@ -49,13 +56,26 @@ For source builds, build the updated images first. The fullstack file also uses
 override, `-f docker-compose.override.yml` to every Compose command. The
 two-container `docker-compose.yml` uses `backend` instead of `app` and requires
 stopping/starting `frontend` too. Keep database/broker services running. On Kubernetes, drain
-and scale old web/worker/scheduler deployments to zero before the migration job;
-start only new replicas afterwards. The chart's backend image migrates at startup;
-an ordinary Helm rolling upgrade does not enforce this drain sequence.
+and scale old web/worker/scheduler deployments to zero. Suspend autoscaling and
+reconciliation that would restart them. Run a single Job with the new backend
+image, configuration and secrets, overriding the container command with
+`python manage.py migrate`. Wait for success before rolling out only new replicas
+and restoring scaling. An ordinary Helm rolling upgrade does not enforce this sequence.
 
-Do not use a rolling deployment with old workers still serving traffic: old code
-can issue sessions and credentials without recording their participant origin.
-Do not roll application code back across this boundary while serving traffic.
+## MFA recovery codes
+
+Check `python manage.py showmigrations accounts` for both completed migrations
+before starting the new processes. Existing printouts still work once per unused
+code. The upgrade cannot increase their original randomness or protect earlier
+copies of the database. Encourage users to regenerate their codes and save the
+new list. Take and verify a new protected backup after upgrading.
+
+The hashes cannot be converted back. For rollback, restore the pre-upgrade backup
+on a separate installation running the matching release. Before admitting traffic,
+reconcile later changes and invalidate any codes used or retired after the snapshot.
+Keep old backups private and retain their matching release and keys.
+
+## Credential provenance upgrade
 
 ## Participant credentials
 

@@ -70,6 +70,7 @@ _CSV_MIGRATION = "0015_csv_units"
 _TIMESTAMP_MIGRATION = "0016_importlog_timestamp_position"
 # Only adds tables. Older archives contain no grid rows, but restore still clears and counts them.
 _GRID_MIGRATION = "0017_grid_boundary"
+_RECOVERY_MIGRATIONS = {"0033_recovery_code_slots", "0034_wrap_recovery_codes"}
 
 _CREDENTIAL_MIGRATIONS = {
     "accounts": "0037_protect_login_credentials",
@@ -151,6 +152,14 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
                 "Restore the backup in a separate installation running the openZEV version that "
                 "created it, then upgrade that installation."
             )
+    # Current models always write slot, and wrapping old digests cannot be undone.
+    # Check the archive even on an empty target whose schema was rolled back.
+    if not _RECOVERY_MIGRATIONS.issubset(archived.get("accounts", ())):
+        raise RestoreError(
+            "This backup predates the MFA recovery code upgrade. Restore it in a separate installation "
+            "running the openZEV version that created it, then upgrade that installation during maintenance. "
+            "For a single community, first provide the matching accounts and price sources in that installation."
+        )
     behind = sorted(f"{app}.{n}" for app, names in required.items() for n in names - current.get(app, set()))
     if behind:
         command = "docker compose up -d migrate" if settings.OPENZEV_COMPOSE_DB else "python manage.py migrate"

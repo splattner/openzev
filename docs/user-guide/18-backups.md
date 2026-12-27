@@ -229,6 +229,13 @@ Regenerating an invoice cannot change an already delivered PDF. If the older
 version cannot read the new QR, give the participant a separate replacement
 and send fresh email links as needed.
 
+**MFA recovery codes.** Restore a backup made before `accounts.0034_wrap_recovery_codes`
+on a separate installation of the release that made it. Follow the
+[maintenance procedure](../credential-provenance-upgrade.md) to upgrade that installation.
+Do not downgrade the current database to load the archive. A restored snapshot can
+make codes used or replaced since the backup valid again. Reconcile those changes
+and retire affected codes before opening access.
+
 New encrypted backups, including safety backups, use **OZBK2**. Each backup
 gets its own encryption key derived from your existing backup key. The filename
 still ends in `.zip.enc`. openZEV can also verify and restore older **OZBK1**
@@ -557,6 +564,7 @@ Take a backup of the current state first if there is any chance you want it.
 | *lacks migrations required by stored credential protection* | The backup lacks a required credential migration or prerequisite | Restore it on the original release in isolation, then upgrade and take a new backup |
 | *Cannot read stored provider or link credentials* | A credential is damaged or a key is missing | Check the original `CREDENTIAL_ENCRYPTION_KEYS` and [test recovery](#protecting-oauth-and-reusable-links) |
 | *predates migrations required by SDAT reception* | Matching this backup would drop the SDAT inbox and routes | Restore in a separate installation of the openZEV version that made the backup, then upgrade that installation. |
+| *predates the MFA recovery code upgrade* | The backup uses the previous recovery code format | [Restore with the original release](#upgrading-and-rolling-back), then upgrade during maintenance. |
 | *schema is newer than the backup* | The database structure is newer than the backup's | Prefer an isolated installation of the matching release. For Compose see below. |
 | *already has data* | The installation is not empty | Restore into a fresh one, or add `--force` deliberately |
 | *encrypted under a key this instance does not have* | `BACKUP_ENCRYPTION_KEYS` lacks the key | Add the key (its fingerprint is in the message) |

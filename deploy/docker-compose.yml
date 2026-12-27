@@ -17,6 +17,14 @@
 # Before the OAuth and link encryption upgrade, stop old processes and follow
 # the maintenance steps below.
 # https://www.openzev.ch/docs/18-backups/#protecting-oauth-and-reusable-links
+# The image tag below is the release this file belongs to. To pin another
+# version set OPENZEV_VERSION in .env (e.g. OPENZEV_VERSION=v1.2.3).
+# Before updating, check the release notes. The credential provenance and MFA
+# recovery code migrations require a drained upgrade with the old stack stopped:
+# https://github.com/splattner/openzev/blob/main/docs/credential-provenance-upgrade.md
+# Keep PostgreSQL on the existing major version until separately upgraded.
+# For ordinary application updates only, set OPENZEV_VERSION and run
+# `docker compose pull && docker compose up -d`.
 # To build from source instead, use ../docker-compose.fullstack.yml.
 #
 # Long-running services restart after a crash, a Docker restart or a host reboot, until

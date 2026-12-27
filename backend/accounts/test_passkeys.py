@@ -28,7 +28,7 @@ from testing.passkeys import (
 )
 
 from .models import AppSettings, MfaRecoveryCode, TotpDevice, UserRole, WebAuthnCredential
-from .throttling import AuthPasskeyThrottle
+from .throttling import AuthPasskeyThrottle, MfaSetupThrottle
 
 MFA_STATUS_URL = "/api/v1/auth/me/mfa/"
 APP_SETTINGS_URL = "/api/v1/auth/app-settings/"
@@ -55,6 +55,16 @@ class PasskeyRegistrationTests(TestCase):
         self.assertEqual(options["rp"]["id"], RP_ID)
         excluded = [c["id"] for c in options["excludeCredentials"]]
         self.assertEqual(excluded, [bytes_to_base64url(self.authenticator.credential_id)])
+
+    @mock.patch.object(MfaSetupThrottle, "THROTTLE_RATES", {"mfa_setup": "1/hour"})
+    def test_registration_checks_the_budget_before_device_creation_and_charges_once(self):
+        self.addCleanup(cache.clear)
+        self.assertEqual(register_passkey(self.client, self.authenticator).status_code, 201)
+        with mock.patch("accounts.passkeys.begin_registration") as begin:
+            self.assertEqual(self.client.post(REGISTER_BEGIN_URL).status_code, 429)
+            begin.assert_not_called()
+        self.assertEqual(self.client.post("/api/v1/auth/me/mfa/totp/").status_code, 429)
+        self.assertEqual(self.client.delete(f"{PASSKEYS_URL}{WebAuthnCredential.objects.get().pk}/").status_code, 204)
 
     def test_registration_stores_credential_and_audits(self):
         resp = register_passkey(self.client, self.authenticator, name="MacBook Touch ID")

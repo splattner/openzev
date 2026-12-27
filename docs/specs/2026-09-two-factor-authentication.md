@@ -232,7 +232,8 @@ Setup secrets and code lists use `Cache-Control: no-store`. Only first enrolment
 explicit regeneration return codes. Using one reduces the remaining count without sending
 or automatically replacing a code.
 
-**Upgrade and rollback.** Stop old writers and take a protected backup before running
+**Upgrade and rollback.** Use the [maintenance procedure](../credential-provenance-upgrade.md).
+Stop old writers and take a protected backup before running
 `migrate`. `accounts.0033_recovery_code_slots` follows `0032_appsettings_map_and_privacy`,
 widens the hash field and assigns slot zero to existing rows only. Old binaries cannot
 insert rows without the new required field. `0034_wrap_recovery_codes` follows 0033.
@@ -488,7 +489,7 @@ New scope in `accounts/throttling.py` and `DEFAULT_THROTTLE_RATES`:
 | Scope | Default | Keyed on | Purpose |
 |---|---|---|---|
 | `auth_mfa` | `10/hour` | The **user PK** from the challenge token | Independent second-factor budget. A correct password clears the [submitted name and account delays](2026-03-community-and-access.md#password-sign-in-limits), even when it issues a new challenge. |
-| `mfa_setup` | `10/hour` | Authenticated user PK | Limit the cost of hashing ten credentials. All requests to TOTP confirmation, passkey registration completion and code regeneration share this limit, separate from sign-in |
+| `mfa_setup` | `10/hour` | Authenticated user PK | Limit the cost of hashing ten credentials. Only POSTs to TOTP confirmation, passkey registration completion and code regeneration spend this budget. Like other DRF rate limits it is approximate under concurrency. TOTP and passkey setup also check it before creating a device credential, without charging or reserving an attempt. Completion checks again in case another request used the budget |
 | `auth_passkey` | `30/hour` | Source IP | Bounds assertion-verification cost |
 
 *The overrides are `AUTH_MFA_THROTTLE_RATE`, `MFA_SETUP_THROTTLE_RATE` and `AUTH_PASSKEY_THROTTLE_RATE`. `auth_passkey` covers `begin` and `complete` together, so 30/hour is about fifteen sign-ins per IP. A challenge token that cannot be resolved falls back to per-IP keying.*
@@ -1006,7 +1007,7 @@ Passkeys, the policy, the removal guard and the admin reset shipped with PR 3 (b
 
 **Passkey coverage**: `accounts/test_passkeys.py`, 69 tests, driving py_webauthn end to end
 through a small software authenticator (real `none` attestations, real ES256 assertions, nothing
-about the library mocked): `PasskeyRegistrationTests` (13), `PasskeyLoginTests` (18, including that a
+about the library mocked): `PasskeyRegistrationTests` (14, including setup throttling), `PasskeyLoginTests` (18, including that a
 successful login stamps `User.last_login`),
 `PasskeyGatesThePasswordRouteTests` (7, the passkey-gated password / magic-link routes and the recovery-code second step), `PasskeyThrottleTests` (1), `MfaPolicyTests` (11), `MfaRemovalGuardTests` (6),
 `MfaAdminResetTests` (7), `WebAuthnRpCheckTests` (4) and `PasskeyImpersonationTests` (1). These replace the illustrative
