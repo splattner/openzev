@@ -144,29 +144,27 @@ class PublicInvoiceAccessTests(PublicInvoiceTestCase):
                 with self.subTest(path=path, header=bool(headers)):
                     response = self.client.get(url, {"s": self.secret}, **headers)
                     self.assertEqual(response.status_code, 404)
-                    self.assertIn("no-store", response["Cache-Control"])
+                    self.assertEqual(response["Cache-Control"], "private, no-store")
             for invalid in (f"Basic {self.secret}", "Bearer", "Bearer é"):
                 self.assertEqual(self.client.get(url, HTTP_AUTHORIZATION=invalid).status_code, 404)
 
     def test_reprints_share_access_until_revoked_including_cached_charts_and_delivered_pdf(self):
         from urllib.parse import parse_qs, urlsplit
 
-        from inbox.producers import deliver_invoice_document
-
-        deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
-        legacy = urlsplit(f"/i/{self.token.prefix}?s={self.secret}")
+        delivered_pdf = b"%PDF-1.7 sent\n"
+        deliver_invoice_document(self.invoice, delivered_pdf)
         reprint = urlsplit(access_tokens.public_url(access_tokens.get_or_create_for_invoice(self.invoice)))
-        self.assertEqual(legacy.path, reprint.path)
-        old, new = (parse_qs(value)["s"][0] for value in (legacy.query, reprint.fragment))
-        self.assertEqual(old, new)
+        self.assertEqual(reprint.path, f"/i/{self.token.prefix}")
+        self.assertEqual(parse_qs(reprint.fragment)["s"], [self.secret])
         paths = (PUBLIC_URL, PUBLIC_CHARTS_URL, PUBLIC_PDF_URL)
         for path in paths:
-            response = self._get(secret=old, url=path)
+            response = self._get(url=path)
             self.assertEqual(response.status_code, 200)
-            self.assertIn("no-store", response["Cache-Control"])
+            self.assertEqual(response["Cache-Control"], "private, no-store")
             if path == PUBLIC_URL:
                 self.assertTrue(response.json()["has_pdf"])
-            response.close()
+            elif path == PUBLIC_PDF_URL:
+                self.assertEqual(b"".join(response.streaming_content), delivered_pdf)
 
         manager = APIClient()
         manager.force_authenticate(self.owner)
@@ -175,11 +173,12 @@ class PublicInvoiceAccessTests(PublicInvoiceTestCase):
         self.assertEqual(self.invoice.access_tokens.filter(revoked_at__isnull=True).count(), 1)
         for path in paths:
             with self.subTest(path=path):
-                self.assertEqual(self._get(secret=new, url=path).status_code, 404)
-                self.assertEqual(self._get(replacement.prefix, old, url=path).status_code, 404)
+                self.assertEqual(self._get(url=path).status_code, 404)
+                self.assertEqual(self._get(replacement.prefix, self.secret, url=path).status_code, 404)
                 response = self._get(replacement.prefix, replacement.secret, url=path)
                 self.assertEqual(response.status_code, 200)
-                response.close()
+                if path == PUBLIC_PDF_URL:
+                    self.assertEqual(b"".join(response.streaming_content), delivered_pdf)
 
     def test_no_session_is_created(self):
         """The endpoint authenticates nobody; it resolves a bearer to one row."""
