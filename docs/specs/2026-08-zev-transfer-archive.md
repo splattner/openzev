@@ -607,18 +607,17 @@ The route/history policy is described in `2026-03-community-and-access.md` §9.2
 
 ### `frontend/src/features/zev/ZevExportModal.tsx`
 
-- Opened from `/zev-settings/export` (Settings → Export / transfer). The dialog remains mounted at the settings-hub level.
-- Export button opens `TransferSectionPicker` bound to `selected`
-  (`useState<TransferSectionName[]>(INITIAL_SELECTION)`). The modal stays
-  mounted while closed, so `selected` is reset back to the structure-only
-  default on every open (a `useEffect` keyed on `isOpen`).
-- `INITIAL_SELECTION = ['zev', 'participants', 'metering_points', 'tariffs']` —
-  **structure-only by default**; readings, invoices and invoice PDFs are the
-  bulk of a zip (and readings alone can stream for minutes), so opting into
-  data sections is deliberate (`DATA_SECTIONS = ['readings', 'invoices',
-  'invoice_pdfs']`). All boxes still selectable via `toggleSection` (which
-  pulls prerequisites in and drops dependents, `frontend/src/features/zev/
-  transferSections.ts`) — ticking `invoice_pdfs` pulls `invoices` in with it.
+- The settings page keeps the dialog mounted. Opening it from
+  `/zev-settings/export` resets `selected` to `INITIAL_SELECTION` and enables
+  `queryKeys.zev.transferSections()`. Without query data, `TransferSectionPicker`
+  uses `DEFAULT_SECTIONS`, even after a failed request. Loading the server list
+  preserves the selection.
+- To keep archives small, only `zev`, `participants`, `metering_points`,
+  `tariffs` and `charges` start selected. The user opts into `readings`,
+  `supplementary_data`, `invoices`, `invoice_pdfs` and `delivered_documents`.
+- `toggleSection` adds prerequisites and removes dependents. Selecting
+  `supplementary_data` shows `zevTransfer.supplementaryNote`. Clearing either
+  `metering_points` or `participants` clears and disables `supplementary_data`.
 - `exportZevArchive(zevId, selected)` → blob download
   `t('zevTransfer.exportSuccess')` toast; 400 bodies arrive as blobs and are
   read with `readBlobError`.
@@ -839,6 +838,8 @@ files behind. `as_format_version(raw, 10)` drops the section from the manifest.
 
 - Build and type checks: `npm run build`
 - Unit tests: `npm run test:unit`
+- `frontend/tests/zev-export-supplementary.test.ts` covers supplementary data
+  opt-in and its notice, a server list without it and fallback rules on error.
 
 ### Acceptance criteria
 

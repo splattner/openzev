@@ -650,9 +650,7 @@ for the controls, `aria-label`s and an "all …" option on each select):
    period of a batch run from `metadata_json.period_start/period_end`. The
    actor is `actor_display`, else *System* for `system`/`celery`/
    `management_command`, the link kind for `invoice_link`/`onboarding_link`,
-   else *Nicht angemeldet*. A new action type needs its name in all four
-   locales; `frontend/tests/audit-event-text.test.ts` scans the backend's
-   literal `action_type` values and fails when one has none.
+   else *Nicht angemeldet*. Label new actions in all four locales (§10).
 7. Pagination row (page label + Zurück/Weiter buttons) below the table,
    rendered only when the result spans more than one page: DRF
    PageNumberPagination returns `next = previous = null` exactly when
@@ -1103,7 +1101,12 @@ configuration invariants, including the Helm schema constraint on
   disabled states, empty or malformed responses, duplicate clicks, account
   and scope switches, late results and inline limit errors.
   `api-errors.test.ts` checks the narrowing guidance in all four languages.
-- `frontend/tests/audit-event-text.test.ts`: every backend action type has a name in de/en/fr/it, the fallback to the stored sentence, actor and target wording.
+- `frontend/tests/audit-event-text.test.ts` fails on missing de/en/fr/it labels
+  for matched literals and actions inferred from mixins. Check names built at
+  runtime separately. The scan covers backend modules and directories marked
+  by `__init__.py` or `apps.py`, including nested namespaces and management
+  commands. It skips virtual environments, tests, migrations and demo data.
+  The test also checks summary fallback and wording for actors and targets.
   `audit-log-scope.test.ts` additionally checks that no code is in the list, only unsuccessful events carry a badge, the code filters exist in the admin scope only and a paused search applies without Enter.
 - `frontend/tests/zev-settings-tabs.test.ts` checks that a community switch from
   audit page 3 resets the scoped view to page 1 and closes the old event pane.
