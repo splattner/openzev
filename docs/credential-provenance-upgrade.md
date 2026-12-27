@@ -79,14 +79,18 @@ before starting the services.
 docker compose up -d --no-deps app worker beat
 ```
 
-Compose waits for successful role setup and migration before starting the
-workloads. Repeating the migration job refreshes runtime grants.
-For source builds, build the updated images first. The fullstack file also uses
-`app`. Pass `-f docker-compose.fullstack.yml` and, if using the proxy network
-override, `-f docker-compose.override.yml` to every Compose command. The
-two-container `docker-compose.yml` uses `backend` instead of `app` and requires
-stopping/starting `frontend` too. Keep database/broker services running. On Kubernetes, drain
-and scale old web/worker/scheduler deployments to zero. Suspend autoscaling and
+The fullstack image checks migrations again at startup.
+When keeping your Compose file, review the [restart and update settings](user-guide/01-getting-started.md#6-back-up-and-update).
+
+For source builds, stay on the old checkout and images until the backup is
+verified. Then update the source, keep the database image on its current major
+version, build the new application images and migrate. The fullstack file uses
+`app`. Pass `-f docker-compose.fullstack.yml` and, if using the proxy network override,
+`-f docker-compose.override.yml` to every Compose command. The
+split `docker-compose.yml` uses `backend` instead of `app` and requires stopping
+and starting `frontend` too. Keep database and broker services running.
+
+On Kubernetes, drain and scale old web, worker and scheduler deployments to zero. Suspend autoscaling and
 reconciliation that would restart them. Run a single Job with the new backend
 image, configuration and secrets, overriding the container command with
 `python manage.py migrate`. Wait for success before rolling out only new replicas
@@ -94,11 +98,13 @@ and restoring scaling. An ordinary Helm rolling upgrade does not enforce this se
 
 ## MFA recovery codes
 
-Check `python manage.py showmigrations accounts` for both completed migrations
-before starting the new processes. Existing printouts still work once per unused
-code. The upgrade cannot increase their original randomness or protect earlier
-copies of the database. Encourage users to regenerate their codes and save the
+Existing printouts still work once per unused code. The upgrade cannot increase
+their original randomness or protect earlier copies of the database. Encourage users to regenerate their codes and save the
 new list. Take and verify a new protected backup after upgrading.
+
+The ten-minute expiry applies to outstanding invoice sign-in links, even if
+an earlier email promised 15 minutes. Users can request another link. Check
+that server clocks are synchronised before reopening sign-in.
 
 ### Rollback after traffic has resumed
 
@@ -137,6 +143,8 @@ establish which lists were affected, fix the upgraded installation in place
 or retire all potentially affected lists under your incident recovery process.
 
 ## Credential provenance upgrade
+
+Do not roll application code back across this boundary while serving traffic.
 
 ## Participant credentials
 
