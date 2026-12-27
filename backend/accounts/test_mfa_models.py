@@ -16,7 +16,8 @@ from . import mfa
 from .api_keys import hash_secret
 from .models import MfaRecoveryCode, TotpDevice, UserRole
 
-SECRET = "JBSWY3DPEHPK3PXP"
+# A fixed 160-bit test key, the same length as a new enrolment.
+SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 
 
 @override_settings(MFA_ENCRYPTION_KEYS=[Fernet.generate_key().decode()])

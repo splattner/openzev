@@ -37,13 +37,28 @@ for proxy settings and matching images. Keep traffic blocked and run the followi
 docker compose pull
 docker compose stop app worker beat
 docker compose up -d db valkey
-docker compose run --rm migrate
 ```
+
+With the old processes stopped, verify the pre-upgrade backup. Then migrate.
+
+```bash
+docker compose run --rm --no-deps app python manage.py migrate
+```
+
+If the command fails, leave the processes stopped, correct the cause and rerun
+the migration. After it succeeds, check the migration list.
+
+```bash
+docker compose run --rm --no-deps app python manage.py showmigrations accounts
+```
+
+Start the new processes only when the expected migrations are marked `[X]`.
 
 **Pause here.** Check affected accounts against the pre-upgrade review below.
 Disable accounts with unconfirmed credentials before restarting. If the upgrade
 also includes `accounts.0037`, run both [OAuth and link checks](user-guide/18-backups.md#migrate-and-check-credentials-in-compose)
 before starting the services.
+
 
 ```bash
 docker compose up -d app worker beat

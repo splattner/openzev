@@ -204,6 +204,15 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
             app: list(takewhile(required[app].__contains__, sorted(current[app])))[-1]
             for app in sorted(ahead) if archived.get(app)
         }
+        # A sibling migration can sort before the recovery migrations even
+        # when both are in the archive. Do not recommend crossing that boundary.
+        if "accounts" in targets:
+            plan = graph.forwards_plan(("accounts", targets["accounts"]))
+            if not _RECOVERY_MIGRATIONS.issubset(name for app, name in plan if app == "accounts"):
+                raise RestoreError(
+                    "Rolling back to match this backup would remove MFA recovery code storage. Restore it in a "
+                    "separate installation running the openZEV version that created it, then upgrade that installation."
+                )
         steps = "; ".join(f"python manage.py migrate {app} {name}" for app, name in targets.items())
         raise RestoreError(
             f"The database schema is newer than the backup ({listed}). A backup restores only into the schema it "
