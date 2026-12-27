@@ -173,9 +173,21 @@ Link any spec or ADR you touched in the pull request, using the template in
 
 ## Documentation
 
-When a change alters what a user sees or does, update the matching chapter in
-`docs/user-guide/` and its German (`de/`) and Italian (`it/`) editions in the same PR.
-Preview them with:
+Update the matching chapter in `docs/user-guide/` and its German (`de/`) and
+Italian (`it/`) editions in the same PR when a change makes the guide wrong or
+users need to know something the screen doesn't tell them: prerequisites,
+consequences, limits, reasons or the order of steps across pages. Don't describe
+what a label, hint or message already says. Many UI changes need no guide text.
+Shorten or remove text that the UI has made redundant.
+
+A new feature — not a minor option or button — still needs a short entry (a
+sentence or two): what it does, who it's for and when to use it. Name it in the
+words people would search for.
+
+Finish the English text before translating it. German uses "Sie" and Swiss
+spelling (no "ß"); Italian uses the formal imperative ("Selezioni", "Apra").
+
+Preview the guide with:
 
 ```bash
 pip install -r scripts/site/requirements-docs.txt
