@@ -1,4 +1,4 @@
-import { LinkEntry } from '../src/components/LinkEntry'
+import { linkPage } from './helpers/link'
 import { act, createElement } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -35,7 +35,7 @@ function publish(texts = {}) {
 function invitation() {
     return renderWithDataRouter(
         createElement(Routes, null,
-            createElement(Route, { path: '/join/:prefix', element: createElement(LinkEntry, { field: 's', children: createElement(ParticipantOnboardingPage) }) }),
+            createElement(Route, { path: '/join/:prefix', element: linkPage(ParticipantOnboardingPage, 's') }),
             createElement(Route, { path: '/', element: createElement('main') }),
             createElement(Route, { path: '/start', element: createElement('main') })),
         cleanups, ['/start', '/join/abc?s=bearer'],

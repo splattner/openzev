@@ -51,7 +51,7 @@ for (const separator of ['#', '?']) {
     expect(requests.join(' ')).not.toContain(marker)
 
     await page.reload()
-    await expect(page.locator('.public-invoice-card h2')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Invoice link unavailable', exact: true })).toBeVisible()
     expect(reads).toHaveLength(4)
   })
 }
@@ -97,6 +97,53 @@ for (const [entry, endpoint, body] of [
   })
 }
 
+for (const status of [200, 401]) {
+  test(`onboarding waits for a startup cookie refresh returning ${status}`, async ({ page }) => {
+    const refresh = Promise.withResolvers<Route>()
+    let boot = true
+    let exchanges = 0
+    await page.route('**/api/v1/**', async route => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/auth/me/') && boot) {
+        boot = false
+        return route.fulfill({ status: 401, json: {} })
+      }
+      if (path.endsWith('/auth/me/')) {
+        const participant = (await route.request().headerValue('cookie'))?.includes('session=participant')
+        return route.fulfill({ json: {
+          id: participant ? 2 : 1, username: participant ? 'participant' : 'previous', role: 'user',
+          email: participant ? 'participant@example.test' : 'previous@example.test', must_change_password: !!participant,
+        } })
+      }
+      if (path.endsWith('/auth/token/refresh/')) return refresh.resolve(route)
+      if (path.endsWith('/public/onboarding/consume/')) {
+        exchanges++
+        return route.fulfill({
+          headers: { 'Set-Cookie': 'session=participant; Path=/; HttpOnly' },
+          json: { zev_name: invoice.zev_name, participant_name: invoice.participant_name },
+        })
+      }
+      if (path.endsWith('/privacy-notice/')) return route.fulfill({ json: { en: 'Privacy' } })
+      return route.fulfill({ json: null })
+    })
+    await page.goto('/join/example#s=invitation')
+    const request = await refresh.promise
+    await expect(page).toHaveURL(/\/join\/example$/)
+    await expect(page.locator('.verify-card [role=status]')).toBeVisible()
+    expect(exchanges).toBe(0)
+    await request.fulfill({
+      status, json: {},
+      headers: { 'Set-Cookie': status === 200 ? 'session=old; Path=/; HttpOnly' : 'session=; Path=/; Max-Age=0' },
+    })
+    await expect(page.getByRole('heading', { name: 'Welcome to ZEV Sonnenhof' })).toBeVisible()
+    expect(exchanges).toBe(1)
+    expect((await page.context().cookies()).find(cookie => cookie.name === 'session')?.value).toBe('participant')
+    await page.getByRole('link', { name: 'Open my account' }).click()
+    // Only the participant identity requires a password change.
+    await expect(page).toHaveURL(/\/account$/)
+  })
+}
+
 test('a later sign-in waits for the old response without inheriting its redirect or MFA state on Back', async ({ page }) => {
   const pending = Promise.withResolvers<Route>()
   const attempts: string[] = []
@@ -112,8 +159,11 @@ test('a later sign-in waits for the old response without inheriting its redirect
     }
     return route.fulfill({ json: null })
   })
+  await page.clock.install()
   await page.goto('/signin/#token=first')
   const first = await pending.promise
+  await page.clock.fastForward(16_000)
+  await expect(page.getByRole('status')).toContainText('Check your connection')
   const visit = await page.evaluate(() => history.state.usr.linkVisit)
   await page.evaluate(() => { location.hash = 'token=second' })
   await page.waitForFunction(previous => history.state?.usr?.linkVisit && history.state.usr.linkVisit !== previous, visit)
@@ -122,7 +172,7 @@ test('a later sign-in waits for the old response without inheriting its redirect
   const code = page.locator('input[autocomplete="one-time-code"]')
   await expect(code).toBeVisible()
   expect(attempts).toEqual(['first', 'second'])
-  expect(identityReads).toBe(1)
+  expect(identityReads).toBe(2) // Boot and the account for the first response's cookies.
   await page.goBack()
   await expect(code).toHaveCount(0)
   await expect(page.locator('h1')).toHaveText('Sign-in link unavailable')

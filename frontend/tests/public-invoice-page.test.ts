@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { waitForCondition } from './helpers/waitForCondition'
 import { createElement, act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { waitForCondition } from './helpers/waitForCondition'
 
 /**
  * Render the public QR page without a session to catch payload mismatches and verify that the
@@ -198,7 +198,7 @@ describe('PublicInvoicePage rendering', () => {
         expect(fetchPublicInvoiceCharts).toHaveBeenCalledWith('abc123', 'sekret')
         expect(JSON.stringify(client.getQueryCache().getAll().map(query => query.queryKey))).not.toContain('sekret')
         expect(container.innerHTML).not.toContain('sekret')
-        expect(container.querySelector('footer button')).not.toBeNull()
+        expect(container.querySelector('footer button')?.textContent).toBe('pages.publicInvoice.downloadPdf')
         unmount()
     })
 
@@ -219,18 +219,35 @@ describe('PublicInvoicePage rendering', () => {
         expect(save).toHaveBeenCalledTimes(1)
     })
 
-    it('discards a queued email request when the reader leaves while offline', async () => {
+    it('keeps the retry action after a throttled request and confirms only a successful retry', async () => {
+        requestMagicLink.mockRejectedValueOnce({ isAxiosError: true, response: { status: 429 } })
+        const { container, unmount } = await renderPage()
+        const button = container.querySelector<HTMLButtonElement>('.public-invoice-more button')!
+        await act(async () => button.click())
+        await waitForCondition(() => !!container.querySelector('[role=alert]'), 'rate limit')
+        expect(container.textContent).toContain('apiErrors.throttled')
+        expect(container.textContent).not.toContain('pages.publicInvoice.linkSent')
+        await act(async () => button.click())
+        await waitForCondition(() => !!container.textContent?.includes('pages.publicInvoice.linkSent'), 'sent')
+        expect(requestMagicLink).toHaveBeenCalledTimes(2)
+        unmount()
+    })
+
+    it.each([true, false])('sends a queued email request only for an active visit (active %s)', async active => {
         const { container, client, unmount } = await renderPage()
         onlineManager.setOnline(false)
         try {
             await act(async () => container.querySelector<HTMLButtonElement>('.public-invoice-more button')!.click())
             expect(client.isMutating()).toBe(1)
-            unmount()
-            onlineManager.setOnline(true)
-            await client.resumePausedMutations()
-            expect(requestMagicLink).not.toHaveBeenCalled()
+            if (!active) unmount()
+            await act(async () => {
+                onlineManager.setOnline(true)
+                await client.resumePausedMutations()
+            })
+            expect(requestMagicLink).toHaveBeenCalledTimes(active ? 1 : 0)
         } finally {
             onlineManager.setOnline(true)
+            if (container.isConnected) unmount()
             client.clear()
         }
     })

@@ -1112,9 +1112,11 @@ fires the reset without awaiting it, matching its existing fire-and-forget
 in `invalidateSessionRequests()`, so late identity responses cannot overwrite
 the incoming account or restore cleared local authentication. The user snapshot exposes
 `isCurrentSession()` so a pending write can check that its session still owns the shared cache.
-`completeLinkSignIn()` retires earlier identity reads and clears the query cache
-after a public link or its MFA challenge establishes a session. A late boot
-response cannot replace that identity or sign the new user out.
+Magic sign-in, onboarding and email verification wait for boot to finish
+before exchanging a credential. This includes any automatic cookie refresh
+triggered by an initial 401 in that document. After a session is established,
+`completeLinkSignIn()` clears the query cache and retires earlier identity reads
+so a late result cannot replace the account in React state.
 `refreshUser()` updates the same-account user snapshot without clearing the
 query cache. Account link/unlink changes in another session are picked up
 on page reload or an explicit `refreshUser()` call; the client has no polling

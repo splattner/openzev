@@ -13,6 +13,7 @@ import {
 } from './api/auth'
 import type { User } from '../types/api'
 import { apiErrorPayload } from './api/errors'
+import { runSessionExchange } from './linkVisit'
 import { getPasskey } from './webauthn'
 
 /** Either the session is live (cookies set, `user` is the signed-in
@@ -36,8 +37,8 @@ interface AuthContextValue {
      * `PasskeyCancelledError` when the user dismisses the browser prompt. */
     loginWithPasskey: (email?: string) => Promise<User>
     /** Adopt the session returned by a public link, including its MFA step. */
-    completeLinkSignIn: (isCurrent: () => boolean) => Promise<void>
-    refreshUser: (isCurrent?: () => boolean) => Promise<User>
+    completeLinkSignIn: () => Promise<User | undefined>
+    refreshUser: (options?: { newSession?: boolean; isCurrent?: () => boolean }) => Promise<User>
     /** Persist the account's default community and refresh the cached user. */
     updatePreferredZev: (zevId: string | null) => Promise<void>
     startImpersonation: (participantUserId: number) => Promise<void>
@@ -104,7 +105,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             isLoading,
             isImpersonating: Boolean(user?.impersonated_by),
             impersonator: user?.impersonated_by ?? null,
-            async login(email: string, password: string) {
+            login: (email, password) => runSessionExchange<LoginOutcome>(async () => {
                 invalidateSessionRequests()
                 await resetQueryCache()
                 const result = await loginRequest(email, password)
@@ -117,38 +118,41 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                 }
                 const user = await loadCurrentUser()
                 return { status: 'authenticated', user }
-            },
-            async completeMfaChallenge(mfaToken: string, code: string) {
+            }),
+            completeMfaChallenge: (mfaToken, code) => runSessionExchange<User>(async () => {
                 invalidateSessionRequests()
                 await resetQueryCache()
                 await submitMfaChallenge(mfaToken, code)
                 return loadCurrentUser()
-            },
-            async loginWithPasskey(email?: string) {
+            }),
+            loginWithPasskey: (email) => runSessionExchange<User>(async () => {
                 invalidateSessionRequests()
                 await resetQueryCache()
                 const options = await passkeyAuthenticateBegin(email)
                 const assertion = await getPasskey(options)
                 await passkeyAuthenticateComplete(assertion)
                 return loadCurrentUser()
-            },
-            async completeLinkSignIn(isCurrent) {
-                // Boot can still be reading the previous account. Retire that
-                // request (including a late rejection) and its cached data.
+            }),
+            async completeLinkSignIn() {
+                // The browser accepted the cookies even if the link page has
+                // gone away. Always reconcile the account and its cached data.
                 invalidateSessionRequests()
                 const version = sessionVersion.current
+                setIsLoading(true)
                 setUser(null)
                 try {
                     await resetQueryCache()
-                    if (version === sessionVersion.current && isCurrent()) {
-                        await loadCurrentUser(undefined, isCurrent)
-                    }
+                    if (version === sessionVersion.current) return await loadCurrentUser()
                 } finally {
                     if (version === sessionVersion.current) setIsLoading(false)
                 }
             },
-            refreshUser(isCurrent) {
-                return loadCurrentUser(undefined, isCurrent)
+            async refreshUser(options) {
+                if (options?.newSession) {
+                    invalidateSessionRequests()
+                    await resetQueryCache()
+                }
+                return loadCurrentUser(undefined, options?.isCurrent)
             },
             async updatePreferredZev(zevId: string | null) {
                 const callerId = user?.id ?? null
@@ -217,6 +221,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             },
             logout() {
                 invalidateSessionRequests()
+                setIsLoading(false)
                 setUser(null)
                 void resetQueryCache()
                 void logoutRequest().catch(() => undefined)

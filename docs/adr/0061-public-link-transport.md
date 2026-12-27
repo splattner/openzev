@@ -35,7 +35,8 @@ and [ASVS 5.0.0 §14.2.1](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x23-
 - Refreshing a cleaned page loses its credential. Reopen the original link.
   Anyone with the original link may still use it within its existing scope.
   Treat email, paper, clipboard, QR readers and browser history sync as sensitive.
-  A later visit in the same document waits for a pending sign-in exchange.
+  Session exchanges wait for the initial identity check and any pending
+  sign-in exchange in the same document. Other tabs can still change cookies.
   Leaving a page prevents late redirects and file saves. It cannot undo a
   session cookie or a one-time credential already consumed by the server.
   History replacement cannot erase earlier copies or protect against scripts

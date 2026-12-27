@@ -294,7 +294,7 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         apiAuth.fetchMe.mockReturnValueOnce(boot.promise)
         const latest = renderProvider()
         queryClient.setQueryData(['invoices'], [{ id: 'previous' }])
-        await act(async () => latest.current!.completeLinkSignIn(() => true))
+        await act(async () => latest.current!.completeLinkSignIn())
         expect(latest.current?.user?.id).toBe(1)
         expect(latest.current?.isLoading).toBe(false)
         expect(queryClient.getQueryData(['invoices'])).toBeUndefined()
