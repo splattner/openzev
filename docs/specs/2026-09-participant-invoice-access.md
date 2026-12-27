@@ -169,6 +169,10 @@ Routed under a new `public/` prefix so that "unauthenticated by design" is
 visible in the URL and greppable in the router, rather than a property you learn
 by reading a permission class.
 
+All these responses and the `/i/` and `/signin/` entry pages use
+[`Cache-Control: private, no-store`](2026-09-production-hardening.md#http-response-caching),
+including failures.
+
 ### 5.1 Tier 1 — read one invoice
 
 `GET /api/v1/public/invoices/<prefix>/?s=<secret>`

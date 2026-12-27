@@ -74,7 +74,9 @@ stderr per handler, without referencing the original record.
 
 ## 5. HTTP boundary
 
-Run `AuditRequestContextMiddleware` first. Keep generated UUIDs. Fingerprint
+Run `AuditRequestContextMiddleware` immediately inside the
+[response cache middleware](2026-09-production-hardening.md#http-response-caching)
+and before `SecurityMiddleware`. Keep generated UUIDs. Fingerprint
 every accepted `X-Request-ID`, including UUIDs, using `sha256-` followed by
 the first 32 lowercase hex digits of the SHA-256 of its ASCII bytes. This
 unkeyed fingerprint supports correlation and provides no anonymity or
@@ -258,7 +260,7 @@ emits a safe diagnostic and leaves application behavior unchanged.
 
 | Series | Semantics |
 |---|---|
-| `openzev_http_request_duration_seconds{method,status,view}` | Outer middleware duration until Django returns a response, including handled errors and excluding streaming body transfer. Use `_count` for request volume. Boundaries in seconds are 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30 and +Inf. |
+| `openzev_http_request_duration_seconds{method,status,view}` | Time for the inner middleware and view to return a response to `AuditRequestContextMiddleware`, including handled errors and excluding streaming body transfer. Use `_count` for request volume. Boundaries in seconds are 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30 and +Inf. |
 | `openzev_throttle_rejections_total{scope}` | Count each DRF throttle failure for a configured scope before DRF combines decisions. One request can exhaust multiple budgets. Cache errors and other 429 responses do not increment this counter. |
 | `openzev_celery_task_attempts_total{task,outcome}` | From `task_postrun` alone, count one attempt per registered task with outcome `success`, `failure` or `retry`. A retry followed by success counts once in each category. A killed process may miss postrun. |
 | `openzev_celery_beat_last_tick_timestamp_seconds` | Unix time after the database scheduler returns from a tick, including an idle tick. Omit until the first completion. Use the most recent writer. This measures scheduler activity, not delivery. |

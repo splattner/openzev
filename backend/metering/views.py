@@ -384,7 +384,7 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         """Reference prices and the caller's selectable participations with consumption meter labels."""
         params = SavingsRange(data=request.query_params)
         params.is_valid(raise_exception=True)
-        return Response(savings_options(request.user, **params.validated_data), headers={"Cache-Control": "no-store"})
+        return Response(savings_options(request.user, **params.validated_data))
 
     @extend_schema(parameters=[SavingsParams], responses=SavingsEstimateSerializer)
     @action(detail=False, methods=["get"], url_path="managed-savings", permission_classes=[IsAuthenticated])
@@ -402,7 +402,7 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         params = SavingsParams(data=request.query_params)
         params.is_valid(raise_exception=True)
         result = simulate_savings(request.user, managed=managed, **params.validated_data)
-        return Response(result, headers={"Cache-Control": "no-store"})
+        return Response(result)
 
     @action(detail=False, methods=["get"], url_path="dashboard-summary", permission_classes=[IsAuthenticated])
     def dashboard_summary(self, request):

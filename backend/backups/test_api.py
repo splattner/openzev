@@ -69,7 +69,9 @@ class PermissionTests(ApiTestCase):
             authenticate(client, user)
             for method, url in endpoints:
                 with self.subTest(role=user.role, method=method, url=url):
-                    self.assertEqual(getattr(client, method)(url, {}, format="json").status_code, 403)
+                    response = getattr(client, method)(url, {}, format="json")
+                    self.assertEqual(response.status_code, 403)
+                    self.assertEqual(response["Cache-Control"], "private, no-store")
 
     def test_an_owner_cannot_read_the_destination_list_to_learn_where_backups_go(self):
         self.local_destination()
@@ -445,6 +447,7 @@ class DownloadTests(ApiTestCase):
         job = self.completed_job()
         response = self.client.get(f"{BASE}/jobs/{job.pk}/download/")
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
         self.assertIn(job.archive_name, response["Content-Disposition"])
         self.assertEqual(b"".join(response.streaming_content), Path(job.archive_location).read_bytes())
 

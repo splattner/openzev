@@ -464,6 +464,8 @@ Added to `backend/config/settings.py`:
 
 Registered as `path("api/v1/backups/", include("backups.urls"))` in
 `config/urls.py`. Every endpoint is `[IsAdmin]` (`accounts.permissions.IsAdmin`).
+All responses, including streamed local archives and errors, use
+[`Cache-Control: private, no-store`](2026-09-production-hardening.md#http-response-caching).
 
 Phase 1:
 

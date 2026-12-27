@@ -85,6 +85,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Outermost so short-circuit responses, redirects and errors are covered too.
+    "config.http.private_response_cache",
     "audit.middleware.AuditRequestContextMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",

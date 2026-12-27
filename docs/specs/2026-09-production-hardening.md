@@ -66,13 +66,32 @@ copy-on-write. Loading the app opens no cache or broker connection and starts
 no thread, and `config/wsgi.py` closes any database connection before the fork
 (`config/test_worker_warmup.py`), so nothing is shared across it.
 
+### HTTP response caching
+
+The outermost Django middleware, `config.http.private_response_cache`, sets
+`Cache-Control: private, no-store` when the first segment of `request.path_info`
+is `api`, `admin` or `media` ([ASVS 5.0.0 §14.3.2](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x23-V14-Data-Protection.md#v143-client-side-data-protection)).
+This covers anonymous requests, link access, redirects, errors and streams
+without reading the body or changing `Vary`, cookies or download metadata.
+
+The middleware replaces the policy because [`must-understand`](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.3)
+can override `no-store`. It removes `Expires`, [`CDN-Cache-Control`](https://www.rfc-editor.org/rfc/rfc9213.html#section-2.2),
+`Surrogate-Control` and `X-Accel-Expires` to prevent conflicting cache instructions.
+
+Fullstack and Compose nginx replace the upstream API `Cache-Control` header
+and apply the policy to proxy errors. All three nginx configurations protect
+the 413 JSON response and token entry pages listed under Logging, even on 404.
+The default Helm ingress routes the API directly to Django. External proxies
+must preserve the header and [bypass caching](../user-guide/01-getting-started.md#4-put-https-in-front-of-it)
+on these routes, including errors they generate.
+
 ### Frontend asset delivery
 
 All three nginx configurations use `docker/nginx-assets.conf`. JS, CSS and
 WOFF2 files matching Vite's eight-character fingerprint convention under
 `/assets/` are public and immutable for one year. Missing assets return 404.
 Only static JS and CSS negotiate gzip, keeping authenticated responses out
-of compression. SPA entry HTML and token routes revalidate with `no-cache`.
+of compression. Ordinary SPA entry HTML revalidates with `no-cache`.
 
 ### API documentation pages
 
@@ -228,6 +247,10 @@ Regression coverage:
   `config.settings_test` accepts it with debug off. Separate tests cover proxy trust.
 - `config/test_transport_behavior.py`: redirects, HSTS, spoofed headers, and
   real Gunicorn parsing into Django middleware, including legacy conflicts.
+- `config/test_http.py` covers cache header precedence, streamed responses,
+  static assets, HTTPS redirects and unresolved routes. Endpoint tests cover
+  session and API key issuance, private JSON, invoice links, PDFs, export
+  downloads, backups and failures.
 - `config/test_api_docs_routes.py` (5 cases): anonymous requests to both
   documentation pages return 404 with the setting off and 200 with it on.
   `/api/schema/` returns 200 in both cases. Settings loaded in fresh processes
@@ -253,7 +276,9 @@ Regression coverage:
   redirects/HSTS, and token-safe success/failure logs for canonical and mixed-case
   token routes. Each nginx variant checks compressed JS and CSS against their
   original bytes, entry and asset cache headers, and 404s for missing assets
-  with and without a fingerprint. Proxy checks cover connection refusal and
+  with and without a fingerprint. API responses, token pages and errors,
+  including over-limit uploads, must carry one `Cache-Control: private, no-store`
+  header. Proxy checks cover connection refusal and
   a truncated body after a 200 header. Both Python images start worker and beat as UID/GID
   10001. A smoke-only task retries once and queues OAuth-token cleanup.
   A separate cleanup task checks that request context was cleared.

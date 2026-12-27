@@ -481,6 +481,8 @@ Two consequences for anything added later:
 
 ## 5. Authentication and account lifecycle
 
+All API responses use [`Cache-Control: private, no-store`](2026-09-production-hardening.md#http-response-caching).
+
 ### 5.1 JWT authentication
 
 **Token endpoint:** `POST /api/v1/auth/token/`

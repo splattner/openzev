@@ -43,7 +43,7 @@ class SavingsTests(SupplementaryApiTestCase):
     def get(self, **params):
         response = self.client.get(URL, {**self.params, **params})
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertEqual(response["Cache-Control"], "private, no-store")
         return response.json()
 
     def draw(self, kwh, ts=MIDNIGHT, *, point=None, **kwargs):
@@ -337,7 +337,7 @@ class SavingsTests(SupplementaryApiTestCase):
             for user in (self.manager, self.admin):
                 client = client_for(user)
                 options = client.get(OPTIONS, self.params)
-                self.assertEqual(options["Cache-Control"], "no-store")
+                self.assertEqual(options["Cache-Control"], "private, no-store")
                 self.assertEqual({p["id"] for p in options.json()["participants"]},
                                  {str(self.holder.pk), str(self.other.pk)})
                 result = client.get(MANAGED, self.params).json()

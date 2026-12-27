@@ -752,7 +752,8 @@ requester must still have read access for annual statements or current
 management access and a valid membership binding for [participant data](2026-12-participant-data-export.md).
 Anonymising the membership breaks that binding for all requesters.
 Only admins can export participant data from disabled communities.
-Successful GET responses use `Cache-Control: private, no-store`.
+Creation, status, download and error responses all use
+[`Cache-Control: private, no-store`](2026-09-production-hardening.md#http-response-caching).
 
 Enqueue after commit. A broker error normally returns 503. If an outer
 transaction defers dispatch until after the view builds its 202 response,

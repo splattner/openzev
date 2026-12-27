@@ -26,7 +26,7 @@ Migration `tariffs.0025_price_feed_token` adds `PriceFeedToken` with a UUID prim
 
 Both require an active creator and enabled community. Failed access checks suspend use until access returns. Explicit revocation is permanent. Independent-login protection (`protect_account_login`) retires price credentials alongside API keys. Transfer archives and backups exclude them so a restore cannot reactivate a revoked token. Issue replacements after restore.
 
-All paths below are under `/api/v1/price-feed/`. Credential management uses `CookieJWTAuthentication`, `IsAuthenticated` and `NotWhileImpersonating` with `destroy` exempt. All responses use `never_cache`.
+All paths below are under `/api/v1/price-feed/`. Credential management uses `CookieJWTAuthentication`, `IsAuthenticated` and `NotWhileImpersonating` with `destroy` exempt. The views apply `never_cache` at dispatch. The [API response middleware](2026-09-production-hardening.md#http-response-caching) sets the final `Cache-Control: private, no-store` header, including on errors.
 
 | Request | Contract |
 |---|---|

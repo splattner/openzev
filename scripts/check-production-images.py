@@ -15,6 +15,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 CANARY = "OPENZEV_LOG_SECRET_6b22f11d"
+IMPORT_PATHS = ("/api/v1/metering/import/csv/", "/api/v1/zev/zevs/import-archive/")
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -64,9 +65,10 @@ def ecs_records(container, private_ids=()):
     return records
 
 
-def request(container, path="/", body=None, https=True, referer=False, request_id=None, accept_gzip=False):
+def request(container, path="/", body=None, https=True, referer=False, request_id=None, accept_gzip=False,
+            extra_headers=None):
     port = docker("port", container, "8000" if container.endswith("backend") else "8080").rsplit(":", 1)[1]
-    headers = {"Host": "localhost"}
+    headers = {"Host": "localhost", **(extra_headers or {})}
     if accept_gzip:
         headers["Accept-Encoding"] = "gzip"
     if referer:
@@ -89,6 +91,20 @@ def request(container, path="/", body=None, https=True, referer=False, request_i
         return response.status, response.headers, response.read()
 
 
+def check_private_response(name, path, expected, expected_json=None, **kwargs):
+    status, headers, body = request(name, path, **kwargs)
+    # A proxy must not append a second, potentially conflicting cache policy.
+    policies = headers.get_all("Cache-Control")
+    route = path.partition("?")[0].replace(CANARY, "<token>")
+    details = (name, route, status, expected, policies)
+    assert status == expected and policies == ["private, no-store"], details
+    for header in ("Expires", "CDN-Cache-Control", "Surrogate-Control", "X-Accel-Expires"):
+        assert header not in headers, (*details, header)
+    if expected_json is not None:
+        assert json.loads(body) == expected_json, details
+    return headers
+
+
 def check_frontend_assets(name):
     for path in ("/", "/login"):
         status, headers, html = request(name, path)
@@ -106,7 +122,7 @@ def check_frontend_assets(name):
             details = (name, path, status, dict(headers))
             assert status == 200 and headers.get("Content-Encoding") == "gzip", details
             assert "Accept-Encoding" in headers.get("Vary", ""), details
-            assert headers.get("Cache-Control") == "public, max-age=31536000, immutable", details
+            assert headers.get_all("Cache-Control") == ["public, max-age=31536000, immutable"], details
             assert len(compressed) < len(plain) and gzip.decompress(compressed) == plain, details
             break
         else:
@@ -378,6 +394,10 @@ def main():
             if component != "backend":
                 docker("exec", name, "sh", "-c", "test ! -w /etc/nginx/conf.d/default.conf")
                 check_frontend_assets(name)
+                # Exercise the error_page redirect. nginx rejects the declared size before the upload starts.
+                check_private_response(name, "/api/v1/auth/token/", 413, body=b"",
+                                       extra_headers={"Expect": "100-continue", "Content-Length": str(10 * 1024**2 + 1)},
+                                       expected_json={"detail": "File too large."})
                 token_paths = [
                     f"/signin/{CANARY}", f"/SIGNIN/{CANARY}", f"/SiGnIn/{CANARY}",
                     f"/i/invoice?s={CANARY}", f"/I/invoice?s={CANARY}", f"/JoIn/participant?token={CANARY}",
@@ -386,29 +406,26 @@ def main():
                     f"/OaUtH/CaLlBaCk?code={CANARY}",
                 ]
                 for path in token_paths:
-                    status, headers, _ = request(name, path)
-                    assert status == 200
+                    headers = check_private_response(name, path, 200)
                     assert headers["Referrer-Policy"] == "no-referrer"
-                    assert headers["Cache-Control"] == "no-cache"
                 docker("exec", "--user", "root", name, "mv", "/usr/share/nginx/html/index.html", "/tmp/smoke-index.html")
                 try:
                     for path in token_paths:
-                        status, headers, _ = request(name, path)
-                        assert status == 404, (name, path, status)
+                        headers = check_private_response(name, path, 404)
                         assert headers["Referrer-Policy"] == "no-referrer"
                 finally:
                     docker("exec", "--user", "root", name, "mv", "/tmp/smoke-index.html", "/usr/share/nginx/html/index.html")
             if component in ("backend", "fullstack", "compose"):
-                assert request(name, "/api/v1/auth/token/", https=False)[0] == 301
-                status, headers, _ = request(name, f"/api/v1/auth/token/?token={CANARY}", referer=True)
-                assert status == 405
+                check_private_response(name, "/api/v1/auth/oauth/providers/", 200)
+                check_private_response(name, "/api/v1/auth/token/", 301, https=False)
+                headers = check_private_response(name, f"/api/v1/auth/token/?token={CANARY}", 405, referer=True)
                 assert headers["Strict-Transport-Security"] == "max-age=31536000"
                 key = str(uuid.uuid4())
                 access_ids[key] = containers[0] if component == "compose" else name
-                assert request(name, f"/api/missing/{CANARY}/?secret={CANARY}",
-                               referer=True, request_id=key)[0] == 404
+                check_private_response(name, f"/api/missing/{CANARY}/?secret={CANARY}", 404,
+                                       referer=True, request_id=key)
                 body = json.dumps({"unused": "x" * 65536}).encode()
-                assert request(name, "/api/v1/public/magic-link/consume/", body=body)[0] == 400
+                check_private_response(name, "/api/v1/public/magic-link/consume/", 400, body=body)
             if component in ("backend", "fullstack"):
                 docker("exec", name, "test", "-S", "/tmp/gunicorn.ctl")
                 docker("exec", name, "python", "manage.py", "migrate", "--check")
@@ -419,6 +436,8 @@ def main():
                        "assert default_storage.save('exports/private.zip', ContentFile(b'private-archive')) == 'exports/private.zip'; "
                        "default_storage.save('smoke.pdf', ContentFile(render_pdf('<p>Smoke</p>')))")
                 if component == "fullstack":
+                    for path in IMPORT_PATHS:
+                        check_private_response(name, path, 401, body=b"")
                     assert docker("exec", name, "cat", "/app/media/existing.txt") == "existing"
                     docker("exec", name, "python", "-c",
                            "import socket; s = socket.socket(); assert s.connect_ex(('127.0.0.1', 9100)) != 0")
@@ -486,7 +505,9 @@ def main():
         wait_for(proxy, "/", 200)
         for name in (proxy, compose):
             wait_for(name, f"/api/v1/public/invoices/prefix/?s={CANARY}", 502)
-            assert request(name, f"/api/v1/auth/token/?s={CANARY}", referer=True)[0] == 502
+            check_private_response(name, f"/api/v1/auth/token/?s={CANARY}", 502, referer=True)
+        for path in IMPORT_PATHS:
+            check_private_response(proxy, path, 502)
         check_truncated_response(proxy)
         for name in containers:
             access = [row for row in ecs_records(name, access_ids) if row["event"].get("action") == "access"]

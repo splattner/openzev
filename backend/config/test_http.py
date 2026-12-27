@@ -1,7 +1,58 @@
 import pytest
-from django.http import FileResponse, HttpResponse
+from django.http import FileResponse, HttpResponse, StreamingHttpResponse
+from django.test import override_settings
 
-from config.http import content_disposition, sanitize_filename
+from config.http import content_disposition, private_response_cache, sanitize_filename
+
+
+@pytest.mark.parametrize("path", ["/api/v1/public/file/", "/admin/report/", "/media/document.pdf"])
+def test_private_headers_leave_stream_unread(rf, path):
+    started = False
+
+    def chunks():
+        nonlocal started
+        started = True
+        yield b"data"
+
+    response = StreamingHttpResponse(chunks(), headers={
+        "Cache-Control": "public, max-age=86400, s-maxage=3600, immutable, must-understand",
+        "Expires": "Fri, 01 Jan 2100 00:00:00 GMT",
+        "CDN-Cache-Control": "max-age=3600",
+        "Surrogate-Control": "max-age=3600",
+        "X-Accel-Expires": "3600",
+        "Vary": "Cookie, Origin",
+    })
+    request = rf.get(path, SCRIPT_NAME="/mounted")
+    result = private_response_cache(lambda _: response)(request)
+
+    assert result is response
+    assert not started
+    assert result["Cache-Control"] == "private, no-store"
+    assert not {"Expires", "CDN-Cache-Control", "Surrogate-Control", "X-Accel-Expires"}.intersection(result.headers)
+    assert result["Vary"] == "Cookie, Origin"
+    assert b"".join(result.streaming_content) == b"data"
+
+
+@pytest.mark.parametrize("path", ["/assets/index-12345678.js", "/api-docs/index.html"])
+def test_unrelated_cache_policy_is_unchanged(rf, path):
+    policy = "public, max-age=31536000, immutable"
+    response = HttpResponse(headers={"Cache-Control": policy})
+    result = private_response_cache(lambda _: response)(rf.get(path))
+    assert result["Cache-Control"] == policy
+
+
+@pytest.mark.parametrize("path", ["/api/v1/auth/token/", "/api", "/admin", "/media"])
+@override_settings(SECURE_SSL_REDIRECT=True)
+def test_private_policy_covers_redirects_before_dispatch(client, path):
+    redirect = client.get(path)
+    assert redirect.status_code == 301
+    assert redirect["Cache-Control"] == "private, no-store"
+
+
+def test_private_policy_covers_unmatched_routes(client):
+    missing = client.get("/api/missing/", secure=True)
+    assert missing.status_code == 404
+    assert missing["Cache-Control"] == "private, no-store"
 
 
 class TestContentDisposition:
