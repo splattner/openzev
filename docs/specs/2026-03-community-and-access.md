@@ -1232,6 +1232,7 @@ an admin can reword can be made to stop saying what happened).
 | `POST /me/mfa/totp/confirm/` | `totp_enabled` | — |
 | `DELETE /me/mfa/totp/` (only if the device was confirmed) | `totp_removed` | — |
 | `POST /me/mfa/recovery-codes/` | `recovery_codes_regenerated` | — |
+| `POST /token/mfa/` (only a successful recovery code sign-in) | `recovery_code_used` | Number of unused codes left at sign-in |
 | `POST /me/api-keys/` | `api_key_created` | key name |
 | Successful OAuth link or trust upgrade through linking | `login_linked` | provider name |
 | `DELETE /me/social-accounts/{id}/` | `login_unlinked` | provider name |
@@ -1246,22 +1247,17 @@ a `DELETE /users/{id}/mfa/` that had nothing to remove. The email-change
 confirmation and notice (`emails.py`, §5.6a) are part of that flow and are not
 `notifications.py` events.
 
-Passkey registration, TOTP confirmation, recovery-code regeneration and admin MFA
-reset schedule the notice with `transaction.on_commit`. The notice never contains
-the issued codes.
-
-`notify(user, event, *, request=None, detail="")` is called as the last step of
-each action above, after it has already succeeded, and never raises: a
-notification failure must not turn a completed action into an error response.
-It queues `accounts.tasks.send_security_notification` (Celery; `autoretry_for`
-`OSError`/`SMTPException`, backoff, 3 retries) — a slow mail server cannot hold
-up the request. `django.conf.settings.EMAIL_TIMEOUT` (default 20s,
+Each action calls `notify(user, event, *, request=None, detail="")`. It queues
+`accounts.tasks.send_security_notification` with `transaction.on_commit`, so a
+rollback sends nothing. No recovery code appears in the message. Queueing errors
+are logged and do not fail the account action. Celery retries delivery for
+`OSError` and `SMTPException` up to three times with backoff. `django.conf.settings.EMAIL_TIMEOUT` (default 20s,
 `EMAIL_TIMEOUT` env var) bounds that server-side. The task re-reads the account
 by id at send time and sends nothing if it is gone, deactivated, or has no
 address by then. `compose(user, event, *, detail, when, ip, language)` is pure (no I/O),
-so its wording is unit-tested directly. For self-service changes, `ip` comes
-from `request.audit_ip_address` (the audit middleware) and is omitted from
-the body when unknown. Administrator-triggered MFA resets and sign-outs
+so its wording is unit-tested directly. For self-service changes and recovery-code
+sign-ins, `ip` comes from `request.audit_ip_address` (the audit middleware).
+The email omits unknown addresses. Administrator-triggered MFA resets and sign-outs
 omit the administrator's IP from the queued task and the email, including
 when rendering older tasks that still carry an address.
 
@@ -2610,7 +2606,7 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/users/{id}/revoke-sessions/` | IsAdmin | Sign an account out everywhere (§5.6b) |
 | GET / POST | `/users/` | IsAdmin | List users / Create user |
 | GET / PATCH / DELETE | `/users/{id}/` | IsAdmin | User detail (delete blocked if linked, last admin, or a ZEV's last manager) |
-| GET | `/me/mfa/` | IsAuthenticated | Own second-factor status: `{totp, passkeys, recovery_codes_remaining, required, grace_until}` |
+| GET | `/me/mfa/` | IsAuthenticated | Own second-factor status `{totp, passkeys, recovery_codes_remaining, has_legacy_recovery_codes, required, grace_until}`. The boolean flags unused older codes so the Security tab can recommend regeneration |
 | POST / DELETE | `/me/mfa/totp/` | IsAuthenticated | Begin TOTP enrolment (`{provisioning_uri, secret, qr_svg}`, `503 totp_not_configured` when `MFA_ENCRYPTION_KEYS` is missing or malformed) / remove the device and, if no factor remains, the recovery codes |
 | POST | `/me/mfa/totp/confirm/` | IsAuthenticated | `{code}` activates the device and returns ten recovery codes once for a first factor. Returns `503 totp_setup_unavailable` when the pending secret cannot be read |
 | POST | `/me/mfa/recovery-codes/` | IsAuthenticated | Replace all codes and return ten numbered codes once with `Cache-Control: no-store`. See [storage and legacy printouts](2026-09-two-factor-authentication.md#43-mfarecoverycode) |
@@ -2957,7 +2953,7 @@ functions and count each parametrized case separately.
 | `test_browser_cookies.py` | 1 | 6 | Production cookie names, malformed and duplicate name rejection, refusal and retirement of legacy cookies, CSRF, impersonation, refresh and logout |
 | `test_reauth.py` | 1 | 27 | Session and action binding, existing factors, setup and provider boundaries, expiry across lock waits, admin and owner creation checks, denial, overlapping sends and notification |
 | `test_independent_password_recovery.py` | 1 | 18 | Operator/admin recovery and password disabling, provenance, stale writes, source containment and OAuth exchange-code retirement |
-| `test_security_notifications.py` | 5 | 29 | Administrator IPs omitted from tasks and notices. Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
+| `test_security_notifications.py` | 5 | 31 | Administrator IPs omitted from tasks and notices. Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, successful recovery-code sign-in (with the remaining count), password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
 | `test_admin_users_list.py` | 2 | 14 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
 | `test_last_login.py` | 4 | 8 | `last_login` tracking for successful, failed and pending sign-ins. Refresh, password writes and impersonation preserve the stamp and add no `auth.login` event |
 | `test_initial_password.py` | 2 | 17 | Staff creation, password whitespace, legacy reuse, pending session and key restrictions, self-state, migration, deadline, reuse, MFA, independent sign-in, participant retirement, invitations and revocation |
@@ -2969,8 +2965,8 @@ functions and count each parametrized case separately.
 | `test_oauth.py` | 18 | 124 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration and redacted URL changes, callback guards, verified-email provisioning, explicit linking, legacy mailbox evidence and MFA claims. S256 PKCE for login and linking, RFC 7636 vector, swapped codes, provider rejection, private diagnostics, legacy state, key rotation and endpoint changes. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 70 | Passkey registration, shared setup budget and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, privileged cutover, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
 | `test_mfa.py` | 7 | 38 | TOTP enrolment/removal/recovery codes, unreadable TOTP secrets, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
-| `test_mfa_models.py` | 2 | 13 | TOTP timing and replay, numbered codes, password hashing, verification cost, account and key isolation, failed replacement |
-| `test_recovery_codes.py` | 3 | 7 | Resumable upgrade, rollback safeguards, setup throttle, replacement, sign-in failure and PostgreSQL races between login, regeneration and reset |
+| `test_mfa_models.py` | 2 | 14 | TOTP timing and replay, numbered codes, password hashing, verification cost, account and key isolation, failed replacement |
+| `test_recovery_codes.py` | 3 | 8 | Resumable upgrade, isolated retirement on rollback, setup throttle, legacy status, replacement, sign-in failure and PostgreSQL races between login, regeneration and reset |
 | `test_link_worker.py` | — (1 function) | 1 case | Real PostgreSQL, Valkey and separate Celery worker, simulated lagging replica, one reset email and audit event across redelivery |
 | `test_link_mail.py` | — (21 functions) | 45 cases | Uniform request work, cache and broker privacy, failure alerts, failed delivery and audit, cooldown ownership, expiry, account changes, PostgreSQL concurrent submission and redelivery |
 | `test_registration_concurrency.py` | — (3 functions) | 7 cases | PostgreSQL cancellation/verification/resend row-lock ordering; SMTP outside transactions; transitions during delivery; late cleanup preserves newer links |

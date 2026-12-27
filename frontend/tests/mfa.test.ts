@@ -139,6 +139,7 @@ describe('enrolment gate', () => {
         totp: null,
         passkeys: [],
         recovery_codes_remaining: 0,
+        has_legacy_recovery_codes: false,
         required: true,
         grace_until: '2026-06-20T12:00:00Z',
     }

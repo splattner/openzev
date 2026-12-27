@@ -454,7 +454,8 @@ check the server clock.
 
 New recovery codes have four groups of five characters. Enter the whole code, including
 the first two digits. Hyphens are optional. Unused older codes with two groups still work.
-To replace them, select **Regenerate codes** under **Recovery codes**. Once you confirm,
+If the Security tab flags an older list, replace it with
+**Regenerate codes** under **Recovery codes**. Once you confirm,
 all previous codes stop working. Save the new list somewhere safe while it is on screen.
 You can only see it once.
 
@@ -542,6 +543,10 @@ Under **My Account → Security → Sessions**, **Sign out other devices** ends 
 one you are using. Do it if you lost a device or suspect someone else has access. There is no list
 of individual devices — the action always covers all of them.
 
+After a recovery code is used to sign in, openZEV emails you the number of unused codes
+left. If you did not sign in, change your password, replace the list and contact your
+administrator.
+
 openZEV also emails you whenever how your account is secured changes — a passkey or authenticator
 app added or removed, recovery codes regenerated, an API key created, an external
 account linked or unlinked, your password changed, or an administrator
@@ -550,7 +555,8 @@ address, says what happened and when, and cannot be turned off — think of it a
 your account. If one of these arrives and you did not do it, change your password and check with
 your administrator.
 
-For changes you make yourself, the notice includes your IP address when known.
+For changes you make yourself and sign-ins with a recovery code, the notice includes
+the IP address when known.
 For changes by an administrator, it omits the administrator’s IP address.
 
 Sessions on other devices also end automatically when you:

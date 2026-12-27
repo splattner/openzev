@@ -219,6 +219,7 @@ class TokenMfaView(APIView):
                 user=user,
                 metadata={"remaining": remaining},
             )
+            notifications.notify(user, "recovery_code_used", request=request, detail=str(remaining))
         return response
 
     def _record_challenge_failed(self, request, *, reason, user=None):
@@ -1113,15 +1114,19 @@ class MfaStatusView(APIView):
         device = getattr(user, "totp_device", None)
         passkeys = user.webauthn_credentials.all()
         protected = mfa.has_any_factor(user)
+        # Read the count and legacy flag from the same snapshot.
+        slots = (
+            list(user.mfa_recovery_codes.filter(used_at__isnull=True).values_list("slot", flat=True))
+            if protected else []
+        )
         compliance = mfa.compliance_status(
             user, app_settings=AppSettings.load(), has_factor=protected, privileged=privileged_mfa.privileged(user),
         )
         return Response({
             "totp": TotpDeviceSerializer(device).data if device is not None else None,
             "passkeys": WebAuthnCredentialSerializer(passkeys, many=True).data,
-            "recovery_codes_remaining": (
-                user.mfa_recovery_codes.filter(used_at__isnull=True).count() if protected else 0
-            ),
+            "recovery_codes_remaining": len(slots),
+            "has_legacy_recovery_codes": 0 in slots,
             # Whether the policy applies to this account; the enrolment gate
             # acts on it.
             "required": compliance is not None,

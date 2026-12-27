@@ -950,6 +950,7 @@ export const en = {
             recoveryCodesTitle: 'Recovery codes',
             recoveryCodesRemaining_one: '{{count}} unused recovery code left.',
             recoveryCodesRemaining_other: '{{count}} unused recovery codes left.',
+            replaceLegacyCodes: 'Your older codes still work. Generate and save a stronger set.',
             regenerateCodes: 'Regenerate codes',
             regenerateConfirmTitle: 'Regenerate recovery codes?',
             regenerateConfirmMessage: 'Your current recovery codes stop working immediately. The new codes are shown only once.',

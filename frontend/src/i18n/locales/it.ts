@@ -941,6 +941,7 @@ export const it = {
             recoveryCodesTitle: 'Codici di recupero',
             recoveryCodesRemaining_one: '{{count}} codice di recupero inutilizzato rimasto.',
             recoveryCodesRemaining_other: '{{count}} codici di recupero inutilizzati rimasti.',
+            replaceLegacyCodes: 'I vecchi codici sono ancora validi. Generi e salvi un nuovo elenco di codici più sicuri.',
             regenerateCodes: 'Rigenera codici',
             regenerateConfirmTitle: 'Rigenerare i codici di recupero?',
             regenerateConfirmMessage: 'I codici di recupero attuali smettono subito di funzionare. I nuovi codici vengono mostrati una sola volta.',

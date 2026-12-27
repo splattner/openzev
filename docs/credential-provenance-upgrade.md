@@ -24,25 +24,38 @@ An installation crossing multiple boundaries can use one maintenance window.
    then remove the maintenance response.
 
 For the published release stack (`deploy/docker-compose.yml`, downloaded as
-`docker-compose.yml`), first stop writers and
-[upgrade any legacy PostgreSQL roles](user-guide/12-troubleshooting.md#upgrade-an-existing-compose-database)
-through `adopt`. Keep the application stopped. After `adopt`, select the target
-project with `export COMPOSE_PROJECT_NAME="$old"` for an in-place upgrade or
-`export COMPOSE_PROJECT_NAME="$new"` after moving volumes. Set
-`CREDENTIAL_ENCRYPTION_KEYS` before migrating across `accounts.0037`.
-Follow the [Compose upgrade instructions](user-guide/01-getting-started.md#6-back-up-and-update)
-for proxy settings and matching images. Keep traffic blocked and run the following commands.
+`docker-compose.yml`), **keep the old Compose file and image version** through
+backup verification. Block traffic and stop the old processes. Keep the database
+and broker running.
 
 ```bash
-docker compose pull
 docker compose stop app worker beat
-docker compose up -d db valkey
 ```
 
-With the old processes stopped, verify the pre-upgrade backup. Then migrate.
+Take your database and media snapshots now. For a verified openZEV archive,
+set `BACKUP_DIR` to a protected absolute host directory writable by the old
+image's application user, outside media storage. Keep the backup keys separately.
 
 ```bash
-docker compose run --rm --no-deps app python manage.py migrate
+docker compose run --rm --no-deps -v "${BACKUP_DIR:?}:/backup" app \
+  python manage.py openzev_backup --path /backup
+```
+
+Set `BACKUP_FILE` to the filename from the reported location. Check that the
+archive is encrypted and complete, including the expected media.
+
+```bash
+docker compose run --rm --no-deps -v "${BACKUP_DIR:?}:/backup:ro" app \
+  python manage.py openzev_backup_verify "/backup/${BACKUP_FILE:?}"
+```
+
+Only after successful verification, set the new image version in `.env` or
+install the new Compose file. Keep the old file, image and configuration for
+rollback. Pull the new application images and migrate.
+
+```bash
+docker compose pull app worker beat &&
+  docker compose run --rm --no-deps app python manage.py migrate
 ```
 
 If the command fails, leave the processes stopped, correct the cause and rerun
@@ -85,10 +98,41 @@ code. The upgrade cannot increase their original randomness or protect earlier
 copies of the database. Encourage users to regenerate their codes and save the
 new list. Take and verify a new protected backup after upgrading.
 
-The hashes cannot be converted back. For rollback, restore the pre-upgrade backup
-on a separate installation running the matching release. Before admitting traffic,
-reconcile later changes and invalidate any codes used or retired after the snapshot.
-Keep old backups private and retain their matching release and keys.
+### Rollback after traffic has resumed
+
+The hashes cannot be converted back. Block traffic and drain writers again.
+Preserve the newer database and its audit history before restoring anything.
+Record the target account IDs of successful `auth.mfa.recovery_used` and
+`auth.mfa.recovery_regenerated` events since the snapshot. Also reconcile
+factor removals, admin resets, account changes and access promotions that
+retired codes. Treat the ID list as private. A restored snapshot alone cannot
+tell you which codes were used later.
+
+Restore the pre-upgrade backup on a separate installation running its matching
+release. Keep it offline. Reconcile later changes there, including credentials
+and session revocations. In the **isolated restored installation**, verify the
+affected account IDs against the restored users. Retire their entire unused
+lists without removing their other factors. The command prompts for the
+comma-separated numeric IDs and confirmation.
+
+```bash
+docker compose run --rm --no-deps app python manage.py shell -c '
+from django.contrib.auth import get_user_model
+from accounts.models import MfaRecoveryCode
+ids = {int(value) for value in input("Verified account IDs: ").split(",")}
+if get_user_model().objects.filter(pk__in=ids).count() != len(ids):
+    raise SystemExit("Unknown account ID. No codes were retired.")
+rows = MfaRecoveryCode.objects.filter(user_id__in=ids, used_at__isnull=True)
+print("Unused codes to retire:", rows.count())
+if input("Type RETIRE to delete those codes: ") == "RETIRE":
+    print("Retired:", rows.delete()[0])
+'
+```
+
+Confirm the counts and arrange regeneration using each person's remaining
+factor. Keep access closed until reconciliation is complete. If you cannot
+establish which lists were affected, fix the upgraded installation in place
+or retire all potentially affected lists under your incident recovery process.
 
 ## Credential provenance upgrade
 

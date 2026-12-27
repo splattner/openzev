@@ -234,7 +234,14 @@ on a separate installation of the release that made it. Follow the
 [maintenance procedure](../credential-provenance-upgrade.md) to upgrade that installation.
 Do not downgrade the current database to load the archive. A restored snapshot can
 make codes used or replaced since the backup valid again. Reconcile those changes
-and retire affected codes before opening access.
+and [retire affected codes](../credential-provenance-upgrade.md#rollback-after-traffic-has-resumed)
+before opening access.
+
+For **one community**, first restore a matching instance backup on the isolated
+installation or provide the required accounts and price sources there. Check the
+community preview for missing links before restoring it. Upgrade the isolated
+installation, make a new community backup and preview it on the live version
+before restoring. An empty installation can lose optional account links.
 
 New encrypted backups, including safety backups, use **OZBK2**. Each backup
 gets its own encryption key derived from your existing backup key. The filename

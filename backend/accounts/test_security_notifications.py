@@ -16,10 +16,10 @@ from rest_framework.test import APIClient
 
 from testing.helpers import authenticate as auth, make_user
 
-from . import notifications
+from . import mfa, notifications
 from .models import TotpDevice, UserRole
 from .tasks import send_security_notification
-from .test_mfa import RECOVERY_CODES_URL, TOTP_CONFIRM_URL, TOTP_DEVICE_URL
+from .test_mfa import MFA_URL, RECOVERY_CODES_URL, TOTP_CONFIRM_URL, TOTP_DEVICE_URL
 from testing.passkeys import (
     ORIGIN,
     PASSKEYS_URL,
@@ -56,7 +56,7 @@ class ComposeTests(TestCase):
             self.assertIn("Buongiorno Ada,", body)
             self.assertIn("Data e ora:", body)
             self.assertIn("Non può disattivarlo.", body)
-            self.assertEqual("cambi la password" in body, audience == notifications.SELF)
+            self.assertEqual("cambi la password" in body, audience in (notifications.SELF, notifications.RECOVERY))
             if event.startswith(("passkey_", "login_")) or event == "api_key_created":
                 self.assertIn("«Laptop»", body)
 
@@ -76,8 +76,9 @@ class ComposeTests(TestCase):
         self.assertIn("From: 203.0.113.7", body)
 
     def test_omits_the_origin_line_when_unknown(self):
-        _, body = notifications.compose(self.user, "password_changed")
-        self.assertNotIn("From:", body)
+        for event in ("password_changed", "recovery_code_used"):
+            _, body = notifications.compose(self.user, event)
+            self.assertNotIn("From:", body, event)
 
     def test_an_unparseable_time_falls_back_to_now_instead_of_failing(self):
         _, body = notifications.compose(self.user, "password_changed", when="not a date")
@@ -164,6 +165,20 @@ class NotificationHookTests(TestCase):
         self.assertIn("app di autenticazione", mail.outbox[0].subject)
         self.assertIn("Indirizzo IP: 127.0.0.1", mail.outbox[0].body)
 
+    def test_italian_recovery_notice_reports_the_remaining_count_and_security_advice(self):
+        codes = self._enrol_totp().data["recovery_codes"]
+        payload = {"mfa_token": mfa.issue_challenge(self.user), "code": codes[0]}
+        with self.captureOnCommitCallbacks(execute=True):
+            response = APIClient().post(MFA_URL, payload, format="json", HTTP_ACCEPT_LANGUAGE="it-CH")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(mail.outbox, [])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("codice di recupero", mail.outbox[0].subject)
+        self.assertIn("Codici di recupero inutilizzati rimasti: 9.", mail.outbox[0].body)
+        self.assertIn("Indirizzo IP: 127.0.0.1", mail.outbox[0].body)
+        self.assertIn("disconnetta gli altri dispositivi", mail.outbox[0].body)
+        self.assertNotIn(codes[0], mail.outbox[0].body)
+
     def test_beginning_enrolment_without_confirming_sends_nothing(self):
         sensitive(self.client, TOTP_DEVICE_URL)
         self.assertEqual(mail.outbox, [])
@@ -191,6 +206,22 @@ class NotificationHookTests(TestCase):
             self.assertEqual(mail.outbox, [])
         self.assertEqual(_subjects(), ["New recovery codes were generated for your openZEV account"])
         for code in response.data["recovery_codes"]:
+            self.assertNotIn(code, mail.outbox[0].body)
+
+    def test_recovery_sign_in_sends_the_remaining_count_once_after_commit(self):
+        codes = self._enrol_totp().data["recovery_codes"]
+        payload = {"mfa_token": mfa.issue_challenge(self.user), "code": codes[0]}
+        with self.captureOnCommitCallbacks(execute=True):
+            response = APIClient().post(MFA_URL, payload, format="json", REMOTE_ADDR="203.0.113.7")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(mail.outbox, [])
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(APIClient().post(MFA_URL, payload, format="json").status_code, 400)
+        self.assertEqual(_subjects(), ["A recovery code was used to sign in to your openZEV account"])
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
+        self.assertIn("From: 203.0.113.7", mail.outbox[0].body)
+        self.assertIn("Unused codes remaining: 9.", mail.outbox[0].body)
+        for code in codes:
             self.assertNotIn(code, mail.outbox[0].body)
 
     def test_adding_and_removing_a_passkey_name_it_in_the_notice(self):

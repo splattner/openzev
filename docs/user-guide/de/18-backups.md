@@ -250,8 +250,16 @@ neue Links per E-Mail.
 Version wieder her. Aktualisieren Sie diese gemäss dem
 [Wartungsverfahren](../../credential-provenance-upgrade.md). Setzen Sie die aktuelle
 Datenbank dafür nicht zurück. Seit der Sicherung verwendete oder ersetzte Codes können
-wieder gültig werden. Gleichen Sie diese Änderungen ab und machen Sie die betroffenen Codes
-ungültig, bevor Sie den Zugriff freigeben.
+wieder gültig werden. Gleichen Sie diese Änderungen ab und
+[machen Sie die betroffenen Codes ungültig](../../credential-provenance-upgrade.md#rollback-after-traffic-has-resumed),
+bevor Sie den Zugriff freigeben.
+
+Für **eine einzelne Gemeinschaft** benötigen Sie in der separaten Installation zuerst
+eine passende Instanzsicherung oder die erforderlichen Konten und Preisquellen.
+Prüfen Sie die Vorschau vor der Wiederherstellung auf fehlende Verknüpfungen.
+Aktualisieren Sie die separate Installation, sichern Sie die Gemeinschaft erneut
+und prüfen Sie die Vorschau auf dem Zielsystem. In einer leeren Installation
+können optionale Kontoverknüpfungen verloren gehen.
 
 Neue verschlüsselte Sicherungen, auch Sicherheitssicherungen, verwenden **OZBK2**. Jede Sicherung
 erhält einen eigenen Schlüssel, der aus Ihrem bestehenden Sicherungsschlüssel abgeleitet wird. Der

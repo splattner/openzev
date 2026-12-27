@@ -473,7 +473,8 @@ einstellen. Bei weiteren Problemen bitten Sie die Administration, die Serverzeit
 
 Neue Wiederherstellungscodes bestehen aus vier Gruppen mit je fünf Zeichen. Geben Sie den
 ganzen Code einschliesslich der ersten beiden Ziffern ein. Die Bindestriche können Sie weglassen.
-Unbenutzte ältere Codes mit zwei Gruppen funktionieren weiterhin. Wählen Sie zum Ersetzen
+Unbenutzte ältere Codes mit zwei Gruppen funktionieren weiterhin. Wenn der Reiter
+**Sicherheit** auf eine ältere Liste hinweist, ersetzen Sie diese über
 **Codes neu generieren** unter **Wiederherstellungscodes**. Sobald Sie bestätigen, werden alle
 bisherigen Codes ungültig. Speichern Sie die neue Liste an einem sicheren Ort. Sie wird nur
 einmal angezeigt.
@@ -573,6 +574,10 @@ Unter **Mein Konto → Sicherheit → Sitzungen** beendet **Andere Geräte abmel
 der aktuellen. Nutzen Sie dies nach Geräteverlust oder bei Verdacht auf fremden Zugriff. Es gibt
 keine Liste einzelner Geräte — die Aktion umfasst immer alle anderen.
 
+Nach einer Anmeldung mit Wiederherstellungscode teilt Ihnen openZEV per E-Mail mit, wie viele
+Codes übrig sind. Falls Sie sich nicht selbst angemeldet haben, ändern Sie Ihr Passwort,
+ersetzen Sie die Liste und informieren Sie Ihren Administrator.
+
 openZEV mailt Ihnen ausserdem bei jeder Änderung Ihrer Kontosicherheit — Passkey oder
 Authenticator-App hinzugefügt/entfernt, Wiederherstellungscodes neu generiert,
 API-Schlüssel erstellt, externes Konto verknüpft oder getrennt, Passwort geändert
@@ -581,7 +586,8 @@ geht immer an Ihre eigene Adresse, nennt Ereignis und Zeitpunkt und lässt sich 
 Wenn eine eintrifft, die Sie nicht ausgelöst haben, ändern Sie Ihr Passwort und informieren Sie
 Ihren Administrator.
 
-Bei eigenen Änderungen enthält die Nachricht Ihre IP-Adresse, sofern diese bekannt ist.
+Bei eigenen Änderungen und Anmeldungen mit einem Wiederherstellungscode enthält die
+Nachricht die IP-Adresse, sofern sie bekannt ist.
 Bei Änderungen durch einen Administrator wird dessen IP-Adresse weggelassen.
 
 Sitzungen auf anderen Geräten enden auch automatisch, wenn:

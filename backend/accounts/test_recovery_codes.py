@@ -25,6 +25,25 @@ from .throttling import MfaSetupThrottle
 
 
 class RecoveryUpgradeTests(MigrationTestCase):
+    def test_rollback_can_retire_selected_lists_on_the_previous_schema(self):
+        apps = self.migrate([("accounts", "0032_appsettings_map_and_privacy")])
+        users = apps.get_model("accounts", "User").objects
+        codes = apps.get_model("accounts", "MfaRecoveryCode").objects
+        devices = apps.get_model("accounts", "TotpDevice").objects
+        owner = users.create(username="owner")
+        other = users.create(username="other")
+        device = devices.create(user=owner, confirmed_at=timezone.now(), secret_encrypted=b"unused")
+        codes.create(user=owner, code_hash=hash_secret("1234567890"))
+        spent = codes.create(user=owner, code_hash=hash_secret("0123456789"), used_at=timezone.now())
+        kept = codes.create(user=other, code_hash=hash_secret("1234567890"))
+
+        # Same operation as the isolated rollback in the maintenance guide.
+        ids = [owner.pk]
+        rows = codes.filter(user_id__in=ids, used_at__isnull=True)
+        self.assertEqual(rows.delete()[0], 1)
+        self.assertEqual(set(codes.values_list("pk", flat=True)), {spent.pk, kept.pk})
+        self.assertTrue(devices.filter(pk=device.pk).exists())
+
     def test_wrapping_is_resumable_and_preserves_existing_printouts_and_origin(self):
         before = [("accounts", "0032_appsettings_map_and_privacy")]
         apps = self.migrate(before)
@@ -112,7 +131,11 @@ class RecoveryRollbackTests(TestCase):
     def test_rotation_retires_old_printouts_and_preserves_origin(self):
         user = enrolled_user()
         user.mfa_recovery_codes.create(slot=0, code_hash=make_password(hash_secret("123456abcd")))
+        client = APIClient()
+        authenticate(client, user)
+        self.assertTrue(client.get("/api/v1/auth/me/mfa/").data["has_legacy_recovery_codes"])
         codes = mfa.issue_recovery_codes(user, participant_link=True)
+        self.assertFalse(client.get("/api/v1/auth/me/mfa/").data["has_legacy_recovery_codes"])
         self.assertFalse(mfa.verify_mfa_code(user, "12345-6abcd")[0])
         self.assertEqual(user.mfa_recovery_codes.filter(from_participant_link=True).count(), 10)
         self.assertTrue(mfa.verify_mfa_code(user, codes[0])[0])

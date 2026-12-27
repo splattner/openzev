@@ -224,13 +224,22 @@ fast lookup digest. The per-account challenge throttle applies to both formats.
 
 **Single use and replacement.** Challenge completion holds the user lock and locks the
 candidate rows. A conditional update sets `used_at` and clears `code_hash` in the same
-transaction as session issuance and audit. Regeneration replaces the whole set atomically
-under the user lock. A failed replacement leaves the old set usable. Admin reset uses
+transaction as session issuance and audit. Regeneration requires [fresh credential
+confirmation](2026-12-sensitive-action-reauthentication.md) and replaces the whole set
+atomically under the user lock. A failed replacement leaves the old set usable. Admin reset uses
 that lock through factor and code deletion, session revocation and audit. TOTP confirmation,
-passkey registration, regeneration and admin reset queue security notices after commit.
+passkey registration, regeneration, recovery-code sign-in and admin reset queue security
+notices after commit. A recovery sign-in notice includes the remaining count and
+the sign-in IP address when known. It never includes a code.
 Setup secrets and code lists use `Cache-Control: no-store`. Only first enrolment and
-explicit regeneration return codes. Using one reduces the remaining count without sending
-or automatically replacing a code.
+explicit regeneration return codes.
+
+**Standards scope.** The list acts as a set of single-use lookup secrets after a first
+factor. A successful use reduces the remaining count. We deliberately retain the
+printable list and manual replacement of the whole set. Issuing another secret on a
+sign-in response would change the delivery contract. This differs from automatic
+replacement after use in NIST §4.2.1.1. No full NIST assurance level is claimed.
+The hourly challenge budget does not implement a cumulative lockout.
 
 **Upgrade and rollback.** Use the [maintenance procedure](../credential-provenance-upgrade.md).
 Stop old writers and take a protected backup before running
@@ -241,12 +250,14 @@ It clears spent hashes and [wraps](https://docs.djangoproject.com/en/6.0/topics/
 each unused digest with `make_password`, preserving identifiers, ownership, origin and
 timestamps. Allow one password hash per unused row before serving traffic. This migration
 commits per row and skips Django encodings on restart. Rerun `migrate` after interruption.
-Wrapping cannot increase the original 40 bits or protect old backups. Encourage people to
-regenerate. Downgrading past 0033 is blocked while numbered or wrapped codes exist.
+Wrapping cannot increase the original 40 bits or protect old backups. To avoid locking
+people out, old lists have no forced cutoff. Recommend regeneration to affected users
+until the last legacy code is used or the list is replaced. Downgrading past 0033 is
+blocked while numbered or wrapped codes exist.
 Restore a pre-upgrade backup on its matching release for rollback. Reconcile later changes
-and regenerate codes used or retired since the snapshot before reopening access.
+and retire affected lists before reopening access.
 When integrating another accounts branch based on 0032, add a merge migration depending
-on both leaves. This branch needs no sibling migration to run.
+on both leaves.
 
 First-factor recovery codes inherit enrollment origin; explicit regeneration
 uses the caller's session. TOTP setup/confirmation uses sticky OR semantics.
@@ -395,9 +406,11 @@ regenerating codes or resetting another account's MFA as an admin. Completion
 is bound to the initiating session and deadline. Overdue enrolment permits
 `POST /auth/me/reauth/` so users can complete this check.
 
+All five POSTs can return [429 `throttled` with a retry delay](2026-12-api-error-codes.md#contract).
+
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
-| `me/mfa/` | GET | `IsAuthenticated` | `{totp: {...}\|null, passkeys: [...], recovery_codes_remaining: int, required: bool, grace_until: date\|null}` |
+| `me/mfa/` | GET | `IsAuthenticated` | `{totp: {...}\|null, passkeys: [...], recovery_codes_remaining: int, has_legacy_recovery_codes: bool, required: bool, grace_until: ISO datetime\|null}`. Read the count and presence of any unused slot-zero codes together. Without an active factor return zero and false |
 | `me/mfa/totp/` | POST | `IsAuthenticated` | Begin enrolment. Creates an **unconfirmed** device, returns `{provisioning_uri, secret, qr_svg}`. Replaces any existing unconfirmed device |
 | `me/mfa/totp/confirm/` | POST | `IsAuthenticated` | `{code}` → sets `confirmed_at`, returns ten recovery codes **once** if this is the first factor |
 | `me/mfa/totp/` | DELETE | `IsAuthenticated` | Removes the device and, if no factor remains, the recovery codes. Audited as `auth.mfa.removed`. Refused with `409` if the policy requires a factor from this user and no other factor (a passkey) would remain |
@@ -610,12 +623,16 @@ The **Security** tab's two-factor card contains:
   typed secret, and a confirm field. If the pending secret cannot be read, the error says to cancel and
   start again (`account.mfa.setupUnavailable`) instead of calling the code invalid. If setup cannot
   start, the error suggests a passkey or an administrator (`account.mfa.notConfigured`).
-- **Recovery codes** — remaining count, a regenerate action that asks first, because the codes the
-  user saved stop working immediately (`ConfirmDialog`, `account.mfa.regenerateConfirmTitle` /
+- **Recovery codes** — remaining count and a translated warning to regenerate while
+  `has_legacy_recovery_codes` is true and no fresh list is displayed. The regenerate
+  action asks first because saved codes stop working immediately (`ConfirmDialog`, `account.mfa.regenerateConfirmTitle` /
   `regenerateConfirmMessage`; the page owns it through `TwoFactorSection`'s `onRegenerateCodes`), and a one-time display at the top of
   the section (`RecoveryCodesNotice`, the shared `SecretReveal`) with copy and download actions and a
   warning that the codes will not be shown again. The controls wrap below the list when
   space is tight. **Saved, remove** clears the codes from the page.
+  On regeneration success, immediately update the cached count and clear the
+  legacy flag before refreshing. Cache no codes in the status query. If refreshing
+  fails, retain the updated status and offer a retry.
 - Queries: `useQuery({ queryKey: queryKeys.auth.mfa(), queryFn: fetchMfaStatus })`. Every
   mutation invalidates `queryKeys.auth.mfa()`.
 
@@ -917,6 +934,7 @@ export interface MfaStatus {
     totp: TotpDevice | null
     passkeys: Passkey[]
     recovery_codes_remaining: number
+    has_legacy_recovery_codes: boolean
     required: boolean
     grace_until: string | null
 }
@@ -979,47 +997,20 @@ user-facing text, per AGENTS.md.
 
 ## 9. Test plan
 
-**Current recovery coverage.** `accounts/test_mfa_models.py` has nine device tests
-including both rollover boundaries and four recovery tests for salted storage, bounded
-verification, key rotation, ownership and replacement rollback. `accounts/test_recovery_codes.py`
-covers interrupted migration and downgrade protection (one test), throttling, rollback and
-legacy replacement (three), and PostgreSQL races between two logins, rotation and login, and
-rotation and admin reset (three). The enrolment, passkey and notification suites check
-one-time delivery, cache headers, link sign-in and post-commit notices.
+The [access test inventory](2026-03-community-and-access.md#16-test-plan) lists the
+current backend suites. The scenarios below describe the original test plan.
 
-**As shipped in PR 1**, ahead of the API-level tests below (which need the enrolment/login
-endpoints landing in PR 2): `accounts/test_mfa_crypto.py` carries the spec's own
-`MfaCryptoTests` (5) plus `RotateMfaKeyCommandTests` (3) and `MfaKeyConfiguredCheckTests` (2) —
-10 total. `accounts/test_mfa_models.py` (not named above; added because the replay-protection
-logic in `TotpDevice.verify()` ships now) carries `TotpDeviceTests` (9) and
-`MfaRecoveryCodeTests` (2) — 11 total. `accounts/test_system_health.py` gains 2 tests for the
-`mfa` probe. 23 tests, all passing alongside the full existing suite unchanged.
+- Recovery tests cover both code formats, hash cost, interrupted upgrades, guarded
+  downgrades, rollback and replacement. PostgreSQL tests observe a blocked account
+  lock before completing competing logins, rotation or reset.
+- TOTP tests pin the step boundary, five-second grace and replay guard. Passkey
+  tests use a software authenticator with real attestations and ES256 assertions.
+- The notification and API tests check after-commit delivery, English and Italian
+  advice, no-store responses and the shared setup budget. The account UI test
+  dismisses a regenerated list after a failed status refresh.
+- `tests/mfa.test.ts` covers the API client, WebAuthn bridge and enrolment gate.
 
-**As shipped in PR 2**: `accounts/test_mfa.py` carries `TotpEnrolmentTests` (14), `TotpLoginTests`
-(7), `MfaDoorTests` (5, the OAuth doors moved out) and `MfaThrottleTests` (2) — 28 tests. Beyond
-the tables below it also covers active-device re-enrolment refusal, DELETE, recovery-code
-regeneration invalidating the old set, the status endpoint, and API-key refusal. OAuth's door
-lives in `accounts/test_oauth.py` as `OAuthMfaClaimTests` (5: refused without an MFA `amr` value,
-refused with no claim at all, accepted with one, accepted as a space-separated string, and a
-provider without the requirement unaffected). TOTP tests pin the clock
-with a `totp_step` helper so replay protection never collides with a real 30-second step. The
-Passkeys, the policy, the removal guard and the admin reset shipped with PR 3 (below).
-
-**Passkey coverage**: `accounts/test_passkeys.py`, 69 tests, driving py_webauthn end to end
-through a small software authenticator (real `none` attestations, real ES256 assertions, nothing
-about the library mocked): `PasskeyRegistrationTests` (14, including setup throttling), `PasskeyLoginTests` (18, including that a
-successful login stamps `User.last_login`),
-`PasskeyGatesThePasswordRouteTests` (7, the passkey-gated password / magic-link routes and the recovery-code second step), `PasskeyThrottleTests` (1), `MfaPolicyTests` (11), `MfaRemovalGuardTests` (6),
-`MfaAdminResetTests` (7), `WebAuthnRpCheckTests` (4) and `PasskeyImpersonationTests` (1). These replace the illustrative
-`PasskeyTests`, `MfaAdminTests`, `TotpEnrolmentTests` and `MfaDoorTests` tables below
-(where such a table states a different count, the as-shipped list above is the shipped
-one) and additionally cover replay of a spent ceremony,
-wrong-origin and tampered-signature assertions, the zero-counter exemption, the grace-period
-arithmetic (including an account far older than the policy), and recovery codes surviving a second
-factor. Frontend: `tests/mfa.test.ts` covers the API client, the WebAuthn bridge and the gate's
-decision table (`lib/mfaGate.ts`).
-
-### Backend — `accounts/test_mfa.py` (new)
+### Backend scenarios
 
 **`TotpEnrolmentTests`** (8 tests):
 
@@ -1096,10 +1087,7 @@ are covered with the OAuth callback tests.
 `token/mfa/`, rejection of multipart uploads before charging that limit and the
 per-IP fallback for invalid tokens and non-object bodies.
 
-Expected new backend tests: **39**. Existing `accounts` and `audit` suites must pass unchanged —
-an account with no factor must behave exactly as it does today.
-
-### Frontend — `frontend/tests/mfa.test.ts` (new)
+### Frontend scenarios
 
 | Test | Asserts |
 |---|---|
@@ -1108,8 +1096,8 @@ an account with no factor must behave exactly as it does today.
 | `recovery-code toggle swaps the input and its validation` | 6-digit vs 10-char |
 | `enrolment gate blocks after grace, is dismissible before` | Both branches |
 
-`frontend/tests/account-recovery-codes.test.ts`: on the account page, regenerating after a cancelled
-confirmation writes nothing; after an accepted one it writes once and shows the new codes.
+`frontend/tests/account-recovery-codes.test.ts` checks cancellation, one write after
+confirmation and the updated count after dismissal when a refresh fails.
 
 Plus `npm run lint`, `npm run lint:style`, the hex sweep, `npm run test:unit`, `npm run build`.
 

@@ -472,8 +472,20 @@ per e-mail. Il codice QR da solo apre soltanto la fattura. Per gli account con p
 che hanno configurato un fattore, anche con un fornitore esterno occorre il codice di openZEV,
 già durante la transizione. L’amministratore può richiedere anche la verifica del fornitore.
 
-In **Codici di recupero**, l’azione **Rigenera codici** richiede una conferma. I codici attuali
-cessano subito di funzionare e i nuovi vengono mostrati una sola volta.
+Se il codice viene rifiutato subito dopo il cambio, attenda qualche secondo e inserisca
+il codice visualizzato. Attivi l’ora automatica sul telefono. Se il problema persiste,
+chieda al suo amministratore di controllare l’ora del server.
+
+I nuovi codici di recupero sono composti da quattro gruppi di cinque caratteri. Inserisca
+il codice completo, comprese le prime due cifre. I trattini sono facoltativi. I vecchi
+codici inutilizzati di due gruppi restano validi. Se la scheda **Sicurezza** segnala un
+vecchio elenco, scelga **Rigenera codici** in **Codici di recupero**. Appena conferma,
+i codici precedenti non sono più validi. Conservi il nuovo elenco in un luogo sicuro.
+Viene mostrato una sola volta.
+
+Per impostazione predefinita ha a disposizione dieci tentativi all’ora in totale per
+confermare un’app di autenticazione, completare la registrazione di una passkey o
+rigenerare i codici. Nel frattempo può accedere con i fattori già configurati.
 
 > **Nota:** Aggiungendo una passkey protegge anche la password. Per accedere con la password o con
 > un link ricevuto tramite e-mail occorre un secondo fattore. Se ha solo una passkey, usi un codice
@@ -576,7 +588,8 @@ a due fattori o chiude tutte le sessioni. Questi avvisi vengono sempre inviati a
 indicano che cosa è successo e quando e non possono essere disattivati. Se non riconosce
 l’operazione, cambi la password e contatti il suo amministratore.
 
-Se è lei a effettuare la modifica, l’avviso riporta il suo indirizzo IP quando è noto.
+Per le modifiche che effettua personalmente e gli accessi con un codice di recupero,
+l’avviso riporta l’indirizzo IP quando è noto.
 Se interviene un amministratore, l’avviso omette l’indirizzo IP dell’amministratore.
 
 Le sessioni sugli altri dispositivi terminano automaticamente anche nei seguenti casi.

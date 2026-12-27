@@ -235,6 +235,21 @@ Rigenerare una fattura non modifica un PDF già consegnato. Se la versione prece
 nuovo codice QR, fornisca al partecipante una copia sostitutiva separata e, se necessario, invii
 nuovi link per e-mail.
 
+**Codici di recupero MFA.** Per i backup precedenti a `accounts.0034_wrap_recovery_codes`,
+ripristini i dati in un’installazione separata con la versione che ha creato il backup.
+Aggiorni tale installazione seguendo la [procedura di manutenzione](../../credential-provenance-upgrade.md).
+Non riporti la banca dati attuale alla versione precedente. I codici usati o sostituiti
+dopo il backup possono tornare validi. Verifichi le modifiche e
+[invalidi i codici interessati](../../credential-provenance-upgrade.md#rollback-after-traffic-has-resumed)
+prima di riaprire l’accesso.
+
+Per **una sola comunità**, ripristini prima un backup dell’istanza corrispondente
+oppure predisponga gli account e le fonti dei prezzi necessari. Verifichi nell’anteprima
+che non manchino collegamenti prima di ripristinare la comunità. Aggiorni l’installazione
+separata, crei un nuovo backup della comunità e controlli l’anteprima sul sistema di
+destinazione. Su un’installazione vuota i collegamenti facoltativi agli account possono
+andare persi.
+
 I nuovi backup cifrati, comprese le copie di sicurezza, usano il formato **OZBK2**. Per ogni
 backup viene generata una chiave di cifratura specifica derivata dalla chiave di backup esistente.
 Il nome del file termina sempre con `.zip.enc`. Con le chiavi originali openZEV può verificare e
@@ -563,6 +578,7 @@ Se pensa di aver ancora bisogno dei dati attuali, ne faccia prima un backup.
 | *lacks migrations required by stored credential protection* | Manca una migrazione necessaria | Ripristini l’archivio con la versione originale in isolamento, aggiorni e crei un nuovo backup. |
 | *Cannot read stored provider or link credentials* | Una credenziale è danneggiata o manca una chiave | Verifichi le `CREDENTIAL_ENCRYPTION_KEYS` originali e [provi il ripristino](#protezione-di-oauth-e-dei-link-riutilizzabili). |
 | *predates migrations required by SDAT reception* | Il ritorno allo schema del backup eliminerebbe la casella SDAT e i canali di ricezione | Ripristini il backup in un’installazione separata con la versione di openZEV che ha creato il backup, poi aggiorni quell’installazione. |
+| *predates the MFA recovery code upgrade* o *remove MFA recovery code storage* | Gli schemi dei codici di recupero sono incompatibili | [Ripristini i dati con la versione originale](#aggiornamento-e-ritorno-alla-versione-precedente), poi aggiorni l’installazione durante la manutenzione. |
 | *schema is newer than the backup* | Schema della banca dati più recente di quello del backup | Ripristini il backup su volumi isolati con la release originale e aggiorni in seguito. Non annulli le migrazioni sul posto. |
 | *already has data* | L’installazione contiene già dati | Usi un’installazione vuota o aggiunga `--force` se intende sostituire i dati esistenti. |
 | *encrypted under a key this instance does not have* | In `BACKUP_ENCRYPTION_KEYS` manca la chiave necessaria | Aggiunga la chiave identificata dall’impronta indicata nel messaggio. |

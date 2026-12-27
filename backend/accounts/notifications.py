@@ -21,8 +21,12 @@ logger = logging.getLogger(__name__)
 # The person's own doing, or an administrator's: what to do about it differs.
 SELF = "self"
 ADMIN = "admin"
+RECOVERY = "recovery"
+_AUDIENCES_WITH_IP = (SELF, RECOVERY)
 
-# Event → (subject, what happened, who to turn to). Detail is a display name only.
+# Event → (subject, what happened, who to turn to). ``{detail}`` carries a
+# passkey, provider or key name or the remaining recovery code count, never a
+# credential.
 EVENTS: dict[str, tuple[str, str, str]] = {
     "api_key_created": (
         "An API key was created for your openZEV account",
@@ -64,6 +68,11 @@ EVENTS: dict[str, tuple[str, str, str]] = {
         "New recovery codes were generated. The previous ones no longer work.",
         SELF,
     ),
+    "recovery_code_used": (
+        "A recovery code was used to sign in to your openZEV account",
+        "Unused codes remaining: {detail}.",
+        RECOVERY,
+    ),
     "password_changed": (
         "Your openZEV password was changed",
         "The password of your account was changed. Your other devices were signed out.",
@@ -103,6 +112,10 @@ _EVENTS_IT = {
     "login_unlinked": (
         "Rimosso un metodo di accesso dal suo account openZEV",
         "Il provider di accesso «{detail}» è stato scollegato dal suo account.",
+    ),
+    "recovery_code_used": (
+        "Accesso al suo account openZEV con un codice di recupero",
+        "Codici di recupero inutilizzati rimasti: {detail}.",
     ),
     "passkey_added": (
         "Aggiunta una passkey al suo account openZEV",
@@ -148,6 +161,11 @@ _EVENTS_IT = {
 }
 
 _ADVICE_IT = {
+    RECOVERY: (
+        "Se non ha effettuato lei l’accesso, disconnetta gli altri dispositivi, cambi la password "
+        "se ne ha una e contatti il suo amministratore. In questo caso, o se restano pochi codici, "
+        "rigeneri i codici in Account → Sicurezza e conservi il nuovo elenco in un luogo sicuro."
+    ),
     SELF: (
         "Se ha effettuato lei la modifica, non deve fare nulla. In caso contrario, acceda a openZEV, "
         "cambi la password, controlli le passkey e l’app di autenticazione in Account → Sicurezza "
@@ -163,6 +181,10 @@ _ADVICE = {
         "and contact your administrator."
     ),
     ADMIN: "If you did not expect this, contact your administrator.",
+    RECOVERY: (
+        "You can replace the list under My Account → Security. Save the new codes somewhere safe. "
+        "If you did not sign in, change your password, replace your recovery codes and contact your administrator."
+    ),
 }
 
 
@@ -174,12 +196,12 @@ def compose(user, event: str, *, detail: str = "", when: str | None = None, ip: 
         subject, what = _EVENTS_IT[event]
         greeting, time_label, origin_label = "Buongiorno", "Data e ora", "Indirizzo IP"
         advice = _ADVICE_IT[audience]
-        explanation = "Riceve questo avviso a ogni modifica della sicurezza del suo account. Non può disattivarlo."
+        explanation = "Riceve questo avviso per proteggere il suo account. Non può disattivarlo."
         closing = "Cordiali saluti"
     else:
         greeting, time_label, origin_label = "Hello", "When", "From"
         advice = _ADVICE[audience]
-        explanation = "You receive this notice for every change to how your account is secured; it cannot be turned off."
+        explanation = "This notice helps protect your account and cannot be turned off."
         closing = "Best regards,"
     moment = _format_when(when)
     lines = [
@@ -190,7 +212,7 @@ def compose(user, event: str, *, detail: str = "", when: str | None = None, ip: 
         f"{time_label}: {moment}",
     ]
     # Older queued notices may still contain an administrator's IP.
-    if ip and audience == SELF:
+    if ip and audience in _AUDIENCES_WITH_IP:
         lines.append(f"{origin_label}: {ip}")
     lines += [
         "",
@@ -229,7 +251,7 @@ def notify(user, event: str, *, request=None, detail: str = "") -> None:
         "detail": detail,
         "when": timezone.now().isoformat(),
     }
-    if EVENTS[event][2] == SELF:
+    if EVENTS[event][2] in _AUDIENCES_WITH_IP:
         context["ip"] = getattr(request, "audit_ip_address", None)
     user_id = user.pk
 

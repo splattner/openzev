@@ -941,6 +941,7 @@ export const fr = {
             recoveryCodesTitle: 'Codes de récupération',
             recoveryCodesRemaining_one: '{{count}} code de récupération inutilisé restant.',
             recoveryCodesRemaining_other: '{{count}} codes de récupération inutilisés restants.',
+            replaceLegacyCodes: 'Vos anciens codes restent valables. Générez et enregistrez une nouvelle liste de codes plus sûrs.',
             regenerateCodes: 'Régénérer les codes',
             regenerateConfirmTitle: 'Régénérer les codes de récupération ?',
             regenerateConfirmMessage: 'Vos codes de récupération actuels cessent immédiatement de fonctionner. Les nouveaux codes ne sont affichés qu’une seule fois.',
