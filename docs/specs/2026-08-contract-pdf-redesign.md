@@ -40,7 +40,7 @@ OEne arts. 14–18, distinguishing the use of connection lines from the
 contractual liability provision in section 7. The French summary refers
 to the contract for the price ceiling and liability. Section 7 refers to
 the applicable law for basic supply. Previously issued snapshots remain
-unchanged. These wording changes require legal review before release.
+unchanged.
 
 ## 2. Scope
 
