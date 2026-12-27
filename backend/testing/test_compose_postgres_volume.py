@@ -1,9 +1,10 @@
-"""Check that all stacks mount ``postgres_data`` consistently and pin PGDATA inside it (#492).
+"""Keep PostgreSQL versions and shared volume settings consistent across stacks.
 
-The default path for Postgres 18 includes the major version.
-Changing that path can initialise an empty cluster beside the existing one.
+The default path since Postgres 18 includes the major version.
+Changing that path can initialise an empty cluster beside the existing one (#492).
 """
 
+import re
 from pathlib import Path
 
 import yaml
@@ -36,6 +37,20 @@ def _postgres_mount(service: dict) -> str:
         elif entry.get("source") == VOLUME_NAME:
             return entry["target"]
     raise AssertionError(f"no {VOLUME_NAME} mount found in {service.get('volumes')!r}")
+
+
+class ComposePostgresVersionTests(SimpleTestCase):
+    def test_compose_and_backend_ci_use_the_same_postgres_major(self):
+        images = {name: _db_service(name)["image"] for name in COMPOSE_FILES}
+        workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/pr-quality.yml").read_text())
+        images["backend CI"] = workflow["jobs"]["backend-check-test"]["services"]["postgres"]["image"]
+
+        majors = set()
+        for source, image in images.items():
+            match = re.match(r"postgres:(\d+)\b", image)
+            self.assertIsNotNone(match, f"{source} must pin a PostgreSQL major: {image}")
+            majors.add(match[1])
+        self.assertEqual(len(majors), 1, f"PostgreSQL majors differ: {images}")
 
 
 class ComposePostgresVolumeTests(SimpleTestCase):

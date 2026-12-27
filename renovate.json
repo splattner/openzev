@@ -20,6 +20,13 @@
       "automerge": false
     },
     {
+      "description": "Upgrade the PostgreSQL major together in Compose and backend CI.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "postgres"
+    },
+    {
       "matchManagers": ["npm"],
       "groupName": "frontend-npm"
     },

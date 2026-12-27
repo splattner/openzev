@@ -51,8 +51,10 @@ Wait a few seconds for services to start, then access:
 
 - **Frontend (UI):** http://localhost:8080 (dev stack: http://localhost:5173)
 - **Backend API:** http://localhost:8080/api/v1/ (dev stack: http://localhost:8001/api/v1/)
-- **Database:** localhost:5432 (PostgreSQL, dev stack only)
-- **Message Broker:** localhost:6379 (Valkey, dev stack only)
+- **Database:** `127.0.0.1:5432` (PostgreSQL, dev stack only)
+- **Message Broker:** `127.0.0.1:6379` (Valkey, dev stack only)
+
+Both data ports bind to loopback. Use an SSH tunnel to reach them from another machine.
 
 To stop the dev stack:
 

@@ -97,7 +97,7 @@ services:
       # Keep in step with docker-compose.yml — see the note there.
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       # Same mount path as docker-compose.yml: the volume is shared, and a
       # differing path silently gives this stack its own cluster (#492).
@@ -106,7 +106,7 @@ services:
   valkey:
     image: valkey/valkey:9-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
 volumes:
   postgres_data:
