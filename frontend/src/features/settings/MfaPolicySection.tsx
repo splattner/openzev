@@ -10,7 +10,7 @@ import { useToast } from '../../lib/toast'
 
 /**
  * Configures the account-wide MFA requirement and grace period.
- * Disabled until policy fields load or when the encryption key is missing. See
+ * Disabled until policy fields load or when the encryption key is missing or malformed. See
  * 2026-09-two-factor-authentication.md §7.4.
  */
 export function MfaPolicySection() {
@@ -21,11 +21,12 @@ export function MfaPolicySection() {
     const [isRetrying, setIsRetrying] = useState(false)
 
     const healthQuery = useQuery({ queryKey: queryKeys.auth.systemHealth(), queryFn: fetchSystemHealth })
-    // Only a positive "not configured" disables the form; while loading or on
+    // Only a reported key problem disables the form; while loading or on
     // a failed probe the API's own validation remains the backstop.
     const keyMissing = healthQuery.data ? !healthQuery.data.mfa.encryption_key_configured : false
+    const keyMalformed = healthQuery.data?.mfa.encryption_key_problem ?? false
     const policyLoaded = settings.mfa_required !== undefined && settings.mfa_grace_period_days !== undefined
-    const disabled = keyMissing || !policyLoaded
+    const disabled = keyMissing || keyMalformed || !policyLoaded
 
     const [required, setRequired] = useState(settings.mfa_required ?? false)
     const [graceDays, setGraceDays] = useState(String(settings.mfa_grace_period_days ?? ''))
@@ -70,6 +71,7 @@ export function MfaPolicySection() {
             </div>
 
             {keyMissing && <p className="warning-text" role="status">{t('adminSystemSettings.mfaPolicy.keyMissing')}</p>}
+            {keyMalformed && <p className="warning-text" role="status">{t('adminSystemSettings.mfaPolicy.keyMalformed')}</p>}
             {(isError || isRetrying) && !policyLoaded && (
                 <Notice
                     tone="error"

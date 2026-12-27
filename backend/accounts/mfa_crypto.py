@@ -82,6 +82,15 @@ def _fernet() -> MultiFernet:
     return _cached_fernet(keys)
 
 
+def key_problem() -> str | None:
+    """The ``reason`` why no secret can be encrypted or read, or ``None`` when the keys are usable."""
+    try:
+        _fernet()
+    except MfaCryptoError as exc:
+        return exc.reason
+    return None
+
+
 def encrypt_secret(value: str) -> bytes:
     """Encrypt ``value`` with the first configured key.
 

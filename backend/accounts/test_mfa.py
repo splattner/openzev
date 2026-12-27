@@ -134,6 +134,7 @@ class TotpEnrolmentTests(TestCase):
         resp = self.client.post(TOTP_DEVICE_URL)
 
         self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.data["code"], "totp_not_configured")
         self.assertIn("MFA_ENCRYPTION_KEYS", resp.data["detail"])
         self.assertFalse(TotpDevice.objects.filter(user=self.user).exists())
 
@@ -370,6 +371,7 @@ class UnreadableTotpSecretTests(TestCase):
             resp = self.client.post(TOTP_DEVICE_URL)
 
         self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.data["code"], "totp_not_configured")
         self.assertIn("MFA_ENCRYPTION_KEYS", resp.data["detail"])
         self.assert_logged(logs, "Could not start authenticator setup", "mfa_key_invalid")
 

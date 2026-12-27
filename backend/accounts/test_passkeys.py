@@ -475,14 +475,15 @@ class MfaPolicyTests(TestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertIs(AppSettings.load().mfa_required, False)
 
-    def test_policy_cannot_be_enabled_without_an_encryption_key(self):
-        with override_settings(MFA_ENCRYPTION_KEYS=[]):
-            resp = self._set_policy(mfa_required=True)
-            with self.assertRaises(ValidationError):
-                AppSettings(mfa_required=True).clean()
+    def test_policy_cannot_be_enabled_without_a_usable_encryption_key(self):
+        for keys, cause in (([], "is not configured"), ([TEST_KEY, "malformed"], "contains a malformed key")):
+            with self.subTest(cause=cause), override_settings(MFA_ENCRYPTION_KEYS=keys):
+                resp = self._set_policy(mfa_required=True)
+                with self.assertRaises(ValidationError):
+                    AppSettings(mfa_required=True).clean()
 
-        self.assertEqual(resp.status_code, 400)
-        self.assertIn("MFA_ENCRYPTION_KEYS", json.dumps(resp.data))
+                self.assertEqual(resp.status_code, 400)
+                self.assertIn(f"MFA_ENCRYPTION_KEYS {cause}", json.dumps(resp.data))
 
     def test_clearing_the_policy_never_needs_a_key(self):
         self._set_policy(mfa_required=True)

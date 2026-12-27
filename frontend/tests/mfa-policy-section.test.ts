@@ -19,7 +19,7 @@ const api = vi.hoisted(() => ({ health: vi.fn(), update: vi.fn() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
 vi.mock('../src/lib/api/auth', () => ({
-    fetchSystemHealth: api.health.mockResolvedValue({ mfa: { status: 'ok', encryption_key_configured: true } }),
+    fetchSystemHealth: api.health.mockResolvedValue({ mfa: { status: 'ok', encryption_key_configured: true, encryption_key_problem: false } }),
     updateAppSettings: api.update,
 }))
 vi.mock('../src/lib/appSettings', () => ({
@@ -117,13 +117,17 @@ describe('MfaPolicySection', () => {
         expect(api.update.mock.calls[0][0]).toEqual({ mfa_required: false, mfa_grace_period_days: 21 })
     })
 
-    it('shows a polite missing-key warning and disables the policy controls', async () => {
-        api.health.mockResolvedValueOnce({ mfa: { status: 'unconfigured', encryption_key_configured: false } })
+    it.each([
+        ['missing', { status: 'unknown', encryption_key_configured: false, encryption_key_problem: false }, 'keyMissing'],
+        ['malformed', { status: 'degraded', encryption_key_configured: true, encryption_key_problem: true }, 'keyMalformed'],
+    ])('shows a polite %s-key warning and disables the policy controls', async (_case, mfa, message) => {
+        api.health.mockResolvedValueOnce({ mfa })
         const { container, renderWith, checkbox, graceDays, save } = mountSection()
         await renderWith({ ...DATE_FORMATS, mfa_required: true, mfa_grace_period_days: 14 })
-        await waitForCondition(() => container.querySelector('[role="status"]') !== null, 'missing encryption key warning')
+        await waitForCondition(() => container.querySelector('[role="status"]') !== null, 'encryption key warning')
 
-        expect(container.querySelector('[role="status"]')?.textContent).toContain('adminSystemSettings.mfaPolicy.keyMissing')
+        expect(Array.from(container.querySelectorAll('[role="status"]')).map((status) => status.textContent))
+            .toEqual([`adminSystemSettings.mfaPolicy.${message}`])
         expect(container.querySelector('.warning-banner')).toBeNull()
         expect(container.querySelector('[role="alert"]')).toBeNull()
         expect(checkbox().matches(':disabled')).toBe(true)
