@@ -24,7 +24,7 @@ Docker-Umgebung) konfiguriert. Für SMTP-Einstellungen gibt es keine Admin-Oberf
 | `EMAIL_HOST_USER` | Benutzername für SMTP-Authentifizierung | `your-email@gmail.com` |
 | `EMAIL_HOST_PASSWORD` | Passwort oder App-Token für SMTP-Authentifizierung | `app-specific-password` |
 | `DEFAULT_FROM_EMAIL` | Absenderadresse für alle ausgehenden E-Mails | `openzev@example.com` |
-| `EMAIL_TIMEOUT` | Sekunden bis zum Timeout des SMTP-Servers (optional) | `20` |
+| `EMAIL_TIMEOUT` | Wartezeit auf eine Antwort des SMTP-Servers in Sekunden (optional) | `20` |
 
 ### Entwicklung vs. Produktion
 
@@ -65,8 +65,9 @@ SMTP-Zugangsdaten ausserhalb der getrackten Beispieldatei.
 
 ### Betreiber-Warnmeldungen
 
-Setzen Sie `JOB_FAILURE_ALERT_EMAIL=operations@example.org` auf jedem Worker mit einer einzigen
-Mailbox für die Betreiber der Installation. Leer lassen, um
+Setzen Sie `JOB_FAILURE_ALERT_EMAIL=operations@example.org` auf jedem Worker. Verwenden Sie dafür ein
+einziges Postfach, auf das nur die Betreiber der Installation Zugriff haben. Lassen Sie die
+Einstellung leer, um
 [kritische Job-Warnungen](14-admin-console.md#warnmeldungen-bei-kritischen-jobs) zu deaktivieren
 (Standard). Erstellen Sie nach Änderungen alle Worker neu. Prüfen Sie deren Startlogs auf Warnungen,
 falls die Einstellung fehlerhaft ist oder mehrere Adressen enthält. Nutzen Sie auf jedem Worker
@@ -147,6 +148,17 @@ bis zu 20'000 Zeichen enthalten. Formatbreiten und -genauigkeiten dürfen höchs
 umfassen und nicht grösser als 1'000 sein; grössere Werte fallen ebenfalls auf den Standard zurück.
 Betreff und Text fallen unabhängig voneinander zurück. Diese Grenzen deckeln nicht die gesamte
 gerenderte Ausgabe; wiederholte Variablen können sie vergrössern.
+
+## Warnmeldungen bei Messdatenlücken
+
+Starten Sie den Scheduler und den Worker und konfigurieren Sie SMTP. Setzen Sie `FRONTEND_URL`
+auf die öffentliche Adresse der Anwendung, damit die Links in den E-Mails die Seite
+**Datenqualität** öffnen. Jede Person mit aktivem Verwaltungszugriff
+[aktiviert die E-Mail-Benachrichtigungen für sich selbst](06-metering-analysis.md#benachrichtigungen-für-die-verwaltung).
+
+openZEV verwendet einen festen Nachrichtentext und sendet die Warnmeldung nur an die
+E-Mail-Adresse des jeweiligen Kontos. Es gibt nur einen Zustellversuch. Schlägt er fehl,
+bleibt die Meldung unter der Glocke sichtbar.
 
 ## Rechnungen versenden
 
@@ -256,7 +268,7 @@ Eine Verzögerung allein bedeutet keinen Versandfehler.
 
 Der Zustellverlauf listet die neuesten Versuche zuerst. Die tägliche Datenschutzbereinigung löscht
 Empfänger und Fehlermeldungen standardmässig nach 730 Tagen (`PRIVACY_EMAIL_LOG_RETENTION_DAYS`).
-Ein Logeintrag ohne Empfänger kann nicht wiederholt werden. Siehe
+Fehlt im Logeintrag die Empfängeradresse, können Sie die E-Mail nicht erneut senden. Siehe
 [Plattformverwaltung](14-admin-console.md).
 
 ## Bewährte Vorgehensweisen

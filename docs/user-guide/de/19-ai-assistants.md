@@ -83,7 +83,7 @@ Stellen Sie Ihre Frage in Alltagssprache. Der Assistent kann diese Werkzeuge ver
 | `find_invoices` | Welche Rechnungen passen zu dieser Person, Periode oder diesem Status? |
 | `explain_invoice` | Eine Rechnung in ihre Positionen aufschlüsseln und mit der vorherigen Rechnung derselben Person vergleichen |
 | `import_triage` | Was ist bei den letzten Messdatenimporten passiert, und was ging schief? |
-| `consumption_summary` | Verbrauch, Produktion und Eigenverbrauch über einen Zeitraum, nach Monat, Tag oder Stunde (Stunde für höchstens eine Woche); für den ganzen ZEV auch der Verbrauch aller Teilnehmer und wie viel davon aus dem ZEV stammte |
+| `consumption_summary` | Verbrauch, Produktion und Eigenverbrauch über einen Zeitraum, nach Monat, Tag oder Stunde (stundenweise für höchstens eine Woche). Für den gesamten ZEV zeigt die Auswertung zusätzlich für jeden aufgeführten Teilnehmer, wie viel Strom er verbraucht hat und wie viel davon aus dem ZEV stammte |
 | `consumption_profile` | Der durchschnittliche Tag einer Person: wie viel sie in jeder Stunde verbraucht und wie viel davon aus dem Solarstrom des ZEV stammt |
 | `data_gaps` | Bei welchen Messpunkten fehlen Messwerte, und wo? |
 | `live_energy` | Was der ZEV gerade produziert und verbraucht, wie viel übrig ist, welche Messpunkte Werte liefern und wann die Produktion voraussichtlich am höchsten ist (nur bei eingeschalteten Live-Energiedaten; Richtwerte, nie für die Abrechnung) |

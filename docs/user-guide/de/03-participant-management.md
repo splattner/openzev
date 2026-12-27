@@ -66,14 +66,53 @@ Die Tabs über der Liste zählen die Zeilen und filtern die Ansicht: **Aktuell &
 Messpunkt** und **Beendet**. Beendete Mitgliedschaften erscheinen nur unter **Beendet**. Wählen Sie
 den aktiven Tab erneut oder **Aktuell & künftig**, um zur Standardliste zurückzukehren.
 
-Hat jemand mehrere Einträge, zeigt eine Zeile mit einem einzelnen Zähler darunter Standort oder
-Zähler-ID. So lassen sich Wohnung und Parkplatz leicht unterscheiden.
+Hat jemand mehrere Einträge, sehen Sie bei Einträgen mit nur einem Messpunkt unter dem Namen
+den Standort oder die Messpunkt-ID. So lassen sich Wohnung und Parkplatz leicht unterscheiden.
 
 Durchsuchen Sie den aktiven Tab nach Name, E-Mail, Postadresse oder der in der Zeile angezeigten
 Zählerbezeichnung. Ort und Nachname funktionieren in beliebiger Reihenfolge, mit oder ohne Akzente.
 Gibt es nur in einem anderen Tab Treffer, wählen Sie **Beendete anzeigen** oder **Aktuelle und
 künftige anzeigen**, um die Suche beizubehalten. **Filter zurücksetzen** kehrt zur Standardliste
 zurück — oder zu **Beendet**, falls alle Mitgliedschaften beendet sind.
+
+## Teilnehmer aus CSV importieren
+
+Verwalter und Administratoren können bis zu 100 Teilnehmer auf einmal hinzufügen.
+
+1. Prüfen Sie unter **Teilnehmer** den Namen der Gemeinschaft und wählen Sie **CSV importieren**.
+2. Wählen Sie **Beispiel-CSV herunterladen** und ersetzen Sie die Beispielzeilen. Behalten Sie
+   die Spaltennamen bei. Optionale Spalten können Sie entfernen. Spalten ohne Überschrift
+   müssen leer bleiben.
+3. Wählen Sie die Datei und dann **Vorschau**. Die Vorschau zeigt fehlerhafte Zeilen zuerst
+   und legt noch keine Teilnehmer an. Korrigieren Sie Fehler in der Datei und wählen Sie sie
+   erneut aus.
+4. Prüfen Sie die E-Mail-Adressen. Wer bereits ein Konto mit einer dieser Adressen hat, erhält
+   Zugriff auf die entsprechende Teilnahme. Aktivieren Sie das Kontrollkästchen und wählen Sie
+   innerhalb von 15 Minuten **Teilnehmer anlegen**.
+
+| Spalten | Eingabe |
+|---|---|
+| `email`, `valid_from` | Pflichtfelder. Geben Sie das Datum im Format `2026-01-31` oder `31.01.2026` ein. |
+| `kind`, `last_name`, `first_name`, `organisation_name` | Für eine Person ist `last_name` erforderlich. Für eine Organisation setzen Sie `kind` auf `organisation` und geben `organisation_name` an. Vor- und Nachname beziehen sich dann auf die Kontaktperson. |
+| `valid_to` | Optionales Enddatum. Lassen Sie das Feld bei unbefristeter Teilnahme leer. |
+| `title`, `name_addition` | Optionale Anrede (`mr`, `mrs`, `ms`, `dr` oder `prof`) und zweite Namenszeile. |
+| `phone`, `address_line1`, `address_line2`, `postal_code`, `city`, `notes` | Optionale Kontaktdaten, Rechnungsadresse und interne Notizen. |
+
+Bei `kind` und `title` spielt die Gross- und Kleinschreibung keine Rolle (z. B. `Person`, `Dr`).
+
+Speichern Sie die Datei in Excel als **CSV UTF-8**. Formatieren Sie Telefonnummern und
+Postleitzahlen als Text, damit führende Nullen erhalten bleiben. Die Datei darf höchstens
+256 KiB gross sein.
+
+openZEV importiert alle Zeilen oder keine und verschickt keine Einladungen. Für neue
+E-Mail-Adressen legt openZEV Konten ohne Passwort an. Gehört eine Adresse zu einem Konto mit
+eigenem Login, muss ein Administrator den Import durchführen.
+
+Die Kombination aus E-Mail-Adresse und Startdatum darf pro Gemeinschaft nur einmal vorkommen.
+Für eine zweite Teilnahme derselben Person oder Organisation wählen Sie **Neuer Teilnehmer** und
+dann **Gleiche Person oder Organisation wie**. Falls die Verbindung während des Imports abbricht,
+prüfen Sie vor einem erneuten Versuch die Teilnehmerliste. Anschliessend können Sie
+[Messpunkte zuweisen](04-metering-points.md) und [Einladungslinks versenden](#einladungs-e-mail).
 
 ## Teilnehmerdaten exportieren
 

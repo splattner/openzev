@@ -33,9 +33,9 @@ Status, um das Problem zu prüfen. Eine fehlende aktuelle Zuweisung wird unter *
 markiert. Diese markieren dieselben Punkte wie **Handlungsbedarf**, während die Punkt-IDs normaler
 Text bleiben.
 
-Leere Tabs werden ausgeblendet. Suchen Sie nach primärer oder sekundärer Zähler-ID, Standort,
+Leere Tabs werden ausgeblendet. Suchen Sie nach primärer oder sekundärer Messpunkt-ID, Standort,
 Gebäude oder Teilnehmer. Kombinieren Sie Wörter in beliebiger Reihenfolge und ohne Akzente — zum
-Beispiel einen Gebäudenamen und einen Teil einer Zähler-ID. Verwendet die Gemeinschaft mehrere
+Beispiel einen Gebäudenamen und einen Teil einer Messpunkt-ID. Verwendet die Gemeinschaft mehrere
 Zählertypen, filtert eine zweite Tab-Reihe nach Typ.
 
 Blenden Filter alle Suchtreffer aus, wählen Sie **Passende Messpunkte anzeigen**, um die Suche
@@ -65,14 +65,14 @@ Verwalter und Admins können Messpunkte aktualisieren und den Bestand der ausgew
 exportieren. In einer deaktivierten Gemeinschaft dürfen dies nur Admins.
 
 1. Filtern Sie die Liste, öffnen Sie das Menü **…** neben **Neuer Messpunkt** und wählen Sie **Auswählen**,
-   um Kontrollkästchen anzuzeigen. Aktivieren Sie das Kontrollkästchen neben einer Zähler-ID oder
+   um Kontrollkästchen anzuzeigen. Aktivieren Sie das Kontrollkästchen neben einer Messpunkt-ID oder
    klicken Sie auf die Zeile. **Alle sichtbaren Messpunkte auswählen** wirkt gebäudeübergreifend.
    Ein Strich bedeutet, dass nur einige sichtbare Messpunkte ausgewählt sind. Das Ausblenden einer
    Zeile entfernt sie aus der Auswahl. **Abbrechen** oder Escape hebt die Auswahl auf und blendet
    die Kontrollkästchen aus.
 2. Wählen Sie **Aktivieren** oder **Deaktivieren**. Prüfen Sie die Anzahl und bestätigen Sie.
    Bereits im gewünschten Zustand befindliche Messpunkte werden übersprungen.
-3. Schlagen Aktualisierungen fehl, prüfen Sie die Gründe neben den Zähler-IDs. Erfolgreiche
+3. Schlagen Aktualisierungen fehl, prüfen Sie die Gründe neben den Messpunkt-IDs. Erfolgreiche
    Änderungen werden gespeichert. Weiterhin sichtbare fehlgeschlagene Messpunkte bleiben für einen
    erneuten Versuch ausgewählt.
 
@@ -142,7 +142,8 @@ sich die Gemeinschaftsliste nicht laden, nutzen Sie zuerst **Erneut versuchen**.
    Gebäudegruppen oder Messpunkte hat.
 2. Erfassen Sie die Angaben:
    - **Messpunkt-ID** — Pflichtfeld, eindeutige Kennung zum Zuordnen importierter Messwerte.
-     Verwenden Sie die von Ihrer Datenquelle gelieferte Kennung.
+     Verwenden Sie die Kennung aus Ihrer Datenquelle. Das kann auch die Seriennummer des
+     Zählers sein, wenn die Quelle sie als Messpunkt-ID verwendet.
    - **Sekundäre Messpunkt-ID** — zweite ID desselben physischen Zählers, falls vorhanden (SDAT-CH
      liefert Verbrauch und Einspeisung unter unterschiedlichen IDs eines Zählers). Optional; leer
      lassen bei nur einer ID oder zum Löschen einer bestehenden. Beide IDs dürfen in Importdateien
@@ -160,7 +161,7 @@ sich die Gemeinschaftsliste nicht laden, nutzen Sie zuerst **Erneut versuchen**.
 4. Um diesen Zähler abzurechnen, weisen Sie einen Teilnehmer zu: Klicken Sie in seinem Eintrag auf **Teilnehmer
    zuweisen** und legen Sie die Gültigkeitsdauer der Zuweisung fest — siehe unten.
 
-Zähler-IDs müssen in allen Gemeinschaften der Instanz eindeutig sein, einschliesslich sekundärer IDs
+Messpunkt-IDs müssen in allen Gemeinschaften der Instanz eindeutig sein, einschliesslich sekundärer IDs
 anderer Zähler. Ein Duplikat wird beim Erstellen oder Bearbeiten eines Zählers oder im
 Einrichtungsassistenten abgelehnt. Meldet ein SDAT-Import eine mehrdeutige ID in älteren Daten,
 bitten Sie einen Admin, die kollidierenden IDs vor einem erneuten Import zu bereinigen.
@@ -181,22 +182,22 @@ Produktionszähler benötigt und die gesamte erzeugte PV-Energie misst.
 Alles, was der Haushalt direkt von der eigenen PV verbraucht, erreicht einen Überschusszähler nie
 und erscheint daher in openZEVs Statistiken nie als «Produktion» oder «Eigenverbrauch». Die
 Abrechnung ist nicht betroffen — ein vZEV kann nur Energie teilen, die den Anschlusspunkt
-tatsächlich überquert —, aber die eigene Autarkiequote eines Produzenten wirkt irreführend tief,
-weil in die Berechnung nur der Bezug aus dem gemeinsamen Pool einfliesst und der eigene Solarstrom
-kaum berücksichtigt wird.
+tatsächlich überquert. Der persönliche Autarkiegrad eines Produzenten erscheint jedoch zu tief.
+Für diese Kennzahl teilt openZEV den Bezug aus dem gemeinsamen Strompool durch den gemessenen
+Verbrauch. Der direkt verbrauchte eigene Solarstrom bleibt dabei weitgehend unberücksichtigt.
 
 Aktivieren Sie **Erzeugung hinter dem Zähler (Überschussmessung)** bei einem Messpunkt vom Typ **Bidirektional**
 oder **Produktion**, wenn dies zutrifft (bei **Verbrauch** ist das Kontrollkästchen ausgeblendet, da
 ein reiner Verbrauchszähler keine Erzeugung dahinter haben kann). Ist es aktiviert:
 
-- Die Partei, die diesen Zähler persönlich hält, sieht nirgendwo mehr eine zählerbasierte
-  Autarkiequote — **Energiebilanz**, ihr eigenes Dashboard, der **Jahresbericht** und ihr **Jahresabrechnungs**-PDF
-  zeigen stattdessen **—** mit einer kurzen Erklärung, sofern sie nicht ihr eigenes System verbindet
-  (siehe unten).
+- Für den Teilnehmer, dem dieser Messpunkt persönlich zugewiesen ist, zeigt openZEV keinen
+  Autarkiegrad auf Basis der Messwerte mehr an. In der **Energiebilanz**, auf dem eigenen
+  Dashboard, im **Jahresbericht** und im PDF der **Jahresabrechnung** erscheint stattdessen
+  **—** mit einer kurzen Erklärung, sofern der Teilnehmer keine eigene Anlage verbindet (siehe unten).
 - Die kWh-Summen und Quoten des ZEV werden **nicht** verändert oder ausgeschlossen — die Energie ist
   real, und die Abrechnung hängt davon ab. Stattdessen erscheint überall dort, wo ein ZEV einen
   markierten Zähler hat, ein erläuternder Hinweis neben den ZEV-weiten Zahlen.
-- Messpunktlisten und -tabellen zeigen neben der Zähler-ID ein Badge **Überschussmessung**.
+- Messpunktlisten und -tabellen zeigen neben der Messpunkt-ID ein Badge **Überschussmessung**.
 
 Wenn Sie später einen echten Produktionszähler hinzufügen (der die gesamte PV-Erzeugung misst, nicht
 nur den Überschuss), lassen Sie dieses Kontrollkästchen bei diesem separaten Zähler deaktiviert.
@@ -296,14 +297,15 @@ Bei einem Gemeinschaftszähler wird Folgendes nach Zuteilungsgewicht verteilt:
   folgen denselben Gewichten wie Belastungen
 - Messpunktgebühren (siehe [Tarifkonfiguration](07-tariff-configuration.md))
 
-Rechnungszeilen für einen Gemeinschaftsanteil tragen die Bezeichnung **Gemeinschaftsanteil**, sodass
-sie leicht vom eigenen Verbrauch zu unterscheiden sind.
+Je nach Rechnungssprache erkennen Sie den gemeinschaftlichen Anteil an der Bezeichnung
+**Gemeinschaftsanteil**, *Community share*, *Part communautaire* oder *Quota comunitaria*.
+So können Sie ihn vom eigenen Verbrauch unterscheiden.
 
 ### Berechtigung ist tagesgenau
 
-Ein Teilnehmer trägt nur Messwerte von Tagen mit, an denen er tatsächlich Mitglied war. Wer mitten
-in der Periode eintritt, zahlt nichts für Gemeinschaftsenergie vor seinem Eintrittsdatum, und der
-Anteil austretender Mitglieder endet an ihrem Austrittsdatum.
+Einem Teilnehmer wird nur für die Tage ein Anteil am Gemeinschaftsverbrauch zugewiesen, an
+denen er Mitglied der Gemeinschaft war. Bei einem Ein- oder Austritt während der Abrechnungsperiode
+zählen nur die Messwerte ab dem Eintrittstag bis und mit dem Austrittstag.
 
 Datenqualitätsmeldungen wie **Keine Messwerte** und **Datenlücken** nutzen ein Warndreieck.
 Verwalter, Admins und Einsicht-Rollen können auf eine unterstrichene Meldung klicken, um **Datenqualität**

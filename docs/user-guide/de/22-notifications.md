@@ -14,12 +14,23 @@ Die Glocke meldet Ereignisse. Aktuelle Probleme wie fehlende Preise oder Messwer
 | Sie sind | Sie werden informiert, wenn |
 |---|---|
 | Teilnehmer | Ihnen eine Rechnung gesendet wird, Ihnen ein Dokument zugestellt wird (eine Jahresabrechnung, eine Mitteilung, Ihr Vertrag …), eine Ihrer Rechnungen bezahlt ist oder neue Daten für einen Ihrer Messpunkte eingetroffen sind |
-| Verwaltung | ein Import abgeschlossen oder fehlgeschlagen ist (nicht jener, den Sie selbst gestartet haben), Rechnungen für eine Periode erstellt wurden oder die Erstellung fehlgeschlagen ist |
+| Verwaltung | ein Import abgeschlossen oder fehlgeschlagen ist (nicht jener, den Sie selbst gestartet haben), Rechnungen für eine Periode erstellt wurden, die Erstellung fehlgeschlagen ist oder die tägliche Prüfung eine neue Datenlücke bei einem zugewiesenen Messpunkt festgestellt hat |
 
 Benachrichtigungen für Teilnehmer erscheinen, sobald die Mitgliedschaft mit Ihrem Konto verknüpft
 ist, auch vor deren Startdatum. Benachrichtigungen zu Rechnungen und Dokumenten öffnen **Meine
 Dokumente**. Ungelesene Benachrichtigungen zu Importen für denselben Zähler am selben Tag werden
 zusammengefasst und nennen den gesamten abgedeckten Zeitraum.
+
+## Tage ohne Messwerte
+
+Klicken Sie auf die Benachrichtigung, um **Datenqualität** für die betroffene Gemeinschaft und den
+Zeitraum mit den fehlenden Messwerten zu öffnen. Fehlen am selben Tag bei zwei Messpunkten alle
+Messwerte, zählt das als zwei fehlende Tage. Die Meldung zeigt den Stand zum Zeitpunkt der
+Prüfung. Ein späterer Import kann die Lücke bereits geschlossen haben.
+
+Unter [Benachrichtigungen für die Verwaltung](06-metering-analysis.md#benachrichtigungen-für-die-verwaltung)
+erfahren Sie, was openZEV prüft und wie Sie den
+[E-Mail-Versand](10-email-configuration.md#warnmeldungen-bei-messdatenlücken) aktivieren.
 
 ## Glocke verwenden
 

@@ -59,18 +59,19 @@ Wenn Backend und Datenbank funktionieren, liefert er `200` und einen Eintrag pro
 
 | Symptom | Wahrscheinliche Ursache | Lösung |
 | --- | --- | --- |
-| «Sign-in failed. Check your email address and password.» | Falsche E-Mail-Adresse oder falsches Passwort | Mit der E-Mail-Adresse anmelden, nicht mit dem Benutzernamen. Prüfen Sie die [Demo-Konten](01-getting-started.md#demo-konten); bei einer neuen Produktivinstanz [das erste Admin-Konto anlegen](01-getting-started.md#erstes-admin-konto-anlegen) |
+| «Anmeldung fehlgeschlagen. Prüfen Sie Ihre E-Mail-Adresse und Ihr Passwort.» | Falsche E-Mail-Adresse oder falsches Passwort | Mit der E-Mail-Adresse anmelden, nicht mit dem Benutzernamen. Prüfen Sie die [Demo-Konten](01-getting-started.md#demo-konten); bei einer neuen Produktivinstanz [das erste Admin-Konto anlegen](01-getting-started.md#erstes-admin-konto-anlegen) |
 | Teilnehmer haben nie ein Passwort gesetzt | Einladungslink nicht genutzt oder abgelaufen | Bei einem reinen Teilnehmer-Konto sendet die Verwaltung über **⋯** in der Zeile einen neuen Einladungslink. Bei Verwaltungs-/Einsichtsrechten nutzen Sie stattdessen die Zugangseinladung |
 | Teilnehmer haben selbst gewähltes Passwort vergessen | Aktuelles Passwort unbekannt | Über Einladungs- oder Rechnungs-Anmeldelink anmelden, allfällige Zwei-Faktor-Prüfung abschliessen und innerhalb von 15 Minuten **Konto → Sicherheit → Passwort zurücksetzen** öffnen. Siehe [Passwort vergessen](03-participant-management.md#passwort-vergessen) |
 | Passwort-Wiederherstellung abgelaufen | Mehr als 15 Minuten seit Abschluss der Link-Anmeldung | Erneut über einen Teilnehmer-Link anmelden und wiederholen. Konten mit eigenständigem Zugriff nutzen ihr normales Login |
 | Passwort gespeichert, aber Kontodetails konnten nicht aktualisiert werden | Das Passwort wurde gespeichert, die Aktualisierung der Kontoseite schlug danach fehl | Seite neu laden. Bei Anmeldeaufforderung das neue Passwort verwenden |
-| «Permission denied» | Ihr Konto hat keinen oder nur Lesezugriff auf diese Gemeinschaft | Verwaltung des ZEV (oder Admin) unter **ZEV-Einstellungen → Personen & Zugang** um Zugriff bitten |
+| Zugriff verweigert («Permission denied») | Ihr Konto hat keinen oder nur Lesezugriff auf diese Gemeinschaft | Verwaltung des ZEV (oder Admin) unter **ZEV-Einstellungen → Personen & Zugang** um Zugriff bitten |
+| «Codes aus Ihrer Authenticator-App können zurzeit nicht geprüft werden.» | Der Server kann die Konfiguration Ihrer Authenticator-App nicht lesen, etwa nach einer Wiederherstellung oder einem Schlüsselwechsel | Verwenden Sie einen Wiederherstellungscode oder einen Passkey. Falls beides fehlt, wenden Sie sich an die Administration. Siehe [Ausgesperrt?](11-roles-and-permissions.md#ausgesperrt) |
 | Auf allen Geräten abgemeldet, ohne sich abzumelden | Passwort oder E-Mail geändert, Zwei-Faktor zurückgesetzt oder **Überall abmelden** für Ihr Konto ausgeführt | Erneut anmelden; falls unerwartet, Passwort ändern und Administrator informieren |
 | Link zur E-Mail-Änderung «funktioniert nicht» | Link bereits genutzt, älter als 24 Stunden oder Passwort/Adresse danach geändert | Änderung unter **Mein Konto → Profil** erneut anfordern |
 | Link zum Passwort-Zurücksetzen «funktioniert nicht» | Link bereits genutzt, älter als eine Stunde oder Passwort/Adresse danach geändert | Auf der Anmeldeseite unter **Passwort vergessen?** neuen Link anfordern |
-| «Request failed. Try again.» | Verbindungs- oder Serverproblem unterbrach die Anfrage | Verbindung prüfen. Wurde ein E-Mail-Link bereits genutzt, zur Anmeldung zurückkehren oder neuen Link anfordern |
-| «Too many requests» (HTTP 429) | Zu viele Versuche in kurzer Zeit | Angezeigte Wartezeit abwarten oder später erneut versuchen. Bei Anmelde- oder Bestätigungslinks den E-Mail-Link nach der Wartezeit erneut öffnen. Treffen Personen in verschiedenen Netzen dasselbe Limit, soll der Betreiber die [Proxy-Einstellungen prüfen](#gemeinsame-429-fehler) |
-| «Registration is temporarily unavailable» | Der Dienst zur Begrenzung von Registrierungsversuchen ist vorübergehend nicht verfügbar | Registrierung später erneut versuchen |
+| «Die Anfrage ist fehlgeschlagen. Bitte versuchen Sie es erneut.» | Verbindungs- oder Serverproblem unterbrach die Anfrage | Verbindung prüfen. Wurde ein E-Mail-Link bereits genutzt, zur Anmeldung zurückkehren oder neuen Link anfordern |
+| «Zu viele Anfragen» (HTTP 429) | Zu viele Versuche in kurzer Zeit | Angezeigte Wartezeit abwarten oder später erneut versuchen. Bei Anmelde- oder Bestätigungslinks den E-Mail-Link nach der Wartezeit erneut öffnen. Treffen Personen in verschiedenen Netzen dasselbe Limit, soll der Betreiber die [Proxy-Einstellungen prüfen](#gemeinsame-429-fehler) |
+| «Die Registrierung ist vorübergehend nicht verfügbar.» | Der Dienst zur Begrenzung von Registrierungsversuchen ist vorübergehend nicht verfügbar | Registrierung später erneut versuchen |
 
 ### Passwort vergessen
 
@@ -80,7 +81,7 @@ Stunde ab. Sie können ihn auch nutzen, wenn Sie Ihr Konto über Registrierung o
 aktiviert, aber noch kein Passwort gewählt haben.
 
 Das Setzen eines neuen Passworts meldet Sie auf allen Geräten ab. Melden Sie sich erneut mit dem
-neuen Passwort und Ihrem üblichen zweiten Faktor an.
+neuen Passwort an. Falls Sie einen zweiten Faktor eingerichtet haben, verwenden Sie ihn wie gewohnt.
 
 Die Bestätigung ist für jede Adresse gleich. Kommt keine E-Mail an, prüfen Sie Adresse und
 Spam-Ordner. Haben Sie in den letzten 15 Minuten bereits einen Link angefordert, nutzen Sie diesen
@@ -103,7 +104,7 @@ ursprüngliche Bestätigungs- oder Einladungs-E-Mail.
 1. Verwaltung des ZEV (oder Admin) bitten, Ihren Zugriff unter **ZEV-Einstellungen → Personen &
    Zugang** zu prüfen
 2. Bei Bedarf erweiterten Zugriff anfragen
-3. Sicherstellen, dass der richtige ZEV ausgewählt ist (Gemeinschaftsauswahl nutzen)
+3. Sicherstellen, dass der richtige ZEV ausgewählt ist (falls verfügbar, die Gemeinschaftsauswahl nutzen)
 
 ### Andere ZEVs nicht sichtbar
 
@@ -368,7 +369,7 @@ docker compose -p "$new" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev
 #### 4. Wiederhergestellte Anwendung prüfen
 
 Starten Sie den neuen Stack mit `docker compose -p "$new" up -d`. Melden Sie sich an, prüfen Sie
-aktuelle Rechnungen und öffnen mehrere PDFs, bevor Sie Verkehr zulassen. Nutzen Sie für künftige
+aktuelle Rechnungen und öffnen Sie mehrere PDFs, bevor Sie wieder Datenverkehr zulassen. Nutzen Sie für künftige
 Compose-Befehle weiter den neuen Projektnamen. Behalten Sie die alten Volumes bis zur
 abgeschlossenen Prüfung. Schlagen Prüfungen fehl, stoppen Sie das neue Projekt und starten das
 ursprüngliche mit Originaldatei, Projektname und Umgebung neu.

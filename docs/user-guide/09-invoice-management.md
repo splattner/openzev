@@ -239,7 +239,7 @@ document once an account is linked). Filter by participant, type and year;
 Invoices arrive here by themselves when they are sent, by email or by
 **Mark as sent**. Everything else you deliver on purpose:
 
-- **Upload document** — a PDF (up to 10 MiB) with a title, for everyone in the
+- **Upload document** — a PDF (up to 10 MiB by default) with a title, for everyone in the
   community or for chosen participants. Only people who are participants **now**
   receive it; someone who joins later gets nothing. The result says how many
   received it and how many of them have no account yet.
@@ -830,13 +830,13 @@ records no payment.
 - **Cancelling releases credit.** Cancelling an invoice, or reversing it, frees
   the credit it used so the next invoice can use it. The cancelled invoice keeps
   showing what it said.
-- **Reversing an invoice that used credit** credits only the cash the
-  participant paid and releases the credit that was applied, so they get back
-  exactly what they paid and used. An invoice settled **by credit alone** can be
-  reversed too: it is cancelled and its credit released, but no credit note is
-  issued because no cash was paid.
-- **Partial credits are limited to cash.** An invoice settled by credit alone
-  can't be credited in part. Reverse it and generate it again instead.
+- **Reversing an invoice that used credit** credits the payments received
+  minus any earlier partial credits. The applied credit becomes available
+  again. Reversing an invoice settled **by credit alone** releases that
+  credit without issuing a new credit note.
+- **Partial credits** cannot exceed the payments received minus any earlier
+  partial credits. If the invoice was settled by credit alone, reverse it
+  and generate it again instead.
 
 ### Refunding a credit note
 

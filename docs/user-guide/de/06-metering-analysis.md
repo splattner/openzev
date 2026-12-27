@@ -25,10 +25,10 @@ Zeiträumen beginnt sie mit dem nächstgelegenen früheren Zeitraum mit denselbe
 
 Wenn Sie beispielsweise **1.–30. November** wählen, umfasst jeder Vergleich 30 Tage.
 
-- **5 Wochen früher** vergleicht standardmässig 27. September–26. Oktober. Jeder Montag wird mit
+- **5 Wochen zuvor** vergleicht standardmässig 27. September–26. Oktober. Jeder Montag wird mit
   einem Montag verglichen.
 - **Vorherige 30 Tage** vergleicht 2.–31. Oktober. Die Wochentage können abweichen.
-- **52 Wochen früher** richtet die Wochentage über Jahreszeiten hinweg aus.
+- **52 Wochen zuvor** richtet die Wochentage über Jahreszeiten hinweg aus.
 
 ### Wann beziehe ich aus dem Netz?
 
@@ -111,10 +111,10 @@ Elektrizitätskommission [ElCom](https://energy.ld.admin.ch/elcom/electricitypri
 für Beispielhaushalte (H1–H8) und Gewerbebetriebe (C1–C7). **C1** ist etwa ein Kleinstbetrieb mit
 8'000 kWh Jahresverbrauch.
 
-Suchen Sie einen ähnlichen Jahresverbrauch und prüfen Sie die Beschreibung. **H3** und **H4**
-verbrauchen beide 4'500 kWh pro Jahr. H3 setzt eine elektrische Wassererwärmung voraus, H4 einen
-Wäschetrockner ohne elektrische Wassererwärmung. Die Schätzung nutzt Ihre tatsächlichen Bezüge, auch
-wenn das Beispiel mehr oder weniger verbraucht.
+Wählen Sie ein Profil mit ähnlichem Jahresverbrauch und prüfen Sie die Beschreibung. **H3** und
+**H4** gehen beide von 4'500 kWh pro Jahr aus. H3 setzt einen Elektroboiler für die
+Wassererwärmung voraus, H4 einen Tumbler, aber keinen Elektroboiler. Für die Schätzung verwendet
+openZEV Ihre gemessenen Bezüge, auch wenn der Beispielhaushalt mehr oder weniger verbraucht.
 
 openZEV schlägt **H4** vor, sofern verfügbar. Wählen Sie **Eigener Preis** für Ihren tatsächlichen
 Tarif. Es erscheinen nur Profile, die den gesamten Zeitraum abdecken. Jeder Monat nutzt den Satz
@@ -168,10 +168,11 @@ Summen ab, prüfen Sie den Zählertyp und die erfassten Richtungen.
 
 Setzen Sie ein Lesezeichen oder teilen Sie die Diagramm-URL, um Zeitraum und Zählerauswahl
 einschliesslich der Gemeinschaftssumme beizubehalten. Links verwenden `period_start` und
-`period_end`; ältere `from`/`to`-Links öffnen sich weiterhin und werden bei der Wahl einer neuen
-Periode aktualisiert. Benutzerdefinierte Zeiträume überstehen Neuladen, Browser-Zurück und Wechsel
-zwischen Diagramme und Datenqualität. Ein Gemeinschaftswechsel behält die Daten und entfernt nach
-dem Laden der neuen Zählerliste einen Zähler, der dort nicht existiert.
+`period_end`. Ältere Links mit `from` und `to` funktionieren weiterhin. Wenn Sie einen neuen
+Zeitraum wählen, aktualisiert openZEV den Link. Benutzerdefinierte Zeiträume bleiben beim Neuladen,
+beim Zurückblättern im Browser und beim Wechsel zwischen **Diagramme** und **Datenqualität** erhalten.
+Auch beim Wechsel der Gemeinschaft bleibt der Zeitraum erhalten. Sobald die neue Zählerliste geladen
+ist, hebt openZEV die Auswahl auf, falls der gewählte Zähler in der neuen Gemeinschaft fehlt.
 
 Hat der gewählte Messpunkt im eingestellten Zeitraum gar keine Messwerte, besitzt aber anderswo
 Daten, bietet der leere Zustand eine Schaltfläche für den direkten Sprung zum tatsächlich
@@ -292,7 +293,7 @@ werden einzeln markiert, auch innerhalb gemischter Stunden:
 
 Klicken Sie auf eine Zelle, um die **Intervall-Details** zu öffnen. Sie listen jeden enthaltenen
 Messwert mit Schweizer Zeitstempel und UTC-Offset, Wert, übersetzter Qualität (**Ohne
-Kennzeichnung**, **Geschätzt**, **Vorläufig** oder **Bedingung `<code>`** bei unbekanntem Code) und
+Kennzeichnung**, **Geschätzt**, **Vorläufig** oder **Condition `<code>`** bei unbekanntem Code) und
 dem gespeicherten Code selbst. Nichts in dieser Tabelle verändert, was die Abrechnung nutzt: Sie
 zeigt die gespeicherte Qualität und interpretiert sie nicht neu.
 
@@ -338,7 +339,7 @@ Oben fassen drei Karten den gewählten Zeitraum zusammen:
 | 🔴 Grosse Lücken | Unter 50 %, einschliesslich Zählern ohne Messwerte |
 
 Der Prozentsatz misst **vollständige Tage**. Ein Zähler, der jeden Tag 95 von 96 erwarteten
-Messwerten sendet, hat 0 % vollständige Tage. **Datenlücken** zeigt jeden dieser Tage als teilweise.
+Messwerten sendet, hat 0 % vollständige Tage. Unter **Datenlücken** gelten alle diese Tage als unvollständig.
 
 Jede Karte dient zugleich als Filter: Klicken Sie darauf, um die Tabelle darunter auf diesen
 Schweregrad zu beschränken, und erneut auf die aktive Karte, um den Filter zu löschen. Die Farbe der
@@ -352,23 +353,24 @@ ohne Messwerte erscheint unter **Grosse Lücken**.
 ### Statustabelle
 
 Bei mindestens zwei Zeilen klicken Sie auf einen Spaltenkopf zum Sortieren. **Status** zeigt den
-schlimmsten Schweregrad zuerst. **Datenlücken** sortiert nach der Summe aus fehlenden und teilweisen
+schlimmsten Schweregrad zuerst. **Datenlücken** sortiert nach der Summe aus fehlenden und unvollständigen
 Tagen, grösste zuerst. Beim Filtern auf eine einzelne Zeile werden Sortiersteuerungen ausgeblendet,
 die Reihenfolge bleibt aber erhalten.
 
 | Spalte | Zeigt |
 | --- | --- |
 | **Messpunkt-ID** | Gerätekennung — ein Klick springt zum Tab Diagramme dieses Zählers mit demselben Zeitraum |
-| **Teilnehmer** | Den letzten Inhaber im gewählten Zeitraum oder **Ohne Zuweisung**, falls niemand den Punkt hielt |
-| **Vollständige Tage** | Anteil Tage mit genügend Messwerten, abgerundet |
+| **Teilnehmer** | Den Teilnehmer, dem der Messpunkt im gewählten Zeitraum zuletzt zugewiesen war, oder **Ohne Zuweisung**, wenn es in diesem Zeitraum keine Zuweisung gab |
+| **Vollständige Tage** | Den auf ganze Prozent abgerundeten Anteil der Tage mit genügend Messwerten |
 | **Status** | 🟢 Vollständig, 🟡 Teilweise, 🔴 Grosse Lücken |
-| **Datenlücken** | Auf die Zahlen klicken, um fehlende oder teilweise Tage zu sehen |
+| **Datenlücken** | Klicken Sie auf die Zahlen, um die fehlenden oder unvollständigen Tage zu sehen |
 
-Der Dialog nennt Zähler und Inhaber für den gewählten Zeitraum. Er zeigt die ersten drei
-Lückenbereiche. Klicken Sie auf **N weitere Lücken**, um den Rest zu sehen. **Zu den Importen**
-öffnet den Tab **Import-Verlauf** mit aktuellem Zeitraum und Filtern. Verwalter können dort eine
-Messdatei für mehrere Zähler gleichzeitig importieren. Einsicht-Rollen können den Verlauf prüfen und
-eine Verwaltung um den Import bitten.
+Der Dialog zeigt den Messpunkt, den zuletzt zugewiesenen Teilnehmer im gewählten Zeitraum und die
+ersten drei Lückenbereiche. Klicken Sie auf **N weitere Lücken**, um den Rest zu sehen.
+**Zu den Importen** öffnet den Tab **Import-Verlauf** mit dem aktuellen Zeitraum und den gewählten
+Filtern. Als Verwalter können Sie die Messwerte für die betroffenen Tage für mehrere Zähler in
+einer einzigen Datei importieren. Mit der Rolle «Einsicht» können Sie den Verlauf prüfen und die
+Verwaltung um den Import bitten.
 
 Unter dem Status eines Zählers können zwei weitere Warnungen unabhängig von der Abdeckung
 erscheinen:
@@ -376,14 +378,14 @@ erscheinen:
 - **Überlappende Zuweisungsfenster** — der Zähler hat zwei zeitlich überlappende Zuweisungen, ein
   Datenproblem, das vor einer verlässlichen Abrechnung behoben werden muss. Weisen Sie den
   betroffenen Zähler neu zu.
-- **Nicht zugewiesene Messwerte** — ein Teil der Messwerte fällt auf Tage ganz ohne
-  Zuweisungsinhaber. Diese Messwerte werden niemandem abgerechnet; siehe
+- **N Messwerte an M Tagen ohne Zuweisung — nicht verrechnet** — an diesen Tagen war der
+  Messpunkt keinem Teilnehmer zugewiesen. Diese Messwerte werden niemandem verrechnet. Siehe
   [Abrechnungsauswirkung von Datenqualitätsproblemen](#abrechnungsauswirkung-von-datenqualitätsproblemen).
 
 ### Wie Lücken erkannt werden
 
 Die Datenqualität prüft jeden gewählten Schweizer Kalendertag, einschliesslich nicht zugewiesener
-Tage. Ein **fehlender Tag** hat keine anerkannten Messwerte. Ein **teilweiser Tag** hat zu wenige
+Tage. Ein **fehlender Tag** hat keine anerkannten Messwerte. Ein **unvollständiger Tag** hat zu wenige
 Messwerte oder gemischte Intervalle. Eine gemessene Null zählt als Messwert. Die Abdeckung basiert
 auf Zählungen. Ein zusätzlicher Messwert zu einer unerwarteten Zeit kann ein fehlendes Intervall
 verdecken.
@@ -396,19 +398,47 @@ verdecken.
 
 Sendet ein Viertelstundenzähler beispielsweise 48 Messwerte am 6. Januar und keinen am 7. Januar bei
 sonst vollständigen Tagen, zeigt der Januar **93 %** (29 von 31 Tagen). Öffnen Sie **Datenlücken**,
-um den 6. Januar als teilweise und den 7. Januar als fehlend zu sehen.
+um den 6. Januar als unvollständigen und den 7. Januar als fehlenden Tag zu sehen.
 
 Ein bidirektionaler Zähler kann einen Wert pro Intervall melden, wobei sich die Richtung bei
 Flussumkehr ändert. Haben beide Richtungen an einem Tag gleichzeitig einen Messwert, benötigt jede
 Richtung ihre volle Anzahl für diesen Tag. Erscheint den ganzen Tag nur eine Richtung, kann openZEV
-nicht erkennen, ob ein zweiter Strom erwartet wurde. Prüfen Sie die Originaldatei, falls Sie beide
-erwarten.
+nicht erkennen, ob auch Messwerte für die Gegenrichtung zu erwarten waren. Prüfen Sie die
+Originaldatei, wenn Sie Messwerte für beide Richtungen erwarten.
 
 **Stündliche CSV-Importe**, die als 15-Minuten-Intervall gespeichert wurden, erscheinen als
-teilweise Tage (24 von 96 an einem normalen Tag). Wählen Sie den Zähler, klicken Sie auf
+unvollständige Tage (24 von 96 an einem normalen Tag). Wählen Sie den Zähler, klicken Sie auf
 [Messwerte als CSV herunterladen](#rohdatentabelle) und vergleichen Sie die Spalte `resolution` mit
 der Quelldatei. Ist das Intervall falsch, siehe
 [Ältere stündliche Importe reparieren](05-metering-import.md#ältere-stündliche-importe-reparieren).
+
+### Benachrichtigungen für die Verwaltung
+
+Täglich um 08:00 Uhr Schweizer Zeit prüft openZEV, ob für ganze Tage Messwerte fehlen, und
+meldet neue Lücken über die [Glocke](22-notifications.md#tage-ohne-messwerte). Sie können
+täglich, wöchentlich oder monatlich importieren.
+
+- **Ein Messpunkt hat eine Lücke.** openZEV meldet sie, wenn für denselben oder einen späteren
+  Tag ein Messwert eines geprüften Messpunkts der Gemeinschaft vorliegt. Auch ein späterer
+  Messwert desselben Messpunkts zählt. Nach dem betroffenen Tag bleiben Ihnen mindestens zwei
+  volle Tage für den Import.
+- **In der ganzen Gemeinschaft fehlen neue Messwerte.** Nach 45 Tagen meldet openZEV die
+  ausstehende Lieferung als überfällig.
+
+Die Prüfung umfasst rund zwei Monate und berücksichtigt nur Tage, an denen der Messpunkt einem
+abrechenbaren Teilnehmer zugewiesen war. Schon ein Messwert genügt, damit der Tag für diesen
+Messpunkt als abgedeckt gilt. Die Tabelle kann deshalb mehr Lücken zeigen. Prüfen Sie vor der
+Abrechnung unter **Datenqualität** auch die unvollständigen Tage.
+
+Sie erhalten eine Meldung pro Gemeinschaft mit allen betroffenen Messpunkten. Fortdauernde
+Lücken meldet openZEV nur einmal.
+
+Für zusätzliche E-Mails aktivieren Sie unter der Tabelle auf dem Tab **Datenqualität** die
+Option **Mich bei neuen Datenlücken in dieser Gemeinschaft per E-Mail benachrichtigen**.
+Sie gilt ab der nächsten neuen Lücke nur für Ihr Konto in dieser Gemeinschaft. Aktivieren
+Sie die Option nach einem Wechsel Ihrer E-Mail-Adresse erneut. openZEV versendet die E-Mails
+in der Rechnungssprache der Gemeinschaft, sofern der
+[E-Mail-Versand eingerichtet ist](10-email-configuration.md#warnmeldungen-bei-messdatenlücken).
 
 ## Datenqualitäts-Fehlerbehebung
 
@@ -447,9 +477,10 @@ Prüfen Sie unerwartete Messwerte gegen die Messquelle, bevor Sie Korrekturen vo
 ## Abrechnungsauswirkung von Datenqualitätsproblemen
 
 Fehlende Messwerte lösen eine Warnung aus. Sie können dennoch Rechnungen erstellen. **Gemischte
-Intervalle blockieren die Abrechnung**, bis alle Verbrauchs- und Produktionsmesswerte der Periode
-dasselbe Intervall verwenden. Bereitschaft und Rechnungstabelle prüfen nur zugewiesene Tage auf
-Lücken. Datenqualität prüft den gesamten Zeitraum.
+Intervalle blockieren die Abrechnung**, wenn die für die Energieverteilung relevanten Verbrauchs-
+und Produktionsmesswerte der Periode unterschiedliche Intervalle haben. Dazu zählen auch Messwerte
+nicht zugewiesener Messpunkte. Bereitschaft und Rechnungstabelle prüfen nur zugewiesene Tage auf
+Lücken. Die Datenqualität prüft den gesamten Zeitraum.
 
 Prüfen Sie die Lücken vor der Freigabe. Fehlender Verbrauch kann die Rechnung eines Teilnehmers
 senken. Fehlende Produktion kann den Anteil lokaler Energie für alle verringern. Wenn Sie

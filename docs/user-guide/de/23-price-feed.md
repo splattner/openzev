@@ -29,7 +29,7 @@ gewordenes Token und widerrufen Sie das alte.
 ## evcc
 
 Fügen Sie diese
-[benutzerdefinierten Tarife](https://docs.evcc.io/en/reference/configuration/tariffs) in Ihre
+[benutzerdefinierten Tarife](https://docs.evcc.io/de/reference/configuration/tariffs/) in Ihre
 evcc-Konfiguration ein. Verwenden Sie für beide Tarife dasselbe evcc-Token. Lassen Sie `feedin` weg,
 wenn Sie keinen Einspeisetarif haben. **Behalten Sie die jq-Zeile bei**, damit evcc jeden `price`
 als `value` liest. Ein fehlender `value` kann als null erscheinen.

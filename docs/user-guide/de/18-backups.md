@@ -40,6 +40,15 @@ openZEV kopiert Rechnungs-PDFs, Gutschrift-PDFs und zugestellte Dateien ins Arch
 Nicht enthalten sind Sitzungen, kurzlebige Anmelde- und Bestätigungs-Tokens, temporäre
 Export-Downloads, Benachrichtigungen, Sicherungsziele, Zeitpläne und Verschlüsselungsschlüssel.
 Bewahren Sie die Schlüssel separat auf, damit Sie das Archiv wiederherstellen können.
+Nach der Wiederherstellung müssen Verwalter die
+[E-Mail-Benachrichtigungen bei Messdatenlücken](06-metering-analysis.md#benachrichtigungen-für-die-verwaltung)
+erneut aktivieren.
+
+Die Sicherung enthält importierte Messwerte und ihren Importverlauf. Dateien, Empfangsbestätigungen,
+Übermittlungswege (SDAT-Routen), Mandate und Nachweise des
+[SDAT-Eingangs](05-metering-import.md#sdat-eingang) sind davon ausgenommen. Bitten Sie den Betreiber
+vor der Wiederherstellung, ausstehende Lieferungen zu prüfen und die benötigten Originaldateien
+aufzubewahren.
 
 ## Sicherungen verschlüsseln
 
@@ -392,6 +401,8 @@ fest.
   nicht mit einem alten kollidiert.
 - **[Preisfeed-Tokens](23-price-feed.md) sind nicht enthalten.** Stellen Sie nach der
   Wiederherstellung einer Installation neue aus.
+- **Die Wiederherstellung der ganzen Instanz leert den SDAT-Eingang und löscht die Übermittlungswege.**
+  Gleichen Sie die Lieferungen mit dem Betreiber ab, bevor Sie die Übermittlungswege neu einrichten.
 - **Ziele und Zeitpläne werden nicht wiederhergestellt.** Sicherungsziele gehören zur Konfiguration
   der Instanz (sie können Zugangsdaten der alten Umgebung enthalten). Fügen Sie sie unter **Datensicherung**
   neu hinzu.
@@ -415,7 +426,8 @@ Der Befehl gibt seine Meldungen auf Englisch aus.
 | *single community* | Es ist die Sicherung einer einzelnen Gemeinschaft | Für eine ganze Instanz braucht es eine Instanzsicherung; stellen Sie diese Gemeinschaft unter **Datensicherung → Gemeinschaft wiederherstellen** wieder her |
 | *newer version of openZEV* | Die Sicherung stammt aus einer neueren Version als dieser | Aktualisieren Sie openZEV und stellen Sie dann wieder her |
 | *has not applied migrations* | Die Datenbankstruktur ist älter als jene der Sicherung | Führen Sie `python manage.py migrate` aus |
-| *schema is newer than the backup* | Die Datenbankstruktur ist neuer als jene der Sicherung | Die Meldung nennt die Schritte `migrate <app> <migration>`, die die Struktur zurücksetzen; stellen Sie wieder her und führen Sie danach `python manage.py migrate` aus |
+| *predates migrations required by SDAT reception* | Eine Rückkehr zur Datenbankstruktur der Sicherung würde den SDAT-Eingang und seine Routen löschen | Stellen Sie die Sicherung in einer separaten Installation mit der openZEV-Version wieder her, mit der die Sicherung erstellt wurde. Aktualisieren Sie anschliessend diese Installation. |
+| *schema is newer than the backup* | Die Datenbankstruktur ist neuer als jene der Sicherung | Folgen Sie den Anweisungen in der Meldung. |
 | *already has data* | Die Installation ist nicht leer | Stellen Sie in eine neue wieder her oder ergänzen Sie bewusst `--force` |
 | *encrypted under a key this instance does not have* | In `BACKUP_ENCRYPTION_KEYS` fehlt der Schlüssel | Fügen Sie den Schlüssel hinzu (sein Fingerabdruck steht in der Meldung) |
 | *failed verification* | Die Datei ist beschädigt oder unvollständig | Verwenden Sie eine andere Kopie; die Probleme sind aufgelistet |
@@ -432,6 +444,11 @@ Stellen Sie eine einzelne Gemeinschaft nach einem Importfehler, einer Sammelbear
 Löschung wieder her. Der Audit-Verlauf bleibt erhalten, und die Daten anderer Gemeinschaften bleiben
 unangetastet. Lesen Sie zuerst, [wie Konten behandelt werden](#wie-konten-behandelt-werden), wenn
 die Gemeinschaft einen Rechnungssteller oder eine Vertretung hat.
+
+Die Wiederherstellung leert den SDAT-Eingang dieser Gemeinschaft und widerruft ihre SDAT-Mandate.
+Andere Gemeinschaften behalten ihren Eingang und ihre Mandate. Bitten Sie den Betreiber, die
+Mandate zu erneuern und alle Lieferungen erneut anzufordern, deren Messwerte nach der
+Wiederherstellung fehlen.
 
 Sie finden die Funktion unter **Plattform → Einstellungen → Datensicherung → Gemeinschaft
 wiederherstellen** und auf der Kommandozeile (unten). Sie brauchen eine abgeschlossene Sicherung mit

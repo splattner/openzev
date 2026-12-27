@@ -24,7 +24,7 @@ Jeder Tarif besitzt:
   *fester Produzentenanteil* für Lokalenergie oder eine Fixgebühr (monatlich, jährlich, pro
   Messpunkt oder gemeinschaftlich geteilt)
 - bei kWh-Tarifen einen **Energietyp** — welche Energie er bepreist:
-  - **Lokal** — innerhalb der Gemeinschaft gelieferte Energie (Solar)
+  - **Intern** — innerhalb der Gemeinschaft gelieferte Energie (Solar)
   - **Netz** — aus dem externen Netz bezogene Energie
   - **Einspeisung** — Gutschrift für zurückgespeiste Produktion
 
@@ -44,22 +44,26 @@ darauf öffnet die spätere Version:
   Klammern steht die Veränderung, ein Wert pro Tarifperiode in der Reihenfolge der Preise.
 - *Preise und Zeitplan ändern sich ab 01.01.2027*, wenn sich die Tarifperioden selbst ändern.
 
-Rechnet die Gemeinschaft die MWST in ihre Preise ein, weist ein Hinweis darauf hin, dass die
-angezeigten Preise netto sind und die Rechnung die MWST aufschlägt.
+Bei der Einstellung **Nicht pflichtig – MWST in die Preise einrechnen** erklärt ein Hinweis
+neben den Aktionen, dass die Preise netto ausgewiesen sind. Auf der Rechnung kommt die MWST
+auf Netzstrom, Netznutzung, Abgaben und Messwesen hinzu.
+Gibt es einen Tarif mit festem Produzentenanteil, erläutert der Hinweis stattdessen, dass die
+Netzkomponenten netto ausgewiesen sind, der Netzpreis im Tagesmittel für diesen Tarif aber die
+anfallende Vorsteuer bereits enthält.
 
 Jede Kategorie ist eine Tarifkarte im Stil der Tarifübersichts-PDF mit einer Zeile pro Tarif:
 
 - **Tarif** — der Name, mit einem kleinen Symbol für den Energietyp (Stecker für Netz, Solarpanel
-  für Lokal, Pfeil für Einspeisung; darüberfahren für den Namen) und der ersten Zeile seiner Notiz
+  für Intern, Pfeil für Einspeisung; darüberfahren für den Namen) und der ersten Zeile seiner Notiz
 - **Gilt** — wann jede Tarifperiode gilt (z. B. *Hochtarif (HT) Mo–Fr, 07:00–21:00*, eine Zeile pro
   Tarifperiode), der Prozentsatz und der als Basis dienende Netzpreis (mit «unvollständiger
   Basisdurchschnitt» bei teilweiser dynamischer Abdeckung) oder die Verteilungsgrundlage einer
   Gebühr
 - **Preis (CHF)** und **Einheit** — der Satz der angezeigten Version pro kWh, pro Monat oder pro
   Jahr
-- **Gültig** — die Gültigkeit der Version: seit wann sie gilt (*seit 01.07.2026*), bis wann (*bis
-  …*), ab wann sie gelten wird (*startet 01.01.2027*, mit fettem Jahr und Monat, falls sie dieses
-  Jahr startet) oder wann sie endete
+- **Gültig** — seit wann die Version gilt (*seit 01.07.2026*), bis wann (*bis …*), ab wann sie
+  gelten wird (*ab 01.01.2027*) oder wann sie endete. Bei einem künftigen Start ist das Jahr fett
+  gedruckt, bei einem Start im laufenden Jahr zusätzlich der Monat.
 
 Eine unbenannte Tarifperiode zeigt ihr Zeitfenster einmal. Eine Hochtarif-, Niedertarif- oder
 Zeitband-Periode **ohne Zeitfenster** (beide Zeiten leer) gilt für **alle übrigen Zeiten**: Sie
@@ -208,12 +212,12 @@ pro kWh. Ein openZEV-Tarif wird entweder nach dem einen oder dem anderen abgerec
 beidem; daher wird ein solcher Eintrag als **zwei Tarife** importiert:
 
 ```
-Netznutzung Basis (Grundpreis)     CHF 7.00/month
+Netznutzung Basis (Grundpreis)     CHF 7.00/Monat
 Netznutzung Basis (Arbeitspreis)   CHF 0.284/kWh
 ```
 
-Diese Zusätze stammen direkt vom Betreiber und erscheinen auf den Rechnungszeilen, damit Teilnehmer
-beim Vergleich mit dem veröffentlichten Tarifblatt dieselben Begriffe sehen.
+openZEV ergänzt den Tarifnamen beim Import um «Grundpreis» oder «Arbeitspreis». Diese Zusätze
+erscheinen auch auf den Rechnungszeilen.
 
 ### Abrechnungsart einer Gebühr wählen
 
@@ -333,7 +337,7 @@ am letzten vollständig veröffentlichten Tag statt heute; die Referenzdaten neb
 abgedeckten Zeitraum.
 
 Für die
-[Einspeisung mit gesetzlicher Minimalvergütung](#einspeisung-mit-gesetzlicher-minimalvergütung)
+[Einspeisung mit gesetzlicher Prämie](#einspeisung-mit-gesetzlicher-prämie)
 lesen Sie Quartal und Daten neben dem Durchschnitt. Der Durchschnitt deckt ein Quartal innerhalb der
 Tarifgültigkeit ab und enthält die Prämie jenes Quartals. Der Preisverlauf zeigt die Marktpreise vor
 der Prämie. Die Rechnung verwendet die in jedem Intervall tatsächlich eingespeiste Menge, sodass der
@@ -352,17 +356,17 @@ den neuesten Durchschnitt eines laufenden Netztarifs.
 Rechnungen verlangen einen Preis für das gesamte Messwertintervall. Ein Stundenmesswert kann etwa
 einen Stundenpreis oder vier lückenlose Viertelstundenpreise mit demselben abgerechneten Satz
 nutzen. Die
-[Einspeisung mit gesetzlicher Minimalvergütung](#einspeisung-mit-gesetzlicher-minimalvergütung)
+[Einspeisung mit gesetzlicher Prämie](#einspeisung-mit-gesetzlicher-prämie)
 verlangt immer 15-Minuten-Messwerte. Ändert sich der Preis während des Messwerts, importieren Sie
 Messwerte passend zu den Preiswechseln. Fehlt für einen Teil des Intervalls ein Preis, aktualisieren
 Sie die Quelle oder warten Sie auf die Veröffentlichung. Sind keine feineren Messwerte verfügbar,
 nutzen Sie einen zu Ihren Messwerten kompatiblen Tarif.
 
-Die Tarifbereitschaft prüft die Preisabdeckung. Bei gesetzlicher Minimalvergütung prüft sie
+Die Tarifbereitschaft prüft die Preisabdeckung. Bei gesetzlicher Prämie prüft sie
 zusätzlich die Abrechnungsbestätigung und die Messwertintervalle. Die Rechnungserstellung prüft den
 Preis für jeden Messwert. openZEV prüft die ungerundeten Energieanteile, bevor es einen Batch
 einreiht. Selbst wenn Gesamtproduktion und -verbrauch übereinstimmen, kann ein Teilnehmer einen
-kleinen Netzanteil haben, der einen Preis braucht, auf der Rechnung aber auf null rundet. Ein
+kleinen Netzanteil haben, der einen Preis braucht, auf der Rechnung aber auf null gerundet wird. Ein
 fehlender Einspeisepreis blockiert die Abrechnung, wenn ein Teilnehmer Energie einspeist. Ein fester
 Produzentenanteil braucht die Grundvergütung zudem immer, wenn Lokalenergie geteilt wird, auch ohne
 Einspeisung.
@@ -372,13 +376,13 @@ Einspeisung.
 Nutzen Sie dieses Modell, wenn Ihr Betreiber **den höheren Wert** aus einem garantierten
 Mindestpreis und dem eidgenössischen Referenzmarktpreis für die Periode zahlt. Prüfen Sie Produkt
 und Gültigkeitsdatum in Ihrer Vereinbarung. Für einen 15-Minuten-Marktpreis mit Quartalsprämie siehe
-[Einspeisung mit gesetzlicher Minimalvergütung](#einspeisung-mit-gesetzlicher-minimalvergütung).
+[Einspeisung mit gesetzlicher Prämie](#einspeisung-mit-gesetzlicher-prämie).
 
 Die Einrichtung erfolgt in zwei Schritten:
 
 1. **Referenzpreis als Quelle hinzufügen.** Wählen Sie im Dialog für dynamische Quellen die Art **BFE-Referenzmarktpreis**
-   statt eines Betreiber-Endpunkts. Wählen Sie die Reihe, nach der Ihre Anlage abrechnet — **vierteljährlich**
-   oder **monatlich** — und die **Technologie** (Photovoltaik für einen normalen Dach-ZEV). Es ist
+   statt eines Betreiber-Endpunkts. Wählen Sie die Reihe, die zum Meldeintervall Ihrer Anlage passt
+   (**vierteljährlich** oder **monatlich**), und die **Technologie** (Photovoltaik für einen Dach-ZEV). Es ist
    keine URL einzugeben und nichts abzufragen: openZEV lädt die Bundespublikation herunter und
    speichert ihre gesamte Historie bis zurück zu Q3 2023 sofort beim Speichern.
 2. **Einen Einspeisetarif damit verknüpfen und das Minimum eingeben.** Bei einem Einspeisetarif mit
@@ -400,7 +404,7 @@ zusammen mit dem garantierten Minimum.
   etwa in einem Newsletter oder eigenen Bericht — erfordert die Quellenangabe: Bundesamt für Energie
   (BFE).
 
-### Einspeisung mit gesetzlicher Minimalvergütung
+### Einspeisung mit gesetzlicher Prämie
 
 > **Vorschau.** Die Prämienbepreisung wird verfügbar sein, sobald openZEV die 15-Minuten-Marktpreise
 > des BFE importieren kann und die Abrechnung verifiziert wurde.
@@ -426,7 +430,7 @@ vereinbarte Zuschläge getrennt von der Minimalvergütung.
 1. Wählen Sie unter **Neuer Tarif** **Nach Energie (kWh)** und setzen den **Energietyp** auf **Einspeisung**.
    Wählen Sie über der Quellenauswahl **Marktpreis plus gesetzliche Prämie**.
 2. Wählen Sie die BFE-**Marktpreisquelle** für die 15-Minuten-Preise.
-3. Wählen Sie unter **BFE-Referenzmarktpreis (vierteljährlich)** **Solar (PV)** oder **Wasserkraft**
+3. Wählen Sie unter **BFE-Referenzmarktpreis (vierteljährlich)** **Photovoltaik** oder **Wasserkraft**
    für Ihre Anlage. Fehlt die Technologie, wählen Sie **Quartalsreferenz hinzufügen**, geben eine
    Anzeige-Bezeichnung ein, wählen die Technologie und speichern.
 4. Geben Sie die geprüfte **Minimalvergütung (CHF/kWh)** direkt ein oder nutzen Sie den optionalen
@@ -473,8 +477,8 @@ Bei einer Minimalvergütung von 6 Rp./kWh und einer Quartalsreferenz von 4 Rp./k
 (Marktpreis + Prämie + HKN-Zuschlag). Der Zuschlag bleibt bei 2 Rp./kWh, auch wenn sich der
 Marktpreis ändert.
 
-**Prozentsatz der Energietarife** bezieht sich auf Netzenergiepreise. Es kann keinen Prozentsatz der
-Einspeisevergütung ausdrücken.
+Der Abrechnungsmodus **Prozentsatz der Energietarife** bezieht sich auf Netzenergiepreise.
+Damit können Sie keinen Prozentsatz der Einspeisevergütung festlegen.
 
 #### Prämientarif ändern und abrechnen
 
@@ -504,8 +508,8 @@ Quellen liegen unter **Plattform → Übersicht → Dynamische Preise** und werd
 hinweg geteilt: Zwei ZEVs mit demselben Betreiberprodukt rufen gemeinsam einmal ab.
 
 - **Status** ist `In Ordnung`, `Fehlgeschlagen` (mit nutzersicherer Fehlerursache),
-  `Nicht abgerufen` oder `Deaktiviert`. Eine Quelle mit einem ungelösten älteren Fenster zeigt
-  `Erneut ab <Datum>` — den frühesten Bereich, den eine Aktualisierung noch füllen muss.
+  `Noch nicht abgerufen` oder `Deaktiviert`. Eine Quelle mit einem ungelösten älteren Fenster zeigt
+  `Wiederholung ab <Datum>` — den frühesten Bereich, den eine Aktualisierung noch füllen muss.
 - **Deaktivieren** Sie einen toten Endpunkt über den Schalter **Geplante Abrufe aktivieren**, statt
   ihn zu löschen: Gespeicherte Preise bleiben als Abrechnungsnachweis erhalten, der Zeitplan
   überspringt ihn, und der Tarif rechnet weiterhin aus der Historie ab.
@@ -572,13 +576,14 @@ Rechnungserstellung und Wartung; eine lange Rechnungstransaktion kann Abruf oder
    Bei Fehlern mit ungültigem Bereich, die nur Zeilen-IDs nennen, untersuchen Sie zuerst diese
    Zeilen, um ihre Quelle zu finden.
 3. Vergleichen Sie die überlappenden oder umgekehrten Intervalle mit der ursprünglichen
-   Veröffentlichung des Betreibers und gespeicherten Rechnungen. Löschen oder beschneiden Sie
-   abgerechnete Historie nicht pauschal, damit die Migration durchläuft. Lassen sich die korrekten
-   historischen Eingangsdaten nicht feststellen, behalten Sie die Sicherung und klären Sie die
-   Rechnungsnachweise mit dem Betreiber, bevor Sie fortfahren. Es gibt keine sichere generische
-   Reparatur.
-4. Bei verifizierten nicht abgerechneten Daten lässt der Administrator die geprüfte Korrektur bei
-   pausierten Schreibprozessen anwenden. Protokollieren Sie ursprüngliche Zeilen und Korrektur.
+   Veröffentlichung des Betreibers und den aufbewahrten Rechnungen. Führen Sie keine
+   Massenlöschung bereits abgerechneter Preisdaten durch und kürzen Sie keine abgerechneten
+   Intervalle, um die Migration abzuschliessen. Lassen sich die korrekten historischen Eingangsdaten nicht
+   feststellen, behalten Sie die Sicherung und klären Sie die Rechnungsnachweise mit dem Betreiber,
+   bevor Sie fortfahren. Es gibt keine allgemein sichere Korrektur.
+4. Lassen Sie bei verifizierten, noch nicht abgerechneten Daten den Administrator die geprüfte
+   Korrektur bei pausierten Schreibprozessen anwenden. Protokollieren Sie die ursprünglichen Zeilen
+   und die Korrektur.
    Wiederholen Sie `python manage.py migrate`; die Vorabprüfung läuft erneut, bevor Constraints
    hinzugefügt werden. Setzen Sie Jobs erst nach erfolgreicher Migration fort.
 
@@ -649,13 +654,24 @@ Einspeisepreis, 100 % dem Netzpreis.
    Die Vergütung für eingespeiste Energie ändert sich nicht.
 4. Lassen Sie **Lokalpreis auf mindestens null begrenzen** ausgeschaltet, wenn negative Preise
    erlaubt sein sollen.
+5. Tragen Sie unter **Preisobergrenze (% des Netzpreises)** den gewünschten Prozentsatz ein.
+   Bei **100 %** kostet die Lokalenergie nach diesem Tarif höchstens so viel wie die Netzenergie.
+   Separate lokale Gebühren kommen hinzu. Lassen Sie das Feld leer, wenn Sie keine Obergrenze wünschen.
 
 Um diese Einstellungen später zu ändern, nutzen Sie **Preisänderung planen**.
 
 Der Netzpreis umfasst direkte Netznutzungsgebühren und Abgaben pro kWh sowie die Vorsteuer, wenn Ihr
-ZEV inklusive MWST abrechnet. Ist die Einspeisung teurer als die Netzenergie oder greift die
-Nullgrenze, kann Lokalenergie mehr kosten als Netzenergie. openZEV begrenzt den Preis nicht nach
-oben. Prüfen Sie deshalb, welche Obergrenzen für Ihre Gemeinschaft gelten.
+ZEV inklusive MWST abrechnet.
+
+Die Obergrenze gilt in jedem Intervall sowohl für den Preis, den Käufer zahlen, als auch für die
+Vergütung, die Produzenten erhalten. Bei einem Einspeisepreis von 30 Rp./kWh, einem Netzpreis von
+20 Rp./kWh und einem Produzentenanteil von 50 % beträgt der Lokalpreis ohne Obergrenze 25 Rp./kWh,
+bei einer Obergrenze von 100 % **20 Rp./kWh** und bei 80 % **16 Rp./kWh**. Ohne Obergrenze kann
+auch die Nullgrenze den Lokalpreis über den Netzpreis anheben. Sind beide Grenzen aktiv, hat die
+Obergrenze Vorrang. Bei einem negativen Netzpreis ist dann auch der Lokalpreis negativ.
+
+Der Teilnahmevertrag nennt die gewählte Obergrenze oder hält fest, dass keine festgelegt ist.
+Prüfen Sie separat, welche Obergrenzen für Ihre Gemeinschaft gelten.
 
 Die Tarifliste zeigt den Durchschnitt des angegebenen Tages, und nur, wenn für den ganzen Tag Preise
 vorliegen. Rechnungen verwenden die kWh jedes Intervalls. Prüfen Sie in der **Übersicht**, ob Preise
@@ -696,7 +712,7 @@ Statt eines Preises setzen Sie einen **Prozentsatz** (0–100 %). Während der A
 openZEV zu jedem Zeitstempel die Summe aller aktiven **Netzenergietarife** und multipliziert sie mit
 dem Prozentsatz, um den effektiven Preis pro kWh zu berechnen.
 
-Rechnet die Gemeinschaft MWST in ihre Preise ein (MWST-Behandlung **inklusive**), wird der
+Rechnet die Gemeinschaft die MWST in ihre Preise ein, wird der
 Prozentsatz vom Netzpreis **mit** MWST genommen — also dem Preis, den ein Teilnehmer sonst zahlen
 würde: 65 % eines Nettonetzpreises von CHF 0.2000/kWh berechnen also CHF 0.1405/kWh, nicht CHF
 0.1300/kWh. Die lokale Zeile selbst erhält keine zusätzliche MWST, und die Rechnungszeile zeigt die
@@ -705,7 +721,8 @@ Basis mit MWST (z. B. «65 % von CHF 0.2162/kWh»).
 Bei **Einspeisung** ergeben 50 % eines Netzpreises von CHF 0.20/kWh bei 10 eingespeisten kWh eine
 Gutschrift von CHF 1.00. Netzpreis und Prozentperiode jedes Messwerts gelten für persönliche
 Einspeisungen und Ihren Anteil an Gemeinschaftseinspeisungen. Negative Sätze erzeugen Belastungen.
-In der Kategorie **Energie** nutzen MWST-inklusive Gemeinschaften den Netzpreis inklusive MWST.
+Rechnet die Gemeinschaft die MWST in ihre Preise ein, gilt in der Kategorie **Energie** der
+Netzpreis inklusive MWST.
 
 Legen Sie für jedes Einspeiseintervall mit einem Prozentsatz ungleich null einen Netzpreis fest. Ein
 prozentualer Einspeisetarif kann kein Zuschlag sein und sich nicht mit einem gesetzlichen
@@ -713,7 +730,7 @@ Prämientarif überschneiden. Passen Sie die Gültigkeitsdaten bei einer Übersc
 
 **Konfiguration:**
 - **Abrechnungsmodus** — `Prozentsatz der Energietarife` wählen
-- **Energietyp** — `Lokal`, `Netz` oder `Einspeisung` (legt fest, für welchen Energiestrom der Tarif
+- **Energietyp** — `Intern`, `Netz` oder `Einspeisung` (legt fest, für welchen Energiestrom der Tarif
   gilt)
 - **Anfänglicher Prozentsatz** — Der Start-Prozentsatz (z. B. 50 %), nur beim Erstellen abgefragt
 
@@ -729,7 +746,7 @@ gilt identisch für Prozenttarife.
 Beispiel:
 ```
 Prozenttarif «Lokalenergie 50 %»
-├─ Energietyp: Lokal
+├─ Energietyp: Intern
 ├─ Tarifperiode: Einheitstarif, 50 %
 ├─ Effektiver Preis: 50 % des Netzenergiepreises
 │   (bei Netz HT = CHF 0.28/kWh → Lokal = CHF 0.14/kWh)
@@ -739,7 +756,7 @@ Prozenttarif «Lokalenergie 50 %»
 Beispiel mit zeitabhängigen Perioden:
 ```
 Prozenttarif «Lokaler Solarstrom»
-├─ Energietyp: Lokal
+├─ Energietyp: Intern
 ├─ Zeitband «Morgen»: 00:00–10:00, 90 %
 ├─ Zeitband «Mittag»: 10:00–16:00, 60 %
 ├─ Zeitband «Abend»:  16:00–00:00, 90 %
@@ -913,7 +930,7 @@ Lokalenergie                                    ← ein Tarif, drei Versionen
 2. Geben Sie das Datum ein, ab dem die neuen Preise gelten (Standard: heute)
 3. Passen Sie die aus der aktuellen Version vorausgefüllten Preise an. Bei jedem stehen Zeiten,
    Wochentage und Saison der Tarifperiode. Wechseln Sie zur
-   [Einspeisung mit gesetzlicher Minimalvergütung](#einspeisung-mit-gesetzlicher-minimalvergütung),
+   [Einspeisung mit gesetzlicher Prämie](#einspeisung-mit-gesetzlicher-prämie),
    wählen Sie die BFE-Quellen und geben die geltende Minimalvergütung ein.
 4. Klicken Sie auf **Preisänderung planen**
 
@@ -947,7 +964,9 @@ zuerst:
 
 - Die Karte startet mit ihrem Status — **Aktuell** oder **Bevorstehend** — und ihrem
   Gültigkeitsfenster, damit Sie eine künftige Version nicht mit der aktuellen verwechseln, und hat
-  ihren eigenen Stift (**Bearbeiten**). Darunter stehen die dynamische Quelle, falls vorhanden, oder
+  ihren eigenen Stift (**Bearbeiten**). Bewegen Sie den Mauszeiger über den Stift oder setzen Sie
+  den Tastaturfokus darauf, um die Aktion und den Gültigkeitszeitraum zu sehen.
+  Darunter stehen die dynamische Quelle, falls vorhanden, oder
   die Tarifperioden mit je einem Stift und **Tarifperiode hinzufügen** darunter. Notizen erscheinen
   auf einer Karte nur, wenn sie sich von jenen der Listenzeile unterscheiden.
 - Eine **geplante** Version startet als einzelne Zeile — ihre Preise, die Änderung gegenüber der
@@ -1007,9 +1026,9 @@ denselben Preisregeln wie Rechnungen.
 
 ![Die Seite Preisverlauf](../screenshots/07g-tariff-progression.png)
 
-- **Ein Energietyp auf einmal.** Wählen Sie Netz, Lokal oder Einspeisung. Energie, Netznutzung,
-  Abgaben und Messtarife dieses Typs werden summiert; Typen werden nie gemischt, und eine
-  Einspeisevergütung hat ihre eigene Ansicht.
+- **Ein Energietyp auf einmal.** Wählen Sie **Netz**, **Intern** oder **Einspeisung**. openZEV
+  summiert die Preise für Energie, Netzgebühren, Abgaben und Messtarife nur für den gewählten Typ.
+  Die Einspeisevergütung hat eine eigene Ansicht.
 - **Eine Linie pro Periode.** Die Summe hängt davon ab, wann die Energie verbraucht wird; daher ist
   jede unterschiedliche Nutzungszeit (z. B. *Mo–Fr 07:00–20:00* und *alle übrigen Zeiten*) eine
   eigene Stufenlinie. Ändert ein Tarif seine Zeiten, endet die alte Linie und eine neue startet.
@@ -1077,7 +1096,7 @@ Beim Speichern eines Tarifs prüft openZEV:
 | --- | --- |
 | **Gültig ab ≤ Gültig bis** | Gültigkeitszeitraum muss geordnet sein |
 | **Keine überlappenden Fenster bei gleichem Namen** | Zwei Tarife *mit demselben Namen* dürfen nicht am selben Datum gelten — siehe unten |
-| **Eine Grund-Einspeisevergütung mit Prämie** | Ein Tarif mit [gesetzlicher Minimalvergütung](#einspeisung-mit-gesetzlicher-minimalvergütung) darf einen Einspeisezuschlag überlappen, aber keinen anderen Grund-Einspeisetarif. |
+| **Eine Grund-Einspeisevergütung mit Prämie** | Ein Tarif mit [gesetzlicher Prämie](#einspeisung-mit-gesetzlicher-prämie) darf einen Einspeisezuschlag überlappen, aber keinen anderen Grund-Einspeisetarif. |
 | **Versionen stimmen in ihrer Identität überein** | Alle Versionen eines Namens teilen Kategorie, Abrechnungsmodus und Energietyp |
 | **Preisformat** | Numerisch, bis zu 5 Nachkommastellen (z. B. `0.12345` CHF/kWh) |
 | **Pflichtfelder** | Name, Typ, Gültigkeitsdauer, Preise |
@@ -1202,9 +1221,9 @@ Wenn openZEV eine Rechnung erstellt:
 
 ## Tarifübersicht drucken
 
-Klicken Sie in der Symbolleiste der Tarifseite auf **Tarifübersicht (PDF)** und wählen **Gültige
-Tarife**, um alle heute gültigen Tarife nach Kategorie gruppiert (Energie, Netznutzung, Abgaben,
-Messung) herunterzuladen — dieselbe Gruppierung und Reihenfolge wie auf einer Rechnung.
+Klicken Sie in der Symbolleiste der Tarifseite auf **Tarifübersicht (PDF)** und wählen Sie **Gültige
+Tarife**, um alle heute gültigen Tarife herunterzuladen. Die Kategorien **Energie**, **Netzgebühren**,
+**Abgaben** und **Messtarif** erscheinen in derselben Reihenfolge wie auf der Rechnung.
 
 - Jede Tarifperiode wird auf einer eigenen Zeile mit exakt demselben Wortlaut wie im
   Teilnahmevertrag aufgeführt (HT/NT, Monatsbereich einer Saisonperiode oder Zeitfenster einer
@@ -1217,8 +1236,10 @@ Messung) herunterzuladen — dieselbe Gruppierung und Reihenfolge wie auf einer 
 - Eine **geteilte Gebühr** nennt ihren Aufteilungsschlüssel (gleichmässig oder nach Gewicht) — der
   gedruckte Betrag ist das, was die gesamte Gemeinschaft zahlt, nicht der Anteil einer einzelnen
   Person.
-- Das Dokument nennt die MWST-Behandlung des ZEV. Bei **MWST inklusive** weist ein expliziter
-  Hinweis darauf hin, dass die Preise netto sind und die MWST auf der Rechnung addiert wird.
+- Das Dokument nennt die MWST-Behandlung des ZEV. Rechnet der ZEV die MWST in die Preise ein,
+  zeigt die Übersicht die Netzkomponenten netto. Rechnen Sie die MWST hinzu, um diese Preise mit
+  den Bruttopreisen auf der Rechnung zu vergleichen. Beim festen Produzentenanteil enthält der
+  Netzpreis im Tagesmittel die anfallende Vorsteuer bereits.
 - **Alle Versionen, auch abgelöste und künftige** ergänzt heute nicht gültige Versionen, ausgegraut
   mit voller Gültigkeitsdauer statt «ab …». Bei abgelaufenen oder künftigen Prozenttarifen ist jeder
   gezeigte Preis beispielhaft und basiert auf den Netztarifen am Dokumentdatum.
@@ -1280,7 +1301,7 @@ leicht über dem Gesamtbetrag liegt. Ein auf null gerundeter Anteil entfällt.
 | Behandlung | Verwendung | Wirkung bei MWST-pflichtiger Gemeinschaft |
 | --- | --- | --- |
 | **Steuerbar** (Standard) | Eigene Leistung oder Kosten | Teil der MWST-Basis: MWST kommt oben drauf |
-| **Durchlaufend** | Auslage im Namen des Teilnehmers, zum Selbstkostenpreis weitergegeben | Keine MWST |
+| **Durchlaufend** | Auslage im Namen des Teilnehmers, zum Selbstkostenpreis weitergegeben | Der ZEV schlägt keine MWST auf |
 
 > **Prüfen Sie mit Ihrer Steuerberatung**, ob Kosten wirklich als durchlaufender Posten gelten,
 > bevor Sie die Option nutzen. openZEV wendet Ihre Wahl an, beurteilt sie aber nicht.

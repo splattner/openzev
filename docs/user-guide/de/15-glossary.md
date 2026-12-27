@@ -80,7 +80,7 @@ Preis pro kWh für lokalen oder Netzbezug bzw. Gutschrift für Produktion. Siehe
 Rechnung im Anfangszustand, noch nicht freigegeben. Kann nicht bearbeitet, aber neu generiert oder
 gelöscht werden. Siehe [Rechnungsverwaltung](09-invoice-management.md).
 
-**Export (Netzeinspeisung)**
+**Export / ExportedEnergy (Netzeinspeisung)**
 Der Teil der Produktion, den die Gemeinschaft im selben Intervall nicht nutzt und ins Netz abgibt.
 
 ## F
@@ -96,8 +96,8 @@ Gebühr** und [Tarifkonfiguration](07-tariff-configuration.md).
 Siehe **ZEV**.
 
 **Gemeinschaftsanteil**
-Die Kennzeichnung einer Rechnungsposition, die zeigt, dass der Betrag der gewichtete Anteil dieses
-Teilnehmers an einem Gemeinschaftsmesspunkt ist statt eigener Verbrauch.
+Diese Kennzeichnung auf der Rechnung unterscheidet den gewichteten Anteil eines Teilnehmers an
+einem Gemeinschaftsmesspunkt von seinem persönlichen Verbrauch.
 
 **Gemeinschaftsmesspunkt**
 Ein Messpunkt mit Zuteilungsmodus **Gemeinschaft**: Energie und Messpunktgebühren werden nach
@@ -162,7 +162,7 @@ Gerät sind verschieden. Siehe [Messpunkte](04-metering-points.md).
 Einzelmessung von Energieverbrauch oder -produktion zu einem bestimmten Zeitstempel. Einheit: kWh.
 
 **MSID**
-Messpunktkennung zum Zuordnen importierter Messwerte zu einem Messpunkt. Siehe **Messpunkt**.
+Messpunktkennung zum Zuordnen importierter Messwerte zu einem Messpunkt. Siehe [Messpunkt](#m).
 
 **MWST**
 Mehrwertsteuer. In der Schweiz 8.1 % (Normalsatz seit 2024). Die Anwendung hängt von der
@@ -289,8 +289,9 @@ einem virtuellen ZEV (vZEV) behalten sie ihre eigenen Anschlüsse. Siehe
 [ZEV-Einrichtung](02-zev-setup.md).
 
 **ZEV-Geltungsbereich**
-Datenisolationsgrenze eines ZEV. Verwaltung und Einsicht erreichen nur die ZEVs mit eigenem Zugriff.
-Teilnehmer sehen nur ihre eigenen Daten innerhalb ihres ZEV.
+openZEV trennt die Daten der einzelnen ZEVs. Personen mit der Rolle **Verwaltung** oder
+**Einsicht** sehen nur Daten der Gemeinschaften, für die sie eine Zugriffsberechtigung haben.
+Teilnehmer sehen innerhalb ihres ZEV nur ihre eigenen Daten.
 
 **Zusatzkosten**
 Einmalige Kosten wie Porto oder eine Reparatur. Sie erscheinen unter *Weitere Kosten* auf den
@@ -326,8 +327,9 @@ Fixgebühren. Siehe
 
 ### Datenschutz
 
-Der Datenzugriff ist nach Rolle und ZEV begrenzt: Teilnehmer sehen nur ihre eigenen Daten,
-Verwaltung und Einsicht nur Gemeinschaften mit Zugriff und Admins alles. Siehe
+Der Datenzugriff hängt von der Rolle und der Gemeinschaft ab. Teilnehmer sehen nur ihre eigenen
+Daten. Wer eine Gemeinschaft verwaltet oder Einsichtsrechte hat, sieht die Daten dieser
+Gemeinschaft. Admins haben Zugriff auf alle Gemeinschaften. Siehe
 [Rollen und Berechtigungen](11-roles-and-permissions.md).
 
 ### Audit-Pfad
@@ -338,7 +340,7 @@ sehen Ereignisse ihrer Gemeinschaften. Siehe
 
 ## Funktionsmatrix nach Rolle
 
-Siehe [Rollen und Berechtigungen](11-roles-and-permissions.md#zugriffskontrollmatrix) für die
-vollständige Zugriffsmatrix. Beachten Sie, dass ein Konto entweder Admin oder Benutzer ist; die
-Berechtigung ergibt sich aus jeder einzelnen Gemeinschaft — als Verwaltung, Einsicht oder
-Teilnehmer.
+Jedes Konto hat die Plattformrolle **Admin** oder **Benutzer**. Admins können alle Gemeinschaften
+verwalten. Für Benutzer legt jede Gemeinschaft die Berechtigungen separat fest — als Verwaltung,
+Einsicht oder Teilnehmer. Die vollständige Zugriffsmatrix finden Sie unter
+[Rollen und Berechtigungen](11-roles-and-permissions.md#zugriffskontrollmatrix).

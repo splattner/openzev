@@ -135,7 +135,7 @@ erstellt hat, den nötigen Zugriff auf die Gemeinschaft oder die Teilnahme verli
    und setzen Sie die Variable `baseUrl` auf Ihre Adresse, oder provisionieren Sie den ganzen Ordner
    `deploy/grafana/`.
 
-Die Monatsdiagramme zu Autarkie und Verbrauch pro Person folgen dem Zeitraum des Dashboards. Das
+Die Monatsdiagramme zu Autarkie und Verbrauch pro Teilnehmer folgen dem Zeitraum des Dashboards. Das
 Stundendiagramm vergleicht Lokal- und Netzenergie der **letzten 7 Tage**. Legen Sie beide Daten
 ausdrücklich fest, verwenden alle drei Diagramme diesen Zeitraum. Das
 [Limit für Stundenwerte](#limits) beträgt **100 Tage**, erster und letzter Tag eingeschlossen.
@@ -151,7 +151,7 @@ Wählen Sie für eigene Panels den Abfragetyp **JSON**, die Quelle **URL** und a
 Schweizer Kalendertage.
 
 Ordnen Sie `bucket_start` als Spalte vom Typ **Timestamp** und die kWh-Spalten als **Number** zu.
-Für eine Linie pro Person wenden Sie *Partition by values* auf `participant` an.
+Für eine Linie pro Teilnehmer wenden Sie *Partition by values* auf `participant` an.
 
 ### Grafana direkt auf der Datenbank (nicht unterstützt)
 

@@ -4,8 +4,10 @@
 
 - **CSV oder Excel** — Laden Sie die Datei hoch und prüfen Sie Spaltenzuordnung und Vorschau.
   openZEV schreibt Messwerte erst, nachdem Sie bestätigen.
-- **SDAT-CH** — openZEV importiert die ebIX-XML-Datei sofort. Werden Daten übersprungen oder tritt
-  ein Fehler auf, öffnet sich das Importprotokoll automatisch.
+- **SDAT-CH** — Über **Neuer Import** importiert openZEV die ebIX-XML-Datei sofort. Werden
+  Daten übersprungen oder tritt ein Fehler auf, öffnet sich das Importprotokoll automatisch.
+- **[SDAT-Eingang](#sdat-eingang)** — Prüfen Sie den Status eingegangener Lieferungen oder
+  reichen Sie eine Datei zur Prüfung ein. openZEV verarbeitet die Messwerte anschliessend.
 
 ![Import-Seite](../screenshots/09-imports.png)
 
@@ -16,7 +18,8 @@ werden, ohne Dialoge in der neuen zu beeinflussen.
 
 Ein deaktivierter ZEV ist für seine Verwalter schreibgeschützt: Die CSV-Vorschau bleibt verfügbar,
 aber CSV-/Excel- und SDAT-CH-Importe werden abgelehnt, bis ein Administrator den ZEV wieder
-aktiviert. Administratoren können weiterhin in einen deaktivierten ZEV importieren.
+aktiviert. Administratoren können über **Neuer Import** weiterhin in einen deaktivierten ZEV
+importieren. Für Uploads im **SDAT-Eingang** muss der ZEV auch für Administratoren aktiv sein.
 
 ## CSV-/Excel-Import
 
@@ -54,7 +57,7 @@ eine Reihe. Zeilen dürfen ausser bei der wiederholten Herbststunde ungeordnet s
 
 | Spalte | Erforderlich | Format | Beispiel |
 | --- | --- | --- | --- |
-| `meter_id` | ✓ | Zähler-ID als Text | `CH-DEMO-CONS-0001` |
+| `meter_id` | ✓ | Messpunkt-ID als Text | `CH-DEMO-CONS-0001` |
 | `timestamp` | ✓ | ISO 8601 oder **Datums-/Zeitformat** unten | `2026-01-15 14:00:00` |
 | `energy_kwh` | ✓ | Dezimalzahl (kWh; `,` wird auch als Dezimaltrennzeichen akzeptiert) | `1.2500` |
 | `direction` | ✗ | `in`, `out` oder OBIS-Code (bei leerem Feld vom Zählertyp abgeleitet) | `in` |
@@ -63,7 +66,7 @@ eine Reihe. Zeilen dürfen ausser bei der wiederholten Herbststunde ungeordnet s
 
 | Spalte | Erforderlich | Format | Beispiel |
 | --- | --- | --- | --- |
-| `meter_id` | ✓ | Zähler-ID als Text | `CH-DEMO-CONS-0001` |
+| `meter_id` | ✓ | Messpunkt-ID als Text | `CH-DEMO-CONS-0001` |
 | `date` | ✓ | Kalenderdatum (siehe **Datums-/Zeitformat**) | `15.01.2026` |
 | `direction` | ✗ | `in`, `out` oder OBIS-Code — gilt für die gesamte Zeile | `1-1:1.29.0*255` |
 | `00:00` … `23:45` | ✓ | N dezimale Intervallwerte (Standard: 96 × 15 Min.) | `0.2500` |
@@ -100,7 +103,7 @@ erlaubt.
 3. **Erkannte Einstellungen prüfen**
    - openZEV liest die erste Datei und füllt die Einstellungen automatisch aus: Trennzeichen,
      Kopfzeile, ein Wert pro Zeile oder ein Tag pro Zeile (mit Intervall und Anzahl Werte),
-     Zähler-ID-, Datums-/Zeit- und Richtungsspalte sowie das Datumsformat. Ein Hinweis über den
+     Messpunkt-ID-, Datums-/Zeit- und Richtungsspalte sowie das Datumsformat. Ein Hinweis über den
      Einstellungen zeigt, was erkannt wurde.
    - Prüfen Sie alle Einstellungen, die der Assistent nicht erkennen konnte. Bei Tagesprofilen
      wählen Sie das Quellintervall, falls **Intervall** leer ist.
@@ -122,7 +125,7 @@ erlaubt.
      `%Y-%m-%dT%H:%M:%S%z`), oder lassen Sie das Feld für automatische Erkennung leer. Das Format
      muss das vollständige Kalenderdatum enthalten (Jahr + Monat + Tag); `%d.%m` wird abgelehnt. Der
      Tag des Jahres (`%Y-%j`) wird akzeptiert.
-   - Setzen Sie **Zeitstempel ohne Zeitzone sind** auf *Schweizer Zeit (CET/CEST)* (Standard) oder *UTC* —
+   - Setzen Sie **Zeitstempel ohne Zeitzone sind** auf *Schweizer Zeit (MEZ/MESZ)* (Standard) oder *UTC* —
      siehe [Umgang mit Zeitstempeln](#umgang-mit-zeitstempeln).
    - Setzen Sie bei Tagesprofilen **Intervalle pro Zeile** und **Intervall**. Wählen Sie **15
      Minuten**, **1 Stunde** oder **1 Tag**. Eine Tagessumme gehört in die erste Intervallspalte.
@@ -147,9 +150,10 @@ erlaubt.
    - Prüfen Sie **Messpunkt vorhanden** pro Zeile; fehlende IDs werden mit Kopier-/Download-Aktionen
      aufgelistet und blockieren **Import starten**, bis die Zähler existieren.
    - Prüfen Sie **Richtung**. Verbrauchszähler akzeptieren `in`, Produktionszähler `out` und
-     bidirektionale Zähler beides. Ein von null verschiedener Wert in der falschen Richtung lehnt
-     die ganze Zeile ab, bei Tageszeilen mit allen Intervallen, und blockiert **Import starten** für
-     alle ausgewählten Dateien. Prüfen Sie die Zuordnung der **Richtungsspalte** und den Zählertyp
+     bidirektionale Zähler beides. Enthält eine Zeile einen Wert ungleich null in der falschen
+     Richtung, lehnt openZEV die ganze Zeile ab. Bei einem Tagesprofil betrifft das alle Intervalle
+     des Tages. **Import starten** bleibt für alle ausgewählten Dateien gesperrt.
+     Prüfen Sie die Zuordnung der **Richtungsspalte** und den Zählertyp
      und laden Sie dann die Vorschau neu. Zeilen in der falschen Richtung, die nur Nullen enthalten,
      überspringt openZEV.
    - Prüfen Sie **Bestehende Daten**: Die Datenbank enthält diesen Messwert bereits (Standardzeilen)
@@ -206,16 +210,20 @@ Schliessen.
 
 ![SDAT-CH-Importprotokoll mit strukturiertem Korrekturergebnis](../screenshots/09b-import-protocol.png)
 
-Das **Importprotokoll** zeigt Summen (**Gesamte Zeilen / Importierte Zeilen / Übersprungene
+Das **Importprotokoll** zeigt Summen (**Gesamtzeilen / Importierte Zeilen / Übersprungene
 Zeilen**), einen Abschnitt **Hinweise** (z. B. Anzahl Überschreibungen) und eine Tabelle **Gründe
-für übersprungene Zeilen** (Zeile, Zähler, Grund). Überschreibungen zeigen eine Erfolgsmeldung; nur
+für übersprungene Zeilen** (Zeile, Messpunkt, Grund). Überschreibungen zeigen eine Erfolgsmeldung; nur
 echte Fehler zeigen eine Fehlermeldung. Sowohl Fehler als auch Überschreib-Hinweise öffnen das
 Protokoll automatisch.
 
-Bei SDAT-CH-Dateien zeigt das Protokoll statt Zeilensummen das strukturierte Ergebnis: **Akzeptiert**
-(abrechenbare Daten geschrieben), **Zurückgehalten** (nur nicht abrechenbare Quarantänewerte
-geschrieben — weiterhin ein Erfolg), **Keine Änderungen** (gültige Wiederholung), **Korrekturen
-angewendet** (nur Überschreibungen, keine neuen Zeilen) oder **Abgelehnt** (nichts geschrieben).
+Bei SDAT-CH-Dateien zeigt das Protokoll statt der Zeilensummen eines der folgenden Ergebnisse:
+
+- **Angenommen — abrechenbare Daten importiert**
+- **Angenommen — als nicht abrechenbar zurückgehalten** (nur zurückgehaltene Werte gespeichert)
+- **Angenommen — keine Änderungen** (gültige Wiederholung)
+- **Angenommen — Korrekturen angewendet** (nur Überschreibungen, keine neuen Zeilen)
+- **Abgewiesen — nichts geschrieben**
+
 Eine Beobachtungsbilanz zählt neue, überschriebene, zurückgehaltene, hochgestufte, doppelte,
 veraltete, ausgeschlossene und abgelehnte Beobachtungen — hochgestufte Werte sind eine Teilmenge der
 neuen/überschriebenen Zeilen, keine zusätzliche Energie. Jeder Befund trägt seine stabile Ursache
@@ -228,14 +236,60 @@ bestehenden und neuen Tagen gemeinsam importiert werden kann. Ein Re-Import ohne
 überspringt vorhandene Slots und importiert fehlende; vollständig doppelte Zeilen werden mit dem
 Fehler `Duplicate reading` übersprungen.
 
+## SDAT-Eingang
+
+Unter **Messdaten → Import-Verlauf → SDAT-Eingang** sehen Sie die Lieferungen der gewählten
+Gemeinschaft. Der Eingang erscheint, sobald Belege vorliegen oder ein Übermittlungsweg für
+den Upload verfügbar ist. Mit Einsichtsrechten können Sie den Status prüfen. Verwalter und
+Administratoren können über einen eingerichteten Übermittlungsweg Dateien für aktive
+Gemeinschaften einreichen.
+
+1. Wählen Sie **Absender und SDAT-Profil** sowie den ersten und letzten Tag der Lieferung.
+   Beide Tage zählen mit. Wurde bei einer verspäteten Einreichung ein früherer Empfang
+   nachgewiesen, geben Sie die **Belegreferenz** des Betreibers ein.
+2. Wählen Sie eine XML-Datei, die nur Daten dieser Gemeinschaft enthält (höchstens 500 MB
+   unkomprimiert, bei gzip zusätzlich höchstens 50 MB komprimiert). Klicken Sie auf
+   **Zur Prüfung hochladen**.
+3. Wählen Sie nach einer Unterbrechung dieselbe Datei und **Hochladen fortsetzen**. Sind alle
+   Daten angekommen, wählen Sie **Zur Prüfung einreichen**. Prüfen Sie die Kurzreferenz,
+   bevor Sie **Übermittlung abbrechen** bestätigen. Der Abbruch löscht die hochgeladenen Daten
+   und Zuordnungen dieser Übermittlung. Falls angeboten, wählen Sie nach fehlgeschlagener
+   Prüfung **Prüfung wiederholen**, bei einem Importfehler **Verarbeitung wiederholen**.
+4. Müssen Sie eine Messpunktzuordnung bestätigen, prüfen Sie zuerst Quelle und Richtung.
+   Wählen Sie einen bestehenden Messpunkt der Gemeinschaft und klicken Sie auf **Zuordnung
+   prüfen**. Vergleichen Sie beide vollständigen Kennungen und wählen Sie **Zuordnung bestätigen**.
+   Die Zuordnung gilt nur für diese Lieferung.
+
+Mit **Status aktualisieren** suchen Sie nach neuen Lieferungen. Nach dem Import aktualisiert
+openZEV den Import-Verlauf. **Protokoll öffnen** zeigt bei **Verarbeitet** das Ergebnis und
+bei **Abgewiesen — nichts geschrieben** den Grund für die Ablehnung. Die LEG-Abrechnung
+erfolgt separat.
+
+- **Wartet auf Freigabe** — Die Freigabe der Gemeinschaft für diesen Übermittlungsweg fehlt oder
+  ist abgelaufen. Ist der Übermittlungsweg aktiv, versucht openZEV die Verarbeitung innerhalb
+  einer Stunde nach Erneuerung der Freigabe erneut. Ist der Übermittlungsweg selbst abgelaufen
+  oder widerrufen worden, bitten Sie den Betreiber um eine neue Lieferung der fehlenden Messwerte.
+- **Angehalten** — Darf die Person, die die Datei hochgeladen hat, die Gemeinschaft nicht mehr
+  verwalten, wählen Sie **Übermittlung abbrechen** und laden Sie die Datei erneut hoch. Hat sich
+  seit dem Empfang eine Messpunkt-ID oder Richtung geändert, prüfen Sie die Messpunkte und wählen
+  Sie **Verarbeitung wiederholen**. Der Eingang fragt dann nach allen nicht gefundenen Messpunkten.
+- Ist der Eingang voll, schliessen Sie offene Übermittlungen ab oder brechen Sie sie ab. Pro
+  Gemeinschaft sind gleichzeitig vier unvollständige Uploads und 1 GB gespeicherte Dateien möglich.
+- Enthält die Lieferung mehr als 100 MB Messwerte für diese Gemeinschaft, ist sie zu gross.
+  Das entspricht etwa einem Monat mit Viertelstundenwerten für 370 Messpunkte. Bitten Sie den
+  Absender, die Lieferung auf kürzere Zeiträume aufzuteilen.
+- Verwenden Sie für Dateien mit Austauschmesspunkten **Neuer Import**.
+
+openZEV löscht die Originaldatei nach vollständigem Import, andernfalls nach 30 Tagen.
+Liegt dann kein Ergebnis vor, können Sie die Datei erneut hochladen.
+
 ## SDAT-CH-Format
 
-openZEV importiert **E66-`ValidatedMeteredData`-Dateien für die ZEV-/vZEV-Abrechnung**: validierte
-Wirkenergie-Lieferungen für Kunden/Produzenten, manuell hochgeladen als XML (`.xml`) oder
-gzip-komprimiertes XML (`.xml.gz`, `.gz`). Das ist das unterstützte Release-Profil — kein
-vollständiger SDAT-CH-Austausch für alle Marktrollen. Automatisierter Empfang,
-Bestätigungen/Fehlerantworten, LEG-Abrechnung und andere Marktrollen (Lieferant, Bilanzgruppe,
-Netzbetreiber, Lieferantenwechsel) sind zurückgestellt.
+Über **Neuer Import** importiert openZEV **E66-`ValidatedMeteredData`-Dateien für die
+ZEV-/vZEV-Abrechnung** sofort. Laden Sie validierte Wirkenergiedaten von Kunden oder Produzenten
+als XML (`.xml`) oder gzip-komprimiertes XML (`.xml.gz`, `.gz`) hoch. Der [SDAT-Eingang](#sdat-eingang)
+nimmt Lieferungen separat entgegen. Marktquittungen und LEG-Abrechnung sind nicht Teil des
+Importassistenten.
 
 1. Öffnen Sie **Messdaten → Import-Verlauf** und klicken Sie auf **Neuer Import**
 2. Wählen Sie das Format **SDAT-CH (ebIX XML)**
@@ -253,7 +307,7 @@ openZEV erkennt beide E66-Ausgaben. Die
 2027 für **SDAT-CH 2025 (1p6)** und ab 13. April 2027 für **SDAT-CH 2026 (2p0)**. Sie können nach
 der Umstellung weiterhin historische Messwerte und Korrekturen in beiden Formaten importieren.
 
-| Aspekt | Unterstützt | Ausgeschlossen / zurückgestellt |
+| Aspekt | Über **Neuer Import** unterstützt | Von **Neuer Import** ausgeschlossen |
 | --- | --- | --- |
 | Nachricht | E66 Original (`9`) oder Ersatz (`5`) | Stornierungen (`1`), E31-Aggregate, Quittungen, Fehlermeldungen, andere Root-Elemente |
 | Sender und Sektor | MDR, ASP oder DEC mit Stromdaten (`23`) | Andere Senderrollen oder Sektoren |
@@ -305,8 +359,8 @@ Stornierungslieferungen (`Status 1`) werden mit einem Stornierungsfehler im Impo
 abgelehnt, ohne Messwerte oder Rechnungen zu ändern oder die Abrechnung zu blockieren. Für
 korrigierte Messwerte fordern Sie eine Ersatzlieferung (`Status 5`) bei Ihrem Netzbetreiber an.
 
-SDAT-CH-Uploads öffnen das Ergebnisprotokoll auch bei Dateien mit ausschliesslich zurückgehaltenen
-Werten und unveränderten Wiederholungen. Seine Zähler unterscheiden abrechenbare Schreibvorgänge,
+Bei **Neuer Import** öffnet sich das SDAT-CH-Ergebnisprotokoll auch bei Dateien mit
+ausschliesslich zurückgehaltenen Werten und unveränderten Wiederholungen. Seine Zähler unterscheiden abrechenbare Schreibvorgänge,
 zurückgehaltene Werte und absichtliche Auslassungen. Ein Mehrfach-Upload öffnet ein Protokoll; die
 übrigen Dateien bleiben im Verlauf verfügbar.
 
@@ -353,8 +407,8 @@ Zurückgehaltene Werte lassen sich nicht in der Oberfläche verwalten: Für eine
 eine validierte Ersatzlieferung Ihres Netzbetreibers. Die Liste ist schreibgeschützt und steht
 Admins, Verwaltern und Einsicht-Rollen zur Verfügung; Teilnehmer sehen sie nicht.
 
-XML- und gzip-Uploads sind auf 50 MB begrenzt, mit einer Obergrenze von 100 MB nach der
-Dekomprimierung.
+Bei **Neuer Import** dürfen XML- und gzip-Dateien höchstens 50 MB gross sein. Nach dem Entpacken
+gilt eine Obergrenze von 100 MB. Für den [SDAT-Eingang](#sdat-eingang) gelten eigene Grenzen.
 
 ## Umgang mit Zeitstempeln
 
@@ -365,7 +419,7 @@ Zeitstempel in Ihrer Datei gelesen wird:
 - Ein Zeitstempel **mit** Zeitzone (`2026-01-15T14:00:00+01:00`, wie in SDAT-CH-Dateien, oder `…Z`
   für UTC) wird exakt wie angegeben gelesen.
 - Ein Zeitstempel **ohne** Zeitzone (`2026-01-15 14:00:00`) wird in der unter **Zeitstempel ohne
-  Zeitzone sind** gewählten Zeitzone gelesen: standardmässig *Schweizer Zeit (CET/CEST)*, was
+  Zeitzone sind** gewählten Zeitzone gelesen: standardmässig *Schweizer Zeit (MEZ/MESZ)*, was
   Schweizer Zähler- und VNB-Exporte verwenden. Wählen Sie *UTC* nur für Quellen, die wirklich UTC
   ohne Angabe exportieren.
 - Eine Tagesprofilzeile deckt ihren Schweizer Kalendertag ab: Das erste Intervall beginnt um 00:00
@@ -407,8 +461,7 @@ Stunden zu spät.
 Ältere Versionen lasen Zeitstempel ohne Zeitzone als UTC. Lagen Ihre Dateien in Schweizer Zeit,
 sitzen diese Messwerte eine Stunde (Winter) oder zwei Stunden (Sommer) zu spät: Die ersten Stunden
 eines Monats erscheinen am letzten Tag des Vormonats, und Tarifstunden sowie Periodengrenzen sind um
-denselben Betrag verschoben. Das Protokoll eines solchen Imports zeigt *UTC (imported before October
-2026)*.
+denselben Betrag verschoben. Das Protokoll eines solchen Imports zeigt *UTC (Import vor Oktober 2026)*.
 
 Ihr Serverbetreiber kann diese Importe mit einem Management-Befehl auf die richtige Zeit
 verschieben. Er listet die betroffenen Importe auf, zeigt unverbindlich, was sich ändern würde, und
@@ -459,7 +512,7 @@ Der Netzbetreiber liefert die Datei `20260315_metering.xml` (oder `.xml.gz`)
 
 ### «Metering point not found»
 
-Die CSV-Datei verweist auf eine Zähler-ID, die im ausgewählten ZEV nicht existiert. Lösungen:
+Die CSV-Datei verweist auf eine Messpunkt-ID, die im ausgewählten ZEV nicht existiert. Lösungen:
 1. Schreibweise der Messpunkt-ID in der CSV prüfen
 2. Fehlende Messpunkte unter **Messpunkte** anlegen — das Vorschaubanner bietet
    Kopieren/Herunterladen der fehlenden IDs und einen direkten Link dorthin
@@ -568,7 +621,7 @@ python manage.py generate_metering_data <meter_id> <type> --start <date> --days 
 
 | Argument | Erforderlich | Beschreibung |
 | --- | --- | --- |
-| `meter_id` | ✓ | Zähler-ID (z. B. `CH1234567890120000000006666665030`) oder Messpunkt-UUID |
+| `meter_id` | ✓ | Messpunkt-ID (z. B. `CH1234567890120000000006666665030`) oder Messpunkt-UUID |
 | `type` | ✓ | `consumption`, `production` oder `bidirectional` |
 | `--start` | ✓ | Startdatum im Format `YYYY-MM-DD` |
 | `--days` | ✓ | Anzahl der zu erzeugenden Tage |
@@ -651,9 +704,10 @@ werden. Fordern Sie korrigierte Quelldaten vor dem Re-Import an.
 
 Das unterstützte E66-Profil verlangt eine explizite 15-Minuten-Auflösung und vollständige
 Intervallpositionen. Andere schemagültige E66-Volumina ohne Auflösung, Stundenreihen und
-Tarifperioden-Beobachtungen werden nicht unterstützt. Zurückgehaltene Beobachtungen bleiben nicht
-abrechenbare Staging-Nachweise: Prüfen Sie die hochgeladene Quelle oder das Gemeinschaftsarchiv;
-eine validierte Lieferung kann sie hochstufen. Es gibt keine manuelle Freigabeaktion.
+Messwerte nach Tarifperioden werden nicht unterstützt. openZEV speichert zurückgehaltene
+Messwerte vorläufig als Nachweis. Sie fliessen nicht in die Abrechnung ein. Prüfen Sie die
+hochgeladene Quelldatei oder das Gemeinschaftsarchiv. Eine validierte Lieferung kann diese
+Werte für die Abrechnung freigeben. Eine manuelle Freigabe ist nicht möglich.
 
 Direkte Erstellungs-, Aktualisierungs- und Löschoperationen auf Messwerten via API geben `405`
 zurück; Korrekturen laufen über Importe oder den geschützten Löschablauf. PostgreSQL ist für die

@@ -114,6 +114,7 @@ Füllen Sie jeden Wert aus. Die Beispiele unten gehen davon aus, dass die Instan
 | `FRONTEND_URL` | `https://zev.example.ch` | Wird für Links in E-Mails und für Weiterleitungen verwendet |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | Ihr SMTP-Konto | Erforderlich für Einladungen, Passwort-Zurücksetzungen und Rechnungs-E-Mails — siehe [E-Mail-Konfiguration](10-email-configuration.md) |
 | `JOB_FAILURE_ALERT_EMAIL` | *(leer)* | Optionale [Warnmeldungen bei kritischen Jobs](10-email-configuration.md#betreiber-warnmeldungen) an ein Betreiber-Postfach |
+| `SDAT_TRANSPORTS` | `{}` | Optionaler automatischer Abruf für den [SDAT-Eingang](05-metering-import.md#sdat-eingang). Siehe [Einstellungen für Betreiber](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract) |
 | `WEBAUTHN_RP_ID` | `zev.example.ch` | Reine Domain für Passkeys; eine spätere Änderung macht alle registrierten Passkeys ungültig |
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Vollständige Origin für Passkeys |
 | `MFA_ENCRYPTION_KEYS` | *(generiert, siehe unten)* | Verschlüsselt Zwei-Faktor-Geheimnisse; ohne diesen Schlüssel kann niemand eine Authenticator-App einrichten |
@@ -121,7 +122,7 @@ Füllen Sie jeden Wert aus. Die Beispiele unten gehen davon aus, dass die Instan
 | `INTEGRATION_ENCRYPTION_KEYS` | *(optional, ein Fernet-Schlüssel wie bei `MFA_ENCRYPTION_KEYS`)* | Verschlüsselt die API-Schlüssel, die Teilnehmer für die Verbindung mit Solar Manager eingeben. Das Setzen schaltet auch die Funktion [Eigene Energiedaten](20-energy-data.md) ein (ein Admin kann sie weiterhin ausschalten); ohne Schlüssel funktionieren nur Push- und Dateiquellen |
 
 **OAuth-Upgrades:** Neue Konten benötigen `email_verified: true`, ausser ein Admin aktiviert **Fehlende
-E-Mail-Verifizierungsangabe zulassen** für einen vertrauenswürdigen Anbieter, der diesen weglässt.
+E-Mail-Verifizierungsangabe zulassen** für einen vertrauenswürdigen Anbieter, der diese Angabe weglässt.
 Prüfen Sie vor dem Upgrade einer bestehenden Installation die
 [OAuth-Upgrade-Anforderungen](14-admin-console.md#oauth).
 
@@ -512,11 +513,12 @@ cp backend/.env.production.example backend/.env   # danach wie in Schritt 2 ausf
 docker compose -f docker-compose.fullstack.yml up -d --build
 ```
 
-`docker-compose.fullstack.yml` ist derselbe Einzel-Container-Stack wie die Release-Datei, jedoch
-lokal gebaut und mit `backend/.env`. Das Repository enthält ausserdem `docker-compose.yml`, die
-Frontend (nginx) und Backend als zwei Container baut. Beide nutzen die oben beschriebene
+Mit `docker-compose.fullstack.yml` laufen Frontend und Backend wie beim Release in einem gemeinsamen
+Container. Docker Compose baut das Anwendungsimage lokal und liest die Einstellungen aus
+`backend/.env`. Mit `docker-compose.yml` laufen Frontend (nginx) und Backend in getrennten
+Containern. Beide Varianten nutzen die oben beschriebene
 [HTTPS-Proxy-Einrichtung](#4-https-vorschalten) und
-[Neustart-Einstellungen](#neustarts-und-zustand). Im Zwei-Container-Stack zeigt `backend` den
+[Neustart-Einstellungen](#neustarts-und-zustand). Bei getrennten Containern zeigt `backend` den
 Health-Status statt `app`. Übergeben Sie `-f docker-compose.fullstack.yml` an jeden
 `docker compose`-Befehl für den Fullstack-Stack. Für ein Update sichern Sie Datenbank und Medien,
 checken das neue Tag aus und bauen und starten dann unter Beachtung des
@@ -541,7 +543,7 @@ docker compose run --rm --no-deps --user root backend chown -R 10001:10001 /app/
 docker compose up -d
 ```
 
-Prüfen Sie nach beiden Migrationen Uploads und die Erstellung von Rechnungs-PDFs.
+Prüfen Sie nach der gewählten Migration, ob Uploads und die Erstellung von Rechnungs-PDFs funktionieren.
 
 ## Produktivbetrieb auf Kubernetes (Helm)
 
@@ -898,11 +900,12 @@ wiederherzustellen. Sortierungen verwenden die zugrundeliegenden Werte, sodass B
 geordnet werden. Ein Pfeil zeigt die gewählte Sortierrichtung. Aktionsspalten lassen sich nicht
 sortieren.
 
-Sortiersteuerungen erscheinen nur bei mindestens zwei gefilterten Zeilen. Das Filtern auf eine
-einzelne Zeile behält die gewählte Reihenfolge bei, bis wieder mehr Zeilen erscheinen. In schmaleren
-Fenstern werden Teilnehmer- und Abrechnungszeilen zu Karten und blenden ihre Kopfzeile und
-Sortiersteuerungen aus. Tarifkarten behalten nur ihre Kategorienüberschrift. Die aktuelle
-Reihenfolge bleibt erhalten; verbreitern Sie das Fenster, um erneut zu sortieren.
+Die Sortieroptionen erscheinen nur, wenn nach dem Filtern mindestens zwei Zeilen sichtbar sind.
+Filtern Sie auf eine einzige Zeile, bleibt die gewählte Reihenfolge auch dann erhalten, wenn
+wieder mehr Zeilen erscheinen. In schmaleren Fenstern erscheinen Teilnehmer- und Abrechnungszeilen
+als Karten ohne Kopfzeile und Sortiersteuerungen. Tarifkarten behalten nur ihre
+Kategorienüberschrift. Die aktuelle Reihenfolge bleibt erhalten. Verbreitern Sie das Fenster,
+um erneut zu sortieren.
 Berechnungsansichten wie Rechnungspositionen und das Stunden-/Minuten-Messwertraster behalten ihre
 feste Reihenfolge.
 

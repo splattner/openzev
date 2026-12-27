@@ -544,7 +544,7 @@ Administrators can edit the default subject and body for each template. Managers
 ### Accessing Email Templates
 
 1. Navigate to **Platform → Templates → Email templates**
-2. The page displays seven tabs — one per template type
+2. The page displays eight tabs — one per template type
 
 ![Admin Email Templates](screenshots/14b-admin-email-templates.png)
 

@@ -55,7 +55,7 @@ Sie erhalten eine Datei namens `openzev-export-<community>-<date>.zip`.
 |---|---|
 | **ZEV-Einstellungen** | Name, Typ, Netzbetreiber, Abrechnungsintervall, Rechnungspräfix und -sprache, Zahlungsfrist, Bankverbindung, MWST-Nummer, Notizen, die Vorlage der Rechnungs-E-Mail und die Hinweise für das Vertrags-PDF |
 | **Teilnehmer** | Namen, Adressen, Kontaktangaben und Gültigkeitszeiträume |
-| **Messpunkte & Zuweisungen** | Die Gebäude der Gemeinschaft, die Zähler (je mit ihrem Gebäude) und wer welchen Zähler in welchem Zeitraum hielt |
+| **Messpunkte & Zuweisungen** | Gebäude der Gemeinschaft, die zugehörigen Zähler und die Zuordnung der Zähler zu den Teilnehmern mit den jeweiligen Zeiträumen |
 | **Tarife** | Jeder Tarif mit allen Versionen und Tarifperioden |
 | **Zusatzkosten** | Die [einmaligen Zusatzkosten](07-tariff-configuration.md#zusatzkosten) der Gemeinschaft und wem sie belastet werden — benötigt «Teilnehmer» |
 | **Zählerstände** | Abrechenbare und zurückgehaltene SDAT-CH-Messwerte mit Herkunft der Lieferung und Qualität, als CSV-Dateien pro Zähler |
@@ -106,8 +106,8 @@ Preisstruktur übertragen und umgekehrt.
 
 ## Importieren
 
-Importieren können **nur Admins**, weil dabei ein ZEV entsteht und auf einer openZEV-Instanz nur
-Admins ZEVs auf diesem Weg anlegen.
+Bei jedem Import legt openZEV einen neuen ZEV an. **Nur Admins** dürfen einen ZEV aus einem
+Archiv importieren.
 
 1. Öffnen Sie **Plattform → Übersicht → ZEVs**.
 2. Klicken Sie auf **ZEV importieren**.

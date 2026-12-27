@@ -79,7 +79,7 @@ stammen.
 dynamische Tarifquellen — die abgerufenen Viertelstunden-Preisreihen aus
 [Tarifkonfiguration](07-tariff-configuration.md#dynamische-tarife). Eine Quelle ist **global**: Sie
 gehört keinem einzelnen ZEV, und beliebig viele Gemeinschaften auf demselben Betreiberprodukt teilen
-sich einen Abruf.
+sich einen Abruf. Nur hier können Sie alle Quellen gemeinsam einsehen und verwalten.
 
 ![Admin dynamische Preisquellen](../screenshots/17b-admin-dynamic-sources.png)
 
@@ -108,24 +108,26 @@ Das Menü jeder Zeile bietet:
   Min/Max/Durchschnitt-Statistik, Anzahl negativer Preise und allfällige Lücken.
 - **Abrufprotokoll anzeigen** — Audit-Ereignisse nur für diese Quelle (Abrufergebnisse,
   Bearbeitungen und destruktive Aktionen).
-- **Jetzt abrufen** / **Verfügbare Historie abrufen** — sofortige Aktualisierung oder Backfill alles
-  noch Verfügbaren einreihen. **Verfügbare Historie abrufen** erscheint nur, wenn der Endpunkt
-  Bereichsabfragen unterstützt.
-- **Fähigkeiten neu prüfen** — prüft den Endpunkt erneut (insbesondere Bereichs-/Historienabfragen),
-  ohne URL, Protokollversion oder Produkt zu ändern. Nützlich, wenn der Endpunkt bei der Erstellung
-  vorübergehend leer war.
-- **Bearbeiten** — ändert den Anzeigenamen der Quelle. Endpunkt, Protokollversion und Produkt lassen
-  sich nicht direkt ändern; legen Sie stattdessen eine neue Quelle an, damit nie zwei Preisreihen
-  unter einem Namen gemischt werden.
-- **Abgerufene Preise löschen** — löscht gespeicherte Preise, behält aber die Quelle, die beim
-  nächsten geplanten Abruf neu befüllt wird.
+- **Jetzt abrufen** / **Verfügbare Historie abrufen** — plant eine sofortige Aktualisierung oder
+  den Abruf aller noch verfügbaren historischen Preise ein. **Verfügbare Historie abrufen**
+  erscheint nur, wenn der Endpunkt Abfragen für Zeiträume unterstützt.
+- **Fähigkeiten neu prüfen** — prüft erneut, ob der Endpunkt unter anderem Abfragen für Zeiträume
+  unterstützt. URL, Protokollversion und abgerechnete Komponente bleiben unverändert. Nutzen Sie
+  diese Aktion, wenn **Verfügbare Historie abrufen** fehlt, weil der Endpunkt beim Anlegen der
+  Quelle vorübergehend keine Daten lieferte.
+- **Bearbeiten** — ändert den Anzeigenamen der Quelle. Für einen anderen Endpunkt, eine andere
+  Protokollversion, eine andere abgerechnete Komponente oder ein anderes Produkt legen Sie eine
+  neue Quelle an. So bleiben die Preisreihen getrennt.
+- **Abgerufene Preise löschen** — entfernt beispielsweise Preise, die über einen falschen Endpunkt
+  oder für das falsche Produkt abgerufen wurden. Die Quelle bleibt unverändert und wird beim
+  nächsten geplanten Abruf erneut befüllt.
 - **Quelle löschen** — entfernt die Quelle vollständig. Deaktiviert und entsprechend beschriftet,
   solange ein Tarif sie noch nutzt.
 
-Beide destruktiven Aktionen verlangen das erneute Eintippen des Anzeigenamens der Quelle zur
-Bestätigung. Beide werden abgelehnt, solange ein Abruf dieser Quelle läuft; das Löschen der Preise
-zudem, solange eine nicht stornierte Rechnung mit einem verknüpften Tarif abgerechnet wurde — die
-abgerufenen Preise sind der Beleg dieser Rechnung.
+Zum Löschen von Preisen oder Quellen geben Sie den Anzeigenamen der Quelle erneut ein.
+Eine Begründung ist nicht erforderlich. Während eines Abrufs sind beide Aktionen gesperrt.
+Sie können die Preise auch dann nicht löschen, wenn eine nicht stornierte Rechnung auf
+einem verknüpften Tarif beruht. Die Preise dienen als Beleg.
 
 <span id="system-settings"></span>
 
@@ -158,25 +160,26 @@ Feature-Flags werden unter **Plattform → Einstellungen → Funktionen** verwal
 
 Konfigurieren Sie externe OAuth-Anmeldeanbieter unter **Plattform → Einstellungen → OAuth**:
 
-- **Name** — Anbieterkennung (z. B. `github`)
+- **Anbieter-Slug** — Anbieterkennung in URLs (z. B. `github`)
 - **Anzeigename** — Auf der Anmeldeseite angezeigter Name
-- **Client ID / Client Secret** — Zugangsdaten des Anbieters. Das Secret wird nach dem Speichern nie
+- **Client-ID** und **Client-Secret** — Zugangsdaten des Anbieters. Das Secret wird nach dem Speichern nie
   mehr angezeigt: Beim Erstellen eingeben, beim Bearbeiten leer lassen, um es zu behalten.
-- **Authorization- / Token- / Userinfo-URLs** — Endpunkt-URLs des Anbieters
+- **Autorisierungs-URL**, **Token-URL** und **Userinfo-URL** — Endpunkte des Anbieters
 - **Redirect-URL** — Beim Anbieter registrierte Callback-URL (z. B.
   `https://app.example.com/api/v1/auth/oauth/callback/github/`). Der Pfad muss
-  `/api/v1/auth/oauth/callback/<slug>/` nutzen: Das Browser-Bindungs-Cookie gilt für
-  `/api/v1/auth/oauth/callback/`, sodass ein pfadumschreibender Reverse-Proxy den Versand verhindert
-  und die Anmeldung mit `invalid_state` scheitert.
+  `/api/v1/auth/oauth/callback/<slug>/` lauten. Das Cookie zur Browserbindung gilt für den Pfad
+  `/api/v1/auth/oauth/callback/`. Ändert ein Reverse-Proxy dieses Präfix in der öffentlich
+  sichtbaren Callback-URL, sendet der Browser das Cookie nicht mit und die Anmeldung scheitert
+  mit `invalid_state`.
 - **Scope** — Leerzeichengetrennte OIDC-Scopes (Standard: `openid email profile`)
-- **Aktiviert** — Schalter zum Aktivieren/Deaktivieren des Anbieters
+- **Aktiv** — Schalter zum Aktivieren oder Deaktivieren des Anbieters
 
 Neue Konten und E-Mail-basierte Kontozuordnungen verlangen standardmässig `email_verified: true`. **Fehlende
 E-Mail-Verifizierungsangabe zulassen** erlaubt neue Konten, wenn ein vertrauenswürdiger Anbieter den
 E-Mail-Besitz prüft, den Claim aber weglässt. Lassen Sie die Option aus, sofern dies nicht gesichert
 ist. Ein explizites `false` wird immer abgelehnt, und die Option aktiviert nie die E-Mail-Zuordnung
-zu bestehenden Konten. Benutzer können sich stattdessen zuerst per E-Mail anmelden und den Anbieter
-auf der Kontoseite verknüpfen.
+zu bestehenden Konten. Benutzer können sich stattdessen zuerst per E-Mail registrieren oder
+anmelden und den Anbieter anschliessend auf der Kontoseite verknüpfen.
 
 Nutzen Sie die endgültigen HTTPS-URLs für Token und Userinfo. openZEV lehnt Weiterleitungen ab,
 prüft jede Adresse jedes Endpunkts und verbindet sich direkt mit einer geprüften Adresse. Es prüft
@@ -265,29 +268,37 @@ abrechnungsrelevanter und destruktiver Aktionen.
   Suche, Kategorie, Akteur, Status und Zeitraum. (Die ältere Route `/audit-logs` leitet hierher
   weiter.)
 
-**Plattform → Übersicht → Audit-Logs** ergänzt eine Gemeinschaftsauswahl (ZEV) und einen Bereich **Technische
-Filter** für Aktionstyp, Zieltyp und Ziel-ID. Die Suche trifft Zusammenfassung, Ziel und Aktionstyp
-ohne Berücksichtigung der Gross-/Kleinschreibung (bis zu 50 Zeichen). Alle Textfilter gelten mit **Eingabe**
-oder beim Verlassen des Felds. Ein Gemeinschaftswechsel unter **Konfiguration → Einstellungen →
-Audit-Log** leert die Suche; der Plattform-Gemeinschaftsfilter behält sie. **Filter zurücksetzen**
-verwirft unfertigen Text. Ereignisse sind schreibgeschützt. Bei Ratenbegrenzung warten Sie die
-angezeigte Zeit ab; siehe [Ratenlimits](16-api-keys.md#ratenlimits). Öffnen Sie ein Ereignis per
-Klick oder Fokus + **Eingabe**/**Leertaste**. Seine Details (Zeit, Status, Kategorie, Aktion,
-Akteur, Ziel, Request- und Event-IDs, Grund, Feldänderungen und Metadaten) erscheinen in einem
-Bereich neben dem Log. Auf breiten Fenstern bleibt das Log daneben sichtbar; auf schmalen ersetzt
-der Bereich das Log, bis Sie ihn mit **×** oder **Esc** schliessen.
+Unter **Plattform → Übersicht → Audit-Logs** können Sie zusätzlich nach **ZEV** filtern. Klappen
+Sie unter der Symbolleiste **Technische Filter** auf, um nach **Aktionscode**, **Objekttyp** oder
+**Objekt-ID** zu filtern. Die Suche berücksichtigt die Zusammenfassung, den Anzeigenamen des Objekts
+und den Aktionscode unabhängig von der Gross- und Kleinschreibung. Sie können bis zu 50 Zeichen
+eingeben. Alle Textfilter werden mit der **Eingabetaste** oder beim Verlassen des Felds angewendet.
+Ein Gemeinschaftswechsel unter **Konfiguration → Einstellungen → Audit-Log** leert die Suche.
+Beim Wechsel über den ZEV-Filter der Plattform bleibt sie erhalten. **Filter zurücksetzen**
+verwirft auch noch nicht angewendete Eingaben. Ereignisse sind schreibgeschützt. Bei einer
+Ratenbegrenzung warten Sie die angezeigte Zeit ab, bevor Sie es erneut versuchen. Siehe
+[Ratenlimits](16-api-keys.md#ratenlimits).
+
+Öffnen Sie die Zusammenfassung eines Ereignisses per Klick, **Eingabetaste** oder **Leertaste**.
+Der Detailbereich zeigt Zeit, Status, Kategorie, Aktion, Akteur, Objekt, Request- und Event-IDs,
+Grund, Feldänderungen und Metadaten. In breiten Fenstern können Sie daneben eine andere Zeile
+auswählen. In schmalen Fenstern ersetzt der Detailbereich das Log, bis Sie ihn mit **×** oder
+**Esc** schliessen.
 
 Am schnellsten gelangen Sie direkt vom Konto hierher: **Aktivität anzeigen** in einer Zeile unter **Plattform
 → Konten → Benutzer** öffnet das Audit-Log vorgefiltert auf dieses Konto.
 
-Filtern Sie nach Konto und Aktionstyp `auth.login`, um abgeschlossene Anmeldungen zu finden.
-Metadaten zeigen Methode und zweiten Faktor. E-Mail-Bestätigung, OAuth-Callbacks und Linknutzung
-protokollieren separate Ereignisse.
+Filtern Sie nach Konto und **Aktionscode** `auth.login`, um abgeschlossene Anmeldungen zu finden.
+Die Metadaten zeigen die Anmeldemethode und einen allfälligen zweiten Faktor.
+Für E-Mail-Bestätigungen, OAuth-Callbacks und die Nutzung von Links gibt es separate Ereignisse.
+Bei älteren Anmeldungen ist unter Umständen nur eines dieser Ereignisse protokolliert.
 
-Bei fehlgeschlagenen E-Mail-Änderungs-Mails filtern Sie nach Aktionstyp `auth.email_change.failed`
-und Status **Fehlgeschlagen**; die Metadaten nennen `mail_failed`. Betreiber sollten diese
-Ereignisse sowie Fehlerlogs zu Registrierungs-Erstellung/-Versand/-Bereinigung überwachen und bei
-`503`-Antworten wegen nicht verfügbarem Registrierungs-Cache alarmieren.
+Um fehlgeschlagene Zustellungen bei E-Mail-Änderungen zu finden, filtern Sie nach **Aktionscode**
+`auth.email_change.failed` und dem Status **Fehlgeschlagen**. Die Metadaten nennen `mail_failed`.
+Öffentliche Bestätigungsantworten geben bewusst keine Auskunft über Versandfehler. Betreiber sollten
+daher diese Ereignisse und die Fehlerprotokolle für das Erstellen, Versenden und Bereinigen von
+Registrierungslinks überwachen. Richten Sie auch eine Warnung für `503`-Antworten ein, die auf einen
+nicht verfügbaren Registrierungs-Cache zurückgehen.
 
 ### Gefiltertes Audit-Log herunterladen
 
@@ -313,10 +324,11 @@ für Datenmodell und Schwärzungsregeln.
 
 Jedes Ereignis speichert IP-Adresse und Browser (User-Agent) der auslösenden Anfrage. Diese
 personenbezogenen Daten werden nicht mehr benötigt, sobald ein Vorfall nicht mehr untersucht werden
-kann; ein täglicher Job leert sie daher nach 365 Tagen. Das Ereignis selbst bleibt erhalten.
-Derselbe Job leert nach 730 Tagen die Empfängeradresse von Rechnungs-E-Mail-Versuchen (der
-Zustellstatus bleibt) und löscht genutzte, widerrufene oder abgelaufene Anmelde-, Bestätigungs- und
-Einladungslinks 30 Tage nach Ablauf.
+kann. Ein täglicher Job entfernt sie daher nach 365 Tagen. Wer wann was an welchem Datensatz getan
+hat, bleibt im Ereignis vermerkt. Derselbe Job entfernt nach 730 Tagen die Empfängeradresse aus
+den Versandversuchen für Rechnungs-E-Mails. Der Zustellstatus bleibt erhalten. Anmelde-,
+Bestätigungs- und Einladungslinks löscht der Job 30 Tage, nachdem sie durch Nutzung, Widerruf
+oder Ablauf ungültig geworden sind.
 
 Betreiber setzen die Fristen über Umgebungsvariablen; `0` schaltet einen Schritt aus:
 
@@ -350,14 +362,14 @@ Momentaufnahme der Plattforminfrastruktur:
   und Quellen ohne Synchronisation seit längerem; `unknown` bedeutet entweder ausgeschaltet oder
   fehlgeschlagene Prüfung (die Karte nennt den Grund)
 
-Die Momentaufnahme wird beim Öffnen des Tabs erstellt (kein Auto-Refresh). Prüfungen erfolgen nach
-bestem Aufwand — eine fehlgeschlagene Prüfung bricht die Seite nie ab.
+Die Momentaufnahme wird beim Öffnen des Tabs erstellt und nicht automatisch aktualisiert.
+Auch wenn eine einzelne Prüfung fehlschlägt, zeigt die Seite die übrigen Ergebnisse an.
 
 ### Warnmeldungen bei kritischen Jobs
 
 [Aktivieren Sie die Betreiber-E-Mail](10-email-configuration.md#betreiber-warnmeldungen) für
-endgültige Fehler bei Sicherungen, Wiederherstellungen, Abrechnung, E-Mail, Exporten,
-Datenschutzbereinigung und Datenquellen-Updates. Die
+endgültige Fehler bei Sicherungen, Wiederherstellungen, Abrechnung, E-Mail-Versand, Exporten,
+Datenschutzbereinigung, Datenquellen-Updates und SDAT-Empfang. Die
 [Job-Abdeckung](https://github.com/splattner/openzev/blob/main/docs/specs/2026-09-observability-logging-and-metrics.md#61-critical-job-alerts)
 umfasst fehlgeschlagene Sicherungs-/Export-Dateibereinigungen und fehlerhafte Preis-Feeds.
 Auslassungen und Ablehnungen zum Überschreiben abgerechneter Preise bleiben stumm.
@@ -367,9 +379,10 @@ lässt Argumente, Fehlertexte, Kundendaten und Dateien weg. Prüfen Sie vor erne
 Abrechnung das [Audit-Log](#audit-logs), gespeicherte Entwürfe, PDFs und den Zustellverlauf — ein
 Empfänger könnte die Rechnung bereits erhalten haben.
 
-Worker mit gemeinsamem Cache senden höchstens eine Warnung pro Jobtyp alle 15 Minuten (24 Stunden
-bei Tarif- und Energiequellen-Jobs). Ein fehlgeschlagenes Veröffentlichen belegt den Slot eine
-Minute. Pro Task-ID und Jobtyp wird innerhalb von 24 Stunden einmal ein Versand versucht.
+Worker mit gemeinsamem Cache senden höchstens eine Warnung pro Jobtyp alle 15 Minuten
+(24 Stunden bei Tarif- und Energiequellen-Jobs sowie beim SDAT-Abruf). Scheitert das Einreihen
+der Warnung, bleibt der Versand für diesen Jobtyp eine Minute gesperrt.
+Pro Task-ID und Jobtyp wird innerhalb von 24 Stunden einmal ein Versand versucht.
 Cache-Verdrängung kann diese Grenzen zurücksetzen. E-Mails können verspätet eintreffen. Es gibt
 keine Wiederholung.
 
@@ -633,9 +646,9 @@ System**, unabhängig vom zugehörigen ZEV.
 
 ### Rechnungen löschen
 
-Admins können eine Rechnung direkt auf dieser Seite löschen, sofern keine Zahlungen erfasst oder
-Gutschriften ausgestellt wurden; bei diesen Zeilen fehlt die Löschen-Schaltfläche (korrigieren Sie
-sie stattdessen per Gutschrift):
+Admins können eine Rechnung direkt auf dieser Seite löschen, sofern dafür weder Zahlungen erfasst
+noch Gutschriften ausgestellt wurden. Andernfalls fehlt die Löschen-Schaltfläche. Korrigieren Sie
+die Rechnung in diesem Fall per Gutschrift.
 
 1. Klicken Sie auf das Papierkorb-Symbol in der Spalte **Aktionen**.
 2. Prüfen Sie Rechnungsnummer, Gemeinschaft und Teilnehmer vor der Bestätigung.

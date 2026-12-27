@@ -432,9 +432,10 @@ Every day at 08:00 Swiss time, openZEV looks for whole days without readings
 and reports new gaps in the [bell](22-notifications.md#missing-metering-days).
 You can import daily, weekly or monthly:
 
-- **One meter is missing.** If other meters in the community have readings for
-  a day or a later one, a meter without any is reported, at the earliest after
-  two full days for uploads.
+- **A meter has a gap.** openZEV reports a day without readings if any monitored
+  meter in the community has a reading for that day or a later one. A later
+  reading from the same meter also counts. You have at least two full days
+  after the missing day to upload readings.
 - **Nothing has arrived.** While the whole community has no new readings,
   openZEV assumes that the import is still to come. It reports the delivery as
   overdue after 45 days.

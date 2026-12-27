@@ -177,19 +177,19 @@ Gemeinschaft unter **Konfiguration → Einstellungen → Personen & Zugang**.
 - **Konto** — Name, Benutzername, E-Mail und **Plattformrolle**. Inaktive Konten haben eine graue
   Zeile und das Label **Inaktiv**; ihre Aktionen bleiben verfügbar, einschliesslich **Aktivieren**
   im Menü.
-- **Gemeinschaften** — ein Chip pro Gemeinschaft, zu der das Konto gehört, mit *Verwaltung*, *Einsicht*, *Teilnehmer/in*
+- **Gemeinschaften** — ein Chip pro Gemeinschaft, zu der das Konto gehört, mit *Verwaltung*, *Einsicht*, *Teilnehmer*
   oder *Ehemals Teilnehmer/in*. Bei Verwaltung über eine Rolle steht welche: *Verwaltung ·
   Rechnungssteller* oder *Verwaltung · Vertretung*. Ein Konto in mehreren Gemeinschaften behält eine
   Zeile. Ein Klick auf einen Chip öffnet die Seite Teilnehmer dieser Gemeinschaft.
-- **Sicherheit** — welche zweiten Faktoren aktiv sind (Authenticator-App, Passkey) oder *Keine
-  Zwei-Faktor*; ob noch eine Übergangsfrist läuft oder überfällig ist, solange Zwei-Faktor verlangt
-  wird (siehe unten); sowie die letzte Anmeldung oder *Noch nie angemeldet*.
+- **Sicherheit** — zeigt die eingerichteten zweiten Faktoren (Authenticator-App, Passkey) oder
+  *Kein Zwei-Faktor* sowie die letzte Anmeldung oder *Noch nie angemeldet*. Bei einer
+  Zwei-Faktor-Pflicht sehen Sie auch, ob die Übergangsfrist noch läuft oder bereits abgelaufen ist.
 
-Nutzen Sie **Suche**, **Plattformrolle**, **Gemeinschaft** und **Zwei-Faktor**, um die Liste
-einzugrenzen — der Gemeinschaftsfilter findet alle mit Zugriff oder Teilnahme dort, der
-Zwei-Faktor-Filter alle, die sie noch einrichten müssen. Die Kennzahl **Noch nie angemeldet** oben
-zählt Konten ohne jemalige Anmeldung — nützlich, um veraltete Einladungen zu erkennen. **Konten ohne
-Gemeinschaft** zählt Konten, die noch Zugriff oder eine Teilnehmer-Verknüpfung brauchen.
+Grenzen Sie die Liste mit **Suche** und **Plattformrolle** ein. **Gemeinschaft** zeigt alle
+Konten mit Zugriff oder Teilnahme in der gewählten Gemeinschaft. **Zwei-Faktor** zeigt, wer
+noch einen zweiten Faktor einrichten muss. Die Kennzahl **Noch nie angemeldet** gibt Hinweise
+auf veraltete Einladungen. Prüfen Sie bei **Konten ohne Gemeinschaft**, ob der Zugriff oder
+die Verknüpfung mit einem Teilnehmer fehlt.
 
 > **Plattformrolle vs. Gemeinschaftszugriff.** Die Plattformrolle (Admin oder Benutzer) gehört zum *Konto*.
 > Zu welchen Gemeinschaften ein Konto gehört und wie, wird in jeder Gemeinschaft festgelegt — unter **Konfiguration
@@ -231,8 +231,8 @@ Teilnehmers.
   Teilnehmer-Konto einen Anmeldelink zu geben.
 - Als Admin wählen Sie **Vorhandenes verknüpfen**, um ein Nicht-Admin-Konto zu verknüpfen. Wer in
   zwei Gemeinschaften mietet, kann in beiden dasselbe Konto nutzen.
-- Als Admin wählen Sie **Trennen**, um das Konto zu lösen und seinen Einladungslink zu widerrufen.
-  Das Konto bleibt erhalten.
+- Als Admin wählen Sie **Verknüpfung aufheben** und bestätigen mit **Trennen**. openZEV
+  widerruft dabei den Einladungslink. Das Konto bleibt erhalten.
 
 ### Einem Teilnehmer eigenständigen Zugriff erteilen
 
@@ -286,12 +286,13 @@ Zugangsdaten besitzt.
 - **Zwei-Faktor zurücksetzen** — entfernt Passkeys, Authenticator-App und Wiederherstellungscodes,
   damit sich eine ausgesperrte Person wieder mit Passwort anmelden kann.
 - **Aktivität anzeigen** — öffnet das Plattform-Audit-Log gefiltert auf Aktionen dieses Kontos.
-- **Überall abmelden** — beendet jede Sitzung des Kontos auf allen Browsern und Geräten. Nutzen Sie
-  dies bei Verdacht auf fremden Zugriff. Es wird im Audit-Log protokolliert und auf der eigenen
-  Zeile nicht angeboten (nutzen Sie **Andere Geräte abmelden** auf Ihrer Kontoseite).
-- **Deaktivieren** — das Konto kann sich nicht mehr anmelden, alle Sitzungen enden sofort. Daten und
-  Verlauf bleiben erhalten und Sie können es später wieder **Aktivieren**. Auf der eigenen Zeile
-  nicht verfügbar: openZEV verhindert, dass Sie sich selbst deaktivieren.
+- **Überall abmelden** — beendet alle Sitzungen des Kontos auf allen Geräten und in allen
+  Browsern. Nutzen Sie diese Aktion bei Verdacht auf fremden Zugriff. openZEV protokolliert
+  sie im Audit-Log. Für Ihr eigenes Konto nutzen Sie **Andere Geräte abmelden** auf Ihrer
+  Kontoseite.
+- **Deaktivieren** — beendet sofort alle Sitzungen und verhindert weitere Anmeldungen. Daten
+  und Verlauf bleiben erhalten. Mit **Aktivieren** können Sie das Konto später wieder freigeben.
+  Ihr eigenes Konto können Sie nicht deaktivieren.
 - **Löschen** — nur für Konten ohne Gemeinschaftszugehörigkeit; andernfalls verlangt das Menü, das
   Konto zuerst aus allen Gemeinschaften zu entfernen. Trennen Sie es zuerst vom Teilnehmer. Auch die
   letzte Verwaltung einer Gemeinschaft kann nicht gelöscht werden: Geben Sie zuerst jemand anderem
@@ -378,30 +379,30 @@ vom Anbieter verlangt.
 **Codes neu generieren** unter **Wiederherstellungscodes** bittet zuerst um Bestätigung: Ihre
 bisherigen Codes werden sofort ungültig, und die neuen werden nur einmal angezeigt.
 
-> **Hinweis:** Das Hinzufügen eines Passkeys schützt auch Ihr Passwort. Die Anmeldung mit Passwort
-> (oder gemailtem Link) verlangt dann einen zweiten Schritt: einen Wiederherstellungscode bei nur
-> einem Passkey oder den 6-stelligen Code bei zusätzlicher Authenticator-App. Die Anmeldeseite
-> bietet dort **Stattdessen mit Passkey anmelden**. Bewahren Sie Ihre Wiederherstellungscodes sicher
-> auf.
+> **Hinweis:** Sobald Sie einen Passkey hinzufügen, verlangt openZEV bei der Anmeldung mit
+> Passwort oder E-Mail-Link einen zweiten Schritt. Wenn Sie ausschliesslich Passkeys eingerichtet
+> haben, geben Sie einen Wiederherstellungscode ein. Nutzen Sie zusätzlich eine Authenticator-App,
+> geben Sie den sechsstelligen Code ein. Die Anmeldeseite bietet auch **Stattdessen mit Passkey
+> anmelden** an. Bewahren Sie Ihre Wiederherstellungscodes sicher auf. Damit können Sie sich mit
+> Ihrem Passwort anmelden, wenn Sie Ihren Passkey nicht verwenden können.
 
 ### Für alle vorschreiben (Administratoren)
 
 Aktivieren Sie unter **Plattform → Einstellungen → Sicherheit** **Zwei-Faktor-Authentifizierung für
-jedes Konto verlangen** und legen eine Übergangsfrist in Tagen fest. Benutzer sehen eine Erinnerung
-auf ihrer Kontoseite und einen Einrichtungsbildschirm, den sie bis Fristende verschieben können. Die
-Frist läuft ab dem späteren Zeitpunkt aus Kontoerstellung und letzter Richtlinienänderung, sodass
-das Einschalten niemanden sofort aussperrt. Solange die Pflicht gilt, kann niemand seinen letzten
+jedes Konto verlangen** und legen Sie eine Übergangsfrist in Tagen fest. Auf der Kontoseite
+erscheint eine Erinnerung. Die Einrichtung lässt sich bis zum Fristende aufschieben.
+Für bestehende Konten beginnt die Frist mit der letzten Änderung der Richtlinie, für später
+erstellte Konten mit der Kontoerstellung. Solange die Pflicht gilt, kann niemand den letzten
 Faktor entfernen.
 
-Um zu sehen, wer noch nicht eingerichtet hat, öffnen Sie **Plattform → Konten → Benutzer**:
-Betroffene Konten tragen in der Spalte Sicherheit ein Badge — «2FA erforderlich · fällig `<Datum>`»
-während der Frist, «2FA überfällig» danach — und der Filter **Zwei-Faktor** grenzt die Liste genau
-darauf ein. Die Kennzahl «Benötigt Zwei-Faktor» oben zählt sie.
+Unter **Plattform → Konten → Benutzer** zeigt der Filter **Zwei-Faktor** die Konten, die noch
+einen zweiten Faktor einrichten müssen. In der Spalte **Sicherheit** steht während der Frist
+«2FA erforderlich · fällig am `<Datum>`», danach «2FA überfällig». Die Kennzahl
+**Benötigt Zwei-Faktor** oben auf der Seite zählt diese Konten.
 
-Nach Ablauf der Frist wird einem Konto ohne Faktor jede schreibende Änderung auch über die API
-verweigert — nicht nur in der Web-App. Lesen bleibt unberührt, ebenso API-Schlüssel: Ein Schlüssel
-kann die Einrichtung nicht abschliessen und bleibt als separates Zugangsmerkmal ausserhalb dieser
-Richtlinie.
+Nach Ablauf der Frist können Sie ohne zweiten Faktor weder in der Web-App noch über die API
+Daten ändern. Lesen können Sie weiterhin. API-Schlüssel sind von der Zwei-Faktor-Pflicht
+ausgenommen.
 
 ### Ausgesperrt?
 
@@ -410,6 +411,22 @@ Sie Geräte und Codes verloren, bitten Sie einen Administrator: **Plattform → 
 Mehr → Zwei-Faktor zurücksetzen** entfernt alle Passkeys, die Authenticator-App und alle
 Wiederherstellungscodes und protokolliert dies im Audit-Log. Ein Administrator kann Ihre Geheimnisse
 nie sehen oder wiederherstellen und keinen Faktor in Ihrem Namen einrichten.
+
+Wenn openZEV meldet «Codes aus Ihrer Authenticator-App können zurzeit nicht geprüft werden»,
+liegt es nicht an Ihrem Code. Der Server kann die Konfiguration Ihrer Authenticator-App nicht
+lesen. Bleiben Sie auf dieser Seite und geben Sie einen Wiederherstellungscode ein oder melden
+Sie sich mit einem Passkey an. Haben Sie einen Link aus einer E-Mail geöffnet, wählen Sie für
+die Anmeldung mit Passkey zuerst **Zurück zur Anmeldung**. Steht Ihnen beides nicht zur
+Verfügung, wenden Sie sich an die Administration.
+
+> **Für Betreiber:** Nach einer Wiederherstellung oder einem Schlüsselwechsel kann
+> `MFA_ENCRYPTION_KEYS` fehlen, fehlerhaft formatiert sein oder den ursprünglichen Schlüssel
+> nicht mehr enthalten. Im Backend-Log steht dann `Could not read authenticator secret` mit
+> dem Fehlercode `mfa_key_missing`, `mfa_key_invalid` oder `mfa_key_mismatch`. Den Grund finden
+> Sie auch im Audit-Log beim Ereignis *Zwei-Faktor-Prüfung fehlgeschlagen*. Korrigieren Sie
+> die Einstellung so, dass sie den ursprünglichen Schlüssel enthält, und starten Sie das
+> Backend neu. Setzen Sie die Zwei-Faktor-Authentifizierung eines Kontos nur zurück, wenn
+> der Server die Konfiguration der Authenticator-App weiterhin nicht lesen kann.
 
 Der Server benötigt einen Verschlüsselungsschlüssel (`MFA_ENCRYPTION_KEYS`), bevor
 Authenticator-Apps eingerichtet oder eine Pflicht aktiviert werden können, und die
@@ -454,7 +471,8 @@ Sitzungen auf anderen Geräten enden auch automatisch, wenn:
 - ein Administrator Ihre Zwei-Faktor-Authentifizierung zurücksetzt oder Ihr Konto deaktiviert.
 
 **Abmelden** im Benutzermenü meldet das Konto auf allen Geräten ab, einschliesslich des aktuellen.
-API-Schlüssel sind separate Zugangsdaten und bleiben gültig — siehe [API-Schlüssel](16-api-keys.md).
+Sie müssen sich danach auf allen Geräten erneut anmelden. API-Schlüssel sind separate
+Zugangsdaten und bleiben gültig — siehe [API-Schlüssel](16-api-keys.md).
 
 ## Fehlerbehebung
 

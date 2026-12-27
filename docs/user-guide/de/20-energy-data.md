@@ -18,12 +18,12 @@ ist, ist nichts vom Folgenden sichtbar.
 
 ## Wer was verbinden kann
 
-Was Sie verbinden können, hängt von der **Art der Daten** ab und davon, **wer den Messpunkt hält**.
+Was Sie verbinden können, hängt von der **Art der Daten** ab und davon, **wem der Messpunkt zugewiesen ist**.
 
 | Art der Daten | Voraussetzung beim Zähler | Wer verbindet |
 |---|---|---|
-| **Verlauf** (15-Minuten-Werte, für Produktion und Autarkie) | von Ihnen persönlich gehalten **und** mit **Erzeugung hinter dem Zähler** markiert | der Inhaber |
-| **Live** (aktuelle Werte) | jeder Zähler, den Sie persönlich halten, auch ein reiner Verbrauchszähler oder eine Ladestation | der Inhaber |
+| **Verlauf** (15-Minuten-Werte, für Produktion und Autarkie) | Ihnen persönlich zugewiesen **und** mit **Erzeugung hinter dem Zähler** markiert | der Inhaber |
+| **Live** (aktuelle Werte) | jeder Zähler, der Ihnen persönlich zugewiesen ist, auch ein reiner Verbrauchszähler oder eine Ladestation | der Inhaber |
 | **Prognose** (erwartete Produktion) | ein produzierender oder bidirektionaler Zähler, dessen Anlage Dachflächen und einen Gebäudestandort hat (siehe [Produktionsprognose](#produktionsprognose)) | der Inhaber |
 
 Als Inhaber des Zählers können Sie eine persönliche Quelle verbinden oder ihren Schlüssel ändern.
@@ -37,7 +37,7 @@ verbinden Verwalter unter **Einstellungen → Energiedaten**. Siehe
 
 | | Inhaber (eigene Quelle) | Verwaltung | Einsicht | Andere Teilnehmer |
 |---|---|---|---|---|
-| Verbinden, testen, synchronisieren, Schlüssel ersetzen, importieren bei einem **persönlich gehaltenen** Zähler | ja | nein | nein | nein |
+| Verbinden, testen, synchronisieren, Schlüssel ersetzen, importieren bei einem **persönlich zugewiesenen** Zähler | ja | nein | nein | nein |
 | Verbinden, testen, Schlüssel ersetzen bei einem **von der Gemeinschaft betriebenen** Zähler oder dem Netzanschlusspunkt | – | ja | nein | nein |
 | Zustand und Werte sehen | ja | ja | ja (nur lesen) | nein |
 | Quelle eines **Teilnehmers** ein- oder ausschalten, ihre Daten löschen oder sie entfernen | ja | ja | nein | nein |
@@ -49,12 +49,12 @@ Abrechnung beruht. **Eigene Energiedaten** enthält, was Sie hier verbinden (Ver
 Prognose). Diese Daten werden nur angezeigt und für die Statistik verwendet, nie für die Abrechnung;
 die Schaltfläche zeigt sie deshalb nicht.
 
-Verwalten Sie einen ZEV und halten selbst einen Messpunkt, verbinden Sie ihn wie alle Teilnehmer: **Meine
-Messpunkte** erscheint in Ihrem Menü. Verbinden Verwalter die Prognose ihrer eigenen Anlage,
-erfahren sie, wo Dachflächen und Gebäudestandort einzutragen sind (eine Schaltfläche führt zu den
-Messpunkten). Teilnehmer werden gebeten, sich an ihre Verwaltung zu wenden.
+Auch als Verwalter verbinden Sie einen Ihnen persönlich zugewiesenen Messpunkt über
+**Meine Messpunkte**. Beim Verbinden der Prognose Ihrer eigenen Anlage führt Sie eine
+Schaltfläche zu den Messpunkten, wo Sie Dachflächen und Gebäudestandort eintragen.
+Teilnehmer werden gebeten, sich an ihre Verwaltung zu wenden.
 
-Halten Sie den Messpunkt nicht mehr (die Zuweisung endet), wird die Verbindung automatisch
+Endet Ihre Zuweisung zum Messpunkt, wird die Verbindung automatisch
 ausgeschaltet, der Schlüssel gelöscht und nichts Neues mehr gesammelt. Bereits gesammelte Daten
 bleiben, bis Sie oder die Verwaltung sie löschen.
 
@@ -63,7 +63,7 @@ bleiben, bis Sie oder die Verwaltung sie löschen.
 ![Meine Messpunkte](../screenshots/24-energy-data-metering-points.png)
 
 1. Erstellen Sie in Ihrem Solar-Manager-Konto einen **API-Schlüssel**.
-2. Öffnen Sie in openZEV **Meine Messpunkte**. Bei den Messpunkten, die Sie selbst halten, finden
+2. Öffnen Sie in openZEV **Meine Messpunkte**. Bei den Messpunkten, die Ihnen persönlich zugewiesen sind, finden
    Sie die Einrichtung der Energiedaten. Für den **Verlauf** muss der Zähler zusätzlich mit *Erzeugung
    hinter dem Zähler* markiert sein; Live-Daten und Prognose brauchen diese Markierung nicht.
 3. Wählen Sie beim Messpunkt **Verbinden**.
@@ -105,14 +105,14 @@ Shelly, ein Skript) sendet dann die aktuelle Leistung mit einem Push-Token, wie 
 [Live-Leistung senden](#live-leistung-senden-push) beschrieben. Kann ein Messpunkt Verlauf und
 Live-Daten liefern und ist noch keines von beiden verbunden, richtet eine einzige Schaltfläche **Energiedaten
 verbinden** unten in der Karte beides zusammen ein. Fehlt nur eines, gibt es nur **Verbinden** in
-dessen Zeile. Live-Daten für Zähler, die niemand persönlich hält, und für den Netzanschlusspunkt
+dessen Zeile. Live-Daten für Zähler, die niemandem persönlich zugewiesen sind, und für den Netzanschlusspunkt
 verbinden Verwalter in den Einstellungen auf dem Tab **Energiedaten** (siehe unten).
 
 ### Was gespeichert wird
 
 Vier Werte pro Viertelstunde: **Verbrauch**, **Produktion**, **Netzbezug** und **Netzeinspeisung**,
-in kWh. Sonst wird nichts aus Ihrem Solar-Manager-Konto gelesen. Gespeichert wird nur die Zeit, in
-der Sie den Messpunkt hielten.
+in kWh. Sonst wird nichts aus Ihrem Solar-Manager-Konto gelesen. openZEV speichert nur Messwerte für den
+Zeitraum, in dem Ihnen der Messpunkt persönlich zugewiesen war.
 
 ## Daten selbst senden (Push oder Datei)
 
@@ -155,8 +155,8 @@ Diese Regeln sorgen dafür, dass nichts unbemerkt falsch ist:
 
 ### Beispiel für Home Assistant
 
-Mit einem `utility_meter` pro Wert (Zyklus `quarter-hourly`) kann eine Automation die vorherige
-Viertelstunde kurz nach jeder Grenze senden. Die Entitätsnamen unten sind Platzhalter für Ihre
+Mit einem `utility_meter` pro Wert (Zyklus `quarter-hourly`) kann eine Automation kurz nach Beginn jeder
+Viertelstunde die Messwerte der letzten vollständigen Viertelstunde senden. Die Entitätsnamen unten sind Platzhalter für Ihre
 eigenen Sensoren:
 
 ```yaml
@@ -203,7 +203,8 @@ timestamp,consumption_kwh,production_kwh,import_kwh,export_kwh
 
 Semikolons und Dezimalkommas (wie in einem Schweizer Excel-Export) werden akzeptiert. Wählen Sie
 zuerst **Datei prüfen**: Damit sehen Sie die Probleme Zeile für Zeile, und es wird nichts
-importiert. Der Import speichert die Datei nur, wenn **alle** Zeilen gültig sind.
+importiert. Wählen Sie anschliessend **Importieren**. openZEV speichert die Messwerte nur, wenn
+**alle** Zeilen gültig sind.
 
 ## Live-Leistung senden (Push)
 
@@ -416,16 +417,16 @@ misst und Verbrauch, Produktion und Quote aus Ihrem eigenen System stammen.
 ### Lücken erscheinen als Striche, nicht als tiefe Quoten
 
 Standardmässig zeigt openZEV Quoten nur, wenn mindestens **95 %** der erwarteten Viertelstundenwerte
-vorhanden sind. Gezählt werden nur Intervalle im Zeitraum der Quelle, in denen Sie den Zähler
-persönlich hielten. Unterhalb dieser Schwelle sehen Sie **—** mit einer Erklärung. Die Energiesummen
+vorhanden sind. Gezählt werden nur Intervalle im Zeitraum der Quelle, in denen Ihnen der Zähler
+persönlich zugewiesen war. Unterhalb dieser Schwelle sehen Sie **—** mit einer Erklärung. Die Energiesummen
 bleiben sichtbar.
 
 ### Berichte und Abrechnungen der Gemeinschaft
 
 - Die **Energiebilanz** der Verwaltung zeigt dieselbe Quote in der Teilnehmer-Tabelle, mit einem
   Info-Symbol markiert. Die Spalten **Verbrauch** und **Produktion/Export** behalten den Zählerwert
-  und zeigen darunter den Wert des eigenen Systems (ebenfalls mit Info-Symbol und nur bei genügend
-  Daten). Der Balken zeigt die Aufteilung des gemessenen Verbrauchs. Der Prozentsatz stammt aus dem
+  und zeigen bei genügend Daten darunter einen zweiten Wert (**Eigenes System: x kWh**, ebenfalls
+  mit Info-Symbol). Der Balken zeigt die Aufteilung des gemessenen Verbrauchs. Der Prozentsatz stammt aus dem
   eigenen System der Person und kann daher vom ZEV-Anteil des Balkens abweichen. Wählen Sie eine
   Person, erscheint die Linie ihres eigenen Systems im 24-Stunden-Profil. Die vollständige Karte
   finden Sie unter **Live-Energie** (für Teilnehmer **Mein Energiesystem**); das Dashboard verlinkt
@@ -461,7 +462,7 @@ Richten Sie die folgenden drei Punkte ein.
    einschalten (**Auch die Solar-Manager-Prognose nutzen**).
 
 Bei vom ZEV betriebenen Anlagen verbinden Verwalter die Prognose. Teilnehmer verbinden sie für einen
-Zähler, den sie halten; Dachflächen und Standort trägt die Verwaltung ein. Nach dem Verbinden wird
+Zähler, der ihnen persönlich zugewiesen ist. Dachflächen und Standort trägt die Verwaltung ein. Nach dem Verbinden wird
 die Prognose stündlich abgerufen. **Morgen** erscheint auf der Seite, sobald es dafür eine Prognose
 gibt.
 
@@ -508,7 +509,7 @@ einer verstummten oder fehlerhaften Quelle steht das Problem in roter Schrift. W
 Quelle, um ihre Details neben der Liste zu öffnen. Bis es eine erste Quelle gibt, zeigt der Tab nur
 eine Erklärung mit der Schaltfläche **Quelle verbinden**; Einleitung und Schaltfläche in der
 Symbolleiste kommen mit der ersten Quelle dazu. Beide sagen, wo Teilnehmer ihre eigenen Quellen
-verbinden: mit einem Link zu **Meine Messpunkte**, wenn Sie selbst einen Zähler halten und diese
+verbinden: mit einem Link zu **Meine Messpunkte**, wenn Ihnen selbst ein Zähler zugewiesen ist und diese
 Seite haben, sonst mit dem Namen der Seite.
 
 Der Tab erscheint nur, solange die Funktion Energiedaten eingeschaltet ist; ohne sie zeigen die
@@ -516,7 +517,7 @@ Einstellungen sechs Tabs. Ein leerer Tab mit Anleitung würde nicht helfen, denn
 Plattformadministration kann die Funktion einschalten (**Plattform → Einstellungen → Funktionen**).
 
 - **Eigene Quellen Ihrer Gemeinschaft.** **Quelle verbinden** fragt *Welche Daten möchten Sie
-  anzeigen?* und bietet den Netzanschlusspunkt und jeden Messpunkt an, den niemand persönlich hält
+  anzeigen?* und bietet den Netzanschlusspunkt und jeden Messpunkt an, der niemandem persönlich zugewiesen ist
   (Allgemeinstrom, ein Reservezähler). Danach sehen Sie, was sich dafür noch verbinden lässt:
   Live-Daten oder die Produktionsprognose einer solchen Anlage. Sie haben dort alle Aktionen, wie
   Teilnehmer bei ihrer eigenen Quelle.
@@ -524,7 +525,7 @@ Plattformadministration kann die Funktion einschalten (**Plattform → Einstellu
   wieder einschalten), **ihre Daten löschen** oder sie **entfernen**. Die Verbindung testen, den
   Schlüssel ersetzen oder ein neues Push-Token ausstellen können Sie nicht. Über die API können
   Verwalter die Quelle auch trennen. Dies löscht den gespeicherten Schlüssel oder das Token und
-  behält die Messwerte. Halten Sie den Zähler selbst, verweisen die Details auf **Meine
+  behält die Messwerte. Ist Ihnen der Zähler selbst zugewiesen, verweisen die Details auf **Meine
   Messpunkte**.
 - **Einsicht-Rollen** sehen Liste und Zustand, ohne Aktionen.
 
@@ -549,11 +550,12 @@ löschen oder eine Quelle separat entfernen. Der Zähler und seine frühere Zuwe
 ## Fehlerbehebung
 
 **Bei meinem Messpunkt fehlt die Schaltfläche «Verbinden».** Die Funktion ist ausgeschaltet, oder
-Sie halten den Messpunkt nicht persönlich (ein Anteil an einem Gemeinschaftszähler zählt nicht). Für **Live**-Daten
-genügt das. Für den **Verlauf** (Produktion und Autarkie) muss der Zähler zusätzlich mit *Erzeugung
+der Messpunkt ist Ihnen nicht persönlich zugewiesen. Ein Anteil an einem Gemeinschaftszähler zählt
+nicht als persönliche Zuweisung. Für **Live**-Daten genügt die persönliche Zuweisung. Für den
+**Verlauf** (Produktion und Autarkie) muss der Zähler zusätzlich mit *Erzeugung
 hinter dem Zähler* markiert sein. Diese Markierung können nur Verwalter setzen; wenden Sie sich an
-sie (**Meine Messpunkte** weist unter den Zählern ebenfalls darauf hin). Einen Zähler, den niemand
-persönlich hält, verbindet die Verwaltung in den **Einstellungen** auf dem Tab **Energiedaten**.
+sie (**Meine Messpunkte** weist unter den Zählern ebenfalls darauf hin). Einen Zähler, der niemandem
+persönlich zugewiesen ist, verbindet die Verwaltung in den **Einstellungen** auf dem Tab **Energiedaten**.
 
 **Der Schlüssel wird beim Verbinden nicht akzeptiert.** Der Schlüssel oder die Solar-Manager-ID ist
 falsch. Gemeint ist die ID Ihrer Installation, nicht Ihr Anmeldename.
