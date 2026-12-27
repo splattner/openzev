@@ -72,6 +72,7 @@ class PublicInvoiceAccessTests(PublicInvoiceTestCase):
         resp = self._get()
 
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Cache-Control"], "private, no-store")
         self.assertEqual(resp.json()["invoice_number"], self.invoice.invoice_number)
         self.assertEqual(resp.json()["total_chf"], "238.87")
 
@@ -115,6 +116,7 @@ class PublicInvoiceAccessTests(PublicInvoiceTestCase):
         self.zev.save()
         resp = self._get(url=PUBLIC_PDF_URL)
         self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp["Cache-Control"], "private, no-store")
 
     def test_no_session_is_created(self):
         """The endpoint authenticates nobody; it resolves a bearer to one row."""
@@ -315,6 +317,7 @@ class PublicInvoicePdfTests(PublicInvoiceTestCase):
             with self.subTest(url=url):
                 response = client.get(url, params)
                 self.assertEqual(response.status_code, 200)
+                self.assertEqual(response["Cache-Control"], "private, no-store")
                 self.assertEqual(response["Content-Type"], "application/pdf")
                 self.assertEqual(response["Content-Disposition"], 'inline; filename="INV\\"_old.pdf"')
                 self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.7\n")

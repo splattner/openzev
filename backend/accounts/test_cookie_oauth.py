@@ -27,6 +27,7 @@ def test_token_refresh_requires_refresh_cookie():
     response = client.post("/api/v1/auth/token/refresh/")
 
     assert response.status_code == 401
+    assert response["Cache-Control"] == "private, no-store"
     assert response.data["detail"] == "Refresh token not found."
 
 
@@ -39,6 +40,7 @@ def test_token_refresh_sets_cookies_without_returning_tokens():
     response = client.post("/api/v1/auth/token/refresh/")
 
     assert response.status_code == 200
+    assert response["Cache-Control"] == "private, no-store"
     assert response.data == {"detail": "Token refreshed."}
     assert "openzev_access" in response.cookies
     assert "openzev_refresh" in response.cookies
@@ -81,6 +83,7 @@ def test_oauth_token_exchange_sets_cookies_and_consumes_code_once():
     response = client.post("/api/v1/auth/oauth/token-exchange/", {"code": exchange_code.code}, format="json")
 
     assert response.status_code == 200
+    assert response["Cache-Control"] == "private, no-store"
     assert response.data == {"detail": "Login successful."}
     assert "openzev_access" in response.cookies
     assert "openzev_refresh" in response.cookies
@@ -118,6 +121,7 @@ def test_oauth_exchange_can_retry_after_sign_in_audit_failure():
     audit.assert_called_once()
     assert audit.call_args.kwargs["action_type"] == "auth.login"
     assert failed.status_code == 500
+    assert failed["Cache-Control"] == "private, no-store"
     assert "openzev_access" not in failed.cookies
     assert "openzev_refresh" not in failed.cookies
     user.refresh_from_db()

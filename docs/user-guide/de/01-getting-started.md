@@ -357,6 +357,13 @@ nicht wiederherstellen, die nginx verworfen hat; siehe die
 [Proxy-Referenz](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies), bevor Sie diese
 Topologie ändern.
 
+Leiten Sie den HTTP-Header `Cache-Control: private, no-store` von openZEV unverändert weiter.
+Falls Ihr Proxy oder CDN Antworten zwischenspeichert, nehmen Sie die API (`/api/`), den optionalen
+Admin-Bereich (`/admin/`) und Seiten mit Token vom Caching aus. Das gilt auch für Weiterleitungen
+und Fehlerantworten. Ignorieren Sie bei `/i/`, `/join/`, `/signin/`, `/verify-email`,
+`/reset-password`, `/confirm-email-change` und `/oauth/callback` die Gross- und Kleinschreibung.
+Dateien mit einem Hash im Namen unter `/assets/` können Sie weiterhin ein Jahr lang zwischenspeichern.
+
 > **Medien privat halten.** Die mitgelieferte Produktivkonfiguration liefert `/media/` nicht aus.
 > Eigene Proxys und Speicher müssen ebenfalls den direkten Zugriff auf Rechnungsdateien und
 > Export-ZIPs verhindern. openZEV stellt Downloads über die API bereit. Ein gültiger
@@ -372,6 +379,8 @@ Siehe [Erstes Admin-Konto anlegen](#erstes-admin-konto-anlegen) weiter unten.
 Prüfen Sie vor einem Upgrade die [Einstellungen für ausgehende Proxys](#ausgehende-proxys) und
 bewahren Sie eine
 [geprüfte Sicherung für ein Rollback](18-backups.md#upgrade-und-rückkehr-zur-früheren-version) auf.
+Falls Sie einen gemeinsamen HTTP-Cache verwenden, aktivieren Sie vor dem Upgrade die
+[Ausnahmen für private Antworten](#4-https-vorschalten).
 
 **Der Produktivbetrieb erfordert PostgreSQL.** Setzen Sie bei `DEBUG=False` `DATABASE_URL` vor dem
 Upgrade auf eine `postgres://`- oder `postgresql://`-URL. Compose setzt dies automatisch. Bei Helm
@@ -402,6 +411,9 @@ erneut.
   docker compose pull
   docker compose up -d
   ```
+
+Falls Ihr Proxy oder CDN private Antworten zwischengespeichert hat, löschen Sie diese aus dem
+Cache, sobald alle alten Backend- und nginx-Instanzen gestoppt sind.
 
 **Wenn Sie eine eigene Kopie der Compose-Datei pflegen**, aktualisiert `OPENZEV_VERSION` nur die
 Images. Übernehmen Sie diese Einstellungen aus der `docker-compose.yml` des neuen Releases und

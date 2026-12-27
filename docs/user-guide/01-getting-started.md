@@ -361,6 +361,13 @@ boundary: users share its audit address and per-IP throttle bucket. Increasing
 [proxy reference](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
 before changing this topology.
 
+Preserve openZEV's `Cache-Control: private, no-store` header. If your proxy or
+CDN caches responses, bypass the cache for the API (`/api/`), the optional
+admin site (`/admin/`) and token pages, including redirects and errors.
+Match token pages case-insensitively (`/i/`, `/join/`, `/signin/`, `/verify-email`,
+`/reset-password`, `/confirm-email-change` and `/oauth/callback`).
+Fingerprinted files under `/assets/` can still be cached for a year.
+
 > **Keep media private.** The supplied production configuration does not serve
 > `/media/`. Custom proxies and storage must also prevent direct access to
 > invoice files and export ZIPs. openZEV serves downloads through the API.
@@ -375,6 +382,8 @@ See [Creating the first admin account](#creating-the-first-admin-account) below.
 
 Before upgrading, check [outbound proxy settings](#outbound-proxies) and
 retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back).
+If you use a shared HTTP cache, enable the [cache bypass rules](#4-put-https-in-front-of-it)
+before starting the upgrade.
 
 **Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
@@ -403,6 +412,9 @@ inbox and notify them. The check never emails the invoice again.
   docker compose pull
   docker compose up -d
   ```
+
+If your proxy or CDN cached private responses, purge them once all old
+backend and nginx instances have stopped.
 
 **If you maintain your own copy of the compose file**, `OPENZEV_VERSION` updates
 only the images. Take these settings over from the new release's

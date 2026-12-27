@@ -1,5 +1,21 @@
-"""HTTP response helpers shared by download endpoints."""
+"""Shared HTTP response policy and download helpers."""
 from django.utils.http import content_disposition_header
+
+
+def private_response_cache(get_response):
+    """Protect the whole API, optional admin and development media, even before authentication."""
+
+    def middleware(request):
+        response = get_response(request)
+        first_segment = request.path_info.lstrip("/").partition("/")[0]
+        if first_segment in {"api", "admin", "media"}:
+            # Merging could retain must-understand, which can override no-store.
+            response["Cache-Control"] = "private, no-store"
+            for header in ("Expires", "CDN-Cache-Control", "Surrogate-Control", "X-Accel-Expires"):
+                del response[header]
+        return response
+
+    return middleware
 
 
 def sanitize_filename(filename: str) -> str:

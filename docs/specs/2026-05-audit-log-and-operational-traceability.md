@@ -435,7 +435,10 @@ metadata:
 | `request.audit_user_agent` | Request header, truncated to 500 chars before save |
 | `request.audit_source` | `api`; overridden per request by `ApiKeyAuthentication` (`api_key`), `McpApiKeyAuthentication` and MCP sub-requests (`mcp`) |
 
-The middleware runs first and never persists events. It also binds the
+`AuditRequestContextMiddleware` runs immediately inside the
+[response cache middleware](2026-09-production-hardening.md#http-response-caching)
+and before `SecurityMiddleware`, so redirects retain audit context.
+It never persists events. It also binds the
 [operational log context](2026-09-observability-logging-and-metrics.md)
 until the response or exception. Operational logs fingerprint client request
 IDs and preserve server-generated UUIDs. Audit keeps the original validated

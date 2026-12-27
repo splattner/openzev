@@ -46,7 +46,7 @@ and billing. Personal solar history stays in statistics.
 Under `/api/v1/metering/readings/`, GET `savings/` and `managed-savings/`
 validate `SavingsParams` (400 on invalid inputs). The route determines the
 access check. Return `SavingsEstimateSerializer` data with HTTP 200 and
-`Cache-Control: no-store`. Dates are ISO calendar dates in Swiss civil time.
+`Cache-Control: private, no-store`. Dates are ISO calendar dates in Swiss civil time.
 
 | Query parameter | Constraint |
 | --- | --- |
