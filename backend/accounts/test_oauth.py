@@ -463,13 +463,16 @@ class OAuthPkceTests(OAuthTestCase):
                 self.assertFalse(OAuthState.objects.exists())
                 self.provider.save()
 
-    def test_expired_or_rekeyed_transaction_never_reconstructs_a_verifier(self):
+    @patch("accounts.views_oauth._open_oauth_json")
+    def test_expired_or_rekeyed_transaction_never_reconstructs_a_verifier(self, provider):
         auth(self.client, make_user("pkce_expiry"))
         for flow in ("login", "link"):
             with self.subTest(flow=flow):
                 _, params = self.initiate(flow)
-                OAuthState.objects.update(created_at=timezone.now() - OAuthState.TTL)
-                with patch("accounts.views_oauth._pkce_verifier") as derive:
+                started = OAuthState.objects.get().created_at
+                with patch("accounts.models.timezone") as clock, patch("accounts.views_oauth._pkce_verifier") as derive:
+                    # The attempt is still valid at lookup but expires while the DELETE waits.
+                    clock.now.side_effect = lambda: started if OAuthState.objects.exists() else started + OAuthState.TTL
                     result = self.callback(state=params["state"][0], code="expired")
                 self.assertEqual(result.url, f"{FRONTEND}/login?oauth_error=state_expired")
                 derive.assert_not_called()
@@ -479,6 +482,7 @@ class OAuthPkceTests(OAuthTestCase):
                 self.assertEqual(result.url, f"{FRONTEND}/login?oauth_error=invalid_state")
                 derive.assert_not_called()
                 self.assertFalse(OAuthState.objects.exists())
+                provider.assert_not_called()
 
 
 class OAuthStateBindingTests(OAuthTestCase):
@@ -803,10 +807,19 @@ class CallbackGuardTests(OAuthTestCase):
 
     def test_state_from_a_different_provider_is_rejected(self):
         other = make_provider("other-idp")
-        OAuthState.objects.create(state="cross", provider=other)
+        state = self.start_state("cross")
 
-        self.assertEqual(self.callback(code="c", state="cross").url,
-                         f"{FRONTEND}/login?oauth_error=invalid_state")
+        with patch("accounts.views_oauth._exchange_code_for_tokens") as exchange:
+            wrong = self.client.get(f"/api/v1/auth/oauth/callback/{other.name}/", {"code": "c", "state": state.state})
+        self.assertEqual(wrong.url, f"{FRONTEND}/login?oauth_error=invalid_state")
+        exchange.assert_not_called()
+        self.assertTrue(OAuthState.objects.filter(pk=state.pk).exists())
+        with fake_provider_http({"access_token": "at"}, {
+            "sub": "cross", "email": "cross@example.com", "email_verified": True,
+        }):
+            correct = self.callback(code="c", state=state.state)
+        self.assertTrue(correct.url.startswith(f"{FRONTEND}/oauth/callback?code="))
+        self.assertEqual(SocialAccount.objects.get().provider, self.provider)
 
     def test_expired_state_is_rejected_and_consumed(self):
         state = self.start_state("stale")
