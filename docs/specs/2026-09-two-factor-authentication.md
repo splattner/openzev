@@ -136,8 +136,19 @@ duplicate-secret handling is not worth the surface.
 
 - `secret` (property) → `str`: decrypts `secret_encrypted` via `MultiFernet.decrypt`. Raises an
   `MfaCryptoError` (§4.5) when it cannot be read.
-- `check_code(code: str) -> (bool, reason | None)`: verifies a code for sign-in and enrolment, one step
-  early or late (`TOTP_VALID_WINDOW`). The matched step must be **strictly greater** than
+- `check_code(code: str) -> (bool, reason | None)` reads server time after locking the device for
+  sign-in or enrolment. Accept the current 30-second step and, during its first five seconds
+  (`TOTP_ROLLOVER_GRACE_SECONDS`), the previous step. Never accept the next step early.
+  This allows a slightly slow phone or a submission in flight at rollover, within the delay
+  guidance in [RFC 6238 §5.2](https://www.rfc-editor.org/rfc/rfc6238#section-5.2).
+  The five seconds are a local policy choice. A fast phone can show a code before
+  the server accepts it. Synchronise both clocks and retry after the step starts
+  on the server ([RFC 6238 §6](https://www.rfc-editor.org/rfc/rfc6238#section-6)).
+  Invalid-code messages for app setup and sign-in suggest automatic time on
+  the phone without reporting whether the verifier detected clock drift.
+  The maximum acceptance window is 35 seconds, an explicit exception to the strict 30-second
+  limit in [ASVS 5.0.0 §6.5.5](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x15-V6-Authentication.md).
+  The matched step must be **strictly greater** than
   `last_used_step`, which is written in the same transaction under `SELECT … FOR UPDATE` — so a code
   cannot be replayed inside its own validity window. This mirrors the row-locking approach
   taken for invoice transitions (`2026-03-invoice-lifecycle-and-communication.md` §5.3).
@@ -190,20 +201,51 @@ never exposed.
 | `id` | `UUIDField` | `uuid4` | Primary key |
 | `user` | `ForeignKey(User, CASCADE)` | — | `related_name="mfa_recovery_codes"` |
 | `from_participant_link` | `BooleanField` | `False` | Non-editable issuance origin; onboarding spec §4 |
-| `code_hash` | `CharField(64)` | — | SHA-256 hex of the code |
+| `slot` | `PositiveSmallIntegerField` | — | Non-editable. Unique per user when positive (`unique_user_recovery_slot`). Zero identifies migrated codes |
+| `code_hash` | `CharField(128)` | — | Non-editable Django password encoding. Cleared on consumption |
 | `used_at` | `DateTimeField` | `null` | Single use |
 | `created_at` | `DateTimeField` | `auto_now_add` | |
 
-**Format.** Ten codes per issue, each `secrets.token_hex(5)` → 10 hex characters, displayed
-grouped as `a1b2c-3d4e5`. Shown **once**, at confirmation or regeneration.
+**Format and storage.** Issue ten codes. Each starts with its public two-digit slot
+(`01`–`10`) followed by `secrets.token_hex(9)` (72 random bits). Display four groups of
+five, e.g. `01abc-12345-def67-89abc`. Hash the full ungrouped lowercase string with
+Django `make_password`, which supplies a fresh salt for each code and encodes the algorithm
+and work factor (PBKDF2-SHA256 by default). Keep the configured verifier for outstanding
+codes when changing hashers. This follows [ASVS §6.5.2](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x15-V6-Authentication.md)
+and the storage and minimum randomness rules in [NIST SP 800-63B-4 §§3.1.2 and 4.2.1.1](https://pages.nist.gov/800-63-4/sp800-63b.html).
+The 256-bit API key secret keeps its separate SHA-256 verifier.
 
-**Hashing.** SHA-256, not a password hasher — the same argument `accounts/api_keys.py` already
-documents for API keys: the code is 40 bits from `secrets`, not a human-chosen password, so
-there is nothing for an attacker to guess and no iteration count changes that. Reuse
-`api_keys.hash_secret` / `verify_secret` rather than adding a second hashing path.
+**Verification.** `verify_mfa_code` rejects inputs longer than 64 characters, trims outer
+whitespace, removes hyphens and spaces and lowercases the input. Six ASCII digits select
+TOTP. A numbered code selects one unused row by account and slot for `check_password`.
+For a ten-hex-character legacy code, check its SHA-256 hex digest against up to ten
+unused slot-zero password encodings. Only old printouts need this scan. Never store a
+fast lookup digest. The per-account challenge throttle applies to both formats.
 
-**Regeneration** deletes all existing rows for the user and issues ten new ones, so an old
-printout stops working.
+**Single use and replacement.** Challenge completion holds the user lock and locks the
+candidate rows. A conditional update sets `used_at` and clears `code_hash` in the same
+transaction as session issuance and audit. Regeneration replaces the whole set atomically
+under the user lock. A failed replacement leaves the old set usable. Admin reset uses
+that lock through factor and code deletion, session revocation and audit. TOTP confirmation,
+passkey registration, regeneration and admin reset queue security notices after commit.
+Setup secrets and code lists use `Cache-Control: no-store`. Only first enrolment and
+explicit regeneration return codes. Using one reduces the remaining count without sending
+or automatically replacing a code.
+
+**Upgrade and rollback.** Stop old writers and take a protected backup before running
+`migrate`. `accounts.0033_recovery_code_slots` follows `0032_appsettings_map_and_privacy`,
+widens the hash field and assigns slot zero to existing rows only. Old binaries cannot
+insert rows without the new required field. `0034_wrap_recovery_codes` follows 0033.
+It clears spent hashes and [wraps](https://docs.djangoproject.com/en/6.0/topics/auth/passwords/#password-upgrading-without-requiring-a-login)
+each unused digest with `make_password`, preserving identifiers, ownership, origin and
+timestamps. Allow one password hash per unused row before serving traffic. This migration
+commits per row and skips Django encodings on restart. Rerun `migrate` after interruption.
+Wrapping cannot increase the original 40 bits or protect old backups. Encourage people to
+regenerate. Downgrading past 0033 is blocked while numbered or wrapped codes exist.
+Restore a pre-upgrade backup on its matching release for rollback. Reconcile later changes
+and regenerate codes used or retired since the snapshot before reopening access.
+When integrating another accounts branch based on 0032, add a merge migration depending
+on both leaves. This branch needs no sibling migration to run.
 
 First-factor recovery codes inherit enrollment origin; explicit regeneration
 uses the caller's session. TOTP setup/confirmation uses sticky OR semantics.
@@ -356,8 +398,8 @@ is bound to the initiating session and deadline. Overdue enrolment permits
 |---|---|---|---|
 | `me/mfa/` | GET | `IsAuthenticated` | `{totp: {...}\|null, passkeys: [...], recovery_codes_remaining: int, required: bool, grace_until: date\|null}` |
 | `me/mfa/totp/` | POST | `IsAuthenticated` | Begin enrolment. Creates an **unconfirmed** device, returns `{provisioning_uri, secret, qr_svg}`. Replaces any existing unconfirmed device |
-| `me/mfa/totp/confirm/` | POST | `IsAuthenticated` | `{code}` → sets `confirmed_at`, issues ten recovery codes, returns them **once** |
-| `me/mfa/totp/` | DELETE | `IsAuthenticated` | Removes the device **and its recovery codes**, audited as `auth.mfa.removed`. Refused with `409` if the policy requires a factor from this user and no other factor (a passkey) would remain |
+| `me/mfa/totp/confirm/` | POST | `IsAuthenticated` | `{code}` → sets `confirmed_at`, returns ten recovery codes **once** if this is the first factor |
+| `me/mfa/totp/` | DELETE | `IsAuthenticated` | Removes the device and, if no factor remains, the recovery codes. Audited as `auth.mfa.removed`. Refused with `409` if the policy requires a factor from this user and no other factor (a passkey) would remain |
 | `me/mfa/recovery-codes/` | POST | `IsAuthenticated` | Regenerates all ten, returns them once |
 | `me/passkeys/` | GET | `IsAuthenticated` | List (`WebAuthnCredentialSerializer`) |
 | `me/passkeys/register/begin/` | POST | `IsAuthenticated` | `PublicKeyCredentialCreationOptions`; `residentKey: "preferred"`, `userVerification: "required"` (ADR 0020) |
@@ -446,9 +488,10 @@ New scope in `accounts/throttling.py` and `DEFAULT_THROTTLE_RATES`:
 | Scope | Default | Keyed on | Purpose |
 |---|---|---|---|
 | `auth_mfa` | `10/hour` | The **user PK** from the challenge token | Independent second-factor budget. A correct password clears the [submitted name and account delays](2026-03-community-and-access.md#password-sign-in-limits), even when it issues a new challenge. |
+| `mfa_setup` | `10/hour` | Authenticated user PK | Limit the cost of hashing ten credentials. All requests to TOTP confirmation, passkey registration completion and code regeneration share this limit, separate from sign-in |
 | `auth_passkey` | `30/hour` | Source IP | Bounds assertion-verification cost |
 
-*Both scopes are overridable (`AUTH_MFA_THROTTLE_RATE`, `AUTH_PASSKEY_THROTTLE_RATE`). `auth_passkey` covers `begin` and `complete` together, so 30/hour is about fifteen sign-ins per IP. A challenge token that cannot be resolved falls back to per-IP keying.*
+*The overrides are `AUTH_MFA_THROTTLE_RATE`, `MFA_SETUP_THROTTLE_RATE` and `AUTH_PASSKEY_THROTTLE_RATE`. `auth_passkey` covers `begin` and `complete` together, so 30/hour is about fifteen sign-ins per IP. A challenge token that cannot be resolved falls back to per-IP keying.*
 
 `AuthMfaThrottle` keying on the account rather than the IP is the point: credential stuffing
 spread across a botnet is invisible to a per-IP budget.
@@ -570,7 +613,8 @@ The **Security** tab's two-factor card contains:
   user saved stop working immediately (`ConfirmDialog`, `account.mfa.regenerateConfirmTitle` /
   `regenerateConfirmMessage`; the page owns it through `TwoFactorSection`'s `onRegenerateCodes`), and a one-time display at the top of
   the section (`RecoveryCodesNotice`, the shared `SecretReveal`) with copy and download actions and a
-  warning that the codes will not be shown again. **Saved, remove** clears them from the page.
+  warning that the codes will not be shown again. The controls wrap below the list when
+  space is tight. **Saved, remove** clears the codes from the page.
 - Queries: `useQuery({ queryKey: queryKeys.auth.mfa(), queryFn: fetchMfaStatus })`. Every
   mutation invalidates `queryKeys.auth.mfa()`.
 
@@ -933,6 +977,14 @@ user-facing text, per AGENTS.md.
 ---
 
 ## 9. Test plan
+
+**Current recovery coverage.** `accounts/test_mfa_models.py` has nine device tests
+including both rollover boundaries and four recovery tests for salted storage, bounded
+verification, key rotation, ownership and replacement rollback. `accounts/test_recovery_codes.py`
+covers interrupted migration and downgrade protection (one test), throttling, rollback and
+legacy replacement (three), and PostgreSQL races between two logins, rotation and login, and
+rotation and admin reset (three). The enrolment, passkey and notification suites check
+one-time delivery, cache headers, link sign-in and post-commit notices.
 
 **As shipped in PR 1**, ahead of the API-level tests below (which need the enrolment/login
 endpoints landing in PR 2): `accounts/test_mfa_crypto.py` carries the spec's own

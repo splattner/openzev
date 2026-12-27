@@ -137,6 +137,12 @@ class AuthEmailChangeThrottle(AccountRateThrottle):
     scope = "auth_email_change"
 
 
+class MfaSetupThrottle(AccountRateThrottle):
+    """Share an account budget across the three routes that can hash a set of ten codes."""
+
+    scope = "mfa_setup"
+
+
 class AuthMfaThrottle(InstrumentedRateThrottle):
     """Limit MFA attempts per account. Use the client IP when the challenge cannot be resolved."""
 

@@ -302,16 +302,14 @@ class EmailVerificationToken(models.Model):
         return timezone.now() < self.created_at + self.LIFETIMES[self.purpose]
 
 
-MAGIC_LINK_LIFETIME = timedelta(minutes=15)
+MAGIC_LINK_LIFETIME = timedelta(minutes=10)
 
 
 class MagicLinkToken(models.Model):
     """A one-time, short-lived token that mints a session.
 
-    Shaped after :class:`EmailVerificationToken`, which already does one-time
-    email-borne authentication. It differs in lifetime: 15 minutes rather than
-    24 hours, because this one *is* the login rather than a confirmation of an
-    address, and because the holder asked for it seconds before it arrived.
+    The participant requests this sign-in link from an invoice. Its ten
+    minutes run from issue, including mail delivery time.
     """
 
     user = models.ForeignKey(
@@ -333,10 +331,9 @@ class MagicLinkToken(models.Model):
         return timezone.now() < self.created_at + MAGIC_LINK_LIFETIME
 
 
-# TOTP codes are accepted one step early or late (±30s at the default 30s
-# interval), to absorb clock drift between the server and the user's phone
-# without widening the replay window by more than that.
-TOTP_VALID_WINDOW = 1
+# Allow a code typed just before rollover to arrive a few seconds late
+# (RFC 6238 §5.2). Never accept a future step. See the MFA spec §4.1.
+TOTP_ROLLOVER_GRACE_SECONDS = 5
 
 
 class TotpDevice(models.Model):
@@ -357,7 +354,7 @@ class TotpDevice(models.Model):
     # protected.
     confirmed_at = models.DateTimeField(null=True, blank=True)
     # The absolute TOTP step last accepted, so a valid code cannot be replayed
-    # a second time inside its own skew window. Null until the first accepted
+    # a second time during its acceptance window. Null until the first accepted
     # code. See ``verify()``.
     last_used_step = models.BigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -382,24 +379,22 @@ class TotpDevice(models.Model):
     def is_active(self) -> bool:
         return self.confirmed_at is not None
 
-    def _matching_step(self, code: str, *, valid_window: int = TOTP_VALID_WINDOW) -> int | None:
-        """The absolute TOTP step ``code`` matches within the skew window, or
-        ``None``. Checked step-by-step rather than via ``pyotp.TOTP.verify()``
-        because replay protection needs to know *which* step matched, not
-        merely whether some step in the window did."""
+    def _matching_step(self, code: str) -> int | None:
+        """Identify the exact step for the replay guard, using server time."""
         totp = pyotp.TOTP(self.secret)
         now = timezone.now()
-        base_step = totp.timecode(now)
-        for offset in range(-valid_window, valid_window + 1):
-            if strings_equal(str(code), str(totp.at(now, counter_offset=offset))):
-                return base_step + offset
+        if strings_equal(code, totp.at(now)):
+            return totp.timecode(now)
+        if now.timestamp() % totp.interval < TOTP_ROLLOVER_GRACE_SECONDS:
+            if strings_equal(code, totp.at(now, counter_offset=-1)):
+                return totp.timecode(now) - 1
         return None
 
     def check_code(self, code: str) -> tuple[bool, str | None]:
         """Verify a TOTP code and record its step to prevent replay.
 
         Returns ``(True, None)`` on success, or ``(False, reason)`` with
-        ``reason`` one of ``"invalid_code"`` (no step in the skew window
+        ``reason`` one of ``"invalid_code"`` (no accepted step
         matched), ``"replayed_code"`` (a step matched, but it was already
         accepted) or one of ``mfa_crypto.KEY_FAILURE_REASONS`` (the secret
         cannot be read, so the code was not checked) — the distinction the
@@ -410,17 +405,19 @@ class TotpDevice(models.Model):
         ``2026-03-invoice-lifecycle-and-communication.md`` §5.3): two
         concurrent submissions of the same still-valid code must not both
         succeed, and a code already accepted once must not be accepted again
-        even though it remains within its skew window for a few more seconds.
+        even though it remains within its acceptance window for a few more seconds.
         """
-        try:
-            matched_step = self._matching_step(code)
-        except mfa_crypto.MfaCryptoError as exc:
-            logger.error(Event.TOTP_SECRET_UNREADABLE, extra={"error_code": exc.reason})
-            return False, exc.reason
-        if matched_step is None:
-            return False, "invalid_code"
         with transaction.atomic():
-            locked = TotpDevice.objects.select_for_update().get(pk=self.pk)
+            locked = TotpDevice.objects.select_for_update().filter(pk=self.pk).first()
+            if locked is None:
+                return False, "invalid_code"
+            try:
+                matched_step = locked._matching_step(code)
+            except mfa_crypto.MfaCryptoError as exc:
+                logger.error(Event.TOTP_SECRET_UNREADABLE, extra={"error_code": exc.reason})
+                return False, exc.reason
+            if matched_step is None:
+                return False, "invalid_code"
             if locked.last_used_step is not None and matched_step <= locked.last_used_step:
                 return False, "replayed_code"
             locked.last_used_step = matched_step
@@ -435,23 +432,25 @@ class TotpDevice(models.Model):
 
 
 class MfaRecoveryCode(models.Model):
-    """A single-use fallback credential, issued ten at a time.
-
-    Hashed the same way ``ApiKey``/``ApiKey``-adjacent secrets are — SHA-256,
-    not a password hasher. ``api_keys.hash_secret`` already documents why:
-    the code is generated by ``secrets``, not chosen by a human, so there is
-    nothing for an attacker to guess and no iteration count changes that.
-    """
+    """One of ten single-use credentials. Only the slot is public."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="mfa_recovery_codes")
     from_participant_link = models.BooleanField(default=False, editable=False)
-    code_hash = models.CharField(max_length=64)
+    # 1–10 select one salted password hash. Old printouts have no number
+    # (slot 0) and their original digests are wrapped by the migration.
+    slot = models.PositiveSmallIntegerField(editable=False)
+    code_hash = models.CharField(max_length=128, editable=False)
     used_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "slot"], condition=models.Q(slot__gt=0), name="unique_user_recovery_slot",
+            ),
+        ]
 
     def __str__(self):
         return f"Recovery code for {self.user} ({'used' if self.used_at else 'unused'})"

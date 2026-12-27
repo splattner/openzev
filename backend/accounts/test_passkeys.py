@@ -74,6 +74,7 @@ class PasskeyRegistrationTests(TestCase):
         second = register_passkey(self.client, SoftAuthenticator(), name="Second")
 
         self.assertEqual(len(first.data["recovery_codes"]), 10)
+        self.assertIn("no-store", first["Cache-Control"])
         self.assertEqual(second.data["recovery_codes"], [])
         self.assertEqual(MfaRecoveryCode.objects.filter(user=self.user).count(), 10)
 
@@ -439,6 +440,15 @@ class PasskeyGatesThePasswordRouteTests(TestCase):
         self.assertTrue(resp.data["mfa_required"])
         self.assertEqual(resp.data["methods"], ["recovery_code"])
         self.assertNotIn("openzev_access", resp.cookies)
+
+        completed = self.client.post("/api/v1/auth/token/mfa/", {
+            "mfa_token": resp.data["mfa_token"], "code": self.recovery_codes[0],
+        }, format="json")
+        self.assertEqual(completed.status_code, 200)
+        self.assertIn("openzev_access", completed.cookies)
+        login = AuditEvent.objects.get(action_type="auth.login")
+        self.assertEqual(login.metadata_json["first_factor"], "invoice_link")
+        self.assertEqual(login.metadata_json["second_factor"], "recovery_code")
 
     def test_removing_the_last_passkey_restores_password_only_login(self):
         owner = APIClient()

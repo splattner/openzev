@@ -6,7 +6,7 @@ only the invoice the reader is holding — so the suite spends most of its effor
 asserting the response stays that narrow and that every failure is
 indistinguishable from every other.
 """
-from datetime import date, datetime, timezone as dt_timezone
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from io import BytesIO
 from unittest.mock import patch
@@ -741,17 +741,16 @@ class MagicLinkTests(PublicInvoiceTestCase):
                 self.assertEqual(response.json(), {"detail": "This sign-in link has expired or already been used."})
 
     def test_expired_link_is_rejected(self):
-        from accounts.models import MAGIC_LINK_LIFETIME, MagicLinkToken
-
         self._request()
         link = self._link_token()
-        MagicLinkToken.objects.filter(pk=link.pk).update(
-            created_at=timezone.now() - MAGIC_LINK_LIFETIME * 2
-        )
-
-        resp = self.client.post(self.CONSUME_URL, {"token": delivered_token(link)}, format="json")
+        deadline = link.created_at + timedelta(minutes=10)
+        with patch("accounts.models.timezone.now", return_value=deadline - timedelta(microseconds=1)):
+            self.assertTrue(link.is_valid())
+        with patch("accounts.models.timezone.now", return_value=deadline):
+            resp = self.client.post(self.CONSUME_URL, {"token": delivered_token(link)}, format="json")
 
         self.assertEqual(resp.status_code, 400)
+        self.assertNotIn("openzev_access", resp.cookies)
 
     def test_a_new_request_supersedes_the_previous_link(self):
         """Two taps must not leave a spare key in the inbox."""
@@ -842,6 +841,8 @@ class MagicLinkTemplateTests(PublicInvoiceTestCase):
 
     def test_the_default_is_sent_in_the_zevs_invoice_language(self):
         """The mail lands seconds after a document written in this language."""
+        from .field_catalog import build_sample_magic_link_email_context
+
         self.zev.invoice_language = "it"
         self.zev.save()
 
@@ -849,6 +850,8 @@ class MagicLinkTemplateTests(PublicInvoiceTestCase):
 
         self.assertIn("link di accesso", self._sent().subject)
         self.assertIn("Buongiorno", self._sent().body)
+        self.assertIn("10 minuti", self._sent().body)
+        self.assertEqual(build_sample_magic_link_email_context()["valid_minutes"], 10)
 
     def test_each_shipped_language_carries_the_link_placeholder(self):
         """A translation that drops {link_url} would send an unusable mail."""
@@ -910,7 +913,7 @@ class MagicLinkTemplateTests(PublicInvoiceTestCase):
             self.assertEqual(participant_name, self.participant.full_name)
             self.assertEqual(zev_name, self.zev.name)
             self.assertIn("/signin/#token=", link_url)
-            self.assertEqual(valid_minutes, "15")
+            self.assertEqual(valid_minutes, "10")
 
     def test_an_unknown_placeholder_still_sends_a_usable_link(self):
         """The regression this class exists for: never a body reading `{link_url}`."""

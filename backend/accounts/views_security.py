@@ -284,7 +284,7 @@ class PasswordResetConfirmView(APIView):
                     "onboarding_links_revoked": links_revoked, "magic_links_revoked": magic_revoked,
                 },
             )
-            transaction.on_commit(lambda: notifications.notify(locked, "password_reset", request=request))
+            notifications.notify(locked, "password_reset", request=request)
         return Response({"detail": "Password updated. Sign in with the new password."})
 
 

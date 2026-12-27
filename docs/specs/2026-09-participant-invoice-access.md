@@ -155,7 +155,10 @@ Like `EmailVerificationToken`, this token can be used only once.
 | `created_at` | `DateTimeField` | `auto_now_add` | |
 | `consumed_at` | `DateTimeField` | `null=True` | |
 
-`is_valid()` requires an unconsumed token less than **15 minutes** old.
+`is_valid()` requires an unconsumed token less than **10 minutes** old, measured
+from creation even for links already in mailboxes at upgrade. This bounds a requested
+sign-in link under [ASVS 5.0.0 §6.5.5](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x15-V6-Authentication.md).
+Email remains a sign-in method and cannot satisfy the local second-factor challenge.
 Issuing a new link consumes any earlier unconsumed links for that account.
 
 ### 4.3 `Zev.participant_invoice_access`
@@ -340,8 +343,8 @@ credentials and sessions (onboarding spec §4).
 
 | Status | When |
 |---|---|
-| 200 | Valid, unconsumed, within 15 minutes |
 | 400 | Malformed, unknown, consumed, expired, or the account now has its own login |
+| 200 | Valid, unconsumed, less than 10 minutes old |
 | 429 | Throttled |
 
 ### 5.5 Tier 1 — the charts
@@ -434,7 +437,8 @@ regenerating the PDF. A successful revocation refetches the invoice.
 **Email.** A new `EMAIL_TEMPLATE_DEFAULTS` entry `participant_magic_link`,
 overridable through the existing `EmailTemplate` admin like
 `participant_invitation`. Context: `participant_name`, `zev_name`, `link_url`,
-`valid_minutes`.
+`valid_minutes`. Both the email and field catalogue sample derive `valid_minutes`
+from `MAGIC_LINK_LIFETIME`. Update any custom text that hardcodes an older lifetime.
 
 The API served it from the start, but the admin page rendered a hardcoded
 three-tab list, so it was editable by API only until #604 — a template nobody
@@ -721,7 +725,7 @@ checks old and new QR credentials through reissue.
 | `test_consume_issues_a_session` | Auth cookies set and `auth.login` recorded with invoice-link source |
 | `test_consume_is_one_time` | Second attempt 400 |
 | `test_malformed_sign_in_tokens_are_rejected` | Non-object bodies and malformed tokens return the same 400 |
-| `test_expired_link_is_rejected` | Expired sign-in token returns 400 |
+| `test_expired_link_is_rejected` | Valid immediately before ten minutes, 400 without an access cookie at the deadline |
 | `test_the_user_is_not_trapped_in_a_password_form` | `must_change_password` false |
 | `test_consume_stamps_last_login` | `User.last_login` set after a successful consume |
 

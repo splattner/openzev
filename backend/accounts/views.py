@@ -71,7 +71,10 @@ from .cookies import (
 from .permissions import IsAdmin, SignInCsrf
 from .schema import sign_in_schema
 from .sign_in import SignInMethod, complete_sign_in, sign_in_payload
-from .throttling import AuthLoginThrottle, AuthMfaThrottle, AuthRefreshThrottle, AuthRegisterThrottle, AuthVerifyThrottle, RegistrationUnavailable
+from .throttling import (
+    AuthLoginThrottle, AuthMfaThrottle, AuthRefreshThrottle, AuthRegisterThrottle,
+    AuthVerifyThrottle, MfaSetupThrottle, RegistrationUnavailable,
+)
 from .views_impersonation import EXPIRED_IMPERSONATION
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.mixins import AuditedUpdateMixin
@@ -696,7 +699,7 @@ def _finish_password_change(request, user):
     }
     response = Response({"detail": "Password updated successfully."})
     keep_current_session(request, response, user)
-    transaction.on_commit(lambda: notifications.notify(user, "password_changed", request=request))
+    notifications.notify(user, "password_changed", request=request)
     return response, metadata
 
 
@@ -1136,7 +1139,9 @@ class TotpDeviceView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(request=None, responses={200: dict, 403: ApiErrorSerializer, 409: dict, 503: ApiErrorSerializer})
+    @extend_schema(request=None, responses={
+        200: dict, 403: ApiErrorSerializer, 409: dict, 503: ApiErrorSerializer,
+    })
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         request.user = lock_current_session(request)
@@ -1221,10 +1226,11 @@ class TotpEnrolConfirmView(APIView):
     recovery codes, returned once."""
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [MfaSetupThrottle]
 
     @extend_schema(
         request=inline_serializer("TotpConfirmRequest", fields={"code": serializers.CharField()}),
-        responses={200: dict, 400: dict, 403: ApiErrorSerializer, 503: ApiErrorSerializer},
+        responses={200: dict, 400: dict, 403: ApiErrorSerializer, 429: ApiErrorSerializer, 503: ApiErrorSerializer},
     )
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -1278,6 +1284,7 @@ class MfaRecoveryCodesView(APIView):
     Invalidates any codes issued at confirmation or a previous regeneration."""
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [MfaSetupThrottle]
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -1319,7 +1326,8 @@ class AdminMfaResetView(APIView):
 
     @transaction.atomic
     def delete(self, request, pk, *args, **kwargs):
-        # Consistent lock order even if two admins reset each other.
+        # Consistent lock order with enrolment, regeneration, MFA completion and
+        # each other, even if two admins reset each other.
         users = User.objects.locked().filter(pk__in=[pk, request.user.pk]).order_by("pk")
         target = {user.pk: user for user in users}.get(pk)
         if target is None:

@@ -113,13 +113,15 @@ class NotifyGuardTests(TestCase):
     def test_no_mail_without_an_address(self):
         user = make_user("nt_noaddr", UserRole.USER)
         user.email = ""
-        notifications.notify(user, "password_changed")
+        with self.captureOnCommitCallbacks(execute=True):
+            notifications.notify(user, "password_changed")
         self.assertEqual(mail.outbox, [])
 
     def test_no_mail_to_an_inactive_account(self):
         user = make_user("nt_inactive", UserRole.USER)
         user.is_active = False
-        notifications.notify(user, "password_changed")
+        with self.captureOnCommitCallbacks(execute=True):
+            notifications.notify(user, "password_changed")
         self.assertEqual(mail.outbox, [])
 
     def test_an_account_gone_by_send_time_gets_nothing(self):
@@ -148,14 +150,17 @@ class NotificationHookTests(TestCase):
         return self.client.post(TOTP_CONFIRM_URL, {"code": pyotp.TOTP(secret).now()})
 
     def test_enabling_an_authenticator_sends_a_notice_to_the_account(self):
-        self.assertEqual(self._enrol_totp().status_code, 200)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self._enrol_totp().status_code, 200)
+            self.assertEqual(mail.outbox, [])
         self.assertEqual(_subjects(), ["An authenticator app was added to your openZEV account"])
         self.assertEqual(mail.outbox[0].to, ["nt_user@example.com"])
         self.assertIn("From: 127.0.0.1", mail.outbox[0].body)
 
     def test_italian_request_language_survives_delivery_through_the_worker(self):
         self.client.defaults["HTTP_ACCEPT_LANGUAGE"] = "it-CH"
-        self.assertEqual(self._enrol_totp().status_code, 200)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self._enrol_totp().status_code, 200)
         self.assertIn("app di autenticazione", mail.outbox[0].subject)
         self.assertIn("Indirizzo IP: 127.0.0.1", mail.outbox[0].body)
 
@@ -166,29 +171,40 @@ class NotificationHookTests(TestCase):
     def test_removing_an_active_authenticator_sends_a_notice(self):
         code = self._enrol_totp().data["recovery_codes"][0]
         mail.outbox.clear()
-        self.assertEqual(sensitive(self.client, TOTP_DEVICE_URL, method="delete", code=code).status_code, 204)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(sensitive(self.client, TOTP_DEVICE_URL, method="delete", code=code).status_code, 204)
+            self.assertEqual(mail.outbox, [])
         self.assertEqual(_subjects(), ["The authenticator app was removed from your openZEV account"])
 
     def test_discarding_an_unconfirmed_enrolment_sends_nothing(self):
         sensitive(self.client, TOTP_DEVICE_URL)
-        self.assertEqual(sensitive(self.client, TOTP_DEVICE_URL, method="delete").status_code, 204)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(sensitive(self.client, TOTP_DEVICE_URL, method="delete").status_code, 204)
         self.assertEqual(mail.outbox, [])
 
     def test_regenerating_recovery_codes_sends_a_notice(self):
         code = self._enrol_totp().data["recovery_codes"][0]
         mail.outbox.clear()
-        self.assertEqual(sensitive(self.client, RECOVERY_CODES_URL, code=code).status_code, 200)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = sensitive(self.client, RECOVERY_CODES_URL, code=code)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(mail.outbox, [])
         self.assertEqual(_subjects(), ["New recovery codes were generated for your openZEV account"])
+        for code in response.data["recovery_codes"]:
+            self.assertNotIn(code, mail.outbox[0].body)
 
     def test_adding_and_removing_a_passkey_name_it_in_the_notice(self):
-        response = register_passkey(self.client, SoftAuthenticator(), name="Work laptop")
+        with self.captureOnCommitCallbacks(execute=True):
+            response = register_passkey(self.client, SoftAuthenticator(), name="Work laptop")
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(_subjects(), ["A passkey was added to your openZEV account"])
         self.assertIn('"Work laptop"', mail.outbox[0].body)
 
         mail.outbox.clear()
         passkey_id = response.data["passkey"]["id"]
-        self.assertEqual(sensitive(self.client, f"{PASSKEYS_URL}{passkey_id}/", method="delete").status_code, 204)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(sensitive(self.client, f"{PASSKEYS_URL}{passkey_id}/", method="delete").status_code, 204)
+            self.assertEqual(mail.outbox, [])
         self.assertEqual(_subjects(), ["A passkey was removed from your openZEV account"])
         self.assertIn('"Work laptop"', mail.outbox[0].body)
 
@@ -234,7 +250,9 @@ class AdminActionNotificationTests(TestCase):
         self.assertEqual(mail.outbox, [])
 
     def test_an_admin_signing_an_account_out_tells_it(self):
-        self.assertEqual(self.client.post(f"/api/v1/auth/users/{self.target.pk}/revoke-sessions/").status_code, 200)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.post(f"/api/v1/auth/users/{self.target.pk}/revoke-sessions/").status_code, 200)
+            self.assertEqual(mail.outbox, [])
         self.assertEqual(_subjects(), ["You were signed out of openZEV everywhere"])
         self.assertEqual(mail.outbox[0].to, ["nt_target@example.com"])
         self.assertNotIn("From:", mail.outbox[0].body)

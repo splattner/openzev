@@ -143,7 +143,8 @@ all’account. Un gestore o un amministratore può [revocare il
 link](09-invoice-management.md#link-di-accesso-per-i-partecipanti).
 
 Con **Invia il link di accesso** il partecipante può richiedere un link monouso all’indirizzo
-e-mail registrato. Se l’account [richiede un accesso
+e-mail registrato. Apra il link entro 10 minuti dalla richiesta. Se scade, ne richieda uno nuovo.
+Se l’account [richiede un accesso
 indipendente](#concedere-a-un-partecipante-un-accesso-indipendente), il titolare deve usare il
 proprio metodo di accesso.
 

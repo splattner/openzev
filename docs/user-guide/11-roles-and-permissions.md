@@ -134,6 +134,7 @@ Scanning it does not sign them in. A manager or admin can
 [revoke the link](09-invoice-management.md#participant-access-links).
 
 **Send me a sign-in link** requests a one-time link to the address on file.
+Open it within 10 minutes of your request. If it expires, request a new link.
 Accounts that [require independent sign-in](#giving-a-participant-independent-access)
 must use their own sign-in method.
 
@@ -447,8 +448,19 @@ additional check at the provider.
 If you can remove your last factor, doing so deletes the recovery codes,
 signs you out everywhere and revokes API keys and analytics tokens created after two-factor sign-in.
 
-**Regenerate codes** under **Recovery codes** asks you to confirm first: your current codes stop
-working immediately, and the new ones are shown only once.
+If a code fails just after it changes, wait a few seconds and try the code on screen.
+Use automatic time on your phone. If failures continue, ask your administrator to
+check the server clock.
+
+New recovery codes have four groups of five characters. Enter the whole code, including
+the first two digits. Hyphens are optional. Unused older codes with two groups still work.
+To replace them, select **Regenerate codes** under **Recovery codes**. Once you confirm,
+all previous codes stop working. Save the new list somewhere safe while it is on screen.
+You can only see it once.
+
+By default, you have ten attempts per hour to confirm an authenticator app, finish adding
+a passkey or regenerate recovery codes. These actions share a limit. You can still sign
+in with your existing factors while you wait.
 
 > **Note:** Adding a passkey protects your password too. Signing in with your password (or an
 > emailed link) then asks for a second step: a recovery code if you only have a passkey, or the

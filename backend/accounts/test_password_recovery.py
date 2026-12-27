@@ -1,6 +1,6 @@
 """Participant credentials survive edits; only completed link logins permit recovery."""
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import pyotp
 from cryptography.fernet import Fernet
@@ -17,6 +17,7 @@ from accounts.api_keys import generate_key
 from accounts.jwt_utils import PASSWORD_RECOVERY_CLAIM, make_jwt_for_user, password_recovery_deadline
 from accounts.models import ApiKey, AppSettings, MagicLinkToken, OAuthExchangeCode, TotpDevice, User, UserRole
 from accounts.session_revocation import revoke_sessions
+from accounts.tasks import send_security_notification
 from audit.models import AuditEvent, AuditEventSource
 from testing.factories import ParticipantFactory
 from testing.helpers import authenticate, bind_oauth_exchange, make_user
@@ -177,10 +178,13 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 data = {"new_password": "Replacement-password42!"}
                 if endpoint != INITIAL:
                     data["old_password"] = PASSWORD
-                with patch("accounts.views.notifications.notify") as notify, self.captureOnCommitCallbacks(execute=True):
+                with (
+                    patch.object(send_security_notification, "delay") as enqueue,
+                    self.captureOnCommitCallbacks(execute=True),
+                ):
                     response = self.client.post(endpoint, data)
                 self.assertEqual(response.status_code, 200, response.data)
-                notify.assert_called_once()
+                enqueue.assert_called_once_with(self.user.pk, "password_changed", ANY)
                 self.client.credentials()
                 self.assertFalse(second.onboarding_tokens.filter(revoked_at__isnull=True).exists())
                 self.assertEqual(APIClient().post(ONBOARD, {"prefix": token.prefix, "s": token.secret}, format="json").status_code, 404)
@@ -248,10 +252,10 @@ class ParticipantPasswordRecoveryTests(TestCase):
         OAuthExchangeCode.objects.create(user=self.user, code="pending-before-link-recovery")
         _, prefix, hashed_secret = generate_key()
         key = ApiKey.objects.create(user=self.user, name="existing", prefix=prefix, hashed_key=hashed_secret)
-        with patch("accounts.views.notifications.notify") as notify, self.captureOnCommitCallbacks(execute=True):
+        with patch.object(send_security_notification, "delay") as enqueue, self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(RESET, {"new_password": PASSWORD})
         self.assertEqual(response.status_code, 200, response.data)
-        notify.assert_called_once()
+        enqueue.assert_called_once_with(self.user.pk, "password_changed", ANY)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(PASSWORD))
         self.assertFalse(self.user.must_change_password)
@@ -468,8 +472,11 @@ class ParticipantPasswordRecoveryTests(TestCase):
         _, token = get_participant_onboarding_link(self.participant)
         magic = magic_links.issue(self.user)
         original_version = self.user.session_version
-        with patch("accounts.views.record_audit_event", side_effect=RuntimeError("audit unavailable")), \
-                patch("accounts.views.notifications.notify") as notify, self.captureOnCommitCallbacks(execute=True):
+        with (
+            patch("accounts.views.record_audit_event", side_effect=RuntimeError("audit unavailable")),
+            patch.object(send_security_notification, "delay") as enqueue,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
             with self.assertRaises(RuntimeError):
                 self.client.post(ME + "change-password/", {"old_password": PASSWORD, "new_password": "Replacement-new42!"})
         self.user.refresh_from_db()
@@ -480,7 +487,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
         magic.refresh_from_db()
         self.assertIsNone(token.revoked_at)
         self.assertIsNone(magic.consumed_at)
-        notify.assert_not_called()
+        enqueue.assert_not_called()
         self.assertEqual(self.client.get(ME).status_code, 200)
 
     def test_mfa_cannot_renew_challenge_revoked_between_resolution_and_lock(self):

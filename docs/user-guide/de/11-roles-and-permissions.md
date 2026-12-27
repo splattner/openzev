@@ -133,7 +133,9 @@ kann jede Person mit dem aufgedruckten QR-Code diese eine Rechnung öffnen. Das 
 nicht an. Verwaltung oder Admin können den
 [Link widerrufen](09-invoice-management.md#zugangslinks-für-teilnehmer).
 
-**Anmeldelink senden** fordert einen Einmal-Link an die hinterlegte Adresse an. Konten, die eine
+**Anmeldelink senden** fordert einen Einmal-Link an die hinterlegte Adresse an. Öffnen Sie ihn
+innerhalb von 10 Minuten nach der Anfrage. Ist er abgelaufen, fordern Sie einen neuen Link an.
+Konten, die eine
 [eigenständige Anmeldung erfordern](#einem-teilnehmer-eigenständigen-zugriff-erteilen), müssen ihre
 normale Anmeldemethode nutzen.
 
@@ -465,8 +467,20 @@ Falls Sie den letzten Faktor entfernen dürfen, werden dadurch die
 Wiederherstellungscodes gelöscht, alle Sitzungen beendet und die nach einer
 Zwei-Faktor-Anmeldung erstellten API-Schlüssel und Analyse-Tokens widerrufen.
 
-**Codes neu generieren** unter **Wiederherstellungscodes** bittet zuerst um Bestätigung: Ihre
-bisherigen Codes werden sofort ungültig, und die neuen werden nur einmal angezeigt.
+Wird ein neuer Code direkt nach dem Wechsel abgelehnt, warten Sie einige Sekunden und
+geben Sie den angezeigten Code ein. Lassen Sie die Uhrzeit auf Ihrem Telefon automatisch
+einstellen. Bei weiteren Problemen bitten Sie die Administration, die Serverzeit zu prüfen.
+
+Neue Wiederherstellungscodes bestehen aus vier Gruppen mit je fünf Zeichen. Geben Sie den
+ganzen Code einschliesslich der ersten beiden Ziffern ein. Die Bindestriche können Sie weglassen.
+Unbenutzte ältere Codes mit zwei Gruppen funktionieren weiterhin. Wählen Sie zum Ersetzen
+**Codes neu generieren** unter **Wiederherstellungscodes**. Sobald Sie bestätigen, werden alle
+bisherigen Codes ungültig. Speichern Sie die neue Liste an einem sicheren Ort. Sie wird nur
+einmal angezeigt.
+
+Standardmässig haben Sie insgesamt zehn Versuche pro Stunde, um eine Authenticator-App zu
+bestätigen, einen Passkey fertig einzurichten oder Wiederherstellungscodes neu zu generieren.
+Während der Wartezeit können Sie sich mit Ihren bestehenden Faktoren weiterhin anmelden.
 
 > **Hinweis:** Sobald Sie einen Passkey hinzufügen, verlangt openZEV bei der Anmeldung mit
 > Passwort oder E-Mail-Link einen zweiten Schritt. Wenn Sie ausschliesslich Passkeys eingerichtet

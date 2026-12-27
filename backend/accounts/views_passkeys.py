@@ -25,7 +25,7 @@ from .permissions import SignInCsrf
 from .schema import RequiredJsonBody, sign_in_schema
 from .session_revocation import lock_current_session
 from .serializers import WebAuthnCredentialSerializer
-from .throttling import AuthPasskeyThrottle
+from .throttling import AuthPasskeyThrottle, MfaSetupThrottle
 
 GENERIC_FAILURE = {"detail": "Passkey verification failed."}
 
@@ -87,6 +87,7 @@ class PasskeyRegisterCompleteView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [MfaSetupThrottle]
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):

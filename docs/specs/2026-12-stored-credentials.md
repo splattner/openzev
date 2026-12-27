@@ -23,7 +23,7 @@ with runtime or database write access can still affect authentication.
 | Model | Stored digest | Issued value | Validity |
 |---|---|---|---|
 | `accounts.EmailVerificationToken` | `token_hash` | `token_urlsafe(48)` | signup 24 hours, invitation 7 days |
-| `accounts.MagicLinkToken` | `token_hash` | `token_urlsafe(32)` | 15 minutes |
+| `accounts.MagicLinkToken` | `token_hash` | `token_urlsafe(32)` | 10 minutes |
 | `accounts.OAuthState` | `state_hash` | `token_urlsafe(32)` | 10 minutes, separate browser binding required |
 | `accounts.OAuthExchangeCode` | `code_hash` | `token_urlsafe(32)` | 60 seconds |
 

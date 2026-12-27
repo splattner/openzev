@@ -11,6 +11,7 @@ from datetime import datetime, timezone as dt_timezone
 
 from django.conf import settings
 from django.core.mail import EmailMessage
+from django.db import transaction
 from django.utils import timezone
 
 from .emails import request_language
@@ -214,9 +215,8 @@ def _format_when(value: str | None) -> str:
 def notify(user, event: str, *, request=None, detail: str = "") -> None:
     """Tell ``user`` about a security-relevant change to their account.
 
-    Call it as the last step of the action, once it has succeeded. Never raises:
-    the action it reports has already happened, so a mail or broker problem must
-    not turn it into an error response.
+    Queue the notice only after commit. A mail or broker problem must not
+    turn a successful action into an error response.
     """
     if event not in EVENTS:
         raise ValueError(f"Unknown security event: {event}")
@@ -231,12 +231,16 @@ def notify(user, event: str, *, request=None, detail: str = "") -> None:
     }
     if EVENTS[event][2] == SELF:
         context["ip"] = getattr(request, "audit_ip_address", None)
-    try:
-        if request is not None:
-            context["language"] = request_language(request)
-        send_security_notification.delay(user.pk, event, context)
-    except Exception:
-        logger.exception("Could not queue the %s notification for user %s", event, user.pk)
+    user_id = user.pk
+
+    @transaction.on_commit
+    def enqueue():
+        try:
+            if request is not None:
+                context["language"] = request_language(request)
+            send_security_notification.delay(user_id, event, context)
+        except Exception:
+            logger.exception("Could not queue the %s notification for user %s", event, user_id)
 
 
 def send(user, event: str, *, detail: str = "", when: str | None = None, ip: str | None = None,

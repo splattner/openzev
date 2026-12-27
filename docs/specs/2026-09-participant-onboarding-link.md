@@ -140,7 +140,7 @@ unrevoked link per participant) after revoking older duplicates, so rows
 minted by the earlier race-prone implementation cannot fail the upgrade.
 
 Shaped after `invoices.InvoiceAccessToken`, not `accounts.MagicLinkToken`:
-**reusable within its lifetime**, rather than one-shot and 15 minutes. A one-shot
+**reusable within its lifetime**, rather than one-shot and 10 minutes. A one-shot
 token solves "get the participant in once" and reopens "get them in the
 second time" a step later — on their next visit they have no password and no
 invoice to scan, exactly where they started. A reusable link, killed by

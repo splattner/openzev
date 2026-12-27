@@ -9,6 +9,8 @@ See ``docs/specs/2026-09-two-factor-authentication.md`` §5.1 and §5.4.
 
 from __future__ import annotations
 
+import hashlib
+import re
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
@@ -16,11 +18,11 @@ from enum import StrEnum
 from typing import Literal
 
 from django.conf import settings
+from django.contrib.auth.hashers import check_password, make_password
 from django.core import signing
 from django.db import transaction
 from django.utils import timezone
 
-from .api_keys import hash_secret, verify_secret
 from .models import AppSettings, MfaRecoveryCode, TotpDevice, User
 
 MFA_CHALLENGE_SALT = "accounts.mfa.challenge"
@@ -237,17 +239,28 @@ def finish_factor_removal(user: User, response) -> None:
         response["X-OpenZEV-Session-Ended"] = "true"
 
 
+RECOVERY_CODE_COUNT = 10
+
+
 def consume_recovery_code(user: User, code: str) -> bool:
-    """Mark one of ``user``'s unused recovery codes used, if ``code``
-    matches any of them. Locks the candidate rows so two concurrent
-    submissions of the same code cannot both succeed."""
+    """Spend a normalized code. New codes select exactly one password hash."""
+    if re.fullmatch(r"[0-9]{2}[0-9a-f]{18}", code):
+        slot = int(code[:2])
+        if not 1 <= slot <= RECOVERY_CODE_COUNT:
+            return False
+        secret = code
+    elif re.fullmatch(r"[0-9a-f]{10}", code):
+        # Legacy codes have no slot prefix. Match the digest wrapped in 0034.
+        slot = 0
+        secret = hashlib.sha256(code.encode("ascii")).hexdigest()
+    else:
+        return False
+
     with transaction.atomic():
-        candidates = MfaRecoveryCode.objects.select_for_update().filter(user=user, used_at__isnull=True)
-        for candidate in candidates:
-            if verify_secret(code, candidate.code_hash):
-                candidate.used_at = timezone.now()
-                candidate.save(update_fields=["used_at"])
-                return True
+        unused = MfaRecoveryCode.objects.filter(user=user, slot=slot, used_at__isnull=True)
+        for candidate in unused.select_for_update()[:RECOVERY_CODE_COUNT]:
+            if check_password(secret, candidate.code_hash):
+                return unused.filter(pk=candidate.pk).update(used_at=timezone.now(), code_hash="") == 1
     return False
 
 
@@ -262,13 +275,14 @@ def verify_mfa_code(
     ``"invalid_code"``, ``"replayed_code"`` or one of
     ``mfa_crypto.KEY_FAILURE_REASONS``.
 
-    Dispatches on shape rather than trying both blindly: a TOTP code is
-    exactly 6 digits, a recovery code is 10 hex characters (optionally
-    grouped with a dash, as displayed — stripped here before matching).
+    Six digits select TOTP. Accept either generation of recovery code
+    with or without the displayed separators.
     """
-    code = (raw_code or "").strip().replace("-", "").replace(" ", "")
+    if not raw_code or len(raw_code) > 64:
+        return False, None, "invalid_code"
+    code = raw_code.strip().replace("-", "").replace(" ", "").lower()
 
-    if code.isdigit() and len(code) == 6:
+    if code.isascii() and code.isdigit() and len(code) == 6:
         device = getattr(user, "totp_device", None)
         if device is None or not device.is_active:
             return False, None, "invalid_code"
@@ -282,24 +296,26 @@ def verify_mfa_code(
     return False, None, "invalid_code"
 
 
-# Ten codes per issue (spec §4.3) — few enough to print on one line each, many
-# enough that losing an authenticator does not mean losing the account after
-# a handful of logins.
-RECOVERY_CODE_COUNT = 10
-
-
+@transaction.atomic
 def issue_recovery_codes(user: User, *, participant_link: bool = False) -> list[str]:
     """Replace ``user``'s recovery codes with a fresh set of
     ``RECOVERY_CODE_COUNT``, returned in plaintext — the only time they ever
     are. Used both at first confirmation and at explicit regeneration; either
     way, an old printout must stop working."""
+    # Serialize even the first issue, when there are no code rows to lock.
+    User.objects.locked().get(pk=user.pk)
+    codes = []
+    rows = []
+    for slot in range(1, RECOVERY_CODE_COUNT + 1):
+        # Two public slot digits followed by 72 random bits.
+        raw = f"{slot:02d}{secrets.token_hex(9)}"
+        rows.append(MfaRecoveryCode(
+            user=user, slot=slot, code_hash=make_password(raw), from_participant_link=participant_link,
+        ))
+        codes.append("-".join(raw[i:i + 5] for i in range(0, len(raw), 5)))
     MfaRecoveryCode.objects.filter(user=user).delete()
-    plaintext_codes = []
-    for _ in range(RECOVERY_CODE_COUNT):
-        raw = secrets.token_hex(5)
-        MfaRecoveryCode.objects.create(user=user, code_hash=hash_secret(raw), from_participant_link=participant_link)
-        plaintext_codes.append(f"{raw[:5]}-{raw[5:]}")
-    return plaintext_codes
+    MfaRecoveryCode.objects.bulk_create(rows)
+    return codes
 
 
 def totp_qr_svg(provisioning_uri: str) -> str:
