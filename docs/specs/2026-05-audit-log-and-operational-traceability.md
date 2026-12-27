@@ -1083,9 +1083,9 @@ create-only):
 
 ### Backend — client-IP and proxy trust boundary
 
-`ClientIpTests` (7) in `backend/config/test_client_ip.py` covers helper,
+`ClientIpTests` (8) in `backend/config/test_client_ip.py` covers helper,
 audit and DRF agreement for direct, one-hop, two-hop, malformed, scoped,
-IPv6 and mapped addresses, plus invalid trust settings. `ForwardedForThrottleTests`
+IPv6 and mapped addresses, invalid trust settings and bounded, redacted warnings. `ForwardedForThrottleTests`
 in `backend/accounts/test_throttling.py` (5) exercises actual login buckets.
 `ProxyTrustBoundaryTests` in `backend/config/test_proxy_trust_boundary.py` (11)
 checks deployment invariants, including the demo override, Helm defaults and count schema.

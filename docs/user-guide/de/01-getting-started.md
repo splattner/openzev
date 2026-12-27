@@ -87,9 +87,9 @@ curl -LO https://github.com/splattner/openzev/releases/download/$VERSION/docker-
 curl -LO https://github.com/splattner/openzev/releases/download/$VERSION/env.production.example
 ```
 
-Die Compose-Datei zieht das Image genau des Releases, zu dem sie gehört; die Version ist also durch
-die heruntergeladene Datei festgelegt. Um eine andere Version zu betreiben, ohne die Datei zu
-ändern, fügen Sie `OPENZEV_VERSION=vX.Y.Z` in `.env` hinzu.
+Die Release-Datei legt die passende Image-Version fest. Falls Sie `OPENZEV_VERSION`
+in `.env` setzen, passen Sie die Version bei [Updates](#6-sicherungen-und-updates)
+an die Datei an.
 
 ### 2. `.env` konfigurieren
 
@@ -109,7 +109,7 @@ Füllen Sie jeden Wert aus. Die Beispiele unten gehen davon aus, dass die Instan
 | `API_DOCS_ENABLED` | `False` | Lässt Swagger UI und ReDoc deaktiviert. Das Einschalten ist **potenziell unsicher**: Beide Seiten laden die neuesten Skripte von einem öffentlichen CDN, die im Kontext jeder angemeldeten Person agieren könnten, die sie öffnet. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Reine Hostnamen, kommagetrennt, ohne Protokoll oder Port |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Vollständige öffentliche Origin — auch dann setzen, wenn CORS leer bleibt |
-| `TRUSTED_PROXY_CIDRS` | Siehe [Schritt 4](#4-https-vorschalten) | Für Compose erforderlich. Nur die tatsächlichen Proxy-Adressen und Loopback eintragen. |
+| `TRUSTED_PROXY_CIDRS` | Siehe [Proxy-Adressen](#proxy-adressen-reservieren) | Für Compose erforderlich. Nur die tatsächlichen Proxy-Adressen und Loopback eintragen. |
 | `CORS_ALLOWED_ORIGINS` | *(leer)* | Leer lassen: nginx liefert Oberfläche und API von derselben Origin aus |
 | `FRONTEND_URL` | `https://zev.example.ch` | Wird für Links in E-Mails und für Weiterleitungen verwendet |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | Ihr SMTP-Konto | Erforderlich für Einladungen, Passwort-Zurücksetzungen und Rechnungs-E-Mails — siehe [E-Mail-Konfiguration](10-email-configuration.md) |
@@ -264,6 +264,43 @@ sum by (view) (rate(openzev_http_request_duration_seconds_count{status=~"5.."}[5
 `absent(openzev_celery_beat_last_tick_timestamp_seconds)` über den Start hinaus bestehen bleibt.
 Passen Sie den Schwellenwert an, falls Sie das Scheduler-Intervall verändern.
 
+#### Proxy-Adressen reservieren
+
+Wählen Sie **vor dem ersten Start** feste Adressen. Für einen TLS-Proxy auf einem
+dedizierten Host legen Sie neben der Compose-Datei des Releases eine
+`docker-compose.override.yml` mit folgendem Inhalt an. Wählen Sie ein freies Subnetz.
+In diesem Beispiel erreicht der Host-Proxy nginx über das Gateway `172.20.0.1`.
+Setzen Sie in `.env` den Wert `TRUSTED_PROXY_CIDRS=127.0.0.1,172.20.0.1`.
+
+```yaml
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+          gateway: 172.20.0.1
+          ip_range: 172.20.0.128/25
+```
+
+Beim **getrennten Build aus Quellcode** ergänzen Sie die Override-Datei um
+folgenden Block. Die Frontend-Adresse liegt ausserhalb des dynamischen Bereichs.
+Setzen Sie in `backend/.env` den Wert `TRUSTED_PROXY_CIDRS=127.0.0.1,172.20.0.1,172.20.0.5`.
+
+```yaml
+services:
+  frontend:
+    networks:
+      default:
+        ipv4_address: 172.20.0.5
+```
+
+Mit `docker compose create` erstellen Sie Netzwerk und Container ohne Start.
+Prüfen Sie das Gateway mit `docker network inspect openzev_default` (ersetzen Sie `openzev` durch den Projektnamen). Wenn Sie diese Zusatzdatei verwenden und `-f` angeben, fügen Sie bei jedem Befehl zuletzt
+`-f docker-compose.override.yml` hinzu. Bei einem TLS-Proxy im Container
+reservieren Sie dessen Adresse im privaten Netz in seiner eigenen Compose-Datei.
+Vertrauen Sie dann dieser Adresse anstelle des Host-Gateways. Lesen Sie vor der
+Freigabe des Dienstes [Schritt 4](#4-https-vorschalten).
+
 ### 3. Stack starten
 
 ```bash
@@ -289,7 +326,7 @@ Podman aktivieren Sie den Dienst `podman-restart` und prüfen, ob Ihre Version d
 
 | Status | Bedeutung |
 |---|---|
-| `Up … (healthy)` | openZEV beantwortet Anfragen und erreicht seine Datenbank |
+| `Up … (healthy)` | Die lokale Prüfung erreicht openZEV und die Datenbank. Prüfen Sie den öffentlichen HTTPS-Proxy separat. |
 | `Up … (health: starting)` | Startet noch. Grössere Migrationen können mehrere Minuten dauern |
 | `Up … (unhealthy)` | Läuft, aber Anfragen schlagen fehl. Prüfen Sie `docker compose logs app db`. Docker startet einen Container wegen `unhealthy` nicht automatisch neu |
 | `Restarting` | Der Container beendet sich immer wieder, meist wegen eines Konfigurationsfehlers. Prüfen Sie `docker compose logs app` |
@@ -318,18 +355,18 @@ Audit und Ratenlimits verwendet oder weitergeleitetes HTTPS akzeptiert. Trennen
 Sie die IP-Adressen oder exklusiven Proxy-Netze in CIDR-Schreibweise durch Kommas.
 Schreiben Sie in IPv6 eingebettete IPv4-Adressen als reine IPv4-Adressen.
 Nehmen Sie `127.0.0.1` für die lokale Zustandsprüfung und den Fullstack-nginx auf.
-Die folgenden Adressen sind Beispiele.
 
 | Installation | Beispiel für `TRUSTED_PROXY_CIDRS` |
 |---|---|
 | Fullstack aus Release oder Quellcode, Host-Proxy erreicht nginx über das Bridge-Gateway `172.20.0.1` | `127.0.0.1,172.20.0.1` |
 | Fullstack, privater TLS-Proxy-Container mit IP `172.21.0.5` | `127.0.0.1,172.21.0.5` |
 | Getrennter Build aus Quellcode mit obigem Host-Proxy und Frontend-nginx unter `172.20.0.5` | `127.0.0.1,172.20.0.1,172.20.0.5` |
+| Getrennter Build mit obigem privatem Proxy und Frontend-nginx | `127.0.0.1,172.21.0.5,172.20.0.5` |
 
-Prüfen Sie Gateway und Container-Adressen mit `docker network inspect` für das jeweilige
-Netzwerk. Reservieren Sie feste Adressen und prüfen Sie, welche Quelladresse beim
-jeweiligen Empfänger ankommt. Ein Host-Proxy kann als Bridge-Gateway erscheinen.
-Vertrauen Sie dieser Adresse nur auf einem dedizierten Host, auf dem keine fremden
+Prüfen Sie die Quelladresse bei jedem Empfänger. Besonders im Rootless-Betrieb kann sie
+vom Gateway in `docker network inspect` abweichen. Alle eingetragenen Adressen gelten
+bei jedem Schritt als vertrauenswürdig. Vertrauen Sie dem Gateway nur auf einem
+dedizierten Host, auf dem keine fremden
 Prozesse darüber auf den Port zugreifen können. Isolieren Sie den Proxy andernfalls
 in einem privaten Netzwerk. Vertrauen Sie nie dem gesamten gemeinsam genutzten Netz.
 Eine fehlende Liste verhindert den Start. Eine falsche Adresse oder ein fehlender
@@ -386,11 +423,16 @@ Resolver Ihres Traefik-Setups sowie `zev.example.ch` durch Ihre Domain. Bei ält
 Compose-Versionen löschen Sie die Zeile `ports` und entfernen die Zuordnung `127.0.0.1:8080:8080`
 von Hand aus `docker-compose.yml`.
 
-Lassen Sie bei Traefik `forwardedHeaders.insecure` deaktiviert und schliessen Sie
+Reservieren Sie die IP von Traefik im externen Netzwerk `proxy` in der Traefik-Konfiguration.
+Lassen Sie `forwardedHeaders.insecure` deaktiviert und schliessen Sie
 nicht vertrauenswürdige Quellen aus `forwardedHeaders.trustedIPs` aus. Vergleichen Sie
 nach der Einrichtung die Audit-Adressen aktueller `auth.login`-Ereignisse aus zwei
 verschiedenen Netzen. Wer eine öffentliche IP-Adresse teilt, teilt weiterhin das
-Ratenlimit. Eigene Proxy-Ketten beschreibt die
+Ratenlimit. Prüfen Sie in einer isolierten Testumgebung, ob eine synthetische Anfrage
+mit abweichendem `X-Forwarded-For` über den TLS-Proxy weiterhin die bekannte
+Quelladresse im Audit-Protokoll ergibt. Achten Sie bei wiederholten Weiterleitungen auf
+`proxy-chain-rejected`. Diese Warnung nennt Grund und Position des Proxys, vom Backend
+aus gezählt, ohne Adressen oder Header zu protokollieren. Eigene Proxy-Ketten beschreibt die
 [Proxy-Referenz](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies).
 
 Leiten Sie den HTTP-Header `Cache-Control: private, no-store` von openZEV unverändert weiter.
@@ -412,13 +454,21 @@ Siehe [Erstes Admin-Konto anlegen](#erstes-admin-konto-anlegen) weiter unten.
 
 ### 6. Sicherungen und Updates
 
-**Upgrade von Compose mit einem Proxy-Schritt:** Konfigurieren Sie
-[beide vertrauenswürdigen Proxys](#4-https-vorschalten) und setzen Sie
-`NUM_PROXIES=2` in der Umgebungsdatei. Tauschen Sie Compose-Datei und Images
-gemeinsam aus. Wenn Sie nur das Image-Tag ändern, bleiben die alte Anzahl und die
-alte Zustandsprüfung erhalten. Stellen Sie bei einem Rollback die bisherige Datei,
-Images und Umgebung gemeinsam wieder her. Bestehende Audit-Einträge behalten
-ihre ursprünglichen Adressen.
+**Upgrade von Compose mit einem Proxy-Schritt:** Stellen Sie vor dem Update sicher,
+dass der TLS-Proxy **beide** Header `X-Forwarded-For` und `X-Forwarded-Proto` überschreibt.
+Andernfalls könnte der Client seine Adresse für Audit und Ratenlimits selbst wählen.
+Setzen Sie [`TRUSTED_PROXY_CIDRS`](#4-https-vorschalten) und `NUM_PROXIES=2` in der
+Umgebungsdatei. Tauschen Sie die Compose-Datei und die Images gemeinsam aus.
+Die Dienstdefinition hat Vorrang bei der Anzahl der Proxys und enthält die neue
+Zustandsprüfung. Stellen Sie für einen Rollback die alten Dateien und Images
+gemeinsam wieder her. Bestehende Audit-Einträge behalten ihre Adressen.
+
+Überprüfen Sie die Audit-Zugriffsrechte und Aufbewahrungsdauer. Neue Ereignisse können
+Client-IPs zeigen, wo bisher eine Proxy-Adresse stand. Admins sehen alle Ereignisse.
+Verwaltungen und Personen mit Leserechten sehen die Adressen bei Ereignissen ihrer
+Gemeinschaften. Audit-Exporte enthalten keine IPs. Die automatische Bereinigung entfernt
+die Adressen nach `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS` Tagen (Standard 365, bei 0
+bleiben sie erhalten).
 
 Prüfen Sie vor einem Upgrade die [Einstellungen für ausgehende Proxys](#ausgehende-proxys) und
 bewahren Sie eine
@@ -453,10 +503,10 @@ nach `invoice_link.legacy_retired`, um zu prüfen, wer ein [Ersatz-PDF](09-invoi
 
 - Richten Sie Sicherungen der Datenbank **und** des Volumes `backend_media` (Rechnungs-PDFs) ein,
   bevor Sie echte Teilnehmer abrechnen — siehe [Sicherungen](18-backups.md).
-- Für ein Update laden Sie die `docker-compose.yml` des neuen Releases über die alte (oder setzen
-  `OPENZEV_VERSION=vX.Y.Z` in `.env`), ziehen die Images und starten neu; Migrationen laufen
-  automatisch beim Start der Anwendung. Lesen Sie zuerst die Release Notes und erstellen Sie vor dem
-  Upgrade eine Sicherung:
+- Lesen Sie vor dem Update die Release Notes und erstellen Sie eine Sicherung.
+  Ersetzen Sie `docker-compose.yml`, übernehmen Sie Ihre Netzwerk- und Portbeschränkungen
+  und aktualisieren oder entfernen Sie `OPENZEV_VERSION` in `.env`. Laden Sie die Images
+  und starten Sie neu. Die Migrationen laufen beim Start automatisch.
 
   ```bash
   docker compose pull
@@ -472,7 +522,7 @@ führen Sie dann `docker compose up -d` aus:
 
 - Setzen Sie `NUM_PROXIES: 2` unter `app.environment` (beim getrennten Build
   unter `backend.environment`). Dieser Wert hat Vorrang vor der Umgebungsdatei.
-  Tragen Sie `TRUSTED_PROXY_CIDRS` dort gemäss [Schritt 4](#4-https-vorschalten) ein.
+  Tragen Sie `TRUSTED_PROXY_CIDRS` in der Umgebungsdatei gemäss [Schritt 4](#4-https-vorschalten) ein.
 - `restart: unless-stopped` bei jedem Dienst, einschliesslich `db` und `valkey`.
 - Den Block `healthcheck` von `app`. Falls Sie den Container-Port geändert haben, passen Sie ihn
   dort ebenfalls an.
@@ -530,6 +580,11 @@ genannt). Sie benötigen DSM 7.2 oder neuer auf einem Modell, das den Container 
    unter dem Namen `.env` im selben Ordner — beispielsweise indem Sie `env.production.example` auf
    Ihrem Computer bearbeiten und als `.env` hochladen. Die File Station blendet Namen aus, die mit
    einem Punkt beginnen; die Datei ist dennoch vorhanden.
+   Tragen Sie vor der Projekterstellung die [Netzwerkeinstellungen](#proxy-adressen-reservieren)
+   direkt in die Compose-Datei des Projekts ein. Jeder lokale Prozess, der den Port über das
+   vertrauenswürdige Gateway erreicht, könnte die Client-IP vorgeben. Nutzen Sie DSM nur,
+   wenn Sie den Zugang isolieren und beide Header überschreiben können. Verwenden Sie sonst
+   einen privaten Proxy-Container mit reservierter IP und entfernen Sie die Portfreigabe.
 3. Öffnen Sie **Container Manager → Projekt → Erstellen**, vergeben Sie einen Namen wie `openzev`,
    wählen Sie den Ordner als **Pfad** und wählen Sie **Vorhandene docker-compose.yml verwenden**.
    Klicken Sie sich durch die restlichen Seiten und schliessen Sie mit **Fertig** ab. DSM zieht die
@@ -575,8 +630,8 @@ fertigen Images veröffentlicht werden — verwenden Sie stattdessen eine Kopie 
 git clone https://github.com/splattner/openzev.git
 cd openzev
 git checkout vX.Y.Z   # wählen Sie das neueste Release-Tag; main kann instabil sein
-cp backend/.env.production.example backend/.env   # danach wie in Schritt 2 ausfüllen
-docker compose -f docker-compose.fullstack.yml up -d --build
+cp backend/.env.production.example backend/.env   # ausfüllen und Netzwerk-Override wie in Schritt 2 anlegen
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d --build
 ```
 
 Mit `docker-compose.fullstack.yml` laufen Frontend und Backend wie beim Release in einem gemeinsamen
@@ -585,8 +640,8 @@ Container. Docker Compose baut das Anwendungsimage lokal und liest die Einstellu
 Containern. Beide Varianten nutzen die oben beschriebene
 [HTTPS-Proxy-Einrichtung](#4-https-vorschalten) und
 [Neustart-Einstellungen](#neustarts-und-zustand). Bei getrennten Containern zeigt `backend` den
-Health-Status statt `app`. Übergeben Sie `-f docker-compose.fullstack.yml` an jeden
-`docker compose`-Befehl für den Fullstack-Stack. Für ein Update sichern Sie Datenbank und Medien,
+Health-Status statt `app`. Verwenden Sie bei jedem `docker compose`-Befehl für den
+Fullstack-Stack mit Netzwerk-Override `-f docker-compose.fullstack.yml -f docker-compose.override.yml`. Für ein Update sichern Sie Datenbank und Medien,
 checken das neue Tag aus und bauen und starten dann unter Beachtung des
 [Upgrade-Hinweises](#6-sicherungen-und-updates) neu.
 
@@ -594,10 +649,10 @@ Beim ersten Upgrade von unter root laufenden Images migrieren Sie die Besitzrech
 schreibenden Prozesse gestoppt sind. Für den aus dem Quellcode gebauten Fullstack-Stack:
 
 ```bash
-docker compose -f docker-compose.fullstack.yml stop app worker beat
-docker compose -f docker-compose.fullstack.yml build
-docker compose -f docker-compose.fullstack.yml run --rm --no-deps --user root app chown -R 10001:10001 /app/media
-docker compose -f docker-compose.fullstack.yml up -d
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml stop app worker beat
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml build
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml run --rm --no-deps --user root app chown -R 10001:10001 /app/media
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d
 ```
 
 Für den geteilten Frontend/Backend-Quellcode-Stack:

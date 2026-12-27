@@ -91,9 +91,8 @@ curl -LO https://github.com/splattner/openzev/releases/download/$VERSION/docker-
 curl -LO https://github.com/splattner/openzev/releases/download/$VERSION/env.production.example
 ```
 
-Il file Compose scarica l’immagine della release con cui è stato pubblicato. La versione è quindi
-fissata dal file scaricato. Per usare un’altra versione senza modificare il file, aggiunga
-`OPENZEV_VERSION=vX.Y.Z` a `.env`.
+Il file della release specifica la versione dell’immagine. Se imposta `OPENZEV_VERSION`
+in `.env`, adegui il valore al file a ogni [aggiornamento](#6-eseguire-il-backup-e-aggiornare).
 
 ### 2. Configurare `.env`
 
@@ -113,6 +112,7 @@ sull’interfaccia di loopback (`127.0.0.1:8080`) per un proxy TLS sullo stesso 
 | `API_DOCS_ENABLED` | `False` | Disattiva Swagger UI e ReDoc. Attivarli **può comportare rischi**. Entrambe le pagine eseguono l’ultima versione di script provenienti da una CDN pubblica. Questi script potrebbero agire a nome dell’utente autenticato che apre la pagina. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Nomi host separati da virgole, senza protocollo né porta |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Origine pubblica completa. La imposti anche se CORS rimane vuoto |
+| `TRUSTED_PROXY_CIDRS` | Si veda [Riservare gli indirizzi dei proxy](#riservare-gli-indirizzi-dei-proxy) | Obbligatorio per Compose. Indichi solo gli indirizzi effettivi dei proxy e l’indirizzo di loopback. |
 | `CORS_ALLOWED_ORIGINS` | *(vuoto)* | Lasci vuoto il campo. nginx serve l’interfaccia utente e l’API dalla stessa origine |
 | `FRONTEND_URL` | `https://zev.example.ch` | Utilizzato per i link nelle e-mail e per i reindirizzamenti |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | il suo account SMTP | Necessari per inviti, reimpostazione delle password ed e-mail di fatturazione — si veda [Configurazione della posta elettronica](10-email-configuration.md) |
@@ -274,6 +274,43 @@ openzev_celery_beat_last_tick_timestamp_seconds > 60` o
 `absent(openzev_celery_beat_last_tick_timestamp_seconds)` persiste dopo l’avvio. Se personalizza
 l’intervallo di pianificazione, adegui la soglia.
 
+#### Riservare gli indirizzi dei proxy
+
+Scelga indirizzi stabili **prima del primo avvio**. Se il proxy TLS è sull’host di un
+server dedicato, crei `docker-compose.override.yml` accanto al file Compose della release.
+Scelga una sottorete libera. In questo esempio il proxy raggiunge nginx tramite il
+gateway `172.20.0.1`. In `.env` imposti `TRUSTED_PROXY_CIDRS=127.0.0.1,172.20.0.1`.
+
+```yaml
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+          gateway: 172.20.0.1
+          ip_range: 172.20.0.128/25
+```
+
+Se crea **frontend e backend separati dai sorgenti**, aggiunga questo blocco allo
+stesso file. L’indirizzo del frontend resta fuori dall’intervallo di assegnazione
+dinamica. Imposti `TRUSTED_PROXY_CIDRS=127.0.0.1,172.20.0.1,172.20.0.5` in `backend/.env`.
+
+```yaml
+services:
+  frontend:
+    networks:
+      default:
+        ipv4_address: 172.20.0.5
+```
+
+Con `docker compose create` prepari rete e container senza avviarli. Verifichi il gateway
+con `docker network inspect openzev_default`, sostituendo `openzev` con il nome del progetto.
+Se usa questo file di override e specifica i file con `-f`, aggiunga
+`-f docker-compose.override.yml` per ultimo a ogni comando. Se il proxy TLS è in un
+container, riservi il suo indirizzo sulla rete privata nella configurazione del proxy.
+Usi questo indirizzo al posto del gateway dell’host. Prima di pubblicare il servizio
+segua il [passo 4](#4-configurare-laccesso-https).
+
 ### 3. Avviare lo stack
 
 ```bash
@@ -299,7 +336,7 @@ servizio `podman-restart` e verifichi che la versione installata supporti la reg
 
 | Stato | Significato |
 |---|---|
-| `Up … (healthy)` | openZEV risponde alle richieste e raggiunge il suo database |
+| `Up … (healthy)` | Il controllo locale raggiunge openZEV e la banca dati. Verifichi separatamente il proxy HTTPS pubblico. |
 | `Up … (health: starting)` | Avvio in corso. Le migrazioni di grandi dimensioni possono richiedere diversi minuti |
 | `Up … (unhealthy)` | Il container è in esecuzione ma le richieste non vanno a buon fine. Controlli `docker compose logs app db`. Docker non riavvia un container per il solo fatto che il controllo dello stato non è riuscito |
 | `Restarting` | Il container si arresta di continuo, di solito per un errore di configurazione. Controlli `docker compose logs app` |
@@ -319,11 +356,36 @@ inviano solo tramite HTTPS. La configurazione di produzione reindirizza le richi
 
 Un proxy installato sull’host raggiunge l’applicazione all’indirizzo `http://127.0.0.1:8080`. Se
 il proxy è in un container, lo colleghi ad `app:8080` tramite una rete privata di container e
-rimuova la pubblicazione della porta dell’applicazione sull’host. Consenta l’accesso a questo
-endpoint nginx solo ai proxy attendibili. Questi devono sovrascrivere `X-Forwarded-Proto` con lo
-schema esterno (`https` per le richieste HTTPS) per evitare reindirizzamenti ciclici. Apra l’app
-all’indirizzo pubblico `https://`. Usi `SECURE_SSL_REDIRECT=False` solo per una prova di
-funzionamento locale in un ambiente appositamente isolato.
+rimuova la pubblicazione della porta sull’host. Con frontend e backend separati usi
+`frontend:8080`. Riservi l’accesso a questa porta al proxy TLS. Il proxy deve sovrascrivere
+`X-Forwarded-For` con l’IP del client connesso (senza porta) e `X-Forwarded-Proto` con lo
+schema esterno (`https` per HTTPS). Inoltri `Host` e `Authorization` senza modificarli.
+
+**Imposti `TRUSTED_PROXY_CIDRS` prima di avviare Compose.** Gli stack Compose di
+produzione impostano `NUM_PROXIES=2`. nginx aggiunge all’indirizzo del client quello
+del proxy che lo contatta. openZEV verifica entrambi i proxy prima di usare l’IP del
+client per il registro di audit e i limiti di richieste o di accettare lo schema HTTPS.
+Separi con virgole gli IP o le reti CIDR dedicate ai proxy. Indichi gli indirizzi IPv4
+mappati in IPv6 come semplici IPv4. Includa `127.0.0.1` per il controllo locale dello
+stato e per nginx nel container fullstack.
+
+| Installazione | Esempio di `TRUSTED_PROXY_CIDRS` |
+|---|---|
+| Fullstack della release o dai sorgenti, proxy sull’host con gateway `172.20.0.1` | `127.0.0.1,172.20.0.1` |
+| Fullstack, proxy TLS in un container privato con IP `172.21.0.5` | `127.0.0.1,172.21.0.5` |
+| Container separati con il proxy sull’host e nginx del frontend su `172.20.0.5` | `127.0.0.1,172.20.0.1,172.20.0.5` |
+| Container separati con il proxy privato e nginx del frontend indicati sopra | `127.0.0.1,172.21.0.5,172.20.0.5` |
+
+Verifichi l’indirizzo di origine osservato a ogni passaggio. Può differire dal gateway
+mostrato da `docker network inspect`, soprattutto in modalità rootless. Ogni indirizzo
+elencato è considerato attendibile a ogni passaggio. Si fidi del gateway solo su un host
+dedicato, se nessun processo non attendibile può raggiungere la porta tramite il gateway.
+Altrimenti isoli il proxy su una rete privata. Non includa un’intera rete condivisa.
+Senza elenco l’applicazione non si avvia. Un indirizzo errato o un’intestazione mancante
+possono causare reindirizzamenti ciclici.
+
+Apra l’app all’indirizzo pubblico `https://`. Usi `SECURE_SSL_REDIRECT=False` solo
+per una prova locale in un ambiente isolato.
 
 Inizialmente imposti `SECURE_HSTS_SECONDS=0`. Dopo aver verificato l’origine HTTPS pubblica, porti
 il valore a `31536000`. Una volta ricevuta l’intestazione tramite una connessione HTTPS valida, i
@@ -374,12 +436,20 @@ del resolver configurati in Traefik e `zev.example.ch` con il suo dominio. Con l
 precedenti di Compose, elimini la riga `ports` e rimuova manualmente la mappatura
 `127.0.0.1:8080:8080` da `docker-compose.yml`.
 
-La configurazione nginx fornita filtra `X-Forwarded-For` e lo stack di produzione mantiene
-`NUM_PROXIES=1`. La terminazione TLS esterna fa quindi parte dell’infrastruttura considerata
-attendibile. Gli utenti condividono l’indirizzo che compare nel registro di audit e lo stesso limite
-di richieste per IP. Aumentando `NUM_PROXIES` non si recuperano gli indirizzi dei client scartati da
-nginx. Prima di cambiare la topologia consulti il [riferimento sui proxy
-inversi](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies).
+Riservi l’IP di Traefik sulla rete esterna `proxy` nella configurazione di Traefik.
+Lasci `forwardedHeaders.insecure` disattivato ed escluda le origini non attendibili
+da `forwardedHeaders.trustedIPs`. Confronti gli indirizzi degli eventi di audit
+`auth.login` per accessi da due reti diverse. Chi condivide l’IP pubblico condivide
+anche il limite di richieste. In un ambiente di prova isolato, verifichi che il registro
+riporti l’IP di origine anche se la richiesta inviata al proxy TLS contiene un
+`X-Forwarded-For` diverso. Per altre configurazioni consulti il
+[riferimento sui proxy inversi](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies).
+
+Preservi l’intestazione `Cache-Control: private, no-store` di openZEV. Escluda dalla cache
+del proxy o della CDN l’API (`/api/`), l’amministrazione facoltativa (`/admin/`) e le pagine
+con token, compresi errori e reindirizzamenti. Per `/i/`, `/join/`, `/signin/`, `/verify-email`,
+`/reset-password`, `/confirm-email-change` e `/oauth/callback` ignori le differenze tra
+maiuscole e minuscole. Può conservare in cache per un anno i file con hash sotto `/assets/`.
 
 > **Protegga i file multimediali.** La configurazione di produzione fornita non espone `/media/`.
 > Anche se usa proxy o sistemi di archiviazione personalizzati, impedisca l’accesso diretto alle
@@ -398,6 +468,25 @@ amministratore](#creazione-del-primo-account-amministratore).
 Prima di eseguire l’aggiornamento, verifichi le [impostazioni del proxy in
 uscita](#proxy-per-le-connessioni-in-uscita) e conservi un [backup verificato per tornare alla
 versione precedente](18-backups.md#aggiornamento-e-ritorno-alla-versione-precedente).
+
+Se usa una cache HTTP condivisa, applichi le [esclusioni dalla cache](#4-configurare-laccesso-https)
+prima dell’aggiornamento.
+
+**Aggiornamento da Compose con un solo passaggio.** Prima di aggiornare, faccia
+sovrascrivere al proxy TLS **entrambe** le intestazioni `X-Forwarded-For` e
+`X-Forwarded-Proto`. In caso contrario il client potrebbe scegliere l’IP usato per
+l’audit e i limiti di richieste. Imposti [`TRUSTED_PROXY_CIDRS`](#4-configurare-laccesso-https)
+e `NUM_PROXIES=2` nel file di ambiente. Aggiorni insieme il file Compose e le immagini.
+La definizione del servizio ha la precedenza sul numero di proxy e include il nuovo
+controllo dello stato. Per tornare alla versione precedente ripristini insieme i vecchi
+file e le immagini. Gli eventi di audit già registrati conservano gli indirizzi originali.
+
+Verifichi chi può leggere gli indirizzi e per quanto tempo restano disponibili. I nuovi
+eventi possono mostrare l’IP del client al posto di quello del proxy. Gli amministratori
+vedono tutti gli eventi. I gestori e gli utenti con accesso in lettura vedono gli indirizzi
+negli eventi delle loro comunità. Le esportazioni del registro omettono gli IP. La pulizia
+automatica li cancella dopo `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS` giorni (365 per
+impostazione predefinita, 0 per conservarli).
 
 **In produzione è necessario PostgreSQL.** Con `DEBUG=False`, prima di aggiornare imposti
 `DATABASE_URL` su un URL `postgres://` o `postgresql://`. Compose lo fa automaticamente. Con Helm
@@ -430,8 +519,9 @@ potrebbe servire un [nuovo PDF](09-invoice-management.md#revoca-di-un-link).
 - Prima di emettere fatture reali, configuri i backup della banca dati **e** del volume
   `backend_media` con i PDF delle fatture (si veda [Backup](18-backups.md)).
 - Prima di aggiornare legga le note della release ed esegua un backup. Sostituisca
-  `docker-compose.yml` con il file della nuova versione oppure imposti `OPENZEV_VERSION=vX.Y.Z` in
-  `.env`. Scarichi le immagini e riavvii lo stack con i comandi seguenti. L’applicazione esegue le
+  `docker-compose.yml` con il file della nuova versione e riapplichi le restrizioni di rete
+  e delle porte. Aggiorni o rimuova `OPENZEV_VERSION` in `.env`. Scarichi le immagini
+  e riavvii lo stack con i comandi seguenti. L’applicazione esegue le
   migrazioni automaticamente all’avvio.
 
   ```bash
@@ -439,10 +529,16 @@ potrebbe servire un [nuovo PDF](09-invoice-management.md#revoca-di-un-link).
   docker compose up -d
   ```
 
+Se il proxy o la CDN ha memorizzato risposte private, svuoti la cache una volta arrestate
+tutte le vecchie istanze del backend e di nginx.
+
 **Se mantiene una propria copia del file Compose**, la modifica di `OPENZEV_VERSION` aggiorna
 solo le immagini. Riprenda dal file `docker-compose.yml` della nuova versione le impostazioni
 seguenti ed esegua `docker compose up -d`.
 
+- Imposti `NUM_PROXIES: 2` in `app.environment` (`backend.environment` se i container
+  sono separati). Questo valore ha la precedenza sul file di ambiente. Nel file di ambiente
+  imposti `TRUSTED_PROXY_CIDRS` come al [passo 4](#4-configurare-laccesso-https).
 - `restart: unless-stopped` per ogni servizio, compresi `db` e `valkey`.
 - Il blocco `healthcheck` di `app`. Se ha modificato la porta del container, la cambi anche qui.
 - `stop_grace_period: 5m` per `worker`.
@@ -501,7 +597,11 @@ supporti Container Manager.
 2. Compili le impostazioni del [passo 2](#2-configurare-env) e le salvi in un file chiamato `.env`
    nella stessa cartella. Ad esempio, modifichi `env.production.example` sul computer e lo carichi
    con il nome `.env`. File Station nasconde i nomi che iniziano con un punto, ma il file è
-   presente.
+   presente. Prima di creare il progetto, inserisca le [impostazioni di rete](#riservare-gli-indirizzi-dei-proxy)
+   direttamente nel file Compose del progetto. Ogni processo locale che raggiunge la porta
+   tramite il gateway attendibile può dichiarare l’IP del client. Usi DSM solo se può isolare
+   l’accesso e sostituire entrambe le intestazioni. Altrimenti usi un container proxy su una
+   rete privata con IP riservato ed elimini la pubblicazione della porta sull’host.
 3. Apra **Container Manager → Progetto → Crea**, inserisca un nome come `openzev`, selezioni la
    cartella come **Percorso** e scelga di usare il file `docker-compose.yml` esistente.
    Nell’ultima schermata selezioni l’opzione per avviare il progetto e scelga **Fine**.
@@ -521,7 +621,7 @@ Rispetto a un normale server Linux tenga presenti i punti seguenti.
   → Proxy inverso** una regola da `https://zev.example.ch` (porta 443) a `http://localhost:8080`. In
   `.env` configuri `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `FRONTEND_URL` e le impostazioni delle
   passkey per questo indirizzo come al passo 2. Configuri il nome e l’inoltro delle porte sul
-  router. Per le richieste HTTPS il proxy deve inviare `X-Forwarded-Proto: https`, come indicato al
+  router. Configuri il proxy per sovrascrivere entrambe le intestazioni e imposti gli indirizzi attendibili come al
   [passo 4](#4-configurare-laccesso-https).
 - **Riavvii.** Al progetto si applicano le stesse [impostazioni di
   riavvio](#riavvii-e-stato-dei-servizi) degli altri server. Dopo il riavvio del NAS controlli lo
@@ -610,8 +710,8 @@ delle credenziali, segua la [procedura di manutenzione](../../credential-provena
 normale aggiornamento Helm non è sufficiente.
 
 Anche l’Ingress richiede TLS per i cookie `Secure`. All’avvio il backend esegue lo stesso controllo
-della configurazione. Per tutti i valori del chart, compresi TLS, i Secret esistenti e `NUM_PROXIES`
-dietro un Ingress, consulti il [README del chart](../../../charts/openzev/README.md).
+della configurazione. Per tutti i valori del chart, compresi TLS, i Secret esistenti,
+`backend.numProxies` e `backend.trustedProxyCidrs` dietro un Ingress, consulti il [README del chart](../../../charts/openzev/README.md).
 
 Per attivare le [metriche private di Prometheus](#metriche-private-di-prometheus) usi le
 [impostazioni delle metriche del

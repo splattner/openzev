@@ -467,9 +467,16 @@ backend:
   balancer in front of an appending ingress, use `2` and list both proxy
   sources. Keep the count equal to the number of addresses retained.
   Compose uses the same two-hop model with [bundled nginx](../../docs/user-guide/01-getting-started.md#4-put-https-in-front-of-it).
-- Only list addresses reserved for these proxies. Never trust all pods, a
-  shared NAT, or untrusted callers that share a proxy's source IP. When the
-  platform hides source addresses, isolate the path before enabling trust.
+- For rescheduled or scaled ingress pods, prefer a dedicated controller
+  address pool. A shared pod range works for **one ingress hop** only if
+  enforced network policies restrict backend TCP 8000 to the controller
+  pods in their namespace. Check all additive policies and that the network
+  plugin enforces them. A policy on the backend cannot validate another
+  hop in the header. List only dedicated addresses for upstream proxies.
+- With node NAT or host networking, verify the actual sources and isolate
+  ingress on dedicated nodes or use a fixed proxy pool. Node traffic can
+  bypass pod policies. Never trust shared NAT addresses that also admit
+  untrusted callers. See [Kubernetes NetworkPolicy limits](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
 
 Django checks each sender from right to left, starting at the socket peer.
 On missing, malformed or untrusted forwarding it stops at the last verified

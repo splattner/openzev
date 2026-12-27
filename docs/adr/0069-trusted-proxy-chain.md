@@ -28,6 +28,17 @@ redirect loops. Operators must upgrade images and proxy settings together.
 A client IP can still represent a shared gateway or VPN. It never grants
 access. Keep addresses in the existing scoped audit stream and out of
 operational logs and metrics under [ADR 0051](0051-operational-logs-and-metrics-boundary.md).
+A bounded warning identifies a rejected hop by ordinal and reason only.
+
+Preserve existing audit API permissions. Admins, and managers and viewers
+within their communities, may now see the actual client IP where they
+previously saw a proxy. Exports still omit it. The privacy sweep clears it
+after 365 days by default. Operators should review access and retention.
+
+Per-IP throttles use the full verified address. Clients with multiple IPv6
+addresses can therefore have multiple buckets. Prefix aggregation would
+group other clients too. The choice of prefix and additional account limits
+belongs to the separate authentication budget design.
 
 ## Alternatives considered
 

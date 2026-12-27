@@ -1,11 +1,15 @@
 """The middleware, audit and every DRF per-IP throttle share one address."""
 
+import json
+from unittest.mock import patch
+
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory, SimpleTestCase
 from rest_framework.throttling import SimpleRateThrottle
 
 from audit.middleware import AuditRequestContextMiddleware
 from config.client_ip import TrustedProxyMiddleware, client_ip, trusted_proxy_networks
+from config.logging import SafeFormatter
 from testing.helpers import trusted_proxies
 
 
@@ -89,3 +93,22 @@ class ClientIpTests(SimpleTestCase):
                       "::ffff:10.0.0.1", "::ffff:10.0.0.0/120", "::ffff:0:0/96"):
             with self.subTest(value=value), self.assertRaisesMessage(ImproperlyConfigured, "TRUSTED_PROXY_CIDRS"):
                 trusted_proxy_networks(value, 1)
+
+    def test_chain_warnings_are_bounded_and_exclude_addresses_and_headers(self):
+        middleware = TrustedProxyMiddleware(lambda r: r)
+        with (
+            trusted_proxies(2),
+            patch("config.client_ip.monotonic", side_effect=[0, 59, 60]),
+            self.assertLogs("config.client_ip", level="WARNING") as warnings,
+        ):
+            for value in ("private, 10.0.0.1", "10.0.0.1", "private, 192.0.2.10"):
+                middleware(RequestFactory().get("/", HTTP_X_FORWARDED_FOR=value))
+
+        first, second = [json.loads(SafeFormatter("json").format(record)) for record in warnings.records]
+        self.assertEqual(first["error"]["code"], "proxy_address_invalid")
+        self.assertEqual(second["error"]["code"], "proxy_untrusted")
+        for event in (first, second):
+            self.assertEqual(event["event"]["action"], "proxy-chain-rejected")
+            self.assertEqual(event["openzev"], {"proxy_hop": 2})
+            for value in ("private", "10.0.0.1", "127.0.0.1", "192.0.2.10"):
+                self.assertNotIn(value, json.dumps(event))

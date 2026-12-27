@@ -57,7 +57,7 @@ Omit unavailable fields and empty objects, except the nginx duration fallback.
 | `openzev.view`, `openzev.zev_id` | Resolved Django URL name and explicit community UUID |
 | `openzev.task_name`, `openzev.task_id`, `openzev.correlation_id` | Registered name, invocation ID and workflow ID during task execution |
 | Other UUIDs under `openzev` | `invoice_id`, `credit_id`, `job_id`, `source_id`, `email_log_id` |
-| Non-negative integers under `openzev` | `generated`, `failed`, `omitted`, `pdf_failed`, `size_bytes` |
+| Non-negative integers under `openzev` | `generated`, `failed`, `omitted`, `pdf_failed`, `size_bytes`, `proxy_hop` |
 | Skipped reading counts under `openzev` | `personal_consumption`, `personal_production`, `community_consumption`, `community_production` |
 | Booleans under `openzev` | `dry_run` for restores and `completed` for nginx requests |
 
@@ -73,6 +73,13 @@ On formatter or stream failure attempt one fixed `pipeline_error` line on
 stderr per handler, without referencing the original record.
 
 ## 5. HTTP boundary
+
+With proxy trust enabled, `TrustedProxyMiddleware` logs at most one
+`proxy-chain-rejected` warning per middleware instance per 60 seconds.
+`openzev.proxy_hop` counts from one at the backend peer. `error.code` is
+`proxy_untrusted`, `proxy_chain_short`, `proxy_address_invalid`, or
+`proxy_scheme_invalid` (missing or ambiguous scheme with HTTPS redirects
+enabled after successful address validation). No IPs or raw headers enter the record.
 
 Run `AuditRequestContextMiddleware` after proxy validation, inside the
 [response cache middleware](2026-09-production-hardening.md#http-response-caching)

@@ -90,9 +90,8 @@ curl -LO https://github.com/splattner/openzev/releases/download/$VERSION/docker-
 curl -LO https://github.com/splattner/openzev/releases/download/$VERSION/env.production.example
 ```
 
-The compose file pulls the image of the release it was published with, so the
-version is pinned by the file you download. To run a different version without
-changing the file, add `OPENZEV_VERSION=vX.Y.Z` to `.env`.
+The release file pins the matching image. If you set `OPENZEV_VERSION` in
+`.env`, keep it in sync with that file when [upgrading](#6-back-up-and-update).
 
 ### 2. Configure `.env`
 
@@ -112,7 +111,7 @@ Fill in every value. The examples below assume the instance is reached at
 | `API_DOCS_ENABLED` | `False` | Keeps Swagger UI and ReDoc off. Turning them on is **potentially unsafe**: both pages run the latest scripts from a public CDN, which could act as any signed-in user who opens them. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Bare hostname(s), comma-separated, no scheme or port |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Full public origin — set it even though CORS stays empty |
-| `TRUSTED_PROXY_CIDRS` | See [step 4](#4-put-https-in-front-of-it) | Required for Compose. List only the actual proxy addresses and loopback. |
+| `TRUSTED_PROXY_CIDRS` | See [proxy addresses](#reserve-proxy-addresses) | Required for Compose. List only the actual proxy addresses and loopback. |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Leave empty: nginx serves the UI and the API from the same origin |
 | `FRONTEND_URL` | `https://zev.example.ch` | Used for links in emails and for redirects |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | your SMTP account | Needed for invitations, password resets and invoice emails — see [Email Configuration](10-email-configuration.md) |
@@ -265,6 +264,45 @@ Monitor target availability and alert when
 `absent(openzev_celery_beat_last_tick_timestamp_seconds)` persists beyond
 startup. Adjust the threshold if you customize the scheduler interval.
 
+#### Reserve proxy addresses
+
+Choose stable addresses **before the first start**. For a host TLS proxy
+on a dedicated server, put the following in `docker-compose.override.yml`
+next to the release Compose file. Use an unused subnet. With this example
+the host proxy reaches nginx through gateway `172.20.0.1`. Set
+`TRUSTED_PROXY_CIDRS=127.0.0.1,172.20.0.1` in `.env`.
+
+```yaml
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+          gateway: 172.20.0.1
+          ip_range: 172.20.0.128/25
+```
+
+For the **split source build**, add this block to that override. The
+frontend address stays outside the dynamic allocation range. Use
+`TRUSTED_PROXY_CIDRS=127.0.0.1,172.20.0.1,172.20.0.5` in `backend/.env`.
+
+```yaml
+services:
+  frontend:
+    networks:
+      default:
+        ipv4_address: 172.20.0.5
+```
+
+Run `docker compose create` to prepare the network and containers without
+starting them. Check the gateway with `docker network inspect openzev_default`
+(replace `openzev` with your project name).
+If using this override with explicit `-f` flags, include `-f docker-compose.override.yml` last on
+every command. For a containerized TLS proxy, reserve its address on its
+private network in the proxy's own Compose file and trust that address
+instead of the host gateway. See [step 4](#4-put-https-in-front-of-it)
+before publishing the service.
+
 ### 3. Start the stack
 
 ```bash
@@ -290,7 +328,7 @@ version supports the `unless-stopped` policy.
 
 | Status | Meaning |
 |---|---|
-| `Up … (healthy)` | openZEV answers requests and reaches its database |
+| `Up … (healthy)` | The local probe reaches openZEV and its database. Verify the public HTTPS proxy separately. |
 | `Up … (health: starting)` | Still starting. Large migrations can take several minutes |
 | `Up … (unhealthy)` | Running, but requests fail. Check `docker compose logs app db`. Docker does not restart a container for being unhealthy |
 | `Restarting` | The container keeps exiting, usually because of a configuration error. Check `docker compose logs app` |
@@ -318,19 +356,20 @@ Forward `Host` and `Authorization` unchanged.
 stacks set `NUM_PROXIES=2`. Bundled nginx appends its peer to the client
 address. openZEV checks both proxies before using the client IP for audit
 and rate limits or accepting forwarded HTTPS. Use comma-separated IPs or
-dedicated proxy CIDRs. Write mapped addresses as plain IPv4. Include `127.0.0.1` for the local health check and
-fullstack nginx. The following addresses are examples.
+dedicated proxy CIDRs. Write mapped addresses as plain IPv4. Include
+`127.0.0.1` for the local health check and fullstack nginx.
 
 | Deployment | Example `TRUSTED_PROXY_CIDRS` |
 |---|---|
 | Release or source fullstack, host proxy reaching nginx as bridge gateway `172.20.0.1` | `127.0.0.1,172.20.0.1` |
 | Fullstack, private TLS proxy container at `172.21.0.5` | `127.0.0.1,172.21.0.5` |
 | Split source build with the host proxy above and frontend nginx at `172.20.0.5` | `127.0.0.1,172.20.0.1,172.20.0.5` |
+| Split build with the private proxy and frontend nginx above | `127.0.0.1,172.21.0.5,172.20.0.5` |
 
-Check the gateway and container addresses with `docker network inspect`
-on the relevant network. Reserve stable addresses and verify which source
-each receiver actually sees. A host proxy can appear as the bridge gateway.
-Trust that address only on a dedicated host where no untrusted process can
+Verify the actual peer at each hop. The gateway in `docker network inspect`
+can differ from the source seen by nginx, especially with rootless networking.
+Every listed address is trusted at every hop. Trust a host gateway only
+on a dedicated host where no untrusted process can
 reach the port through it. Otherwise isolate the proxy on a private network.
 Never trust the whole shared network. A missing list stops startup. A wrong
 address or missing header can cause an HTTPS redirect loop.
@@ -386,10 +425,16 @@ and resolver names from your Traefik setup, and `zev.example.ch` with your
 domain. On older Compose versions, delete the `ports` line and remove the
 `127.0.0.1:8080:8080` mapping from `docker-compose.yml` by hand.
 
-Keep Traefik's `forwardedHeaders.insecure` off and exclude untrusted
+Reserve Traefik's IP on the external `proxy` network in Traefik's own
+configuration. Keep `forwardedHeaders.insecure` off and exclude untrusted
 sources from `forwardedHeaders.trustedIPs`. After setup, compare recent
 `auth.login` audit addresses for sign-ins from two different networks.
-A shared public IP still shares a rate limit. See the
+A shared public IP still shares a rate limit. In an isolated staging
+configuration, check that a synthetic request carrying a different
+`X-Forwarded-For` through the TLS edge still records the known source IP.
+If redirects repeat, check for `proxy-chain-rejected` warnings. They identify
+the reason and hop counted from the backend, without logging IPs or headers.
+See the
 [proxy reference](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
 for custom chains.
 
@@ -417,11 +462,20 @@ retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back
 If you use a shared HTTP cache, enable the [cache bypass rules](#4-put-https-in-front-of-it)
 before starting the upgrade.
 
-**Upgrading from one-hop Compose:** configure [both trusted proxies](#4-put-https-in-front-of-it)
-and set `NUM_PROXIES=2` in the environment file. Replace the Compose file and
-images together. Changing only the image tag leaves the old hop count and
-health check. Restore the previous file, images and environment together
-to roll back. Existing audit entries retain their original addresses.
+**Upgrading from one-hop Compose:** before deploying, make the TLS edge
+overwrite **both** `X-Forwarded-For` and `X-Forwarded-Proto`. Passing through a
+client-supplied address now lets the client choose its audit and rate-limit
+identity. Set [`TRUSTED_PROXY_CIDRS`](#4-put-https-in-front-of-it) and
+`NUM_PROXIES=2` in the environment file. Replace the Compose file with the
+images. Its service definition overrides the hop count and supplies the
+new health check. For rollback restore the old files and images together.
+Existing audit entries retain their original addresses.
+
+Review audit access and retention. New events can show client IPs where
+readers previously saw a proxy. Admins see all events. Managers and viewers
+can read addresses on events in their communities. Audit exports omit IPs.
+The privacy sweep clears them after `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS`
+(default 365 days, zero retains them).
 
 **Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
@@ -448,10 +502,10 @@ to find invoices that may need [replacement PDFs](09-invoice-management.md#revok
 
 - Set up backups of the database **and** the `backend_media` volume (invoice
   PDFs) before billing real participants — see [Backups](18-backups.md).
-- To update, download `docker-compose.yml` of the new release over the old
-  one (or set `OPENZEV_VERSION=vX.Y.Z` in `.env`), then pull and restart;
-  migrations run automatically when the application starts. Read the release
-  notes first, and make a backup before upgrading:
+- Before updating, read the release notes and make a backup. Install the new
+  `docker-compose.yml`, reapply local network and port restrictions and
+  update or remove any `OPENZEV_VERSION` pin in `.env`. Pull the images and
+  restart. Migrations run automatically on startup.
 
   ```bash
   docker compose pull
@@ -467,7 +521,7 @@ only the images. Take these settings over from the new release's
 
 - Set `NUM_PROXIES: 2` under `app.environment` (`backend.environment` for
   the split source build). This overrides the value in the environment file.
-  Set `TRUSTED_PROXY_CIDRS` there as described in [step 4](#4-put-https-in-front-of-it).
+  Set `TRUSTED_PROXY_CIDRS` in the environment file as described in [step 4](#4-put-https-in-front-of-it).
 - `restart: unless-stopped` on every service, including `db` and `valkey`.
 - The `healthcheck` block of `app`. If you changed the container port, change it
   there too.
@@ -528,6 +582,11 @@ supports Container Manager.
    named `.env` in the same folder — for example by editing
    `env.production.example` on your computer and uploading it as `.env`.
    File Station hides names that start with a dot; the file is still there.
+   Before creating the project, put the [network settings](#reserve-proxy-addresses)
+   directly in the project Compose file. Any local process reaching the port
+   through the trusted gateway could assert a client IP. Use DSM as the edge
+   only if you can isolate access and replace both headers. Otherwise use a
+   private proxy container with a reserved IP and remove the host port.
 3. Open **Container Manager → Project → Create**, enter a name such as
    `openzev`, choose the folder as the **Path**, and pick **Use existing
    docker-compose.yml**. Click through the remaining pages and finish with
@@ -574,8 +633,8 @@ published images do not cover — use a copy of the repository instead:
 git clone https://github.com/splattner/openzev.git
 cd openzev
 git checkout vX.Y.Z   # pick the newest release tag; main may be unstable
-cp backend/.env.production.example backend/.env   # then fill it in as in step 2
-docker compose -f docker-compose.fullstack.yml up -d --build
+cp backend/.env.production.example backend/.env   # fill in and create the network override as in step 2
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d --build
 ```
 
 `docker-compose.fullstack.yml` is the same single-application-container stack
@@ -584,8 +643,9 @@ also contains `docker-compose.yml`, which builds the frontend (nginx) and the
 backend as two containers. Both use the [HTTPS proxy setup](#4-put-https-in-front-of-it)
 and [restart settings](#restarts-and-health) above. In the two-container stack,
 `backend` shows the health status instead of `app`. Pass
-`-f docker-compose.fullstack.yml` to every `docker compose` command for the
-fullstack stack. To update, back up the database and media, check out
+`-f docker-compose.fullstack.yml -f docker-compose.override.yml` to every
+`docker compose` command for the fullstack stack with the network override.
+To update, back up the database and media, check out
 the new tag, then rebuild and restart, subject to the
 [upgrade warning](#6-back-up-and-update).
 
@@ -593,10 +653,10 @@ On the first upgrade from root-running images, migrate ownership while writers
 are stopped. For source-built fullstack:
 
 ```bash
-docker compose -f docker-compose.fullstack.yml stop app worker beat
-docker compose -f docker-compose.fullstack.yml build
-docker compose -f docker-compose.fullstack.yml run --rm --no-deps --user root app chown -R 10001:10001 /app/media
-docker compose -f docker-compose.fullstack.yml up -d
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml stop app worker beat
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml build
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml run --rm --no-deps --user root app chown -R 10001:10001 /app/media
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d
 ```
 
 For the split frontend/backend source stack:

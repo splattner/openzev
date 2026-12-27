@@ -48,6 +48,7 @@ read `None`. DRF's own `NUM_PROXIES` is always zero. Clear any previous HTTPS
 marker and remove XFF, `Forwarded`, `X-Real-IP` and `X-Forwarded-Proto`.
 Set the private HTTPS marker only for a complete trusted walk and a single
 `https` scheme. Otherwise Django uses the actual connection scheme.
+See [bounded proxy diagnostics](2026-09-observability-logging-and-metrics.md#5-http-boundary).
 
 - **Production Compose and fullstack** publish `127.0.0.1:8080:8080` for
   a host TLS proxy. A containerized proxy uses a private network without a
