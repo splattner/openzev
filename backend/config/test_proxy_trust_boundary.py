@@ -7,6 +7,7 @@ matching ``NUM_PROXIES`` value.
 
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 from django.test import SimpleTestCase
@@ -55,6 +56,26 @@ class ProxyTrustBoundaryTests(SimpleTestCase):
 
         self.assertEqual(compose["services"]["backend"]["environment"]["NUM_PROXIES"], 0)
         self.assertIn("8001:8000", compose["services"]["backend"]["ports"])
+
+    def test_dev_compose_publishes_postgres_and_valkey_only_on_loopback(self):
+        services = load_yaml("docker-compose.dev.yml")["services"]
+
+        self.assertEqual(services["db"]["ports"], ["127.0.0.1:5432:5432"])
+        self.assertEqual(services["valkey"]["ports"], ["127.0.0.1:6379:6379"])
+
+    def test_dev_clients_use_compose_service_addresses(self):
+        services = load_yaml("docker-compose.dev.yml")["services"]
+        addresses = {
+            "DATABASE_URL": ("db", 5432),
+            "CELERY_BROKER_URL": ("valkey", 6379),
+            "CACHE_URL": ("valkey", 6379),
+        }
+
+        for name in ("backend", "worker", "beat"):
+            for key, address in addresses.items():
+                with self.subTest(service=name, variable=key):
+                    url = urlsplit(services[name]["environment"][key])
+                    self.assertEqual((url.hostname, url.port), address)
 
     def test_release_compose_matches_fullstack_trust_boundary(self):
         services = load_yaml("deploy/docker-compose.yml")["services"]

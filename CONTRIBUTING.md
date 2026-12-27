@@ -31,6 +31,15 @@ docker compose -f docker-compose.dev.yml exec backend python manage.py seed_demo
 - Backend API: <http://localhost:8001/api/v1/>, with Swagger UI at `/api/docs/` and ReDoc at `/api/redoc/`
 - Demo admin: `admin@openzev.local` / `admin1234`. The other demo accounts and what the seed creates are listed in the [Getting Started guide](docs/user-guide/01-getting-started.md#demo-accounts).
 
+Dev Compose binds PostgreSQL (`127.0.0.1:5432`) and Valkey (`127.0.0.1:6379`)
+to IPv4 loopback. Rerun the `up` command above to update an existing stack.
+From another machine, forward the ports over SSH, replacing `dev-host` with
+the development host's SSH address.
+
+```bash
+ssh -N -L 127.0.0.1:5432:127.0.0.1:5432 -L 127.0.0.1:6379:127.0.0.1:6379 dev-host
+```
+
 To run the production-like stack (built frontend behind nginx, with demo data)
 use `scripts/start-demo-environment.sh` instead.
 
@@ -100,7 +109,7 @@ python -m pytest -q          # -n 0 runs serially, -m "not slow" skips slow PDF 
 ```
 
 CI also runs the tests on PostgreSQL. To do the same locally, prefix the command
-with `DATABASE_URL=postgres://openzev:openzev@localhost:5432/openzev` (the dev
+with `DATABASE_URL=postgres://openzev:openzev@127.0.0.1:5432/openzev` (the dev
 stack's database).
 
 Parallel tests build a migrated template when the first worker needs a database.
