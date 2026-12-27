@@ -439,11 +439,16 @@ Header kann eine HTTPS-Weiterleitungsschleife verursachen.
 Öffnen Sie die App über die öffentliche `https://`-URL. Nur für einen explizit isolierten
 lokalen Smoke-Test sollte `SECURE_SSL_REDIRECT=False` gesetzt werden.
 
-Aktualisieren Sie Frontend und API gemeinsam. Die Anmeldung benötigt von Anfang an
-Cookies. Leiten Sie den `Origin`-Header unverändert weiter und nehmen Sie
-`/api/v1/auth/csrf/` vom Proxy-Cache aus. Laden Sie nach dem Update offene
-Anmelde-Tabs neu und starten Sie eine unterbrochene Anmeldung über einen
-OAuth-Anbieter im selben Browser erneut.
+Aktualisieren Sie Frontend und API gemeinsam. Leiten Sie den `Origin`-Header
+unverändert weiter. Laden Sie nach dem Update offene Tabs neu und starten
+Sie laufende OAuth-Anmeldungen erneut.
+
+Alle Websites, die Cookies für die übergeordnete Domain setzen können,
+müssen vertrauenswürdig sein. Vergleichen Sie bei `accounts.W003` die Werte
+von `FRONTEND_URL` und `CSRF_TRUSTED_ORIGINS`. Lassen Sie Leerzeichen, Pfade,
+abschliessende Schrägstriche und Port 443 weg. Prüfen Sie bei `csrf_origin`
+oder `csrf_referer` zusätzlich die Browser-Origin und das weitergeleitete
+HTTPS-Schema, bei `csrf_cookie` oder `csrf_token` die Cookie-Einstellungen.
 
 **HSTS am HTTPS-Proxy.** Belassen Sie `SECURE_HSTS_SECONDS=0` in Django.
 Erstellen Sie nach Änderungen an `.env` die Container mit `docker compose up -d` neu.
@@ -1041,11 +1046,15 @@ Um Ihre eigene Gemeinschaft einzurichten, wählen Sie **Konto erstellen**, falls
 Einladung erhalten haben, öffnen Sie den Link aus der E-Mail, schliessen Sie eine allfällige
 Zwei-Faktor-Abfrage ab und setzen Sie Ihr Passwort.
 
-Wenn die Sicherheitsprüfung fehlschlägt, erlauben Sie Cookies für diese Website.
-Ist die Code-Eingabe geöffnet, versuchen Sie es dort erneut. Öffnen Sie den ursprünglichen
-Link aus der E-Mail nur dann nochmals im selben Browser, wenn die Prüfung bereits vor
-der Code-Eingabe fehlgeschlagen ist. Bleibt die Meldung bestehen, bitten Sie den Betreiber,
-die konfigurierte Frontend-Origin zu prüfen.
+Wenn die Sicherheitsprüfung beim Anmelden per E-Mail-Link fehlschlägt
+und die Code-Eingabe geöffnet ist,
+versuchen Sie es dort erneut. Öffnen Sie andernfalls den ursprünglichen
+E-Mail-Link im selben Browser. Bleibt das Problem bestehen, bitten Sie den
+Betreiber, die konfigurierte Frontend-Origin zu prüfen.
+
+Nach erfolgreicher Anmeldung lädt **Erneut versuchen** nur Ihr Konto neu.
+Link oder Code können bereits verbraucht sein. Öffnet **Abmeldung prüfen**
+Ihr Konto, melden Sie sich erneut ab, bevor Sie das Gerät verlassen.
 
 Wenn Sie sich über einen OAuth-Anbieter anmelden oder ein Konto verknüpfen, schliessen Sie den
 Vorgang im selben Browser ab und starten Sie jeweils nur einen Versuch. Das Starten eines zweiten

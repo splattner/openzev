@@ -339,9 +339,7 @@ previously accepted step via `last_used_step`, and each recovery code can be use
 JWT authentication does not accept this token format.
 
 MFA completion rechecks expiry, activity, session version and any participant-link
-restrictions under the user lock. A temporary password must also still be
-valid when completing its challenge. [First password setup](2026-03-community-and-access.md#58-first-password-setup)
-precedes new factor enrolment even when the MFA policy is overdue. Older signed objects default missing provenance and
+restrictions under the user lock. Older signed objects default missing provenance and
 recovery flags to false. A missing method uses the audit fallback in the sign-in spec.
 Origin and recovery permission remain separate. Pending credentials are retired only
 after successful link sign-in. See
@@ -529,7 +527,11 @@ single-use by construction and must not outlive the ceremony.
   administrator (`auth.mfa.totpUnavailable`). They do not suggest a reset, because restoring the key
   fixes every account without one. The form stays open for a recovery code.
   Rejected codes retain the authenticator or recovery-code message.
-- `VerifyEmailPage`, `MagicSignInPage` and `ParticipantOnboardingPage` share `components/MfaChallengeForm.tsx`.
+- `MagicSignInPage`, `ParticipantOnboardingPage` and `VerifyEmailPage` share
+  `components/MfaChallengeForm.tsx`. Verification continues to password setup when required
+  after the session loads. The other two pages continue to `/`. Once MFA succeeds,
+  the form clears the code. For link and password MFA, `SignInProfile` offers
+  Retry if the profile fails to load. Retry never resubmits the code or link.
   It accepts an authenticator or recovery code, or only a recovery code for a passkey-only account.
   **Back to sign-in** (`auth.oauth.backToLogin`) links to `/login` for passkey sign-in and replaces
   the current history entry so Back does not reopen the emailed link.

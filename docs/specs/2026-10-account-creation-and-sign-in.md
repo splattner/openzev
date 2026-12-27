@@ -259,7 +259,8 @@ restore and failure handling.
   successful login callback, set a Django-signed cookie with value `1` named
   `openzev_oauth_exchange_<SHA-256 hex of code>`. The name binds the signature
   to the code and isolates concurrent callbacks. Use `HttpOnly`, `SameSite=Lax`,
-  `Secure` outside `DEBUG`, path `/api/v1/auth/oauth/token-exchange/`, and the
+  and no Domain. In production prepend `__Host-`, set `Secure` and use path `/`.
+  In debug use path `/api/v1/auth/oauth/token-exchange/`. Use the
   60-second `OAuthExchangeCode.TTL` for both cookie and signature. A missing,
   mismatched or expired proof returns the generic 400 before code consumption.
   A copied frontend URL alone cannot complete login. Existing codes issued

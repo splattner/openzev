@@ -556,6 +556,12 @@ class OAuthStateBindingTests(OAuthTestCase):
         self.assertTrue(OAuthExchangeCode.objects.filter(user__email="bound@example.com").exists())
         self.assertNotIn(OAUTH_BINDING_COOKIE, response.cookies)
         self.assertNotIn("__Host-openzev_oauth_binding", response.cookies)
+        code = parse_qs(urlsplit(response.url).query)["code"][0]
+        proof = response.cookies[f"__Host-openzev_oauth_exchange_{hash_secret(code)}"]
+        self.assertTrue(proof["secure"])
+        self.assertTrue(proof["httponly"])
+        self.assertFalse(proof["domain"])
+        self.assertEqual(proof["path"], "/")
 
     def test_a_callback_from_another_client_is_refused(self):
         attacker = APIClient()

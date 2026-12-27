@@ -499,7 +499,7 @@ key or without the required claims fail validation. See
 **Pre-authentication CSRF.** `GET /api/v1/auth/csrf/` (`AllowAny`, no authentication)
 calls Django's `get_token` and returns `200 {"csrfToken": "<masked>"}` with
 `Cache-Control` including `private, no-store` and `Vary` including `Cookie`.
-Django sets the host-only `csrftoken` cookie when missing or malformed.
+Django sets the host-only CSRF cookie (`__Host-csrftoken` in production, `csrftoken` in debug) when missing or malformed.
 For a valid cookie the view masks the secret again and clears the renewal
 flag set by `get_token`. A delayed GET cannot overwrite a later rotation
 with the old secret.
@@ -638,23 +638,29 @@ lowercase and omit the default HTTPS port. Preserve the configured trust list.
 
 **Frontend.** The credentialed Axios instance in `frontend/src/lib/api/client.ts`
 bootstraps a mask for each sign-in and logout POST and for unsafe requests to the
-configured cross-origin API. Concurrent callers share the in-flight GET only.
+configured API on a different scheme or hostname. Concurrent callers share the in-flight GET only.
 The client never refreshes or replays bootstrap and sign-in requests on 401.
-The login form renders immediately. `SignInRoute` defers automatic verification,
-OAuth callback, magic and onboarding requests until startup identity settles.
-Identity, bootstrap, refresh, sign-in and logout requests each time out after ten seconds.
+The login form renders immediately. `SignInRoute` waits for startup identity before
+the OAuth callback. `LinkEntry` removes public credentials from the address bar
+immediately. `VerifyEmailPage` and `useLinkSignIn` wait for startup identity before
+exchanging them. If the subsequent profile load fails, `SignInProfile` retries
+only the profile for the current link visit and session.
+Bootstrap times out after ten seconds. Identity, refresh, sign-in and logout
+requests each time out after thirty seconds.
 `postSession` queues sign-in and logout behind any active refresh or prior session
 change. A request started before or during the change cannot trigger refresh or
 replay, even after completion. Browsers with Web Locks serialize these cookie
 updates and refresh across tabs on the same frontend origin (`openzev-session`).
-Browsers with `AbortSignal.timeout` limit the wait for a lock to ten seconds.
+Browsers with `AbortSignal.timeout` limit the wait for a lock to 45 seconds.
 Only a completed session or logout increments `openzev.sessionVersion` in
 local storage. OAuth and passkey initiation and pending MFA leave it unchanged.
 This counter contains no account data or credentials. A refresh
 or logout waiting for the lock checks it again before sending. A changed
 counter also prevents replay after refresh. With storage disabled the version
 guard is local to the tab. Without Web Locks only in-tab ordering is guaranteed.
-Other same-origin writes use Axios's current `csrftoken` → `X-CSRFToken` lookup.
+Other writes to the configured API on the same scheme and hostname use
+Axios's live cookie lookup, preferring `__Host-csrftoken` over `csrftoken`
+even across ports. The client sends the value in `X-CSRFToken`.
 Separate frontend and API origins require credentialed CORS and CSRF trust
 for the exact frontend origin and a same-site deployment for Lax cookies.
 
@@ -2982,7 +2988,7 @@ prior readings for that community, including rows outside the new seed window.
   change, setup, link recovery and expiry.
 - `frontend/tests/verify-email-self-setup.test.ts` covers Unicode length and exact
   confirmation on verification and emailed reset, incomplete links, one
-  verification request under Strict Mode, delayed boot, profile retries, email
+  verification request under Strict Mode, delayed boot, translated refusals, session changes, profile retries, email
   recovery after verification or MFA, delayed enrolment status, signup progress and focus, invitation
   navigation, and populated or blank bank fields in `createSelfSetupZev`.
 - `frontend/screenshots/initial-password.spec.ts` follows a failed profile read

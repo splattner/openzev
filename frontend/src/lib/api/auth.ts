@@ -7,7 +7,6 @@ import type {
   FeatureFlagInput,
   ImpersonationResult,
   InstallationStatisticsPreview,
-  MfaChallenge,
   MfaResetResult,
   MfaChallenge,
   MfaStatus,
@@ -29,7 +28,6 @@ import type {
   VatRate,
   VatRateInput,
 } from '../../types/api'
-import type { LinkChallenge } from './public'
 import { api, postSession, sessionTimeout } from './client'
 import type { CreationOptionsJSON, RequestOptionsJSON } from '../webauthn'
 import { fetchAllPages } from './pagination'
@@ -292,15 +290,13 @@ export async function register(payload: RegisterInput): Promise<{ detail: string
 /** Which kind of link was used: a self-registration or a ZEV-access invitation (#761). */
 export type VerificationPurpose = 'signup' | 'invitation'
 
-export async function verifyEmail(token: string): Promise<{ purpose: VerificationPurpose; challenge?: LinkChallenge }> {
-  const { data } = await postSession<{ purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })>(
-    '/auth/verify-email/', { token },
-  )
+type VerificationResult = { purpose: VerificationPurpose } & LoginResult
+
+export async function verifyEmail(token: string): Promise<VerificationResult> {
+  type VerificationResponse = { purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })
+  const { data } = await postSession<VerificationResponse>('/auth/verify-email/', { token })
   const purpose = data.purpose ?? 'signup'
-  if (data.mfa_required) {
-    return { purpose, challenge: { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods } }
-  }
-  return { purpose }
+  return data.mfa_required ? { purpose, ...mfaChallenge(data) } : { purpose, mfaRequired: false }
 }
 
 export async function setInitialPassword(newPassword: string): Promise<void> {

@@ -279,7 +279,7 @@ class TotpLoginTests(TestCase):
         self.assertEqual(second.status_code, 400)
 
     def test_a_code_with_a_lone_surrogate_is_refused_and_audited(self):
-        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
         body = json.dumps({"mfa_token": challenge.data["mfa_token"], "code": "\ud800"})
 
         resp = self.client.post(MFA_URL, body, content_type="application/json")

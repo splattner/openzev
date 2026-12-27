@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { AppRoutes, preloadRoute } from '../src/components/AppRoutes'
 import { AuthProvider, useAuth } from '../src/lib/auth'
+import { consumeMagicLink } from '../src/lib/api/public'
 import type { User } from '../src/types/api'
 
 // Boot fetches the URL's page chunk while `/auth/me/` is in flight, and AuthProvider uses that boot request.
@@ -20,7 +21,10 @@ vi.mock('../src/pages/HomePage', () => (loaded.push('home'), { HomePage: () => n
 vi.mock('../src/pages/DashboardPage', () => (loaded.push('dashboard'), { DashboardPage: () => null }))
 vi.mock('../src/pages/InvoiceDetailPage', () => (loaded.push('invoice-detail'), { InvoiceDetailPage: () => null }))
 vi.mock('../src/pages/LoginPage', () => ({ LoginPage: () => 'Sign in' }))
-vi.mock('../src/pages/MagicSignInPage', () => ({ MagicSignInPage: () => 'Consume link' }))
+vi.mock('../src/lib/api/public', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../src/lib/api/public')>()),
+    consumeMagicLink: vi.fn(),
+}))
 
 it.each([['/', 'home'], ['/billing/invoices/42', 'invoice-detail']])('preloads the page chunk %s renders, and no other', async (path, page) => {
     loaded.length = 0
@@ -85,10 +89,12 @@ describe('AuthProvider bootUser', () => {
 
     it('holds automatic link redemption until startup identity and refresh settle', async () => {
         const boot = Promise.withResolvers<User>()
-        const container = await renderRoute('/signin/example', boot.promise)
-        expect(container.querySelector('.app-route-loading')).not.toBeNull()
-        expect(container.textContent).not.toContain('Consume link')
+        vi.mocked(consumeMagicLink).mockResolvedValue({ mfaRequired: true, mfaToken: 'pending', methods: ['totp'] })
+        const container = await renderRoute('/signin/#token=example', boot.promise)
+        await vi.waitFor(() => expect(container.querySelector('[role="status"]')).not.toBeNull())
+        expect(consumeMagicLink).not.toHaveBeenCalled()
         await act(async () => boot.resolve({ id: 1 } as User))
-        await vi.waitFor(() => expect(container.textContent).toContain('Consume link'))
+        await vi.waitFor(() => expect(container.querySelector('input[autocomplete="one-time-code"]')).not.toBeNull())
+        expect(consumeMagicLink).toHaveBeenCalledExactlyOnceWith('example')
     })
 })

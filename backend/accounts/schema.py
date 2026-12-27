@@ -5,6 +5,7 @@ and emits nothing — so ``/api/schema/`` would document every endpoint while
 telling a reader nothing about how to authenticate against it.
 """
 
+from django.conf import settings
 from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -37,7 +38,7 @@ def sign_in_schema(**kwargs):
         responses={**responses, 403: SignInDeniedSerializer, 415: dict},
         parameters=[
             OpenApiParameter(
-                "csrftoken", location=OpenApiParameter.COOKIE, required=True,
+                settings.CSRF_COOKIE_NAME, location=OpenApiParameter.COOKIE, required=True,
                 description="Retain the cookie from GET /api/v1/auth/csrf/.",
             ),
             OpenApiParameter(

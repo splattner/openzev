@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
 from django.core.cache import cache
@@ -18,11 +19,11 @@ from testing.passkeys import AUTH_BEGIN_URL, AUTH_COMPLETE_URL, ORIGIN, RP_ID, S
 from zev import onboarding
 
 from . import magic_links
-from .api_keys import generate_key
+from .api_keys import generate_key, hash_secret
 from .cookies import ACCESS_COOKIE, OAUTH_BINDING_COOKIE, REFRESH_COOKIE, oauth_exchange_cookie_name
 from .models import ApiKey, EmailVerificationToken, OAuthExchangeCode, OAuthState, User, UserRole
 from .sign_in import SignInMethod, complete_sign_in
-from .test_oauth import fake_provider_http, make_provider
+from .test_oauth import fake_provider_http, make_provider, redirect_state
 from .throttling import AuthLoginThrottle, AuthMfaThrottle
 
 _PW = {"old_password": "pass1234", "new_password": "new-password-1234"}
@@ -253,6 +254,7 @@ class SignInCsrfTests(TestCase):
                 self.client = APIClient(enforce_csrf_checks=True)
                 secret = self.bootstrap()
 
+    @override_settings(SESSION_COOKIE_SECURE=False)
     def test_oauth_requires_csrf_and_the_browser_that_received_the_callback(self):
         make_provider()
         self.assertEqual(self.client.post(OAUTH_LOGIN, {}, format="json").status_code, 403)
@@ -260,11 +262,11 @@ class SignInCsrfTests(TestCase):
         secret = self.bootstrap()
         started = self.client.post(OAUTH_LOGIN, {}, format="json")
         self.assertIn(OAUTH_BINDING_COOKIE, started.cookies)
-        state = OAuthState.objects.get()
+        state = redirect_state(started)
         profile = {"sub": "uid", "email": "oauth@example.com", "email_verified": True}
         with fake_provider_http({"access_token": "at"}, profile):
-            callback = self.client.get("/api/v1/auth/oauth/callback/testidp/", {"state": state.state, "code": "c"})
-        code = OAuthExchangeCode.objects.get().code
+            callback = self.client.get("/api/v1/auth/oauth/callback/testidp/", {"state": state, "code": "c"})
+        code = parse_qs(urlsplit(callback.url).query)["code"][0]
         self.assertTrue(callback.url.endswith(f"?code={code}"))
         name = oauth_exchange_cookie_name(code)
         cookie = callback.cookies[name]
@@ -272,7 +274,7 @@ class SignInCsrfTests(TestCase):
         self.assertEqual(cookie["path"], EXCHANGE)
         self.assertEqual(cookie["max-age"], 60)
         self.assertEqual(cookie["samesite"], "Lax")
-        self.assertEqual(bool(cookie["secure"]), not settings.DEBUG)
+        self.assertFalse(cookie["secure"])
         self.client.credentials()
         self.assertEqual(self.client.post(EXCHANGE, {"code": code}, format="json").status_code, 403)
         other = APIClient(enforce_csrf_checks=True)
@@ -280,7 +282,7 @@ class SignInCsrfTests(TestCase):
         self.assertEqual(other.post(EXCHANGE, {"code": code}, format="json").status_code, 400)
         other.cookies[name] = "invalid"
         self.assertEqual(other.post(EXCHANGE, {"code": code}, format="json").status_code, 400)
-        self.assertTrue(OAuthExchangeCode.objects.filter(code=code).exists())
+        self.assertTrue(OAuthExchangeCode.objects.filter(code_hash=hash_secret(code)).exists())
         self.client.credentials(HTTP_X_CSRFTOKEN=secret)
         self.assert_signed_in(self.client.post(EXCHANGE, {"code": code}, format="json"), secret)
         self.assertFalse(OAuthExchangeCode.objects.exists())

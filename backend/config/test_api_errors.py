@@ -1,4 +1,5 @@
 import pytest
+from django.conf import settings
 from drf_spectacular.generators import SchemaGenerator
 from rest_framework.exceptions import AuthenticationFailed, Throttled, ValidationError
 
@@ -85,7 +86,7 @@ def test_openapi_documents_anonymous_sign_in_csrf(db):
         assert envelope["required"] == ["detail"]
         assert "csrf_failed" in envelope["properties"]["code"]["description"]
         required = {(p["in"], p["name"]) for p in operation["parameters"] if p.get("required")}
-        assert {("cookie", "csrftoken"), ("header", "X-CSRFToken")} <= required
+        assert {("cookie", settings.CSRF_COOKIE_NAME), ("header", "X-CSRFToken")} <= required
         assert operation["requestBody"]["required"] is True
         content = operation["requestBody"]["content"]
         assert set(content) == {"application/json"}

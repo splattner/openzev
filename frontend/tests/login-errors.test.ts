@@ -5,6 +5,7 @@ import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import i18n, { i18nReady } from '../src/i18n'
 import { api } from '../src/lib/api/client'
+import { ProtectedRoute } from '../src/components/ProtectedRoute'
 import { AuthProvider, useAuth } from '../src/lib/auth'
 import { ToastProvider } from '../src/lib/toast'
 import { ConfirmEmailChangePage } from '../src/pages/ConfirmEmailChangePage'
@@ -28,6 +29,7 @@ beforeEach(async () => {
 afterEach(async () => {
     cleanups.splice(0).reverse().forEach((cleanup) => cleanup())
     vi.unstubAllGlobals()
+    localStorage.removeItem('openzev.sessionVersion')
     await i18n.changeLanguage('en')
 })
 
@@ -40,10 +42,10 @@ function mockSignedOutSession() {
     return mock
 }
 
-async function mountLogin() {
+async function mountLogin(providers: { name: string; display_name: string }[] = []) {
     const mock = mockSignedOutSession()
     mock.onGet('/auth/registration-enabled/').reply(200, { enabled: false })
-    mock.onGet('/auth/oauth/providers/').reply(200, [])
+    mock.onGet('/auth/oauth/providers/').reply(200, providers)
     const { container } = await renderWithProviders(
         createElement(AuthProvider, null, createElement(ToastProvider, null, createElement(LoginPage))), cleanups,
     )
@@ -81,6 +83,40 @@ async function submitPassword(container: HTMLElement) {
     await submit(container)
 }
 
+it('re-enables sign-in when Back restores the page from the OAuth provider', async () => {
+    const { container, mock } = await mountLogin([{ name: 'example', display_name: 'Example' }])
+    mock.onPost('/auth/oauth/login/example/').reply(200, { redirect_url: '#provider' })
+    const originalUrl = window.location.href
+    cleanups.push(() => window.history.replaceState(null, '', originalUrl))
+    const providerButton = () => Array.from(container.querySelectorAll('button'))
+        .find(button => button.textContent === i18n.t('auth.oauth.loginWith', { provider: 'Example' }))
+    await waitForCondition(() => !!providerButton(), 'OAuth provider')
+    const provider = providerButton()!
+    const password = container.querySelector<HTMLButtonElement>('form button[type="submit"]')!
+    await act(async () => provider.click())
+    expect(provider.disabled).toBe(true)
+    expect(password.disabled).toBe(true)
+    act(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })) })
+    expect(provider.disabled).toBe(false)
+    expect(password.disabled).toBe(false)
+})
+
+it('returns to a usable password form after another tab replaces a failed profile load', async () => {
+    const { container, mock } = await mountLogin()
+    mock.onPost('/auth/token/').reply(200, {})
+    mock.onGet('/auth/me/').reply(503)
+    await submitPassword(container)
+    expect(container.textContent).toContain(i18n.t('apiErrors.profileAfterSignIn'))
+    localStorage.setItem('openzev.sessionVersion', '2')
+    await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+    expect(container.textContent).toContain(i18n.t('auth.oauth.errors.invalid_state'))
+    const back = Array.from(container.querySelectorAll('button')).find(b => b.textContent === i18n.t('auth.oauth.backToLogin'))!
+    act(() => back.click())
+    expect(container.querySelector<HTMLInputElement>('[name="password"]')?.value).toBe('')
+    expect(container.querySelector<HTMLButtonElement>('form button[type="submit"]')?.disabled).toBe(false)
+    expect(mock.history.post.filter(request => request.url === '/auth/token/')).toHaveLength(1)
+})
+
 it('displays a translated throttle notice after the MFA form receives a 429', async () => {
     const { container, mock } = await mountLogin()
     mock.onPost('/auth/token/').reply(200, { mfa_required: true, mfa_token: 'signed', methods: ['totp', 'recovery_code'] })
@@ -94,6 +130,24 @@ it('displays a translated throttle notice after the MFA form receives a 429', as
     await waitForCondition(() => !!container.querySelector('[role="alert"]'), 'MFA error')
     expect(container.querySelector('[role="alert"]')?.textContent)
         .toBe('Zu viele Anfragen. Versuchen Sie es in 30\u00a0s erneut.')
+})
+
+it('retries only the profile when password MFA succeeded before a network error', async () => {
+    const { container, mock } = await mountLogin()
+    mock.onPost('/auth/token/').reply(200, { mfa_required: true, mfa_token: 'signed', methods: ['totp'] })
+    mock.onPost('/auth/token/mfa/').reply(200)
+    await submitPassword(container)
+    mock.onGet('/auth/me/').reply(503)
+    act(() => setInputValue(container.querySelector<HTMLInputElement>('[autocomplete="one-time-code"]')!, '123456'))
+    await submit(container)
+    expect(container.querySelector('[autocomplete="one-time-code"]')).toBeNull()
+    expect(container.textContent).toContain(i18n.t('apiErrors.profileAfterSignIn'))
+    const profileRequests = () => mock.history.get.filter(request => request.url === '/auth/me/').length
+    const beforeRetry = profileRequests()
+    mock.onGet('/auth/me/').reply(200, { id: 1 })
+    await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+    expect(mock.history.post.filter(request => request.url === '/auth/token/mfa/')).toHaveLength(1)
+    expect(profileRequests()).toBe(beforeRetry + 1)
 })
 
 const unreadable = { code: 'totp_unavailable', detail: 'Authenticator codes cannot be checked right now.' }
@@ -120,6 +174,66 @@ it('explains an unreadable authenticator and takes a recovery code on the same c
     expect(mock.history.post.filter(({ url }) => url === '/auth/token/mfa/').map(({ data }) => JSON.parse(data)))
         .toEqual([{ mfa_token: 'signed', code: '123456' }, { mfa_token: 'signed', code: 'a1b2c-3d4e5' }])
     expect(container.querySelector('[role="alert"]')).toBeNull()
+})
+
+it.each(['active', 'expired', 'switch'])('checks an unconfirmed logout on the sign-in route (%s)', async outcome => {
+    const mock = new MockAdapter(api, { onNoMatch: 'throwException' })
+    cleanups.push(() => mock.restore())
+    mock.onGet('/auth/me/').reply(200, { id: 1 })
+    mock.onGet('/auth/registration-enabled/').reply(200, { enabled: false })
+    mock.onGet('/auth/oauth/providers/').reply(200, [])
+    mock.onGet('/auth/csrf/').reply(200, { csrfToken: 'fresh' })
+    const exiting = Promise.withResolvers<void>()
+    const entering = Promise.withResolvers<void>()
+    mock.onPost('/auth/logout/').reply(async () => {
+        await exiting.promise
+        return [503]
+    })
+    mock.onPost('/auth/token/').reply(async () => {
+        await entering.promise
+        return [200, {}]
+    })
+    function Account() {
+        const { logout } = useAuth()
+        return createElement('button', { onClick: logout }, 'Exit')
+    }
+    const routes = createElement(Routes, null,
+        createElement(Route, { path: '/', element: createElement(ProtectedRoute, {
+            allowUnlinked: true, children: createElement(Account),
+        }) }),
+        createElement(Route, { path: '/login', element: createElement(LoginPage) }),
+    )
+    const { container, router } = await renderWithDataRouter(
+        createElement(AuthProvider, null, createElement(ToastProvider, null, routes)), cleanups,
+    )
+    await waitForCondition(() => container.querySelector('button')?.textContent === 'Exit', 'active session')
+    await act(async () => container.querySelector('button')!.click())
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(i18n.t('nav.signingOut'))
+    await act(async () => exiting.resolve())
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(i18n.t('apiErrors.logoutUnconfirmed'))
+    expect(router.state.location.pathname).toBe('/login')
+    const check = () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!
+    if (outcome === 'switch') {
+        await submitPassword(container)
+        expect(check().disabled).toBe(true)
+        await act(async () => entering.resolve())
+    } else {
+        if (outcome === 'expired') {
+            mock.onGet('/auth/me/').reply(401)
+            mock.onPost('/auth/token/refresh/').networkErrorOnce().onPost('/auth/token/refresh/').reply(401)
+            await act(async () => check().click())
+            expect(check().textContent).toBe(i18n.t('nav.checkLogout'))
+        }
+        await act(async () => check().click())
+    }
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(mock.history.post.filter(request => request.url === '/auth/logout/')).toHaveLength(1)
+    if (outcome === 'expired') {
+        expect(container.querySelector('[role="status"]')?.textContent).toBe(i18n.t('nav.signedOut'))
+    } else {
+        expect(router.state.location.pathname).toBe('/')
+        expect(container.querySelector('button')?.textContent).toBe('Exit')
+    }
 })
 
 it('keeps the password form available after a malformed bootstrap or a CSRF refusal', async () => {

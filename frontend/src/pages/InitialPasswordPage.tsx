@@ -1,3 +1,4 @@
+import { captureSignIn } from '../lib/api/client'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -18,6 +19,7 @@ export function InitialPasswordPage({ signup = false, exchange }: { signup?: boo
     const { user, refreshUser, logout, isCurrentSession } = useAuth()
     const queryClient = useQueryClient()
     const { errors, read, showFailure } = usePasswordForm()
+    const [belongsToSignIn] = useState(captureSignIn)
     const [saving, setSaving] = useState(false)
     const [saved, setSaved] = useState(false)
     useDocumentTitle(t('auth.verify.passwordTitle'))
@@ -25,6 +27,10 @@ export function InitialPasswordPage({ signup = false, exchange }: { signup?: boo
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (saving || !isCurrentSession()) return
+        if (!belongsToSignIn()) {
+            errors.showError(t('auth.oauth.errors.invalid_state'))
+            return
+        }
         const form = event.currentTarget
         const credentials = saved ? undefined : read(form)
         if (!saved && !credentials) return

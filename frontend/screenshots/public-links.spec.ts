@@ -73,6 +73,7 @@ for (const [entry, endpoint, body] of [
       if (request.headers().referer?.includes(marker)) leaks.push('Referer')
     })
     await page.route('**/api/v1/**', route => {
+      if (route.request().url().endsWith('/auth/csrf/')) return route.fulfill({ json: { csrfToken: 'masked' } })
       const request = route.request()
       if (request.url().endsWith('/api/v1/' + endpoint)) {
         if (page.url().includes(marker)) leaks.push('address bar')
@@ -103,6 +104,7 @@ for (const status of [200, 401]) {
     let boot = true
     let exchanges = 0
     await page.route('**/api/v1/**', async route => {
+      if (route.request().url().endsWith('/auth/csrf/')) return route.fulfill({ json: { csrfToken: 'masked' } })
       const path = new URL(route.request().url()).pathname
       if (path.endsWith('/auth/me/') && boot) {
         boot = false
@@ -149,6 +151,7 @@ test('a later sign-in waits for the old response without inheriting its redirect
   const attempts: string[] = []
   let identityReads = 0
   await page.route('**/api/v1/**', route => {
+    if (route.request().url().endsWith('/auth/csrf/')) return route.fulfill({ json: { csrfToken: 'masked' } })
     const request = route.request()
     if (request.url().endsWith('/auth/me/')) identityReads++
     if (request.url().endsWith('/public/magic-link/consume/')) {

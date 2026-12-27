@@ -7,6 +7,7 @@ import type { LinkChallenge } from '../lib/api/public'
 import { useLinkExchange } from '../lib/linkVisit'
 import { useAuth } from '../lib/auth'
 import { challengeInput } from '../lib/mfaChallenge'
+import { SignInProfile } from './SignInProfile'
 import { Notice } from './Notice'
 
 /** The second factor a sign-in link or an invitation asks for before it opens the account. */
@@ -37,15 +38,12 @@ export function MfaChallengeForm({ challenge, prompt, className, children, onVer
         setError(null)
         try {
             await exchange(async current => {
-                if (!verified) {
-                    try {
-                        await submitMfaChallenge(challenge.mfaToken, code)
-                        setVerified(true)
-                        setCode('')
-                    } catch (err) {
-                        setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
-                        return
-                    }
+                try {
+                    await submitMfaChallenge(challenge.mfaToken, code)
+                    setCode('')
+                } catch (err) {
+                    setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
+                    return
                 }
                 if (onVerified) await onVerified(current)
                 else {
@@ -53,33 +51,40 @@ export function MfaChallengeForm({ challenge, prompt, className, children, onVer
                     if (current()) navigate('/', { replace: true })
                 }
             })
-        } catch (err) {
-            setError(requestFailureMessage(err, t) ?? t('auth.verify.profileFailed'))
+        } catch {
+            setVerified(true)
         } finally {
             setLoading(false)
         }
     }
 
+    if (verified) {
+        return (
+            <div className={className}>
+                {children}
+                <SignInProfile failed link onLoaded={() => navigate('/', { replace: true })} />
+            </div>
+        )
+    }
+
     return (
         <form className={className} onSubmit={handleSubmit}>
             {children}
-            {!verified && <>
-                <p className="muted">{recoveryOnly ? t('auth.mfa.recoveryOnlyHint') : prompt}</p>
-                <label>
-                    <span>{t(recoveryOnly ? 'auth.mfa.recoveryCodeLabel' : 'auth.mfa.codeLabel')}</span>
-                    <input
-                        type="text"
-                        autoComplete={recoveryOnly ? 'off' : 'one-time-code'}
-                        autoFocus
-                        value={code}
-                        onChange={(e) => setCode(e.target.value)}
-                        required
-                    />
-                </label>
-            </>}
+            <p className="muted">{recoveryOnly ? t('auth.mfa.recoveryOnlyHint') : prompt}</p>
+            <label>
+                <span>{t(recoveryOnly ? 'auth.mfa.recoveryCodeLabel' : 'auth.mfa.codeLabel')}</span>
+                <input
+                    type="text"
+                    autoComplete={recoveryOnly ? 'off' : 'one-time-code'}
+                    autoFocus
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    required
+                />
+            </label>
             {error && <Notice tone="error">{error}</Notice>}
             <button className="button button-primary" type="submit" disabled={loading}>
-                {loading ? t('common.loading') : t(verified ? 'common.retry' : 'auth.submit')}
+                {loading ? t('common.loading') : t('auth.submit')}
             </button>
             <Link to="/login" replace className="button button-ghost">{t('auth.oauth.backToLogin')}</Link>
         </form>

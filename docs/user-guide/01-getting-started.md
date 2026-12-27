@@ -443,10 +443,14 @@ address or missing header can cause an HTTPS redirect loop.
 Open the app at the public `https://` URL. Only an explicitly isolated local
 smoke test should set `SECURE_SSL_REDIRECT=False`.
 
-Deploy the frontend and API together. Sign-in needs cookies from the first
-request. Keep the browser's `Origin` header intact and bypass proxy caches
-for `/api/v1/auth/csrf/`. After an upgrade, reload any old sign-in tab
-and restart an unfinished provider sign-in in the same browser.
+Deploy the frontend and API together. Preserve the browser’s `Origin` header.
+After an upgrade, reload old tabs and restart pending OAuth sign-ins.
+
+Use a domain where you trust every site that can set cookies for the parent
+domain. For `accounts.W003`, compare `FRONTEND_URL` with `CSRF_TRUSTED_ORIGINS`.
+Omit spaces, paths, trailing slashes and port 443. For `csrf_origin` or
+`csrf_referer` in the logs, also check the browser’s origin and forwarded
+HTTPS scheme. For `csrf_cookie` or `csrf_token`, check cookie settings.
 
 **HSTS at the HTTPS proxy.** Leave `SECURE_HSTS_SECONDS=0` in Django.
 If you change `.env`, recreate the app with `docker compose up -d`.
@@ -1035,10 +1039,14 @@ To set up your own community, select **Create account** if
 If you received an invitation, open the emailed link, complete any two-factor
 prompt and set your password.
 
-If the security check fails, allow cookies for this site. If the code prompt
-is open, retry there. Reopen the original email link in the same browser only
-if the check failed before the prompt appeared. If the message persists, ask
-the operator to check the configured frontend origin.
+If the security check fails during sign-in from an email, retry at the code
+prompt if it’s open. Otherwise
+reopen the original email link in the same browser. If the problem persists,
+ask the operator to check the configured frontend origin.
+
+After successful sign-in, **Retry** reloads only your account. A link or code
+may already be spent. If **Check sign-out** reopens your account, sign out
+again before leaving the device.
 
 When signing in or linking an account with an OAuth provider, complete the flow
 in the same browser, one attempt at a time. Starting a second login or link

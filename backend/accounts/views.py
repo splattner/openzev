@@ -118,6 +118,8 @@ class CustomTokenObtainPairView(TokenViewBase):
         200: dict, 400: dict, 401: ApiErrorSerializer, 429: ApiErrorSerializer, 503: ApiErrorSerializer,
     })
     def post(self, request, *args, **kwargs):
+        # Let malformed JSON fail without writing a login_failed audit row.
+        _ = request.data
         # The serializer verifies the password without minting any tokens.
         serializer = None
         try:

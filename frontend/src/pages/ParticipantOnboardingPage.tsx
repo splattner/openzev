@@ -8,6 +8,7 @@ import { useLinkSignIn } from '../lib/useLinkSignIn'
 import { LinkProgress } from '../components/LinkProgress'
 import { consumeOnboardingLink } from '../lib/api/public'
 import { MfaChallengeForm } from '../components/MfaChallengeForm'
+import { SignInProfile } from '../components/SignInProfile'
 import { Notice } from '../components/Notice'
 import { PrivacyNotice } from '../components/PrivacyNotice'
 
@@ -35,7 +36,16 @@ export function ParticipantOnboardingPage() {
             'signing-in': 'pages.onboarding.signingIn',
             'mfa-required': 'auth.mfa.title',
             error: errorTitle,
+            retry: 'apiErrors.profileAfterSignIn',
         }[step]))
+
+    if (result.step === 'retry') {
+        return (
+            <main className="center-screen">
+                <div className="card verify-card"><SignInProfile failed link onLoaded={result.resume} /></div>
+            </main>
+        )
+    }
 
     // Reloading the welcome screen goes through normal account access checks.
     if (state?.onboardingComplete && zevName === null) return <Navigate to="/" replace />

@@ -11,7 +11,8 @@ import { InitialPasswordPage } from './InitialPasswordPage'
 import { MfaChallengeForm } from '../components/MfaChallengeForm'
 import type { LinkChallenge } from '../lib/api/public'
 import { verifyEmail, type VerificationPurpose } from '../lib/api/auth'
-import { formatApiError } from '../lib/api/errors'
+import { SignInProfile } from '../components/SignInProfile'
+import { formatApiError, requestFailureMessage } from '../lib/api/errors'
 import type { User } from '../types/api'
 import { Notice } from '../components/Notice'
 
@@ -58,15 +59,15 @@ export function VerifyEmailPage() {
         void exchange(async current => {
             const result = await verifyEmail(token)
             if (current()) setPurpose(result.purpose)
-            if (result.challenge) {
+            if (result.mfaRequired) {
                 if (!current()) return
-                setChallenge(result.challenge)
+                setChallenge(result)
                 setStep('mfa')
                 return
             }
             await loadProfile(current)
         }).catch(err => {
-            setErrorMsg(formatApiError(err))
+            setErrorMsg(requestFailureMessage(err, t) ?? formatApiError(err))
             setStep('error')
         })
     }, [token, exchange, isLoading, loadProfile, t])
@@ -104,27 +105,28 @@ export function VerifyEmailPage() {
         )
     }
 
-    if (step === 'error' || step === 'retry') {
+    if (step === 'retry') {
         return (
             <main className="center-screen">
                 <div className="card verify-card">
-                    <h1 ref={focusOnMount} tabIndex={-1}>
-                        {t(step === 'retry' ? 'auth.verify.profileFailed' : 'auth.verify.errorTitle')}
-                    </h1>
-                    {step === 'retry' ? <>
-                        <Notice tone="warning">{t('auth.verify.recoverPassword')}</Notice>
-                        <button className="button button-primary" onClick={() => {
-                            setStep('verifying')
-                            void exchange(loadProfile)
-                        }}>{t('common.retry')}</button>
-                        <Link to="/forgot-password" replace className="button button-outline">
-                            {t('auth.forgot.title')}
-                        </Link>
-                    </> : <Notice tone="error">{errorMsg}</Notice>}
-                    <Link to="/login" replace className={step === 'retry' ? 'button button-ghost' : 'button button-outline'}>
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t('auth.verify.profileFailed')}</h1>
+                    <SignInProfile failed link verifiedEmail onLoaded={continueSignIn} />
+                    <Link to="/login" replace className="button button-ghost">{t('auth.submit')}</Link>
+                </div>
+            </main>
+        )
+    }
+
+    if (step === 'error') {
+        return (
+            <main className="center-screen">
+                <div className="card verify-card">
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t(errorTitle)}</h1>
+                    <Notice tone="error">{errorMsg}</Notice>
+                    <Link to="/login" replace className="button button-outline">
                         {t('auth.submit')}
                     </Link>
-                    {step === 'error' && <Link className="text-link" to="/forgot-password">{t('auth.forgot.link')}</Link>}
+                    <Link className="text-link" to="/forgot-password">{t('auth.forgot.link')}</Link>
                 </div>
             </main>
         )

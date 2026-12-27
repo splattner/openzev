@@ -115,6 +115,14 @@ it('rechecks the shared session before replaying a write after refresh', async (
   expect(mock.history.patch).toHaveLength(1)
 })
 
+it('preserves a profile write rejection when token refresh is offline', async () => {
+  mock.onPatch('/auth/me/').reply(401)
+  mock.onPost('/auth/token/refresh/').networkError()
+  await expect(api.patch('/auth/me/', { first_name: 'Test' })).rejects.toMatchObject({ response: { status: 401 } })
+  expect(mock.history.patch).toHaveLength(1)
+  expect(mock.history.post).toHaveLength(1)
+})
+
 it('releases the queue after a sign-in timeout and bootstraps logout even without a local cookie', async () => {
   mock.onGet('/auth/csrf/').reply(200, { csrfToken: 'fresh' })
   mock.onPost('/auth/token/').timeout()
