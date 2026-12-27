@@ -13,6 +13,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 CANARY = "OPENZEV_LOG_SECRET_6b22f11d"
 
@@ -291,6 +293,8 @@ def start_celery(cleanup, image, name, role, options):
 
 
 def main():
+    deployment = yaml.safe_load((ROOT / "deploy/docker-compose.yml").read_text())
+    postgres_image = deployment["services"]["db"]["image"]
     check_writer_startup()
     prefix = f"openzev-smoke-{uuid.uuid4().hex[:10]}"
     with ExitStack() as cleanup:
@@ -302,7 +306,7 @@ def main():
         cleanup.callback(docker, "rm", "-f", cache)
         database = f"{prefix}-postgres"
         docker("run", "-d", "--name", database, "--network", network, "--network-alias", "db",
-               "-e", "POSTGRES_USER=openzev", "-e", "POSTGRES_PASSWORD=openzev", "postgres:18")
+               "-e", "POSTGRES_USER=openzev", "-e", "POSTGRES_PASSWORD=openzev", postgres_image)
         cleanup.callback(docker, "rm", "-f", "-v", database)
         deadline = time.monotonic() + 60
         while subprocess.run(

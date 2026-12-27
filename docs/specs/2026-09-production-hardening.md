@@ -241,6 +241,9 @@ Regression coverage:
 - `config/test_proxy_trust_boundary.py` checks Compose port publication,
   internal database, broker and cache URLs in development, proxy headers,
   CORS precedence, and Helm proxy defaults/schema.
+- `testing/test_compose_postgres_volume.py` checks that the four Compose stacks
+  and backend CI pin the same PostgreSQL major. Variants may differ. Renovate
+  groups major upgrades across Compose and CI.
 - `config/test_compose_recovery.py` (4 cases): restart policy of every production
   service, the worker's grace period, and the health checks against Django with
   production transport settings.
@@ -251,11 +254,13 @@ Regression coverage:
 - `scripts/check-helm-render.py`: structured routing/transport assertions,
   independent negative cases, debug/production, map override/removal, and which
   encryption keys each workload receives.
-- `scripts/check-production-images.py`: production backend and Celery on
-  PostgreSQL, debug fullstack and Celery on SQLite, three images as UID/GID 10001,
-  immutable code/config, fresh and migrated media/PDF writes, buffered uploads,
-  redirects/HSTS, and token-safe success/failure logs for canonical and mixed-case
-  token routes. Each nginx variant checks compressed JS and CSS against their
+- `scripts/check-production-images.py` runs the production backend and Celery
+  with the PostgreSQL image from `deploy/docker-compose.yml`. Debug fullstack
+  and its Celery processes use SQLite. The script checks all three images for
+  UID/GID 10001. It also checks immutable code/config, fresh and migrated
+  media/PDF writes, buffered uploads, redirects/HSTS, and token-safe
+  success/failure logs for canonical and mixed-case token routes.
+  Each nginx variant checks compressed JS and CSS against their
   original bytes, entry and asset cache headers, and 404s for missing assets
   with and without a fingerprint. Proxy checks cover connection refusal and
   a truncated body after a 200 header. Both Python images start worker and beat as UID/GID
