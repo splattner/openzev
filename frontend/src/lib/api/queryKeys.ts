@@ -8,6 +8,7 @@ export const queryKeys = {
     all: ['notifications'] as const,
     unreadCount: () => ['notifications', 'unread-count'] as const,
     list: () => ['notifications', 'list'] as const,
+    meteringEmail: (userId: number, zev: string) => ['notifications', 'metering-email', userId, zev] as const,
   },
   public: {
     privacyNotice: () => ['public', 'privacy-notice'] as const,

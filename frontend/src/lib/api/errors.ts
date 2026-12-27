@@ -40,6 +40,8 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       return t('auth.mfa.totpUnavailable')
     case 'totp_setup_unavailable':
       return t('account.mfa.setupUnavailable')
+    case 'invalid_metering_alert_email':
+      return t('notifications.invalidEmail')
     case 'registration_unavailable':
       return t('apiErrors.registrationUnavailable')
     case 'audit_export_limit_exceeded': {

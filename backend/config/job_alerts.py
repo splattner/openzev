@@ -50,6 +50,7 @@ _ACTIONS = {
     "exports.tasks.sweep_export_jobs": "Check stalled exports and storage access for expired files.",
     "metering.tasks.process_sdat_intake": "Find the SDAT receipt in the audit log and resolve its cause before retrying it.",
     "metering.tasks.consume_sdat_readings": "Check the community's SDAT inbox and the worker logs, then restart processing.",
+    "notifications.tasks.check_metering_coverage": "Check worker logs and the database. The next daily check tries every community again.",
     "privacy.tasks.sweep_personal_data": "Check the retention schedule and the last completed privacy sweep.",
 }
 

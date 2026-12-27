@@ -128,6 +128,7 @@ prefork parent also reports child loss and hard timeouts via `task_failure`.
 | `invoices` | `generate_zev_invoices_task`, `generate_zev_pdfs_task`, `generate_invoice_pdf_task`, `generate_credit_pdf_task`, `send_invoice_email_task` | Unexpected shared or participant calculation errors, isolated PDF failures, unknown email delivery or bookkeeping failure after successful SMTP |
 | `inbox`, `accounts` | `send_document_email_task`, `send_security_notification` respectively | Document notification gave up after its final attempt |
 | `exports` | `run_export_job`, `sweep_export_jobs` | Stalled export or failed deletion of an expired file |
+| `notifications` | `check_metering_coverage` | A community that could not be checked |
 | `privacy` | `sweep_personal_data` | None |
 | `tariffs` | `fetch_dynamic_prices`, `refresh_dynamic_tariff_sources` | None |
 | `metering` | `sync_supplementary_source`, `refresh_supplementary_sources` | None |

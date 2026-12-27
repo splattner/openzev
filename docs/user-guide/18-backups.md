@@ -40,6 +40,7 @@ A plain `pg_dump` omits files in the media volume.
 Backups exclude sessions, short-lived login and verification tokens,
 temporary export downloads, notifications, backup destinations, schedules
 and encryption keys. Keep the keys separately so you can restore the archive.
+After a restore, managers turn on [metering alert emails](06-metering-analysis.md#alerts-for-managers) again.
 
 Backups include imported readings and their history. They exclude [SDAT inbox](05-metering-import.md#sdat-inbox)
 files, receipts, routes, mandates and proofs. Before restoring, ask the operator to

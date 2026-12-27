@@ -388,6 +388,67 @@ paths:
               schema:
                 $ref: '#/components/schemas/Notification'
           description: ''
+  /api/v1/notifications/metering-email/{zev_id}/:
+    get:
+      operationId: notifications_metering_email_retrieve
+      description: Personal opt-in for this community.
+      parameters:
+      - in: path
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - notifications
+      security:
+      - CookieJwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeteringAlertEmail'
+          description: ''
+    put:
+      operationId: notifications_metering_email_update
+      description: Personal opt-in for this community.
+      parameters:
+      - in: path
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - notifications
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeteringAlertEmailRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MeteringAlertEmailRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MeteringAlertEmailRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeteringAlertEmail'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: ''
   /api/v1/notifications/read-all/:
     post:
       operationId: notifications_read_all_create
@@ -1244,6 +1305,20 @@ paths:
           description: ''
 components:
   schemas:
+    ApiError:
+      type: object
+      description: API error with a code and fallback message.
+      properties:
+        code:
+          type: string
+        detail:
+          type: string
+        params:
+          type: object
+          additionalProperties: {}
+      required:
+      - code
+      - detail
     BillingModeEnum:
       enum:
       - energy
@@ -1833,6 +1908,20 @@ components:
       required:
       - year
       - zev
+    MeteringAlertEmail:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+      required:
+      - enabled
+    MeteringAlertEmailRequest:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+      required:
+      - enabled
     Notification:
       type: object
       properties:
