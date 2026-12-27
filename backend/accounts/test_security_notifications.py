@@ -9,7 +9,7 @@ from unittest import mock
 import pyotp
 from cryptography.fernet import Fernet
 from django.core import mail
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from django.test.utils import override_settings
 from rest_framework.test import APIClient
 
@@ -88,6 +88,16 @@ class ComposeTests(TestCase):
         self.assertIn("change your password", own)
         self.assertNotIn("change your password", admin)
         self.assertIn("contact your administrator", admin)
+
+    def test_admin_addresses_stay_out_of_the_queue_and_older_queued_notices(self):
+        request = RequestFactory().post("/")
+        request.audit_ip_address = "203.0.113.7"
+        for event in ("mfa_reset_by_admin", "sessions_revoked_by_admin"):
+            with self.subTest(event=event), mock.patch.object(send_security_notification, "delay") as queued:
+                notifications.notify(self.user, event, request=request)
+                self.assertNotIn("ip", queued.call_args.args[2])
+                _, body = notifications.compose(self.user, event, ip=request.audit_ip_address)
+                self.assertNotIn(request.audit_ip_address, body)
 
     def test_says_it_cannot_be_turned_off(self):
         _, body = notifications.compose(self.user, "totp_enabled")
@@ -214,6 +224,7 @@ class AdminActionNotificationTests(TestCase):
         self.assertEqual(_subjects(), ["Two-factor authentication was reset on your openZEV account"])
         self.assertEqual(mail.outbox[0].to, ["nt_target@example.com"])
         self.assertIn("contact your administrator", mail.outbox[0].body)
+        self.assertNotIn("From:", mail.outbox[0].body)
 
     def test_resetting_an_account_that_had_nothing_to_reset_sends_nothing(self):
         self.assertEqual(self.client.delete(f"/api/v1/auth/users/{self.target.pk}/mfa/").status_code, 200)
@@ -223,6 +234,7 @@ class AdminActionNotificationTests(TestCase):
         self.assertEqual(self.client.post(f"/api/v1/auth/users/{self.target.pk}/revoke-sessions/").status_code, 200)
         self.assertEqual(_subjects(), ["You were signed out of openZEV everywhere"])
         self.assertEqual(mail.outbox[0].to, ["nt_target@example.com"])
+        self.assertNotIn("From:", mail.outbox[0].body)
 
     def test_signing_yourself_out_of_other_devices_sends_nothing(self):
         # You did it; you do not need an email about it.

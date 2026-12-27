@@ -500,6 +500,9 @@ a due fattori o chiude tutte le sessioni. Questi avvisi vengono sempre inviati a
 indicano che cosa è successo e quando e non possono essere disattivati. Se non riconosce
 l’operazione, cambi la password e contatti il suo amministratore.
 
+Se è lei a effettuare la modifica, l’avviso riporta il suo indirizzo IP quando è noto.
+Se interviene un amministratore, l’avviso omette l’indirizzo IP dell’amministratore.
+
 Le sessioni sugli altri dispositivi terminano automaticamente anche nei seguenti casi.
 
 - Cambia la password. Sul dispositivo utilizzato per la modifica la sessione resta aperta.

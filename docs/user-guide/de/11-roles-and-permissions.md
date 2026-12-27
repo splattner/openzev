@@ -465,6 +465,9 @@ geht immer an Ihre eigene Adresse, nennt Ereignis und Zeitpunkt und lässt sich 
 Wenn eine eintrifft, die Sie nicht ausgelöst haben, ändern Sie Ihr Passwort und informieren Sie
 Ihren Administrator.
 
+Bei eigenen Änderungen enthält die Nachricht Ihre IP-Adresse, sofern diese bekannt ist.
+Bei Änderungen durch einen Administrator wird dessen IP-Adresse weggelassen.
+
 Sitzungen auf anderen Geräten enden auch automatisch, wenn:
 - Sie Ihr Passwort ändern (auf dem genutzten Gerät bleiben Sie angemeldet),
 - Sie eine E-Mail-Änderung bestätigen oder

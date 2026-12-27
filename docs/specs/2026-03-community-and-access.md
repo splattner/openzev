@@ -959,9 +959,11 @@ up the request. `django.conf.settings.EMAIL_TIMEOUT` (default 20s,
 `EMAIL_TIMEOUT` env var) bounds that server-side. The task re-reads the account
 by id at send time and sends nothing if it is gone, deactivated, or has no
 address by then. `compose(user, event, *, detail, when, ip, language)` is pure (no I/O),
-so its wording is unit-tested directly; `ip` comes from
-`request.audit_ip_address` (the audit middleware) and is omitted from the body
-when unknown.
+so its wording is unit-tested directly. For self-service changes, `ip` comes
+from `request.audit_ip_address` (the audit middleware) and is omitted from
+the body when unknown. Administrator-triggered MFA resets and sign-outs
+omit the administrator's IP from the queued task and the email, including
+when rendering older tasks that still carry an address.
 
 ### 5.7 Impersonation
 
@@ -2432,7 +2434,7 @@ functions and count each parametrized case separately.
 |---|---|---|---|
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
 | `test_independent_password_recovery.py` | 1 | 18 | Operator/admin recovery and password disabling, provenance, stale writes, source containment and OAuth exchange-code retirement |
-| `test_security_notifications.py` | 5 | 26 | Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
+| `test_security_notifications.py` | 5 | 29 | Administrator IPs omitted from tasks and notices. Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
 | `test_last_login.py` | 4 | 8 | `last_login` tracking for successful, failed and pending sign-ins. Refresh, password writes and impersonation preserve the stamp and add no `auth.login` event |
 | `test_password_writes.py` | 1 | 4 | Stale profile saves, intentional usable/unusable writes, synchronous/asynchronous hash upgrades and concurrent password replacement |

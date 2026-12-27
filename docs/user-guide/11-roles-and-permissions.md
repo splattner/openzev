@@ -453,6 +453,9 @@ address, says what happened and when, and cannot be turned off — think of it a
 your account. If one of these arrives and you did not do it, change your password and check with
 your administrator.
 
+For changes you make yourself, the notice includes your IP address when known.
+For changes by an administrator, it omits the administrator’s IP address.
+
 Sessions on other devices also end automatically when you:
 
 - change your password (you stay signed in on the device you used),

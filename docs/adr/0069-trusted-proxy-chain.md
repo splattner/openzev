@@ -30,10 +30,12 @@ access. Keep addresses in the existing scoped audit stream and out of
 operational logs and metrics under [ADR 0051](0051-operational-logs-and-metrics-boundary.md).
 A bounded warning identifies a rejected hop by ordinal and reason only.
 
-Preserve existing audit API permissions. Admins, and managers and viewers
-within their communities, may now see the actual client IP where they
-previously saw a proxy. Exports still omit it. The privacy sweep clears it
-after 365 days by default. Operators should review access and retention.
+Existing audit readers may now see the actual client IP where they saw
+a proxy. Keep the audit scope and export exclusions. Operators should review
+access and [retention](../specs/2026-05-audit-log-and-operational-traceability.md#91-operational-retention-guidance).
+Self-service security notices can include the account holder's own address.
+Administrator-triggered notices omit the administrator's IP from both the
+queued task and the message to the affected account holder.
 
 Per-IP throttles use the full verified address. Clients with multiple IPv6
 addresses can therefore have multiple buckets. Prefix aggregation would
