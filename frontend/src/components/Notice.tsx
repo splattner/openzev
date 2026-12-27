@@ -53,3 +53,22 @@ export function Notice({ tone, children, role, language, onRetry, isRetrying, fo
         </div>
     )
 }
+
+/** Keep cached content visible when a refresh fails. */
+export function QueryErrorNotice({ query, messageKey, hasContent = query.data !== undefined, beforeRetry }: {
+    query: { data: unknown; isFetching: boolean; refetch: () => Promise<unknown> }
+    messageKey: string
+    hasContent?: boolean
+    beforeRetry?: () => void
+}) {
+    const { t } = useTranslation()
+    function retry() {
+        beforeRetry?.()
+        void query.refetch()
+    }
+    return (
+        <Notice tone={hasContent ? 'warning' : 'error'} onRetry={retry} isRetrying={query.isFetching}>
+            {t(hasContent ? 'common.refreshError' : messageKey)}
+        </Notice>
+    )
+}

@@ -304,9 +304,7 @@ async function changeParticipant(container: HTMLElement, id: string) {
 }
 
 async function previousPeriod(container: HTMLElement) {
-    const button = Array.from(container.querySelectorAll('button')).find((button) =>
-        button.textContent?.includes('pages.invoices.prevPeriod'),
-    )
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="pages.invoices.prevPeriod"]')
     expect(button).toBeTruthy()
     await act(async () => button!.click())
 }
@@ -913,7 +911,7 @@ describe('dashboard behavior preservation', () => {
 
         await previousPeriod(container)
         await flush()
-        expect(container.querySelector('.period-selector-range')?.textContent).toContain('2026-08-06 → 2026-09-02')
+        expect(container.querySelector('.period-selector-range')?.textContent).toContain('2026-08-06 – 2026-09-02')
         act(() => container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[0].click())
         await previousPeriod(container)
         await flush()
@@ -1151,11 +1149,7 @@ describe('dashboard behavior preservation', () => {
         mockState.summaryCalls = []
         const container = await renderDashboard()
         expect(mockState.summaryCalls[0]).toMatchObject({ zevId: 'z1', dateFrom: '2026-11-01', dateTo: '2026-11-30' })
-        const previous = Array.from(container.querySelectorAll('button')).find((button) =>
-            button.textContent?.includes('pages.invoices.prevPeriod'),
-        )
-        expect(previous).toBeDefined()
-        await act(async () => previous?.click())
+        await previousPeriod(container)
         await flush()
         expect(mockState.summaryCalls.at(-1)).toMatchObject({ dateFrom: '2026-10-01', dateTo: '2026-10-31' })
 
@@ -1163,7 +1157,7 @@ describe('dashboard behavior preservation', () => {
         await rerenderDashboard()
         await flush()
         expect(container.textContent).toContain(`pages.zevs.billingIntervals.${interval}`)
-        expect(container.querySelector('.period-selector-trigger')?.textContent).toContain(`${dateFrom} → ${dateTo}`)
+        expect(container.querySelector('.period-selector-trigger')?.textContent).toContain(`${dateFrom} – ${dateTo}`)
         const requests = mockState.summaryCalls.filter((call) => call.zevId === 'z2')
         expect(requests.length).toBeGreaterThan(0)
         expect(requests.every((call) => call.dateFrom === dateFrom && call.dateTo === dateTo)).toBe(true)

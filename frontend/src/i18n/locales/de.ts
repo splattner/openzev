@@ -6120,6 +6120,7 @@ export const de = {
         trigger: 'Benachrichtigungen',
         triggerUnread: 'Benachrichtigungen, {{count}} ungelesen',
         markAllRead: 'Alle als gelesen markieren',
+        markAllReadError: 'Die Benachrichtigungen konnten nicht alle als gelesen markiert werden.',
         empty: 'Nichts Neues.',
         loadError: 'Die Benachrichtigungen konnten nicht geladen werden.',
         unreadMarker: 'Ungelesen:',
@@ -6133,7 +6134,7 @@ export const de = {
             'import.failed': 'Import fehlgeschlagen: {{rows_skipped}} Zeilen übersprungen, {{issues}} Hinweise.',
             'invoices.generated': 'Die Rechnungen für {{period_start}} bis {{period_end}} wurden erstellt: {{created}} erstellt, {{failed}} fehlgeschlagen.',
             'invoices.generation_failed': 'Das Erstellen der Rechnungen für {{period_start}} bis {{period_end}} ist fehlgeschlagen.',
-            unknown: 'Es gibt eine neue Benachrichtigung.',
+            unknown: 'Details zur Benachrichtigung nicht verfügbar.',
         },
     },
     importDiagnostics: {

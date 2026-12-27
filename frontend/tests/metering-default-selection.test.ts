@@ -279,7 +279,8 @@ describe('metering gap selection', () => {
             }
             await act(async () => {
                 if (context === 'period') {
-                    view.container.querySelector<HTMLButtonElement>(`button[title="pages.invoices.${restore ? 'nextPeriod' : 'prevPeriod'}"]`)!.click()
+                    const label = restore ? 'pages.invoices.nextPeriod' : 'pages.invoices.prevPeriod'
+                    view.container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click()
                 } else if (context === 'meter') {
                     view.select().value = restore ? '' : 'mp2'
                     view.select().dispatchEvent(new Event('change', { bubbles: true }))

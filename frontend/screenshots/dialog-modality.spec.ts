@@ -11,6 +11,44 @@ async function mount(page: Page, scene: 'stack' | 'nested' | 'simultaneous' | 'p
   return errors
 }
 
+test('the pointer can cross between Close and its label without losing the label', async ({ page }) => {
+  const errors = await mount(page, 'stack')
+  const dialog = page.getByRole('dialog', { name: 'Fixture form' })
+  const close = dialog.getByRole('button', { name: 'Close', exact: true })
+  await dialog.focus()
+  await close.hover()
+  const label = page.locator('.action-tooltip')
+  await expect(label).toHaveText('Close')
+  await expect(close).not.toBeFocused()
+  await label.hover()
+  await expect(label).toBeVisible()
+  await close.hover()
+  await expect(label).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('holding Close leaves the dialog open and Enter still closes it', async ({ page }) => {
+  const errors = await mount(page, 'stack')
+  const dialog = page.getByRole('dialog', { name: 'Fixture form' })
+  const close = dialog.getByRole('button', { name: 'Close', exact: true })
+  const touch = { pointerType: 'touch', pointerId: 1, isPrimary: true }
+  await dialog.focus()
+  await close.dispatchEvent('pointerdown', touch)
+  await expect(page.locator('.action-tooltip')).toHaveText('Close')
+  await close.dispatchEvent('pointerup', touch)
+  await close.dispatchEvent('click', { detail: 1 })
+  await expect(page.locator('.action-tooltip')).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(close).toBeFocused()
+  await expect(page.locator('.action-tooltip')).toHaveText('Close')
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
 for (const scene of ['stack', 'nested'] as const) {
   test(`only the active ${scene} dialog is interactive and exposed as modal`, async ({ page }, testInfo) => {
     const errors = await mount(page, scene)

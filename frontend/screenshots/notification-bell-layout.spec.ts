@@ -1,11 +1,42 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { apiErrors, mockApi } from './page-anatomy-fixtures'
 
-test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
+test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH', hasTouch: true })
 
 test.afterEach(({ page }) => expect(apiErrors.get(page)).toEqual([]))
 
 const longName = `Solar community ${'W'.repeat(184)}`
+
+test('holding a touch reveals the action name without activating the button', async ({ page }) => {
+  await mockApi(page, { role: 'viewer' })
+  await page.route('**/api/v1/notifications/', route => route.fulfill({ json: {
+    count: 0, next: null, previous: null, results: [],
+  } }))
+  await page.setViewportSize({ width: 400, height: 860 })
+  await page.goto('/dashboard')
+  const bell = page.locator('.notification-bell-trigger')
+  const touch = { pointerType: 'touch', isPrimary: true, pointerId: 1 }
+  const second = { pointerType: 'touch', isPrimary: false, pointerId: 2 }
+  await bell.dispatchEvent('pointerdown', touch)
+  await bell.dispatchEvent('pointerdown', second)
+  await bell.dispatchEvent('pointerup', second)
+  await expect(page.locator('.action-tooltip')).toHaveText('Notifications')
+  await bell.dispatchEvent('pointerdown', second)
+  await bell.dispatchEvent('pointercancel', second)
+  await bell.dispatchEvent('pointerleave', second)
+  await expect(page.locator('.action-tooltip')).toBeVisible()
+  await bell.dispatchEvent('pointerup', touch)
+  await bell.dispatchEvent('click', { detail: 1 })
+  await expect(bell).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.action-tooltip')).toHaveCount(0)
+  await bell.dispatchEvent('pointerdown', touch)
+  await bell.dispatchEvent('pointercancel', touch)
+  // Wait beyond the hold threshold before another press can clear a leaked timer.
+  await page.waitForTimeout(500)
+  await expect(page.locator('.action-tooltip')).toHaveCount(0)
+  await bell.tap()
+  await expect(bell).toHaveAttribute('aria-expanded', 'true')
+})
 
 async function expectAligned(row: Locator, bell: Locator) {
   const scope = await row.boundingBox()

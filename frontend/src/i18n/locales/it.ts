@@ -6120,6 +6120,7 @@ export const it = {
         trigger: 'Notifiche',
         triggerUnread: 'Notifiche, {{count}} non lette',
         markAllRead: 'Segna tutto come letto',
+        markAllReadError: 'Impossibile contrassegnare tutte le notifiche come lette.',
         empty: 'Nessuna novità.',
         loadError: 'Impossibile caricare le notifiche.',
         unreadMarker: 'Non letta:',
@@ -6133,7 +6134,7 @@ export const it = {
             'import.failed': 'Importazione non riuscita: {{rows_skipped}} righe saltate, {{issues}} note.',
             'invoices.generated': 'Le fatture dal {{period_start}} al {{period_end}} sono state generate: {{created}} create, {{failed}} non riuscite.',
             'invoices.generation_failed': 'La generazione delle fatture dal {{period_start}} al {{period_end}} non è riuscita.',
-            unknown: 'C\'è una nuova notifica.',
+            unknown: 'Dettagli della notifica non disponibili.',
         },
     },
     importDiagnostics: {

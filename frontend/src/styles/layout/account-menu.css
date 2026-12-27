@@ -16,7 +16,6 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-muted);
-  margin-bottom: 0.4rem;
 }
 
 .language-selector {
@@ -30,10 +29,6 @@
   font-weight: 600;
   color: var(--brand-accent);
   text-transform: uppercase;
-}
-
-.language-selector-label.menu {
-  display: none;
 }
 
 .language-selector-options {
@@ -60,11 +55,12 @@
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.language-selector-button:hover {
+.language-selector-button:hover:not(.active) {
   color: var(--text-primary);
 }
 
 .language-selector-button.active {
+  cursor: default;
   background: var(--surface-card);
   color: var(--brand-deep);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 0 0 1px var(--border-default);

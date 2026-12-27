@@ -452,7 +452,6 @@ export function Layout() {
                                     {t('privacyNotice.title')}
                                 </NavLink>
                                 <div className="user-menu-section">
-                                    <div className="user-menu-section-title">{t('common.language')}</div>
                                     <LanguageSelector variant="menu" />
                                 </div>
                                 <button

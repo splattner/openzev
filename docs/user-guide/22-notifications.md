@@ -33,9 +33,10 @@ is checked and how to turn on email.
 
 ## Using the bell
 
-- Select a notification to open what it is about. It is marked as read.
-- **Mark all as read** clears the count.
-- If you belong to more than one community, each line shows which one it is about.
+- Selecting an unread notification marks it as read and follows its link, if available.
+- **Mark all as read** clears the count. It appears only when you have unread notifications.
+- Each row names its community when the list spans multiple communities. Gap alerts always name their community.
+- If loading fails, select **Retry**. Previously loaded notifications stay visible during a failed refresh.
 - The count updates about once a minute while the page is open.
 
 Notifications disappear when the relevant participation or management access

@@ -178,7 +178,7 @@ describe('metering tab state', () => {
         expect(initial).not.toBe('')
 
         await act(async () => {
-            buttonByText(container, 'pages.invoices.prevPeriod').click()
+            container.querySelector<HTMLButtonElement>('button[aria-label="pages.invoices.prevPeriod"]')!.click()
         })
         const historical = range()
         expect(historical).not.toBe(initial)

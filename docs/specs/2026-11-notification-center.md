@@ -281,7 +281,14 @@ addresses. Delivery is attempted once: a failure is logged and the bell remains.
   closes it and returns focus to the bell. Opening it loads `queryKeys.notifications.list()`.
   Each row shows the notification text and its timestamp. Community names appear for gap alerts and when the list spans
   multiple communities. Activating an unread row marks it read and follows its target, when present.
-  The panel header offers “Mark all as read”.
+  Read rows without targets are static. Unknown types use a neutral fallback.
+- Show “Mark all as read” only with unread items. Move focus to the heading on
+  activation or if polling removes the focused button. Announce failures and
+  leave the action available.
+- Offer Retry if loading fails or an empty result conflicts with the unread count.
+  Retain cached rows with a warning on refresh failure. Retry focuses the heading
+  and refreshes the count and list. Show “Nothing new” only after a successful,
+  settled empty result with no unread items.
 - Mutations invalidate `queryKeys.notifications.all`.
 - On a narrow viewport the panel is full-width under the header.
 

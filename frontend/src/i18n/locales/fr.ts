@@ -6120,6 +6120,7 @@ export const fr = {
         trigger: 'Notifications',
         triggerUnread: 'Notifications, {{count}} non lues',
         markAllRead: 'Tout marquer comme lu',
+        markAllReadError: 'Impossible de marquer toutes les notifications comme lues.',
         empty: 'Rien de nouveau.',
         loadError: 'Les notifications n\'ont pas pu être chargées.',
         unreadMarker: 'Non lu :',
@@ -6133,7 +6134,7 @@ export const fr = {
             'import.failed': 'Échec de l\'importation : {{rows_skipped}} lignes ignorées, {{issues}} remarques.',
             'invoices.generated': 'Les factures du {{period_start}} au {{period_end}} ont été générées : {{created}} créées, {{failed}} en échec.',
             'invoices.generation_failed': 'La génération des factures du {{period_start}} au {{period_end}} a échoué.',
-            unknown: 'Il y a une nouvelle notification.',
+            unknown: 'Détails de la notification indisponibles.',
         },
     },
     importDiagnostics: {
