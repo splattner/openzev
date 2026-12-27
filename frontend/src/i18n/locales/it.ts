@@ -2973,8 +2973,8 @@ export const it = {
         magicSignIn: {
             mfaPrompt: 'L\'autenticazione a due fattori è attiva per questo account. Inserisca il codice dell\'app di autenticazione o un codice di recupero per completare l\'accesso.',
             signingIn: 'Accesso in corso …',
-            errorTitle: 'Questo link di accesso non è più valido',
-            errorBody: 'Il link è già stato usato o è scaduto. Ne richieda uno nuovo tramite il codice QR sulla sua fattura.',
+            errorTitle: 'Link di accesso non disponibile',
+            errorBody: 'Richieda un nuovo link tramite il codice QR sulla fattura.',
         },
         onboarding: {
             mfaPrompt: 'L\'autenticazione a due fattori è attiva per questo account. Inserisca il codice dell\'app di autenticazione o un codice di recupero per completare l\'accesso.',
@@ -2982,8 +2982,8 @@ export const it = {
             welcomeTitle: 'Benvenuto in {{zevName}}',
             welcomeBody: 'Accesso effettuato.',
             openAccount: 'Apri il mio account',
-            errorTitle: 'Questo link non è più valido',
-            errorBody: 'Il link potrebbe essere stato revocato. Chieda un nuovo link a chi le ha dato accesso.',
+            errorTitle: 'Link di invito non disponibile',
+            errorBody: 'Riapra l’invito. Se non funziona, chieda un nuovo link a chi l’ha invitata.',
         },
         publicInvoice: {
             title: 'Fattura {{number}}',
@@ -2991,7 +2991,7 @@ export const it = {
             loadFailed: 'Impossibile caricare la fattura.',
             offline: 'La connessione è assente. Il caricamento riprenderà al ripristino della connessione.',
             invalidTitle: 'Link alla fattura non disponibile',
-            invalidBody: 'Controlli il codice QR sulla fattura o contatti chi l’ha emessa.',
+            invalidBody: 'Scansioni di nuovo il codice QR sulla fattura. Se non funziona, contatti chi l’ha emessa.',
             amountDue: 'Importo dovuto dopo il credito: {{amount}}',
             localEnergy: 'Energia locale',
             gridEnergy: 'Prelievo dalla rete',

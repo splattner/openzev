@@ -219,6 +219,11 @@ Platz und garantiert keine sichere Löschung.
 
 ### Upgrade und Rückkehr zur früheren Version
 
+Prüfen Sie vor einem Rollback die [Kompatibilität der Links](01-getting-started.md#6-sicherungen-und-updates).
+Das erneute Erstellen einer Rechnung ändert kein bereits zugestelltes PDF. Kann die frühere Version
+den neuen QR-Code nicht lesen, stellen Sie dem Teilnehmer separat Ersatz zu und senden Sie bei Bedarf
+neue Links per E-Mail.
+
 Neue verschlüsselte Sicherungen, auch Sicherheitssicherungen, verwenden **OZBK2**. Jede Sicherung
 erhält einen eigenen Schlüssel, der aus Ihrem bestehenden Sicherungsschlüssel abgeleitet wird. Der
 Dateiname endet weiterhin auf `.zip.enc`. openZEV kann auch ältere **OZBK1**-Sicherungen mit ihren

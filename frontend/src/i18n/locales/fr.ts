@@ -2973,8 +2973,8 @@ export const fr = {
         magicSignIn: {
             mfaPrompt: 'L’authentification à deux facteurs est activée pour ce compte. Saisissez votre code d’authentification ou un code de récupération pour terminer la connexion.',
             signingIn: 'Connexion en cours …',
-            errorTitle: 'Ce lien de connexion n\u2019est plus valable',
-            errorBody: 'Le lien a déjà été utilisé ou a expiré. Demandez-en un nouveau via le code QR de votre facture.',
+            errorTitle: 'Lien de connexion indisponible',
+            errorBody: 'Ouvrez le lien dans l’e-mail d’origine. Si le problème persiste, demandez un nouveau lien via le code QR de votre facture.',
         },
         onboarding: {
             mfaPrompt: 'L’authentification à deux facteurs est activée pour ce compte. Saisissez votre code d’authentification ou un code de récupération pour terminer la connexion.',
@@ -2982,8 +2982,8 @@ export const fr = {
             welcomeTitle: 'Bienvenue dans {{zevName}}',
             welcomeBody: 'Vous êtes connecté.',
             openAccount: 'Ouvrir mon compte',
-            errorTitle: 'Ce lien n\u2019est plus valable',
-            errorBody: 'Il a peut-être été révoqué. Demandez à la personne qui vous a ajouté de vous en envoyer un nouveau.',
+            errorTitle: 'Lien d’invitation indisponible',
+            errorBody: 'Rouvrez l’invitation d’origine. Si le problème persiste, demandez un nouveau lien à la personne qui vous a invité.',
         },
         publicInvoice: {
             title: 'Facture {{number}}',
@@ -2991,7 +2991,7 @@ export const fr = {
             loadFailed: 'Impossible de charger la facture.',
             offline: 'Vous êtes hors ligne. Le chargement reprendra à la reconnexion.',
             invalidTitle: 'Lien vers la facture indisponible',
-            invalidBody: 'Vérifiez le code QR sur votre facture ou contactez l’émetteur.',
+            invalidBody: 'Scannez à nouveau le code QR de votre facture. Si le problème persiste, contactez l’émetteur.',
             amountDue: 'Montant dû après avoir : {{amount}}',
             localEnergy: 'Énergie locale',
             gridEnergy: 'Import réseau',

@@ -30,13 +30,16 @@ vi.mock('react-router-dom', () => ({
 
 const fetchPublicInvoice = vi.fn()
 const fetchPublicInvoiceCharts = vi.fn()
+const fetchPublicInvoicePdf = vi.fn()
+const save = vi.hoisted(() => vi.fn())
+vi.mock('../src/lib/downloadBlob', () => ({ downloadBlob: save }))
 const fetchPrivacyNotice = vi.fn()
 
 vi.mock('../src/lib/api/public', () => ({
     fetchPrivacyNotice: () => fetchPrivacyNotice(),
     fetchPublicInvoice: (...args: unknown[]) => fetchPublicInvoice(...args),
     fetchPublicInvoiceCharts: (...args: unknown[]) => fetchPublicInvoiceCharts(...args),
-    fetchPublicInvoicePdf: vi.fn(),
+    fetchPublicInvoicePdf: (...args: unknown[]) => fetchPublicInvoicePdf(...args),
     requestMagicLink: vi.fn(() => Promise.resolve()),
 }))
 
@@ -197,6 +200,23 @@ describe('PublicInvoicePage rendering', () => {
         expect(container.innerHTML).not.toContain('sekret')
         expect(container.querySelector('footer button')).not.toBeNull()
         unmount()
+    })
+
+    it('sanitizes the PDF filename and discards a download after leaving the visit', async () => {
+        fetchPublicInvoice.mockResolvedValue(invoice({ invoice_number: 'INV"\\old\r\n' }))
+        const blob = new Blob(['%PDF'])
+        const late = Promise.withResolvers<Blob>()
+        fetchPublicInvoicePdf.mockResolvedValueOnce(blob).mockReturnValueOnce(late.promise)
+        const { container, unmount } = await renderPage()
+        const button = container.querySelector<HTMLButtonElement>('footer button')!
+        await act(async () => button.click())
+        expect(save).toHaveBeenCalledWith(blob, 'INV"_old__.pdf')
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+        await act(async () => button.click())
+        expect(fetchPublicInvoicePdf).toHaveBeenCalledTimes(2)
+        unmount()
+        await act(async () => late.resolve(blob))
+        expect(save).toHaveBeenCalledTimes(1)
     })
 
     it('renders the invoice without charts', async () => {

@@ -13,22 +13,29 @@ export function useLinkCredential() {
  * A refresh, another entry or another tab must present its own link.
  */
 export function LinkEntry({ field, children }: { field: 's' | 'token'; children: ReactNode }) {
-  const { key, pathname, search, hash, state } = useLocation()
+  const { key: entryKey, pathname, search, hash, state } = useLocation()
   const { token: legacySignIn } = useParams()
   const navigate = useNavigate()
   const [visit, setVisit] = useState<{ key: string; path: string; credential: string }>()
   const incoming = Boolean(search || hash || legacySignIn)
 
   useEffect(() => {
-    if (!incoming) return
+    if (!incoming) {
+      // Back/Forward must not replay a different visit or a completed invitation.
+      setVisit(saved => saved?.key === state?.linkVisit && !state?.onboardingComplete ? saved : undefined)
+      return
+    }
     const path = legacySignIn ? '/signin/' : pathname
     const credential = new URLSearchParams(hash.slice(1)).get(field)
       ?? legacySignIn ?? new URLSearchParams(search).get(field) ?? ''
+    // Native hash navigations can all have the router key "default".
+    const key = crypto.getRandomValues(new Uint32Array(4)).join('-')
     setVisit({ key, path, credential })
     void navigate(path, { replace: true, state: { linkVisit: key } })
-  }, [incoming, key, pathname, search, hash, legacySignIn, field, navigate])
+  }, [incoming, entryKey, pathname, search, hash, state, legacySignIn, field, navigate])
 
   if (incoming) return null
-  const credential = visit?.path === pathname && visit.key === state?.linkVisit ? visit.credential : ''
-  return <LinkCredential.Provider value={credential}>{children}</LinkCredential.Provider>
+  const credential = visit?.path === pathname && visit.key === state?.linkVisit && !state?.onboardingComplete
+    ? visit.credential : ''
+  return <LinkCredential.Provider key={state?.linkVisit ?? entryKey} value={credential}>{children}</LinkCredential.Provider>
 }

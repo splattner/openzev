@@ -5,6 +5,7 @@ import { focusOnMount } from '../lib/useRouteFocus'
 import { useLinkCredential } from '../components/LinkEntry'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
+import { useLinkExchange } from '../lib/linkVisit'
 import { useAuth } from '../lib/auth'
 import { consumeMagicLink, type LinkChallenge } from '../lib/api/public'
 import { requestFailureMessage } from '../lib/api/errors'
@@ -21,6 +22,7 @@ export function MagicSignInPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const token = useLinkCredential()
+    const exchange = useLinkExchange()
     const { refreshUser } = useAuth()
     const [step, setStep] = useState<Step>('signing-in')
     const [challenge, setChallenge] = useState<LinkChallenge | null>(null)
@@ -36,20 +38,21 @@ export function MagicSignInPage() {
         }
         consumed.current = true
 
-        consumeMagicLink(token)
-            .then((result) => {
-                if (result.mfaRequired) {
-                    setChallenge(result)
-                    setStep('mfa-required')
-                    return
-                }
-                return refreshUser().then(() => navigate('/', { replace: true }))
-            })
-            .catch((err) => {
-                setError(requestFailureMessage(err, t) ?? null)
-                setStep('error')
-            })
-    }, [token, refreshUser, navigate, t])
+        void exchange(async current => {
+            const result = await consumeMagicLink(token)
+            if (!current()) return
+            if (result.mfaRequired) {
+                setChallenge(result)
+                setStep('mfa-required')
+                return
+            }
+            await refreshUser(current)
+            if (current()) navigate('/', { replace: true })
+        }).catch(err => {
+            setError(requestFailureMessage(err, t) ?? null)
+            setStep('error')
+        })
+    }, [exchange, token, refreshUser, navigate, t])
 
     const errorTitle = error ? 'auth.pageTitle' : 'pages.magicSignIn.errorTitle'
     useDocumentTitle(t({

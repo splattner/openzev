@@ -535,6 +535,13 @@ can read addresses on events in their communities. Audit exports omit IPs.
 The privacy sweep clears them after `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS`
 (default 365 days, zero retains them).
 
+**When upgrading public links**, update the frontend, API and all workers
+together. Forward the `Authorization` header, bypass shared caches and purge
+cached entry pages and public API responses. Reload open tabs. Old printed
+codes still work. A downgrade to a version without support for links containing
+`#` breaks newly issued links. Keep support for those links during rollback.
+Delivered copies retain their original QR.
+
 **Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
 automatically. For Helm, use `database.url` or the existing database secret.

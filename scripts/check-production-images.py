@@ -477,6 +477,7 @@ def main():
                 )
                 check_browser_headers(headers)
                 token_paths = [
+                    "/signin/", "/i/invoice", "/join/participant",
                     f"/signin/{CANARY}", f"/SIGNIN/{CANARY}", f"/SiGnIn/{CANARY}",
                     f"/i/invoice?s={CANARY}", f"/I/invoice?s={CANARY}", f"/JoIn/participant?token={CANARY}",
                     f"/VeRiFy-EmAiL?token={CANARY}", f"/reset-password?token={CANARY}",
@@ -503,6 +504,12 @@ def main():
                     check_impersonation(name, containers[0], "__Host-")
                 elif component == "fullstack":
                     check_impersonation(name, name, "")
+                for resource in ("", "pdf/", "charts/"):
+                    # request_id also sends the canary as a bearer credential.
+                    assert request(name, f"/api/v1/public/invoices/prefix/{resource}",
+                                   request_id=str(uuid.uuid4()))[0] == 404
+                assert request(name, "/api/v1/public/magic-link/consume/",
+                               body=json.dumps({"token": CANARY}).encode())[0] == 400
                 key = str(uuid.uuid4())
                 access_ids[key] = containers[0] if component == "compose" else name
                 check_private_response(name, f"/api/missing/{CANARY}/?secret={CANARY}", 404,

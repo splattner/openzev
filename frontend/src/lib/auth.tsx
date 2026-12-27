@@ -35,7 +35,7 @@ interface AuthContextValue {
     /** Sign in with a passkey — no password (ADR 0020). Throws
      * `PasskeyCancelledError` when the user dismisses the browser prompt. */
     loginWithPasskey: (email?: string) => Promise<User>
-    refreshUser: (options?: { newSession: boolean }) => Promise<User>
+    refreshUser: (isCurrent?: () => boolean) => Promise<User>
     /** Persist the account's default community and refresh the cached user. */
     updatePreferredZev: (zevId: string | null) => Promise<void>
     startImpersonation: (participantUserId: number) => Promise<void>
@@ -75,10 +75,10 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
         queryClient.clear()
     }, [queryClient])
 
-    async function loadCurrentUser(request?: Promise<User>) {
+    async function loadCurrentUser(request?: Promise<User>, isCurrent?: () => boolean) {
         const version = sessionVersion.current
         const me = await (request ?? fetchMe())
-        if (version === sessionVersion.current) {
+        if (version === sessionVersion.current && (!isCurrent || isCurrent())) {
             setUser(me)
             setUserSessionVersion(version)
         }
@@ -130,12 +130,8 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                 await passkeyAuthenticateComplete(assertion)
                 return loadCurrentUser()
             },
-            async refreshUser(options) {
-                if (options?.newSession) {
-                    invalidateSessionRequests()
-                    await resetQueryCache()
-                }
-                return loadCurrentUser()
+            refreshUser(isCurrent) {
+                return loadCurrentUser(undefined, isCurrent)
             },
             async updatePreferredZev(zevId: string | null) {
                 const callerId = user?.id ?? null

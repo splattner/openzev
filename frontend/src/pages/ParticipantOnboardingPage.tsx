@@ -5,6 +5,7 @@ import { focusOnMount } from '../lib/useRouteFocus'
 import { useLinkCredential } from '../components/LinkEntry'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
+import { useLinkExchange } from '../lib/linkVisit'
 import { useAuth } from '../lib/auth'
 import { consumeOnboardingLink, type LinkChallenge } from '../lib/api/public'
 import { requestFailureMessage } from '../lib/api/errors'
@@ -21,6 +22,7 @@ export function ParticipantOnboardingPage() {
     const { state } = useLocation()
     const { prefix = '' } = useParams<{ prefix: string }>()
     const secret = useLinkCredential()
+    const exchange = useLinkExchange()
     const { refreshUser } = useAuth()
     const [step, setStep] = useState<Step>('signing-in')
     const [zevName, setZevName] = useState('')
@@ -43,24 +45,25 @@ export function ParticipantOnboardingPage() {
         }
         consumed.current = true
 
-        consumeOnboardingLink(prefix, secret)
-            .then(async (result) => {
-                if (result.mfaRequired) {
-                    setChallenge(result)
-                    setStep('mfa-required')
-                    return
-                }
-                setZevName(result.zev_name)
-                await refreshUser()
-                setStep('welcome')
-                // A refreshed welcome page may open the account through the normal session checks.
-                navigate({ search: '' }, { replace: true, state: { onboardingComplete: true } })
-            })
-            .catch((err) => {
-                setError(requestFailureMessage(err, t) ?? null)
-                setStep('error')
-            })
-    }, [prefix, secret, refreshUser, navigate, state, t])
+        void exchange(async current => {
+            const result = await consumeOnboardingLink(prefix, secret)
+            if (!current()) return
+            if (result.mfaRequired) {
+                setChallenge(result)
+                setStep('mfa-required')
+                return
+            }
+            await refreshUser(current)
+            if (!current()) return
+            setZevName(result.zev_name)
+            setStep('welcome')
+            // A refreshed welcome page opens the account through the normal session checks.
+            navigate({ search: '' }, { replace: true, state: { linkVisit: state?.linkVisit, onboardingComplete: true } })
+        }).catch(err => {
+            setError(requestFailureMessage(err, t) ?? null)
+            setStep('error')
+        })
+    }, [exchange, prefix, secret, refreshUser, navigate, state, t])
 
     const errorTitle = error ? 'auth.pageTitle' : 'pages.onboarding.errorTitle'
     useDocumentTitle(step === 'welcome'

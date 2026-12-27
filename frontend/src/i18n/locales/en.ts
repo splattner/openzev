@@ -2984,8 +2984,8 @@ export const en = {
         magicSignIn: {
             mfaPrompt: 'This account has two-factor authentication enabled. Enter your authenticator code or a recovery code to finish signing in.',
             signingIn: 'Signing you in …',
-            errorTitle: 'This sign-in link is no longer valid',
-            errorBody: 'The link was already used or has expired. Request a new one from the QR code on your invoice.',
+            errorTitle: 'Sign-in link unavailable',
+            errorBody: 'Open the original link in your email. If it still fails, request a new one using the QR code on your invoice.',
         },
         onboarding: {
             mfaPrompt: 'This account has two-factor authentication enabled. Enter your authenticator code or a recovery code to finish signing in.',
@@ -2993,8 +2993,8 @@ export const en = {
             welcomeTitle: 'Welcome to {{zevName}}',
             welcomeBody: 'You are signed in.',
             openAccount: 'Open my account',
-            errorTitle: 'This link is no longer valid',
-            errorBody: 'It may have been revoked. Ask whoever added you to send a new one.',
+            errorTitle: 'Invitation link unavailable',
+            errorBody: 'Open the original invitation again. If it still fails, ask the person who invited you for a new link.',
         },
         publicInvoice: {
             title: 'Invoice {{number}}',
@@ -3002,7 +3002,7 @@ export const en = {
             loadFailed: 'The invoice could not be loaded.',
             offline: 'You’re offline. Loading will resume when you reconnect.',
             invalidTitle: 'Invoice link unavailable',
-            invalidBody: 'Check the QR code on your invoice or contact the issuer.',
+            invalidBody: 'Scan the QR code on your invoice again. If it still fails, contact the issuer.',
             amountDue: 'Amount due after credit: {{amount}}',
             localEnergy: 'Local energy',
             gridEnergy: 'Grid energy',

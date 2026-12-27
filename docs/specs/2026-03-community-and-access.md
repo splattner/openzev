@@ -2012,7 +2012,12 @@ reaches every ZEV-scope route and sees its pages read-only
 email-change confirmation and magic sign-in (`/signin/`). Invoice and
 onboarding links use `#s=`. It also accepts existing query links and
 `/signin/<token>`, then replaces the history entry before mounting the page.
-Only a visit identifier goes into history state. The account APIs receive
+Only a fresh random visit identifier goes into history state during that
+exchange. Each visit mounts a separate consumer. Back and Forward cannot
+reuse a different visit's credential or form. `useLinkExchange` serializes
+session exchanges in the document, including link MFA and account setup.
+It skips work for abandoned visits. The `refreshUser` guard prevents late
+identity reads from updating the new visit. The account APIs receive
 credentials in POST bodies. See [ADR 0061](../adr/0061-public-link-transport.md).
 
 `LoginPage` and `OAuthCallbackPage` translate `oauth_error=invalid_state` into a

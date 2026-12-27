@@ -2973,8 +2973,8 @@ export const de = {
         magicSignIn: {
             mfaPrompt: 'Für dieses Konto ist die Zwei-Faktor-Authentifizierung aktiviert. Geben Sie Ihren Authenticator-Code oder einen Wiederherstellungscode ein, um die Anmeldung abzuschliessen.',
             signingIn: 'Sie werden angemeldet …',
-            errorTitle: 'Dieser Anmeldelink ist nicht mehr gültig',
-            errorBody: 'Der Link wurde bereits verwendet oder ist abgelaufen. Fordern Sie über den QR-Code auf Ihrer Rechnung einen neuen an.',
+            errorTitle: 'Anmeldelink nicht verfügbar',
+            errorBody: 'Öffnen Sie den ursprünglichen Link in Ihrer E-Mail. Falls das nicht funktioniert, fordern Sie über den QR-Code auf Ihrer Rechnung einen neuen an.',
         },
         onboarding: {
             mfaPrompt: 'Für dieses Konto ist die Zwei-Faktor-Authentifizierung aktiviert. Geben Sie Ihren Authenticator-Code oder einen Wiederherstellungscode ein, um die Anmeldung abzuschliessen.',
@@ -2982,8 +2982,8 @@ export const de = {
             welcomeTitle: 'Willkommen bei {{zevName}}',
             welcomeBody: 'Sie sind angemeldet.',
             openAccount: 'Mein Konto öffnen',
-            errorTitle: 'Dieser Link ist nicht mehr gültig',
-            errorBody: 'Er wurde möglicherweise widerrufen. Bitten Sie die Person, die Sie hinzugefügt hat, um einen neuen Link.',
+            errorTitle: 'Einladungslink nicht verfügbar',
+            errorBody: 'Öffnen Sie die ursprüngliche Einladung erneut. Falls das nicht funktioniert, bitten Sie die Person, die Sie eingeladen hat, um einen neuen Link.',
         },
         publicInvoice: {
             title: 'Rechnung {{number}}',
@@ -2991,7 +2991,7 @@ export const de = {
             loadFailed: 'Die Rechnung konnte nicht geladen werden.',
             offline: 'Sie sind offline. Sobald die Verbindung wieder besteht, wird die Rechnung erneut geladen.',
             invalidTitle: 'Rechnungslink nicht verfügbar',
-            invalidBody: 'Prüfen Sie den QR-Code auf Ihrer Rechnung oder wenden Sie sich an den Rechnungssteller.',
+            invalidBody: 'Scannen Sie den QR-Code auf Ihrer Rechnung erneut. Falls das nicht funktioniert, wenden Sie sich an den Rechnungssteller.',
             amountDue: 'Zu zahlen nach Gutschrift: {{amount}}',
             localEnergy: 'Lokale Energie',
             gridEnergy: 'Netzbezug',

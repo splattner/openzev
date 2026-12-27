@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLinkCredential } from '../components/LinkEntry'
+import { useCurrentLinkVisit } from '../lib/linkVisit'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { appLocale } from '../lib/dates'
 import { downloadBlob } from '../lib/downloadBlob'
@@ -34,6 +35,7 @@ export function PublicInvoicePage() {
     const secret = useLinkCredential()
     // A new visit must prove access, even to a previously viewed prefix.
     const visit = useId()
+    const current = useCurrentLinkVisit()
 
     const client = useQueryClient()
     const invoiceKey = ['public-invoice', prefix, visit]
@@ -84,9 +86,13 @@ export function PublicInvoicePage() {
 
     const pdf = useMutation({
         mutationFn: async () => {
-            if (!data?.has_pdf) return
+            if (!current() || !data?.has_pdf) return
             const blob = await fetchPublicInvoicePdf(prefix, secret)
-            downloadBlob(blob, `${data.invoice_number}.pdf`)
+            if (!current()) return
+            const number = Array.from(data.invoice_number, char =>
+                char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127 || '/\\'.includes(char) ? '_' : char,
+            ).join('')
+            downloadBlob(blob, `${number}.pdf`)
         },
         gcTime: 0,
         retry: false,

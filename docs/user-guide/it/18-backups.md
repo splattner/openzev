@@ -208,6 +208,12 @@ aggiuntivo e non garantisce la cancellazione sicura.
 
 ### Aggiornamento e ritorno alla versione precedente
 
+Prima di tornare a una versione precedente, controlli la
+[compatibilità dei link](01-getting-started.md#6-eseguire-il-backup-e-aggiornare).
+Rigenerare una fattura non modifica un PDF già consegnato. Se la versione precedente non legge il
+nuovo codice QR, fornisca al partecipante una copia sostitutiva separata e, se necessario, invii
+nuovi link per e-mail.
+
 I nuovi backup cifrati, comprese le copie di sicurezza, usano il formato **OZBK2**. Per ogni
 backup viene generata una chiave di cifratura specifica derivata dalla chiave di backup esistente.
 Il nome del file termina sempre con `.zip.enc`. Con le chiavi originali openZEV può verificare e

@@ -490,7 +490,9 @@ paying the wrong thing is the only failure here that costs money.
 - `invoiceRequest` uses Fetch with the bearer header, omits session cookies
   and referrers, and disables redirects and HTTP caching. Each PDF button
   press fetches a fresh blob. `downloadBlob` revokes the temporary object URL
-  after the click. A failed download shows a translated error.
+  after the click. Discard late downloads after leaving the visit. Replace
+  controls and path separators in the download name. A failed download
+  shows a translated error.
 - Renders: ZEV name, participant name, period, status, line items grouped by
   category, total, and a PDF download when `has_pdf` is true.
 - The operator's [privacy notice](2026-03-admin-governance-and-settings.md#94-adminsystemsettingspage) appears before the sign-in link action. The notice and its retry button use the invoice language. Loading and invalid-link cards use the app language. Notice requests omit the invoice credential.
@@ -731,13 +733,17 @@ For revocation, migration and PostgreSQL concurrency tests see the
 All three readers send the secret only in the header and reject 404.
 `frontend/screenshots/public-links.spec.ts` checks actual browser requests,
 history, storage, legacy links, the PDF download and a subsequent refusal.
+It also covers consecutive sign-in and reset links, including navigation
+while a sign-in is pending. The page tests check the PDF filename and
+discard downloads that finish after unmounting.
 The page tests check that the PDF button appears only when a file opens.
 They also cover retry focus, reconnect, throttling and revocation during concurrent invoice and chart requests.
 
 ### Production images
 
 The [image smoke check](../../scripts/check-production-images.py) uses a
-dummy marker on invoice page requests and public API upstream errors. It
+dummy marker in the Authorization header for all three invoice GETs, in a
+sign-in exchange body, on legacy page requests and on public API upstream errors. It
 checks that the marker stays out of container logs. External proxies and
 telemetry still need the deployment check in §9.1.
 

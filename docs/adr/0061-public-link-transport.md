@@ -35,6 +35,9 @@ and [ASVS 5.0.0 §14.2.1](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x23-
 - Refreshing a cleaned page loses its credential. Reopen the original link.
   Anyone with the original link may still use it within its existing scope.
   Treat email, paper, clipboard, QR readers and browser history sync as sensitive.
+  A later visit in the same document waits for a pending sign-in exchange.
+  Leaving a page prevents late redirects and file saves. It cannot undo a
+  session cookie or a one-time credential already consumed by the server.
   History replacement cannot erase earlier copies or protect against scripts
   running on the page. Disable link rewriting and click tracking.
 - Deploy frontend, API, mail and PDF workers together. Drain older instances,
@@ -44,8 +47,10 @@ and [ASVS 5.0.0 §14.2.1](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x23-
   Use synthetic links to verify ingress logging and failures.
 - For rollback retain fragment support and the corresponding API reader.
   A full application downgrade cannot read newly distributed fragment links.
-  If unavoidable, reissue affected mail and regenerate affected paper under
-  the downgraded release. A downgrade also restores query exposure.
+  If unavoidable, send replacement links and supply replacement paper under
+  the downgraded release. Immutable delivered PDFs still contain the newer QR
+  and take precedence over a regenerated PDF on the public download route.
+  A downgrade also restores query exposure.
 
 ## Alternatives considered
 

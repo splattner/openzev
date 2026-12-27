@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Route } from '@playwright/test'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
 
@@ -62,6 +62,7 @@ for (const [entry, endpoint, body] of [
   [`/signin/${marker}`, 'public/magic-link/consume/', { token: marker }],
   [`/verify-email#token=${marker}`, 'auth/verify-email/', { token: marker }],
   [`/confirm-email-change#token=${marker}`, 'auth/confirm-email-change/', { token: marker }],
+  [`/reset-password?token=${marker}`, 'auth/password-reset/confirm/', { token: marker, new_password: 'sample-Password-3' }],
   [`/reset-password#token=${marker}`, 'auth/password-reset/confirm/', { token: marker, new_password: 'sample-Password-3' }],
 ] as const) {
   test(`cleans ${entry} before exchange, including on refusal`, async ({ page }) => {
@@ -95,3 +96,49 @@ for (const [entry, endpoint, body] of [
     expect(leaks).toEqual([])
   })
 }
+
+test('a later sign-in waits for the old response without inheriting its redirect or MFA state on Back', async ({ page }) => {
+  const pending = Promise.withResolvers<Route>()
+  const attempts: string[] = []
+  let identityReads = 0
+  await page.route('**/api/v1/**', route => {
+    const request = route.request()
+    if (request.url().endsWith('/auth/me/')) identityReads++
+    if (request.url().endsWith('/public/magic-link/consume/')) {
+      const { token } = request.postDataJSON()
+      attempts.push(token)
+      if (token === 'first') return pending.resolve(route)
+      return route.fulfill({ json: { mfa_required: true, mfa_token: 'challenge', methods: ['totp'] } })
+    }
+    return route.fulfill({ json: null })
+  })
+  await page.goto('/signin/#token=first')
+  const first = await pending.promise
+  const visit = await page.evaluate(() => history.state.usr.linkVisit)
+  await page.evaluate(() => { location.hash = 'token=second' })
+  await page.waitForFunction(previous => history.state?.usr?.linkVisit && history.state.usr.linkVisit !== previous, visit)
+  expect(attempts).toEqual(['first'])
+  await first.fulfill({ json: { detail: 'Signed in.' } })
+  const code = page.locator('input[autocomplete="one-time-code"]')
+  await expect(code).toBeVisible()
+  expect(attempts).toEqual(['first', 'second'])
+  expect(identityReads).toBe(1)
+  await page.goBack()
+  await expect(code).toHaveCount(0)
+  await expect(page.locator('h1')).toHaveText('Sign-in link unavailable')
+  await page.goForward()
+  await expect(page.locator('h1')).toHaveText('Sign-in link unavailable')
+  expect(attempts).toEqual(['first', 'second'])
+})
+
+test('two reset links in the same tab do not share a password or replay on Back', async ({ page }) => {
+  await page.route('**/api/v1/**', route => route.fulfill({ json: null }))
+  await page.goto('/reset-password#token=one')
+  const field = page.locator('input[type=password]').first()
+  await field.fill('first-value')
+  await page.evaluate(() => { location.hash = 'token=two' })
+  await expect(field).toHaveValue('')
+  await page.goBack()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(field).toHaveCount(0)
+})
