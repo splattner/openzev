@@ -139,7 +139,7 @@ must use their own sign-in method.
 
 ## Admin Impersonation
 
-Admins can act as an active non-admin account. A gold strip at the top identifies
+Admins can act as an active non-admin account after password setup. A gold strip at the top identifies
 the account and stays visible while scrolling. Select **Stop** to return to your
 admin account. If your admin session has expired, sign in again. This does not
 sign the other account out on other devices.
@@ -222,13 +222,10 @@ with the account holder, then select **Saved, remove**. It expires **24 hours
 after creation**. If it expires, the account holder can
 [request a reset link](12-troubleshooting.md#forgot-password).
 
-At first sign-in, complete any two-factor challenge and choose a different
-password. You cannot reuse the temporary password. Until you finish, you can
-sign out or recover access. Community data, account settings and new API keys
-become available after setup. Existing API keys, analytics tokens and price
-feeds pause while a password change is required.
-
-If the form identifies a field error, correct it and submit again without reopening the form.
+When a password change is required, existing API keys, analytics tokens
+and price feeds pause. Credentials revoked during the
+[setup migration](../credential-provenance-upgrade.md#initial-password-setup)
+must be replaced after setup.
 
 To create an account **for a specific participant**, use the community's
 Participants page instead — see below.
@@ -283,7 +280,7 @@ access remains; participant links stay refused. Use [account recovery](#user-can
 Open **More** on an account row for:
 
 - **Impersonate** — view the platform as that account sees it, in every
-  community it belongs to (any active account except an admin).
+  community it belongs to (active non-admin accounts that have completed password setup).
 - **Reset two-factor** — removes the account's passkeys, authenticator app and
   recovery codes, so someone locked out can sign in with their password again.
 - **View activity** — opens the platform audit log filtered to this account's

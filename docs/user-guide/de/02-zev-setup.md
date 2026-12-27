@@ -50,7 +50,13 @@ unter **Plattform → Einstellungen → Funktionen** ausschalten).
 
 1. Geben Sie ein neues Passwort ein (mindestens 8 Zeichen)
 2. Bestätigen Sie das Passwort
-3. Klicken Sie auf **Passwort setzen & weiter**
+3. Klicken Sie auf **Passwort setzen**.
+
+Falls Sie dazu aufgefordert werden, richten Sie unter **Konto → Sicherheit**
+die Zwei-Faktor-Authentifizierung ein. Wählen Sie im Konto **Ihren ZEV einrichten**,
+auch wenn Sie bereits an einer anderen Gemeinschaft teilnehmen. Warten Sie
+auf Zugang zu einer bestehenden Gemeinschaft, gelangen Sie über
+**Kontoeinstellungen** zurück. Sie müssen den E-Mail-Link nicht nochmals öffnen.
 
 **Schritt 4: ZEV erstellen (Schritt 2 von 2)**
 

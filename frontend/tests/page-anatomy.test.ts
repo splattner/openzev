@@ -23,7 +23,7 @@ const HEADERLESS_PAGES = ['GuestHomePage.tsx']
 
 /** Standalone pages outside the app shell; they may declare their own document heading. */
 const PUBLIC_PAGES = [
-    'ConfirmEmailChangePage.tsx', 'ForgotPasswordPage.tsx', 'LoginPage.tsx', 'MagicSignInPage.tsx',
+    'ConfirmEmailChangePage.tsx', 'ForgotPasswordPage.tsx', 'InitialCommunityPage.tsx', 'InitialPasswordPage.tsx', 'LoginPage.tsx', 'MagicSignInPage.tsx',
     'NotFoundPage.tsx', 'OAuthCallbackPage.tsx', 'ParticipantOnboardingPage.tsx', 'PublicInvoicePage.tsx',
     'ResetPasswordPage.tsx', 'VerifyEmailPage.tsx',
 ]

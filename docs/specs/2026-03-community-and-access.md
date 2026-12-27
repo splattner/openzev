@@ -665,7 +665,9 @@ refresh. A completed sign-in clears the previous query cache and loads the new
 identity. Accounts already set up go to `/`. Otherwise the password form supplies the account
 email for username autofill and marks both password fields as `new-password`.
 Signup shows two numbered steps, password and community setup. Each step
-focuses its heading, with the translated step count as its description.
+focuses its heading, with the translated step count as its description. The
+second badge only appears when coming from the signup password form
+(`state.signup`), so returning through Account shows the form without a step count.
 Invitees see no step count and go directly to `/` after setting their password.
 
 OAuth exchange codes are consumed under a user lock followed by the code lock.
@@ -1136,11 +1138,21 @@ OAuth exchange codes and revokes API keys, analytics and price feed tokens.
 This includes manually flagged passwords of unknown origin. Reversal drops
 deadlines and verifiers but leaves revocations in place.
 
-`ProtectedRoute` sends pending accounts to `/account` with
-`state.forcePasswordChange = true`. It renders only `InitialPasswordForm`,
-including for tab URLs, before the shell and MFA enrolment gate. App settings
-stay disabled. Setup posts to §5.4, refreshes the identity and continues to
-`/` or the signup community form. Sign-out and emailed recovery remain available.
+`ProtectedRoute` redirects pending accounts to `/account` and renders only
+`InitialPasswordPage` before the shell or MFA enrolment gate. App settings
+stay disabled. Password setup posts to §5.4, refreshes the identity and
+continues to `/` (signup requests `/?setup=zev`). Sign-out and recovery remain
+available. After verification, MFA, password setup or community creation, a
+failed profile read can be retried without repeating the completed operation.
+
+`CommunityRoot` shows `InitialCommunityPage` automatically at `/` for eligible
+users without memberships. `AccountProfilePage` links to `/?setup=zev` for all
+eligible users. `canResumeSignup` requires role `user`, a loaded membership list,
+completed password setup, `may_create_zev`, no impersonation and no enabled
+community managed by the account. A participation or viewer grant does not
+prevent creation. The form links back to Account and waits for MFA status,
+with retry and Account access on failure. Enrolment and new sign-in do not
+require replaying the verification link.
 
 ### 5.9 Auth endpoint throttling
 
@@ -1610,7 +1622,7 @@ For self-registered users who have completed email verification and password
 setup. Creates a ZEV + owner Participant in one step.
 
 **Payload:** `ZevSerializer` — the same optional bank fields as the wizard,
-including `bank_name` / `bank_iban`. The verify-email create-ZEV card collects
+including `bank_name` / `bank_iban`. The authenticated signup create-ZEV card collects
 the owner participant's creditor address and payment details together. It
 normalizes and validates non-empty IBANs before submission and sends `""` when
 left blank. The address is sent as `owner_address_line1`,
@@ -1841,7 +1853,7 @@ reaches every ZEV-scope route and sees its pages read-only
 
 | Route | Allowed roles | Page component |
 |---|---|---|
-| `/` | any authenticated | `HomePage`: `OverviewPage` in ZEV scope, `DashboardPage` for current participants, `/me/documents` redirect for former participants, `GuestHomePage` for shell role `none` (linking explanation + secondary account link) |
+| `/` | any authenticated | Initial community setup for eligible accounts without memberships or with `?setup=zev` (§5.8). Otherwise `HomePage`: `OverviewPage` in ZEV scope, `DashboardPage` for current participants, `/me/documents` redirect for former participants, `GuestHomePage` for shell role `none` (linking explanation + secondary account link) |
 | `/dashboard` | ZEV scope, `participant` | `DashboardPage` shows Energy balance for ZEV scope and Dashboard for participants. `?tab=analysis` opens [Analysis](2026-12-analysis-page.md) with the same explicit dates and participant selection, defaulting to the last 28 closed Swiss days. Selecting Analysis from the participant home also opens this dashboard URL. [Savings](2026-12-participant-savings.md) at `?tab=savings` requires a live participation or management rights in the enabled community. Only the linked participant has access to their solar history through Savings. |
 | `/analysis` | ZEV scope, `participant` | Alias for `/dashboard?tab=analysis`, retaining other query keys and the fragment. The personal view filters to live participations even when the API allows broader visibility. |
 | `/my-energy` | ZEV scope, `participant` | `MyEnergyPage` ("My energy system"): live energy of the selected community and the own-system history, Today / 7 days / Period via `?range=` (SPEC-2026-live-energy-data §7.1); shows notices while the live flag or the energy data feature is off |
@@ -2665,7 +2677,7 @@ prior readings for that community, including rows outside the new seed window.
   wizard actions fit the second step at 360 px without horizontal scrolling.
   At 400 px it checks for overflow from the second step through review.
 - `frontend/tests/verify-email-self-setup.test.ts` covers incomplete links, one
-  verification request under Strict Mode, MFA, signup progress and focus, invitation
+  verification request under Strict Mode, profile retries, MFA challenge and delayed enrolment status, signup progress and focus, invitation
   navigation, and populated or blank bank fields in `createSelfSetupZev`.
 
 ---

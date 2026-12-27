@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
+import { canResumeSignup } from '../lib/communityAccess'
 import { useQueryClient } from '@tanstack/react-query'
 import { usePageNavigation } from '../lib/usePageNavigation'
 import { AppTabs } from '../components/AppTabs'
@@ -68,7 +70,11 @@ export function AccountProfilePage() {
 
     return (
         <div className="page-stack">
-            <PageHeader title={t('account.title')} description={t('account.titleDescription')} />
+            <PageHeader title={t('account.title')} description={t('account.titleDescription')}
+                actions={canResumeSignup(user) && (
+                    <Link to="/?setup=zev" className="button button-primary">{t('auth.verify.zevTitle')}</Link>
+                )}
+            />
             {isImpersonating && <Notice tone="warning">{t('account.impersonationRestrictions')}</Notice>}
 
             <AppTabs

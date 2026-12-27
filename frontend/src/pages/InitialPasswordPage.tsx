@@ -6,10 +6,10 @@ import { setInitialPassword } from '../lib/api/auth'
 import { formatApiError } from '../lib/api/errors'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { focusOnMount } from '../lib/useRouteFocus'
-import { Notice } from './Notice'
+import { Notice } from '../components/Notice'
 
 /** Shared by activation links and returning accounts, before mounting the app shell. */
-export function InitialPasswordForm({ onCreateZev }: { onCreateZev?: () => void }) {
+export function InitialPasswordPage({ signup = false }: { signup?: boolean }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { user, refreshUser, logout } = useAuth()
@@ -37,8 +37,7 @@ export function InitialPasswordForm({ onCreateZev }: { onCreateZev?: () => void 
                 setConfirmation('')
             }
             await refreshUser()
-            if (onCreateZev) onCreateZev()
-            else navigate('/', { replace: true })
+            navigate(signup ? '/?setup=zev' : '/', { replace: true, state: signup ? { signup } : null })
         } catch (err) {
             setError(formatApiError(err))
         } finally {
@@ -49,8 +48,8 @@ export function InitialPasswordForm({ onCreateZev }: { onCreateZev?: () => void 
     return (
         <main className="center-screen">
             <form className="card verify-card" onSubmit={submit} aria-busy={saving}>
-                {onCreateZev && <div id="verify-step" className="verify-step-badge">{t('auth.verify.step', { step: 1 })}</div>}
-                <h1 ref={focusOnMount} tabIndex={-1} aria-describedby={onCreateZev ? 'verify-step' : undefined}>
+                {signup && <div id="verify-step" className="verify-step-badge">{t('auth.verify.step', { step: 1 })}</div>}
+                <h1 ref={focusOnMount} tabIndex={-1} aria-describedby={signup ? 'verify-step' : undefined}>
                     {t('auth.verify.passwordTitle')}
                 </h1>
                 {saved ? <p>{t('account.passwordChangedSuccess')}</p> : <>

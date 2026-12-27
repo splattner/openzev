@@ -65,7 +65,7 @@ function marker(id: string) {
 
 vi.mock('../src/pages/DashboardPage', () => ({ DashboardPage: marker('dashboard') }))
 vi.mock('../src/pages/HomePage', () => ({ HomePage: marker('home') }))
-vi.mock('../src/components/InitialPasswordForm', () => ({ InitialPasswordForm: marker('initial-password') }))
+vi.mock('../src/pages/InitialPasswordPage', () => ({ InitialPasswordPage: marker('initial-password') }))
 vi.mock('../src/pages/AccountProfilePage', () => ({ AccountProfilePage: marker('account') }))
 vi.mock('../src/pages/AdminDashboardPage', () => ({ AdminDashboardPage: marker('admin') }))
 vi.mock('../src/pages/AdminSystemSettingsPage', () => ({ AdminSystemSettingsPage: marker('admin-system-settings') }))
@@ -92,6 +92,7 @@ vi.mock('../src/pages/ReportsPage', () => ({ ReportsPage: marker('reports') }))
 vi.mock('../src/pages/FeasibilityCalculatorPage', () => ({ FeasibilityCalculatorPage: marker('feasibility') }))
 vi.mock('../src/pages/ImportsPage', () => ({ ImportsContent: marker('imports') }))
 vi.mock('../src/pages/LoginPage', () => ({ LoginPage: marker('login') }))
+vi.mock('../src/pages/InitialCommunityPage', () => ({ InitialCommunityPage: marker('community-setup') }))
 vi.mock('../src/pages/VerifyEmailPage', () => ({ VerifyEmailPage: marker('verify-email') }))
 vi.mock('../src/pages/ConfirmEmailChangePage', () => ({ ConfirmEmailChangePage: marker('confirm-email-change') }))
 vi.mock('../src/pages/OAuthCallbackPage', () => ({ OAuthCallbackPage: marker('oauth') }))
@@ -267,10 +268,44 @@ describe('route guard matrix (tests AppRoutes, not the guard in isolation)', () 
         }
     })
 
+    it('resumes a self-registration on the authenticated home route after MFA enrolment', async () => {
+        mockPersona('none')
+        Object.assign(mockAuth().user, { may_create_zev: true, memberships: [] })
+        const page = await renderPath('/')
+        try {
+            expect(page.shows('community-setup')).toBe(true)
+        } finally {
+            page.unmount()
+        }
+    })
+
     it.each([
-        { path: '/', expected: '/account', state: { forcePasswordChange: true } },
-        { path: '/dashboard', expected: '/account', state: { forcePasswordChange: true } },
-        { path: '/metering/chart', expected: '/account', state: { forcePasswordChange: true } },
+        { relation: 'participant', access: null, disabled: false, allowed: true },
+        { relation: 'former', access: null, disabled: false, allowed: true },
+        { relation: 'viewer', access: 'viewer', disabled: false, allowed: true },
+        { relation: 'manager', access: 'manager', disabled: true, allowed: true },
+        { relation: 'manager', access: 'manager', disabled: false, allowed: false },
+    ] as const)('keeps the $relation home and checks explicit setup (disabled=$disabled)', async row => {
+        mockPersona(row.relation)
+        Object.assign(mockAuth().user, {
+            may_create_zev: true, memberships: [{ access: row.access, zev_disabled: row.disabled }],
+        })
+        for (const path of ['/', '/?setup=zev']) {
+            const page = await renderPath(path)
+            try {
+                const setup = path !== '/' && row.allowed
+                expect(page.shows('community-setup')).toBe(setup)
+                expect(page.shows('home')).toBe(!setup)
+            } finally {
+                page.unmount()
+            }
+        }
+    })
+
+    it.each([
+        { path: '/', expected: '/account', state: null },
+        { path: '/dashboard', expected: '/account', state: null },
+        { path: '/metering/chart', expected: '/account', state: null },
         { path: '/account?tab=profile', expected: '/account?tab=profile', state: null },
         { path: '/account/', expected: '/account/', state: null },
         { path: '/account/?tab=profile', expected: '/account/?tab=profile', state: null },

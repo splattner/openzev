@@ -139,7 +139,7 @@ normale Anmeldemethode nutzen.
 
 ## Identitätswechsel (Admin)
 
-Admins können im Namen eines aktiven Nicht-Admin-Kontos handeln. Ein goldener Streifen oben nennt
+Admins können nach Abschluss der Passworteinrichtung im Namen eines aktiven Nicht-Admin-Kontos handeln. Ein goldener Streifen oben nennt
 das Konto und bleibt beim Scrollen sichtbar. Wählen Sie **Beenden**, um zu Ihrem Admin-Konto
 zurückzukehren. Ist Ihre Admin-Sitzung abgelaufen, melden Sie sich erneut an. Das andere Konto wird
 auf anderen Geräten nicht abgemeldet.
@@ -212,12 +212,16 @@ Gemeinschaftsbezug — einen zweiten Administrator, ein Dienstkonto oder ein Kon
 Sie Benutzername, E-Mail, Vor- und Nachname sowie Plattformrolle ein und klicken auf **Konto
 erstellen**.
 
-Es gibt kein Passwortfeld: openZEV generiert eines und zeigt es einmalig mit der Schaltfläche **Kopieren** —
-geben Sie es auf gewohntem Weg weiter und klicken dann auf **Gespeichert, entfernen**. Beim ersten
-Anmelden setzt die Person ihr eigenes Passwort.
+openZEV zeigt das temporäre Passwort nur einmal an. Wählen Sie **Kopieren**,
+geben Sie es der Person auf sicherem Weg weiter und wählen Sie **Gespeichert,
+entfernen**. Das Passwort gilt **24 Stunden ab Kontoerstellung**. Die Person
+muss ein anderes Passwort wählen. Nach Ablauf kann sie einen
+[Link zum Zurücksetzen anfordern](12-troubleshooting.md#passwort-vergessen).
 
-Meldet das Formular einen Feldfehler, korrigieren Sie ihn und senden erneut ab, ohne das Formular
-neu zu öffnen.
+Solange der Passwortwechsel aussteht, sind bestehende API-Schlüssel,
+Analyse-Tokens und Strompreis-Feeds gesperrt. Bei der
+[Migration](../../credential-provenance-upgrade.md#initial-password-setup)
+widerrufene Zugangsdaten müssen nach der Einrichtung ersetzt werden.
 
 Um ein Konto **für einen bestimmten Teilnehmer** anzulegen, nutzen Sie stattdessen die Seite
 Teilnehmer der Gemeinschaft — siehe unten.
@@ -282,7 +286,7 @@ Zugangsdaten besitzt.
 Öffnen Sie **Mehr** in einer Kontozeile für:
 
 - **Imitieren** — die Plattform aus Sicht dieses Kontos betrachten, in jeder Gemeinschaft, der es
-  angehört (jedes aktive Konto ausser Admins).
+  angehört (aktive Nicht-Admin-Konten mit abgeschlossener Passworteinrichtung).
 - **Zwei-Faktor zurücksetzen** — entfernt Passkeys, Authenticator-App und Wiederherstellungscodes,
   damit sich eine ausgesperrte Person wieder mit Passwort anmelden kann.
 - **Aktivität anzeigen** — öffnet das Plattform-Audit-Log gefiltert auf Aktionen dieses Kontos.
