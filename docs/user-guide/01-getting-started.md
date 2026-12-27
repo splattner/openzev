@@ -106,14 +106,15 @@ Fill in every value. The examples below assume the instance is reached at
 
 | Setting | Example | Notes |
 |---|---|---|
-| `SECRET_KEY` | *(generated, see below)* | The backend refuses to start without it |
+| `SECRET_KEY` | *(generated, see below)* | Required for Django signatures |
+| `JWT_SIGNING_KEY` | *(generate separately)* | Required for access and refresh tokens. [Upgrade instructions](#signing-key-upgrades-and-rotation) |
 | `DJANGO_ADMIN_ENABLED` | `False` | Keeps Django's separate `/admin/` login disabled. Use the platform pages for normal administration; enable Django admin only behind a private network or ingress/nginx allowlist. |
 | `API_DOCS_ENABLED` | `False` | Keeps Swagger UI and ReDoc off. Turning them on is **potentially unsafe**: both pages run the latest scripts from a public CDN, which could act as any signed-in user who opens them. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Bare hostname(s), comma-separated, no scheme or port |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Full public origin — set it even though CORS stays empty |
 | `TRUSTED_PROXY_CIDRS` | See [proxy addresses](#reserve-proxy-addresses) | Required for Compose. List only the actual proxy addresses and loopback. |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Leave empty: nginx serves the UI and the API from the same origin |
-| `FRONTEND_URL` | `https://zev.example.ch` | Used for links in emails and for redirects |
+| `FRONTEND_URL` | `https://zev.example.ch` | JWT issuer, email links and redirects |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | your SMTP account | Needed for invitations, password resets and invoice emails — see [Email Configuration](10-email-configuration.md) |
 | `JOB_FAILURE_ALERT_EMAIL` | *(empty)* | Optional [critical job alerts](10-email-configuration.md#operator-alerts) to one operator mailbox |
 | `SDAT_TRANSPORTS` | `{}` | Optional automatic pickup for the [SDAT inbox](05-metering-import.md#sdat-inbox). See the [operator settings](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract) |
@@ -129,16 +130,19 @@ enables **Allow missing email-verification claim** for a trusted provider that
 omits it. Review the [OAuth upgrade requirements](14-admin-console.md#oauth)
 before upgrading an existing deployment.
 
-Generate the three keys with Python (any machine with Python 3; the
-`cryptography` package is only needed for the second line):
+Generate each key separately in a private terminal with Python 3. Only the
+authenticator key command needs the `cryptography` package. Keep the output out
+of logs, tickets and source control.
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # SECRET_KEY
+python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # JWT_SIGNING_KEY
 python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # MFA_ENCRYPTION_KEYS
 python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"    # BACKUP_ENCRYPTION_KEYS
 ```
 
-Store a copy of all three keys outside the server. Losing
+Use fresh random values per installation. Never reuse a database password or
+an encryption key for signing. Save the keys in a secure store outside the server. Losing
 `MFA_ENCRYPTION_KEYS` makes enrolled authenticator apps unusable, and losing
 `BACKUP_ENCRYPTION_KEYS` makes encrypted backups unreadable.
 
@@ -149,7 +153,8 @@ What each key protects, and what losing it costs:
 | `BACKUP_ENCRYPTION_KEYS` | Backup archives **and stored destination credentials** | Encrypted backups and stored S3 secrets needing that key cannot be opened. Keep old keys while retained archives or stored secrets still depend on them; new backups alone do not re-encrypt stored credentials. See [Backups](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | Participants' Solar Manager API keys | Those connections cannot be read and show *Reconnect needed*; each participant enters their key again. Nothing else is affected. Keep old keys in the list while you rotate (`manage.py rotate_integration_key`). |
 | `MFA_ENCRYPTION_KEYS` | Two-factor (TOTP) secrets | Authenticator access is affected; it is not the key that opens a backup archive. It is needed when recovering those devices. |
-| `SECRET_KEY` | Signing and authentication state | Replacing it can invalidate sessions and tokens; it does not make the backed-up business data undecryptable. |
+| `SECRET_KEY` | Django admin sessions and short-lived signatures, including reset links | Replacing it invalidates those signatures. Once upgraded, changing this key alone leaves JWT sessions intact. |
+| `JWT_SIGNING_KEY` | Access and refresh tokens, including impersonation | All JWT sessions end. Users must sign in again. No stored data needs re-encryption. |
 
 The backend checks this configuration every time it starts. If a required
 value is missing or still points at a development host, the database
@@ -462,6 +467,36 @@ retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back
 If you use a shared HTTP cache, enable the [cache bypass rules](#4-put-https-in-front-of-it)
 before starting the upgrade.
 
+#### Signing key upgrades and rotation
+
+**Before upgrading**, add a fresh `JWT_SIGNING_KEY` using [step 2](#2-configure-env).
+Keep a strong `SECRET_KEY` if you know how it was generated. Each signing key
+needs at least 32 random bytes. Existing Base64 or hex encodings of 32 random
+bytes work. Keep your database password and encryption keys unchanged.
+
+Supply literal values instead of django-environ `$VARIABLE` references. In
+Compose `.env` files, single-quote values containing `$` to prevent interpolation.
+
+1. Schedule downtime. Ask users to save their work, drain traffic and stop all
+   old application processes. This first upgrade ends all JWT sessions, including
+   Bearer access and saved admin tokens during impersonation.
+2. Give every Django process the same keys and `FRONTEND_URL`, including workers,
+   Beat and the optional metrics exporter. Recreate them together.
+   - **Compose** — run `docker compose up -d`. `docker compose restart` keeps the old environment.
+   - **Kubernetes** — follow the [chart upgrade steps](../../charts/openzev/README.md#django-and-jwt-signing-keys).
+3. Verify sign-in and token refresh before reopening traffic.
+
+Use the same procedure for rotation. Changing `JWT_SIGNING_KEY` or the issuer
+ends JWT sessions immediately. Rotate `SECRET_KEY` separately for Django
+signatures. If both may have leaked, replace both. API keys survive rotation,
+so [review and revoke unfamiliar keys](16-api-keys.md#revoking-a-key).
+
+**Rollback.** This change adds no database migration. Before starting a compatible
+older version that signs JWTs with `SECRET_KEY`, generate a fresh `SECRET_KEY`.
+Reusing the previous key can make unexpired tokens valid again.
+
+#### Other upgrade requirements
+
 **Upgrading from one-hop Compose.** Before deploying, make the TLS edge
 overwrite **both** `X-Forwarded-For` and `X-Forwarded-Proto`. Passing through a
 client-supplied address now lets the client choose its audit and rate-limit
@@ -686,7 +721,7 @@ scheduler, an Ingress and a volume for invoice files. It does **not** deploy
 PostgreSQL or Valkey (Redis works too) — provide both yourself (a managed service or a separate
 chart).
 
-1. Create secrets for the database URL, Django `SECRET_KEY`, the SMTP password
+1. Create secrets for the database URL, `SECRET_KEY`, `JWT_SIGNING_KEY`, the SMTP password
    and the encryption keys (generate the keys as shown in
    [step 2](#2-configure-env) above).
 2. Write a `values-prod.yaml` with your domain, trusted origins, passkey
@@ -703,6 +738,8 @@ chart).
 
 4. [Create the first admin account](#creating-the-first-admin-account).
 
+For an existing installation, check [signing key upgrades and rotation](#signing-key-upgrades-and-rotation)
+before deploying.
 For upgrades across `accounts.0028`/`0029` or `accounts.0034`, follow
 the [maintenance rollout](../credential-provenance-upgrade.md); a normal rolling
 Helm upgrade is insufficient.

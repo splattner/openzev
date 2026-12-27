@@ -64,11 +64,14 @@ Takes a dict: name, secret (the existingSecret values) and value. */}}
 {{- /* What every Django process needs to start: backend, worker, beat and the metrics exporter. */}}
 {{- define "openzev.connectionEnv" -}}
 {{ include "openzev.secretEnv" (dict "name" "SECRET_KEY" "secret" .Values.secretKey.existingSecret "value" .Values.secretKey.value) }}
+{{ include "openzev.secretEnv" (dict "name" "JWT_SIGNING_KEY" "secret" .Values.jwtSigningKey.existingSecret "value" .Values.jwtSigningKey.value) }}
 {{ include "openzev.secretEnv" (dict "name" "DATABASE_URL" "secret" .Values.database.existingSecret "value" .Values.database.url) }}
 - name: CELERY_BROKER_URL
   value: {{ .Values.redis.url | default .Values.valkey.url | quote }}
 - name: DEBUG
   value: {{ .Values.debug | quote }}
+- name: FRONTEND_URL
+  value: {{ .Values.frontendUrl | quote }}
 {{- end -}}
 
 {{- /* What the backend and the worker share. MFA_ENCRYPTION_KEYS stays with the backend. */}}
@@ -95,8 +98,6 @@ Takes a dict: name, secret (the existingSecret values) and value. */}}
 - name: DEFAULT_FROM_EMAIL
   value: {{ .Values.email.defaultFromEmail | quote }}
 {{ include "openzev.secretEnv" (dict "name" "EMAIL_HOST_PASSWORD" "secret" .Values.email.existingSecret "value" "") }}
-- name: FRONTEND_URL
-  value: {{ .Values.frontendUrl | quote }}
 {{- if .Values.backend.allowedHosts }}
 - name: ALLOWED_HOSTS
   value: {{ .Values.backend.allowedHosts | quote }}

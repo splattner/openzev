@@ -3,6 +3,7 @@
 import json
 import os
 import runpy
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -27,7 +28,8 @@ class WorkerWarmupTests(SimpleTestCase):
         env.update(
             DJANGO_SETTINGS_MODULE="config.settings",
             DEBUG="False",
-            SECRET_KEY="test-worker-warmup-key",
+            SECRET_KEY=secrets.token_urlsafe(50),
+            JWT_SIGNING_KEY=secrets.token_urlsafe(50),
             DATABASE_URL="postgresql://test:test@unused/test",
         )
         result = subprocess.run(

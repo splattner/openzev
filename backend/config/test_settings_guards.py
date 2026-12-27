@@ -2,6 +2,7 @@
 
 import json
 import os
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -14,24 +15,128 @@ from django.core.management.base import CommandError, SystemCheckError
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from accounts.checks import production_configuration_configured, production_hosts_configured
-from config.settings import _INSECURE_SECRET_KEY, validate_secret_key
+from config.settings import validate_signing_keys
 
 
-class ValidateSecretKeyTests(SimpleTestCase):
-    def test_rejects_placeholder_in_production(self):
-        with self.assertRaises(ImproperlyConfigured):
-            validate_secret_key(False, _INSECURE_SECRET_KEY)
+@pytest.mark.parametrize("key", [
+    "", " " * 64, "short", "change-me-in-production-use-a-long-random-string",
+    "django-insecure-" + "1234567890" * 5, "a" * 64, "abcd" * 15 + "a", "abcdefghij" * 6,
+    "x" * 38 + "abcde" + "\n", "a " + "1234567890" * 6, "a" * 38 + "bcde",
+])
+def test_unsafe_signing_keys_are_rejected(key):
+    other = secrets.token_hex(32)
+    with pytest.raises(ImproperlyConfigured, match="SECRET_KEY"):
+        validate_signing_keys(key, other)
+    with pytest.raises(ImproperlyConfigured, match="JWT_SIGNING_KEY"):
+        validate_signing_keys(other, key)
 
-    def test_rejects_empty_key_in_production(self):
-        with self.assertRaises(ImproperlyConfigured):
-            validate_secret_key(False, "")
 
-    def test_accepts_real_key_in_production(self):
-        validate_secret_key(False, "a-long-random-secret-key-for-production-use")
+def _signing_configuration(env_file="", **values):
+    env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
+    env.update(DEBUG="False", DATABASE_URL="postgres://db/test", FRONTEND_URL="https://zev.example.ch/")
+    env.update(values)
+    # Read only the test's .env, never the checkout's. Report no secret values.
+    probe = """
+import importlib, json, os, sys, environ
+read_env = environ.Env.read_env
+environ.Env.read_env = lambda path: read_env(sys.argv[1]) if sys.argv[1] else None
+from config import settings
+jwt = settings.SIMPLE_JWT
+print(json.dumps({
+    "independent": bool(settings.SECRET_KEY) and jwt["SIGNING_KEY"] != settings.SECRET_KEY,
+    "django_literal": settings.SECRET_KEY == os.environ.get("SECRET_KEY", settings.SECRET_KEY),
+    "jwt_literal": jwt["SIGNING_KEY"] == os.environ.get("JWT_SIGNING_KEY"),
+    "stable": jwt["SIGNING_KEY"] == importlib.reload(settings).JWT_SIGNING_KEY,
+    "algorithm": jwt["ALGORITHM"], "issuer": jwt["ISSUER"], "audience": jwt["AUDIENCE"],
+}))
+"""
+    return subprocess.run(
+        [sys.executable, "-c", probe, env_file], cwd=Path(__file__).resolve().parents[1],
+        env=env, capture_output=True, text=True, timeout=15,
+    )
 
-    def test_silent_in_debug(self):
-        validate_secret_key(True, _INSECURE_SECRET_KEY)
-        validate_secret_key(True, "")
+
+@pytest.mark.parametrize("case", ["debug-default", "debug-empty", "debug-configured", "production", "dotenv"])
+def test_signing_configuration(case, tmp_path):
+    if case == "debug-default":
+        result = _signing_configuration(DEBUG="True")
+    elif case in ("debug-empty", "debug-configured"):
+        jwt_key = secrets.token_urlsafe(50) if case == "debug-configured" else ""
+        result = _signing_configuration(DEBUG="True", SECRET_KEY=secrets.token_hex(32), JWT_SIGNING_KEY=jwt_key)
+    elif case == "dotenv":
+        path = tmp_path / ".env"
+        path.write_text(f"SECRET_KEY=${secrets.token_urlsafe(50)}\nJWT_SIGNING_KEY=${secrets.token_hex(32)}\n")
+        result = _signing_configuration(path)
+    else:
+        result = _signing_configuration(SECRET_KEY=secrets.token_hex(32), JWT_SIGNING_KEY=secrets.token_urlsafe(32))
+    assert result.returncode == 0, result.stderr
+    configured = case not in ("debug-default", "debug-empty")
+    assert json.loads(result.stdout) == {
+        "independent": True, "django_literal": True, "jwt_literal": configured, "stable": configured,
+        "algorithm": "HS256", "issuer": "https://zev.example.ch", "audience": "openzev-api",
+    }
+
+
+@pytest.mark.parametrize("missing", ["SECRET_KEY", "JWT_SIGNING_KEY", "FRONTEND_URL"])
+def test_production_requires_signing_settings(missing):
+    values = {"SECRET_KEY": secrets.token_hex(32), "JWT_SIGNING_KEY": secrets.token_hex(32)}
+    if missing == "FRONTEND_URL":
+        values[missing] = "  /"
+    else:
+        del values[missing]
+    result = _signing_configuration(**values)
+    assert result.returncode != 0
+    assert f"ImproperlyConfigured: Set {missing}" in result.stderr
+
+
+def test_signing_keys_must_be_independent():
+    key = secrets.token_hex(32)
+    with pytest.raises(ImproperlyConfigured, match="independently"):
+        validate_signing_keys(key, key)
+
+
+@pytest.mark.parametrize("name", ["SECRET_KEY", "JWT_SIGNING_KEY"])
+@pytest.mark.parametrize("source", [
+    "authority", "query", "PGPASSWORD", "MFA_ENCRYPTION_KEYS", "INTEGRATION_ENCRYPTION_KEYS", "BACKUP_ENCRYPTION_KEYS",
+])
+def test_key_reuse_blocks_startup_without_disclosing_values(name, source):
+    values = {"SECRET_KEY": secrets.token_urlsafe(50), "JWT_SIGNING_KEY": secrets.token_urlsafe(32)}
+    reused = values[name]
+    if source == "authority":
+        values["DATABASE_URL"] = f"postgres://app:{reused}@db/test"
+    elif source == "query":
+        values["DATABASE_URL"] = f"postgres://db/test?password={reused}"
+    elif source == "PGPASSWORD":
+        values[source] = reused
+    else:
+        values[source] = f"{secrets.token_urlsafe(32)}, {reused}\n"
+    result = _signing_configuration(**values)
+    assert result.returncode != 0
+    label = source if source.endswith("_KEYS") else "the database password"
+    assert f"ImproperlyConfigured: {name} matches {label}" in result.stderr
+    for key in ("SECRET_KEY", "JWT_SIGNING_KEY"):
+        assert values[key] not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("authority", [True, False])
+def test_only_the_effective_database_password_is_compared(authority):
+    key = secrets.token_urlsafe(32)
+    url = f"postgres://app:distinct@db/test?password={key}" if authority else "postgres://db/test?password=distinct"
+    result = _signing_configuration(
+        SECRET_KEY=key, JWT_SIGNING_KEY=secrets.token_hex(32), DATABASE_URL=url, PGPASSWORD=key,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_ambiguous_database_password_fails_without_disclosing_values():
+    key = secrets.token_urlsafe(32)
+    result = _signing_configuration(
+        SECRET_KEY=key, JWT_SIGNING_KEY=secrets.token_hex(32),
+        DATABASE_URL=f"postgres://db/test?password=distinct&password={key}",
+    )
+    assert result.returncode != 0
+    assert "Specify only one password" in result.stderr
+    assert key not in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(
@@ -52,7 +157,10 @@ class ValidateSecretKeyTests(SimpleTestCase):
 )
 def test_database_configuration_at_startup(module, debug, url, expected_engine):
     env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
-    env.update(DJANGO_SETTINGS_MODULE=module, DEBUG=debug, SECRET_KEY="test-settings-guard-key")
+    env.update(
+        DJANGO_SETTINGS_MODULE=module, DEBUG=debug,
+        SECRET_KEY=secrets.token_hex(32), JWT_SIGNING_KEY=secrets.token_urlsafe(50),
+    )
     if url is not None:
         env["DATABASE_URL"] = url
 

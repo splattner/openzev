@@ -2,6 +2,8 @@
 openZEV Django settings.
 All sensitive values are read from environment variables (or a .env file).
 """
+import os
+import secrets
 from pathlib import Path
 import environ
 from celery.schedules import crontab
@@ -17,10 +19,41 @@ env = environ.Env(
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
-_INSECURE_SECRET_KEY = "change-me-in-production-use-a-long-random-string"
-
-SECRET_KEY = env("SECRET_KEY", default=_INSECURE_SECRET_KEY)
 DEBUG = env("DEBUG")
+# Read literal keys after read_env. django-environ interprets a leading $
+# (possible in a Django-generated key) as an environment variable reference.
+SECRET_KEY = os.environ.get("SECRET_KEY", "")
+JWT_SIGNING_KEY = os.environ.get("JWT_SIGNING_KEY", "")
+if DEBUG:
+    SECRET_KEY = SECRET_KEY or "change-me-in-production-use-a-long-random-string"
+    # Local sessions last until restart unless a shared development key is configured.
+    JWT_SIGNING_KEY = JWT_SIGNING_KEY or secrets.token_urlsafe(50)
+
+
+def validate_signing_keys(secret_key: str, jwt_key: str) -> None:
+    """Catch common configuration mistakes. Only the generator can ensure randomness."""
+    for name, key in (("SECRET_KEY", secret_key), ("JWT_SIGNING_KEY", jwt_key)):
+        # 32 random bytes fit in 43 unpadded base64 characters. Keep hex
+        # and Django-generated keys usable too, regardless of character classes.
+        if (
+            len(key) < 43
+            or len(set(key)) < 5
+            or not key.isprintable()
+            or any(c.isspace() for c in key)
+            or key.lower().startswith(("change-me", "django-insecure-"))
+            or key in (key + key)[1:-1]  # an exact repetition of a shorter string
+        ):
+            raise ImproperlyConfigured(
+                f"Set {name} to an independently generated production key "
+                "(at least 43 characters without whitespace, e.g. secrets.token_urlsafe(50))."
+            )
+    if secret_key == jwt_key:
+        raise ImproperlyConfigured("Generate JWT_SIGNING_KEY independently of SECRET_KEY.")
+
+
+if not DEBUG:
+    validate_signing_keys(SECRET_KEY, JWT_SIGNING_KEY)
+
 ADMIN_ENABLED = env.bool("DJANGO_ADMIN_ENABLED", default=DEBUG)
 # Potentially unsafe in production: Swagger UI and ReDoc run the latest scripts from
 # a public CDN on the app's origin, where they could act as whoever is signed in.
@@ -28,19 +61,6 @@ API_DOCS_ENABLED = env.bool("API_DOCS_ENABLED", default=DEBUG)
 # OAuth token/userinfo endpoints must resolve to public addresses unless an operator opts in (e.g. an in-cluster Keycloak).
 OAUTH_ALLOW_PRIVATE_HOSTS = env.bool("OAUTH_ALLOW_PRIVATE_HOSTS", default=DEBUG)
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
-
-
-def validate_secret_key(debug: bool, secret_key: str) -> None:
-    """Raise if ``secret_key`` is unsafe for a production (``DEBUG=False``) deployment."""
-    if not debug and (not secret_key or secret_key == _INSECURE_SECRET_KEY):
-        raise ImproperlyConfigured(
-            "SECRET_KEY is missing or an insecure placeholder; generate a long random key "
-            '(e.g. python -c "import secrets; print(secrets.token_urlsafe(64))") '
-            "and set it in the environment when DEBUG=False."
-        )
-
-
-validate_secret_key(DEBUG, SECRET_KEY)
 
 LOGGING = logging_config(
     debug=DEBUG,
@@ -283,7 +303,16 @@ INBOX_MAX_UPLOAD_BYTES = env.int("INBOX_MAX_UPLOAD_BYTES", default=10 * 1024 * 1
 
 from datetime import timedelta
 
+FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
+_jwt_issuer = FRONTEND_URL.strip().rstrip("/")
+if not DEBUG and not _jwt_issuer:
+    raise ImproperlyConfigured("Set FRONTEND_URL to the public HTTPS origin for the JWT issuer.")
+
 SIMPLE_JWT = {
+    "ALGORITHM": "HS256",
+    "SIGNING_KEY": JWT_SIGNING_KEY,
+    "ISSUER": _jwt_issuer,
+    "AUDIENCE": "openzev-api",
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
     "ROTATE_REFRESH_TOKENS": True,
@@ -417,7 +446,6 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="openzev@example.com")
 JOB_FAILURE_ALERT_EMAIL = env("JOB_FAILURE_ALERT_EMAIL", default="").strip(" \t")
-FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
 
 # ── Cache ─────────────────────────────────────────────────────────────────────
 # Valkey (Redis-compatible, hence the redis:// scheme and Django's Redis backend).
@@ -516,6 +544,33 @@ EXPORT_RUNNER_TIMEOUT_S = env.int("EXPORT_RUNNER_TIMEOUT_S", default=1800)
 # written in the clear and every surface says so — unless BACKUP_REQUIRE_ENCRYPTION
 # refuses to create them (the production default).
 BACKUP_ENCRYPTION_KEYS = env.list("BACKUP_ENCRYPTION_KEYS", default=[])
+
+
+def _check_signing_key_reuse():
+    # Django overlays PASSWORD on OPTIONS. libpq uses PGPASSWORD as a fallback.
+    password = (
+        _database.get("PASSWORD")
+        or _database.get("OPTIONS", {}).get("password")
+        or os.environ.get("PGPASSWORD", "")
+    )
+    if not isinstance(password, str):
+        raise ImproperlyConfigured("Specify only one password in DATABASE_URL.")
+    signing_keys = {SECRET_KEY: "SECRET_KEY", JWT_SIGNING_KEY: "JWT_SIGNING_KEY"}
+    for source, values in (
+        ("the database password", [password]),
+        ("MFA_ENCRYPTION_KEYS", MFA_ENCRYPTION_KEYS),
+        ("INTEGRATION_ENCRYPTION_KEYS", INTEGRATION_ENCRYPTION_KEYS),
+        ("BACKUP_ENCRYPTION_KEYS", BACKUP_ENCRYPTION_KEYS),
+    ):
+        for value in values:
+            if name := signing_keys.get(value.strip()):
+                raise ImproperlyConfigured(
+                    f"{name} matches {source}. Replace {name} and preserve the database and encryption keys."
+                )
+
+
+if not DEBUG:
+    _check_signing_key_reuse()
 
 # Fail closed in production: refuse new backups with no usable key.
 # Permissive in DEBUG; an explicit value wins (see backend/.env.example).

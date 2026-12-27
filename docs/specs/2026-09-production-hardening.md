@@ -33,6 +33,35 @@ known development defaults unless `debug: true`.
 | `SESSION_COOKIE_SECURE` / `SESSION_COOKIE_SAMESITE` | `not DEBUG` / `Lax`; CSRF settings unchanged. |
 | `DATABASE_URL` | Required with `DEBUG=False` and must use PostgreSQL. See [ADR 0048](../adr/0048-require-postgresql-at-production-startup.md) for the engine and test settings. |
 
+### Signing keys
+
+After loading the environment file, read `SECRET_KEY` and `JWT_SIGNING_KEY`
+literally, including a leading dollar sign. With `DEBUG=True`, a missing or
+empty Django key gets a development placeholder. An absent or empty JWT key
+gets a fresh `secrets.token_urlsafe(50)` at settings load. Configure a separate
+JWT key to keep development sessions across restarts or replicas.
+
+With `DEBUG=False`, reject an empty normalized issuer or identical signing keys
+at settings import. Each key needs at least 43 printable characters, five
+distinct characters and no whitespace. Reject the prefixes `change-me` and
+`django-insecure-` (case-insensitive) and exact repetitions of a shorter string.
+
+Compare both keys against every configured MFA, integration and backup
+encryption key visible to the process and the effective database password.
+Use the URL authority password, then the `password` query option, then
+`PGPASSWORD`. Reject multiple query passwords if they are the effective source.
+Strip surrounding whitespace from these other credentials for comparison only.
+Report conflicting setting names in `ImproperlyConfigured` without values.
+
+Length cannot establish randomness. Generate each key independently from at
+least 32 cryptographically random bytes. Unpadded Base64 (43 characters) and
+hex (64) both fit. Django's `security.W009` can still warn below 50 characters.
+
+Use [Simple JWT's signing settings](2026-03-community-and-access.md#51-jwt-authentication)
+for the configured issuer and audience. The [upgrade](../user-guide/01-getting-started.md#signing-key-upgrades-and-rotation)
+requires a coordinated restart and reauthentication, with no old-key fallback
+or database migration ([ADR 0075](../adr/0075-independent-jwt-signing.md)).
+
 ### Deployment boundaries
 
 [ADR 0069](../adr/0069-trusted-proxy-chain.md) defines one boundary.
@@ -229,9 +258,15 @@ DNS server from `/etc/resolv.conf`. Only `nginx.compose.conf` includes it.
 
 ## 4. Helm chart
 
-- Outside debug, `templates/validation.yaml` rejects empty/whitespace or
-  placeholder `secretKey.value` unless `secretKey.existingSecret.name` is set;
-  empty/whitespace or local-default `database.url` unless
+- Backend, worker, Beat and the Django metrics exporter receive both keys
+  from `secretKey` and `jwtSigningKey`, with `existingSecret.name` taking
+  precedence over inline `value`. All receive `DEBUG` and `FRONTEND_URL`.
+  Those four variables cannot be overridden via `extraEnv`.
+- Outside debug, `templates/validation.yaml` rejects blank inline signing keys,
+  development prefixes, invalid Secret references (missing key or whitespace)
+  and reuse of an inline value or Secret entry. Django validates the strength
+  of both resolved keys, including values supplied inline.
+  Helm also rejects empty/whitespace or local-default `database.url` unless
   `database.existingSecret.name` is set; and empty/whitespace or
   `http://localhost:5173` frontend origins. Django checks the rest of the
   production configuration.
@@ -272,6 +307,10 @@ before enabling the persistent browser policy. PVC guidance is in the
 
 Regression coverage:
 
+- `config/test_settings_guards.py` covers signing key validation, separate debug
+  defaults, key reuse and secret-free startup errors. `accounts/test_jwt_signing.py`
+  exercises login, rotation on refresh and rejection of legacy or mismatched
+  tokens. Backup tests cover key exclusion and restore with new signing keys.
 - `config/test_settings_guards.py::test_database_configuration_at_startup` (11 cases)
   loads settings in fresh processes. Production rejects unset, empty, SQLite,
   MySQL, MariaDB, PostGIS and malformed-port URLs with the PostgreSQL setup hint.

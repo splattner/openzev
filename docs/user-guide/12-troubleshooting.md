@@ -16,7 +16,7 @@ docker compose logs
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Port already in use | Another app on 8080 (dev stack: 5173, 8001, 5432, 6379) | `lsof -i :8080` and stop the conflicting process, or change the port mapping in the compose file |
-| App keeps restarting, log names `accounts.E0xx` or `SECRET_KEY` | A required production setting in `.env` (`backend/.env` when built from source) is missing or wrong | Fix the named setting — see [Production with Docker Compose](01-getting-started.md#2-configure-env) |
+| App fails to start, log names `accounts.E0xx`, `SECRET_KEY` or `JWT_SIGNING_KEY` | A required production setting in `.env` (`backend/.env` when built from source) is missing or wrong | Check [production settings](01-getting-started.md#2-configure-env) and [signing key upgrades](01-getting-started.md#signing-key-upgrades-and-rotation). Replace any reused signing key and preserve the encryption keys. |
 | Database connection error | PostgreSQL not running | `docker compose ps` to check db service |
 | "permission denied" | File permissions issue | `docker compose down && docker compose up -d` |
 

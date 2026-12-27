@@ -79,6 +79,7 @@ Other ways access is *attached* to an existing account:
 
 Sessions are JWTs in httpOnly cookies (access 60 minutes, refresh 7 days, rotated) or a
 `Bearer` header. `CookieJWTAuthentication` enforces CSRF for cookie-borne unsafe requests.
+Access and refresh tokens require the [session signing key, issuer and audience](2026-03-community-and-access.md#51-jwt-authentication).
 
 Credentials an account can end up holding: password, passkeys (many), one TOTP device plus
 recovery codes, linked OAuth identities, API keys. `has_independent_login_credentials(user)`

@@ -16,7 +16,7 @@ docker compose logs
 | Symptom | Ursache | Behebung |
 | --- | --- | --- |
 | Port bereits belegt | Andere App auf 8080 (Dev-Stack: 5173, 8001, 5432, 6379) | `lsof -i :8080` und den blockierenden Prozess stoppen oder Portzuordnung in der Compose-Datei ändern |
-| App startet dauernd neu, Log nennt `accounts.E0xx` oder `SECRET_KEY` | Eine erforderliche Produktiveinstellung in `.env` (`backend/.env` bei Quellcode-Build) fehlt oder ist falsch | Genannte Einstellung korrigieren — siehe [Produktivbetrieb mit Docker Compose](01-getting-started.md#2-env-konfigurieren) |
+| App startet dauernd neu, Log nennt `accounts.E0xx`, `SECRET_KEY` oder `JWT_SIGNING_KEY` | Eine Produktiveinstellung fehlt oder ist ungültig | Prüfen Sie die [Konfiguration](01-getting-started.md#2-env-konfigurieren) und die [Signaturschlüssel](01-getting-started.md#signaturschlüssel-wechseln). Ersetzen Sie mehrfach verwendete Signaturschlüssel und behalten Sie die Verschlüsselungsschlüssel. |
 | Datenbankverbindungsfehler | PostgreSQL läuft nicht | Dienst `db` mit `docker compose ps` prüfen |
 | «permission denied» | Dateiberechtigungsproblem | `docker compose down && docker compose up -d` |
 

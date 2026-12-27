@@ -102,6 +102,7 @@ jobs:
                     --set backend.secureSslRedirect=false --set backend.hstsSeconds=0
                   helm lint ./charts/openzev \
                     --set secretKey.existingSecret.name=openzev-django-secret \
+                    --set jwtSigningKey.existingSecret.name=openzev-jwt-secret \
                     --set database.existingSecret.name=openzev-db-secret \
                     --set frontendUrl=https://openzev.example.com \
                     --set backend.numProxies=1 \

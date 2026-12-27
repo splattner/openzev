@@ -20,9 +20,9 @@ Kubernetes. Start with the [example production values](#example-values).
 
 ## Production hardening
 
-Production renders reject empty values and known development defaults for
-the secret, database URL, and frontend origin. Django checks the remaining
-production configuration. See [Example values](#example-values).
+Production renders reject missing signing keys, database URLs and frontend
+origins, along with their development defaults. Django checks the resolved
+credentials at startup. See [Example values](#example-values).
 
 Transport values render exactly as configured, including in debug and with
 `numProxies: 0`. See [proxy configuration](#reverse-proxies-and-num_proxies)
@@ -164,20 +164,44 @@ database:
 
 This overrides `database.url`.
 
-## Django secret key
+## Django and JWT signing keys
 
-Set `secretKey.value` in `values.yaml` to the Django `SECRET_KEY` value used by backend and worker.
+Generate each key independently with `python3 -c "import secrets; print(secrets.token_urlsafe(50))"`.
+Use separate Kubernetes Secret entries as in [Example values](#example-values).
+`existingSecret.name` takes precedence over inline `value` and keeps keys out of
+rendered manifests and release history.
 
-You can also load `SECRET_KEY` from an existing secret:
+**Before upgrading**, add `jwtSigningKey` alongside `secretKey`. Remove `DEBUG`,
+`FRONTEND_URL`, `SECRET_KEY` and `JWT_SIGNING_KEY` from component `extraEnv`.
+Use `debug`, `frontendUrl`, `secretKey` and `jwtSigningKey` instead. Render the
+target chart privately before stopping workloads. Rendering cannot check the
+contents of existing Secrets. Run `python manage.py check` with the new image
+and proposed environment before cutover.
 
-```yaml
-secretKey:
-  existingSecret:
-    name: openzev-django-secret
-    key: SECRET_KEY
+The [first upgrade](../../docs/user-guide/01-getting-started.md#signing-key-upgrades-and-rotation)
+ends all JWT sessions. For upgrades and rotations, recreate pods together.
+Changing a Secret alone leaves running pods on the old environment.
+
+For example, with release and namespace both named `openzev`, block traffic,
+pause any automatic scaling and record the desired replica counts. Stop Beat
+if enabled, drain requests and jobs, then stop the remaining Django workloads.
+
+```bash
+selector='app.kubernetes.io/instance=openzev,app.kubernetes.io/component in (backend,worker,beat,metrics)'
+kubectl -n openzev get deployments -l "$selector"
+kubectl -n openzev scale deployment openzev-beat --replicas=0  # if enabled
+# Let in-flight work finish before continuing.
+kubectl -n openzev scale deployment -l "$selector" --replicas=0
+kubectl -n openzev get pods -l "$selector"
 ```
 
-If `secretKey.existingSecret.name` is set, it overrides `secretKey.value`.
+Wait until no matching pods remain. Apply the new Secrets and upgrade the
+chart with the updated production values. Restore the recorded replica counts
+if needed (one Beat replica when enabled) and resume automatic scaling.
+Verify login and refresh before reopening traffic.
+
+In debug mode, an empty JWT key generates a temporary key per settings load.
+Set a shared development key to keep sessions across restarts or replicas.
 
 ## Two-factor encryption key
 
@@ -615,6 +639,11 @@ secretKey:
   existingSecret:
     name: openzev-django-secret
     key: SECRET_KEY
+
+jwtSigningKey:
+  existingSecret:
+    name: openzev-jwt-secret
+    key: JWT_SIGNING_KEY
 
 email:
   backend: django.core.mail.backends.smtp.EmailBackend

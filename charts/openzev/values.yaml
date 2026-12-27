@@ -20,14 +20,21 @@ x-securityContext: &defaultSecurityContext
     drop: [ALL]
   readOnlyRootFilesystem: false # nginx and PDF rendering need writable runtime paths.
 
-# Public base URL for verification links and OAuth redirects.
+# Public origin for verification links, OAuth redirects and the JWT issuer.
 frontendUrl: "http://localhost:5173"
 
+# Generate two independent signing keys. Use existing Secrets in production.
 secretKey:
   value: "change-me-in-production-use-a-long-random-string"
   existingSecret:
     name: ""
     key: SECRET_KEY
+
+jwtSigningKey:
+  value: ""
+  existingSecret:
+    name: ""
+    key: JWT_SIGNING_KEY
 
 # Fernet key(s) that encrypt two-factor (TOTP) secrets at rest, comma-separated
 # newest-first so a key can be rotated without invalidating enrolments. Kept

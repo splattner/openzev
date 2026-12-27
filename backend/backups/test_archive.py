@@ -16,6 +16,7 @@ import zipfile
 from unittest import mock, skipUnless
 
 from django.apps import apps
+from django.conf import settings
 from django.core import serializers
 from django.core.files.storage import default_storage
 from django.db import connection, models, transaction
@@ -221,11 +222,16 @@ class ArchiveShapeTests(TestCase):
         self.assertEqual(entry["counts"]["readings"], 3)
 
     def test_secret_key_material_never_enters_the_archive(self):
-        with override_settings(MFA_ENCRYPTION_KEYS=["M" * 44], SECRET_KEY="S" * 60):
+        with override_settings(
+            MFA_ENCRYPTION_KEYS=["M" * 44], SECRET_KEY="S" * 60, JWT_SIGNING_KEY="J" * 60,
+            SIMPLE_JWT={**settings.SIMPLE_JWT, "SIGNING_KEY": "J" * 60},
+        ):
             raw, manifest = build()
         text = all_text(raw)
         self.assertNotIn("M" * 44, text)
         self.assertNotIn("S" * 60, text)
+        self.assertNotIn("J" * 60, text)
+        self.assertNotIn(crypto.key_fingerprint("J" * 60), text)
         self.assertEqual(manifest["secret_fingerprints"]["mfa_encryption_keys"], [crypto.key_fingerprint("M" * 44)])
         self.assertEqual(manifest["secret_fingerprints"]["secret_key"], crypto.key_fingerprint("S" * 60))
 

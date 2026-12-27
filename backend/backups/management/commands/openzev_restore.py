@@ -256,4 +256,7 @@ class Command(BaseCommand):
         else:
             self.stdout.write(f"  invoice PDFs  {report.media_files:,} file(s), {report.media_bytes:,} bytes")
             self.stdout.write(f"  sequences     {len(report.sequences)} table(s) advanced past their restored ids")
-            self.stdout.write("Start the web and worker processes again, then sign in with a restored account.")
+            self.stdout.write(
+                "Before reopening traffic, recreate all application containers or pods with fresh SECRET_KEY "
+                "and JWT_SIGNING_KEY values. Preserve the encryption keys. Sign in with a restored account."
+            )

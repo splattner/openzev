@@ -1,5 +1,6 @@
 import importlib
 import os
+import secrets
 import subprocess
 import sys
 
@@ -36,7 +37,10 @@ def test_doc_pages_follow_the_setting_and_the_schema_does_not(enabled, page_stat
 )
 def test_doc_pages_are_off_in_production_unless_enabled(debug, api_docs, expected):
     env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
-    env.update(DEBUG=debug, SECRET_KEY="test-api-docs-key", DATABASE_URL="postgres://db/test")
+    env.update(
+        DEBUG=debug, SECRET_KEY=secrets.token_urlsafe(50), JWT_SIGNING_KEY=secrets.token_urlsafe(50),
+        DATABASE_URL="postgres://db/test",
+    )
     if api_docs is not None:
         env["API_DOCS_ENABLED"] = api_docs
 

@@ -16,7 +16,7 @@ docker compose logs
 | Sintomo | Causa | Correzione |
 | --- | --- | --- |
 | Porta già in uso | Un’altra applicazione usa la porta 8080 (nello stack di sviluppo 5173, 8001, 5432, 6379) | Con `lsof -i :8080` individui il processo e lo arresti oppure modifichi la mappatura della porta nel file Compose. |
-| L’app continua a riavviarsi e nei log compare `accounts.E0xx` o `SECRET_KEY` | Manca un’impostazione di produzione obbligatoria in `.env` (`backend/.env` per le immagini create dai sorgenti) oppure il valore è errato | Corregga l’impostazione indicata seguendo le istruzioni in [Produzione con Docker Compose](01-getting-started.md#2-configurare-env) |
+| L’app continua a riavviarsi e nei log compare `accounts.E0xx`, `SECRET_KEY` o `JWT_SIGNING_KEY` | Un’impostazione di produzione manca o non è valida | Verifichi la [configurazione](01-getting-started.md#2-configurare-env) e le [chiavi di firma](01-getting-started.md#rotazione-delle-chiavi-di-firma). Sostituisca le chiavi di firma riutilizzate e conservi le chiavi di cifratura. |
 | Errore di connessione alla banca dati | PostgreSQL non è in esecuzione | Controlli il servizio `db` con `docker compose ps`. |
 | «Autorizzazione negata» | Permessi dei file | Individui nei log il file o il volume interessato e ne controlli il proprietario e i diritti di accesso. Dopo la correzione, se necessario, riavvii i servizi con `docker compose down && docker compose up -d` |
 
