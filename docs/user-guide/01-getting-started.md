@@ -934,9 +934,9 @@ Tag variants:
 - `main` — latest build from the `main` branch
 - `main-<short-sha>` — the build of one specific `main` commit
 
-Images tagged `main` are rebuilt on every commit to `main` and may contain
-unfinished changes or breaking behaviour. Use them for previews only; for a
-reproducible deployment pin a release tag such as `v1.2.3`.
+Images tagged `main` skip documentation-only changes and may contain
+unfinished changes or breaking behaviour. Use them for previews only.
+For a specific release, pin a tag such as `v1.2.3`.
 
 ### SBOMs and signatures
 
@@ -946,26 +946,30 @@ release; `main` SBOMs are uploaded as artifacts of the `Container Build Check`
 workflow run. An SBOM is verified through the signed attestation bound to the
 image, not through a detached signature on the raw `.spdx.json` file.
 
-With [`cosign`](https://docs.sigstore.dev/cosign/) installed, verify an image's
-GitHub OIDC keyless signature (for a release image, replace `:main` with the
-release tag, for example `:v1.2.3`):
+With [`cosign`](https://docs.sigstore.dev/cosign/verifying/verify/) installed,
+verify the image signature and the SBOM attestation against the exact GitHub
+workflow and ref that signed them. For the backend preview, run
 
 ```bash
+image=ghcr.io/splattner/openzev-backend:main
+identity=https://github.com/splattner/openzev/.github/workflows/container-build.yml@refs/heads/main
+issuer=https://token.actions.githubusercontent.com
+
 cosign verify \
-  --certificate-identity-regexp "https://github.com/splattner/openzev/.github/workflows/.*" \
-  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/splattner/openzev-backend:main
-```
-
-Verify the signed SBOM attestation the same way:
-
-```bash
+  --certificate-identity "$identity" \
+  --certificate-oidc-issuer "$issuer" "$image"
 cosign verify-attestation \
-  --certificate-identity-regexp "https://github.com/splattner/openzev/.github/workflows/.*" \
-  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --type spdxjson \
-  ghcr.io/splattner/openzev-backend:main
+  --certificate-identity "$identity" \
+  --certificate-oidc-issuer "$issuer" --type spdxjson "$image"
 ```
+
+For a release, change `:main` in `image` to the version tag (for example
+`:v1.2.3`) and replace `container-build.yml@refs/heads/main` in `identity`
+according to the workflow run that published the image.
+
+- For Release Please, use `release-images.yml@refs/heads/main`.
+- For a directly published GitHub release, use `release-images.yml@refs/tags/v1.2.3`
+  with the matching release tag.
 
 To inspect the attested predicate, append `| jq '.payload | @base64d | fromjson'`,
 or download the `.spdx.json` file from the release or workflow run.

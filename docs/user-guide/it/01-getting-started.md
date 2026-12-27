@@ -971,9 +971,9 @@ Sono disponibili i tag seguenti.
 - `main` — ultima build del ramo `main`
 - `main-<short-sha>` — build di un commit specifico di `main`
 
-Le immagini con tag `main` vengono ricreate a ogni commit su `main` e possono contenere modifiche
-incomplete o incompatibili. Le usi solo per le anteprime. Per un’installazione riproducibile
-specifichi un tag di release come `v1.2.3`.
+Le immagini con tag `main` non vengono ricreate per le modifiche alla sola documentazione e possono
+contenere modifiche incomplete o incompatibili. Le usi solo per le anteprime. Per una release
+specifica indichi un tag come `v1.2.3`.
 
 ### SBOM e firme
 
@@ -983,26 +983,30 @@ GitHub. Quelli di `main` sono disponibili come artefatti del flusso di lavoro `C
 Check`. La verifica della SBOM avviene tramite l’attestazione firmata associata all’immagine. Non
 è prevista una firma separata del file `.spdx.json`.
 
-Dopo aver installato [`cosign`](https://docs.sigstore.dev/cosign/), verifichi la firma
-dell’immagine apposta in modalità keyless tramite GitHub OIDC. Per un’immagine di release, sostituisca
-`:main` con il tag della release, ad esempio `:v1.2.3`.
+Dopo aver installato [`cosign`](https://docs.sigstore.dev/cosign/verifying/verify/), verifichi la
+firma dell’immagine e l’attestazione SBOM indicando esattamente il flusso di lavoro GitHub e il
+riferimento Git con cui sono state firmate. Per l’anteprima del backend esegua questi comandi.
 
 ```bash
+image=ghcr.io/splattner/openzev-backend:main
+identity=https://github.com/splattner/openzev/.github/workflows/container-build.yml@refs/heads/main
+issuer=https://token.actions.githubusercontent.com
+
 cosign verify \
-  --certificate-identity-regexp "https://github.com/splattner/openzev/.github/workflows/.*" \
-  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/splattner/openzev-backend:main
-```
-
-Verifichi l’attestazione SBOM firmata allo stesso modo:
-
-```bash
+  --certificate-identity "$identity" \
+  --certificate-oidc-issuer "$issuer" "$image"
 cosign verify-attestation \
-  --certificate-identity-regexp "https://github.com/splattner/openzev/.github/workflows/.*" \
-  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --type spdxjson \
-  ghcr.io/splattner/openzev-backend:main
+  --certificate-identity "$identity" \
+  --certificate-oidc-issuer "$issuer" --type spdxjson "$image"
 ```
+
+Per una release, sostituisca `:main` in `image` con il tag della versione, ad esempio `:v1.2.3`.
+Sostituisca anche `container-build.yml@refs/heads/main` in `identity` in base all’esecuzione del
+flusso di lavoro che ha pubblicato l’immagine.
+
+- Per Release Please usi `release-images.yml@refs/heads/main`.
+- Per una release pubblicata direttamente su GitHub usi `release-images.yml@refs/tags/v1.2.3`
+  con il tag della release corrispondente.
 
 Per esaminare il predicato dell’attestazione, aggiunga `| jq '.payload | @base64d | fromjson'`
 oppure scarichi il file `.spdx.json` dalla release o dall’esecuzione del flusso di lavoro.

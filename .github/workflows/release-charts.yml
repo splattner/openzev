@@ -2,21 +2,36 @@ name: Release Charts
 
 on:
     workflow_call:
+        inputs:
+            release_sha:
+                required: true
+                type: string
     release:
         types: [published]
 
-permissions:
-    contents: write
+permissions: {}
 
 jobs:
     release-charts:
         name: Package and publish Helm charts
+        if: >-
+            (github.event_name == 'release' && github.event.action == 'published') ||
+            (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+            github.workflow_ref == format('{0}/.github/workflows/release-please.yml@refs/heads/main', github.repository) &&
+            inputs.release_sha != '')
+        permissions:
+            contents: write
         runs-on: ubuntu-latest
         steps:
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  # chart-releaser compares HEAD with the tag before it. On a later push
+                  # that is the new release tag, so the chart would be missed.
+                  ref: ${{ inputs.release_sha || github.sha }}
                   fetch-depth: 0
+                  # chart-releaser uses CR_TOKEN for its gh-pages pushes.
+                  persist-credentials: false
 
             - name: Configure Git
               run: |

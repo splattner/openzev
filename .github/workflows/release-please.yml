@@ -4,19 +4,18 @@ on:
     push:
         branches: [main]
 
-permissions:
-    contents: write
-    pull-requests: write
-    packages: write
-    id-token: write
-    pages: write
+permissions: {}
 
 jobs:
     release-please:
+        permissions:
+            contents: write
+            pull-requests: write
         runs-on: ubuntu-latest
         outputs:
             release_created: ${{ steps.release.outputs.release_created }}
             tag_name: ${{ steps.release.outputs.tag_name }}
+            release_sha: ${{ steps.release.outputs.sha }}
         steps:
             - name: Run release-please
               id: release
@@ -26,23 +25,34 @@ jobs:
                   config-file: .github/release-please-config.json
                   manifest-file: .release-please-manifest.json
 
+    # Each call grants the union of its jobs' permissions.
     release-images:
         needs: release-please
         if: ${{ needs.release-please.outputs.release_created == 'true' }}
+        permissions:
+            contents: write
+            packages: write
+            id-token: write
         uses: ./.github/workflows/release-images.yml
         with:
             tag_name: ${{ needs.release-please.outputs.tag_name }}
-        secrets: inherit
+            release_sha: ${{ needs.release-please.outputs.release_sha }}
 
     release-charts:
         needs: release-please
         if: ${{ needs.release-please.outputs.release_created == 'true' }}
+        permissions:
+            contents: write
         uses: ./.github/workflows/release-charts.yml
-        secrets: inherit
+        with:
+            release_sha: ${{ needs.release-please.outputs.release_sha }}
 
     # A new chart lands on gh-pages; redeploy the site so the Helm repository
     # served from Pages includes it.
     publish-site:
         needs: release-charts
+        permissions:
+            contents: read
+            pages: write
+            id-token: write
         uses: ./.github/workflows/publish-site.yml
-        secrets: inherit
