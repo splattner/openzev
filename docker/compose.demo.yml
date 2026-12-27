@@ -1,0 +1,8 @@
+# The local HTTP demo has no TLS proxy. Ignore all forwarding headers.
+services:
+  backend: &direct
+    environment:
+      NUM_PROXIES: 0
+      TRUSTED_PROXY_CIDRS: ""
+  worker: *direct
+  beat: *direct

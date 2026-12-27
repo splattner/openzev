@@ -39,7 +39,8 @@ scripts/start-demo-environment.sh
 ```
 
 Se necessario, lo script crea `backend/.env` a partire dall’esempio per lo sviluppo. Con
-`DEBUG=False` rifiuta di caricare i dati di esempio.
+`DEBUG=False` rifiuta di caricare i dati di esempio. Nella demo HTTP locale il file
+di override di Compose imposta `NUM_PROXIES=0` per ignorare le intestazioni inoltrate.
 
 Per vedere subito le modifiche al codice usi lo stack di sviluppo.
 

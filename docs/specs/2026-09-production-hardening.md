@@ -24,7 +24,7 @@ known development defaults unless `debug: true`.
 | Setting | Default and behavior |
 |---|---|
 | `NUM_PROXIES` | Env integer, default `0`. Negative values fail startup. Counts proxy-added addresses retained in XFF. |
-| `TRUSTED_PROXY_CIDRS` | Comma-separated IPs or strict networks parsed once with `ip_network`. Defaults to empty. Required for a positive count. Reject invalid entries, scoped addresses and /0. |
+| `TRUSTED_PROXY_CIDRS` | Comma-separated IPs or strict networks, trimmed of spaces and tabs and parsed once with `ip_network`. Defaults to empty. Required for a positive count. Reject invalid entries, scoped addresses, IPv4-mapped IPv6 entries and /0. |
 | `SECURE_PROXY_SSL_HEADER` | `("openzev.forwarded_proto", "https")` only for a positive count. The private marker comes from `TrustedProxyMiddleware`. |
 | `SECURE_SSL_REDIRECT` | Env boolean, default `not DEBUG`. |
 | `SECURE_HSTS_SECONDS` | Env integer, default `0` in debug, otherwise `31536000`. |
@@ -64,6 +64,9 @@ Set the private HTTPS marker only for a complete trusted walk and a single
   to `127.0.0.1`. The backend, worker and Beat use `db:5432` and `valkey:6379`
   internally. The API (`8001:8000`) and Vite (`5173:5173`) still publish
   on all host interfaces by default.
+- The demo launcher
+  adds `docker/compose.demo.yml` to the split stack to set zero hops and
+  clear the proxy list for the backend, worker and beat.
 
 Both entrypoints load `/app/gunicorn.conf.py`, which disables Gunicorn's
 independent scheme inference with `secure_scheme_headers = {}`. Django alone

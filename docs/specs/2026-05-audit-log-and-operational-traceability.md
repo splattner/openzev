@@ -1087,8 +1087,8 @@ create-only):
 audit and DRF agreement for direct, one-hop, two-hop, malformed, scoped,
 IPv6 and mapped addresses, plus invalid trust settings. `ForwardedForThrottleTests`
 in `backend/accounts/test_throttling.py` (5) exercises actual login buckets.
-`ProxyTrustBoundaryTests` in `backend/config/test_proxy_trust_boundary.py` (10)
-checks deployment invariants, including the Helm defaults and count schema.
+`ProxyTrustBoundaryTests` in `backend/config/test_proxy_trust_boundary.py` (11)
+checks deployment invariants, including the demo override, Helm defaults and count schema.
 
 ### Frontend
 

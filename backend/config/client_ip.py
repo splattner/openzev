@@ -8,16 +8,20 @@ from django.core.exceptions import ImproperlyConfigured
 
 def trusted_proxy_networks(value: str, hops: int):
     """Accept only explicit proxy IPs and strict networks, never a catch-all."""
-    if not value.strip() and hops == 0:
+    if not value.strip(" \t") and hops == 0:
         return ()
     try:
-        networks = tuple(ip_network(entry.strip()) for entry in value.split(","))
+        networks = tuple(ip_network(entry.strip(" \t")) for entry in value.split(","))
     except ValueError:
         networks = ()
-    if not networks or "%" in value or any(network.prefixlen == 0 for network in networks):
+    # Peers in the IPv4-mapped range are always compared as plain IPv4.
+    if not networks or "%" in value or any(
+        network.prefixlen == 0 or (network.version == 6 and network.network_address.ipv4_mapped)
+        for network in networks
+    ):
         raise ImproperlyConfigured(
-            "Set TRUSTED_PROXY_CIDRS to the comma-separated IPs or CIDRs of trusted "
-            "proxies when NUM_PROXIES > 0. Scoped addresses and /0 are not allowed."
+            "Set TRUSTED_PROXY_CIDRS to comma-separated IPs or CIDRs when NUM_PROXIES > 0. "
+            "Use plain IPv4 for mapped addresses and exclude zones and /0."
         )
     return networks
 

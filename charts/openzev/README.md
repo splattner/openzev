@@ -480,7 +480,8 @@ The default `31536000` commits browsers to HTTPS for one year.
 
 **Upgrade the chart, values and backend together.** A positive count requires
 a nonempty list, rendered as comma-separated `TRUSTED_PROXY_CIDRS` on the
-backend only. Django rejects malformed networks, scoped addresses and /0.
+backend only. Django rejects malformed networks, scoped addresses, mapped IPv6 proxy
+entries and /0. List IPv4-mapped proxy addresses as plain IPv4.
 Recheck the addresses after network changes. To roll back, restore the
 previous chart, image and values together.
 

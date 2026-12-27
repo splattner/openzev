@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 import yaml
 from django.test import SimpleTestCase
 
+from config.client_ip import trusted_proxy_networks
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -77,6 +79,16 @@ class ProxyTrustBoundaryTests(SimpleTestCase):
                 with self.subTest(service=name, variable=key):
                     url = urlsplit(services[name]["environment"][key])
                     self.assertEqual((url.hostname, url.port), address)
+
+    def test_demo_launcher_disables_the_production_proxy_requirement(self):
+        script = read("scripts/start-demo-environment.sh")
+        self.assertIn("-f docker-compose.yml -f docker/compose.demo.yml", script.split(" up -d")[0])
+        override = load_yaml("docker/compose.demo.yml")["services"]
+        for service in ("backend", "worker", "beat"):
+            with self.subTest(service=service):
+                env = override[service]["environment"]
+                self.assertEqual(env["NUM_PROXIES"], 0)
+                self.assertEqual(trusted_proxy_networks(env["TRUSTED_PROXY_CIDRS"], env["NUM_PROXIES"]), ())
 
     def test_release_compose_matches_fullstack_trust_boundary(self):
         services = load_yaml("deploy/docker-compose.yml")["services"]

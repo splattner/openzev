@@ -83,6 +83,9 @@ class ClientIpTests(SimpleTestCase):
             self.assert_identity("2001:db8:1::a", "::ffff:192.0.2.5, 10.0.0.1", "192.0.2.5")
 
     def test_invalid_network_configuration_is_rejected(self):
-        for value in ("", "*", "0.0.0.0/0", "::/0", "10.0.0.1/8", "10.0.0.1,", "fe80::1%eth0", "proxy"):
+        with self.assertRaisesMessage(ImproperlyConfigured, "TRUSTED_PROXY_CIDRS"):
+            trusted_proxy_networks("invalid", 0)
+        for value in ("", "*", "10.0.0.1\n", "0.0.0.0/0", "::/0", "10.0.0.1/8", "10.0.0.1,", "fe80::1%eth0", "proxy",
+                      "::ffff:10.0.0.1", "::ffff:10.0.0.0/120", "::ffff:0:0/96"):
             with self.subTest(value=value), self.assertRaisesMessage(ImproperlyConfigured, "TRUSTED_PROXY_CIDRS"):
                 trusted_proxy_networks(value, 1)

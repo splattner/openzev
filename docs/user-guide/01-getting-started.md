@@ -36,7 +36,8 @@ scripts/start-demo-environment.sh
 ```
 
 The script creates `backend/.env` from the development example if needed.
-It refuses to seed a configuration with `DEBUG=False`.
+It refuses to seed a configuration with `DEBUG=False`. The local HTTP demo
+uses a Compose override with `NUM_PROXIES=0` and ignores forwarded headers.
 
 For development with live reload, use the dev stack.
 
@@ -317,7 +318,7 @@ Forward `Host` and `Authorization` unchanged.
 stacks set `NUM_PROXIES=2`. Bundled nginx appends its peer to the client
 address. openZEV checks both proxies before using the client IP for audit
 and rate limits or accepting forwarded HTTPS. Use comma-separated IPs or
-dedicated proxy CIDRs. Include `127.0.0.1` for the local health check and
+dedicated proxy CIDRs. Write mapped addresses as plain IPv4. Include `127.0.0.1` for the local health check and
 fullstack nginx. The following addresses are examples.
 
 | Deployment | Example `TRUSTED_PROXY_CIDRS` |
@@ -464,6 +465,9 @@ backend and nginx instances have stopped.
 only the images. Take these settings over from the new release's
 `docker-compose.yml`, then run `docker compose up -d`:
 
+- Set `NUM_PROXIES: 2` under `app.environment` (`backend.environment` for
+  the split source build). This overrides the value in the environment file.
+  Set `TRUSTED_PROXY_CIDRS` there as described in [step 4](#4-put-https-in-front-of-it).
 - `restart: unless-stopped` on every service, including `db` and `valkey`.
 - The `healthcheck` block of `app`. If you changed the container port, change it
   there too.

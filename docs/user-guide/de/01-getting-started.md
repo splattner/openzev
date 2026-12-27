@@ -36,7 +36,8 @@ scripts/start-demo-environment.sh
 ```
 
 Das Skript erstellt bei Bedarf `backend/.env` aus der Entwicklungsvorlage. Es verweigert das
-Befüllen mit Demodaten, wenn `DEBUG=False` gesetzt ist.
+Befüllen mit Demodaten, wenn `DEBUG=False` gesetzt ist. Die lokale HTTP-Demo setzt
+`NUM_PROXIES=0` über eine zusätzliche Compose-Datei und ignoriert weitergeleitete Header.
 
 Für die Entwicklung mit Live-Reload verwenden Sie den Dev-Stack.
 
@@ -315,6 +316,7 @@ setzen `NUM_PROXIES=2`. Der mitgelieferte nginx hängt die Adresse der Gegenstel
 an die Client-Adresse an. openZEV prüft beide Proxys, bevor es die Client-IP für
 Audit und Ratenlimits verwendet oder weitergeleitetes HTTPS akzeptiert. Trennen
 Sie die IP-Adressen oder exklusiven Proxy-Netze in CIDR-Schreibweise durch Kommas.
+Schreiben Sie in IPv6 eingebettete IPv4-Adressen als reine IPv4-Adressen.
 Nehmen Sie `127.0.0.1` für die lokale Zustandsprüfung und den Fullstack-nginx auf.
 Die folgenden Adressen sind Beispiele.
 
@@ -468,6 +470,9 @@ Cache, sobald alle alten Backend- und nginx-Instanzen gestoppt sind.
 Images. Übernehmen Sie diese Einstellungen aus der `docker-compose.yml` des neuen Releases und
 führen Sie dann `docker compose up -d` aus:
 
+- Setzen Sie `NUM_PROXIES: 2` unter `app.environment` (beim getrennten Build
+  unter `backend.environment`). Dieser Wert hat Vorrang vor der Umgebungsdatei.
+  Tragen Sie `TRUSTED_PROXY_CIDRS` dort gemäss [Schritt 4](#4-https-vorschalten) ein.
 - `restart: unless-stopped` bei jedem Dienst, einschliesslich `db` und `valkey`.
 - Den Block `healthcheck` von `app`. Falls Sie den Container-Port geändert haben, passen Sie ihn
   dort ebenfalls an.
