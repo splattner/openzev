@@ -221,6 +221,7 @@ class NotificationHookTests(TestCase):
         self.assertEqual(mail.outbox[0].to, [self.user.email])
         self.assertIn("From: 203.0.113.7", mail.outbox[0].body)
         self.assertIn("Unused codes remaining: 9.", mail.outbox[0].body)
+        self.assertIn("sign out other devices", mail.outbox[0].body)
         for code in codes:
             self.assertNotIn(code, mail.outbox[0].body)
 

@@ -575,8 +575,9 @@ der aktuellen. Nutzen Sie dies nach Geräteverlust oder bei Verdacht auf fremden
 keine Liste einzelner Geräte — die Aktion umfasst immer alle anderen.
 
 Nach einer Anmeldung mit Wiederherstellungscode teilt Ihnen openZEV per E-Mail mit, wie viele
-Codes übrig sind. Falls Sie sich nicht selbst angemeldet haben, ändern Sie Ihr Passwort,
-ersetzen Sie die Liste und informieren Sie Ihren Administrator.
+Codes übrig sind. Falls Sie sich nicht selbst angemeldet haben, melden Sie andere Geräte
+ab, ändern Sie Ihr Passwort, sofern vorhanden, ersetzen Sie die Liste und informieren Sie
+Ihren Administrator.
 
 openZEV mailt Ihnen ausserdem bei jeder Änderung Ihrer Kontosicherheit — Passkey oder
 Authenticator-App hinzugefügt/entfernt, Wiederherstellungscodes neu generiert,

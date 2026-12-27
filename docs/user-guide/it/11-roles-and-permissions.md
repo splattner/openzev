@@ -580,6 +580,10 @@ In **Account → Sicurezza → Sessioni**, **Disconnetti gli altri dispositivi**
 sessioni tranne quella in uso. Usi questa funzione se ha perso un dispositivo o sospetta un accesso
 da parte di terzi. Non è possibile selezionare singoli dispositivi.
 
+Dopo un accesso con un codice di recupero, openZEV le comunica per e-mail quanti codici
+inutilizzati restano. Se non ha effettuato lei l’accesso, disconnetta gli altri dispositivi,
+cambi la password se ne ha una, rigeneri i codici e contatti il suo amministratore.
+
 openZEV le invia un’e-mail a ogni modifica che riguarda la sicurezza dell’account. Riceve un avviso
 quando viene aggiunta o rimossa una passkey o un’app di autenticazione, quando vengono rigenerati i
 codici di recupero, quando viene creata una chiave API, quando viene collegato o scollegato

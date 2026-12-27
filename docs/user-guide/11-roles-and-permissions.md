@@ -544,8 +544,8 @@ one you are using. Do it if you lost a device or suspect someone else has access
 of individual devices — the action always covers all of them.
 
 After a recovery code is used to sign in, openZEV emails you the number of unused codes
-left. If you did not sign in, change your password, replace the list and contact your
-administrator.
+left. If you did not sign in, sign out other devices, change your password if you have
+one, replace the list and contact your administrator.
 
 openZEV also emails you whenever how your account is secured changes — a passkey or authenticator
 app added or removed, recovery codes regenerated, an API key created, an external

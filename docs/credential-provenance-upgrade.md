@@ -49,9 +49,11 @@ docker compose run --rm --no-deps -v "${BACKUP_DIR:?}:/backup:ro" app \
   python manage.py openzev_backup_verify "/backup/${BACKUP_FILE:?}"
 ```
 
-Only after successful verification, set the new image version in `.env` or
-install the new Compose file. Keep the old file, image and configuration for
-rollback. Pull the new application images and migrate.
+Only after successful verification, set `OPENZEV_VERSION` in `.env` to the new
+application release. Keep the old file, image and configuration for rollback.
+Keep PostgreSQL on its current major version. Switching from 18 to 19 requires
+a separate [database upgrade](https://www.postgresql.org/docs/current/upgrading.html). Pull the new
+application images and migrate.
 
 ```bash
 docker compose pull app worker beat &&
@@ -74,7 +76,7 @@ before starting the services.
 
 
 ```bash
-docker compose up -d app worker beat
+docker compose up -d --no-deps app worker beat
 ```
 
 Compose waits for successful role setup and migration before starting the

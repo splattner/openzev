@@ -182,8 +182,9 @@ _ADVICE = {
     ),
     ADMIN: "If you did not expect this, contact your administrator.",
     RECOVERY: (
-        "You can replace the list under My Account → Security. Save the new codes somewhere safe. "
-        "If you did not sign in, change your password, replace your recovery codes and contact your administrator."
+        "If you did not sign in, sign out other devices, change your password if you have one "
+        "and contact your administrator. In that case, or when few codes remain, "
+        "regenerate your codes under My Account → Security and save the new list somewhere safe."
     ),
 }
 
