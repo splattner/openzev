@@ -2,7 +2,7 @@
 
 - Spec ID: SPEC-2026-12-supply-demand-local
 - Status: Draft · Scope: Major · Type: Feature · Owners: Core maintainers
-- Created: 2026-12-26 · Target release: Pending design review
+- Created: 2026-12-26
 - Related: [#1317, step 2](https://github.com/splattner/openzev/issues/1317#issuecomment-7337446227), [proposed ADR 0061](../adr/0061-supply-demand-local-pricing.md)
 - Impacted areas: Backend, frontend, invoice jobs, documents and transfers
 
@@ -13,15 +13,9 @@ Each quarter hour, measured demand and supply determine the share (§4).
 Buyers and producers get one rate given the same readings, tariffs and
 period-end VAT inputs. There is no advance quote.
 
-**Decisions for review**
-
-- Require complete channels across the community (§3).
-- Freeze each calculation. Give participants weighted lines and private
-  interval checks through managers (§6). Restrict replay to managers (§7).
-- Allow existing references independently of Phase C. Preserve the
-  [#804 gate](2026-11-feed-in-spot-premium.md#53-release-gate) for BFE
-  quarter-hour prices. Exclude a formula editor, buyer-specific tariffs,
-  legal assessment and the BFE importer.
+Existing references work independently of the [#804 gate](2026-11-feed-in-spot-premium.md#53-release-gate)
+for BFE quarter-hour prices. Exclude a formula editor, buyer-specific
+tariffs, legal assessment and the BFE importer.
 
 ## 2. Tariff
 
@@ -57,29 +51,100 @@ overlap errors otherwise.
 Use the [allocation pool](../adr/0013-shared-allocation-service.md)
 from `community_allocation_readings` and `community_totals_by_timestamp`.
 C and P sum compatible IN and OUT kWh before attribution. Unassigned
-readings count and raise warnings but bill nobody. Flag a slot as estimated
-if any billable reading has SDAT condition 56. Exclude held, supplementary,
-live and forecast readings.
+readings count and raise warnings but bill nobody. Exclude held,
+supplementary, live and forecast readings.
 
-One gap can change both quantity and rate for everyone. Apply the following
-checks on [Zurich days](../adr/0026-swiss-civil-time-for-billing.md) covered by this mode.
+On each [Zurich day](../adr/0026-swiss-civil-time-for-billing.md) include
+points with assignments, eligible readings or documented service, regardless
+of `is_active`. Managers check the roster for silent unassigned meters.
+Require both sides of the pool, IN for consumption and OUT for production.
+Bidirectional meters require both channels, including explicit zeros.
+Warn at setup and in readiness that a CSV with one signed value per
+slot cannot satisfy this requirement.
 
-- Require every point assigned or contributing eligible readings that day,
-  regardless of `is_active`. Consumption needs IN, production OUT,
-  bidirectional both. A pool missing either direction fails, including
-  a community with no configured production.
-- Match each channel to every UTC quarter-hour start between local midnights
-  (half-open `period_window`, 92/96/100 starts, distinct autumn offsets).
-  Never fill or resample. A signed bidirectional CSV with one direction per
-  slot is insufficient. Warn at setup and in readiness.
-- A silent unassigned point has no dated presence. Show the roster for
-  managers to check against their import. Only explicit readings prove zero.
+### Partial days
+
+Expect every UTC quarter in `period_window` between Zurich midnights
+(92/96/100, distinct autumn offsets). Only documented connection or
+removal shortens a day. Require every overlapping slot (14:00 for a
+14:07 start). Readings wholly outside service block billing. If all meters on
+one side are out of service, that side contributes zero.
+
+Keep [ownership](../adr/0001-assignment-only-validity.md) unchanged.
+Record one `MeterOperatingDay` per point and boundary date via `/metering/quality`
+and GET/PUT/DELETE `/api/v1/zev/metering-points/{id}/operating-day/{date}/`
+(scoped `can_manage`, enabled ZEV). Require `{start, end, operator_ref}`
+with a nonempty offset-aware `[start, end)` within the day and an operator
+record reference. DELETE restores full-day checks. Audit changes and
+apply reading locks and invoice impacts.
+
+### Missing readings
+
+Show managers the point, direction and offset-aware start in readiness. Request
+[redelivery](2026-03-metering-import-and-quality.md#42-sdat-ch-ebix-xml-importer)
+first. Accept billable E88 estimates (condition 56). Never interpolate
+a missing reading or infer zero. Without a replacement or agreed estimate,
+block the affected period for manual settlement.
+
+For permanent gaps managers can supply `estimate_ref` (approval reference,
+1–100 characters) in the CSV wizard and POST `preview-csv/` and `csv/`
+under `/api/v1/metering/import/`. Accept standard 15-minute rows with
+explicit direction, only for missing in-service slots. Reject the whole
+file for a blank value, held slot or overwrite. Recheck under the billing
+lock, audit and save `MeterReading.estimate_ref` (default blank). Flag
+affected slots and bills for every estimate source.
+[Withdraw the estimate batch](2026-03-metering-import-and-quality.md#57-import-logs)
+before importing a replacement. Overwriting with a measured value always
+clears `estimate_ref`, even at equal energy. Every change triggers review.
+
+Prefill that file with GET `/api/v1/metering/readings/missing-slots-csv/`
+(`zev_id`, `date_from`, `date_to`, scoped `can_manage`), linked from
+`/metering/quality`. List every missing in-service slot as `meter_id`,
+`timestamp` (start with offset), `direction` and an empty `energy_kwh`.
+Managers fill in the agreed values and import all meters at once. With
+`estimate_ref`, always read rows as 15-minute interval starts.
+
+### Repeated autumn hour listed once
+
+Some portal exports give 96 of 100 slots on the autumn change day. The file
+cannot show whether one hour is missing or both were added together, so
+never guess. Managers can compare with the register or grid meter.
+
+Check each meter and direction in standard 15-minute files with offset-less
+Swiss times, after moving interval-end labels to starts. A series lists the
+hour once if these four slots are absent while the four before and the one
+after them are listed:
+
+- Start labels: 02:00 to 02:45 at +01:00.
+- End labels: 02:45 at +02:00, then 02:00 to 02:30 at +01:00.
+
+This gap alone needs no manual interval selection. Preview then returns
+`autumn_hour_once: true`.
+The wizard asks and sends `autumn_hour` to `preview-csv/` and `csv/` for
+flagged files only. Changing the answer requires a new preview.
+
+- `missing` (default) leaves the four slots absent, as today. If the export
+  added both hours, filling them later counts that energy twice.
+- `merged` splits each of the four values before the gap evenly between its
+  slot and the slot one elapsed hour later. Round the earlier half up at four decimals
+  and give the later slot the rest, so energy stays exact. Save
+  `estimate_ref = "autumn-hour-merged"` on all eight slots.
+
+Store all eight slots of a series or none. Return 400 for `merged` if no
+series matches, a slot is held, or any is stored and overwrite is off.
+Return 400 for `missing` with overwrite if it would replace half of a merged
+pair. Managers cannot enter the reserved reference or combine `estimate_ref`
+with `merged`. Correct a merged hour by overwriting it with a file that lists
+both hours. Withdrawing it removes the whole import it came with.
+
+The estimate changes how eight quarter hours share the energy and therefore
+their prices, never the day's total. Daily profiles are out of scope.
+
+## 4. Rate and calculation boundary
 
 Apply `split_consumption` and `split_production` against `min(C, P)`, then
 daily community weights to quantities only. Skip local pricing if either
 verified total is zero. Grid and export settlement still apply.
-
-## 4. Rate and calculation boundary
 
 For positive billable local kWh require both [fixed-share inputs](2026-12-fixed-share-local.md#settlement),
 even without grid draw or export. Resolve bands at Zurich slot start with
@@ -104,12 +169,15 @@ Use Decimal CHF/kWh, precision 28, half-even, without intermediate rounding.
 
 ```text
 w = C / (C + P)
-L = F + w × (G − F)
+L = min(F, G) + w × |G − F|
 if local_zero_floor:               L = max(0, L)
 if grid_price_cap_percent != null: L = min(L, G, grid_price_cap_percent / 100 × G)
 ```
 
-Keep the signed spread. L can exceed G uncapped or fall below F capped.
+Starting from the lower price, more demand never lowers L and more supply
+never raises it, even with feed-in above grid. This differs from fixed
+share, whose signed spread stays unchanged. With any cap both spreads give
+the same price when F exceeds G. L can exceed G uncapped or fall below F.
 For negative G the cap overrides the floor. Fees billed separately and
 invoice taxes sit outside the cap. Leave [internal cost checks](https://github.com/splattner/openzev/issues/690)
 separate.
@@ -118,8 +186,8 @@ Extract reference lookup from `TariffResolver._fixed_share_price`. Allow
 `SupplyDemandRate(tariff_id, F, G, floor, cap)` in the energy tuple from
 `ResolvedRates.rates`. In [pure pricing](../adr/0046-pure-invoice-pricing.md),
 `_price_energy` uses the split's C and P for purchases and sales, converting
-to `EnergyRate(tariff_id, L, None)` before `_add_rates`. Share interpolation
-and limits with fixed share. Reject scalar `price_at` for this mode.
+to `EnergyRate(tariff_id, L, None)` before `_add_rates`. Share only
+the limits with fixed share. Reject scalar `price_at` for this mode.
 
 Register both modes in `_energy`, `has_energy_price` and reference selection.
 Populate `_banded` for either alone. Bulk-load readings, bands and series.
@@ -145,7 +213,7 @@ and [source locks](../adr/0019-frozen-dynamic-price-evidence.md).
 | Negative reading on a covered day | 400 `AllocationError` |
 | Uniform hourly or daily readings | 409 `supply_demand_resolution` |
 | Shifted quarter-hour start | 409 `supply_demand_alignment` |
-| Missing side, channel or slot | 409 `supply_demand_incomplete` |
+| Missing roster side, missing in-service slot or reading conflicting with a window | 409 `supply_demand_incomplete` |
 | Required price missing or conflicting | 409 [fixed-share errors](2026-12-fixed-share-local.md#errors) with neutral text, or underlying source error |
 
 New 409s use `DynamicTariffError` with `code`, `error`, `tariff_id`,
@@ -153,8 +221,9 @@ New 409s use `DynamicTariffError` with `code`, `error`, `tariff_id`,
 reports `detail_data.price_issues` and `ranges` including unused price gaps.
 Use `bfe_publication_pending` for both publications absent in an open quarter,
 otherwise `quarterly_rmp_missing` or `dynamic_price_gap` as applicable.
-Link to imports for readings and tariffs for prices, including in
-`invoiceTariffProblem` and correction preview.
+Link to data quality for operating windows, imports for readings and
+tariffs for prices, including in `invoiceTariffProblem` and correction preview.
+Use the same expected slots for the readiness meter check and pricing.
 
 ## 6. Checking and correcting an invoice
 
@@ -173,11 +242,18 @@ in the description. Participants check kWh × price allowing for display
 rounding. On request a manager checks a date or total privately and
 confirms the calculation or starts correction. Preserve [delivered copies](../adr/0045-delivered-documents-are-immutable-and-addressed-to-the-participant.md).
 
-Omit interval detail and weights from participant views. Without binding
-limits and with unequal references, `w = (L − F) / (G − F)`. Even one
-billed slot can reveal the ratio. For example, a CHF 3.07 line and a
-known CHF 1.78 contribution expose CHF 1.29 for the remaining 10 kWh.
-That gives w ≈ ¼ at the §9 prices. Overlapping estimates carry the same risk.
+The [dashboard](2026-03-metering-import-and-quality.md#54-dashboard-summary)
+already shows daily community totals, named participants' consumption,
+production and local/grid amounts. The caller's hourly local share averages
+`min(1, P/C)` weighted by their consumption. It hides surplus timing.
+For a sole buyer using 1 kWh twice in the same hour, production of 1 then
+3 kWh or 3 then 1 looks identical. At the §9 prices, the quarter-hour
+rates of 17.8 and 12.9 Rp/kWh reveal the order.
+
+Restrict interval detail to managers. Giving participants their own q
+and L would let them sum charges independently but also recover
+`w = (L − min(F, G)) / |G − F|` for known unequal inputs without binding limits.
+Even a single-slot invoice can reveal this ratio.
 
 ### Frozen evidence
 
@@ -253,17 +329,21 @@ members with continuing assignments. Review both sides together.
 - Regenerate drafts explicitly or replace eligible approved or sent unpaid
   invoices atomically. Failure preserves the original.
 - For paid or partly paid positive bills use full reversal then regeneration
-  where eligible. Partial credits leave impacts open. For paid totals ≤ 0
-  leave impacts open for manager review, hide and explain unavailable
-  [corrections](../adr/0037-issued-invoices-are-corrected-not-deleted.md).
-  Never auto-adjust another bill.
+  where eligible. Partial credits leave impacts open.
+- [Paid bills with totals ≤ 0](../adr/0037-issued-invoices-are-corrected-not-deleted.md)
+  retain the original rate, payment and evidence even if buyers are
+  rebilled at a new rate. Leave the impact open. In `InvoiceDataReviewActions`
+  enable read-only `calculation-preview/` for managers on these payouts.
+  Show issued minus recalculated `total_chf` once per payout, including
+  export changes. The ZEV carries any surplus or shortfall until manual
+  reconciliation. Never redistribute it automatically.
 
 ## 7. Outside settlement
 
 | Surface | Proposed behaviour |
 |---|---|
 | Tariffs | `TariffSerializer` returns mode, options, empty periods and null price summaries. On `/tariffs` (`ZEV_SCOPE`), `TariffForm` and `TariffVersionForm` show the rule, coverage requirements, disclosure risk and limits. Hide share, bands and source |
-| Overview and contract PDFs | Print inputs, VAT, rule, options in order, publication delay and a labelled synthetic example. Use a dash for the unknown price. State the cap or absence of one in clause 5 and appendix. Remove uncapped grid ceiling promises. Explain negative G in forms and contracts. No compliance or savings claim |
+| Overview and contract PDFs | Print inputs, VAT, rule, options in order, publication delay and a labelled synthetic example. Use a dash for the unknown price. State the cap or absence of one in clause 5 and appendix. Remove uncapped grid ceiling promises. Explain negative G and feed-in above grid in forms and contracts. No compliance or savings claim |
 | History | Compare dated options in `TariffDetailPane`. No numeric share or delta. GET `/api/v1/tariffs/tariffs/progression/` returns `slots: []` and `incomplete` reason `requires_allocation` for affected local intervals. Never plot fees alone or join across gaps |
 | MCP | `explain_invoice` shows frozen descriptions and weighted figures. `period_readiness` passes issue codes. No interval or forecast tool |
 | Feasibility | GET `/api/v1/feasibility/prefill/{zev_id}/` returns null `internal_energy_price_chf_per_kwh` and `internal_price_requires_input: true` for this active mode (false otherwise). Clear the default in `applyPrefillToFormValues` and require an explicit non-negative estimate |
@@ -272,9 +352,9 @@ members with continuing assignments. Review both sides together.
 ### [Savings estimates](2026-12-participant-savings.md) ([#939](https://github.com/splattner/openzev/issues/939))
 
 Under `/api/v1/metering/readings/` retain authenticated participation
-checks. If **any** requested date uses this mode, GET `savings/` returns
-only 200 `{"unavailable":"privacy"}` before looking up references or readings.
-This covers every scenario, even a purchase created only by simulation.
+checks. For any range touching this mode, GET `savings/` returns
+200 `{"unavailable":"privacy"}` before reading meters or prices.
+Varying simulated production can reveal supply ratios beyond the billed totals.
 
 GET `managed-savings/` requires `can_manage`. Estimate purchases from
 current readings, historical tariffs and monthly VAT dates. Include required
@@ -286,6 +366,8 @@ baseline price gaps and null `more_local` for alternative-only gaps.
 No writes, provider calls, supplementary self-use or interval output.
 
 Regenerate OpenAPI for `Tariff` and `TariffInput` with `'supply_demand'`.
+Map `PreviewCsvImportPayload.estimateRef?: string` to `estimate_ref` and
+`autumnHour?: 'missing' | 'merged'` to `autumn_hour`.
 Reuse `TariffVersionInput` options. Add `InvoiceItem.is_supply_demand: boolean`,
 `LocalPriceRow`, `FeasibilityPrefill.internal_price_requires_input: boolean`,
 `'requires_allocation'` to `TariffProgressionIncompleteReason` and `'privacy'`
@@ -296,20 +378,24 @@ in de/fr/it/en.
 ## 8. Deployment and recovery
 
 Upgrade web and billing workers before activation. Bump [transfer format](2026-08-zev-transfer-archive.md)
-from 18. Include the tariff mode, `is_supply_demand` in `INVOICE_ITEM_FIELDS`
+from 19. Include the tariff mode, `is_supply_demand` in `INVOICE_ITEM_FIELDS`
 and `local_price_evidence` (payload or null) in compact invoice JSON.
 Remap item IDs per invoice. Preserve version snapshots. Validate §6 atomically
 even without tariffs. Older archives default to false/null. Documents-only
-transfers stay unchanged.
+transfers stay unchanged. Include operating days under their point and
+`estimate_ref` on billable CSV rows only. Restore approved estimates in one
+removable batch per reference. Merged autumn slots stay with the ordinary
+readings. Exclude references from `MeterReadingSerializer`
+and participant downloads.
 
 GET `/api/v1/zev/zevs/{id}/export/` normally permits viewers. If the
 selected invoices include evidence, require `can_manage` inside the
 archive snapshot, including when all sections are implicit. Return 403
 to viewers and explain in `ZevExportModal` how to omit invoices.
 
-Register evidence via `invoice__zev` in `backups.registry.ZEV_SECTIONS`.
-Verify instance and community restores. At 120 bytes per slot and entry,
-the §9 annual fixture needs about 42 MiB of uncompressed interval data.
+Register evidence via `invoice__zev` and operating days via
+`metering_point__zev` in `backups.registry.ZEV_SECTIONS`. Verify instance
+and community restores. Measure actual archive sizes for the §9 fixture.
 Reject exports exceeding existing archive limits and migration reversal
 with dependent rows. Restore a compatible backup for rollback.
 
@@ -333,18 +419,40 @@ At 100 extra points the first P becomes 4 and L = 11.92 with the same
 shared kWh. With C = 0.0040, P = 0.0120 the PDF shows 0.0040 kWh at
 0.12900 CHF/kWh and CHF 0.00 from unrounded CHF 0.000516.
 
+### Boundary cases
+
+- **Partial day.** On a 96-slot day the sole PV meter needs 40 OUT readings
+  if connected at 14:00 (grid-only before), 56 if removed at 14:00 and
+  all 96 without documentation. A missing required slot blocks billing.
+- **Permanent gap.** An hourly register total of 1 kWh less three readings
+  totalling 0.75 leaves 0.25 kWh. Import the agreed estimate, mark the bill
+  and flag it for review if the supplier later reports 0.24.
+- **Autumn hour, missing.** An export lists 96 of 100 slots totalling 9.6 kWh
+  against a register total of 10. With start labels the prefilled file lists
+  02:00 to 02:45 at +01:00, with end labels 02:45 at +02:00 and 02:00 to
+  02:30 at +01:00. Agreed estimates of 0.1 kWh each complete the day. With two
+  bidirectional meters one import covers all 16 rows.
+- **Autumn hour, merged.** The 96 slots total 10 kWh, matching the register.
+  With start labels, 0.2001 listed at 02:00 becomes 0.1001 at 02:00 +02:00 and
+  0.1000 at 02:00 +01:00. With end labels it becomes 01:45 and 02:45, both at
+  +02:00. All 100 slots exist, eight are flagged and the total stays 10 kWh.
+- **Settled payout.** Correct C from 10 to 30 kWh with P fixed at 10.
+  The rate rises from 17.8 to 22.7 Rp/kWh. The buyer now owes CHF 2.27
+  for local energy. The producer keeps CHF 1.78. The ZEV holds
+  `−1.78 − (−2.27) = +0.49` CHF until reconciliation.
+
 Proposed `invoices/test_supply_demand.py` · `SupplyDemandTests` (12 methods).
 
 | Test | Expected result |
 |---|---|
 | `test_lines` | Reconcile both examples, shared and personal prosumer lines. Unassigned production of 2 of the first 3 kWh still yields 12.9 without credit for that meter |
-| `test_limits` | Adding 2 Rp HKN raises 12.9 to 14.4. At balance F = 30, G = 20 gives 25 or 16 with an 80% cap. F = −8, G = −2 gives −5, then 0 with floor, then −2 with that cap |
+| `test_limits` | Adding 2 Rp HKN raises 12.9 to 14.4. With F = 30, G = 20, C = 1 and P = 3 give 22.5, C = 8 and P = 2 give 28. Both give 20 with a 100% cap and 16 with 80%. At balance F = −8, G = −2 gives −5, then 0 with floor, then −2 with that cap |
 | `test_vat` | At balance with F = 0.08 and VAT-bearing net G = 0.276 CHF/kWh, inclusive 8.1% gives 0.189178 and 7.7% gives 0.188626. Registered and unregistered give 0.178 before invoice taxes |
 | `test_sources` | Band fallback, 0%, missing add-on, intra-slot price change, both publications across quarters, closed gate |
-| `test_pool` | Explicit zeros skip L. Absent producer, one missing direction, mixed, coarse and shifted inputs follow §5 across preflight, preview and worker. Readiness includes unused gaps |
-| `test_replay` | Both DST days and scenario orders. Flat inputs without fixed share. Reprice zero production becoming positive. Personal replay returns only `privacy` even for mixed ranges |
+| `test_pool` | Partial days, permanent gap and both autumn cases above, with start and end labels. Switching between `missing` and `merged` never changes the day's total. Reject an estimate file with one blank, held or existing slot. Explicit zeros skip L. Missing side or channel, conflicting window, mixed, coarse and shifted inputs follow §5 in preflight, preview and worker. Readiness includes unused gaps |
+| `test_replay` | Both DST days and scenario orders. Flat inputs without fixed share. Reprice zero production becoming positive. Personal savings return only `privacy` even for mixed ranges |
 | `test_evidence` | Reconcile after VAT edits, transfer without tariffs and restore. Reject missing or foreign lines. Round-trip 21 participants × 365 days × 48 shared slots/day, one entry each, on 252 monthly bills within archive limits. Check bounded query counts |
-| `test_corrections` | Correct unassigned zero to 2 kWh. Flag former holder and both sides. Failed replacement rolls back. Paid CHF −0.76 remains open |
+| `test_corrections` | Unassigned zero becoming positive flags former holder and both sides. Failed replacement rolls back. Preview the paid example above without changing the payout |
 | `test_detail` | Manager verifies a day. Deny foreign, viewer and participant-only access including archive export. No interval data in PDF, public views or MCP |
 | `test_writes` | Both overlap orders, sole-version switch rejection, copy and clear |
 | `test_documents` | Weighted and fractional PDF lines, estimated flag, contract and overview with and without cap |
@@ -352,6 +460,4 @@ Proposed `invoices/test_supply_demand.py` · `SupplyDemandTests` (12 methods).
 
 When implemented, build and type-check the frontend. Test form switching,
 manager detail access, savings and prefill clearing, and gap rendering on
-desktop and at 400 px. Use synthetic fixtures only. [danistst's comparison
-offer](https://github.com/splattner/openzev/issues/1317#issuecomment-8075066918)
-covers future checks. The fixed-share result does not validate this mode.
+desktop and at 400 px. Use synthetic fixtures only.

@@ -19,19 +19,24 @@ physical consumption C and production P before participant weighting.
 The resolver supplies the feed-in F, grid G and limits used by
 [fixed share](../specs/2026-12-fixed-share-local.md). Cache only these inputs.
 
-For positive local trades use `F + C / (C + P) × (G − F)` before limits.
-This gives the midpoint at balance and still shares a quarter of the
-spread with producers at three times demand. Both sides use the same
-rate for the same pool, tariff and period-end VAT inputs.
+For positive local trades use `min(F, G) + C / (C + P) × |G − F|` before
+limits. More demand never lowers the price, even with feed-in above grid.
+This gives the midpoint at balance. With feed-in below grid, producers
+still get a quarter of the spread at three times demand. Both sides use
+the same rate for the same pool, tariff and period-end VAT inputs.
 See the [feature spec](../specs/2026-12-supply-demand-local.md) for worked examples.
 
 ## Consequences
 
 - Replay can change production for both split and price without database
   reads in pricing. A tariff alone cannot quote the rate.
-- A missing channel can delay the whole community. Checking a bill later
-  requires freezing the pool and resolved inputs alongside the invoice.
-  An interval price can reveal the ratio when both references are known.
+- Missing readings during service can delay all bills. Document partial
+  days, flag estimates and freeze the pool and prices with each invoice.
+- Participants see daily totals for the community and each named member,
+  plus their own hourly local/grid split. Quarter-hour prices can reveal
+  surplus timing. Restrict interval detail and savings simulations to managers.
+- When buyers are rebilled at a new rate and a [settled payout](0037-issued-invoices-are-corrected-not-deleted.md)
+  stays fixed, the ZEV carries the difference until manual reconciliation.
 
 ## Alternatives considered
 
@@ -41,3 +46,6 @@ See the [feature spec](../specs/2026-12-supply-demand-local.md) for worked examp
   revisions for corrections and different VAT dates.
 - A period ratio loses the timing of sharing. A formula language adds
   validation and versioning for a single new weight.
+- The signed spread of fixed share, `F + w × (G − F)`, follows the value of
+  exporting but lowers the price as demand rises when feed-in exceeds grid,
+  the opposite of what this mode promises. Any cap removes the difference.
