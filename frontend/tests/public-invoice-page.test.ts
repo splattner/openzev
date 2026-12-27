@@ -179,6 +179,22 @@ describe('PublicInvoicePage language', () => {
 })
 
 describe('PublicInvoicePage rendering', () => {
+    it('shows the PDF link when has_pdf is true', async () => {
+        const { container, unmount } = await renderPage()
+
+        expect(container.querySelector('a[href="/pdf"]')?.textContent).toBe('pages.publicInvoice.downloadPdf')
+        unmount()
+    })
+
+    it('keeps the invoice visible without a download when has_pdf is false', async () => {
+        fetchPublicInvoice.mockResolvedValue(invoice({ has_pdf: false }))
+        const { container, unmount } = await renderPage()
+
+        expect(container.textContent).toContain('ZEV Musterweg')
+        expect(container.querySelector('a[href="/pdf"]')).toBeNull()
+        unmount()
+    })
+
     it('renders the invoice without charts', async () => {
         const { container, unmount } = await renderPage()
 

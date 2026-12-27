@@ -443,6 +443,10 @@ access blocks the link while that setting is off. To stop a shared code
 from working again when you re-enable access,
 [revoke the link](09-invoice-management.md#participant-access-links).
 
+**Invoice as PDF** opens the delivered copy if available, otherwise the
+PDF saved on the invoice. If neither copy is available, the page hides
+the download link.
+
 **Send me a sign-in link** requests a one-time link for the participant.
 openZEV sends it only to the address on file and only if the account can
 use participant links. The page gives the same response either way. If

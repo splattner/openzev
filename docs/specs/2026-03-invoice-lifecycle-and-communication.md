@@ -1056,6 +1056,7 @@ PDFs use the same filename handling. Generated report/contract responses use
 `filename*` encoding. ZIP/backup downloads sanitize names before `FileResponse`
 constructs attachment headers.
 
+For public links, `has_pdf` and the download follow the [participant access spec §5.2](2026-09-participant-invoice-access.md#52-tier-1--the-pdf).
 
 #### Template preview
 
@@ -2002,7 +2003,7 @@ visibility, restored access, and strict selection with a second membership.
 | `test_field_catalog.py` | `PdfCatalogResolutionTests` (7), `EmailCatalogResolutionTests` (2), `CatalogPayloadShapeTests` (5) | §5.7/§7.4: sample-path resolution, default-template output coverage, unique/current catalog coverage, four shared production email contexts, payload shape, unknown keys, null SVG/translation examples, and representative preview/example parity |
 | `test_template_admin.py` | `TemplateAdminPermissionTests` (10), `EmailTemplateAdminTests` (4), `TemplateFieldCatalogEndpointTests` (5), plus PDF admin/preview/override/download coverage | §5.7/§7.4: declarative permissions and mutation audits; admin email reads, owner invoice-email read only, with `?language=` selecting the shipped default; participant/unauthenticated read denials (`403`/`401`, no audit event); participant mutation denials (`403`, recorded as `DENIED`); CRUD validation; `fields` on single-template GET responses, and reduced PATCH/DELETE responses |
 | `test_public_invoice_access.py` | `MagicLinkTemplateTests` | §7.4: language-specific shipped magic-link defaults, one global override for every language, and invalid-placeholder fallback |
-| `test_public_invoice_access.py` | `PublicInvoicePdfTests` | Stored PDF access, missing artifact/invalid secret refusal, and sanitized legacy invoice filenames on public and authenticated PDF downloads |
+| `test_public_invoice_access.py` | `PublicInvoicePdfTests` | Public PDF availability and fallback, no rendering, invalid secret refusal and sanitized filenames on public and authenticated downloads |
 | `../zev/test_onboarding.py` | `OnboardingTokenServiceTests`, `SendOnboardingLinkServiceTests` | §7.4: participant-onboarding token/link generation and the send service contract |
 | `test_pdfa.py` | `RenderPdfVariantTests`, `InvoicePdfaTests` | §8.1: `render_pdf` emits PDF/A-3b (XMP `pdfaid` + OutputIntent); generated invoice PDFs are PDF/A |
 

@@ -220,9 +220,8 @@ rather than in the visitor's browser locale. The frontend binds it with
 `getFixedT` — calling `changeLanguage` would persist the ZEV's language as the
 visitor's own app language.
 
-`has_pdf` reflects `bool(invoice.pdf_file)` and controls whether the page
-shows the PDF link. The response omits the URL to avoid repeating the secret.
-The PDF endpoint (§5.2) can still serve a delivered copy when `has_pdf` is false.
+`has_pdf` tells the page whether to show the download link (§5.2).
+The response omits the URL to avoid repeating the secret.
 
 All failed token lookups return the same 404 response so a caller cannot
 distinguish a wrong secret from an unknown prefix.
@@ -251,10 +250,11 @@ All five public views share the per-IP `InvoiceLinkThrottle` limit
 
 `GET /api/v1/public/invoices/<prefix>/pdf/?s=<secret>`
 
-The same token checks apply. The endpoint streams the latest delivered PDF
-with `Content-Disposition: inline`, falling back to `Invoice.pdf_file` if
-the delivered copy is unavailable. It returns 404 when neither is on record
-and never triggers a render.
+After the same token checks, both endpoints try the delivered PDF first,
+then `Invoice.pdf_file`. The detail response is 200 with `has_pdf: true` if
+either copy opens and `has_pdf: false` otherwise. The download checks again
+and streams the PDF with `Content-Disposition: inline` or returns the generic
+404 if neither opens. Neither endpoint generates or queues a PDF.
 
 ### 5.3 Tier 2 — request a link
 
@@ -539,6 +539,9 @@ omit raw paths, query strings and `Referer`. Audit events that identify
 the invoice token use its prefix (§8). Audit redaction does not filter
 HTTP logs.
 
+If a stored PDF fails to open, the warning identifies the copy, invoice ID,
+ZEV ID and exception type. It omits the link, filename and exception text.
+
 Before issuing real links, use a dummy invoice and a controlled mailbox
 to exercise the page, API requests and sign-in link request. Include
 failed requests. Check the edge proxy, ingress, application logs, error
@@ -573,7 +576,7 @@ redact the secret at each layer. Revoke any exposed link (§5.6).
 
 ### Backend — `invoices/test_public_invoice_access.py`
 
-The tables below highlight 29 of the module's 91 tests.
+The tables below highlight cases from the module's 95 tests.
 
 **`PublicInvoiceAccessTests`**
 
@@ -591,10 +594,9 @@ The tables below highlight 29 of the module's 91 tests.
 
 | Test | Asserts |
 |---|---|
-| `PublicInvoicePayloadTests.test_carries_no_other_invoice` | No other invoice number appears in the payload |
+| `PublicInvoicePayloadTests.test_carries_no_other_invoice` | Another invoice for the same participant cannot supply its number or PDF |
 | `PublicInvoicePayloadTests.test_omits_contact_detail` | The participant's email is absent |
-| `PublicInvoicePdfTests.test_streams_the_stored_pdf` | 200, `application/pdf` |
-| `PublicInvoicePdfTests.test_404_when_no_stored_pdf` | 404 |
+| `PublicInvoicePdfTests` (11 tests) | §5.2, including snapshot-only access, missing or unreadable files, safe warnings, no rendering and rejection of invalid secrets before file access |
 | `PublicInvoiceChartsTests.test_a_bad_link_gets_nothing` | Wrong chart secret returns 404 |
 
 **`InvoiceAccessTokenTests`**
@@ -629,10 +631,10 @@ The tables below highlight 29 of the module's 91 tests.
 | `test_refreshing_does_not_flood_the_log` | Four consecutive views record one event |
 | `test_a_later_visit_records_again` | A later visit after the one-hour window records a second event |
 
-### Frontend — `frontend/tests/public-invoice.test.ts`
+### Frontend
 
-`fetchPublicInvoice` sends `s` as a query parameter and propagates a 404.
-`publicInvoicePdfUrl` encodes the secret in the PDF query string.
+- `public-invoice.test.ts` checks the secret in the detail and PDF query strings and 404 handling.
+- `public-invoice-page.test.ts` checks that `has_pdf` controls the link while the invoice stays visible.
 
 ### Production images
 

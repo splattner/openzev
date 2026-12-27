@@ -75,6 +75,36 @@ def _serialize_item(item) -> dict:
     }
 
 
+def _open_public_pdf(invoice):
+    """Open the delivered PDF or fall back to the invoice file.
+
+    The caller must close the stream or pass it to FileResponse.
+    """
+    context = {"invoice_id": invoice.pk, "zev_id": invoice.zev_id}
+    delivered = invoice.delivered_documents.first()
+    if delivered is not None:
+        try:
+            return delivered.open_file()
+        except (OSError, ValueError) as exc:
+            logger.warning(Event.PUBLIC_SNAPSHOT_OPEN_FAILED, extra={**context, "exception_class": type(exc)})
+
+    if not invoice.pdf_file:
+        return None
+    try:
+        return invoice.pdf_file.open("rb")
+    except (OSError, ValueError) as exc:
+        logger.warning(Event.PUBLIC_INVOICE_PDF_OPEN_FAILED, extra={**context, "exception_class": type(exc)})
+        return None
+
+
+def _has_public_pdf(invoice) -> bool:
+    source = _open_public_pdf(invoice)
+    if source is None:
+        return False
+    source.close()
+    return True
+
+
 def _serialize(invoice) -> dict:
     """The public shape of one invoice.
 
@@ -108,7 +138,7 @@ def _serialize(invoice) -> dict:
         # consumption, which is also when no QR was printed.
         "energy_summary": _build_energy_summary(invoice),
         "items": [_serialize_item(item) for item in invoice.items.all()],
-        "has_pdf": bool(invoice.pdf_file),
+        "has_pdf": _has_public_pdf(invoice),
     }
 
 
@@ -165,24 +195,12 @@ def public_invoice_pdf(request, prefix):
         return error
 
     invoice = token.invoice
-    # What was delivered is what the link opens: the invoice's own file is cleared on
-    # approval and may be rendered again later, the inbox copy is the one that was sent.
-    delivered = invoice.delivered_documents.order_by("-delivered_at").first()
-    if delivered is not None:
-        try:
-            source = delivered.open_file()
-        except (OSError, ValueError):
-            source = None
-        if source is not None:
-            return FileResponse(
-                source, content_type="application/pdf",
-                filename=sanitize_filename(f"{invoice.invoice_number}.pdf"),
-            )
-    if not invoice.pdf_file:
+    source = _open_public_pdf(invoice)
+    if source is None:
         return _not_found()
 
     return FileResponse(
-        invoice.pdf_file.open("rb"), content_type="application/pdf",
+        source, content_type="application/pdf",
         filename=sanitize_filename(f"{invoice.invoice_number}.pdf"),
     )
 
