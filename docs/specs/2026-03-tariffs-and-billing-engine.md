@@ -933,6 +933,12 @@ A dynamic tariff still bills `billing_mode = energy`, so §4.4.1's loop reaches
 it exactly like a static tariff — the branch is entirely inside price
 resolution, not in which tariffs are selected.
 
+Until [release sign-off](2026-11-feed-in-spot-premium.md#53-release-gate),
+an active `bfe_market_price` source blocks batch preflight, invoice preview
+and generation with `bfe_market_billing_unavailable` (HTTP 409 for generation).
+This includes spot-only and premium tariffs restored with complete prices.
+The gate leaves `bfe_rmp` tariffs with a floor unchanged.
+
 For statutory premium pricing, the resolver adds `max(0, minimum − RMP)` to
 the signed market price. The reference point must span the full Zurich
 calendar quarter. A missing or partial reference point raises
@@ -1670,6 +1676,10 @@ Clients translate recognized codes using allowlisted, validated parameters;
 unusable parameters preserve the readable `message`. Codes and technical logs
 are not translated. Provider/parser code `invalid_dynamic_response` has a translated
 explanation, as do `billed_price_changed` and `price_series_conflict` for stored fetch refusals.
+The reserved market-price protocol uses `bfe_market_price_unavailable`.
+Its [quarter importer](2026-11-feed-in-spot-premium.md#73-phase-c-quarter-import)
+distinguishes `bfe_market_coverage` from `bfe_market_price_invalid`.
+All three use parameterless translations.
 Recognized [request errors](2026-12-api-error-codes.md) take precedence over
 tariff diagnostics, so a 429 shows the retry delay when available. Both the API
 and browser preserve field lists named `code` or `params`. A string root `code`

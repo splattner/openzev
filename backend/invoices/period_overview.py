@@ -18,6 +18,7 @@ from .models import Credit, EmailLog, Invoice, InvoiceReadingImpact, InvoiceStat
 from .overlap import InvoiceOverlap, covering_invoice, first_replacement_blocker, load_overlaps
 from .readiness import meter_coverage
 from .serializers import InvoiceSerializer
+from .workflow import market_evidence
 
 READING_IMPACT_PREVIEW_LIMIT = 20
 
@@ -49,6 +50,7 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
             ).order_by("-created_at", "id")[:READING_IMPACT_PREVIEW_LIMIT],
         ),
     ).annotate(
+        has_market_evidence=market_evidence(),
         open_data_impact_count=Subquery(
             InvoiceReadingImpact.objects.filter(invoice=OuterRef("pk"), resolved_at__isnull=True)
             .order_by().values("invoice").annotate(total=Count("id")).values("total")

@@ -624,6 +624,7 @@ class TariffOverviewDynamicTariffTests(TariffOverviewTestCase):
         from tariffs.dynamic.storage import store_points
         from tariffs.dynamic.vse_v1 import PricePoint
         from tariffs.models import FeedInPricingMode
+        from testing.feed_in import seed_market_display
 
         market = DynamicTariffSource(
             label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
@@ -636,7 +637,7 @@ class TariffOverviewDynamicTariffTests(TariffOverviewTestCase):
             api_version=DynamicApiVersion.BFE_RMP, tariff_type="feed_in", tariff_name="pv",
         )
         q1 = (datetime(2026, 12, 31, 23, tzinfo=timezone.utc), datetime(2027, 3, 31, 22, tzinfo=timezone.utc))
-        store_points(market, [PricePoint(market_from or q1[0], q1[1], Decimal("-0.01000"))])
+        seed_market_display(market, ((market_from or q1[0], q1[1]), "-0.01000"))
         if reference_price is not None:
             store_points(reference, [PricePoint(*q1, Decimal(reference_price))])
         self._energy_tariff(

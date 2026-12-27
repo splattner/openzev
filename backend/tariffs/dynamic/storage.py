@@ -1,14 +1,17 @@
 """Serialize price writes with invoice reads and preserve billed intervals."""
 
-from datetime import timezone
 from bisect import bisect_left, bisect_right
+from collections.abc import Iterable
+from datetime import timezone
 from operator import itemgetter
 
 from django.db import transaction
 from django.db.models import Max, Min
 
+from .adapters import DynamicApiVersion
+from .bfe_market_price import MarketInterval, quarter_points
 from .evidence import billed_ranges, lock_sources
-from .models import DynamicPricePoint, DynamicTariffSource
+from .models import DynamicPricePoint, DynamicTariffSource, DynamicTariffType
 from .vse_v1 import DynamicTariffResponseError
 
 
@@ -157,6 +160,18 @@ def store_points(source, points, *, requested_window=None):
     An enclosing caller transaction can still roll all writes back on refusal.
     See the dynamic tariff spec for evidence and resolution-change policy.
     """
+    return _store_points(source, points, requested_window=requested_window, market_quarter=False)
+
+
+def store_market_quarter(
+    source: DynamicTariffSource, *, year: int, quarter: int, intervals: Iterable[MarketInterval],
+) -> int:
+    """Validate before locking, then commit the whole quarter or none of it."""
+    points = quarter_points(year=year, quarter=quarter, intervals=intervals)
+    return _store_points(source, points, requested_window=None, market_quarter=True)
+
+
+def _store_points(source, points, *, requested_window, market_quarter):
     if not points:
         return 0
     incoming = sorted({
@@ -168,11 +183,23 @@ def store_points(source, points, *, requested_window=None):
         raise PriceIntervalConflict("Price intervals must have a positive duration.")
     conflicts, changed, removed = [], [], []
     with transaction.atomic():
-        lock_sources([source.pk])
+        locked = lock_sources([source.pk])
+        if not locked:
+            raise PriceSeriesConflict("Price source no longer exists.")
+        source = locked[0]
+        if (source.api_version == DynamicApiVersion.BFE_MARKET_PRICE) != market_quarter:
+            raise PriceSeriesConflict("BFE market prices require a dedicated full-quarter import.")
+        if market_quarter and source.tariff_type != DynamicTariffType.FEED_IN:
+            raise PriceSeriesConflict("BFE market prices require a feed-in source.")
         old = list(DynamicPricePoint.objects.filter(
             source=source, valid_from__lt=max(row[1] for row in incoming),
             valid_to__gt=incoming[0][0],
         ).values_list("valid_from", "valid_to", "price_chf_per_kwh"))
+        if market_quarter:
+            # Never keep off-grid intervals, even at the same price.
+            slots = {(start, end) for start, end, _price, _new in incoming}
+            if any((start, end) not in slots for start, end, _price in old):
+                raise PriceIntervalConflict("Stored market intervals disagree with the quarter-hour grid.")
         billed = billed_ranges(source)
         for group in _groups(incoming + [(*row, False) for row in old]):
             try:
@@ -180,6 +207,8 @@ def store_points(source, points, *, requested_window=None):
                 changed.extend(updates)
                 removed.extend(deletions)
             except PriceSeriesConflict as exc:
+                if market_quarter:
+                    raise
                 conflicts.append(exc)
         if removed:
             source.points.filter(valid_from__in=removed).delete()

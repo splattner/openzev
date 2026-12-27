@@ -49,8 +49,10 @@ For [statutory feed-in premiums](07-tariff-configuration.md#feed-in-with-a-statu
 the card lists the problems it finds. If readings and prices both need attention,
 the button opens reading imports first.
 
-- BFE prices are expected after quarter-end. A finished billing month can belong to an open quarter.
-- If prices are missing, check whether BFE has published them. If so, refresh the affected source.
+- A finished month may belong to an open quarter. Missing prices block billing for the affected exports.
+- If both prices are missing, check the [BFE publication page](https://www.bfe.admin.ch/de/referenz-marktpreise) after quarter-end. If an announced target has passed, check for delays. Without a confirmed time, openZEV lists both missing prices at quarter close.
+- If one price is missing or an import failed, ask an administrator to check that source. The last failure may concern an earlier quarter. Stored prices remain available.
+- While billing with BFE quarter-hour prices is disabled, you cannot generate or approve invoices that use them.
 - If readings are too coarse, open **Import meter readings** and obtain the original 15-minute values for consumption and production across the ZEV. Include meters with no participant assignment. Splitting hourly values cannot recover actual quarter-hour exports.
 - If settlement is unconfirmed, check the payment agreement and allocation with the producers before [confirming the tariff](07-tariff-configuration.md).
 

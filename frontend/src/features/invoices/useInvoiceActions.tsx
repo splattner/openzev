@@ -364,7 +364,8 @@ export function useInvoiceActions({
         sending: !!row.invoice && isSending(row.invoice.id),
     })
     const rowCounts = invoiceRowCounts(rows, getRowWork)
-    const { invoices: invoiceCount, drafts: draftCount } = rowCounts
+    const { invoices: invoiceCount } = rowCounts
+    const draftCount = rows.filter(({ invoice }) => invoice?.status === 'draft' && isAllowed(invoice, 'approve')).length
     const sendableCount = rows.filter(isSendable).length
     const generationPending = generateMutation.isPending || pendingGeneration.size > 0
     const generateLabel = t('pages.invoices.batch.generateAllCount', { count: missing })

@@ -1,7 +1,7 @@
 """Celery tasks for keeping dynamic tariff price series up to date.
 
 ``refresh_dynamic_tariff_sources`` is the beat entry: it fans out one
-``fetch_dynamic_prices`` per configured source. ``fetch_dynamic_prices`` is also
+``fetch_dynamic_prices`` per enabled, supported source. ``fetch_dynamic_prices`` is also
 enqueued directly when a source is created, with ``backfill=True``, to pull
 whatever history the operator still has.
 
@@ -21,6 +21,7 @@ from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event_best_effort
 from config.logging import Event
 
+from .dynamic.adapters import DynamicApiVersion
 from .dynamic.fetch import refresh_source
 from .dynamic.storage import PriceSeriesConflict
 from .dynamic.locking import dynamic_source_lock
@@ -120,13 +121,15 @@ def fetch_dynamic_prices(
 
 @shared_task
 def refresh_dynamic_tariff_sources() -> dict:
-    """Queue a refresh for every configured source.
+    """Queue a refresh for each enabled source with a live adapter.
 
     Fans out instead of looping so that one unreachable operator cannot delay
     or fail the refresh of the others.
     """
     source_ids = list(
-        DynamicTariffSource.objects.filter(enabled=True).values_list("pk", flat=True)
+        DynamicTariffSource.objects.filter(enabled=True)
+        .exclude(api_version=DynamicApiVersion.BFE_MARKET_PRICE)
+        .values_list("pk", flat=True)
     )
     for source_id in source_ids:
         fetch_dynamic_prices.delay(str(source_id))

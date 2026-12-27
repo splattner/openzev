@@ -15,8 +15,6 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from functools import partial
 
-from config.ui_notices import UiNotice
-
 # The tariff types the standard defines. ``integrated`` is a *combination* of
 # ``electricity`` and ``grid``, and the fee types are additive on top — which is
 # why choosing one is a billing decision, not a display preference. See the
@@ -191,6 +189,9 @@ def _dropped_unit_warnings(
     tariff_type: str, units: set[str], *, demand_prefix: str, reactive: str,
 ) -> list[str]:
     """Say which priced units were left behind, once per response."""
+    # Importing config initializes Celery. Keep the shared price types usable offline.
+    from config.ui_notices import UiNotice
+
     warnings = []
     demand = sorted(u for u in units if u.startswith(demand_prefix))
     if demand:

@@ -58,12 +58,12 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
     const destination = primary?.link || alerts[0]?.link || invoicesUrl
     function actionLabel() {
         if (primary?.link && readiness) {
+            if (primary.key === 'approved' || primary.key === 'charges') return t('pages.overview.cards.reviewInvoices')
             const issues = primary.detail_data?.price_issues
             if (issues?.includes('premium_reading_resolution')) return t('pages.invoices.messages.importReadings')
             if (issues?.length) return t('pages.invoices.emptyState.tariffsAction')
             // Nothing is waiting to be sent: a person has to settle the unknown deliveries first.
             if (primary.key === 'sent' && primary.count === 0 && unconfirmed) return t('pages.overview.cards.reviewDelivery')
-            if (primary.key === 'approved' || primary.key === 'charges') return t('pages.overview.cards.reviewInvoices')
             return t(`pages.dashboard.cockpit.nextActionLabels.${readiness.next_action}`)
         }
         if (overdue) return t('pages.overview.cards.viewPayments')

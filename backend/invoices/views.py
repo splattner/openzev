@@ -49,6 +49,7 @@ from .period_overview import compute_period_overview
 from .workflow import (
     EMAIL_RETRY_STATUSES,
     EMAILABLE_STATUSES,
+    InvoiceApprovalError,
     InvoicePaymentError,
     InvoiceWorkflowError,
     approve_invoice,
@@ -58,6 +59,7 @@ from .workflow import (
     delete_payment,
     mark_invoice_paid,
     mark_invoice_sent,
+    market_evidence,
     record_payment,
     refund_credit,
 )
@@ -207,7 +209,9 @@ class InvoiceViewSet(
         return super().get_serializer_class()
 
     def get_queryset(self):
-        queryset = Invoice.objects.select_related("participant__party", "zev")
+        queryset = Invoice.objects.select_related("participant__party", "zev").annotate(
+            has_market_evidence=market_evidence(),
+        )
         # Skip unused relations on lists. Schema generation may omit action.
         if getattr(self, "action", None) != "list":
             queryset = queryset.prefetch_related(
@@ -725,7 +729,7 @@ class InvoiceViewSet(
                 status=AuditEventStatus.DENIED,
                 invoice=invoice,
             )
-            details = exc.details if isinstance(exc, InvoicePaymentError) else {}
+            details = exc.details if isinstance(exc, InvoiceApprovalError) else {}
             return Response({"error": exc.user_message, **details}, status=status.HTTP_400_BAD_REQUEST)
         _record_invoice_event(
             request=request,
@@ -1062,7 +1066,7 @@ class InvoiceViewSet(
         for draft in drafts:
             try:
                 approve_invoice(draft)
-            except InvoicePaymentError as exc:
+            except InvoiceApprovalError as exc:
                 blocked.append({"invoice_number": draft.invoice_number, "reason": exc.user_message, **exc.details})
                 continue
             except (Invoice.DoesNotExist, InvoiceWorkflowError):

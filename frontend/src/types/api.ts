@@ -1538,9 +1538,11 @@ export interface SendAllResult {
     invoice_ids: string[]
 }
 
+export type InvoiceApprovalError = InvoicePaymentError | { code: 'bfe_market_billing_unavailable' }
+
 export interface BatchApprovalResult {
     approved: number
-    blocked?: ({ invoice_number: string; reason: string } & Partial<InvoicePaymentError>)[]
+    blocked?: ({ invoice_number: string; reason: string } & Partial<InvoiceApprovalError>)[]
 }
 
 export type InvoiceListFilters = { status?: string; invoice_id?: string }
@@ -1933,6 +1935,8 @@ export interface ReadinessStepDetailData {
     ranges?: Array<{ from: string; to: string }>
     more_ranges?: number
     price_issues?: Array<'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
+        | 'bfe_publication_overdue' | 'bfe_market_import_failed' | 'bfe_reference_import_failed'
+        | 'bfe_market_billing_unavailable'
         | 'fixed_share_feed_in_missing' | 'fixed_share_add_on_missing' | 'fixed_share_grid_missing' | 'fixed_share_local_overlap' | 'fixed_share_feed_in_overlap'
         | 'premium_reading_resolution' | 'premium_settlement_required'>
     premium_overlap?: { tariff_name: string; other_name: string; overlap_from: string }

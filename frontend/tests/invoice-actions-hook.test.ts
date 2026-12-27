@@ -211,6 +211,7 @@ describe('useInvoiceActions hook', () => {
 
   it.each([
     ['dynamic_price_gap', 'dynamicPriceGap'],
+    ['bfe_market_billing_unavailable', 'bfeMarketBillingUnavailable'],
     ['premium_reading_resolution', 'premiumReadingResolution'],
     ['premium_settlement_required', 'premiumSettlementRequired'],
     ['quarterly_rmp_missing', 'quarterlyRmpMissing'],
@@ -227,6 +228,7 @@ describe('useInvoiceActions hook', () => {
       act(() => root.render(createElement(Harness)))
       const fields: Record<string, Record<string, string>> = {
         dynamic_price_gap: { missing_at: '2026-05-01T00:15:00Z' },
+        bfe_market_billing_unavailable: {},
         quarterly_rmp_missing: { missing_at: '2027-03-31T22:00:00Z' },
         premium_reading_resolution: {},
         premium_settlement_required: {},
@@ -477,6 +479,14 @@ describe('recommendedBatchAction ordering', () => {
     expect(recommend([withStatus('p1', 'draft'), withStatus('p2', 'draft')])?.label).toBe(
       'pages.invoices.batch.approveAllCount:2',
     )
+  })
+
+  it('omits approval for a draft the server has blocked', () => {
+    const row = withStatus('p1', 'draft')
+    const draft = { ...row, invoice: { ...row.invoice, allowed_actions: ['delete'] } }
+    const result = mountRows([draft])
+    expect(result.getPrimaryRowAction(draft as any)).toBeNull()
+    expect(result.batchMenuItems.map(item => item.key)).not.toContain('approve-all')
   })
 
   it('recommends sending once nothing is left in draft', () => {

@@ -50,6 +50,8 @@ from config.job_alerts import mark_job_failed
 from config.logging import Event
 from zev.locks import lock_billing_inputs, lock_participant_links, lock_zev_key_share
 from zev.models import AllocationMode, Zev, Participant, MeteringPoint, MeteringPointAssignment, VatMode
+from tariffs.dynamic import protocol
+from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.evidence import fetch_sources, record_invoice_evidence
 from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, FeedInPricingMode, SplitKey, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import resolve_band
@@ -532,6 +534,10 @@ def _load_tariff_series(tariff, load_series):
     return load(tariff.dynamic_source_id), load(tariff.rmp_source_id) if tariff.rmp_source_id else None
 
 
+class MarketBillingUnavailableError(DynamicTariffError):
+    code = protocol.BFE_BILLING_CODE
+
+
 class PremiumReadingResolutionError(DynamicTariffError):
     code = "premium_reading_resolution"
 
@@ -558,6 +564,11 @@ class QuarterlyRmpMissingError(DynamicTariffError):
 
 
 def _validate_dynamic_tariff(tariff):
+    if (
+        not protocol.BFE_MARKET_BILLING_RELEASED
+        and tariff.dynamic_source.api_version == DynamicApiVersion.BFE_MARKET_PRICE
+    ):
+        raise MarketBillingUnavailableError(tariff=tariff, message=protocol.BFE_BILLING_MESSAGE)
     errors = tariff._dynamic_source_errors() | tariff._feed_in_premium_errors()
     if "feed_in_settlement_confirmed" in errors:
         raise PremiumSettlementRequiredError(

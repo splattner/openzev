@@ -55,10 +55,17 @@ supera il minimo, il premio è pari a zero.
 La scheda elenca i problemi rilevati. Se occorre verificare sia le letture sia i prezzi, il pulsante
 apre dapprima l’importazione delle letture.
 
-- I prezzi dell’UFE sono attesi dopo la fine del trimestre. Un mese di fatturazione concluso può
-  rientrare in un trimestre ancora in corso.
-- Se mancano i prezzi, verifichi se l’UFE li ha pubblicati. In caso affermativo aggiorni la fonte
-  interessata.
+- Un mese di fatturazione concluso può rientrare in un trimestre ancora in corso. Senza i
+  prezzi necessari non può fatturare l’energia immessa in rete.
+- Se mancano entrambi i prezzi, alla fine del trimestre consulti la
+  [pagina dell’UFE](https://www.bfe.admin.ch/it/prezzi-di-mercato-di-riferimento).
+  Se il termine annunciato è trascorso, verifichi eventuali ritardi. In assenza di un termine
+  confermato, openZEV segnala entrambi i prezzi mancanti alla chiusura del trimestre.
+- Se manca un solo prezzo o un’importazione non è riuscita, chieda all’amministrazione della
+  piattaforma di controllare la fonte interessata. L’ultimo errore può riguardare un trimestre
+  precedente. I prezzi memorizzati restano disponibili.
+- Finché la fatturazione con i prezzi di mercato dell’UFE al quarto d’ora è disattivata,
+  non può generare né approvare le fatture che utilizzano questi prezzi.
 - Se gli intervalli di misura sono troppo lunghi, apra **Importa letture** e si procuri i dati
   originali di consumo e produzione con una risoluzione di 15 minuti per l’intero RCP. Includa anche i contatori senza
   partecipante assegnato. Suddividere i valori orari non permette di ricostruire le immissioni

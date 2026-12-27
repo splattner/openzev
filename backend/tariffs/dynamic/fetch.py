@@ -14,7 +14,7 @@ from ..importers.remote import TariffFetchError, fetch_tariff_document, fetch_ta
 from .adapters import MAX_WINDOW_DAYS, DynamicApiVersion, FetchWindow, request_url
 from .diagnostics import normalize_fetch_diagnostics
 from .models import DynamicPricePoint, DynamicTariffSource, FetchStatus
-from .protocol import parse_tariff_response
+from .protocol import parse_tariff_response, require_available_protocol
 from .vse_v1 import DynamicTariffResponseError, PricePoint
 from .storage import (  # re-exported for existing callers
     PriceSeriesConflict as PriceSeriesConflict,
@@ -76,6 +76,7 @@ def fetch_window(source: DynamicTariffSource, window: FetchWindow | None) -> tup
     nothing for — a future day, or one older than its retention. Only a
     transport or schema problem raises.
     """
+    require_available_protocol(source.api_version)
     url = request_url(
         source.url,
         request_mode=source.request_mode,
