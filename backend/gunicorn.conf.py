@@ -2,7 +2,7 @@ import os
 
 from config.settings import LOGGING
 
-# Django owns forwarded-scheme trust through NUM_PROXIES; keep Gunicorn neutral.
+# Django verifies the proxy chain and scheme. Keep Gunicorn neutral.
 secure_scheme_headers = {}
 forwarded_allow_ips = os.environ.get("GUNICORN_FORWARDED_ALLOW_IPS", "127.0.0.1")
 control_socket = "/tmp/gunicorn.ctl"

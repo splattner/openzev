@@ -12,6 +12,7 @@ from accounts.throttling import ApiKeyRateThrottle
 from mcp_server.dispatch import DispatchError, SubResponse, dispatch_get
 from mcp_server.tools.base import ToolContext, ToolError
 from testing.factories import ZevFactory
+from testing.helpers import trusted_proxies
 
 from .conftest import make_api_key
 
@@ -143,6 +144,11 @@ class TestHostPropagation:
         request = _build_request(outer, "/api/v1/invoices/invoices/", {})
 
         assert request.get_host() == "testserver"
-        for key in ("HTTP_X_FORWARDED_HOST", "HTTP_X_FORWARDED_PROTO", "HTTP_X_FORWARDED_PORT"):
+        assert "HTTP_X_FORWARDED_PROTO" not in request.META
+        for key in ("HTTP_X_FORWARDED_HOST", "HTTP_X_FORWARDED_PORT"):
             assert request.META[key] == outer.META[key]
-        assert request.build_absolute_uri("/x/") == "http://testserver/x/"
+        with trusted_proxies(1):
+            assert request.build_absolute_uri("/x/") == "http://testserver/x/"
+            outer.META["openzev.forwarded_proto"] = "https"
+            secure = _build_request(outer, "/api/v1/invoices/invoices/", {})
+            assert secure.build_absolute_uri("/x/") == "https://testserver/x/"

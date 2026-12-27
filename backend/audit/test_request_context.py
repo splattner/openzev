@@ -123,18 +123,24 @@ class AuditRequestContextTests(AuditApiTestCase):
         self.assertEqual(access["user"]["id"], str(self.admin.pk))
         self.assertEqual(access["http"]["response"]["status_code"], 200)
 
-    def test_invalid_forwarded_for_results_in_null_ip(self):
+    def test_invalid_forwarded_for_uses_verified_peer(self):
         with trusted_proxies(1):
             response = self._patch_participant(HTTP_X_FORWARDED_FOR="notanip")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(str(self._latest_participant_event().ip_address), "127.0.0.1")
+
+    def test_invalid_socket_peer_persists_null(self):
+        with trusted_proxies(1):
+            response = self._patch_participant(REMOTE_ADDR="invalid", HTTP_X_FORWARDED_FOR="203.0.113.10")
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(self._latest_participant_event().ip_address)
 
     def test_valid_request_id_and_ip_are_preserved(self):
         good_id = "req-123_ABC.:-1"
-        with trusted_proxies(1):
+        with trusted_proxies(2):
             response = self._patch_participant(
                 HTTP_X_REQUEST_ID=good_id,
-                HTTP_X_FORWARDED_FOR="203.0.113.10",
+                HTTP_X_FORWARDED_FOR="192.0.2.99, 203.0.113.10, 10.0.0.1",
             )
         self.assertEqual(response.status_code, 200)
         event = self._latest_participant_event()

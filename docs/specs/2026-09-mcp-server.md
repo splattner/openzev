@@ -553,7 +553,7 @@ converts `UUID`/`Decimal` when the outer view's `Response` is eventually rendere
 1. Build a Django `HttpRequest` via `django.test.RequestFactory`-equivalent construction
    (plain `HttpRequest` with `method="GET"`, `path`, `GET = QueryDict` of `params`, `META`
    copied from the outer request for `REMOTE_ADDR`, `HTTP_USER_AGENT`, `HTTP_X_REQUEST_ID`,
-   `HTTP_HOST`, `HTTP_X_FORWARDED_HOST`/`_PROTO`/`_PORT`, server name/port, `wsgi.url_scheme` — so serializers
+   `HTTP_HOST`, `HTTP_X_FORWARDED_HOST`/`_PORT`, the verified `openzev.forwarded_proto` marker, server name/port, `wsgi.url_scheme` — so serializers
    that call `build_absolute_uri` resolve the real host instead of `SERVER_NAME`, which behind a proxy is not an
    allowed host). No cookies, no `Authorization` header.
 2. `match = resolve(path)`; refuse if `match.url_name` not in the tool's allow-list.

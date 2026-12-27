@@ -431,11 +431,11 @@ metadata:
 | Property | Source |
 |---|---|
 | `request.audit_request_id` | Upstream `X-Request-ID` only when it matches `^[A-Za-z0-9._:-]{1,64}$`; otherwise a server-generated UUID4 (never truncate a client value) |
-| `request.audit_ip_address` | `config.client_ip.client_ip(request)`: `REMOTE_ADDR` when `NUM_PROXIES=0` or `X-Forwarded-For` is absent; otherwise the entry `-min(NUM_PROXIES, number of entries)` in the comma-separated header, stripped of whitespace |
+| `request.audit_ip_address` | `config.client_ip.client_ip(request)` reads the canonical `REMOTE_ADDR` set by `TrustedProxyMiddleware` |
 | `request.audit_user_agent` | Request header, truncated to 500 chars before save |
 | `request.audit_source` | `api`; overridden per request by `ApiKeyAuthentication` (`api_key`), `McpApiKeyAuthentication` and MCP sub-requests (`mcp`) |
 
-`AuditRequestContextMiddleware` runs immediately inside the
+`AuditRequestContextMiddleware` runs after proxy validation, inside the
 [response cache middleware](2026-09-production-hardening.md#http-response-caching)
 and before `SecurityMiddleware`, so redirects retain audit context.
 It never persists events. It also binds the
@@ -455,11 +455,11 @@ Outside HTTP, callers that need authorization-time attribution must wrap
 both the check and the audit in `with zev.access.audit_access_scope():`.
 Without a scope, `audit_teams` uses the current access memo.
 
-IP selection follows DRF's throttle identity hop selection. Empty, invalid, or
-scoped IPv6 addresses are stored as `NULL`; scoped IPv6 is excluded because
-PostgreSQL's `inet` type cannot store zone identifiers. The default is zero
-trusted hops. Deployment values and proxy requirements are documented in
-[the chart README](../../charts/openzev/README.md#reverse-proxies-and-num_proxies).
+Audit and DRF share the [verified client address](2026-09-production-hardening.md#2-transport-settings-and-proxy-trust).
+Forwarding defaults to disabled. Invalid or missing forwarding leaves the last
+verified peer. An invalid socket address yields `NULL`. Scoped IPv6 is
+excluded because PostgreSQL `inet` cannot store zone identifiers.
+See [deployment examples](../../charts/openzev/README.md#reverse-proxies-and-num_proxies).
 
 ### 6.2 Audit service API
 
@@ -1049,7 +1049,7 @@ participant update, metering delete-readings, metering point + assignment
 updates, tariff create/update (creating an energy tariff with `initial_periods` also records one `tariff_period.create` per band), tariff period update, user update, and the
 import-without-file failure each emit the correct audit event.
 
-### Backend — `backend/audit/test_request_context.py` (14 tests)
+### Backend — `backend/audit/test_request_context.py` (15 tests)
 
 | Test | Asserts |
 |---|---|
@@ -1057,8 +1057,9 @@ import-without-file failure each emit the correct audit event.
 | `test_long_user_agent_is_truncated` | 600-char user agent is truncated to 500 chars |
 | `test_long_request_id_is_replaced_with_server_uuid` | 65-char `X-Request-ID` yields a server UUIDv4; response 2xx |
 | `test_missing_request_id_generates_server_uuid` | Missing `X-Request-ID` yields the same UUIDv4 in the audit row and the single access record, with the authenticated user ID and HTTP 200 |
-| `test_invalid_forwarded_for_results_in_null_ip` | `X-Forwarded-For: notanip` with `NUM_PROXIES=1` yields `ip_address=None`; response 2xx |
-| `test_valid_request_id_and_ip_are_preserved` | Valid `X-Request-ID` / IP pass through unchanged |
+| `test_invalid_forwarded_for_uses_verified_peer` | Malformed XFF leaves the trusted peer's address on a successful PATCH |
+| `test_invalid_socket_peer_persists_null` | Invalid socket address leaves a NULL IP in the stored audit row even with a valid forwarded address |
+| `test_valid_request_id_and_ip_are_preserved` | Valid request ID and client address survive two trusted proxies and an ignored prefix |
 | `test_invalid_context_is_dropped_before_insert` | Overlong request ID, garbage IP, and long user agent are sanitized without a retry |
 | `test_invalid_context_succeeds_inside_atomic_block` | Sanitized insert succeeds inside `transaction.atomic()` (no `TransactionManagementError`) |
 | `test_overlong_display_fields_are_truncated` | Overlong `actor_display` / `summary` / `target_display` / `correlation_id` are capped to column limits |
@@ -1082,20 +1083,12 @@ create-only):
 
 ### Backend — client-IP and proxy trust boundary
 
-Client-IP coverage lives in `backend/config/test_client_ip.py`:
-`ClientIpHelperTests` (10 tests) covers zero/one/two-hop selection, missing
-headers, short chains, malformed, empty, IPv6, and scoped addresses, plus the
-fail-closed `REMOTE_ADDR` fallback when the setting is missing;
-`ClientIpThrottleAgreementTests` (3) checks `client_ip()` agrees with DRF's
-`SimpleRateThrottle.get_ident()` at 0, 1, and 2 hops from the single
-`REST_FRAMEWORK["NUM_PROXIES"]` setting; `AuditMiddlewareIpTests` (2) checks
-middleware propagation; `AuditIpPersistenceTests` (1) checks
-malformed-address persistence as NULL. `ForwardedForThrottleTests` in
-`backend/accounts/test_throttling.py` (3) covers production zero-hop wiring
-and forwarded-header throttle buckets. `ProxyTrustBoundaryTests` in
-`backend/config/test_proxy_trust_boundary.py` (10) checks deployment
-configuration invariants, including the Helm schema constraint on
-`backend.numProxies`.
+`ClientIpTests` (7) in `backend/config/test_client_ip.py` covers helper,
+audit and DRF agreement for direct, one-hop, two-hop, malformed, scoped,
+IPv6 and mapped addresses, plus invalid trust settings. `ForwardedForThrottleTests`
+in `backend/accounts/test_throttling.py` (5) exercises actual login buckets.
+`ProxyTrustBoundaryTests` in `backend/config/test_proxy_trust_boundary.py` (10)
+checks deployment invariants, including the Helm defaults and count schema.
 
 ### Frontend
 

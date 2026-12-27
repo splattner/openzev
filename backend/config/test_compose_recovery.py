@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import yaml
 from django.test import TestCase, override_settings
+from testing.helpers import trusted_proxies
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # File: the service answering API requests and the port its probe must use.
@@ -53,7 +54,6 @@ class ComposeRecoveryTests(TestCase):
     @patch.dict(os.environ, FEATURE_ZEV_SELF_REGISTRATION_ENABLED="false")
     @override_settings(
         DEBUG=False, ALLOWED_HOSTS=["zev.example.ch"], SECURE_SSL_REDIRECT=True,
-        SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"),
     )
     def test_probe_gets_a_database_backed_answer_in_production(self):
         for name, (_, port) in STACKS.items():
@@ -62,7 +62,10 @@ class ComposeRecoveryTests(TestCase):
                 self.assertEqual(code, 0)
                 self.assertEqual(connect.call_args.args, ("127.0.0.1", port))
                 args, kwargs = connect.return_value.request.call_args
-                with self.assertNumQueries(1):
+                if port == 8080:
+                    # The bundled nginx appends the loopback probe's actual peer.
+                    kwargs["headers"]["X-Forwarded-For"] += ", 127.0.0.1"
+                with trusted_proxies(2, "127.0.0.1"), self.assertNumQueries(1):
                     response = self.client_class().generic(*args, **kwargs)
                 self.assertEqual(response.status_code, 200)
 

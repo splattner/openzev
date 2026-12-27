@@ -1088,15 +1088,17 @@ budget is refused with `429 Too Many Requests` before the view body runs.
 The test settings (`config/settings_test.py`) disable all scopes so the rest of the
 suite is not throttled.
 
-Limits are keyed by DRF's `SimpleRateThrottle.get_ident()` through `NUM_PROXIES` retained proxy-added `X-Forwarded-For` addresses. The audit log records the same hop via `config.client_ip.client_ip`, storing invalid or empty values as `NULL` for inet safety instead of DRF's raw-string bucket. The shipped nginx configurations overwrite `X-Forwarded-For`; with `NUM_PROXIES=1`, an outer proxy's address is therefore the attributed identity. Preserving the original client address requires a deliberately sanitized, append-preserving proxy chain and a matching hop count. Production Compose publishes the frontend only on loopback so the forwarded scheme cannot be supplied by a remote direct client. Operator guidance is canonical in `charts/openzev/README.md` ("Reverse proxies and NUM_PROXIES").
+For per-IP limits, DRF's `get_ident()` reads only `REMOTE_ADDR`
+(`REST_FRAMEWORK["NUM_PROXIES"] = 0`). `TrustedProxyMiddleware` normalizes it
+for DRF, audit and `config.client_ip.client_ip(request)`. The deployment
+setting `NUM_PROXIES` defaults to zero. Positive counts require explicit
+`TRUSTED_PROXY_CIDRS`. Production Compose uses two trusted proxies, the TLS
+edge and bundled nginx. Helm and development default to zero.
 
-Shipped values: default `0`; production-like and fullstack compose set `1` behind overwriting nginx; dev compose keeps `0`; Helm `backend.numProxies` defaults to `0` on the backend deployment only.
-
-A positive `NUM_PROXIES` also enables Django's forwarded HTTPS detection.
-Gunicorn's independent scheme inference is disabled in `backend/gunicorn.conf.py`,
-so even loopback requests cannot bypass disabled Django proxy trust.
-Transport defaults, deployment trust boundaries and log handling are detailed
-in [the production hardening spec](2026-09-production-hardening.md#2-transport-settings-and-proxy-trust).
+Only a complete trusted chain can set the private HTTPS marker for Django.
+Gunicorn's independent scheme inference is disabled. See
+[production hardening](2026-09-production-hardening.md#2-transport-settings-and-proxy-trust)
+for address selection, invalid input and deployment requirements.
 
 ---
 
@@ -2443,9 +2445,9 @@ functions and count each parametrized case separately.
 | `test_registration_concurrency.py` | — (3 functions) | 7 cases | PostgreSQL cancellation/verification/resend row-lock ordering; SMTP outside transactions; transitions during delivery; late cleanup preserves newer links |
 | `test_cookie_oauth.py` | — (8 module-level test functions) | 8 | Refresh/logout cookie handling; token exchange sets cookies, consumes codes, and stamps `last_login` |
 | `test_impersonation.py` | 6 | 38 | Permissions, audit, cookie round-trip, stop-impersonation; parked identity binding before rotation, unavailable accounts during refresh, and invalid refresh ending only the browser session; credential issuers (API key, TOTP, recovery codes, passkey, OAuth link, password change) refused while impersonating over bearer *and* cookie sessions with nothing written and a `DENIED` `auth.impersonation.refused` event, reads and `PATCH /auth/me/` unaffected, key revocation, refresh, logout and stop allowed |
-| `test_throttling.py` | 4 | 15 | Per-IP 429 boundaries for all six public auth write endpoints; budgets are independent; production settings wiring and spoofed `X-Forwarded-For` regression coverage; headers neither evade the login bucket without a trusted proxy nor escape the right-most-entry bucket with one trusted hop |
+| `test_throttling.py` | 4 | 17 | Auth and upload limits, MCP fan-out, zero-hop wiring and login bucket isolation for direct clients, one and two proxies, IPv6 aliases, mapped IPv4, spoofed prefixes and malformed forwarding |
 
-**`config/test_settings_guards.py`** (5 classes and 1 parameterized function, 35 cases):
+**`config/test_settings_guards.py`** (5 classes and 1 parameterized function, 36 cases):
 
 | Class or function | Cases | Description |
 |---|---:|---|
@@ -2453,12 +2455,12 @@ functions and count each parametrized case separately.
 | `ValidateSecretKeyTests` | 4 | Rejects empty and placeholder production keys while allowing them in development |
 | `ProductionHostsCheckTests` | 11 | Rejects unsafe hosts and frontend origins; accepts a complete production configuration; preserves distinct system-check IDs |
 | `ProductionConfigurationCheckTests` / `SeedDemoGuardTests` | 7 | Rejects empty/insecure CSRF origins, console or incomplete SMTP mail, and empty WebAuthn settings; refuses demo seeding in production |
-| `ProxySettingsTests` | 2 | Isolated settings imports ignore forwarded HTTPS with `NUM_PROXIES=0` and trust it with `NUM_PROXIES=1` |
+| `ProxySettingsTests` | 3 | Isolated settings imports check private HTTPS marker configuration, zero DRF hops and the required proxy allowlist |
 
-**`config/test_transport_behavior.py`** (`TransportBehaviorTests`, 5 tests):
-HTTP redirects, trusted forwarded HTTPS with HSTS, spoofed forwarded HTTPS,
-and actual Gunicorn parsing into Django security middleware with disabled
-proxy trust and conflicting legacy scheme headers.
+**`config/test_transport_behavior.py`** (`TransportBehaviorTests`, 7 tests)
+covers HTTP redirects, native TLS, trusted forwarded HTTPS with HSTS, incomplete
+and untrusted chains, ambiguous schemes and real Gunicorn parsing with legacy
+scheme headers.
 
 **`zev/tests.py`** (33 test classes)
 

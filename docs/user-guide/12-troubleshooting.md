@@ -122,21 +122,21 @@ limit together, openZEV may be counting their requests against a proxy's address
 
 As a platform admin, compare `ip_address` on recent `auth.login` events
 from different networks in the [audit API](14-admin-console.md#audit-logs).
-An invalid address appears as `null`. Check which `X-Forwarded-For` entries
-reach the backend and how many it trusts (`NUM_PROXIES`).
+A proxy address means the client address may be missing or unverified.
+An invalid connection address appears as `null`.
 
-- **Direct connections** use `0` by default. Keep it at `0` if clients can
-  reach the backend directly or you cannot trust the proxy.
-- **Production Compose** uses `1`, the rightmost address. Bundled nginx
-  replaces the header with its peer's address. With a TLS proxy in front,
-  that is the proxy's address. Increasing the count cannot recover a
-  discarded client address.
+- **Direct connections** use `NUM_PROXIES=0` and ignore forwarded headers.
+- **Production Compose** uses `2`. Check [both proxy addresses](01-getting-started.md#4-put-https-in-front-of-it)
+  in `TRUSTED_PROXY_CIDRS`, especially after recreating a network. Include
+  loopback for health checks. Confirm that the TLS proxy replaces
+  `X-Forwarded-For` with a plain client IP and sets a single
+  `X-Forwarded-Proto: https` on HTTPS requests. An incomplete or untrusted
+  path can also cause repeated redirects.
+- **Kubernetes** usually needs one trusted ingress. Review the
+  [proxy configuration](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
+  before changing the count or the allowed addresses.
 
-For custom deployments, count only trusted addresses from the right.
-A positive count also enables trust in `X-Forwarded-Proto`. Restrict
-backend access to trusted proxies and follow the
-[proxy configuration guide](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
-before changing the count. Keep rate limits in place.
+Keep rate limits enabled and avoid logging raw headers.
 
 ## Data Import & Metering
 

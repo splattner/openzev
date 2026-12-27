@@ -440,36 +440,49 @@ origins are public HTTPS.
 
 ### Reverse proxies and NUM_PROXIES
 
-`backend.numProxies` is the number of proxy-added addresses retained in
-`X-Forwarded-For` for per-IP rate limits and audit identity. A positive value
-also enables Django's `X-Forwarded-Proto` HTTPS detection. Set `0` unless the
-backend is reachable only through a proxy that sanitizes the selected entry
-and scheme. A value that is too low groups clients into one bucket; a value
-that is too high can let clients evade per-IP limits.
+Keep the defaults (`backend.numProxies: 0`, `backend.trustedProxyCidrs: []`)
+for direct clients. The backend then uses the socket peer and ignores forwarded
+identity and scheme. Older zero-hop releases can reuse values without a
+`trustedProxyCidrs` key. The chart checks list structure, allowed characters
+and prefix bounds (1–128). Django validates the IP family and network at startup.
+
+Only enable forwarding on a private path with a consistent
+number of proxies. Restrict backend access to the ingress using network policy.
+The chart does not apply this restriction by default.
+
+For an ingress terminating TLS and routing `/api` directly to the backend,
+replace the example with the source IP or dedicated range seen by the backend.
 
 ```yaml
 backend:
-  numProxies: 1  # ingress must overwrite XFF or append the actual client address
+  numProxies: 1
+  trustedProxyCidrs: ["192.0.2.10"]
 ```
 
-Count addresses retained after the last overwriting proxy, not simply the
-number of proxies. The shipped nginx configurations overwrite the header, so
-their backend uses `1` even if another proxy precedes nginx (in that case the
-identity is that upstream proxy). To preserve client identities through more
-hops, the edge must sanitize the header and subsequent trusted proxies must
-append their peer addresses. Restrict backend access to those proxies before
-enabling header trust; the chart does not enforce that network restriction.
-The chart validates `backend.numProxies` (`values.schema.json`): it must be
-an integer `>= 0` — empty, null, negative, and fractional values are rejected
-at install/upgrade time instead of crashing the backend on startup.
-Workers do not serve HTTP and do not need this setting.
+- The public edge must **replace** incoming `X-Forwarded-For` with the
+  client IP (no port or zone) and `X-Forwarded-Proto` with the external
+  scheme. Preserve `Host` and `Authorization`. Keep headers out of access logs.
+- Each additional internal proxy must append its actual peer to
+  `X-Forwarded-For` and preserve one scheme. For example, with a TLS load
+  balancer in front of an appending ingress, use `2` and list both proxy
+  sources. Keep the count equal to the number of addresses retained.
+  Compose uses the same two-hop model with [bundled nginx](../../docs/user-guide/01-getting-started.md#4-put-https-in-front-of-it).
+- Only list addresses reserved for these proxies. Never trust all pods, a
+  shared NAT, or untrusted callers that share a proxy's source IP. When the
+  platform hides source addresses, isolate the path before enabling trust.
 
-The backend connection from an ingress uses HTTP. Before enabling
-`backend.secureSslRedirect`, configure HTTPS at the ingress, make it overwrite
-`X-Forwarded-Proto` with the external scheme, and set `backend.numProxies`
-accordingly. Otherwise HTTPS requests can loop through redirects. Keep
-`backend.hstsSeconds: 0` until the public HTTPS origin works; the default
-`31536000` tells browsers to require HTTPS for one year after a secure response.
+Django checks each sender from right to left, starting at the socket peer.
+On missing, malformed or untrusted forwarding it stops at the last verified
+address for audit and rate limits. It accepts forwarded HTTPS only after a
+complete chain and a single `https` value. Incorrect settings can cause
+redirect loops. Keep `backend.hstsSeconds: 0` until public HTTPS works.
+The default `31536000` commits browsers to HTTPS for one year.
+
+**Upgrade the chart, values and backend together.** A positive count requires
+a nonempty list, rendered as comma-separated `TRUSTED_PROXY_CIDRS` on the
+backend only. Django rejects malformed networks, scoped addresses and /0.
+Recheck the addresses after network changes. To roll back, restore the
+previous chart, image and values together.
 
 ## Email configuration
 
@@ -551,6 +564,7 @@ backend:
   csrfTrustedOrigins: "https://openzev.example.com"
   # See "Reverse proxies and NUM_PROXIES" above.
   numProxies: 1
+  trustedProxyCidrs: ["192.0.2.10"]  # replace with the ingress source
   secureSslRedirect: true
   hstsSeconds: 31536000
 

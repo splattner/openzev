@@ -1,8 +1,7 @@
 """Pin the proxy trust boundary across delivery modes.
 
-The shipped protection is the combination of a backend reachable only through
-an overwriting proxy, loopback-bound production Compose entry points, and a
-matching ``NUM_PROXIES`` value.
+Production Compose retains the edge address as well as the client. Only
+the operator can specify the actual trusted proxy addresses.
 """
 
 import json
@@ -32,24 +31,26 @@ class ProxyTrustBoundaryTests(SimpleTestCase):
         self.assertEqual(fullstack["services"]["app"]["ports"], ["127.0.0.1:8080:8080"])
         self.assertNotIn("ports", standard["services"]["backend"])
 
-    def test_production_compose_keeps_one_trusted_hop(self):
+    def test_production_compose_keeps_both_trusted_hops(self):
         standard = load_yaml("docker-compose.yml")
         fullstack = load_yaml("docker-compose.fullstack.yml")
 
-        self.assertEqual(standard["services"]["backend"]["environment"]["NUM_PROXIES"], 1)
-        self.assertEqual(fullstack["services"]["app"]["environment"]["NUM_PROXIES"], 1)
+        self.assertEqual(standard["services"]["backend"]["environment"]["NUM_PROXIES"], 2)
+        self.assertEqual(fullstack["services"]["app"]["environment"]["NUM_PROXIES"], 2)
+        self.assertIn("TRUSTED_PROXY_CIDRS=\n", read("backend/.env.production.example"))
 
     def test_fullstack_does_not_override_operator_cors(self):
         fullstack = load_yaml("docker-compose.fullstack.yml")
 
         self.assertNotIn("CORS_ALLOWED_ORIGINS", fullstack["services"]["app"]["environment"])
 
-    def test_nginx_configs_overwrite_xff(self):
+    def test_nginx_configs_append_their_peer_and_filter_scheme(self):
         for name in ("frontend/nginx.compose.conf", "docker/fullstack-nginx.conf"):
             nginx = read(name)
             with self.subTest(config=name):
-                self.assertIn("proxy_set_header X-Forwarded-For $remote_addr;", nginx)
-                self.assertNotIn("$proxy_add_x_forwarded_for", nginx)
+                self.assertIn("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;", nginx)
+                self.assertIn("proxy_set_header X-Forwarded-Proto $forwarded_scheme;", nginx)
+                self.assertIn("default  $scheme;", nginx)
 
     def test_dev_compose_keeps_zero_trusted_hops(self):
         compose = load_yaml("docker-compose.dev.yml")
@@ -80,7 +81,7 @@ class ProxyTrustBoundaryTests(SimpleTestCase):
     def test_release_compose_matches_fullstack_trust_boundary(self):
         services = load_yaml("deploy/docker-compose.yml")["services"]
         self.assertEqual(services["app"]["ports"], ["127.0.0.1:8080:8080"])
-        self.assertEqual(services["app"]["environment"]["NUM_PROXIES"], 1)
+        self.assertEqual(services["app"]["environment"]["NUM_PROXIES"], 2)
         for name, service in services.items():
             if name != "app":
                 self.assertNotIn("ports", service)
@@ -91,6 +92,7 @@ class ProxyTrustBoundaryTests(SimpleTestCase):
         backend = read("charts/openzev/templates/backend-deployment.yaml")
 
         self.assertEqual(values["backend"]["numProxies"], 0)
+        self.assertEqual(values["backend"]["trustedProxyCidrs"], [])
         self.assertNotIn("NUM_PROXIES", worker)
         self.assertNotIn("NUM_PROXIES", read("charts/openzev/templates/_helpers.tpl"))
         self.assertIn("NUM_PROXIES", backend)

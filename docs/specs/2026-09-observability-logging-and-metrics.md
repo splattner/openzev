@@ -74,7 +74,7 @@ stderr per handler, without referencing the original record.
 
 ## 5. HTTP boundary
 
-Run `AuditRequestContextMiddleware` immediately inside the
+Run `AuditRequestContextMiddleware` after proxy validation, inside the
 [response cache middleware](2026-09-production-hardening.md#http-response-caching)
 and before `SecurityMiddleware`. Keep generated UUIDs. Fingerprint
 every accepted `X-Request-ID`, including UUIDs, using `sha256-` followed by

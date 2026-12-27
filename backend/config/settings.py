@@ -7,6 +7,7 @@ import environ
 from celery.schedules import crontab
 from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
+from config.client_ip import trusted_proxy_networks
 from config.logging import logging_config
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -87,6 +88,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     # Outermost so short-circuit responses, redirects and errors are covered too.
     "config.http.private_response_cache",
+    "config.client_ip.TrustedProxyMiddleware",
     "audit.middleware.AuditRequestContextMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
@@ -100,12 +102,13 @@ MIDDLEWARE = [
 ]
 
 # ── Proxy and browser transport hardening ─────────────────────────────────────
-# Trust X-Forwarded-Proto only when proxies are explicitly configured.
+# Only TrustedProxyMiddleware can set this non-HTTP key after checking every hop.
 NUM_PROXIES = env.int("NUM_PROXIES", default=0)
 if NUM_PROXIES < 0:
     raise ImproperlyConfigured("NUM_PROXIES must be >= 0.")
+TRUSTED_PROXY_CIDRS = trusted_proxy_networks(env("TRUSTED_PROXY_CIDRS", default=""), NUM_PROXIES)
 if NUM_PROXIES > 0:
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_PROXY_SSL_HEADER = ("openzev.forwarded_proto", "https")
 SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=not DEBUG)
 SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=0 if DEBUG else 31536000)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=False)
@@ -209,6 +212,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # ── Django REST Framework ─────────────────────────────────────────────────────
 REST_FRAMEWORK = {
+    # TrustedProxyMiddleware has already normalized REMOTE_ADDR.
+    "NUM_PROXIES": 0,
     "EXCEPTION_HANDLER": "config.api_errors.api_exception_handler",
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "accounts.authentication.CookieJWTAuthentication",
@@ -267,12 +272,6 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 50,
 }
-
-# Trusted X-Forwarded-For hops (0 = REMOTE_ADDR only). See
-# charts/openzev/README.md ("Reverse proxies and NUM_PROXIES").
-# Both DRF throttling and config.client_ip read the REST_FRAMEWORK key below
-# (single source of truth); the top-level name keeps the env var discoverable.
-REST_FRAMEWORK["NUM_PROXIES"] = NUM_PROXIES
 
 # ── Upload hardening volume caps ──────────────────────────────────────────────
 # Rationale: docs/specs/2026-03-metering-import-and-quality.md §4.4.

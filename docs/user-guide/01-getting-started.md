@@ -111,6 +111,7 @@ Fill in every value. The examples below assume the instance is reached at
 | `API_DOCS_ENABLED` | `False` | Keeps Swagger UI and ReDoc off. Turning them on is **potentially unsafe**: both pages run the latest scripts from a public CDN, which could act as any signed-in user who opens them. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Bare hostname(s), comma-separated, no scheme or port |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Full public origin — set it even though CORS stays empty |
+| `TRUSTED_PROXY_CIDRS` | See [step 4](#4-put-https-in-front-of-it) | Required for Compose. List only the actual proxy addresses and loopback. |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Leave empty: nginx serves the UI and the API from the same origin |
 | `FRONTEND_URL` | `https://zev.example.ch` | Used for links in emails and for redirects |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | your SMTP account | Needed for invitations, password resets and invoice emails — see [Email Configuration](10-email-configuration.md) |
@@ -306,9 +307,33 @@ only send them over HTTPS — and the production template redirects HTTP to
 HTTPS (`SECURE_SSL_REDIRECT=True`). A public instance therefore needs TLS
 termination. A host-installed proxy reaches `http://127.0.0.1:8080`; a
 containerized proxy reaches `app:8080` on a private container network, with
-the application's host port publication removed. Only trusted proxies may
-reach this nginx endpoint: they must overwrite `X-Forwarded-Proto` with the
-external scheme (`https` for HTTPS requests), or redirects can loop.
+the application's host port publication removed. For the split build use
+`frontend:8080`. Restrict access to this port to the TLS proxy. It must
+replace incoming `X-Forwarded-For` with the connecting client's IP (no port)
+and `X-Forwarded-Proto` with the external scheme (`https` for HTTPS).
+Forward `Host` and `Authorization` unchanged.
+
+**Set `TRUSTED_PROXY_CIDRS` before starting Compose.** All production
+stacks set `NUM_PROXIES=2`. Bundled nginx appends its peer to the client
+address. openZEV checks both proxies before using the client IP for audit
+and rate limits or accepting forwarded HTTPS. Use comma-separated IPs or
+dedicated proxy CIDRs. Include `127.0.0.1` for the local health check and
+fullstack nginx. The following addresses are examples.
+
+| Deployment | Example `TRUSTED_PROXY_CIDRS` |
+|---|---|
+| Release or source fullstack, host proxy reaching nginx as bridge gateway `172.20.0.1` | `127.0.0.1,172.20.0.1` |
+| Fullstack, private TLS proxy container at `172.21.0.5` | `127.0.0.1,172.21.0.5` |
+| Split source build with the host proxy above and frontend nginx at `172.20.0.5` | `127.0.0.1,172.20.0.1,172.20.0.5` |
+
+Check the gateway and container addresses with `docker network inspect`
+on the relevant network. Reserve stable addresses and verify which source
+each receiver actually sees. A host proxy can appear as the bridge gateway.
+Trust that address only on a dedicated host where no untrusted process can
+reach the port through it. Otherwise isolate the proxy on a private network.
+Never trust the whole shared network. A missing list stops startup. A wrong
+address or missing header can cause an HTTPS redirect loop.
+
 Open the app at the public `https://` URL. Only an explicitly isolated local
 smoke test should set `SECURE_SSL_REDIRECT=False`.
 
@@ -360,12 +385,12 @@ and resolver names from your Traefik setup, and `zev.example.ch` with your
 domain. On older Compose versions, delete the `ports` line and remove the
 `127.0.0.1:8080:8080` mapping from `docker-compose.yml` by hand.
 
-The shipped nginx sanitizes `X-Forwarded-For` and the production stack keeps
-`NUM_PROXIES=1`. The outer TLS terminator is therefore part of the trust
-boundary: users share its audit address and per-IP throttle bucket. Increasing
-`NUM_PROXIES` cannot recover client addresses that nginx discarded; see the
+Keep Traefik's `forwardedHeaders.insecure` off and exclude untrusted
+sources from `forwardedHeaders.trustedIPs`. After setup, compare recent
+`auth.login` audit addresses for sign-ins from two different networks.
+A shared public IP still shares a rate limit. See the
 [proxy reference](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
-before changing this topology.
+for custom chains.
 
 Preserve openZEV's `Cache-Control: private, no-store` header. If your proxy or
 CDN caches responses, bypass the cache for the API (`/api/`), the optional
@@ -390,6 +415,12 @@ Before upgrading, check [outbound proxy settings](#outbound-proxies) and
 retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back).
 If you use a shared HTTP cache, enable the [cache bypass rules](#4-put-https-in-front-of-it)
 before starting the upgrade.
+
+**Upgrading from one-hop Compose:** configure [both trusted proxies](#4-put-https-in-front-of-it)
+and set `NUM_PROXIES=2` in the environment file. Replace the Compose file and
+images together. Changing only the image tag leaves the old hop count and
+health check. Restore the previous file, images and environment together
+to roll back. Existing audit entries retain their original addresses.
 
 **Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
@@ -514,7 +545,7 @@ Things that differ from a plain Linux server:
   to `http://localhost:8080`. Set `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`,
   `FRONTEND_URL` and the passkey settings in `.env` to that address as in
   step 2, and forward the name and ports from your router. Configure the proxy
-  to send `X-Forwarded-Proto: https` for HTTPS requests, as required by
+  to replace both forwarded headers and set the trusted addresses as in
   [step 4](#4-put-https-in-front-of-it).
 - **Restarts.** The project uses the same
   [restart settings](#restarts-and-health) as on any other server. After a NAS
@@ -605,7 +636,7 @@ Helm upgrade is insufficient.
 
 The ingress needs TLS for the same reason as above (`Secure` cookies), and the
 backend runs the same configuration check on start. For every chart value,
-including TLS, existing secrets and `NUM_PROXIES` behind an ingress, see the
+including TLS, existing secrets, `backend.numProxies` and `backend.trustedProxyCidrs`, see the
 [chart README](../../charts/openzev/README.md).
 
 To enable [private Prometheus metrics](#private-prometheus-metrics), use

@@ -247,11 +247,15 @@ class ForwardedForThrottleTests(TestCase):
         )
 
     def test_configured_zero_hops_prevents_header_spoofing(self):
-        # Load the real environment-to-DRF wiring: overriding NUM_PROXIES in
-        # REST_FRAMEWORK here would hide a regression in settings.py itself.
+        # Load the real environment-to-middleware and DRF wiring.
         with mock.patch.dict(os.environ, {"NUM_PROXIES": "0"}):
             configured = runpy.run_path(production_settings.__file__)
-        with override_settings(REST_FRAMEWORK=configured["REST_FRAMEWORK"]):
+        with override_settings(
+            NUM_PROXIES=configured["NUM_PROXIES"],
+            TRUSTED_PROXY_CIDRS=configured["TRUSTED_PROXY_CIDRS"],
+            SECURE_PROXY_SSL_HEADER=configured.get("SECURE_PROXY_SSL_HEADER"),
+            REST_FRAMEWORK=configured["REST_FRAMEWORK"],
+        ):
             responses = [
                 self._login(
                     REMOTE_ADDR="192.0.2.10", HTTP_X_FORWARDED_FOR=f"198.51.100.{i}"
@@ -282,8 +286,34 @@ class ForwardedForThrottleTests(TestCase):
                 REMOTE_ADDR="10.0.0.1", HTTP_X_FORWARDED_FOR="192.0.2.123, 203.0.113.7"
             )
             self.assertEqual(response.status_code, 429)
-            # With one trusted hop DRF selects the right-most entry.
+            # With one trusted hop the middleware selects the right-most entry.
             response = self._login(
                 REMOTE_ADDR="10.0.0.1", HTTP_X_FORWARDED_FOR="192.0.2.1, 203.0.113.8"
             )
             self.assertNotEqual(response.status_code, 429)
+
+    def test_two_proxies_keep_clients_separate_and_ignore_untrusted_prefixes(self):
+        with trusted_proxies(2):
+            for address, alias, other in (
+                ("2001:db8::1", "2001:DB8:0::1", "2001:db8::2"),
+                ("192.0.2.1", "::ffff:192.0.2.1", "192.0.2.2"),
+            ):
+                with self.subTest(address=address):
+                    statuses = [
+                        self._login(HTTP_X_FORWARDED_FOR=f"{client}, 10.0.0.1").status_code
+                        for client in (address, alias, f"203.0.113.9, {address}", other)
+                    ]
+                    self.assertEqual(statuses, [401, 401, 429, 401])
+
+    def test_invalid_headers_and_direct_peers_cannot_rotate_buckets(self):
+        with trusted_proxies(2):
+            for peer, values in (
+                ("127.0.0.1", ("bad", "other", "fe80::1%eth0")),
+                ("192.0.2.1", ("203.0.113.1", "203.0.113.2", "203.0.113.3")),
+            ):
+                with self.subTest(peer=peer):
+                    statuses = [
+                        self._login(REMOTE_ADDR=peer, HTTP_X_FORWARDED_FOR=f"{value}, 10.0.0.1").status_code
+                        for value in values
+                    ]
+                    self.assertEqual(statuses, [401, 401, 429])

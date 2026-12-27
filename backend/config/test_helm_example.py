@@ -11,6 +11,7 @@ import yaml
 from django.core.management import call_command
 from django.test import SimpleTestCase, override_settings
 
+from config.client_ip import trusted_proxy_networks
 from config.settings import validate_secret_key
 
 README = Path(__file__).resolve().parents[2] / "charts" / "openzev" / "README.md"
@@ -100,5 +101,6 @@ class HelmExampleValuesTests(SimpleTestCase):
     def test_example_enables_trusted_https_transport(self):
         backend = _example_values().get("backend") or {}
         self.assertEqual(backend.get("numProxies"), 1)
+        self.assertTrue(trusted_proxy_networks(",".join(backend["trustedProxyCidrs"]), backend["numProxies"]))
         self.assertIs(backend.get("secureSslRedirect"), True)
         self.assertEqual(backend.get("hstsSeconds"), 31536000)

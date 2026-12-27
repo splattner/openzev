@@ -122,21 +122,22 @@ in Sekunden. Erreichen Personen aus verschiedenen Netzen gleichzeitig das Limit,
 Anfragen möglicherweise gegen eine Proxy-Adresse.
 
 Vergleichen Sie als Plattform-Admin `ip_address` in neueren `auth.login`-Ereignissen aus
-verschiedenen Netzen in der [Audit-API](14-admin-console.md#audit-logs). Eine ungültige Adresse
-erscheint als `null`. Prüfen Sie, welche `X-Forwarded-For`-Einträge das Backend erreichen und wie
-vielen es vertraut (`NUM_PROXIES`).
+verschiedenen Netzen in der [Audit-API](14-admin-console.md#audit-logs). Erscheint
+dort eine Proxy-Adresse, fehlt möglicherweise die Client-Adresse oder sie konnte nicht
+geprüft werden. Eine ungültige Verbindungsadresse erscheint als `null`.
 
-- **Direkte Verbindungen** nutzen standardmässig `0`. Belassen Sie `0`, wenn Clients das Backend
-  direkt erreichen können oder Sie dem Proxy nicht vertrauen.
-- **Produktiv-Compose** nutzt `1`, die äusserste rechte Adresse. Das mitgelieferte nginx ersetzt den
-  Header durch die Adresse seines Peers. Mit einem vorgeschalteten TLS-Proxy ist das die
-  Proxy-Adresse. Ein Erhöhen des Werts kann verworfene Client-Adressen nicht wiederherstellen.
+- **Direkte Verbindungen** verwenden `NUM_PROXIES=0` und ignorieren weitergeleitete Header.
+- **Produktiv-Compose** verwendet `2`. Prüfen Sie [beide Proxy-Adressen](01-getting-started.md#4-https-vorschalten)
+  in `TRUSTED_PROXY_CIDRS`, besonders nach dem Neuerstellen eines Netzwerks. Nehmen Sie
+  Loopback für die Zustandsprüfung auf. Prüfen Sie, ob der TLS-Proxy `X-Forwarded-For`
+  mit der reinen Client-IP überschreibt und bei HTTPS genau einmal
+  `X-Forwarded-Proto: https` setzt. Eine unvollständige oder nicht vertrauenswürdige
+  Kette kann auch wiederholte Weiterleitungen verursachen.
+- **Kubernetes** benötigt meist einen vertrauenswürdigen Ingress. Prüfen Sie die
+  [Proxy-Konfiguration](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies),
+  bevor Sie die Anzahl oder die erlaubten Adressen ändern.
 
-Zählen Sie bei eigenen Deployments nur vertrauenswürdige Adressen von rechts. Ein positiver Wert
-aktiviert zudem das Vertrauen in `X-Forwarded-Proto`. Beschränken Sie den Backend-Zugriff auf
-vertrauenswürdige Proxys und folgen Sie dem
-[Proxy-Konfigurationsleitfaden](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies),
-bevor Sie die Zahl ändern. Behalten Sie Ratenbegrenzungen bei.
+Lassen Sie die Ratenlimits aktiviert und protokollieren Sie keine unverarbeiteten Header.
 
 ## Datenimport & Messung
 

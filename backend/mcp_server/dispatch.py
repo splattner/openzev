@@ -78,7 +78,7 @@ def _build_request(outer_request, path: str, params: dict | None) -> HttpRequest
         "HTTP_X_REQUEST_ID",
         "HTTP_HOST",
         "HTTP_X_FORWARDED_HOST",
-        "HTTP_X_FORWARDED_PROTO",
+        "openzev.forwarded_proto",
         "HTTP_X_FORWARDED_PORT",
         "SERVER_NAME",
         "SERVER_PORT",

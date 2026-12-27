@@ -108,6 +108,7 @@ Füllen Sie jeden Wert aus. Die Beispiele unten gehen davon aus, dass die Instan
 | `API_DOCS_ENABLED` | `False` | Lässt Swagger UI und ReDoc deaktiviert. Das Einschalten ist **potenziell unsicher**: Beide Seiten laden die neuesten Skripte von einem öffentlichen CDN, die im Kontext jeder angemeldeten Person agieren könnten, die sie öffnet. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Reine Hostnamen, kommagetrennt, ohne Protokoll oder Port |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Vollständige öffentliche Origin — auch dann setzen, wenn CORS leer bleibt |
+| `TRUSTED_PROXY_CIDRS` | Siehe [Schritt 4](#4-https-vorschalten) | Für Compose erforderlich. Nur die tatsächlichen Proxy-Adressen und Loopback eintragen. |
 | `CORS_ALLOWED_ORIGINS` | *(leer)* | Leer lassen: nginx liefert Oberfläche und API von derselben Origin aus |
 | `FRONTEND_URL` | `https://zev.example.ch` | Wird für Links in E-Mails und für Weiterleitungen verwendet |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | Ihr SMTP-Konto | Erforderlich für Einladungen, Passwort-Zurücksetzungen und Rechnungs-E-Mails — siehe [E-Mail-Konfiguration](10-email-configuration.md) |
@@ -303,10 +304,36 @@ Bei `DEBUG=False` sind die Login- und CSRF-Cookies mit `Secure` markiert, sodass
 über HTTPS senden — und die Produktivvorlage leitet HTTP auf HTTPS um (`SECURE_SSL_REDIRECT=True`).
 Eine öffentliche Instanz benötigt daher TLS-Terminierung. Ein auf dem Host installierter Proxy
 erreicht `http://127.0.0.1:8080`; ein containerisierter Proxy erreicht `app:8080` in einem privaten
-Container-Netzwerk, wobei die Host-Port-Veröffentlichung der Anwendung entfernt wird. Nur
-vertrauenswürdige Proxys dürfen diesen nginx-Endpunkt erreichen: Sie müssen `X-Forwarded-Proto` mit
-dem externen Schema (`https` bei HTTPS-Anfragen) überschreiben, sonst können Weiterleitungsschleifen
-entstehen. Öffnen Sie die App über die öffentliche `https://`-URL. Nur für einen explizit isolierten
+Container-Netzwerk ohne veröffentlichten Host-Port. Bei getrennten Containern verwenden Sie
+`frontend:8080`. Beschränken Sie den Zugriff auf diesen Port auf den TLS-Proxy. Er muss
+`X-Forwarded-For` mit der IP-Adresse des anfragenden Clients (ohne Port) und
+`X-Forwarded-Proto` mit dem externen Schema (`https` bei HTTPS) überschreiben.
+Leiten Sie `Host` und `Authorization` unverändert weiter.
+
+**Setzen Sie vor dem Start von Compose `TRUSTED_PROXY_CIDRS`.** Alle Produktiv-Stacks
+setzen `NUM_PROXIES=2`. Der mitgelieferte nginx hängt die Adresse der Gegenstelle
+an die Client-Adresse an. openZEV prüft beide Proxys, bevor es die Client-IP für
+Audit und Ratenlimits verwendet oder weitergeleitetes HTTPS akzeptiert. Trennen
+Sie die IP-Adressen oder exklusiven Proxy-Netze in CIDR-Schreibweise durch Kommas.
+Nehmen Sie `127.0.0.1` für die lokale Zustandsprüfung und den Fullstack-nginx auf.
+Die folgenden Adressen sind Beispiele.
+
+| Installation | Beispiel für `TRUSTED_PROXY_CIDRS` |
+|---|---|
+| Fullstack aus Release oder Quellcode, Host-Proxy erreicht nginx über das Bridge-Gateway `172.20.0.1` | `127.0.0.1,172.20.0.1` |
+| Fullstack, privater TLS-Proxy-Container mit IP `172.21.0.5` | `127.0.0.1,172.21.0.5` |
+| Getrennter Build aus Quellcode mit obigem Host-Proxy und Frontend-nginx unter `172.20.0.5` | `127.0.0.1,172.20.0.1,172.20.0.5` |
+
+Prüfen Sie Gateway und Container-Adressen mit `docker network inspect` für das jeweilige
+Netzwerk. Reservieren Sie feste Adressen und prüfen Sie, welche Quelladresse beim
+jeweiligen Empfänger ankommt. Ein Host-Proxy kann als Bridge-Gateway erscheinen.
+Vertrauen Sie dieser Adresse nur auf einem dedizierten Host, auf dem keine fremden
+Prozesse darüber auf den Port zugreifen können. Isolieren Sie den Proxy andernfalls
+in einem privaten Netzwerk. Vertrauen Sie nie dem gesamten gemeinsam genutzten Netz.
+Eine fehlende Liste verhindert den Start. Eine falsche Adresse oder ein fehlender
+Header kann eine HTTPS-Weiterleitungsschleife verursachen.
+
+Öffnen Sie die App über die öffentliche `https://`-URL. Nur für einen explizit isolierten
 lokalen Smoke-Test sollte `SECURE_SSL_REDIRECT=False` gesetzt werden.
 
 Setzen Sie zunächst `SECURE_HSTS_SECONDS=0`. Nachdem Sie die öffentliche HTTPS-Origin verifiziert
@@ -357,12 +384,12 @@ Resolver Ihres Traefik-Setups sowie `zev.example.ch` durch Ihre Domain. Bei ält
 Compose-Versionen löschen Sie die Zeile `ports` und entfernen die Zuordnung `127.0.0.1:8080:8080`
 von Hand aus `docker-compose.yml`.
 
-Das mitgelieferte nginx bereinigt `X-Forwarded-For` und der Produktiv-Stack behält `NUM_PROXIES=1`.
-Der äussere TLS-Terminator ist daher Teil der Vertrauensgrenze: Alle Benutzer teilen sich dessen
-Audit-Adresse und IP-basierten Ratenlimit-Bucket. Ein Erhöhen von `NUM_PROXIES` kann Client-Adressen
-nicht wiederherstellen, die nginx verworfen hat; siehe die
-[Proxy-Referenz](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies), bevor Sie diese
-Topologie ändern.
+Lassen Sie bei Traefik `forwardedHeaders.insecure` deaktiviert und schliessen Sie
+nicht vertrauenswürdige Quellen aus `forwardedHeaders.trustedIPs` aus. Vergleichen Sie
+nach der Einrichtung die Audit-Adressen aktueller `auth.login`-Ereignisse aus zwei
+verschiedenen Netzen. Wer eine öffentliche IP-Adresse teilt, teilt weiterhin das
+Ratenlimit. Eigene Proxy-Ketten beschreibt die
+[Proxy-Referenz](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies).
 
 Leiten Sie den HTTP-Header `Cache-Control: private, no-store` von openZEV unverändert weiter.
 Falls Ihr Proxy oder CDN Antworten zwischenspeichert, nehmen Sie die API (`/api/`), den optionalen
@@ -382,6 +409,14 @@ Dateien mit einem Hash im Namen unter `/assets/` können Sie weiterhin ein Jahr 
 Siehe [Erstes Admin-Konto anlegen](#erstes-admin-konto-anlegen) weiter unten.
 
 ### 6. Sicherungen und Updates
+
+**Upgrade von Compose mit einem Proxy-Schritt:** Konfigurieren Sie
+[beide vertrauenswürdigen Proxys](#4-https-vorschalten) und setzen Sie
+`NUM_PROXIES=2` in der Umgebungsdatei. Tauschen Sie Compose-Datei und Images
+gemeinsam aus. Wenn Sie nur das Image-Tag ändern, bleiben die alte Anzahl und die
+alte Zustandsprüfung erhalten. Stellen Sie bei einem Rollback die bisherige Datei,
+Images und Umgebung gemeinsam wieder her. Bestehende Audit-Einträge behalten
+ihre ursprünglichen Adressen.
 
 Prüfen Sie vor einem Upgrade die [Einstellungen für ausgehende Proxys](#ausgehende-proxys) und
 bewahren Sie eine
@@ -510,8 +545,8 @@ Was sich von einem normalen Linux-Server unterscheidet:
   Reverse Proxy** eine Regel von `https://zev.example.ch` (Port 443) auf `http://localhost:8080` an.
   Setzen Sie `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `FRONTEND_URL` und die Passkey-Einstellungen
   in `.env` wie in Schritt 2 auf diese Adresse und leiten Sie Namen und Ports auf Ihrem Router
-  weiter. Konfigurieren Sie den Proxy so, dass er bei HTTPS-Anfragen `X-Forwarded-Proto: https`
-  sendet, wie in [Schritt 4](#4-https-vorschalten) gefordert.
+  weiter. Lassen Sie den Proxy beide Header überschreiben und konfigurieren Sie die
+  vertrauenswürdigen Adressen wie in [Schritt 4](#4-https-vorschalten) gefordert.
 - **Neustarts.** Das Projekt verwendet dieselben [Neustart-Einstellungen](#neustarts-und-zustand)
   wie auf jedem anderen Server. Prüfen Sie es nach einem NAS-Neustart einmal unter **Container
   Manager → Projekt**.
@@ -601,7 +636,7 @@ Helm-Upgrade reicht nicht aus.
 
 Der Ingress benötigt aus demselben Grund wie oben TLS (`Secure`-Cookies), und das Backend führt beim
 Start dieselbe Konfigurationsprüfung aus. Alle Chart-Werte, einschliesslich TLS, bestehender Secrets
-und `NUM_PROXIES` hinter einem Ingress, finden Sie in der
+sowie `backend.numProxies` und `backend.trustedProxyCidrs`, finden Sie in der
 [Chart-README](../../../charts/openzev/README.md).
 
 Um [private Prometheus-Metriken](#private-prometheus-metriken) zu aktivieren, nutzen Sie die

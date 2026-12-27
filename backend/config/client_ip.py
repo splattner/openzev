@@ -1,42 +1,84 @@
-"""Client IP selected through NUM_PROXIES trusted hops.
+"""Resolve proxy trust once, before Django security, audit and DRF run."""
 
-Same hop selection as DRF's ``SimpleRateThrottle.get_ident()``, reading the
-same effective setting (``REST_FRAMEWORK["NUM_PROXIES"]``, wired from the
-``NUM_PROXIES`` env var in ``config/settings.py``). Unlike DRF,
-syntactically invalid addresses (forged headers) become ``None`` instead of a
-throttle-bucket string, keeping the value safe for an inet column. This is for
-persisted audit IPs; throttling remains DRF's native ``get_ident()`` behavior.
+from ipaddress import ip_address, ip_network
 
-A missing setting (``None``) falls back to ``REMOTE_ADDR``. This differs from
-DRF's legacy ``None`` branch, which trusts the full header; failing closed to
-the direct peer is the safe choice for persisted audit data. Normal startup
-always sets an integer (see ``config/settings.py``), so this only triggers if
-the ``REST_FRAMEWORK`` key is removed.
-"""
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 
-import ipaddress
 
-from rest_framework.settings import api_settings
+def trusted_proxy_networks(value: str, hops: int):
+    """Accept only explicit proxy IPs and strict networks, never a catch-all."""
+    if not value.strip() and hops == 0:
+        return ()
+    try:
+        networks = tuple(ip_network(entry.strip()) for entry in value.split(","))
+    except ValueError:
+        networks = ()
+    if not networks or "%" in value or any(network.prefixlen == 0 for network in networks):
+        raise ImproperlyConfigured(
+            "Set TRUSTED_PROXY_CIDRS to the comma-separated IPs or CIDRs of trusted "
+            "proxies when NUM_PROXIES > 0. Scoped addresses and /0 are not allowed."
+        )
+    return networks
+
+
+def _address(value):
+    # Scoped IPv6 is unsuitable for both PostgreSQL inet and throttle keys.
+    if not value or "%" in value:
+        return None
+    try:
+        addr = ip_address(value.strip(" \t"))
+    except ValueError:
+        return None
+    if addr.version == 6 and addr.ipv4_mapped:
+        return addr.ipv4_mapped
+    return addr
+
+
+def _resolve(meta):
+    """Return the last verifiable address and whether the full path was trusted."""
+    peer = _address(meta.get("REMOTE_ADDR"))
+    hops = settings.NUM_PROXIES
+    forwarded = meta.get("HTTP_X_FORWARDED_FOR")
+    if not hops or not forwarded or peer is None:
+        return peer, False
+
+    # Each proxy vouches only for the address immediately to its left.
+    # Ignore any prefix beyond the configured edge, even if it looks valid.
+    entries = forwarded.rsplit(",", min(hops, len(forwarded)))
+    for index in range(1, hops + 1):
+        if index > len(entries) or not any(peer in network for network in settings.TRUSTED_PROXY_CIDRS):
+            return peer, False
+        candidate = _address(entries[-index])
+        if candidate is None:
+            return peer, False
+        peer = candidate
+    return peer, True
 
 
 def client_ip(request) -> str | None:
-    remote_addr = request.META.get("REMOTE_ADDR")
-    xff = request.META.get("HTTP_X_FORWARDED_FOR")
-    num_proxies = api_settings.NUM_PROXIES
+    """Read the canonical peer after TrustedProxyMiddleware has run."""
+    return request.META.get("REMOTE_ADDR")
 
-    if not num_proxies or xff is None:
-        candidate = (remote_addr or "").strip()
-    else:
-        addrs = [part.strip() for part in xff.split(",")]
-        candidate = addrs[-min(num_proxies, len(addrs))]
 
-    if not candidate:
-        return None
-    try:
-        addr = ipaddress.ip_address(candidate)
-    except ValueError:
-        return None
-    if getattr(addr, "scope_id", None):
-        # Scoped IPv6 (fe80::1%eth0) parses but PostgreSQL inet rejects it.
-        return None
-    return candidate
+class TrustedProxyMiddleware:
+    """Expose one validated REMOTE_ADDR and a non-HTTP scheme marker."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        meta = request.META
+        address, trusted = _resolve(meta)
+        if address is None:
+            meta.pop("REMOTE_ADDR", None)
+        else:
+            meta["REMOTE_ADDR"] = str(address)
+        meta.pop("HTTP_X_FORWARDED_FOR", None)
+        meta.pop("HTTP_X_REAL_IP", None)
+        meta.pop("HTTP_FORWARDED", None)
+        proto = meta.pop("HTTP_X_FORWARDED_PROTO", None)
+        meta.pop("openzev.forwarded_proto", None)
+        if trusted and proto == "https":
+            meta["openzev.forwarded_proto"] = "https"
+        return self.get_response(request)
