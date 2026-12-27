@@ -227,6 +227,8 @@ export const de = {
         uploadTooLarge: 'Die Datei ist zu gross. Versuchen Sie es mit einer kleineren Datei.',
         auditExportLimit: 'Sie können höchstens {{limit}} Ereignisse exportieren. Verkürzen Sie den Zeitraum oder setzen Sie weitere Filter.',
         loginUnavailable: 'Die Anmeldung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.',
+        credentialsUnavailable: 'Die gespeicherten Zugangsdaten sind nicht verfügbar. Wenden Sie sich an die Administration.',
+        onboardingDeliveryFailed: 'Der E-Mail-Versand konnte nicht bestätigt werden. Der Link ist weiterhin aktiv.',
         registrationUnavailable: 'Die Registrierung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.',
         emailInProgress: 'Diese Rechnung wird gerade per E-Mail gesendet. Warten Sie, bis das Ergebnis feststeht.',
         emailAttemptOutdated: 'Diese Rechnung wurde seither erneut per E-Mail gesendet. Prüfen Sie zuerst die neueste E-Mail.',
@@ -1951,6 +1953,8 @@ export const de = {
                     sessions: {
                         revoked: 'Sitzungen beendet',
                     },
+                    credential_key_rotated: 'Schlüssel für Zugangsdaten erneuert',
+                    unreadable_link_retired: 'Nicht entschlüsselbarer Link deaktiviert',
                     email_change: {
                         requested: 'Änderung der E-Mail-Adresse beantragt',
                         confirmed: 'E-Mail-Adresse geändert',
@@ -5737,6 +5741,12 @@ export const de = {
                     workers_other: '{{count}} Worker antworten',
                     queueDepth: '{{count}} in Warteschlange',
                 },
+                credentials: {
+                    title: 'OAuth und Zugangslinks',
+                    configured: 'Die Schlüssel auf dem Server sind gültig konfiguriert.',
+                    missing: 'Es ist kein Schlüssel konfiguriert. OAuth-Client-Secrets und Zugangslinks sind nicht verfügbar.',
+                    invalid: 'Ungültige Schlüsselkonfiguration. Prüfen Sie CREDENTIAL_ENCRYPTION_KEYS.',
+                },
                 mfa: {
                     title: 'Zwei-Faktor-Auth',
                     configured: 'MFA_ENCRYPTION_KEYS ist konfiguriert',
@@ -6425,6 +6435,7 @@ export const de = {
         fieldClientSecret: 'Client-Secret',
         fieldClientSecretHint: 'Für diesen Anbieter ist ein Secret hinterlegt; leer lassen, um es beizubehalten.',
         fieldAuthorizationUrl: 'Autorisierungs-URL',
+        tokenDestinationWarning: 'Prüfen Sie die neue Token-URL. Bei der nächsten Anmeldung wird das gespeicherte Client-Secret an diese Adresse gesendet.',
         fieldTokenUrl: 'Token-URL',
         staticVerifier: 'Entfernen Sie code_verifier aus der Token-URL.',
         fieldUserinfoUrl: 'Userinfo-URL',

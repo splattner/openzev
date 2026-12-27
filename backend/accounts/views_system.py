@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 
 from config.broker_health import probe_celery
 
-from . import mfa_crypto
+from . import mfa_crypto, stored_credentials
 from .installation_statistics import InstallationStatisticsPreviewSerializer, installation_statistics_preview
 from .permissions import IsAdmin
 
@@ -55,6 +55,16 @@ def _probe_mfa() -> dict:
         "encryption_key_configured": configured,
         "encryption_key_problem": malformed,
     }
+
+
+def _probe_credentials() -> dict:
+    """Check configuration only. The offline check reads all stored rows."""
+    configured = bool(settings.CREDENTIAL_ENCRYPTION_KEYS)
+    try:
+        stored_credentials.keyring()
+    except stored_credentials.InvalidKeyring:
+        return {"status": "degraded" if configured else "unknown", "encryption_key_configured": configured}
+    return {"status": "ok", "encryption_key_configured": True}
 
 
 def _probe_email() -> dict:
@@ -186,6 +196,7 @@ class SystemHealthView(APIView):
                 "database": _probe_database(),
                 "celery": probe_celery(),
                 "mfa": _probe_mfa(),
+                "credentials": _probe_credentials(),
                 "email": _probe_email(),
                 "backups": _probe_backups(),
                 "supplementary": _probe_supplementary(),

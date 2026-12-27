@@ -164,3 +164,15 @@ it.each([
 it('keeps the server text when a named value is missing', () => {
     expect(formatApiError(failed({ code: 'camt_account_unknown', detail: 'English detail' }))).toBe('English detail')
 })
+
+it.each(['en', 'de', 'fr', 'it'])('translates credential and delivery errors in %s', async language => {
+    await i18n.changeLanguage(language)
+    for (const [code, message] of [
+        ['credentials_unavailable', 'apiErrors.credentialsUnavailable'],
+        ['onboarding_delivery_failed', 'apiErrors.onboardingDeliveryFailed'],
+    ]) {
+        const error = failed({ code, detail: 'Server fallback' })
+        expect(formatApiError(error)).toBe(i18n.t(message))
+        expect(requestFailureMessage(error, i18n.t)).toBe(i18n.t(message))
+    }
+})

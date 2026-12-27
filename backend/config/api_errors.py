@@ -1,7 +1,9 @@
 """Coded API errors and DRF retry delays."""
 from rest_framework import serializers
-from rest_framework.exceptions import Throttled
+from rest_framework.exceptions import APIException, Throttled
 from rest_framework.views import exception_handler
+
+from accounts.credential_v1 import CredentialError
 
 
 class ApiErrorSerializer(serializers.Serializer):
@@ -12,7 +14,16 @@ class ApiErrorSerializer(serializers.Serializer):
     params = serializers.DictField(required=False)
 
 
+class CredentialsUnavailable(APIException):
+    status_code = 503
+
+
 def api_exception_handler(exc, context):
+    if isinstance(exc, CredentialError):
+        exc = CredentialsUnavailable({
+            "code": "credentials_unavailable",
+            "detail": "Stored credentials are unavailable. Contact the administrator.",
+        })
     response = exception_handler(exc, context)
     if response is not None and isinstance(exc, Throttled) and isinstance(exc.detail, str):
         response.data["code"] = "throttled"

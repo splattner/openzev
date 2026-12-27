@@ -26,7 +26,7 @@ from audit.models import AuditEvent, AuditEventSource
 from config.logging import Event, SafeFormatter
 from inbox.producers import deliver_invoice_document
 from metering.models import MeterReading, ReadingDirection
-from testing.helpers import authenticate, make_user
+from testing.helpers import authenticate, delivered_token, make_user
 from testing.public_links import malformed_credentials, malformed_link_bodies, wrong_secret
 from zev.models import MeteringPoint, MeteringPointAssignment, ZevAccessGrant, ZevAccessRole
 
@@ -358,7 +358,7 @@ class InvoiceAccessTokenTests(PublicInvoiceTestCase):
 
     def test_malformed_stored_secret_is_rejected(self):
         self.token.secret = "é" * 43
-        self.token.save(update_fields=["secret"])
+        self.token.save(update_fields=["secret_encrypted"])
         self.assertIsNone(access_tokens.resolve(self.token.prefix, self.secret))
 
     def test_token_is_stable_across_regeneration(self):
@@ -571,7 +571,9 @@ class MagicLinkTests(PublicInvoiceTestCase):
         from django.core import mail
 
         self.token.prefix = "1234567890123456"
-        self.token.save(update_fields=["prefix"])
+        # The encrypted secret is bound to the prefix.
+        self.token.secret = self.secret
+        self.token.save(update_fields=["prefix", "secret_encrypted"])
 
         self.assertEqual(self._request(prefix=int(self.token.prefix)).status_code, 202)
         self.assertEqual(mail.outbox, [])
@@ -651,7 +653,7 @@ class MagicLinkTests(PublicInvoiceTestCase):
         token.user.save(update_fields=["password"])
         create_managed_zev(name="Own ZEV", owner=token.user, zev_type="vzev", invoice_prefix="O")
 
-        resp = self.client.post(self.CONSUME_URL, {"token": token.token}, format="json")
+        resp = self.client.post(self.CONSUME_URL, {"token": delivered_token(token)}, format="json")
 
         self.assertEqual(resp.status_code, 400)
         self.assertNotIn("openzev_access", resp.cookies)
@@ -660,7 +662,7 @@ class MagicLinkTests(PublicInvoiceTestCase):
         self._request()
 
         resp = self.client.post(
-            self.CONSUME_URL, {"token": self._link_token().token}, format="json"
+            self.CONSUME_URL, {"token": delivered_token(self._link_token())}, format="json"
         )
 
         from accounts.cookies import ACCESS_COOKIE, REFRESH_COOKIE
@@ -677,7 +679,7 @@ class MagicLinkTests(PublicInvoiceTestCase):
 
     def test_consume_is_one_time(self):
         self._request()
-        token = self._link_token().token
+        token = delivered_token(self._link_token())
 
         self.client.post(self.CONSUME_URL, {"token": token}, format="json")
         second = self.client.post(self.CONSUME_URL, {"token": token}, format="json")
@@ -700,14 +702,14 @@ class MagicLinkTests(PublicInvoiceTestCase):
             created_at=timezone.now() - MAGIC_LINK_LIFETIME * 2
         )
 
-        resp = self.client.post(self.CONSUME_URL, {"token": link.token}, format="json")
+        resp = self.client.post(self.CONSUME_URL, {"token": delivered_token(link)}, format="json")
 
         self.assertEqual(resp.status_code, 400)
 
     def test_a_new_request_supersedes_the_previous_link(self):
         """Two taps must not leave a spare key in the inbox."""
         self._request()
-        first = self._link_token().token
+        first = delivered_token(self._link_token())
         self._request()
 
         resp = self.client.post(self.CONSUME_URL, {"token": first}, format="json")
@@ -717,7 +719,7 @@ class MagicLinkTests(PublicInvoiceTestCase):
     def test_the_user_is_not_trapped_in_a_password_form(self):
         """Nobody invents a password anywhere in this flow."""
         self._request()
-        self.client.post(self.CONSUME_URL, {"token": self._link_token().token}, format="json")
+        self.client.post(self.CONSUME_URL, {"token": delivered_token(self._link_token())}, format="json")
 
         self.participant.refresh_from_db()
         self.participant.user.refresh_from_db()
@@ -726,7 +728,7 @@ class MagicLinkTests(PublicInvoiceTestCase):
 
     def test_consume_stamps_last_login(self):
         self._request()
-        self.client.post(self.CONSUME_URL, {"token": self._link_token().token}, format="json")
+        self.client.post(self.CONSUME_URL, {"token": delivered_token(self._link_token())}, format="json")
 
         self.participant.refresh_from_db()
         self.assertIsNotNone(self.participant.user.last_login)

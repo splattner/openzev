@@ -240,6 +240,7 @@ export function ParticipantsPage() {
             })
         },
         onError: (error, variables) => {
+            if (apiErrorPayload(error)?.code === 'onboarding_delivery_failed') refreshOnboardingStatus(variables.scope)
             if (isCurrent(variables.scope)) pushToast(onboardingLinkError(error), 'error')
         },
     })

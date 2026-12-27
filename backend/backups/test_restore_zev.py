@@ -107,6 +107,19 @@ class ReplaceInPlaceTests(ZevRestoreTestCase):
             self.assertIn("matching accounts and price sources", str(caught.exception))
         self.assertEqual(rows_outside(self.alpha_id), before)
 
+    def test_missing_link_key_prevents_preview_and_replacement(self):
+        self.damage_alpha()
+        before = zev_rows(self.alpha_id)
+        for dry_run in (True, False):
+            with self.settings(CREDENTIAL_ENCRYPTION_KEYS=[]), self.assertRaisesMessage(
+                restore.RestoreError, "CREDENTIAL_ENCRYPTION_KEYS",
+            ):
+                restore_from(self.raw, self.alpha_id, dry_run=dry_run, force=True)
+            self.assertEqual(zev_rows(self.alpha_id), before)
+
+        restore_from(self.raw, self.alpha_id)
+        self.assertEqual(self.world.alpha_invoice.access_tokens.get().secret, "s" * 32)
+
     def test_backup_from_before_sdat_restores_and_invalidates_live_authority(self):
         raw = tamper(self.raw, before_sdat_reception)
         mandate = create_sdat_mandate(self.world.alpha)

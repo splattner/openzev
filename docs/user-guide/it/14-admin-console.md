@@ -171,6 +171,12 @@ In **Piattaforma → Impostazioni → Funzioni** può attivare o disattivare sin
 
 ### OAuth
 
+Il server usa `CREDENTIAL_ENCRYPTION_KEYS` per salvare e usare i segreti dei
+client. Se perde una chiave, la ripristini o configuri una nuova chiave e
+sostituisca il segreto interessato. Consulti [Backup](18-backups.md).
+Verifichi l’URL del token prima di salvarlo. Se modifica l’URL lasciando
+vuoto il segreto, openZEV invia il segreto esistente al nuovo indirizzo.
+
 Configuri i fornitori OAuth per l’accesso tramite account esterni in **Piattaforma → Impostazioni →
 OAuth**.
 
@@ -404,6 +410,7 @@ lettura dell’infrastruttura della piattaforma:
 
 ![Stato del sistema](../screenshots/10b-admin-health.png)
 
+- **OAuth e link di accesso** — indica se le chiavi del server sono configurate correttamente. Per le credenziali salvate usi la [verifica offline](18-backups.md#protezione-di-oauth-e-dei-link-riutilizzabili).
 - **Banca dati** — motore (PostgreSQL/SQLite) e dimensioni; `degraded` se la sonda fallisce
 - **Celery** — worker che rispondono al ping e messaggi in attesa nella coda predefinita. Zero
   indica una coda vuota. Se manca il conteggio, non è stato possibile leggere il numero di

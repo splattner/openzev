@@ -82,6 +82,9 @@ Takes a dict: name, secret (the existingSecret values) and value. */}}
 {{- if or .Values.backupEncryptionKeys.existingSecret.name .Values.backupEncryptionKeys.value }}
 {{ include "openzev.secretEnv" (dict "name" "BACKUP_ENCRYPTION_KEYS" "secret" .Values.backupEncryptionKeys.existingSecret "value" .Values.backupEncryptionKeys.value) }}
 {{- end }}
+{{- if or .Values.credentialEncryptionKeys.existingSecret.name .Values.credentialEncryptionKeys.value }}
+{{ include "openzev.secretEnv" (dict "name" "CREDENTIAL_ENCRYPTION_KEYS" "secret" .Values.credentialEncryptionKeys.existingSecret "value" .Values.credentialEncryptionKeys.value) }}
+{{- end }}
 {{- if or .Values.integrationEncryptionKeys.existingSecret.name .Values.integrationEncryptionKeys.value }}
 {{ include "openzev.secretEnv" (dict "name" "INTEGRATION_ENCRYPTION_KEYS" "secret" .Values.integrationEncryptionKeys.existingSecret "value" .Values.integrationEncryptionKeys.value) }}
 {{- end }}

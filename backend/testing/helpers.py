@@ -8,17 +8,29 @@ which avoids an extra HTTP round-trip through the login endpoint.
 
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from unittest.mock import patch
 
+from django.core import mail
 from django.test import override_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from accounts.api_keys import hash_secret
 from accounts.jwt_utils import SESSION_CLAIM
 from accounts.models import User, UserRole, VatRate
 from config.client_ip import trusted_proxy_networks
 from zev.access import bump_generation, grant_manager
 from zev.models import Participant, Zev
+
+
+def delivered_token(row) -> str:
+    """Read the delivered sign-in or verification link, checking its stored digest."""
+    for message in reversed(mail.outbox):
+        for value in re.findall(r"/(?:verify-email\?token=|signin/)([A-Za-z0-9_-]+)", message.body):
+            if hash_secret(value) == row.token_hash:
+                return value
+    raise AssertionError("No matching link in the mail outbox.")
 
 
 def make_user(

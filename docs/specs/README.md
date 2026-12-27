@@ -126,6 +126,7 @@ when the capability changes; do not treat them as baselines.
 | MCP server for AI assistants | `2026-09-mcp-server.md` |
 | Annual ZEV report | `2026-09-annual-zev-report.md` |
 | Two-factor authentication (TOTP + passkeys) | `2026-09-two-factor-authentication.md` |
+| Stored OAuth and link credentials | `2026-12-stored-credentials.md` |
 | Backup and restore | `2026-09-backup-and-restore.md` |
 | Production hardening (HTTPS, proxy trust, non-root images, Helm guards) | `2026-09-production-hardening.md` |
 | Container and release workflow permissions | [2026-12-workflow-permissions.md](2026-12-workflow-permissions.md) |

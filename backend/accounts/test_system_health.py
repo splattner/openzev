@@ -54,10 +54,11 @@ def test_system_health_returns_probe_snapshot(admin_client):
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"database", "celery", "mfa", "email", "backups", "supplementary", "checked_at"}
+    assert set(body) == {"database", "celery", "mfa", "credentials", "email", "backups", "supplementary", "checked_at"}
     _assert_probe_shape(body["database"])
     _assert_probe_shape(body["celery"])
     _assert_probe_shape(body["mfa"])
+    _assert_probe_shape(body["credentials"])
     _assert_probe_shape(body["email"])
     _assert_probe_shape(body["backups"])
     _assert_probe_shape(body["supplementary"])
@@ -70,6 +71,16 @@ def test_system_health_returns_probe_snapshot(admin_client):
     assert isinstance(body["mfa"]["encryption_key_configured"], bool)
     assert body["email"]["mode"] in {"smtp", "console", "memory", "other"}
     assert body["checked_at"]
+
+
+@pytest.mark.parametrize("status", ["ok", "unknown", "degraded"])
+def test_system_health_only_reports_credential_key_configuration(admin_client, status):
+    key = Fernet.generate_key().decode()
+    keys = {"ok": [key], "unknown": [], "degraded": [key, "invalid"]}[status]
+    with override_settings(CREDENTIAL_ENCRYPTION_KEYS=keys):
+        response = admin_client.get(URL)
+    assert response.json()["credentials"] == {"status": status, "encryption_key_configured": bool(keys)}
+    assert key not in response.content.decode()
 
 
 @override_settings(MFA_ENCRYPTION_KEYS=[])

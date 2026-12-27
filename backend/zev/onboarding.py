@@ -9,7 +9,6 @@ Unlike a magic link, this token is not consumed. See
 ``ParticipantOnboardingToken`` for why it is shaped as a reusable, revocable
 bearer credential with a bounded lifetime instead.
 """
-import hmac
 import secrets
 from datetime import timedelta
 from urllib.parse import quote
@@ -20,6 +19,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from accounts import public_links
+from accounts.stored_credentials import matches_link
 
 from .models import Participant, ParticipantOnboardingToken
 
@@ -125,10 +125,7 @@ def resolve(prefix: object, secret: object) -> ParticipantOnboardingToken | None
         .filter(prefix=prefix, revoked_at__isnull=True, participant__anonymized_at__isnull=True)
         .first()
     )
-    if token is None or not public_links.valid_secret(token.secret):
-        return None
-    # Check the secret before evaluating expiry.
-    if not hmac.compare_digest(token.secret, secret):
+    if token is None or not matches_link(token, secret):
         return None
     if token.is_expired or token.participant.zev.disabled_at is not None:
         return None

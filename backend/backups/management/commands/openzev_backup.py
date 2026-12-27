@@ -70,8 +70,8 @@ class Command(BaseCommand):
         if not encrypting:
             self.stderr.write(self.style.WARNING(
                 "WARNING: BACKUP_ENCRYPTION_KEYS is not set, so this archive will NOT be encrypted. "
-                "It contains password hashes, participant personal data, invoices and the OAuth client "
-                "secret in the clear. Set a key before storing it anywhere shared."
+                "It can contain password hashes, personal data and invoice PDFs with scannable links. "
+                "Set a key before storing it anywhere shared."
             ))
 
         job = BackupJob.objects.create(

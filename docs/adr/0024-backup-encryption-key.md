@@ -5,13 +5,14 @@
 - Revised: 2026-09-23 — encryption is now required by default in production (see below); the opt-out remains.
 - Revised: 2026-12-12 — new encrypted archives use a per-archive key (OZBK2). OZBK1 remains readable.
 - Revised: 2026-12-24 — instance restore checks each archived authenticator secret.
+- Amended by [ADR 0066](0066-stored-credentials.md) for OAuth and reusable links.
 
 ## Context
 
 A backup archive ([ADR 0023](0023-backup-archives-preserve-keys.md)) is the most
 sensitive artifact the platform produces. It contains, in one file:
 
-- `OAuthProvider.client_secret` — stored as a plain `CharField`, in clear
+- OAuth client secrets and reusable links, now encrypted under a separate key ([ADR 0066](0066-stored-credentials.md))
 - Every `User` password hash, `ApiKey` hash and `MfaRecoveryCode` hash
 - Every `TotpDevice.secret_encrypted` — Fernet ciphertext, safe only while
   `MFA_ENCRYPTION_KEYS` stays out of the archive ([ADR 0021](0021-mfa-secret-encryption-key.md))

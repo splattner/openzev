@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 from accounts.models import EmailVerificationToken, OAuthProvider, SocialAccount, User, UserRole
 from audit.models import AuditEvent, AuditEventStatus
 from invoices.models import EmailTemplate
-from testing.helpers import authenticate, make_user, create_managed_zev
+from testing.helpers import delivered_token, authenticate, make_user, create_managed_zev
 from zev import access
 from zev.models import Participant, Zev, ZevAccessGrant, ZevAccessRole
 from zev.services import ensure_participant_account
@@ -201,9 +201,10 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertTrue(response.data["user"]["pending_invitation"])
         token = account.email_verification_tokens.get(purpose=EmailVerificationToken.Purpose.INVITATION)
-        self.assertIn(token.token, mail.outbox[-1].body)
+        issued = delivered_token(token)
+        self.assertIn(issued, mail.outbox[-1].body)
         client = APIClient()
-        accepted = client.post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+        accepted = client.post("/api/v1/auth/verify-email/", {"token": issued}, format="json")
         self.assertEqual(accepted.status_code, 200, accepted.content)
         password = client.post(
             "/api/v1/auth/me/set-initial-password/", {"new_password": "SafeInitialPassword42!"}, format="json",
@@ -218,7 +219,7 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         self.assertEqual(response.status_code, 201, response.content)
         account = User.objects.get(email="newcomer@example.com")
         token = account.email_verification_tokens.get(purpose=EmailVerificationToken.Purpose.INVITATION)
-        accepted = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+        accepted = APIClient().post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}, format="json")
         self.assertEqual(accepted.status_code, 200, accepted.content)
 
         changed = self.client_for(self.owner).patch(self.url(response.data["id"]), {"role": MANAGER}, format="json")
@@ -249,7 +250,7 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         token = account.email_verification_tokens.get(
             purpose=EmailVerificationToken.Purpose.INVITATION, consumed_at__isnull=True,
         )
-        self.assertIn(token.token, mail.outbox[-1].body)
+        self.assertIn(delivered_token(token), mail.outbox[-1].body)
 
     def test_first_grant_invalidates_a_participant_session(self):
         participant = Participant.objects.create(
@@ -281,7 +282,7 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         self.assertEqual(response.status_code, 204)
         account.refresh_from_db()
         self.assertTrue(account.is_active)
-        self.assertEqual(APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}).status_code, 400)
+        self.assertEqual(APIClient().post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}).status_code, 400)
         _url, onboarding = get_participant_onboarding_link(participant)
         client = APIClient()
         self.assertEqual(client.post(
@@ -330,7 +331,7 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         self.assertFalse(account.may_create_zev)
         token = EmailVerificationToken.objects.get(user=account)
         self.assertEqual(token.purpose, EmailVerificationToken.Purpose.INVITATION)
-        self.assertIn(f"/verify-email?token={token.token}", mail.outbox[-1].body)
+        self.assertIn(f"/verify-email?token={delivered_token(token)}", mail.outbox[-1].body)
         self.assertIn("7", mail.outbox[-1].body)
         self.assertTrue(AuditEvent.objects.filter(action_type="zev_access.invite").exists())
 
@@ -338,7 +339,7 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         self.invite(role=MANAGER)
         account = User.objects.get(email="new.person@example.com")
         token = EmailVerificationToken.objects.get(user=account)
-        response = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+        response = APIClient().post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["purpose"], "invitation")
         account.refresh_from_db()
@@ -425,7 +426,7 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         self.assertEqual(invited.status_code, 201, invited.content)
         account = User.objects.get(email="accepted.manager@example.com")
         token = EmailVerificationToken.objects.get(user=account)
-        accepted = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+        accepted = APIClient().post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}, format="json")
         self.assertEqual(accepted.status_code, 200, accepted.content)
 
         response = self.client_for(self.owner).delete(self.url(self.owner_grant.pk))

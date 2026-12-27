@@ -496,7 +496,7 @@ platform-wide scope.
 
 - Query: `useQuery({ queryKey: queryKeys.auth.systemHealth(), queryFn: fetchSystemHealth, staleTime: 60_000 })`
   — a point-in-time snapshot fetched when the tab opens, no auto-refresh.
-- Six probe cards in `.grid.grid-3` show a dot beside the translated status
+- Seven probe cards in `.grid.grid-3` show a dot beside the translated status
   below the title. The dot is green for `ok`, muted for `unknown` and matches
   the warning text for `degraded`. Screen readers get the status text once.
   The cards cover
@@ -507,7 +507,9 @@ platform-wide scope.
   (whether its encryption key is configured and well-formed), Backups (latest successful backup,
   staleness, and whether creation is blocked by a missing required key or a
   rejected key), Energy data (feature and source health), and Email (backend
-  mode label). The Backups card shows the
+  mode label) and OAuth and access links (server key configuration only,
+  with a separate [offline check](2026-12-stored-credentials.md) for row readability).
+  The Backups card shows the
   unencrypted warning only when plaintext creation is permitted.
 - Backend: `GET /api/v1/auth/system-health/` (admin-only; see the access spec
   §10.1). Probes are best-effort — an unreachable broker reports
@@ -587,6 +589,13 @@ are configured outside AppSettings and the health response.
       `has_client_secret`), create without a secret is refused (400), and the
       edit form shows the secret field blank with a hint — a blank submit omits
       the key from the PATCH payload so the stored secret stays unchanged.
+      Changing the token URL with the secret left blank shows a warning
+      that the next sign-in sends the stored secret to that address.
+      Omitting the callback URL on edit preserves the custom URL. An explicit
+      empty callback requests the generated default.
+      `OAuthProvider.client_secret_encrypted` holds Fernet ciphertext under
+      `CREDENTIAL_ENCRYPTION_KEYS`. An unreadable secret can be replaced using
+      a working key. See [credential storage](2026-12-stored-credentials.md).
 
 - **VAT tab:** renders `VatSettingsSection` (`frontend/src/features/settings/VatSettingsSection.tsx`) — legacy routes see §9.2.
 
@@ -983,16 +992,16 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
   and Italian. The annual and monthly energy labels include the community abbreviation
   used by the field reference (ZEV in German and English, RCP in French and Italian).
 - `frontend/tests/admin-dashboard-page.test.ts` covers status order and counts, shares including cancellations, zero totals, unknown deliveries, both links and cached counts with retry after a failed 30-second poll.
-- `accounts/test_system_health.py` (18 tests, 22 cases): 401 unauthenticated,
-  403 for owner/participant, response shape for all probes, the `mfa` probe
+- `accounts/test_system_health.py` (19 tests, 25 cases): 401 unauthenticated,
+  403 for owner/participant, response shape for all probes, the `credentials` and `mfa` probes
   (unconfigured by default, configured key, malformed key), unknown-broker
   degradation (bounded connection retries and credential-safe diagnostics),
   configured queue selection, empty versus unavailable depth, database and
   zero-worker degradation, Kombu publication failure without reconnect
   retries, and supplementary, live and forecast sources.
 - `system-health-backups.test.ts` checks the difference between a displayed
-  zero queue depth and a hidden unknown reading, and the two-factor card for a
-  set, missing and malformed key.
+  zero queue depth and a hidden unknown reading, and the two-factor and OAuth cards
+  for configured, missing and malformed keys.
 - `accounts/test_system_health_latency.py` (1 test, 3 cases): with real Kombu
   pidbox nodes on the in-memory transport, the Celery ping returns once every
   bound worker answered and waits out the timeout for a bound worker that does

@@ -23,6 +23,13 @@ export interface ApiErrorResponse {
 }
 ```
 
+Provider configuration and participant onboarding return 503
+`credentials_unavailable` when a required stored credential cannot be read
+or written. The exception handler maps this to a DRF exception with a safe
+detail. A delivery failure after onboarding link creation returns 503
+`onboarding_delivery_failed`. The client translates both codes. Neither
+response includes configuration names, credentials or the failed message.
+
 These POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 
 | Path and view | Permission | Request | Coded errors |

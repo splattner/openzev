@@ -40,12 +40,16 @@ def resource(documents, kind, component):
     return document
 
 
-def environment(documents, component):
+def env_entries(documents, component):
     deployment = resource(documents, "Deployment", component)
     container, = [entry for entry in deployment["spec"]["template"]["spec"]["containers"] if entry["name"] == component]
     names = [entry["name"] for entry in container["env"]]
     assert len(names) == len(set(names)), f"The {component} environment names must be unique."
-    return {entry["name"]: entry.get("value") for entry in container["env"]}
+    return {entry["name"]: entry for entry in container["env"]}
+
+
+def environment(documents, component):
+    return {name: entry.get("value") for name, entry in env_entries(documents, component).items()}
 
 
 def check_public_routes(documents):
@@ -106,11 +110,13 @@ def check_signing_keys():
 
 
 def check_encryption_keys():
-    """The worker shares the backup and integration keys; only the backend gets the two-factor key."""
-    shared = {"BACKUP_ENCRYPTION_KEYS", "INTEGRATION_ENCRYPTION_KEYS"}
+    """The worker shares the backup, credential and integration keys; only the backend gets the two-factor key."""
+    shared = {"CREDENTIAL_ENCRYPTION_KEYS", "BACKUP_ENCRYPTION_KEYS", "INTEGRATION_ENCRYPTION_KEYS"}
     settings = {
         **PRODUCTION, "metrics.enabled": True, "metrics.networkPolicy.enabled": True,
         "mfaEncryptionKeys.value": "mfa-key", "backupEncryptionKeys.value": "backup-key",
+        "credentialEncryptionKeys.existingSecret.name": "credential-secret",
+        "credentialEncryptionKeys.existingSecret.key": "oauth-links",
         "integrationEncryptionKeys.existingSecret.name": "integration-secret",
     }
     documents = render(*value_args(settings))
@@ -119,6 +125,17 @@ def check_encryption_keys():
     ):
         keys = {name for name in environment(documents, component) if name.endswith("_ENCRYPTION_KEYS")}
         assert keys == expected, f"{component} gets {sorted(keys)}"
+
+    name = "CREDENTIAL_ENCRYPTION_KEYS"
+    inline = render(*value_args({**PRODUCTION, "credentialEncryptionKeys.value": "sample-key"}))
+    for component in ("backend", "worker"):
+        assert env_entries(documents, component)[name]["valueFrom"]["secretKeyRef"] == {
+            "name": "credential-secret", "key": "oauth-links",
+        }
+        assert environment(inline, component)[name] == "sample-key"
+    for component in ("backend", "worker", "beat"):
+        setting = f"{component}.extraEnv.{name}"
+        reject(value_args({**PRODUCTION, setting: "override"}), setting)
 
 
 def check_metrics():

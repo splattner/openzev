@@ -6,7 +6,7 @@ from rest_framework import serializers
 from rest_framework.exceptions import APIException, AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from urllib.parse import urlparse
-from . import email_change, mfa
+from . import email_change, mfa, stored_credentials
 from .initial_password import generate_temporary_password, validate_replacement
 from .jwt_utils import is_participant_link_session
 from .login_limits import password_attempt
@@ -453,6 +453,7 @@ class OAuthProviderSerializer(serializers.ModelSerializer):
     userinfo_url = serializers.CharField(max_length=500)
     redirect_url = serializers.CharField(max_length=500, required=False, allow_blank=True)
     client_secret = serializers.CharField(
+        max_length=500,
         write_only=True,
         required=False,
         allow_blank=True,
@@ -461,7 +462,28 @@ class OAuthProviderSerializer(serializers.ModelSerializer):
     has_client_secret = serializers.SerializerMethodField()
 
     def get_has_client_secret(self, obj) -> bool:
-        return bool(obj.client_secret)
+        return bool(obj.client_secret_encrypted)
+
+    def update(self, instance, validated_data):
+        # Authenticate destination changes under the new context. A supplied
+        # replacement also lets an admin recover an unreadable old secret.
+        replacement = validated_data.pop("client_secret", None)
+        rebind = any(
+            field in validated_data and validated_data[field] != getattr(instance, field)
+            for field in ("name", "client_id", "token_url")
+        )
+        self.secret_rotated = False
+        if replacement is not None or rebind:
+            try:
+                old = instance.client_secret
+            except stored_credentials.CredentialError:
+                if replacement is None:
+                    raise
+                old = None
+            self.secret_rotated = replacement is not None and old != replacement
+            # ModelSerializer sets attributes in order. Bind the secret last.
+            validated_data["client_secret"] = replacement if replacement is not None else old
+        return super().update(instance, validated_data)
 
     def validate_name(self, value):
         normalized = slugify((value or "").strip())
@@ -518,9 +540,9 @@ class OAuthProviderSerializer(serializers.ModelSerializer):
             attrs.pop("client_secret", None)
 
         provider_name = attrs.get("name") or getattr(self.instance, "name", "")
-        if self.partial and self.instance is not None and "redirect_url" not in attrs:
-            return attrs
-        if provider_name and not attrs.get("redirect_url"):
+        redirect_url = attrs.get("redirect_url")
+
+        if provider_name and (redirect_url == "" or (self.instance is None and redirect_url is None)):
             attrs["redirect_url"] = self._build_default_redirect_url(provider_name)
 
         return attrs

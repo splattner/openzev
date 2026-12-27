@@ -50,7 +50,8 @@ check pending deliveries and keep any originals needed for recovery.
 
 **A backup is the most sensitive file openZEV can produce.** Unencrypted, it holds
 password hashes, participants' names, addresses and consumption profiles, every
-invoice, and the OAuth client secret in readable form.
+invoice and any scannable access links in PDFs. Older backups can also contain
+readable OAuth client secrets and links.
 
 > **Upgrade note.** Production installations (`DEBUG=False`) now **require**
 > encryption by default: without a backup key, no new backup is created.
@@ -110,6 +111,91 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
   An [instance restore](#restoring-an-instance) can finish without these keys.
   openZEV then cannot read the affected authenticator secrets or energy
   source credentials.
+
+### Protecting OAuth and reusable links
+
+**Save the keys separately from your backups.** A single unreadable OAuth
+secret or link, even a revoked one, blocks rotation and the entire affected
+restore, including invoices, contracts and readings. `--force` cannot bypass
+this check. Ordinary backup and integrity checks can still succeed. Test
+recovery with a dry run. Missing fingerprints in the error identify keys
+worth retrieving. The list may omit older keys.
+
+#### Upgrade
+
+1. Block traffic, drain jobs and pause deliveries. Take an encrypted native
+   database backup and copy the matching media. Verify both before proceeding.
+2. Generate an independent key as shown in [Getting started](01-getting-started.md).
+   Set the same `CREDENTIAL_ENCRYPTION_KEYS` for migration, backend and worker.
+3. Stop old processes before migrating. For the published Compose stack,
+   download the new Compose file, update `.env` and run the commands below.
+   Stop on error. Correct missing keys and rerun before reopening access.
+
+```bash
+docker compose pull
+docker compose stop app worker beat
+docker compose up -d --wait --wait-timeout 120 db valkey
+docker compose run --rm --no-deps app python manage.py migrate
+docker compose run --rm --no-deps app python manage.py rotate_credential_key --check-only
+docker compose run --rm --no-deps worker python manage.py rotate_credential_key --check-only
+docker compose up -d app worker beat
+```
+
+For Helm, scale backend, worker and scheduler to zero. Run migration and
+the two checks as one-off jobs with the new image and each workload’s
+settings. Start the new pods only after both checks pass.
+
+#### Rotation and restore
+
+Review keys annually and rotate on suspected exposure. Replace exposed
+credentials separately. Re-encryption preserves existing links.
+
+1. Pause writes and restores. Put the new primary key first, followed by
+   the required old keys, separated by commas. Recreate the processes.
+2. Run `python manage.py rotate_credential_key` once on the backend.
+   Failure rolls back all changes.
+3. Set the final key list and recreate both workloads. Run
+   `python manage.py rotate_credential_key --check-only` on each before
+   resuming. Keep retired keys offline for retained archives.
+
+Restores check the archived credentials and, before replacing a community,
+its safety copy. They preserve the original ciphertext. **After restoring with
+historical keys, repeat rotation before removing them.** This covers the whole
+instance even after a single-community restore. Keep the keys configured
+until that maintenance window. Review later revocations before reopening.
+Restore a pre-upgrade archive on the original version in isolation, then
+upgrade and take a new backup. Match accounts and price sources there for
+a community restore.
+
+#### Permanent key loss
+
+Recover from a verified database and media copy. A new key cannot open old
+links or repair a logical archive. On an isolated copy or with access paused
+and a fresh snapshot, restore all available keys first. Run the read-only
+check to locate unreadable rows and the affected invoices or participants.
+Configure a new primary and replace affected OAuth secrets in the admin
+console. **Only for confirmed loss**, replace `LINK_ID` with one unreadable
+link’s UUID and choose the matching command.
+
+```bash
+python manage.py retire_unreadable_link invoice LINK_ID --confirm-key-loss
+python manage.py retire_unreadable_link onboarding LINK_ID --confirm-key-loss
+```
+
+The command refuses readable links, preserves earlier revocations and
+audits the permanent retirement. Re-render affected invoices and issue new
+links. Repeat the check, create a new backup and test its restore.
+
+#### Rollback
+
+Use the previous version with the pre-upgrade database and media copy.
+Logical backups omit pending signup and invitation records. Review later
+writes, deliveries, link use and revocations. Securely dispose of the rollback
+copy after the retention period. Keep storage encrypted. Old plaintext can
+remain in files, logs, replicas and physical backups. PostgreSQL 19’s
+[REPACK](https://www.postgresql.org/docs/19/sql-repack.html) replaces the
+deprecated `VACUUM FULL`. A rewrite requires exclusive locks and extra disk
+space and cannot guarantee erasure.
 
 ### Upgrading and rolling back
 
@@ -311,6 +397,7 @@ you keep the old signing key.
    command tells you exactly what to do if the two differ.
 2. **Set the keys the backup needs** in the new installation's environment:
    - `BACKUP_ENCRYPTION_KEYS` — the key the backup was encrypted with, if it was.
+   - `CREDENTIAL_ENCRYPTION_KEYS` — all original keys needed for OAuth and reusable links.
    - `MFA_ENCRYPTION_KEYS` — the original keys for members' authenticator apps.
      If you rotated keys, an older backup may still need an older key.
    - `INTEGRATION_ENCRYPTION_KEYS` — the original keys for connected energy
@@ -375,7 +462,9 @@ you keep the old signing key.
        --from s3://my-bucket/openzev/openzev-backup-….zip.enc \
        --region eu-central-1 [--endpoint-url https://s3.example.com]
    ```
-7. **Use fresh `SECRET_KEY` and `JWT_SIGNING_KEY` values.** Preserve all encryption
+7. If the archive needs old keys, [rotate across the instance](#rotation-and-restore)
+   before removing them. Review later revocations.
+8. **Use fresh `SECRET_KEY` and `JWT_SIGNING_KEY` values.** Preserve all encryption
    keys. Recreate the application containers or pods and restore the replica
    counts. Sign in with a restored account. Before reopening traffic, check
    for API keys revoked since the backup and [revoke them again](16-api-keys.md#revoking-a-key).
@@ -420,6 +509,8 @@ Take a backup of the current state first if there is any chance you want it.
 | *single community* | It is a backup of one community | Whole-instance restore needs an instance backup; restore that community from **Backup → Restore a community** instead |
 | *newer version of openZEV* | The backup was taken by a newer release than this one | Upgrade openZEV, then restore |
 | *has not applied migrations* | The database structure is older than the backup's | Run `python manage.py migrate` |
+| *lacks migrations required by stored credential protection* | The backup lacks a required credential migration or prerequisite | Restore it on the original release in isolation, then upgrade and take a new backup |
+| *Cannot read stored provider or link credentials* | A credential is damaged or a key is missing | Check the original `CREDENTIAL_ENCRYPTION_KEYS` and [test recovery](#protecting-oauth-and-reusable-links) |
 | *predates migrations required by SDAT reception* | Matching this backup would drop the SDAT inbox and routes | Restore in a separate installation of the openZEV version that made the backup, then upgrade that installation. |
 | *schema is newer than the backup* | The database structure is newer than the backup's | Follow the steps in the message. |
 | *already has data* | The installation is not empty | Restore into a fresh one, or add `--force` deliberately |
@@ -481,6 +572,8 @@ backup one.
    changes described below persist.
 4. **Type the community's name** and press **Restore now**. The whole restore is
    applied in one step. If anything fails, the community is exactly as it was.
+5. If the archive needs old keys, [rotate across the instance](#rotation-and-restore)
+   before removing them. Review later revocations.
 
 ### How accounts are handled
 
@@ -569,6 +662,7 @@ saved destination instead of `--path`. `--force` goes ahead past the
 | Setting | Purpose |
 |---|---|
 | `BACKUP_ENCRYPTION_KEYS` | Comma-separated keys, at least 32 characters each. First encrypts, all decrypt. Required for new backups in production by default (see above); without a key, creation is refused unless explicitly opted out. |
+| `CREDENTIAL_ENCRYPTION_KEYS` | Keys for OAuth and reusable links, newest first. Keep historical keys for retained archives. |
 | `BACKUP_REQUIRE_ENCRYPTION` | Refuse to create new backups when no usable key is configured. Default `True` in production (`DEBUG=False`), `False` in development; an explicit value wins in either environment. |
 | `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | S3 credentials from the environment; override any stored on a destination. |
 | `BACKUP_WORK_DIR` | Where archives are assembled before being stored. Needs room for one full archive. |

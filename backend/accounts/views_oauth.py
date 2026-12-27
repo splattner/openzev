@@ -34,6 +34,7 @@ from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import build_diff, build_instance_snapshot, record_audit_event
 
 from . import mfa
+from .api_keys import hash_secret
 from .cookies import (
     OAUTH_BINDING_COOKIE,
     set_oauth_binding_cookie,
@@ -276,9 +277,17 @@ class OAuthProviderDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = OAuthProviderSerializer
     permission_classes = [IsAdmin]
 
+    def get_queryset(self):
+        # Serialize blank edits with replacement and operator key rotation.
+        rows = super().get_queryset()
+        return rows.select_for_update() if self.request.method in ("PUT", "PATCH") else rows
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
     def perform_update(self, serializer):
         before = build_instance_snapshot(serializer.instance, PROVIDER_TRACKED_FIELDS)
-        old_secret = serializer.instance.client_secret
         provider = serializer.save()
         _record_provider_event(
             self.request,
@@ -286,7 +295,7 @@ class OAuthProviderDetailView(generics.RetrieveUpdateDestroyAPIView):
             provider=provider,
             summary=f"Updated OAuth provider {provider.name}.",
             changes=_provider_changes(provider, before),
-            metadata={"client_secret_rotated": provider.client_secret != old_secret},
+            metadata={"client_secret_rotated": serializer.secret_rotated},
         )
 
     def perform_destroy(self, instance):
@@ -406,14 +415,14 @@ def _provider_proves_account_email(user_info, account_email):
     )
 
 
-def _binding_problem(request, state_obj: OAuthState) -> str | None:
+def _binding_problem(request, state_obj: OAuthState, state_value: str) -> str | None:
     """Return the binding refusal reason, or ``None`` when it matches."""
     if not state_obj.binding.startswith("S256."):
         return "state_binding_unset"
     presented = request.COOKIES.get(OAUTH_BINDING_COOKIE, "")
     if not presented:
         return "state_binding_missing"
-    expected = _browser_binding(state_obj.provider, state_obj.state, presented)
+    expected = _browser_binding(state_obj.provider, state_value, presented)
     if not constant_time_compare(expected, state_obj.binding):
         return "state_not_bound"
     return None
@@ -426,12 +435,12 @@ def oauth_callback(request, provider_slug: str):
     code = request.GET.get("code")
     state_value = request.GET.get("state")
     state_obj = None
-    if state_value and "\x00" not in state_value:
+    if state_value and len(state_value) <= 64 and state_value.isascii() and state_value.isprintable():
         state_obj = OAuthState.objects.select_related("provider", "user").filter(
-            state=state_value, provider__name=provider_slug,
+            state_hash=hash_secret(state_value), provider__name=provider_slug,
         ).first()
     if error or not code or not state_value:
-        if state_obj is not None and _binding_problem(request, state_obj) is None:
+        if state_obj is not None and _binding_problem(request, state_obj, state_value) is None:
             deleted, _ = state_obj.delete()
             if deleted and error == "invalid_request" and state_obj.is_valid():
                 _record_login_failure(request, provider_slug, "provider_invalid_request")
@@ -451,7 +460,7 @@ def oauth_callback(request, provider_slug: str):
         _record_login_failure(request, provider_slug, "state_expired")
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=state_expired")
 
-    binding_problem = _binding_problem(request, state_obj)
+    binding_problem = _binding_problem(request, state_obj, state_value)
     if binding_problem is not None:
         _record_login_failure(request, provider_slug, binding_problem)
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=invalid_state")
@@ -722,7 +731,8 @@ def oauth_token_exchange(request):
         return Response({"detail": "Invalid or expired code."}, status=status.HTTP_400_BAD_REQUEST)
 
     invalid = Response({"detail": "Invalid or expired code."}, status=status.HTTP_400_BAD_REQUEST)
-    owner = OAuthExchangeCode.objects.filter(code=code).values("user_id").first()
+    code_hash = hash_secret(code)
+    owner = OAuthExchangeCode.objects.filter(code_hash=code_hash).values("user_id").first()
     if owner is None:
         return invalid
 
@@ -731,7 +741,7 @@ def oauth_token_exchange(request):
         user = User.objects.locked().filter(pk=owner["user_id"], is_active=True).first()
         if user is None:
             return invalid
-        exchange = OAuthExchangeCode.objects.select_for_update().filter(code=code, user=user).first()
+        exchange = OAuthExchangeCode.objects.select_for_update().filter(code_hash=code_hash, user=user).first()
         if exchange is None:
             return invalid
         expired = not exchange.is_valid()

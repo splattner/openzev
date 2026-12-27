@@ -171,6 +171,13 @@ See [Feature Flags](#feature-flags) below.
 
 ### OAuth
 
+The server needs `CREDENTIAL_ENCRYPTION_KEYS` to store or use client secrets.
+If a key becomes unavailable, restore it or enter a replacement client secret
+after configuring a new key. See [Backups](18-backups.md).
+Verify the token URL with the provider before saving. If you leave the secret
+blank while changing that URL, openZEV sends the existing secret to the new
+endpoint at the next exchange.
+
 Configure external OAuth login providers in **Platform → Settings → OAuth**:
 
 - **Name** — Provider identifier (e.g. `github`)
@@ -393,6 +400,7 @@ snapshot of platform infrastructure:
 
 ![System health](screenshots/10b-admin-health.png)
 
+- **OAuth and access links** — whether the server key configuration is valid. Use the [offline check](18-backups.md#protecting-oauth-and-reusable-links) to verify stored credentials.
 - **Database** — engine (PostgreSQL/SQLite) and size; `degraded` if the probe
   fails
 - **Celery** — workers responding to a ping and messages waiting in the

@@ -186,9 +186,9 @@ class ArchiveShapeTests(TestCase):
     def test_credentials_travel_because_a_restore_needs_them(self):
         accounts = read_member_text(self.raw, "instance/accounts.jsonl")
         self.assertIn(User.objects.get(pk=self.world.member.pk).password, accounts)
-        # Documented in ADR 0024: the client secret is a plaintext column, which is
-        # exactly why an unencrypted archive must be warned about.
-        self.assertIn("plaintext-client-secret", read_member_text(self.raw, "instance/oauth_providers.jsonl"))
+        providers = read_member_text(self.raw, "instance/oauth_providers.jsonl")
+        self.assertIn("client_secret_encrypted", providers)
+        self.assertNotIn("plaintext-client-secret", providers)
 
     def test_many_to_many_relations_are_not_serialized(self):
         user_row = next(r for r in read_jsonl(self.raw, "instance/accounts.jsonl") if r["model"] == "accounts.user")

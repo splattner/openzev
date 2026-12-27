@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.core.checks import Error, Tags, Warning, register
 
-from . import mfa_crypto
+from . import mfa_crypto, stored_credentials
 
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
 
@@ -47,6 +47,19 @@ def _is_public_rp_id(value):
     except ValueError:
         return False
     return bool(hostname and hostname not in LOOPBACK_HOSTS and port is None and "*" not in raw)
+
+
+@register(Tags.security)
+def credential_key_configured(app_configs, **kwargs):
+    try:
+        stored_credentials.keyring()
+    except stored_credentials.CredentialError as exc:
+        return [Warning(
+            str(exc),
+            hint="Configure the same keyring on backend and worker for OAuth, onboarding and invoice QR links.",
+            id="accounts.W003",
+        )]
+    return []
 
 
 @register(Tags.security)

@@ -25,6 +25,7 @@ from django.conf import settings
 from django.utils import timezone
 from django.utils.text import slugify
 
+from accounts.stored_credentials import CredentialError
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
 from config.job_alerts import mark_job_failed
@@ -61,7 +62,7 @@ ACTION_RESTORE_FAILED = "restore.failed"
 def _failure_code(exc):
     if isinstance(exc, DestinationError):
         return "destination_unavailable"
-    if isinstance(exc, crypto.BackupCryptoError):
+    if isinstance(exc, (crypto.BackupCryptoError, CredentialError)):
         return "encryption_failed"
     if isinstance(exc, archive.ArchiveError):
         return "invalid_archive"
@@ -194,6 +195,7 @@ def execute_backup_job(job_id, *, source: str = AuditEventSource.CELERY, destina
             with plain.open("wb") as handle:
                 manifest = archive.build_archive(
                     handle, scope=job.scope, zev=job.zev, encryption_fingerprint=fingerprint,
+                    safety_backup=job.trigger == BackupJobTrigger.PRE_RESTORE,
                 )
 
             stored = plain
@@ -216,7 +218,7 @@ def execute_backup_job(job_id, *, source: str = AuditEventSource.CELERY, destina
             summary="Backup was interrupted by its time limit.", metadata={"error": "soft time limit"},
         )
         raise
-    except (DestinationError, crypto.BackupCryptoError) as exc:
+    except (DestinationError, crypto.BackupCryptoError, CredentialError) as exc:
         # These carry messages written to be shown; nothing else does.
         logger.exception(Event.BACKUP_FAILED, extra={
             "job_id": job.pk, "zev_id": job.zev_id, "error_code": _failure_code(exc),

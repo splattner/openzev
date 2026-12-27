@@ -16,6 +16,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import public_links
+from .api_keys import hash_secret
 from .models import MagicLinkToken, User
 
 TOKEN_BYTES = 32
@@ -57,8 +58,9 @@ def consume(token_value: object):
     if not public_links.valid_secret(token_value):
         return None
 
+    token_hash = hash_secret(token_value)
     with transaction.atomic():
-        user_id = MagicLinkToken.objects.filter(token=token_value).values_list("user_id", flat=True).first()
+        user_id = MagicLinkToken.objects.filter(token_hash=token_hash).values_list("user_id", flat=True).first()
         if user_id is None:
             return None
         # Promotions retire tokens under the user lock: always lock user first.
@@ -68,7 +70,7 @@ def consume(token_value: object):
         token = (
             MagicLinkToken.objects
             .select_for_update()
-            .filter(token=token_value)
+            .filter(token_hash=token_hash, user_id=user_id)
             .first()
         )
         if token is None or not token.is_valid():

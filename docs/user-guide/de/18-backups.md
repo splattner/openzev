@@ -53,8 +53,9 @@ aufzubewahren.
 ## Sicherungen verschlüsseln
 
 **Eine Sicherung ist die heikelste Datei, die openZEV erzeugen kann.** Unverschlüsselt enthält sie
-Passwort-Hashes, Namen, Adressen und Verbrauchsprofile der Teilnehmer, alle Rechnungen und das
-OAuth-Client-Secret in lesbarer Form.
+Passwort-Hashes, Namen, Adressen und Verbrauchsprofile der Teilnehmer, alle Rechnungen und
+lesbare Zugangslinks in Rechnungs-PDFs. Ältere Sicherungen können auch OAuth-Client-Secrets
+und Links im Klartext enthalten.
 
 > **Hinweis zum Upgrade.** Produktive Installationen (`DEBUG=False`) **verlangen** jetzt
 > standardmässig eine Verschlüsselung: Ohne Sicherungsschlüssel wird keine neue Sicherung erstellt.
@@ -116,6 +117,100 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
   [Wiederherstellung einer Instanz](#instanz-wiederherstellen) kann ohne diese Schlüssel
   abschliessen. openZEV kann dann die betroffenen Authenticator-Geheimnisse oder Zugangsdaten nicht
   lesen.
+
+### OAuth und wiederverwendbare Links schützen
+
+**Bewahren Sie die Schlüssel getrennt von den Sicherungen auf.** Ein einziger
+unlesbarer Eintrag, selbst ein widerrufener Link, blockiert den Schlüsselwechsel
+und die gesamte betroffene Wiederherstellung samt Rechnungen, Verträgen und
+Messwerten. Auch `--force` hilft nicht. Sicherung und Integritätsprüfung können
+dennoch gelingen. Prüfen Sie die Wiederherstellung im Probelauf. Die gemeldeten
+Fingerabdrücke geben Hinweise auf fehlende Schlüssel. Ältere können fehlen.
+
+#### Aktualisierung
+
+1. Sperren Sie den Zugriff, lassen Sie laufende Aufträge abschliessen und
+   pausieren Sie den Versand. Erstellen und prüfen Sie eine verschlüsselte
+   native Datenbanksicherung und eine Kopie der zugehörigen Mediendateien.
+2. Erzeugen Sie einen eigenen Schlüssel wie in der [Einführung](01-getting-started.md).
+   Setzen Sie dieselben `CREDENTIAL_ENCRYPTION_KEYS` für Migration, Backend und Worker.
+3. Stoppen Sie alte Prozesse vor der Migration. Laden Sie für Compose die neue
+   Compose-Datei herunter, passen Sie `.env` an und führen Sie die Befehle unten aus.
+   Halten Sie bei Fehlern an. Ergänzen Sie fehlende Schlüssel und wiederholen
+   Sie die Schritte vor der Freigabe.
+
+```bash
+docker compose pull
+docker compose stop app worker beat
+docker compose up -d --wait --wait-timeout 120 db valkey
+docker compose run --rm --no-deps app python manage.py migrate
+docker compose run --rm --no-deps app python manage.py rotate_credential_key --check-only
+docker compose run --rm --no-deps worker python manage.py rotate_credential_key --check-only
+docker compose up -d app worker beat
+```
+
+Setzen Sie bei Helm die Replikazahl für Backend, Worker und Scheduler auf null.
+Führen Sie die Migration und beide Prüfungen als einmalige Jobs mit dem neuen
+Image und den jeweiligen Einstellungen aus. Starten Sie die Pods erst nach
+erfolgreichen Prüfungen.
+
+#### Schlüsselwechsel und Wiederherstellung
+
+Prüfen Sie die Schlüssel jährlich und wechseln Sie diese bei Verdacht auf
+Missbrauch. Ersetzen Sie offengelegte Zugangsdaten separat. Die erneute
+Verschlüsselung lässt bestehende Links gültig.
+
+1. Pausieren Sie Schreibzugriffe und Wiederherstellungen. Setzen Sie den
+   neuen Schlüssel an die erste Stelle, gefolgt von den benötigten alten
+   Schlüsseln, durch Kommas getrennt. Erstellen Sie die Prozesse neu.
+2. Führen Sie im Backend einmal `python manage.py rotate_credential_key` aus.
+   Bei Fehlern bleiben alle Einträge unverändert.
+3. Setzen Sie die endgültige Liste und erstellen Sie Backend und Worker neu.
+   Führen Sie vor der Freigabe in beiden
+   `python manage.py rotate_credential_key --check-only` aus. Bewahren Sie
+   alte Schlüssel für vorhandene Archive offline auf.
+
+Die Wiederherstellung prüft auch die Zugangsdaten der Sicherheitskopie beim
+Ersetzen einer Gemeinschaft. Die ursprüngliche Verschlüsselung bleibt erhalten.
+**Wiederholen Sie nach einer Wiederherstellung mit alten Schlüsseln den
+Schlüsselwechsel, bevor Sie diese entfernen.** Er betrifft die ganze Instanz,
+auch nach Wiederherstellung einer einzelnen Gemeinschaft. Lassen Sie die
+Schlüssel bis zur Wartung konfiguriert. Prüfen Sie spätere Widerrufe.
+Ältere Archive stellen Sie isoliert mit der ursprünglichen Version wieder her.
+Aktualisieren Sie diese und sichern Sie erneut. Bei einer einzelnen Gemeinschaft
+müssen Konten und Preisquellen übereinstimmen.
+
+#### Endgültiger Schlüsselverlust
+
+Verwenden Sie eine geprüfte Datenbank- und Medienkopie. Ein neuer Schlüssel
+kann alte Links und logische Archive nicht wiederherstellen. Arbeiten Sie
+isoliert oder sperren Sie den Zugriff und sichern Sie zuerst den aktuellen Stand.
+Stellen Sie alle verfügbaren Schlüssel wieder her. Die Prüfung zeigt unlesbare
+Einträge sowie die betroffenen Rechnungen oder Teilnehmer. Setzen Sie einen
+neuen Hauptschlüssel und ersetzen Sie betroffene OAuth-Secrets in der
+Administration. **Nur bei bestätigtem Verlust** ersetzen Sie `LINK_ID` durch
+die UUID eines unlesbaren Links und wählen den passenden Befehl.
+
+```bash
+python manage.py retire_unreadable_link invoice LINK_ID --confirm-key-loss
+python manage.py retire_unreadable_link onboarding LINK_ID --confirm-key-loss
+```
+
+Der Befehl lehnt lesbare Links ab, erhält frühere Widerrufe und protokolliert
+den endgültigen Widerruf. Erstellen Sie betroffene Rechnungs-PDFs und Links neu.
+Wiederholen Sie die Prüfung und testen Sie die Wiederherstellung einer neuen Sicherung.
+
+#### Rückkehr zur früheren Version
+
+Verwenden Sie die alte Version mit der Datenbank- und Medienkopie vor dem
+Upgrade. In logischen Sicherungen fehlen ausstehende Registrierungen und
+Einladungen. Prüfen Sie spätere Änderungen, Zustellungen, Linknutzungen und
+Widerrufe. Löschen Sie die Kopie nach Ablauf der Aufbewahrungsfrist sicher.
+Verschlüsseln Sie den Speicher. Dateien, Protokolle, Replikate und physische
+Sicherungen können Klartext enthalten. Bei PostgreSQL 19 ersetzt
+[REPACK](https://www.postgresql.org/docs/19/sql-repack.html) das veraltete
+`VACUUM FULL`. Das Umschreiben erfordert exklusive Sperren und zusätzlichen
+Platz und garantiert keine sichere Löschung.
 
 ### Upgrade und Rückkehr zur früheren Version
 
@@ -319,6 +414,7 @@ noch nicht abgelaufene JWTs wieder gültig machen.
 2. **Setzen Sie die nötigen Schlüssel** in der Umgebung der neuen Installation:
    - `BACKUP_ENCRYPTION_KEYS` — der Schlüssel, mit dem die Sicherung verschlüsselt wurde, falls
      zutreffend.
+   - `CREDENTIAL_ENCRYPTION_KEYS` — alle ursprünglichen Schlüssel für OAuth und wiederverwendbare Links.
    - `MFA_ENCRYPTION_KEYS` — die ursprünglichen Schlüssel für die Authenticator-Apps der Mitglieder.
      Haben Sie Schlüssel rotiert, braucht eine ältere Sicherung möglicherweise noch einen älteren
      Schlüssel.
@@ -385,7 +481,10 @@ noch nicht abgelaufene JWTs wieder gültig machen.
        --from s3://my-bucket/openzev/openzev-backup-….zip.enc \
        --region eu-central-1 [--endpoint-url https://s3.example.com]
    ```
-7. **Setzen Sie neue Werte für `SECRET_KEY` und `JWT_SIGNING_KEY`.** Behalten
+7. Benötigt das Archiv alte Schlüssel,
+   [wechseln Sie die Schlüssel der Instanz](#schlüsselwechsel-und-wiederherstellung),
+   bevor Sie diese entfernen. Prüfen Sie spätere Widerrufe.
+8. **Setzen Sie neue Werte für `SECRET_KEY` und `JWT_SIGNING_KEY`.** Behalten
    Sie alle Verschlüsselungsschlüssel. Erstellen Sie die Anwendungscontainer oder
    Pods neu und stellen Sie die Anzahl Replikate wieder her. Melden Sie sich mit
    einem wiederhergestellten Konto an. Prüfen Sie vor der Freigabe, welche
@@ -436,6 +535,8 @@ Der Befehl gibt seine Meldungen auf Englisch aus.
 | *newer version of openZEV* | Die Sicherung stammt aus einer neueren Version als dieser | Aktualisieren Sie openZEV und stellen Sie dann wieder her |
 | *has not applied migrations* | Die Datenbankstruktur ist älter als jene der Sicherung | Führen Sie `python manage.py migrate` aus |
 | *predates migrations required by SDAT reception* | Eine Rückkehr zur Datenbankstruktur der Sicherung würde den SDAT-Eingang und seine Routen löschen | Stellen Sie die Sicherung in einer separaten Installation mit der openZEV-Version wieder her, mit der die Sicherung erstellt wurde. Aktualisieren Sie anschliessend diese Installation. |
+| *lacks migrations required by stored credential protection* | Eine Migration zum Schutz der Zugangsdaten oder eine Voraussetzung fehlt | Stellen Sie die Sicherung isoliert mit der bisherigen Version wieder her, aktualisieren Sie diese und sichern Sie erneut |
+| *Cannot read stored provider or link credentials* | Ein Eintrag ist beschädigt oder ein Schlüssel fehlt | Prüfen Sie die ursprünglichen `CREDENTIAL_ENCRYPTION_KEYS` und [testen Sie die Wiederherstellung](#oauth-und-wiederverwendbare-links-schützen) |
 | *schema is newer than the backup* | Die Datenbankstruktur ist neuer als jene der Sicherung | Folgen Sie den Anweisungen in der Meldung. |
 | *already has data* | Die Installation ist nicht leer | Stellen Sie in eine neue wieder her oder ergänzen Sie bewusst `--force` |
 | *encrypted under a key this instance does not have* | In `BACKUP_ENCRYPTION_KEYS` fehlt der Schlüssel | Fügen Sie den Schlüssel hinzu (sein Fingerabdruck steht in der Meldung) |
@@ -500,6 +601,9 @@ nur diese.
 4. **Geben Sie den Namen der Gemeinschaft ein** und klicken Sie auf **Jetzt wiederherstellen**. Die
    ganze Wiederherstellung geschieht in einem Schritt. Schlägt etwas fehl, bleibt die Gemeinschaft
    genau, wie sie war.
+5. Benötigt das Archiv alte Schlüssel,
+   [wechseln Sie die Schlüssel der Instanz](#schlüsselwechsel-und-wiederherstellung),
+   bevor Sie diese entfernen. Prüfen Sie spätere Widerrufe.
 
 ### Wie Konten behandelt werden
 
@@ -590,6 +694,7 @@ die *Ihre Bestätigung erfordern*. `--from` kann auch eine `s3://`-Adresse sein,
 | Einstellung | Zweck |
 |---|---|
 | `BACKUP_ENCRYPTION_KEYS` | Durch Kommas getrennte Schlüssel mit je mindestens 32 Zeichen. Der erste verschlüsselt, alle entschlüsseln. In produktiven Installationen standardmässig für neue Sicherungen nötig (siehe oben); ohne Schlüssel wird die Erstellung abgelehnt, sofern dies nicht ausdrücklich erlaubt ist. |
+| `CREDENTIAL_ENCRYPTION_KEYS` | Schlüssel für OAuth und wiederverwendbare Links, neuester zuerst. Alte Schlüssel für aufbewahrte Archive behalten. |
 | `BACKUP_REQUIRE_ENCRYPTION` | Neue Sicherungen ablehnen, wenn kein brauchbarer Schlüssel eingerichtet ist. Standard `True` in Produktion (`DEBUG=False`), `False` in der Entwicklung; ein ausdrücklich gesetzter Wert hat in beiden Fällen Vorrang. |
 | `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | S3-Zugangsdaten aus der Umgebung; sie haben Vorrang vor den am Ziel gespeicherten. |
 | `BACKUP_WORK_DIR` | Wo Archive vor dem Speichern zusammengestellt werden. Braucht Platz für ein vollständiges Archiv. |

@@ -120,6 +120,7 @@ Fill in every value. The examples below assume the instance is reached at
 | `SDAT_TRANSPORTS` | `{}` | Optional automatic pickup for the [SDAT inbox](05-metering-import.md#sdat-inbox). See the [operator settings](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract) |
 | `WEBAUTHN_RP_ID` | `zev.example.ch` | Bare domain for passkeys; changing it later invalidates every registered passkey |
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Full origin for passkeys |
+| `CREDENTIAL_ENCRYPTION_KEYS` | *(generate separately below)* | Set before upgrading for OAuth, onboarding links and invoice access QR codes |
 | `MFA_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts two-factor secrets; without it nobody can enrol an authenticator app |
 | `BACKUP_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts backup archives. In production, openZEV refuses to create backups without a key unless you explicitly set `BACKUP_REQUIRE_ENCRYPTION=False` to allow unencrypted backups. See [Backups](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(optional, a Fernet key as for `MFA_ENCRYPTION_KEYS`)* | Encrypts the API keys participants enter to connect Solar Manager. Setting it also switches the [own energy data](20-energy-data.md) feature on (an admin can still switch it off); without it only push and file sources work |
@@ -130,14 +131,15 @@ enables **Allow missing email-verification claim** for a trusted provider that
 omits it. Review the [OAuth upgrade requirements](14-admin-console.md#oauth)
 before upgrading an existing deployment.
 
-Generate each key separately in a private terminal with Python 3. Only the
-authenticator key command needs the `cryptography` package. Keep the output out
+Generate each key separately in a private terminal with Python 3. The authenticator
+and credential key commands need the `cryptography` package. Keep the output out
 of logs, tickets and source control.
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # SECRET_KEY
 python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # JWT_SIGNING_KEY
 python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # MFA_ENCRYPTION_KEYS
+python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # CREDENTIAL_ENCRYPTION_KEYS
 python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"    # BACKUP_ENCRYPTION_KEYS
 ```
 
@@ -153,6 +155,7 @@ What each key protects, and what losing it costs:
 | `BACKUP_ENCRYPTION_KEYS` | Backup archives **and stored destination credentials** | Encrypted backups and stored S3 secrets needing that key cannot be opened. Keep old keys while retained archives or stored secrets still depend on them; new backups alone do not re-encrypt stored credentials. See [Backups](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | Participants' Solar Manager API keys | Those connections cannot be read and show *Reconnect needed*; each participant enters their key again. Nothing else is affected. Keep old keys in the list while you rotate (`manage.py rotate_integration_key`). |
 | `MFA_ENCRYPTION_KEYS` | Two-factor (TOTP) secrets | Authenticator access is affected; it is not the key that opens a backup archive. It is needed when recovering those devices. |
+| `CREDENTIAL_ENCRYPTION_KEYS` | OAuth client secrets, onboarding and invoice links | A lost key blocks affected sign-ins, links, rotation and the entire [restore](18-backups.md#protecting-oauth-and-reusable-links) of an affected backup. |
 | `SECRET_KEY` | Django admin sessions and short-lived signatures, including reset links | Replacing it invalidates those signatures. Once upgraded, changing this key alone leaves JWT sessions intact. |
 | `JWT_SIGNING_KEY` | Access and refresh tokens, including impersonation | All JWT sessions end. Users must sign in again. No stored data needs re-encryption. |
 
@@ -539,9 +542,11 @@ The upgrade can disable codes even on reprints. A rollback leaves them disabled.
 Search the [audit log](14-admin-console.md#audit-logs) for `invoice_link.legacy_retired`
 to find invoices that may need [replacement PDFs](09-invoice-management.md#revoking-a-link).
 
-> **Authentication upgrades** crossing `accounts.0028`/`0029` or `accounts.0034` must
-> use the [maintenance rollout](../credential-provenance-upgrade.md) instead of
-> the ordinary restart commands below. Old and new authentication workers must not overlap.
+> **Maintenance required.** Stop old writers and workers before automatic
+> Compose migration. Follow the [credential provenance steps](../credential-provenance-upgrade.md)
+> for `accounts.0028` and `0029` and the
+> [OAuth and link upgrade](18-backups.md#protecting-oauth-and-reusable-links)
+> for `accounts.0033_protect_login_credentials`. Skip the ordinary restart below.
 
 - Set up backups of the database **and** the `backend_media` volume (invoice
   PDFs) before billing real participants — see [Backups](18-backups.md).
@@ -740,9 +745,12 @@ chart).
 
 For an existing installation, check [signing key upgrades and rotation](#signing-key-upgrades-and-rotation)
 before deploying.
-For upgrades across `accounts.0028`/`0029` or `accounts.0034`, follow
-the [maintenance rollout](../credential-provenance-upgrade.md); a normal rolling
-Helm upgrade is insufficient.
+Stop old pods before migrating across either credential change. Rolling
+updates can leave old pods reading renamed columns. Follow the
+[credential provenance rollout](../credential-provenance-upgrade.md) for
+`accounts.0028` and `0029`. For `accounts.0033_protect_login_credentials`,
+configure the same Secret for migration, backend and worker and follow
+the [OAuth and link upgrade](18-backups.md#protecting-oauth-and-reusable-links).
 
 The ingress needs TLS for the same reason as above (`Secure` cookies), and the
 backend runs the same configuration check on start. For every chart value,

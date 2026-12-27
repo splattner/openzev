@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import secrets
 from typing import TYPE_CHECKING
 
@@ -12,11 +13,13 @@ from django.utils.text import slugify
 
 from accounts.initial_password import generate_temporary_password
 from accounts.models import EmailVerificationToken, UserRole
+from config.logging import Event
 
 if TYPE_CHECKING:
     from .models import ParticipantOnboardingToken
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 def build_unique_participant_username(*, first_name: str, last_name: str, email: str | None = None) -> str:
     return build_unique_username(first_name=first_name, last_name=last_name, email=email, fallback='participant')
@@ -335,8 +338,12 @@ def existing_owner_problem(user) -> str | None:
     return None
 
 
+class OnboardingDeliveryError(Exception):
+    """The link exists but delivery could not be confirmed."""
+
+
 def send_participant_onboarding_link(participant, invited_by, *, language="en") -> tuple[str, ParticipantOnboardingToken]:
-    """Email an onboarding link; raises ValueError without email or LinkRefused for protected accounts."""
+    """Create or reuse a link, then report delivery failures separately from validation."""
     from . import onboarding
     from .emails import send_onboarding_email
 
@@ -349,7 +356,12 @@ def send_participant_onboarding_link(participant, invited_by, *, language="en") 
         link_url = onboarding.public_url(token)
 
     inviter_name = invited_by.get_full_name() or invited_by.username
-    send_onboarding_email(participant, inviter_name, link_url, token.expires_at, language=language)
+    try:
+        send_onboarding_email(participant, inviter_name, link_url, token.expires_at, language=language)
+    except Exception as exc:
+        # SMTP and header validation errors can include the rendered message.
+        logger.error(Event.ONBOARDING_LINK_FAILED, extra={"exception_class": type(exc)})
+        raise OnboardingDeliveryError("Delivery could not be confirmed. The link is still active.") from None
     return link_url, token
 
 

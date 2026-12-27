@@ -69,6 +69,7 @@ from .grid_operators import load_grid_operators, grid_operators_for_postal_code
 from .iban import IBAN_ADDRESS_REQUIRED_MESSAGE, has_required_iban_address
 from .services import (
     LinkRefused,
+    OnboardingDeliveryError,
     create_zev_for_existing_owner,
     get_participant_onboarding_link,
     lock_participant_account,
@@ -1009,7 +1010,7 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
             raise django_validation_error(exc) from exc
         except LinkRefused as exc:
             return self._refuse_link(request, participant, "participant.send_onboarding_link", exc)
-        except ValueError as exc:
+        except (ValueError, OnboardingDeliveryError) as exc:
             record_audit_event(
                 request=request,
                 action_category=AuditActionCategory.PARTICIPANT,
@@ -1022,6 +1023,11 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
                 status=AuditEventStatus.FAILED,
                 metadata={"error": str(exc)},
             )
+            if isinstance(exc, OnboardingDeliveryError):
+                return Response(
+                    {"code": "onboarding_delivery_failed", "detail": str(exc)},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         record_audit_event(
             request=request,

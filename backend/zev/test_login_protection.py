@@ -22,7 +22,7 @@ from accounts.authentication import CookieJWTAuthentication
 from accounts.jwt_utils import is_participant_link_session
 from accounts.models import ApiKey, EmailVerificationToken, OAuthProvider, SocialAccount, TotpDevice, User
 from testing.passkeys import SoftAuthenticator, register_passkey, sign_in_with
-from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.helpers import delivered_token, authenticate, create_managed_zev, make_user
 from testing.migrations import MigrationTestCase
 from zev import access, onboarding
 from zev.models import Participant, Party, PartyRole, ZevAccessGrant
@@ -37,12 +37,9 @@ class LoginProtectionUpgradeTests(MigrationTestCase):
     def setUp(self):
         super().setUp()
         executor = MigrationExecutor(connection)
-        targets = [
-            (app, "0023_featureflag_follows_default") if app == "accounts" else (app, name)
-            for app, name in executor.loader.graph.leaf_nodes()
-        ]
-        executor.migrate(targets)
-        self.apps = executor.loader.project_state(targets).apps
+        # The credential migrations in other apps depend on accounts.0033.
+        # Use the actual state after Django has rolled back those dependants.
+        self.apps = executor.migrate([("accounts", "0023_featureflag_follows_default")]).apps
         self.old_user = self.apps.get_model("accounts", "User")
         self.today = timezone.localdate()
 
@@ -262,7 +259,7 @@ class LoginProtectionTests(TestCase):
         self.assertTrue(self.account.is_active)
         self.assertIsNotNone(token.consumed_at)
         self.assertIsNone(signup.consumed_at)
-        response = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+        response = APIClient().post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}, format="json")
         self.assertEqual(response.status_code, 400)
         get_participant_onboarding_link(self.participant)
 
@@ -270,7 +267,7 @@ class LoginProtectionTests(TestCase):
         grant_id = self.invite()
         token = self.account.email_verification_tokens.get(purpose="invitation")
         client = APIClient()
-        response = client.post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+        response = client.post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(client.post(
             "/api/v1/auth/me/set-initial-password/", {"new_password": "SafeIndependentPassword42!"}, format="json",
@@ -490,7 +487,7 @@ class LoginProtectionTests(TestCase):
     def test_accepted_access_remains_protected_after_an_older_grant_is_revoked(self):
         grant_id = self.invite()
         token = self.account.email_verification_tokens.get(purpose="invitation")
-        response = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+        response = APIClient().post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}, format="json")
         self.assertEqual(response.status_code, 200)
         ZevAccessGrant.objects.filter(pk=grant_id).update(valid_from=self.today - timedelta(days=1))
         self.assertEqual(self.client.delete(self.url + grant_id + "/").status_code, 204)
@@ -735,7 +732,7 @@ class LoginProtectionTests(TestCase):
         self.assertEqual(response.status_code, 401)
         invitation = self.account.email_verification_tokens.get(consumed_at__isnull=True)
         owner = APIClient()
-        self.assertEqual(owner.post("/api/v1/auth/verify-email/", {"token": invitation.token}, format="json").status_code, 200)
+        self.assertEqual(owner.post("/api/v1/auth/verify-email/", {"token": delivered_token(invitation)}, format="json").status_code, 200)
         self.assertEqual(owner.post("/api/v1/auth/me/set-initial-password/", {
             "new_password": "FreshIndependentPassword42!",
         }, format="json").status_code, 200)
@@ -978,7 +975,7 @@ class LoginProtectionTests(TestCase):
 
     def accept(self, grant):
         token = grant.user.email_verification_tokens.get(consumed_at__isnull=True)
-        response = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+        response = APIClient().post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}, format="json")
         self.assertEqual(response.status_code, 200)
 
     def test_acceptance_between_cancellation_lookup_and_lock_preserves_history(self):

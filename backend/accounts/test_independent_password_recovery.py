@@ -13,6 +13,7 @@ from rest_framework.test import APIClient
 
 from testing.helpers import make_user
 
+from .api_keys import hash_secret
 from .admin import IndependentPasswordChangeForm
 from .jwt_utils import is_participant_link_session, make_jwt_for_user
 from .models import MagicLinkToken, OAuthExchangeCode, OAuthProvider, SocialAccount, User
@@ -93,7 +94,7 @@ class PasswordRecoveryTests(TestCase):
         response = APIClient().post("/api/v1/auth/oauth/token-exchange/", {"code": code}, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertNotIn("openzev_access", response.cookies)
-        self.assertFalse(OAuthExchangeCode.objects.filter(code=code).exists())
+        self.assertFalse(OAuthExchangeCode.objects.filter(code_hash=hash_secret(code)).exists())
 
     def test_stale_profile_save_cannot_restore_a_staff_password(self):
         stale = User.objects.get(pk=self.user.pk)

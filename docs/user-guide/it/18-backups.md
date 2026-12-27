@@ -51,8 +51,9 @@ conservare gli originali necessari per recuperare i dati.
 ## Cifratura dei backup
 
 **Il backup è il file più sensibile che openZEV possa produrre.** Senza cifratura sono leggibili gli
-hash delle password, i nomi, gli indirizzi e i profili di consumo dei partecipanti, tutte le fatture
-e il segreto del client OAuth.
+hash delle password, i nomi, gli indirizzi e i profili di consumo dei partecipanti e le fatture
+con i link di accesso nei codici QR. I vecchi backup possono contenere anche segreti OAuth e
+link in chiaro.
 
 > **Nota per l’aggiornamento.** Nelle installazioni di produzione (`DEBUG=False`) la cifratura è ora
 > **obbligatoria per impostazione predefinita**. Senza una chiave non si possono creare nuovi
@@ -110,6 +111,96 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
   [ripristino di un’istanza](#ripristino-di-unistanza) può concludersi anche senza queste chiavi.
   In tal caso openZEV non può più leggere i segreti delle app di autenticazione o le credenziali
   delle fonti interessate.
+
+### Protezione di OAuth e dei link riutilizzabili
+
+**Custodisca le chiavi separatamente dai backup.** Un solo segreto OAuth o
+link illeggibile, anche se revocato, blocca la rotazione e l’intero ripristino
+interessato, incluse fatture, contratti e letture. Nemmeno `--force` evita
+il controllo. La creazione del backup e la verifica dell’integrità possono
+comunque riuscire. Simuli il ripristino. Le impronte indicate nell’errore
+aiutano a trovare le chiavi mancanti, ma possono omettere quelle più vecchie.
+
+#### Aggiornamento
+
+1. Blocchi l’accesso, attenda la conclusione dei processi e sospenda gli invii.
+   Crei e verifichi un backup nativo cifrato della banca dati e una copia dei
+   file multimediali corrispondenti.
+2. Generi una chiave indipendente come indicato nella [guida iniziale](01-getting-started.md).
+   Imposti le stesse `CREDENTIAL_ENCRYPTION_KEYS` per migrazione, backend e worker.
+3. Arresti i vecchi processi prima della migrazione. Per Compose scarichi il
+   nuovo file Compose, aggiorni `.env` ed esegua i comandi seguenti. Si fermi
+   al primo errore. Aggiunga le chiavi mancanti e ripeta i passaggi prima di
+   riaprire l’accesso.
+
+```bash
+docker compose pull
+docker compose stop app worker beat
+docker compose up -d --wait --wait-timeout 120 db valkey
+docker compose run --rm --no-deps app python manage.py migrate
+docker compose run --rm --no-deps app python manage.py rotate_credential_key --check-only
+docker compose run --rm --no-deps worker python manage.py rotate_credential_key --check-only
+docker compose up -d app worker beat
+```
+
+Con Helm porti a zero le repliche di backend, worker e scheduler. Esegua
+la migrazione e le due verifiche come job singoli con la nuova immagine e
+le impostazioni di ciascun servizio. Avvii i pod dopo entrambe le verifiche.
+
+#### Rotazione e ripristino
+
+Controlli le chiavi ogni anno e le cambi se sospetta una divulgazione.
+Sostituisca separatamente le credenziali esposte. La nuova cifratura
+mantiene validi i link esistenti.
+
+1. Sospenda le scritture e i ripristini. Inserisca prima la nuova chiave
+   e poi le vecchie chiavi necessarie, separate da virgole. Ricrei i processi.
+2. Esegua una volta `python manage.py rotate_credential_key` sul backend.
+   In caso di errore i dati restano invariati.
+3. Imposti l’elenco definitivo e ricrei backend e worker. Prima di riaprire
+   l’accesso esegua `python manage.py rotate_credential_key --check-only`
+   su entrambi. Conservi offline le vecchie chiavi per gli archivi esistenti.
+
+Il ripristino verifica le credenziali dell’archivio e, quando sostituisce una
+comunità, quelle della copia di sicurezza. La cifratura originale rimane invariata.
+**Dopo un ripristino con vecchie chiavi, ripeta la rotazione prima di rimuoverle.**
+La rotazione riguarda l’intera istanza anche se ha ripristinato una sola comunità.
+Lasci le chiavi configurate fino alla manutenzione. Verifichi le revoche successive.
+Ripristini i backup precedenti all’aggiornamento in un’installazione isolata della
+versione originale. Aggiorni e crei un nuovo backup. Per una comunità devono
+corrispondere anche gli account e le fonti dei prezzi.
+
+#### Perdita definitiva della chiave
+
+Usi una copia verificata della banca dati e dei file multimediali. Una nuova
+chiave non recupera i vecchi link né ripara un archivio logico. Lavori su una
+copia isolata oppure blocchi l’accesso e salvi lo stato attuale. Ripristini prima
+tutte le chiavi disponibili. La verifica indica le righe illeggibili e le fatture
+o i partecipanti interessati. Imposti una nuova chiave primaria e sostituisca i
+segreti OAuth interessati nella console di amministrazione. **Solo in caso di
+perdita confermata**, sostituisca `LINK_ID` con l’UUID di un link illeggibile e
+scelga il comando corrispondente.
+
+```bash
+python manage.py retire_unreadable_link invoice LINK_ID --confirm-key-loss
+python manage.py retire_unreadable_link onboarding LINK_ID --confirm-key-loss
+```
+
+Il comando rifiuta i link leggibili, mantiene le revoche precedenti e registra la
+revoca definitiva. Rigeneri i PDF interessati e i link di invito. Ripeta il
+controllo, crei un nuovo backup e ne provi il ripristino.
+
+#### Ritorno alla versione precedente
+
+Usi la versione precedente con le copie della banca dati e dei file multimediali
+create prima dell’aggiornamento. I backup logici omettono le registrazioni e gli
+inviti in sospeso. Verifichi le modifiche, gli invii, gli utilizzi dei link e le
+revoche successivi. Elimini la copia in modo sicuro alla scadenza del periodo
+di conservazione. Cifri lo spazio di archiviazione. File, registri, repliche e
+backup fisici possono contenere dati in chiaro. In PostgreSQL 19
+[REPACK](https://www.postgresql.org/docs/19/sql-repack.html) sostituisce
+`VACUUM FULL`, deprecato. La riscrittura richiede blocchi esclusivi e spazio
+aggiuntivo e non garantisce la cancellazione sicura.
 
 ### Aggiornamento e ritorno alla versione precedente
 
@@ -315,6 +406,7 @@ di firma può rendere nuovamente validi i JWT non ancora scaduti.
    precisa come procedere.
 2. **Configuri le chiavi necessarie** nell’ambiente della nuova installazione.
    - `BACKUP_ENCRYPTION_KEYS` — la chiave usata per cifrare il backup, se cifrato.
+   - `CREDENTIAL_ENCRYPTION_KEYS` — tutte le chiavi originali necessarie per OAuth e link riutilizzabili.
    - `MFA_ENCRYPTION_KEYS` — le chiavi originali per le app di autenticazione dei membri.
      Se ha eseguito una rotazione, per un vecchio backup può servire una chiave precedente.
    - `INTEGRATION_ENCRYPTION_KEYS` — le chiavi originali per le fonti di dati energetici collegate.
@@ -381,7 +473,10 @@ di firma può rendere nuovamente validi i JWT non ancora scaduti.
        --from s3://my-bucket/openzev/openzev-backup-….zip.enc \
        --region eu-central-1 [--endpoint-url https://s3.example.com]
    ```
-7. **Imposti nuovi valori per `SECRET_KEY` e `JWT_SIGNING_KEY`.** Conservi
+7. Se l’archivio richiede chiavi precedenti,
+   [esegua la rotazione sull’intera istanza](#rotazione-e-ripristino)
+   prima di rimuoverle. Verifichi le revoche successive.
+8. **Imposti nuovi valori per `SECRET_KEY` e `JWT_SIGNING_KEY`.** Conservi
    tutte le chiavi di cifratura. Ricrei i container o i pod dell’applicazione
    e ripristini il numero di repliche. Acceda con un account ripristinato.
    Prima di riaprire il traffico, controlli quali chiavi API sono state
@@ -424,6 +519,8 @@ Se pensa di aver ancora bisogno dei dati attuali, ne faccia prima un backup.
 | *single community* | Backup di una sola comunità | Per l’intera istanza occorre un backup completo. Per la singola comunità usi **Backup → Ripristinare una comunità**. |
 | *newer version of openZEV* | Backup creato con una versione più recente | Aggiorni openZEV ed esegua il ripristino. |
 | *has not applied migrations* | Schema della banca dati precedente a quello del backup | Esegua `python manage.py migrate`. |
+| *lacks migrations required by stored credential protection* | Manca una migrazione necessaria | Ripristini l’archivio con la versione originale in isolamento, aggiorni e crei un nuovo backup. |
+| *Cannot read stored provider or link credentials* | Una credenziale è danneggiata o manca una chiave | Verifichi le `CREDENTIAL_ENCRYPTION_KEYS` originali e [provi il ripristino](#protezione-di-oauth-e-dei-link-riutilizzabili). |
 | *predates migrations required by SDAT reception* | Il ritorno allo schema del backup eliminerebbe la casella SDAT e i canali di ricezione | Ripristini il backup in un’installazione separata con la versione di openZEV che ha creato il backup, poi aggiorni quell’installazione. |
 | *schema is newer than the backup* | Schema della banca dati più recente di quello del backup | Segua le istruzioni del messaggio. |
 | *already has data* | L’installazione contiene già dati | Usi un’installazione vuota o aggiunga `--force` se intende sostituire i dati esistenti. |
@@ -482,6 +579,9 @@ solo la comunità scelta.
    di seguito restano in vigore.
 4. **Digiti il nome della comunità** e prema **Ripristina ora**. L’intero ripristino avviene
    in un’unica operazione. In caso di errore la comunità rimane invariata.
+5. Se l’archivio richiede chiavi precedenti,
+   [esegua la rotazione sull’intera istanza](#rotazione-e-ripristino)
+   prima di rimuoverle. Verifichi le revoche successive.
 
 ### Gestione degli account
 
@@ -572,6 +672,7 @@ che *richiedono conferma*. Come per il [ripristino di un’istanza](#ripristino-
 | Impostazione | Oggetto |
 |---|---|
 | `BACKUP_ENCRYPTION_KEYS` | Chiavi separate da virgole, ciascuna di almeno 32 caratteri. La prima serve per cifrare, tutte possono servire per decifrare. In produzione, senza chiavi openZEV rifiuta la creazione di nuovi backup, salvo autorizzazione esplicita dei backup in chiaro. |
+| `CREDENTIAL_ENCRYPTION_KEYS` | Chiavi per OAuth e link riutilizzabili, la più recente per prima. Conservi le chiavi precedenti per gli archivi. |
 | `BACKUP_REQUIRE_ENCRYPTION` | Impedisce di creare nuovi backup senza una chiave utilizzabile. Il valore predefinito è `True` in produzione (`DEBUG=False`) e `False` in sviluppo. In entrambi i casi un valore esplicito ha la precedenza. |
 | `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | Credenziali S3 definite nell’ambiente. Hanno la precedenza su quelle salvate nella destinazione. |
 | `BACKUP_WORK_DIR` | Cartella di preparazione degli archivi. Occorre spazio per un archivio completo. |

@@ -114,7 +114,7 @@ class ParticipantOnboardingToken(models.Model):
     participant = models.ForeignKey(Participant, on_delete=models.CASCADE,
                                      related_name="onboarding_tokens")
     prefix = models.CharField(max_length=32, unique=True, db_index=True)
-    secret = models.CharField(max_length=64)
+    secret_encrypted = models.TextField(editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
@@ -147,11 +147,10 @@ invoice to scan, exactly where they started. A reusable link, killed by
 explicit revocation, by expiry, or once the participant sets their own
 password (`POST /auth/me/set-initial-password/` revokes the account's links),
 is what lets the same emailed link double as the participant's ordinary way
-back in. `prefix`/`secret` are stored in clear for
-the same reason `InvoiceAccessToken.secret` is (see that model's docstring):
-whoever can already read this row can already read the participant it
-protects, and `accounts.MagicLinkToken` — which grants a full session, not
-just this — already sets the clear-text precedent.
+back in. The indexed prefix selects the row. The `secret` property decrypts
+the [stored credential](2026-12-stored-credentials.md) for copy, resend or
+constant-time verification. An unreadable secret gives the same public
+refusal as an invalid link. Copy and send report 503 and retain the row.
 
 ### `ensure_participant_account` (rewritten)
 
@@ -334,6 +333,13 @@ account policy from its schema-compatible snapshot.
 | `/zev/participants/<id>/revoke-onboarding-link/` | POST | manager/admin, zev-scoped | — | Revoke the active token; account untouched |
 | `/zev/participants/<id>/unlink-account/` | POST | **admin only** (unchanged) | — | Detach the account **and** revoke the active token |
 | `/api/v1/public/onboarding/consume/` | POST | none | — | Resolve `{prefix, s}`, ensure account, sign in; 404 like any bad link when the account has its own login (audited `participant_onboarding.consumed`, `DENIED`) |
+
+Send and copy return 503 `credentials_unavailable` when credential storage is
+unavailable. A missing email remains a 400. If delivery fails after issuance,
+send returns 503 `onboarding_delivery_failed` and audits a failed attempt.
+The account and link remain in place. Refresh the submitted community’s
+participant lists and show a translated error only in the current scope.
+Never retry automatically because the email might have arrived.
 
 Send/copy return 400 `{"code": "own_login_required", "error": "This account must use its existing login."}` for protected accounts, or 400 `{"code": "login_setup_required", "error": "Give this party an access invitation before creating a participant login."}` for an unlinked managing party. Both refusals are audited `DENIED` with the code in `metadata.reason`.
 

@@ -8,6 +8,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator, RegexVa
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
+from accounts import stored_credentials
 
 from allocation.validity import ValidityQuerySet
 from .iban import INVALID_IBAN_MESSAGE, is_valid_iban, normalize_iban
@@ -722,10 +723,8 @@ class ParticipantOnboardingToken(models.Model):
     """A reusable per-participant bearer link, valid for 30 days.
 
     Lets the mailed link double as the participant's way back in until they
-    set a password of their own, which revokes it. Prefix and secret are
-    stored in clear for the same reason ``InvoiceAccessToken.secret`` is:
-    whoever can read this row can already read the participant it protects,
-    so revocation — not secrecy of storage — is the control.
+    set a password of their own, which revokes it. The encrypted secret
+    allows an operator to copy or resend the same link (ADR 0066).
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -733,7 +732,7 @@ class ParticipantOnboardingToken(models.Model):
         Participant, on_delete=models.CASCADE, related_name="onboarding_tokens",
     )
     prefix = models.CharField(max_length=32, unique=True, db_index=True)
-    secret = models.CharField(max_length=64)
+    secret_encrypted = models.TextField(editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
@@ -750,6 +749,14 @@ class ParticipantOnboardingToken(models.Model):
                 name="one_unrevoked_onboarding_token_per_participant",
             ),
         ]
+
+    @property
+    def secret(self):
+        return stored_credentials.decrypt(self, self.secret_encrypted)
+
+    @secret.setter
+    def secret(self, value):
+        self.secret_encrypted = stored_credentials.encrypt(self, value)
 
     def __str__(self):
         return f"{self.prefix} ({self.participant.full_name})"

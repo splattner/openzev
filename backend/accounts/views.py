@@ -30,7 +30,7 @@ from config.api_errors import ApiErrorSerializer
 from config.logging import Event
 from config.safe_format import render_with_fallback
 from config.cache import delete_if_value
-from .api_keys import default_api_key_expiry, generate_key
+from .api_keys import default_api_key_expiry, generate_key, hash_secret
 from .models import (
     ApiKey,
     AppSettings,
@@ -839,7 +839,7 @@ def _send_verification_email(user, token, *, language) -> None:
             getattr(override, field) if override else defaults[field],
             defaults[field],
             context,
-            on_error=lambda exc: logger.warning("Invalid email template; using default: %s", exc),
+            on_error=lambda _exc: logger.warning("Invalid email template; using default."),
         )
 
     EmailMessage(
@@ -969,8 +969,8 @@ def register(request):
     try:
         # The token remains on failure so the signup can be retried immediately.
         _send_verification_email(user, token, language=emails.request_language(request))
-    except Exception:
-        logger.exception("Could not send a registration link")
+    except Exception as exc:
+        logger.error(Event.REGISTRATION_LINK_FAILED, extra={"exception_class": type(exc)})
         _release_mail_slot(key, nonce)
         return response
     try:
@@ -999,18 +999,18 @@ def verify_email(request):
     token_value = token_value.strip()
     if not token_value:
         return Response({"detail": "Token is required."}, status=status.HTTP_400_BAD_REQUEST)
-    max_length = EmailVerificationToken._meta.get_field("token").max_length
-    if len(token_value) > max_length or not token_value.isprintable():
+    if len(token_value) > 64 or not token_value.isascii() or not token_value.isprintable():
         return Response({"detail": "Invalid or expired verification link."}, status=status.HTTP_400_BAD_REQUEST)
 
-    user_id = EmailVerificationToken.objects.filter(token=token_value).values_list("user_id", flat=True).first()
+    token_hash = hash_secret(token_value)
+    user_id = EmailVerificationToken.objects.filter(token_hash=token_hash).values_list("user_id", flat=True).first()
     if user_id is None:
         return Response({"detail": "Invalid or expired verification link."}, status=status.HTTP_400_BAD_REQUEST)
 
     with transaction.atomic():
         # Use the same user-first lock order as signup and cancellation.
         user = User.objects.select_for_update().filter(pk=user_id).first()
-        token = EmailVerificationToken.objects.filter(token=token_value, user_id=user_id).first()
+        token = EmailVerificationToken.objects.filter(token_hash=token_hash, user_id=user_id).first()
         if user is None or user.is_active or token is None or not token.is_valid():
             return Response(
                 {"detail": "This verification link has expired or already been used."},

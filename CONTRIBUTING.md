@@ -22,7 +22,20 @@ The dev stack runs the backend with live reload, the Vite dev server with HMR, a
 Celery worker and Beat scheduler, PostgreSQL and Valkey. It works with Docker or
 Podman (`podman compose` instead of `docker compose`).
 
+For local OAuth, onboarding and invoice QR links, generate one development-only
+key before first start. Both backend and worker read the mounted `backend/.env`.
+Keep the same key when reusing the database. If the setting is present but
+empty, fill it in before starting the containers.
+
 ```bash
+if ! grep -qs '^CREDENTIAL_ENCRYPTION_KEYS=' backend/.env; then
+  (
+    umask 077
+    python3 -c 'import base64, secrets
+print("CREDENTIAL_ENCRYPTION_KEYS=" + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())' >> backend/.env
+  )
+fi
+
 docker compose -f docker-compose.dev.yml up -d --build
 docker compose -f docker-compose.dev.yml exec backend python manage.py seed_demo
 ```

@@ -7,6 +7,7 @@ from django.db import models
 from django.db.models import DecimalField, OuterRef, Subquery, Sum
 from django.db.models.functions import Coalesce, Round
 from django.utils import timezone
+from accounts import stored_credentials
 from zev.models import Zev, Participant, VatMode
 from tariffs.models import SplitKey, TariffCategory
 from .payment_reference import validate_reference
@@ -1360,9 +1361,8 @@ class InvoiceAccessToken(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="access_tokens")
     prefix = models.CharField(max_length=32, unique=True, db_index=True)
-    # Store the secret in plaintext to reproduce the same QR on a reprint,
-    # even after SECRET_KEY rotation. Together these fields grant access.
-    secret = models.CharField(max_length=64)
+    # Recover the same secret for a reprint, even after key rotation (ADR 0066).
+    secret_encrypted = models.TextField(editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
@@ -1375,6 +1375,14 @@ class InvoiceAccessToken(models.Model):
                 name="one_unrevoked_access_token_per_invoice",
             ),
         ]
+
+    @property
+    def secret(self):
+        return stored_credentials.decrypt(self, self.secret_encrypted)
+
+    @secret.setter
+    def secret(self, value):
+        self.secret_encrypted = stored_credentials.encrypt(self, value)
 
     def __str__(self):
         return f"{self.prefix} ({self.invoice.invoice_number})"
