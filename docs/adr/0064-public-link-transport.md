@@ -1,4 +1,4 @@
-# ADR 0061: Keep public link credentials out of HTTP request URLs
+# ADR 0064: Keep public link credentials out of HTTP request URLs
 
 - Status: Accepted
 - Date: 2026-12-27
@@ -27,20 +27,18 @@ and [ASVS 5.0.0 §14.2.1](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x23-
 
 ## Consequences
 
-- No schema, storage, reissue or lifetime changes. Invoices stay usable until
-  revoked or otherwise blocked. Reprints share the live credential. Onboarding
-  lasts up to 30 days to support repeated sign-in. Magic links last 15 minutes,
-  reset links one hour, email changes and signup 24 hours, invitations to a
-  team or community seven days. Existing single-use checks still apply.
-- Refreshing a cleaned page loses its credential. Reopen the original link.
-  Anyone with the original link may still use it within its existing scope.
-  Treat email, paper, clipboard, QR readers and browser history sync as sensitive.
-  Session exchanges wait for the initial identity check and any pending
-  sign-in exchange in the same document. Other tabs can still change cookies.
-  Leaving a page prevents late redirects and file saves. It cannot undo a
-  session cookie or a one-time credential already consumed by the server.
-  History replacement cannot erase earlier copies or protect against scripts
-  running on the page. Disable link rewriting and click tracking.
+- Storage, reissue and [lifetimes](../specs/2026-10-account-creation-and-sign-in.md#4-ways-to-authenticate)
+  stay unchanged. Reprints share the current credential. Printed codes have
+  no cutoff date and remain subject to revocation and access checks.
+- Refreshing a cleaned page loses its credential. A phone may reload the tab
+  after a switch to a banking app. Rescan the invoice or reopen an invitation.
+  Spent one-time links need replacement. Keeping credentials in `sessionStorage`
+  would extend access on shared devices.
+- Sign-in exchanges wait for startup cookie refresh. An abandoned sign-in
+  can still set a cookie. Reconcile the account before the next sign-in
+  in this document, but never redirect or save a file for a departed visit.
+  Other tabs can still change cookies. History replacement cannot erase
+  earlier copies, including in browser sync. Disable link rewriting and click tracking.
 - Deploy frontend, API, mail and PDF workers together. Drain older instances,
   invalidate cached entry pages and public API responses, and reload open tabs.
   Forward Authorization and bypass shared caches. Exclude request targets,
@@ -56,6 +54,5 @@ and [ASVS 5.0.0 §14.2.1](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x23-
 ## Alternatives considered
 
 A redirect from a credential-bearing request still exposes that request to the
-server. A persistent browser credential would let a refresh reopen the invoice
-but would also extend access on shared devices. A second invoice session would
+server. A second invoice session would
 need independent expiry and revocation checks.

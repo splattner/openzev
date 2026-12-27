@@ -488,21 +488,20 @@ paying the wrong thing is the only failure here that costs money.
   `['public-invoice-charts', prefix, visit]`. A per-mount React `useId()`
   isolates visits. Both queries set `gcTime: 0` and disable retries.
 - `invoiceRequest` uses Fetch with the bearer header, omits session cookies
-  and referrers, and disables redirects and HTTP caching. Each PDF button
-  press fetches a fresh blob. `downloadBlob` revokes the temporary object URL
+  and referrers, and disables redirects and HTTP caching. Join the API base and
+  path with one slash. Each PDF button press fetches a fresh blob and rejects
+  a declared non-PDF media type. `downloadBlob` revokes the temporary object URL
   after the click. Discard late downloads after leaving the visit. Strip
   controls and replace path separators with underscores in the download name.
   A failed download shows a translated error. A request for a sign-in email
   queued while offline also checks that the visit is still active before dispatch.
+  Both mutations use a 30-second collection interval so a pending action without
+  observers cannot trigger repeated zero-delay timers.
 - Renders: ZEV name, participant name, period, status, line items grouped by
   category, total, and a PDF download when `has_pdf` is true.
 - The operator's [privacy notice](2026-03-admin-governance-and-settings.md#94-adminsystemsettingspage) appears before the sign-in link action. The notice and its retry button use the invoice language. Loading and invalid-link cards use the app language. Notice requests omit the invoice credential.
-- A **Send me a sign-in link** action posting to the request endpoint and then
-  rendering "check your inbox" — the same panel whether or not an address
-  exists, matching the 202. It is shown unconditionally: an earlier draft gated
-  it on a `magic_link_available` flag, but the endpoint answers 202 either way
-  by design, so a flag would have been a second, weaker answer to the question
-  the 202 refuses.
+- **Send me a sign-in link** shows the same confirmation for every 202. After a
+  network failure or rate limit, show the translated error and allow a manual retry.
 - A connection failure, rate limit or server error during a refresh keeps the
   loaded invoice visible with a warning and **Retry** in the document language.
   Initial failures offer **Retry** in the app language. A rate limit includes
@@ -613,9 +612,8 @@ request sends `prefix` and `s` in the POST body and sends the separate
 Reprinting changes the encoding of an older QR while retaining the same
 credential. Revoking that credential blocks both forms on future requests,
 including downloads from an already open page. It cannot recall bytes
-already returned or requests already authorized. No automatic sunset applies
-to old paper. A fixed deadline would invalidate filed invoices without warning.
-See [ADR 0061](../adr/0061-public-link-transport.md) for release and rollback.
+already returned or requests already authorized. Old printed codes have no cutoff date.
+See [ADR 0064](../adr/0064-public-link-transport.md) for release and rollback.
 
 The [bundled nginx and Gunicorn access logs](2026-09-production-hardening.md#logging)
 omit raw paths, query strings and `Referer`. Audit events that identify
@@ -735,10 +733,11 @@ All three readers send the secret only in the header and reject 404.
 `frontend/screenshots/public-links.spec.ts` checks actual browser requests,
 history, storage, legacy links, the PDF download and a subsequent refusal.
 It also covers consecutive sign-in and reset links, including navigation
-while a sign-in is pending. The page tests check the PDF filename and
-discard downloads that finish after unmounting.
-The page tests check that the PDF button appears only when a file opens.
-They also cover retry focus, reconnect, throttling and revocation during concurrent invoice and chart requests.
+while a sign-in is pending. Page tests cover PDF button visibility,
+filenames, discarded late downloads, offline email requests and manual retry
+after a rate limit.
+They also cover retry focus, reconnect and revocation during concurrent
+invoice and chart requests.
 
 ### Production images
 
