@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { CivilDateInput } from '../../components/CivilDateInput'
@@ -24,6 +24,7 @@ type ParticipantFormModalProps = {
   onClose: () => void
   onSubmit: (payload: ParticipantInput) => void
   initialParticipant?: Participant
+  refreshWarning?: ReactNode
   selectedZevId: string
   isPending?: boolean
   /** Deep-link contract (`?focus=<id>&field=valid_to`): focus this field after the modal opens. */
@@ -36,6 +37,7 @@ export function ParticipantFormModal({
   onClose,
   onSubmit,
   initialParticipant,
+  refreshWarning,
   selectedZevId,
   isPending = false,
   focusField = null,
@@ -65,9 +67,16 @@ export function ParticipantFormModal({
   const partyId = useWatch({ control: form.control, name: 'party' })
   const shared = Boolean(partyId)
 
-  useEffect(() => {
-    form.reset(initialParticipant ? mapParticipantToFormValues(initialParticipant) : defaultParticipantFormValues)
-  }, [initialParticipant, form, isOpen])
+  const { dirtyFields, isSubmitted } = form.formState
+  const resetForm = useEffectEvent(() => {
+    const refreshing = isOpen && !!initialParticipant
+    form.reset(initialParticipant ? mapParticipantToFormValues(initialParticipant) : defaultParticipantFormValues, {
+      keepDirtyValues: refreshing,
+      keepIsSubmitted: refreshing,
+    })
+    if (refreshing && isSubmitted) void form.trigger()
+  })
+  useEffect(() => { resetForm() }, [initialParticipant, isOpen])
 
   useEffect(() => {
     if (!isOpen || focusField !== 'valid_to') return
@@ -103,7 +112,14 @@ export function ParticipantFormModal({
   ]
 
   return (
-    <FormModal isOpen={isOpen} title={title} onClose={onClose} size="lg">
+    <FormModal
+      isOpen={isOpen}
+      title={title}
+      onClose={onClose}
+      size="lg"
+      dirty={isCreate ? undefined : Object.keys(dirtyFields).length > 0}
+    >
+      {refreshWarning && <div className="mb-1">{refreshWarning}</div>}
       <form onSubmit={form.handleSubmit(submit)} className="form-grid">
         {isCreate && (partiesQuery.data ?? []).length > 0 && (
           <label className="grid-span-full">

@@ -640,6 +640,13 @@ Archived memberships retain that history but cannot be exported individually.
 
 ### 8.8 Search and empty lists
 
+The participant list follows the [management list rules](2026-04-frontend-management-page-design.md#41-shared-components).
+**Retry** appears in the open form. Refresh updates untouched fields and
+rechecks submitted errors. If a later page returns 404, the client restarts
+pagination once with the same `zev_id`. Confirmed deletions and anonymisations immediately remove
+the cached row. A missing or archived row closes its editor and account-link
+dialog. The latter also closes when its admin scope ends.
+
 `createSearch` matches every term as a substring of one scoped record, in any
 order across fields. `normalizeSearch` folds case and accents, trims and
 collapses whitespace. An empty normalized query applies no search filter.

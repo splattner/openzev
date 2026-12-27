@@ -34,13 +34,14 @@ import axios from 'axios'
 import { apiErrorPayload, formatApiError } from '../lib/api/errors'
 import { useAppSettings } from '../lib/appSettings'
 import { useAuth } from '../lib/auth'
+import { markListForRefresh, useManagementList } from '../lib/useManagementList'
 import { useWriteScope } from '../lib/useWriteScope'
 import { useManagedZev } from '../lib/managedZev'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 import { queryKeys } from '../lib/api/queryKeys'
 import { createSearch } from '../lib/search'
 import { invalidateParticipantWrite } from '../lib/api/invalidateParticipantWrite'
-import { PageSkeleton } from '../components/PageSkeleton'
+import { PageState } from '../components/PageState'
 import { useTranslation } from 'react-i18next'
 import { deliverContract } from '../lib/api/inbox'
 import { useToast } from '../lib/toast'
@@ -71,15 +72,21 @@ export function ParticipantsPage() {
     const focusId = searchParams.get('focus')
     const focusField = searchParams.get('field')
     const [highlightedId, setHighlightedId] = useState<string | null>(null)
-    const { isZevScope, canWriteSelectedCommunity } = useCommunityAccess()
-    const { scope, isCurrent, assertWritable } = useWriteScope({ selectedZevId, canWrite: canWriteSelectedCommunity, accountId: user?.id }, t('common.error'))
-    const cancelConfirmation = useEffectEvent(handleCancel)
-    const isManagedScope = isZevScope
-    const accountLinking = useParticipantAccountLinking({ isAdmin: user?.role === 'admin', confirm })
-    const { data, isLoading, isError, isFetching, refetch } = useQuery({
+    const { isZevScope, canWriteSelectedCommunity, shellRole } = useCommunityAccess()
+    const { data, accessDenied, needsRefresh, isPostWriteError, isLoading, isLoadingError, isRefetchError, isFetching, refetch } = useManagementList({
         queryKey: queryKeys.zev.participants(selectedZevId || undefined),
         queryFn: () => fetchParticipants(selectedZevId),
         enabled: !!selectedZevId && selectedZev?.id === selectedZevId,
+    })
+    const { scope, isCurrent, assertWritable } = useWriteScope({
+        selectedZevId, canWrite: canWriteSelectedCommunity && !accessDenied, accountId: user?.id, scopeKey: shellRole,
+    }, t('common.error'))
+    const cancelConfirmation = useEffectEvent(handleCancel)
+    const isManagedScope = isZevScope
+    const participants = data ?? []
+    const accountLinking = useParticipantAccountLinking({
+        isAdmin: shellRole === 'admin' && !accessDenied, participants, confirm,
+        isCurrent: () => isCurrent(scope) && isCurrentSession(),
     })
     // A refetch can disable the map or change providers. Suspend the old layer while it runs.
     const mapQuery = useQuery({
@@ -117,6 +124,14 @@ export function ParticipantsPage() {
         if (!sessionActive()) throw new Error(t('common.error'))
     }
 
+    function refreshAfterWrite(zevId: string, removal?: { id: string; action: 'delete' | 'anonymize' }) {
+        const keep = removal && ((row: Participant) => row.id !== removal.id)
+        markListForRefresh(queryClient, queryKeys.zev.participants(zevId), keep)
+        invalidateParticipantWrite(queryClient, zevId, {
+            deleted: removal?.action === 'delete', anonymized: removal?.action === 'anonymize',
+        })
+    }
+
     const createMutation = useMutation({
         mutationFn: (variables: Submission & { payload: ParticipantInput }) => {
             assertParticipantWritable(variables)
@@ -124,7 +139,7 @@ export function ParticipantsPage() {
         },
         onSuccess: (participant, variables) => {
             if (!variables.sessionActive()) return
-            invalidateParticipantWrite(queryClient, participant.zev)
+            refreshAfterWrite(participant.zev)
             if (!isCurrent(variables.scope)) return
             setShowModal(false)
             pushToast(t('pages.participants.messages.created'), 'success')
@@ -141,7 +156,7 @@ export function ParticipantsPage() {
         },
         onSuccess: (participant, variables) => {
             if (!variables.sessionActive()) return
-            invalidateParticipantWrite(queryClient, participant.zev)
+            refreshAfterWrite(participant.zev)
             if (!isCurrent(variables.scope)) return
             setEditingId(null)
             setShowModal(false)
@@ -163,9 +178,7 @@ export function ParticipantsPage() {
         },
         onSuccess: (result, variables) => {
             if (!variables.sessionActive()) return
-            invalidateParticipantWrite(queryClient, variables.zevId, {
-                deleted: variables.action === 'delete', anonymized: variables.action === 'anonymize',
-            })
+            refreshAfterWrite(variables.zevId, variables)
             if (!isCurrent(variables.scope)) return
             setOnboardingNotice(null)
             if (variables.action === 'anonymize') {
@@ -196,7 +209,11 @@ export function ParticipantsPage() {
     }
 
     function refreshOnboardingStatus(submitted: typeof scope) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(submitted.selectedZevId), exact: true })
+        const prefix = queryKeys.zev.participants(submitted.selectedZevId)
+        // Refresh both list consumers without refetching open participant history.
+        void queryClient.invalidateQueries({ queryKey: prefix, exact: true })
+        const { accountId, canWrite, scopeKey: role } = submitted
+        void queryClient.invalidateQueries({ queryKey: queryKeys.managementList(prefix, { accountId, canWrite, role }), exact: true })
     }
 
     const sendLinkMutation = useMutation({
@@ -308,7 +325,7 @@ export function ParticipantsPage() {
     // not tear down the highlight timers, so consumption and the scroll/
     // flash lifecycle are separate effects.
     useEffect(() => {
-        if (!focusId || isLoading) return
+        if (!focusId || isLoading || needsRefresh) return
         if (focusField === 'valid_to' && (scopeLoading || (!!selectedZevId && !selectedZev))) return
         const target = (data ?? []).find((participant) => participant.id === focusId)
         if (!target) return
@@ -328,7 +345,7 @@ export function ParticipantsPage() {
         params.delete('field')
         setSearchParams(params, { replace: true })
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [focusId, focusField, isLoading, data, selectedZevId, selectedZev, scopeLoading, canWriteSelectedCommunity])
+    }, [focusId, focusField, isLoading, needsRefresh, data, selectedZevId, selectedZev, scopeLoading, canWriteSelectedCommunity])
 
     useEffect(() => {
         if (!highlightedId) return
@@ -376,8 +393,10 @@ export function ParticipantsPage() {
         />
     )
 
-    const participants = data ?? []
-    const editingParticipant = participants.find((participant) => participant.id === editingId)
+    const editingParticipant = participants.find((participant) => participant.id === editingId && !participant.anonymized_at)
+    useLayoutEffect(() => {
+        if (editingId && !editingParticipant) closeModal()
+    }, [editingId, editingParticipant])
     // A refresh can reveal an archive while a ZIP is open. Unmounting aborts the download.
     const exportParticipant = participants.find((participant) => participant.id === exportId && !participant.anonymized_at)
     const todayIso = todayBusinessIso()
@@ -524,13 +543,19 @@ export function ParticipantsPage() {
         })
     }
 
+    const retry = { onRetry: () => void refetch(), isRetrying: isFetching }
+    const refreshWarning = isRefetchError && (
+        <Notice tone="warning" {...retry} focusRetryIfLost={isPostWriteError}>
+            {t(isPostWriteError ? 'common.refreshAfterSaveError' : 'common.refreshError')}
+        </Notice>
+    )
+
     return (
         <div className="page-stack">
             {header}
             <ScopeGuard>
-            {isLoading ? <PageSkeleton variant="tableRows" /> : isError ? (
-                <Notice tone="error" onRetry={() => void refetch()} isRetrying={isFetching}>{t('common.error')}</Notice>
-            ) : <>
+            <PageState isLoading={isLoading} isError={isLoadingError} skeleton="tableRows" {...retry}>
+            {!showModal && refreshWarning}
             {onboardingNotice && <ParticipantOnboardingNotice notice={onboardingNotice} onDismiss={() => setOnboardingNotice(null)} />}
 
             {participantCards.length > 0 && (
@@ -560,7 +585,9 @@ export function ParticipantsPage() {
             )}
 
             <ParticipantFormModal
+                key={editingId ?? 'new'}
                 isOpen={showModal}
+                refreshWarning={refreshWarning}
                 title={editingId ? t('pages.participants.editTitle') : t('pages.participants.createTitle')}
                 onClose={closeModal}
                 onSubmit={submit}
@@ -596,7 +623,7 @@ export function ParticipantsPage() {
                 />
             )}
             <ParticipantCardsSection
-                key={`${user?.id}:${selectedZevId}:${canWriteSelectedCommunity}`}
+                key={`${user?.id}:${selectedZevId}:${canWriteSelectedCommunity}:${shellRole}`}
                 participantCards={participantCards}
                 filteredParticipants={filteredParticipants}
                 settings={settings}
@@ -632,7 +659,7 @@ export function ParticipantsPage() {
                 onboardingLinkPending={onboardingLinkPending || dialogLoading}
                 removalPending={removalMutation.isPending || dialogLoading}
                 focusParticipantId={highlightedId}
-                readOnly={!canWriteSelectedCommunity}
+                readOnly={!canWriteSelectedCommunity || isPostWriteError}
             />
 
             {exportParticipant && user && canWriteSelectedCommunity && exportParticipant.zev === selectedZevId && (
@@ -656,7 +683,7 @@ export function ParticipantsPage() {
                     onCancel={handleCancel}
                 />
             )}
-            </>}
+            </PageState>
             </ScopeGuard>
         </div>
     )

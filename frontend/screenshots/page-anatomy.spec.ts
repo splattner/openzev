@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 import { de } from '../src/i18n/locales/de'
 import { apiErrors, mockApi, refetchOnFocus, type ApiState } from './page-anatomy-fixtures'
 
@@ -167,6 +167,23 @@ test('severity toggles support Tab, Enter and Space', async ({ page }) => {
   await expect(meter).toBeVisible()
   await expectTitle(page)
 
+})
+
+test('saving a participant restores focus to the name through a delayed reload', async ({ page }) => {
+  await mockApi(page, { role: 'manager', populated: true })
+  await page.goto('/participants')
+  const opener = page.getByRole('button', { name: 'Participant A', exact: true })
+  await opener.press('Enter')
+  await page.locator('input[name="first_name"]').fill('Annabelle')
+  const saved = { id: 'p42', zev: '42', first_name: 'Annabelle', last_name: 'A', email: 'p42@example.test', valid_from: '2026-01-01' }
+  await page.route(url => url.pathname.endsWith('/zev/participants/p42/'), route => route.fulfill({ json: saved }))
+  const reload = Promise.withResolvers<Route>()
+  await page.route(url => url.pathname.endsWith('/zev/participants/'), reload.resolve, { times: 1 })
+  await page.getByRole('button', { name: 'Save Participant', exact: true }).press('Enter')
+  const request = await reload.promise
+  await expect(opener).toBeFocused()
+  await request.fulfill({ json: [saved] })
+  await expect(page.getByRole('button', { name: 'Annabelle A', exact: true })).toBeFocused()
 })
 
 test('keyboard recovery keeps the participant query, focus and live count', async ({ page }) => {

@@ -2,6 +2,8 @@ import type { AssignmentFilter } from './zev'
 import type { InvoiceListFilters, SavingsParams, SavingsRange } from '../../types/api'
 
 export const queryKeys = {
+  managementList: (prefix: readonly string[], scope?: { accountId?: number; canWrite: boolean; role?: string }) =>
+    scope ? [...prefix, 'management', scope] as const : [...prefix, 'management'] as const,
   teams: (accountId?: number) => ['teams', accountId] as const,
   teamOffers: (zev: string, accountId?: number) => ['team-offers', zev, accountId] as const,
   notifications: {

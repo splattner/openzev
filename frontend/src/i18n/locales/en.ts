@@ -332,6 +332,7 @@ export const en = {
         error: 'Something went wrong.',
         retry: 'Retry',
         refreshError: 'Could not refresh. Showing the last loaded data.',
+        refreshAfterSaveError: 'Changes saved. The list is out of date. Refresh it before editing existing entries.',
         language: 'Language',
         actions: 'Actions',
         edit: 'Edit',

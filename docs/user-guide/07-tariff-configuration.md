@@ -88,8 +88,10 @@ On a narrow screen (a phone, or a small window) the pane takes the whole area
 and the list is hidden until you close it with **X** or the browser's **Back**
 button.
 
-The list waits for the selected community to load. If loading fails, use **Retry**;
-a failed community refresh keeps the loaded scope and your open draft available.
+The list waits for the selected community to load. If loading fails, use **Retry**.
+If a refresh fails while editing, select **Retry** in the warning. Your draft
+stays open. If a save succeeds but the list can’t refresh, select **Retry**
+before editing an existing tariff.
 
 ## Comparing tariff dates for a billing period
 

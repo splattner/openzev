@@ -35,7 +35,7 @@ vi.mock('../src/lib/managedZev', async () => {
     }
 })
 vi.mock('../src/lib/communityAccess', () => ({
-    useCommunityAccess: () => ({ isZevScope: true, canWriteSelectedCommunity: true }),
+    useCommunityAccess: () => ({ isZevScope: true, canWriteSelectedCommunity: true, shellRole: 'admin' }),
     useScopeNote: () => undefined,
 }))
 vi.mock('../src/lib/appSettings', async (importOriginal) => ({
@@ -136,6 +136,103 @@ const importArrives = async () => {
 it('lists the tariffs the harness serves', () => {
     expect(container.textContent).toContain('Grid')
     expect(container.textContent).toContain('Levy')
+})
+
+async function failRefresh() {
+    api.fetchSeries.mockRejectedValueOnce(new Error('Offline'))
+    await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.tariffs.series('z') }) })
+    await waitForCondition(() => asked('common.refreshError'), 'series refresh warning')
+}
+
+it('keeps the tariff price draft and discard guard on refresh retry', async () => {
+    await openEditForm('12.50')
+    const field = priceInput()!
+    await failRefresh()
+    expect(q('.tariff-page-actions')).not.toBeNull()
+    expect(priceInput()).toBe(field)
+    expect(field.value).toBe('12.50')
+
+    shown = [grid, levy, seriesOf('feed', 'Feed')]
+    await click(q('.warning-banner button'))
+    await waitForCondition(() => asked('Feed') && !asked('common.refreshError'), 'updated series after retry')
+    expect(priceInput()).toBe(field)
+    expect(field.value).toBe('12.50')
+    expect(hasUnsavedZevSettingsDraft()).toBe(true)
+})
+
+it.each(['edit', 'import'])('keeps tariff controls until a delete reload fails with focus on %s', async target => {
+    const reload = Promise.withResolvers<TariffSeries[]>()
+    api.fetchSeries.mockReturnValueOnce(reload.promise)
+    await click(q('[data-row-key="z:Grid:grid"] .tariff-select'))
+    const edit = editButton()
+    expect(edit).not.toBeNull()
+    await click(deleteVersionButton())
+    await click(dialogButton('pages.tariffs.deleteConfirm') ?? null)
+    await waitForCondition(() => !dialogButton('pages.tariffs.deleteConfirm'), 'delete dialog closed')
+    expect(api.remove).toHaveBeenCalledExactlyOnceWith('grid')
+    expect(editButton()).toBe(edit)
+    const focused = target === 'edit' ? edit! : importButton()!
+    act(() => focused.focus())
+    expect(document.activeElement).toBe(focused)
+    await act(async () => reload.reject(new Error('Offline')))
+    await waitForCondition(() => asked('common.refreshAfterSaveError'), 'failed delete reload')
+    expect(editButton()).toBeNull()
+    expect(document.activeElement).toBe(target === 'edit' ? q('.warning-banner button') : focused)
+})
+
+it('requires a fresh read before reopening a saved tariff', async () => {
+    await openEditForm('12.50')
+    const saved = { ...grid.versions[0], fixed_price_chf: '12.50' }
+    api.save.mockResolvedValueOnce(saved)
+    api.fetchSeries.mockRejectedValueOnce(new Error('Offline'))
+    await submit()
+    await waitForCondition(() => asked('common.refreshAfterSaveError') && !priceInput(), 'post-save error')
+    expect(editButton()).toBeNull()
+    expect(q('.detail-pane')).not.toBeNull()
+    shown = [{ ...grid, versions: [saved] }, levy]
+    await click(q('.warning-banner button'))
+    await waitForCondition(() => !!editButton(), 'refreshed version')
+    await click(editButton())
+    expect(priceInput()?.value).toBe('12.50')
+})
+
+it('keeps a draft over a previously empty list when refresh fails', async () => {
+    shown = []
+    await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.tariffs.series('z') }) })
+    await waitForCondition(() => !q('.tariff-select'), 'empty tariff list')
+    await click(dialogButton('pages.tariffs.newTariff') ?? null)
+    const field = q<HTMLInputElement>('input[name="name"]')!
+    await act(async () => setInputValue(field, 'First tariff'))
+    await failRefresh()
+    expect(q('.error-banner')).toBeNull()
+    expect(q('input[name="name"]')).toBe(field)
+    expect(field.value).toBe('First tariff')
+})
+
+it.each(['removed', 'renamed'])('keeps a new tariff when retry reveals the previous selection was %s', async change => {
+    await click(q('[data-row-key="z:Grid:grid"] .tariff-select'))
+    await click(dialogButton('pages.tariffs.newTariff') ?? null)
+    const field = q<HTMLInputElement>('input[name="name"]')!
+    await act(async () => setInputValue(field, 'My new tariff'))
+    await failRefresh()
+    shown = change === 'removed' ? [levy] : [seriesOf('grid', 'Renamed'), levy]
+    await click(q('.warning-banner button'))
+    await waitForCondition(() => !asked('common.refreshError'), 'series refreshed')
+    expect(q('input[name="name"]')).toBe(field)
+    expect(field.value).toBe('My new tariff')
+    expect(hasUnsavedZevSettingsDraft()).toBe(true)
+})
+
+it('blocks stale series after access is denied, even if the next attempt fails offline', async () => {
+    await openEditForm()
+    for (const error of [{ isAxiosError: true, response: { status: 403 } }, new Error('Offline')]) {
+        api.fetchSeries.mockRejectedValueOnce(error)
+        await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.tariffs.series('z') }) })
+        await waitForCondition(() => !!q('.error-banner'), 'blocking error')
+        expect(priceInput()).toBeNull()
+        expect(q('.tariff-select')).toBeNull()
+        expect(q('.tariff-page-actions')).toBeNull()
+    }
 })
 
 it('keeps focus in the list on unrelated search parameter changes', async () => {

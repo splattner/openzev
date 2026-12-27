@@ -69,8 +69,10 @@ completion must not select or reopen anything (`useWriteScope`, reference spec Â
 ## 4. Overview
 
 `TariffsPage` renders `TariffOverview` followed by `TariffTimeline` beside
-`TariffDetailPane`. All three use the same `fetchTariffSeries` result, keyed by
-`queryKeys.tariffs.series(selectedZevId || undefined)`.
+`TariffDetailPane`. All three use the same `fetchTariffSeries` result.
+The [management list rules](2026-04-frontend-management-page-design.md#41-shared-components)
+apply. A rename or removal behind **New tariff** leaves the draft open.
+The page reconciles the selection URL once the creation form closes.
 
 - Show the tariffs in force (the first group carries no visible heading, only an accessible one), then **Upcoming**, with **Ended tariffs** (formerly History) collapsed by default,
   keeping the energy / grid fees / levies / metering category order inside each.

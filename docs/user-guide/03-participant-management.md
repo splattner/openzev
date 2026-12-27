@@ -10,7 +10,9 @@ Meter assignments determine which readings count towards their invoices.
 ## Adding a Participant
 
 As a manager, open **Participants** in the community you want to edit.
-If the list fails to load, select **Retry**. A failed refresh keeps your selection and draft.
+If the list can’t refresh, select **Retry** in the form. A temporary failure
+keeps your edits. If the list can’t refresh after saving, select **Retry**
+before editing an existing participant.
 
 ![The participant form for an organisation](screenshots/03c-participant-organisation.png)
 

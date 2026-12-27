@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { api } from '../src/lib/api/client'
 import { fetchInvoices } from '../src/lib/api/invoices'
 import { fetchAllPages } from '../src/lib/api/pagination'
+import { fetchParticipants } from '../src/lib/api/zev'
 
 describe('paginated API requests', () => {
   let apiMock: MockAdapter
@@ -117,6 +118,21 @@ describe('paginated API requests', () => {
     const followUp = apiMock.history.get[1].url ?? ''
     expect(followUp.startsWith('http')).toBe(false)
     expect(followUp).toBe('/zev/zevs/?page=2&ordering=-created_at')
+  })
+
+  it('restarts the same community’s participant list once if its last page disappears', async () => {
+    const path = '/zev/participants/'
+    const next = path + '?zev_id=zev-1&page=2'
+    apiMock.onGet(path).replyOnce(200, { next, results: [{ id: 'old' }] })
+    apiMock.onGet(next).reply(404)
+    apiMock.onGet(path).replyOnce(200, { next: null, results: [{ id: 'current' }] })
+    expect(await fetchParticipants('zev-1')).toEqual([{ id: 'current' }])
+    expect(apiMock.history.get).toHaveLength(3)
+    expect(apiMock.history.get[0].params).toEqual({ zev_id: 'zev-1' })
+    expect(apiMock.history.get[2].params).toEqual({ zev_id: 'zev-1' })
+    apiMock.onGet(path).reply(404)
+    await expect(fetchParticipants('zev-1')).rejects.toMatchObject({ response: { status: 404 } })
+    expect(apiMock.history.get).toHaveLength(4)
   })
 
   it('propagates an error raised mid-walk', async () => {

@@ -323,6 +323,7 @@ export const de = {
         error: 'Etwas ist schief gelaufen.',
         retry: 'Erneut versuchen',
         refreshError: 'Aktualisieren fehlgeschlagen. Angezeigt werden die zuletzt geladenen Daten.',
+        refreshAfterSaveError: 'Änderungen gespeichert. Die Liste ist nicht aktuell. Aktualisieren Sie sie, bevor Sie bestehende Einträge bearbeiten.',
         language: 'Sprache',
         actions: 'Aktionen',
         edit: 'Bearbeiten',

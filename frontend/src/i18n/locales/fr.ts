@@ -323,6 +323,7 @@ export const fr = {
         error: 'Une erreur s\'est produite.',
         retry: 'Réessayer',
         refreshError: 'Échec de l’actualisation. Les dernières données chargées sont affichées.',
+        refreshAfterSaveError: 'Modifications enregistrées. La liste n’est plus à jour. Actualisez-la avant de modifier une entrée existante.',
         language: 'Langue',
         actions: 'Actions',
         edit: 'Modifier',

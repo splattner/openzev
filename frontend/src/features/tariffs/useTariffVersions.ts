@@ -19,6 +19,7 @@ export type VersionDialog =
 type Params = {
   selectedZevId?: string
   canWrite?: boolean
+  shellRole: string
   queryClient: QueryClient
   pushToast: (message: string, tone?: 'success' | 'error') => void
   t: Translate
@@ -26,10 +27,10 @@ type Params = {
   onSaved?: (saved: Tariff, kind: 'new-version' | 'duplicate' | 'rename') => void
 }
 
-export function useTariffVersions({ selectedZevId, canWrite = true, queryClient, pushToast, t, onSaved }: Params) {
+export function useTariffVersions({ selectedZevId, canWrite = true, shellRole, queryClient, pushToast, t, onSaved }: Params) {
   const { user } = useAuth()
   const { settings } = useAppSettings()
-  const { scope, isCurrent, assertWritable } = useWriteScope({ selectedZevId, canWrite, accountId: user?.id }, t('common.error'))
+  const { scope, isCurrent, assertWritable } = useWriteScope({ selectedZevId, canWrite, accountId: user?.id, scopeKey: shellRole }, t('common.error'))
   const [dialog, setDialog] = useState<VersionDialog>(null)
   // A failure that belongs to the open form: shown in it, not only as a toast.
   const [saveError, setSaveError] = useState<string | null>(null)
