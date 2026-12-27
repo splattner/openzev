@@ -24,15 +24,16 @@ def format_expiry_date(expires_at) -> str:
     return format_date_value(expires_at, AppSettings.load().date_format_short)
 
 
-def send_onboarding_email(participant, inviter_name: str, link_url: str, expires_at) -> None:
+def send_onboarding_email(participant, inviter_name: str, link_url: str, expires_at, *, language="en") -> None:
     """Email the onboarding link to the address on the participant's record.
 
     Onboarding precedes invoices and uses a global template, independent of
     the ZEV's ``invoice_language``.
     """
-    from invoices.models import EMAIL_TEMPLATE_DEFAULTS, EmailTemplate
+    from invoices.models import EMAIL_TEMPLATE_DEFAULTS, REQUEST_EMAIL_DEFAULTS_IT, EmailTemplate
 
-    defaults = EMAIL_TEMPLATE_DEFAULTS["participant_onboarding"]
+    templates = REQUEST_EMAIL_DEFAULTS_IT if language == "it" else EMAIL_TEMPLATE_DEFAULTS
+    defaults = templates["participant_onboarding"]
     override = EmailTemplate.objects.filter(template_key="participant_onboarding").first()
     subject_tpl = override.subject if override else defaults["subject"]
     body_tpl = override.body if override else defaults["body"]

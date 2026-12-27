@@ -41,4 +41,5 @@ def send_security_notification(user_id: int, event: str, context: dict) -> None:
         detail=context.get("detail", ""),
         when=context.get("when"),
         ip=context.get("ip"),
+        language=context.get("language", "en"),
     )

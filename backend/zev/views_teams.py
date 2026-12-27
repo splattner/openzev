@@ -8,14 +8,14 @@ from django.core.mail import EmailMessage
 from django.db import IntegrityError, transaction
 from django.db.models import F, Prefetch, Q, prefetch_related_objects
 from django.shortcuts import get_object_or_404
-from django.utils import timezone, translation
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.emails import team_membership_notice
+from accounts.emails import request_language, team_membership_notice
 from accounts.models import EmailVerificationToken, User
 from config.safe_format import render_with_fallback
 from allocation.validity import active_on
@@ -198,7 +198,7 @@ def _invitation(team, member, token, language):
 
 def _deliver(request, team, member, token=None, *, first_access=False):
     try:
-        language = translation.get_language_from_request(request).split("-")[0]
+        language = request_language(request)
         if token:
             message = _invitation(team, member, token, language)
         else:

@@ -251,7 +251,7 @@ Since the redesign (see `2026-08-contract-pdf-redesign.md` §12) `PATCH` validat
 | `body` | `TextField` | Customized body template |
 | `updated_at` | `DateTimeField` (auto) | Last modification timestamp |
 
-A row exists only when an admin has customized the template via the admin API (§7.4). `EMAIL_TEMPLATE_DEFAULTS` (`invoices/models.py`) defines the eight recognized application keys. Team invitations use the request language (see §7.4). Deleting a row normally restores that key's hardcoded subject/body. `participant_magic_link`, `zev_access_invitation`, `zev_access_granted` and `document_delivered` are the exception at delivery time: when no override exists, the sender chooses the shipped default for the ZEV's invoice language; a saved override still replaces all four language defaults. `participant_invitation` was replaced by `participant_onboarding`, and migration `0017_drop_participant_invitation_template` deletes any legacy row.
+A row exists only when an admin has customized the template via the admin API (§7.4). `EMAIL_TEMPLATE_DEFAULTS` (`invoices/models.py`) defines the eight recognized application keys. Team invitations, registration verification and participant onboarding use the request language (see §7.4). Deleting a row normally restores that key's hardcoded subject/body. `participant_magic_link`, `zev_access_invitation`, `zev_access_granted` and `document_delivered` are the exception at delivery time: when no override exists, the sender chooses the shipped default for the ZEV's invoice language; a saved override still replaces all four language defaults. `participant_invitation` was replaced by `participant_onboarding`, and migration `0017_drop_participant_invitation_template` deletes any legacy row.
 
 ### 3.6 Payment (#388)
 
@@ -1341,7 +1341,7 @@ resend is shown in the email history only.
 
 ### 7.4 System email template management
 
-The global `EmailTemplate` overrides (§3.5) use the eight keys defined in `EMAIL_TEMPLATE_DEFAULTS`: `invoice_email`, `participant_onboarding`, `email_verification`, `participant_magic_link`, `team_invitation`, `zev_access_invitation`, `zev_access_granted`, and `document_delivered` (SPEC-2026-11-participant-document-inbox §6.5; catalogue `{participant_name}`, `{zev_name}`, `{title}`, `{inbox_url}`). `participant_onboarding` replaced `participant_invitation`; its catalog exposes `{participant_name}`, `{inviter_name}`, `{zev_name}`, `{link_url}`, and `{expiry_date}`. The magic-link catalog exposes `{participant_name}`, `{zev_name}`, `{link_url}`, and `{valid_minutes}`. The ZEV-access invitation catalog exposes `{zev_name}`, `{role_name}`, `{inviter_name}`, `{link_url}`, and `{valid_days}`; the access notice the same without `{valid_days}` (#761). Admins may read all seven global templates; ZEV owners may read only `invoice_email` and its field catalog so the per-ZEV editor can show the effective fallback. Listing and mutations remain admin-only. Denied mutations are audit-logged as `DENIED`; denied reads are not governance mutation events.
+The global `EmailTemplate` overrides (§3.5) use the eight keys defined in `EMAIL_TEMPLATE_DEFAULTS`: `invoice_email`, `participant_onboarding`, `email_verification`, `participant_magic_link`, `team_invitation`, `zev_access_invitation`, `zev_access_granted`, and `document_delivered` (SPEC-2026-11-participant-document-inbox §6.5; catalogue `{participant_name}`, `{zev_name}`, `{title}`, `{inbox_url}`). `participant_onboarding` replaced `participant_invitation`; its catalog exposes `{participant_name}`, `{inviter_name}`, `{zev_name}`, `{link_url}`, and `{expiry_date}`. The magic-link catalog exposes `{participant_name}`, `{zev_name}`, `{link_url}`, and `{valid_minutes}`. The ZEV-access invitation catalog exposes `{zev_name}`, `{role_name}`, `{inviter_name}`, `{link_url}`, and `{valid_days}`; the access notice the same without `{valid_days}` (#761). Admins may read all eight global templates; ZEV owners may read only `invoice_email` and its field catalog so the per-ZEV editor can show the effective fallback. Listing and mutations remain admin-only. Denied mutations are audit-logged as `DENIED`; denied reads are not governance mutation events.
 
 | Method | URL | Permission | Response / behavior |
 |---|---|---|---|
@@ -1349,6 +1349,12 @@ The global `EmailTemplate` overrides (§3.5) use the eight keys defined in `EMAI
 | `GET` | `/invoices/invoices/email-template/{key}/` | `HasZevAccess` for `invoice_email`; otherwise `IsAdmin` | `{template_key, subject, body, is_customized, fields}`; for `invoice_email` an optional `?language=de|fr|it|en` returns the shipped default in that language when there is no override (the ZEV editor sends the community's invoice language; the platform editor shows English); participant → `403`, unauthenticated → `401`; an unknown key returns `404` only after authorization succeeds |
 | `PATCH` | `/invoices/invoices/email-template/{key}/` | `IsAdmin` | Save `subject`/`body` (`template.email.update`); return template metadata with `is_customized: true` plus `detail`; blank/non-string values → `400` |
 | `DELETE` | `/invoices/invoices/email-template/{key}/` | `IsAdmin` | Remove the DB override (`template.email.reset`); return the shipped subject/body, `is_customized: false`, and `detail` |
+
+For `participant_onboarding` and `email_verification`, the Italian defaults in
+`REQUEST_EMAIL_DEFAULTS_IT` apply at delivery for Italian requests, including
+`it-CH`. Other languages keep the English defaults. The platform editor still
+shows the English default. An override replaces both languages. An invalid
+field falls back to the corresponding localized field when rendered.
 
 The `team_invitation` default uses the sender’s request language and accepts
 `{team_name}`, `{link_url}` and `{valid_days}`. See [team invitations](2026-12-access-teams.md#6-invitations-audit-and-integration).
@@ -1510,7 +1516,7 @@ The invoice PDF template receives:
 | `pass_through_chf` | `invoice.pass_through_chf` or `None`; listed after the VAT as `tr.pass_through`, and `producer_credit_chf` excludes it (#924) |
 | `issuer` | The invoice's issuer copy (§3.1a) |
 | `recipient` | The invoice's recipient copy (§3.1a) |
-| `zev` | The ZEV, with `name`, `vat_number`, `bank_iban`, `bank_name` answered from the issuer copy (`FrozenView`); anything else reads the live ZEV |
+| `zev` | The ZEV, with `name`, `vat_number`, `bank_iban`, `bank_name` taken from the issuer copy (`FrozenView`). Other fields read the live ZEV. The default invoice and credit note headers label the VAT number with `tr.vat` in the invoice language. |
 | `representative` | The representative toward the grid operator on `period_end` (`build_representative`: `party`, `kind`, `organisation_name`, `name_addition`, `name`, `name_lines`, address, `email`, `phone`), live, or `None` |
 | `owner_participant` | Deprecated alias: the issuer copy shaped like a participant (`full_name`, address fields, `email`, `phone`; `IssuerView`), or `None` when the issuer is the ZEV name alone. The built-in template uses `issuer.*` |
 | `participant` | The billed participant, with `full_name`, `title`, `first_name`, `last_name`, address fields and `email` answered from the recipient copy (`FrozenView`); anything else reads the live row |

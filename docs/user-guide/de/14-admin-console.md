@@ -526,8 +526,12 @@ openZEV nutzt acht E-Mail-Vorlagen.
 
 Anmeldelink-, Zugangs- und Dokumenten-E-Mails werden in der Rechnungssprache jeder Gemeinschaft
 versandt, bis Sie eigenen Text speichern, der dann alle vier Sprachen ersetzt. Teameinladungen
-folgen standardmässig der Browsersprache des Absenders. Eine angepasste Vorlage ersetzt alle vier
-Übersetzungen.
+verwenden die in openZEV gewählte Sprache des Absenders. Einladungen zur Teilnahme und
+Bestätigungsanfragen bei der Registrierung sind bei italienischer Oberfläche auf Italienisch,
+sonst auf Englisch. Eigene Vorlagen ersetzen alle Übersetzungen der jeweiligen Nachricht.
+Der Editor zeigt die englische Standardvorlage. Auch beim Zurücksetzen des Passworts, bei
+Änderungen der E-Mail-Adresse und für Sicherheitshinweise gilt die Sprache der Person, die
+den Vorgang auslöst (Italienisch, sonst Englisch). Diese Texte sind vorgegeben.
 
 Die **Anmeldelink-E-Mail** ist die einzige Vorlage, deren Empfänger sonst keine Kopie erhält — sie
 dient allein dazu, `{link_url}` zu übermitteln. Enthält Ihre Bearbeitung einen nicht existierenden

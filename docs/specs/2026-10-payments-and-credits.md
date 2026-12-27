@@ -469,7 +469,8 @@ Denied attempts are recorded with `AuditEventStatus.DENIED`, the same way
   `PdfTemplate`s. The content: issuer, recipient, credit number and date, "Credit note for invoice
   INV-… dated …", the reason, the credit total and any rounding, and a
   note that the amount is set against the next invoice or refunded. There is no QR bill.
-  The default template labels any charged VAT as included in the credit total. It labels the nominal
+  The default template uses `tr.vat` for the issuer's VAT number in the invoice language.
+  It labels any charged VAT as included in the credit total. It labels the nominal
   rate as the original invoice's rate. The template context still exposes `net_chf` and
   `vat_rate_percent` for custom templates.
   After a successful render `generate_credit_pdf_task` hands the bytes to the participant inbox once, under the
@@ -646,7 +647,7 @@ The card tests cover payment progress, action visibility, the dialog and the sav
 `invoice-actions-hook.test.ts` covers row eligibility and write access.
 `invoices-page-writes.test.ts` covers both entry points, response ordering, navigation and session changes.
 
-### Phase 2 — `invoices/test_credits.py` (53 tests)
+### Phase 2 — `invoices/test_credits.py` (54 tests)
 
 **`CreditWorkflowTests`** (24): `test_reversal_of_paid_invoice_cancels_it_and_credits_what_was_paid`,
 `test_credit_numbers_use_their_own_sequence`, `test_credit_note_prefix_is_configurable`,
@@ -664,15 +665,16 @@ The card tests cover payment progress, action visibility, the dialog and the sav
 `test_the_credit_amount_must_be_positive_in_the_database`, plus legacy overage, shortfall and
 negative-VAT coverage.
 
-**`CreditApiTests`** (18): `test_correct_returns_the_invoice_and_the_credit` (`201`),
+**`CreditApiTests`** (19): `test_correct_returns_the_invoice_and_the_credit` (`201`),
+`test_italian_invoice_and_credit_label_the_issuer_vat_number`,
 generated pass-through-only and mixed invoice adjustments with PDF assertions,
 `test_correct_validates_the_body`, `test_guard_failure_returns_400_and_audits_the_denial`,
 `test_audit_event_carries_the_credit`, `test_viewer_cannot_correct` (`404`),
 `test_participant_cannot_correct`, `test_disabled_zev_refuses_non_admins_but_not_admins`,
 `test_admin_delete_is_refused_once_a_credit_exists`, `test_removing_a_payment_is_refused_once_a_credit_exists`,
 `test_regeneration_after_a_reversal_keeps_the_cancelled_original`,
-`test_credit_list_is_scoped_and_filterable`, `test_participant_sees_only_their_own_credits`,
-`test_participant_sees_the_credits_on_their_invoice`,
+`test_credit_list_is_scoped_and_filterable`, `test_participant_reaches_no_live_credit_note`,
+`test_participant_gets_no_live_invoice_with_its_credits`,
 `test_credit_pdf_is_404_before_the_render_and_served_after`,
 `test_generate_pdf_queues_a_render_for_managers_only`, `test_credits_are_read_only`.
 

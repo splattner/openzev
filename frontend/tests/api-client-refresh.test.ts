@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import MockAdapter from 'axios-mock-adapter'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { api } from '../src/lib/api/client'
@@ -11,6 +12,19 @@ describe('api refresh interceptor', () => {
 
   afterEach(() => {
     apiMock.restore()
+  })
+
+  it('uses the selected language for mail without overriding an explicit request header', async () => {
+    const previous = i18next.language
+    try {
+      i18next.language = 'it'
+      apiMock.onPost('/auth/register/').reply(201)
+      await api.post('/auth/register/')
+      await api.post('/auth/register/', {}, { headers: { 'Accept-Language': 'de' } })
+      expect(apiMock.history.post.map((request) => request.headers?.['Accept-Language'])).toEqual(['it', 'de'])
+    } finally {
+      i18next.language = previous
+    }
   })
 
   it('refreshes the session on 401 and retries the original request', async () => {

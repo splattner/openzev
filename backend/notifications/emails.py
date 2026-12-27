@@ -33,8 +33,9 @@ _COPY = {
     "it": (
         "Giorni senza letture",
         "Tra il {period_start} e il {period_end} mancano le letture di giorni interi. "
-        "Punti di misura interessati: {affected_points}. Totale dei giorni mancanti: {missing_days}.\n\n"
-        "Apri Qualità dei dati per verificare la situazione e gestire queste e-mail.",
+        "Punti di misura interessati: {affected_points}. "
+        "Giorni senza letture, sommati per punto di misura: {missing_days}.\n\n"
+        "Apra Qualità dei dati per controllare le letture aggiornate o disattivare questi avvisi per e-mail.",
     ),
     "en": (
         "Missing metering days",

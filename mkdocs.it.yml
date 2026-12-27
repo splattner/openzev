@@ -1,0 +1,74 @@
+# Edizione italiana della guida utente, pubblicata su
+# https://www.openzev.ch/docs/it/ da .github/workflows/publish-site.yml.
+# I capitoli in docs/user-guide/it/ condividono assets/ e screenshots/ con
+# le altre edizioni.
+#
+#   pip install -r scripts/site/requirements-docs.txt
+#   mkdocs serve -f mkdocs.it.yml            # anteprima su http://127.0.0.1:8000/docs/it/
+#   mkdocs build -f mkdocs.it.yml --strict
+INHERIT: mkdocs.yml
+
+site_name: Documentazione di openZEV
+site_url: https://www.openzev.ch/docs/it/
+site_description: Guida utente di openZEV, software libero per la fatturazione dei RCP e dei RCP virtuali in Svizzera.
+site_dir: build/site-docs-it
+
+exclude_docs: |
+  /*.md
+  /de/
+
+theme:
+  language: it
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Passa alla modalità scura
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Passa alla modalità chiara
+
+plugins:
+  - search:
+      lang: it
+
+nav:
+  - Pagina iniziale: it/README.md
+  - Primi passi:
+      - Primi passi: it/01-getting-started.md
+      - Ruoli e autorizzazioni: it/11-roles-and-permissions.md
+      - Notifiche: it/22-notifications.md
+  - Pianificazione:
+      - Calcolatore di fattibilità RCPv: it/13-feasibility-calculator.md
+  - Configurazione del RCP:
+      - Configurazione del RCP: it/02-zev-setup.md
+      - Gestione dei partecipanti: it/03-participant-management.md
+      - Punti di misura: it/04-metering-points.md
+  - Esercizio:
+      - Importazione dei dati di misura: it/05-metering-import.md
+      - Analisi dei dati di misura: it/06-metering-analysis.md
+      - Dati energetici personali: it/20-energy-data.md
+      - Configurazione delle tariffe: it/07-tariff-configuration.md
+  - Fatturazione:
+      - Ripartizione dell’energia e fatturazione: it/08-billing-allocation-explained.md
+      - Gestione delle fatture: it/09-invoice-management.md
+      - Configurazione della posta elettronica: it/10-email-configuration.md
+  - Amministrazione:
+      - Amministrazione della piattaforma: it/14-admin-console.md
+      - Esportazione e importazione di un RCP: it/17-zev-transfer.md
+      - Backup: it/18-backups.md
+  - Automazione:
+      - Chiavi API: it/16-api-keys.md
+      - Assistenti IA (MCP): it/19-ai-assistants.md
+      - Analisi e Grafana: it/21-analytics-and-grafana.md
+      - Prezzi dell’elettricità: it/23-price-feed.md
+  - Consultazione:
+      - Risoluzione dei problemi: it/12-troubleshooting.md
+      - Glossario: it/15-glossary.md

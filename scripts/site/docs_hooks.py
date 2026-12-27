@@ -1,20 +1,21 @@
-"""MkDocs hooks for the user guide site (see mkdocs.yml and mkdocs.de.yml).
+"""MkDocs hooks for the user guide site.
 
-The chapters in docs/user-guide/ (and docs/user-guide/de/) link to a few files
+The chapters in docs/user-guide/ and its translations link to a few files
 outside docs/user-guide/ — the root README, the Helm chart README, specs. Those
 resolve on GitHub but not on the published site, so rewrite them to their GitHub
 URL at build time instead of changing the Markdown.
 
-The German build (mkdocs.de.yml) drops the ``de/`` prefix from its page URLs, so
-/docs/de/<chapter>/ mirrors /docs/<chapter>/.
+Each translated build drops its language prefix from the page URLs so that
+/docs/<language>/<chapter>/ mirrors /docs/<chapter>/.
 """
 
 import posixpath
 import re
+from pathlib import Path
+from xml.sax.saxutils import escape
 
 GITHUB_BLOB = "https://github.com/splattner/openzev/blob/main/"
 DOCS_DIR = "docs/user-guide"
-DE_PREFIX = "de/"
 
 # A Markdown link target that climbs up one or more directories: ](../...)
 OUTSIDE_LINK = re.compile(r"\]\((\.\./[^)\s]+)\)")
@@ -36,18 +37,31 @@ def on_page_markdown(markdown, page, config, files):
 
 
 def on_files(files, config):
-    if config.theme["language"] != "de":
+    language = config.theme["language"]
+    if language == "en":
         return files
+    prefix = f"{language}/"
     for file in files:
-        if file.is_documentation_page() and file.src_uri.startswith(DE_PREFIX):
-            file.dest_uri = file.dest_uri.removeprefix(DE_PREFIX)
+        if file.is_documentation_page() and file.src_uri.startswith(prefix):
+            file.dest_uri = file.dest_uri.removeprefix(prefix)
             file.__dict__.pop("url", None)  # cached; recomputed from dest_uri
     return files
 
 
 def on_page_context(context, page, config, nav):
-    # Link the language selector to this chapter in the other edition. The theme does
+    # Link the language selector to this chapter in each edition. The theme does
     # that itself only when no edition's URL contains the other's (/docs/, /docs/de/).
     for alternate in config.extra["alternate"]:
         alternate["link"] = alternate.setdefault("home", alternate["link"]) + page.url
+
+    # Material looks for sitemap.xml relative to each alternate URL. A chapter
+    # URL needs its own entry, while MkDocs writes the full sitemap at the root.
+    if page.url.endswith("/") and page.canonical_url:
+        sitemap = Path(page.file.abs_dest_path).with_name("sitemap.xml")
+        sitemap.parent.mkdir(parents=True, exist_ok=True)
+        sitemap.write_text(
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            f'<url><loc>{escape(page.canonical_url)}</loc></url></urlset>\n',
+            encoding="utf-8",
+        )
     return context

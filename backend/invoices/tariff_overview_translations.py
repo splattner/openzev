@@ -157,7 +157,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         },
     },
     "it": {
-        "fixed_share_vat": "Per la quota fissa del produttore, il prezzo di rete usato nella media giornaliera include già l’IVA a monte applicabile. Le componenti di rete sono indicate al netto dell’IVA.",
+        "fixed_share_vat": "Per la quota fissa del produttore, il prezzo di rete usato nella media giornaliera include già l’imposta precedente applicabile. Le componenti di rete sono indicate al netto dell’IVA.",
         "document_label": "Panoramica tariffe",
         "all_versions": "Tutte le versioni",
         "vat_label": "IVA",
@@ -197,12 +197,12 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
             "del consumo."
         ),
         "footnote_dynamic_average": (
-            "Questa tariffa viene fatturata in base a un prezzo dinamico. Il "
-            "prezzo indicato è la media ponderata per la durata degli intervalli "
-            "di un massimo di 30 giorni nella validità tariffaria, non una tariffa fissa."
+            "Questa tariffa viene fatturata in base a un prezzo dinamico. Il prezzo indicato "
+            "è la media dei prezzi ponderata in base alla durata degli intervalli, calcolata su "
+            "un massimo di 30 giorni nel periodo di validità della tariffa. Non è una tariffa fissa."
         ),
         "footnote_dynamic_partial": (
-            "La serie di prezzi dinamica è incompleta per il periodo indicato. "
+            "La serie dei prezzi dinamici è incompleta per il periodo indicato. "
             "La media considera soltanto gli intervalli disponibili."
         ),
         "footnote_dynamic_unavailable": (
@@ -222,14 +222,14 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         ),
         "billing_modes": {
             "energy": "Per energia",
-            "fixed_share": "Energia locale",
+            "fixed_share": "Quota fissa del produttore",
             "percentage_of_energy": "Percentuale delle tariffe energetiche",
-            "monthly_fee": "Tariffa mensile",
-            "yearly_fee": "Tariffa annuale",
-            "per_metering_point_monthly_fee": "Tariffa mensile per punto di misura",
-            "per_metering_point_yearly_fee": "Tariffa annuale per punto di misura",
-            "shared_monthly_fee": "Tariffa mensile condivisa",
-            "shared_yearly_fee": "Tariffa annuale condivisa",
+            "monthly_fee": "Canone mensile",
+            "yearly_fee": "Canone annuale ripartito per mese",
+            "per_metering_point_monthly_fee": "Canone mensile per punto di misura",
+            "per_metering_point_yearly_fee": "Canone annuale per punto di misura ripartito per mese",
+            "shared_monthly_fee": "Canone mensile ripartito tra i partecipanti",
+            "shared_yearly_fee": "Canone annuale ripartito tra i partecipanti, per mese",
         },
     },
     "en": {

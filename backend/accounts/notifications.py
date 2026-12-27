@@ -13,6 +13,8 @@ from django.conf import settings
 from django.core.mail import EmailMessage
 from django.utils import timezone
 
+from .emails import request_language
+
 logger = logging.getLogger(__name__)
 
 # The person's own doing, or an administrator's: what to do about it differs.
@@ -73,6 +75,59 @@ EVENTS: dict[str, tuple[str, str, str]] = {
     ),
 }
 
+_EVENTS_IT = {
+    "passkey_added": (
+        "Aggiunta una passkey al suo account openZEV",
+        "Al suo account è stata aggiunta la passkey «{detail}».",
+    ),
+    "passkey_removed": (
+        "Rimossa una passkey dal suo account openZEV",
+        "Dal suo account è stata rimossa la passkey «{detail}».",
+    ),
+    "totp_enabled": (
+        "Aggiunta un’app di autenticazione al suo account openZEV",
+        "È stata configurata un’app di autenticazione come secondo fattore per l’accesso.",
+    ),
+    "totp_removed": (
+        "Rimossa l’app di autenticazione dal suo account openZEV",
+        "L’app di autenticazione è stata rimossa dal suo account.",
+    ),
+    "recovery_codes_regenerated": (
+        "Nuovi codici di recupero per il suo account openZEV",
+        "Sono stati generati nuovi codici di recupero. I precedenti non sono più validi.",
+    ),
+    "password_changed": (
+        "Password di openZEV modificata",
+        "La password del suo account è stata modificata. Le sessioni sugli altri dispositivi sono state chiuse.",
+    ),
+    "password_reset": (
+        "Password di openZEV reimpostata",
+        "La password del suo account è stata reimpostata tramite un link inviato per e-mail. "
+        "Le sessioni sono state chiuse su tutti i dispositivi. L’autenticazione a due fattori è rimasta invariata.",
+    ),
+    "mfa_reset_by_admin": (
+        "Autenticazione a due fattori reimpostata per il suo account openZEV",
+        "Un amministratore ha reimpostato l’autenticazione a due fattori. Ha rimosso tutte le passkey, "
+        "l’app di autenticazione e tutti i codici di recupero. Le sessioni sono state chiuse su tutti i dispositivi. "
+        "Acceda di nuovo con la password o con un link di accesso valido e riconfiguri "
+        "l’autenticazione a due fattori.",
+    ),
+    "sessions_revoked_by_admin": (
+        "Tutte le sessioni di openZEV sono state chiuse",
+        "Un amministratore ha chiuso le sue sessioni in tutti i browser e su tutti i dispositivi. "
+        "Per continuare, acceda di nuovo.",
+    ),
+}
+
+_ADVICE_IT = {
+    SELF: (
+        "Se ha effettuato lei la modifica, non deve fare nulla. In caso contrario, acceda a openZEV, "
+        "cambi la password, controlli le passkey e l’app di autenticazione in Account → Sicurezza "
+        "e contatti il suo amministratore."
+    ),
+    ADMIN: "Se non si aspettava questa modifica, contatti il suo amministratore.",
+}
+
 _ADVICE = {
     SELF: (
         "If this was you, no action is needed. If it was not, sign in and change your "
@@ -83,26 +138,38 @@ _ADVICE = {
 }
 
 
-def compose(user, event: str, *, detail: str = "", when: str | None = None, ip: str | None = None) -> tuple[str, str]:
+def compose(user, event: str, *, detail: str = "", when: str | None = None, ip: str | None = None,
+            language: str = "en") -> tuple[str, str]:
     """The subject and body for ``event`` — pure, so it is easy to test."""
     subject, what, audience = EVENTS[event]
+    if language == "it":
+        subject, what = _EVENTS_IT[event]
+        greeting, time_label, origin_label = "Buongiorno", "Data e ora", "Indirizzo IP"
+        advice = _ADVICE_IT[audience]
+        explanation = "Riceve questo avviso a ogni modifica della sicurezza del suo account. Non può disattivarlo."
+        closing = "Cordiali saluti"
+    else:
+        greeting, time_label, origin_label = "Hello", "When", "From"
+        advice = _ADVICE[audience]
+        explanation = "You receive this notice for every change to how your account is secured; it cannot be turned off."
+        closing = "Best regards,"
     moment = _format_when(when)
     lines = [
-        f"Hello {user.first_name}," if user.first_name else "Hello,",
+        f"{greeting} {user.first_name}," if user.first_name else f"{greeting},",
         "",
         what.format(detail=detail),
         "",
-        f"When: {moment}",
+        f"{time_label}: {moment}",
     ]
     if ip:
-        lines.append(f"From: {ip}")
+        lines.append(f"{origin_label}: {ip}")
     lines += [
         "",
-        _ADVICE[audience],
+        advice,
         "",
-        "You receive this notice for every change to how your account is secured; it cannot be turned off.",
+        explanation,
         "",
-        "Best regards,",
+        closing,
         "openZEV",
     ]
     return subject, "\n".join(lines)
@@ -138,14 +205,17 @@ def notify(user, event: str, *, request=None, detail: str = "") -> None:
         "ip": getattr(request, "audit_ip_address", None) if request is not None else None,
     }
     try:
+        if request is not None:
+            context["language"] = request_language(request)
         send_security_notification.delay(user.pk, event, context)
     except Exception:
         logger.exception("Could not queue the %s notification for user %s", event, user.pk)
 
 
-def send(user, event: str, *, detail: str = "", when: str | None = None, ip: str | None = None) -> None:
+def send(user, event: str, *, detail: str = "", when: str | None = None, ip: str | None = None,
+         language: str = "en") -> None:
     """Build and send one notification. Raises on a mail failure so the task can retry."""
-    subject, body = compose(user, event, detail=detail, when=when, ip=ip)
+    subject, body = compose(user, event, detail=detail, when=when, ip=ip, language=language)
     EmailMessage(subject=subject, body=body, from_email=settings.DEFAULT_FROM_EMAIL, to=[user.email]).send(
         fail_silently=False
     )

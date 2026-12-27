@@ -994,6 +994,36 @@ DEFAULT_VERIFICATION_EMAIL_BODY = (
     "Best regards,\nopenZEV"
 )
 
+# These two templates follow the initiating request, independent of invoice language.
+REQUEST_EMAIL_DEFAULTS_IT = {
+    "participant_onboarding": {
+        "subject": "Invito a partecipare a {zev_name} su openZEV",
+        "body": (
+            "Buongiorno {participant_name},\n\n"
+            "{inviter_name} ha registrato la sua partecipazione a {zev_name} su openZEV. "
+            "Per accedere al suo account senza password, apra il link seguente.\n\n"
+            "{link_url}\n\n"
+            "Può riutilizzare il link fino al {expiry_date} per consultare i conteggi e i consumi. "
+            "Se preferisce accedere con una password, può impostarla dopo aver aperto il link. "
+            "Non appena imposta una password, il link non è più valido.\n\n"
+            "Cordiali saluti\nopenZEV"
+        ),
+    },
+    "email_verification": {
+        "subject": "Verifichi il suo account openZEV",
+        "body": (
+            "Buongiorno,\n\n"
+            "Grazie per la registrazione a openZEV. Per verificare il suo indirizzo e-mail, "
+            "apra il link seguente.\n\n"
+            "{verify_url}\n\n"
+            "Il link è valido per 24 ore.\n\n"
+            "Se non ha richiesto la registrazione a openZEV, ignori questa e-mail.\n\n"
+            "Cordiali saluti\nopenZEV"
+        ),
+    },
+}
+
+
 DEFAULT_MAGIC_LINK_EMAIL_SUBJECT = "Your openZEV sign-in link"
 DEFAULT_MAGIC_LINK_EMAIL_BODY = (
     "Hello {participant_name},\n\n"
@@ -1051,7 +1081,7 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
         ),
     },
     "it": {
-        "subject": "Il suo link di accesso openZEV",
+        "subject": "Il suo link di accesso a openZEV",
         "body": (
             "Buongiorno {participant_name},\n\n"
             "Ecco il suo link di accesso per {zev_name}. Apre i suoi "
@@ -1059,7 +1089,7 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "{link_url}\n\n"
             "Il link è valido {valid_minutes} minuti e può essere usato una "
             "sola volta.\n\n"
-            "Se non l'ha richiesto, può ignorare questa e-mail — sul suo "
+            "Se non l’ha richiesto, può ignorare questa e-mail. Sul suo "
             "account non è cambiato nulla.\n\n"
             "Cordiali saluti\nopenZEV"
         ),
@@ -1094,7 +1124,7 @@ TEAM_INVITATION_DEFAULTS = {
     },
     "it": {
         "subject": "Invito al team {team_name} su openZEV",
-        "body": "Ti invitiamo a entrare nel team {team_name}. Configura il tuo account entro {valid_days} giorni.\n\n{link_url}",
+        "body": "La invitiamo a far parte del team {team_name}. Configuri il suo account entro {valid_days} giorni.\n\n{link_url}",
     },
 }
 
@@ -1151,7 +1181,7 @@ ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "Buongiorno,\n\n"
             "{inviter_name} le ha dato accesso a {zev_name} su openZEV, con "
             "il ruolo {role_name}.\n\n"
-            "Apra questo link per creare il suo account e scegliere una "
+            "Apra questo link per configurare il suo account e scegliere una "
             "password:\n\n"
             "{link_url}\n\n"
             "Il link è valido {valid_days} giorni e può essere usato una sola "

@@ -342,7 +342,7 @@ def existing_owner_problem(user) -> str | None:
     return None
 
 
-def send_participant_onboarding_link(participant, invited_by) -> tuple[str, ParticipantOnboardingToken]:
+def send_participant_onboarding_link(participant, invited_by, *, language="en") -> tuple[str, ParticipantOnboardingToken]:
     """Email an onboarding link; raises ValueError without email or LinkRefused for protected accounts."""
     from . import onboarding
     from .emails import send_onboarding_email
@@ -356,7 +356,7 @@ def send_participant_onboarding_link(participant, invited_by) -> tuple[str, Part
         link_url = onboarding.public_url(token)
 
     inviter_name = invited_by.get_full_name() or invited_by.username
-    send_onboarding_email(participant, inviter_name, link_url, token.expires_at)
+    send_onboarding_email(participant, inviter_name, link_url, token.expires_at, language=language)
     return link_url, token
 
 

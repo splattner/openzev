@@ -1,4 +1,5 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import i18next from 'i18next'
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -13,6 +14,14 @@ export const api = axios.create({
   withCredentials: true,
   xsrfCookieName: 'csrftoken',
   xsrfHeaderName: 'X-CSRFToken',
+})
+
+// Request-localized messages, including invitations, follow the selected app language.
+api.interceptors.request.use((config) => {
+  if (i18next.language && !config.headers.has('Accept-Language')) {
+    config.headers.set('Accept-Language', i18next.language)
+  }
+  return config
 })
 
 let refreshPromise: Promise<void> | null = null

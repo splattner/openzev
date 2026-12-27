@@ -17,6 +17,7 @@ docs_dir: docs/user-guide
 site_dir: build/site-docs
 exclude_docs: |
   /de/
+  /it/
 
 theme:
   name: material
@@ -67,6 +68,9 @@ extra:
     - name: Deutsch
       link: /docs/de/
       lang: de
+    - name: Italiano
+      link: /docs/it/
+      lang: it
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/splattner/openzev

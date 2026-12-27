@@ -501,6 +501,19 @@ class EmailChangeTests(TestCase):
             EMAIL_CHANGE, {"new_email": new, "current_password": password}, format="json"
         )
 
+    def test_italian_change_confirmation_and_masked_notice(self):
+        self.client.defaults["HTTP_ACCEPT_LANGUAGE"] = "it-CH"
+        self.assertEqual(self._request().status_code, 202)
+        self.assertIn("24 ore", mail.outbox[0].body)
+        response = APIClient().post(
+            EMAIL_CONFIRM, {"token": _confirmation_link()}, format="json", HTTP_ACCEPT_LANGUAGE="it-CH",
+        )
+        self.assertEqual(response.status_code, 200)
+        notice = mail.outbox[-1]
+        self.assertIn("contatti subito", notice.body)
+        self.assertIn("n***@example.org", notice.body)
+        self.assertNotIn("new-address", notice.body)
+
     def test_request_sends_a_link_to_the_new_address_and_changes_nothing_yet(self):
         response = self._request()
         self.assertEqual(response.status_code, 202)
