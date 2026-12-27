@@ -485,6 +485,12 @@ complete chain and a single `https` value. Incorrect settings can cause
 redirect loops. Keep `backend.hstsSeconds: 0` until public HTTPS works.
 The default `31536000` commits browsers to HTTPS for one year.
 
+Check the backend's JSON logs for `proxy-chain-rejected`. The warning gives
+the reason in `error.code` and the hop from the backend in `openzev.proxy_hop`,
+at most once per minute per middleware instance. If HTTPS redirects repeat
+without a warning, check the scheme at the ingress. An explicit `http` is
+valid and triggers a redirect when `backend.secureSslRedirect` is enabled.
+
 **Upgrade the chart, values and backend together.** A positive count requires
 a nonempty list, rendered as comma-separated `TRUSTED_PROXY_CIDRS` on the
 backend only. Django rejects malformed networks, scoped addresses, mapped IPv6 proxy

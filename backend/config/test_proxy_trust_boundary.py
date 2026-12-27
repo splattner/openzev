@@ -5,6 +5,7 @@ the operator can specify the actual trusted proxy addresses.
 """
 
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -52,7 +53,12 @@ class ProxyTrustBoundaryTests(SimpleTestCase):
             with self.subTest(config=name):
                 self.assertIn("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;", nginx)
                 self.assertIn("proxy_set_header X-Forwarded-Proto $forwarded_scheme;", nginx)
-                self.assertIn("default  $scheme;", nginx)
+                self.assertIn('proxy_set_header X-Real-IP "";', nginx)
+                self.assertIn('proxy_set_header Forwarded "";', nginx)
+                scheme = re.search(r"map\s+\$http_x_forwarded_proto\s+\$forwarded_scheme\s*\{([^}]*)\}", nginx)
+                self.assertIsNotNone(scheme)
+                entries = [entry.split() for entry in scheme.group(1).split(";") if entry.strip()]
+                self.assertCountEqual(entries, [["http", "http"], ["https", "https"], ["default", '""']])
 
     def test_dev_compose_keeps_zero_trusted_hops(self):
         compose = load_yaml("docker-compose.dev.yml")

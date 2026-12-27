@@ -4,7 +4,7 @@ import json
 from unittest.mock import patch
 
 from django.core.exceptions import ImproperlyConfigured
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, override_settings
 from rest_framework.throttling import SimpleRateThrottle
 
 from audit.middleware import AuditRequestContextMiddleware
@@ -112,3 +112,33 @@ class ClientIpTests(SimpleTestCase):
             self.assertEqual(event["openzev"], {"proxy_hop": 2})
             for value in ("private", "10.0.0.1", "127.0.0.1", "192.0.2.10"):
                 self.assertNotIn(value, json.dumps(event))
+
+    @override_settings(SECURE_SSL_REDIRECT=True)
+    def test_short_chain_and_missing_or_ambiguous_scheme_have_distinct_warnings(self):
+        with trusted_proxies(2):
+            for xff, proto, reason, hop in (
+                ("", "https", "proxy_chain_short", 1),
+                ("10.0.0.1", "https", "proxy_chain_short", 2),
+                ("192.0.2.1, 10.0.0.1", None, "proxy_scheme_invalid", 2),
+                ("192.0.2.1, 10.0.0.1", "", "proxy_scheme_invalid", 2),
+                ("192.0.2.1, 10.0.0.1", "https,http", "proxy_scheme_invalid", 2),
+            ):
+                request = RequestFactory().get("/", HTTP_X_FORWARDED_FOR=xff)
+                if proto is not None:
+                    request.META["HTTP_X_FORWARDED_PROTO"] = proto
+                with (
+                    self.subTest(xff=xff, proto=proto),
+                    self.assertLogs("config.client_ip", level="WARNING") as warnings,
+                ):
+                    TrustedProxyMiddleware(lambda r: r)(request)
+                self.assertFalse(request.is_secure())
+                self.assertEqual(warnings.records[0].error_code, reason)
+                self.assertEqual(warnings.records[0].proxy_hop, hop)
+
+    @override_settings(SECURE_SSL_REDIRECT=False)
+    def test_missing_scheme_is_quiet_when_http_is_allowed(self):
+        request = RequestFactory().get("/", HTTP_X_FORWARDED_FOR="192.0.2.1")
+        with trusted_proxies(1), self.assertNoLogs("config.client_ip", level="WARNING"):
+            TrustedProxyMiddleware(lambda r: r)(request)
+            self.assertFalse(request.is_secure())
+            self.assertEqual(client_ip(request), "192.0.2.1")

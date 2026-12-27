@@ -442,7 +442,8 @@ da `forwardedHeaders.trustedIPs`. Confronti gli indirizzi degli eventi di audit
 `auth.login` per accessi da due reti diverse. Chi condivide l’IP pubblico condivide
 anche il limite di richieste. In un ambiente di prova isolato, verifichi che il registro
 riporti l’IP di origine anche se la richiesta inviata al proxy TLS contiene un
-`X-Forwarded-For` diverso. Per altre configurazioni consulti il
+`X-Forwarded-For` diverso. In caso di [reindirizzamenti ciclici o limiti condivisi](12-troubleshooting.md#errori-429-condivisi)
+controlli gli avvisi `proxy-chain-rejected` del backend. Per altre configurazioni consulti il
 [riferimento sui proxy inversi](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies).
 
 Preservi l’intestazione `Cache-Control: private, no-store` di openZEV. Escluda dalla cache
@@ -480,6 +481,14 @@ e `NUM_PROXIES=2` nel file di ambiente. Aggiorni insieme il file Compose e le im
 La definizione del servizio ha la precedenza sul numero di proxy e include il nuovo
 controllo dello stato. Per tornare alla versione precedente ripristini insieme i vecchi
 file e le immagini. Gli eventi di audit già registrati conservano gli indirizzi originali.
+
+Se occorre cambiare la sottorete gestita da Compose, pianifichi un’interruzione.
+Dopo il backup e la conclusione dei processi in coda, esegua `docker compose down`
+con i vecchi file **senza `-v`** per conservare i volumi. Mantenga i nomi del progetto
+e dei volumi. [Riservi gli indirizzi dei proxy](#riservare-gli-indirizzi-dei-proxy)
+nella nuova configurazione, scarichi o crei le immagini ed esegua `docker compose create`.
+Verifichi il gateway e gli indirizzi dei proxy prima di eseguire `docker compose up -d`.
+Per ripristinare la vecchia sottorete segua la stessa procedura.
 
 Verifichi chi può leggere gli indirizzi e per quanto tempo restano disponibili. I nuovi
 eventi possono mostrare l’IP del client al posto di quello del proxy. Gli amministratori
@@ -628,7 +637,8 @@ Rispetto a un normale server Linux tenga presenti i punti seguenti.
   stato in **Container Manager → Progetto**.
 - **Aggiornamento.** Esegua prima un backup e segua le [indicazioni per
   l’aggiornamento](#6-eseguire-il-backup-e-aggiornare) prima di riavviare. Sostituisca
-  `docker-compose.yml` con il file della nuova release oppure imposti `OPENZEV_VERSION` in `.env`.
+  `docker-compose.yml` con il file della nuova release e ripristini gli indirizzi di rete fissi
+  e le restrizioni delle porte.
   Tramite SSH esegua `sudo docker compose pull`, poi `sudo docker compose up -d` nella cartella del
   progetto. Al primo passaggio all’UID 10001 segua anche le istruzioni per la [migrazione della
   proprietà dei file multimediali](#6-eseguire-il-backup-e-aggiornare).
@@ -645,8 +655,8 @@ per cui non sono disponibili immagini precompilate, usi una copia del repository
 git clone https://github.com/splattner/openzev.git
 cd openzev
 git checkout vX.Y.Z   # scelga il tag della versione più recente. Il ramo main può essere instabile
-cp backend/.env.production.example backend/.env   # compili il file come al punto 2
-docker compose -f docker-compose.fullstack.yml up -d --build
+cp backend/.env.production.example backend/.env   # compili il file e crei l’override di rete come al passo 2
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d --build
 ```
 
 `docker-compose.fullstack.yml` crea in locale lo stesso stack della release, con un solo container
@@ -656,7 +666,9 @@ proxy HTTPS](#4-configurare-laccesso-https) e le [impostazioni di
 riavvio](#riavvii-e-stato-dei-servizi) descritte sopra. Nello stack con due container lo stato del
 servizio compare per `backend` anziché per `app`.
 
-Per lo stack fullstack aggiunga `-f docker-compose.fullstack.yml` a ogni comando `docker compose`.
+Per lo stack fullstack aggiunga `-f docker-compose.fullstack.yml -f docker-compose.override.yml`
+a ogni comando `docker compose`. Ometta `-f docker-compose.override.yml` se ha inserito tutte le
+impostazioni nel file di base.
 Prima di aggiornare consulti le [indicazioni per
 l’aggiornamento](#6-eseguire-il-backup-e-aggiornare). Esegua un backup della banca dati e dei file
 multimediali, passi al nuovo tag, ricrei le immagini e riavvii i servizi.
@@ -666,10 +678,10 @@ arrestato tutti i processi che possono scrivervi. Per lo stack fullstack creato 
 questi comandi.
 
 ```bash
-docker compose -f docker-compose.fullstack.yml stop app worker beat
-docker compose -f docker-compose.fullstack.yml build
-docker compose -f docker-compose.fullstack.yml run --rm --no-deps --user root app chown -R 10001:10001 /app/media
-docker compose -f docker-compose.fullstack.yml up -d
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml stop app worker beat
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml build
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml run --rm --no-deps --user root app chown -R 10001:10001 /app/media
+docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d
 ```
 
 Per lo stack creato dai sorgenti con frontend e backend separati usi invece questi comandi.

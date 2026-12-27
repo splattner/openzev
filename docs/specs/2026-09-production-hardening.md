@@ -54,8 +54,9 @@ See [bounded proxy diagnostics](2026-09-observability-logging-and-metrics.md#5-h
   a host TLS proxy. A containerized proxy uses a private network without a
   published app port. The separate backend has no published port. The edge
   replaces XFF with the client IP and sets the external scheme. Bundled nginx
-  appends its peer with `$proxy_add_x_forwarded_for` and maps HTTPS or its
-  local scheme. Compose sets `NUM_PROXIES=2`. Operators list loopback, the
+  appends its peer with `$proxy_add_x_forwarded_for` and forwards only a
+  single `http` or `https` value. It omits a missing or ambiguous scheme.
+  Compose sets `NUM_PROXIES=2`. Operators list loopback, the
   edge as seen by nginx and, in the split stack, the frontend container IP.
 - **Helm** defaults to zero hops and an empty trust list. A sanitizing TLS
   ingress needs `backend.numProxies: 1` and its source address or dedicated

@@ -295,7 +295,9 @@ services:
 ```
 
 Mit `docker compose create` erstellen Sie Netzwerk und Container ohne Start.
-Prüfen Sie das Gateway mit `docker network inspect openzev_default` (ersetzen Sie `openzev` durch den Projektnamen). Wenn Sie diese Zusatzdatei verwenden und `-f` angeben, fügen Sie bei jedem Befehl zuletzt
+Prüfen Sie das Gateway mit `docker network inspect openzev_default` (ersetzen Sie `openzev`
+durch den Projektnamen). Wenn Sie diese Zusatzdatei verwenden und `-f` angeben,
+fügen Sie bei jedem Befehl zuletzt
 `-f docker-compose.override.yml` hinzu. Bei einem TLS-Proxy im Container
 reservieren Sie dessen Adresse im privaten Netz in seiner eigenen Compose-Datei.
 Vertrauen Sie dann dieser Adresse anstelle des Host-Gateways. Lesen Sie vor der
@@ -366,8 +368,8 @@ Nehmen Sie `127.0.0.1` für die lokale Zustandsprüfung und den Fullstack-nginx 
 Prüfen Sie die Quelladresse bei jedem Empfänger. Besonders im Rootless-Betrieb kann sie
 vom Gateway in `docker network inspect` abweichen. Alle eingetragenen Adressen gelten
 bei jedem Schritt als vertrauenswürdig. Vertrauen Sie dem Gateway nur auf einem
-dedizierten Host, auf dem keine fremden
-Prozesse darüber auf den Port zugreifen können. Isolieren Sie den Proxy andernfalls
+dedizierten Host, auf dem keine fremden Prozesse darüber auf den Port zugreifen
+können. Isolieren Sie den Proxy andernfalls
 in einem privaten Netzwerk. Vertrauen Sie nie dem gesamten gemeinsam genutzten Netz.
 Eine fehlende Liste verhindert den Start. Eine falsche Adresse oder ein fehlender
 Header kann eine HTTPS-Weiterleitungsschleife verursachen.
@@ -430,9 +432,9 @@ nach der Einrichtung die Audit-Adressen aktueller `auth.login`-Ereignisse aus zw
 verschiedenen Netzen. Wer eine öffentliche IP-Adresse teilt, teilt weiterhin das
 Ratenlimit. Prüfen Sie in einer isolierten Testumgebung, ob eine synthetische Anfrage
 mit abweichendem `X-Forwarded-For` über den TLS-Proxy weiterhin die bekannte
-Quelladresse im Audit-Protokoll ergibt. Achten Sie bei wiederholten Weiterleitungen auf
-`proxy-chain-rejected`. Diese Warnung nennt Grund und Position des Proxys, vom Backend
-aus gezählt, ohne Adressen oder Header zu protokollieren. Eigene Proxy-Ketten beschreibt die
+Quelladresse im Audit-Protokoll ergibt. Prüfen Sie bei [wiederholten
+Weiterleitungen oder geteilten Ratenlimits](12-troubleshooting.md#gemeinsame-429-fehler)
+die Warnungen `proxy-chain-rejected` des Backends. Eigene Proxy-Ketten beschreibt die
 [Proxy-Referenz](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies).
 
 Leiten Sie den HTTP-Header `Cache-Control: private, no-store` von openZEV unverändert weiter.
@@ -454,7 +456,7 @@ Siehe [Erstes Admin-Konto anlegen](#erstes-admin-konto-anlegen) weiter unten.
 
 ### 6. Sicherungen und Updates
 
-**Upgrade von Compose mit einem Proxy-Schritt:** Stellen Sie vor dem Update sicher,
+**Upgrade von Compose mit einem Proxy-Schritt.** Stellen Sie vor dem Update sicher,
 dass der TLS-Proxy **beide** Header `X-Forwarded-For` und `X-Forwarded-Proto` überschreibt.
 Andernfalls könnte der Client seine Adresse für Audit und Ratenlimits selbst wählen.
 Setzen Sie [`TRUSTED_PROXY_CIDRS`](#4-https-vorschalten) und `NUM_PROXIES=2` in der
@@ -462,6 +464,16 @@ Umgebungsdatei. Tauschen Sie die Compose-Datei und die Images gemeinsam aus.
 Die Dienstdefinition hat Vorrang bei der Anzahl der Proxys und enthält die neue
 Zustandsprüfung. Stellen Sie für einen Rollback die alten Dateien und Images
 gemeinsam wieder her. Bestehende Audit-Einträge behalten ihre Adressen.
+
+Falls das von Compose verwaltete Netzwerk ein anderes Subnetz braucht, planen
+Sie eine Unterbrechung ein. Erstellen Sie eine Sicherung und lassen Sie laufende
+Aufträge abschliessen. Führen Sie mit den bisherigen Dateien `docker compose down`
+**ohne `-v`** aus, damit die Volumes erhalten bleiben. Behalten Sie Projekt- und
+Volume-Namen bei. [Reservieren Sie die Proxy-Adressen](#proxy-adressen-reservieren)
+in der neuen Konfiguration, laden oder bauen Sie die neuen Images und führen Sie
+`docker compose create` aus. Prüfen Sie Gateway und Proxy-Adressen vor
+`docker compose up -d`. Gehen Sie beim Wiederherstellen des alten Subnetzes
+genauso vor.
 
 Überprüfen Sie die Audit-Zugriffsrechte und Aufbewahrungsdauer. Neue Ereignisse können
 Client-IPs zeigen, wo bisher eine Proxy-Adresse stand. Admins sehen alle Ereignisse.
@@ -612,9 +624,9 @@ Was sich von einem normalen Linux-Server unterscheidet:
   Manager → Projekt**.
 - **Aktualisieren.** Befolgen Sie vor dem Neustart den
   [Upgrade-Hinweis](#6-sicherungen-und-updates). Ersetzen Sie `docker-compose.yml` durch die Datei
-  des neuen Releases (oder setzen Sie `OPENZEV_VERSION` in `.env`) und führen Sie per SSH im
-  Projektordner `sudo docker compose pull` und danach `sudo docker compose up -d` aus. Erstellen Sie
-  vorher eine Sicherung. Befolgen Sie beim ersten Upgrade auf UID 10001 ausserdem die
+  des neuen Releases. Übernehmen Sie Ihre festen Netzwerkeinstellungen und
+  Portbeschränkungen wieder. Führen Sie per SSH im Projektordner `sudo docker compose pull`
+  und danach `sudo docker compose up -d` aus. Erstellen Sie vorher eine Sicherung. Befolgen Sie beim ersten Upgrade auf UID 10001 ausserdem die
   [Migration der Medien-Besitzrechte](#6-sicherungen-und-updates).
 - **Sicherungen.** Datenbank und Rechnungsdateien liegen in Docker-Volumes, die DSMs eigene
   Sicherungswerkzeuge standardmässig nicht erfassen. Richten Sie die unter
@@ -641,7 +653,9 @@ Containern. Beide Varianten nutzen die oben beschriebene
 [HTTPS-Proxy-Einrichtung](#4-https-vorschalten) und
 [Neustart-Einstellungen](#neustarts-und-zustand). Bei getrennten Containern zeigt `backend` den
 Health-Status statt `app`. Verwenden Sie bei jedem `docker compose`-Befehl für den
-Fullstack-Stack mit Netzwerk-Override `-f docker-compose.fullstack.yml -f docker-compose.override.yml`. Für ein Update sichern Sie Datenbank und Medien,
+Fullstack-Stack mit Netzwerk-Override `-f docker-compose.fullstack.yml -f docker-compose.override.yml`.
+Wenn Sie alle Einstellungen in der Basisdatei pflegen, lassen Sie `-f docker-compose.override.yml` weg.
+Für ein Update sichern Sie Datenbank und Medien,
 checken das neue Tag aus und bauen und starten dann unter Beachtung des
 [Upgrade-Hinweises](#6-sicherungen-und-updates) neu.
 

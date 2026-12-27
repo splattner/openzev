@@ -124,21 +124,20 @@ che openZEV attribuisca tutte le richieste all’indirizzo di un proxy.
 
 Se amministra la piattaforma, confronti il valore `ip_address` degli eventi `auth.login` recenti
 provenienti da reti diverse nell’[API di audit](14-admin-console.md#registro-di-audit).
-Un indirizzo non valido appare come `null`. Controlli quali voci di `X-Forwarded-For` arrivano al
-backend e quante ne considera attendibili (`NUM_PROXIES`).
+Se vede l’IP di un proxy, l’indirizzo del client potrebbe mancare o non essere verificabile.
+Un indirizzo di connessione non valido appare come `null`.
 
-- Per le **connessioni dirette** il valore predefinito è `0`. Lo lasci a `0` se i client possono
-  raggiungere direttamente il backend o se il proxy non è affidabile.
-- Con **Docker Compose in produzione** il valore è `1` e conta l’indirizzo più a destra. Il server
-  nginx incluso sostituisce l’intestazione con l’indirizzo del sistema che gli invia la richiesta.
-  Se a monte c’è un proxy TLS, si tratta dell’indirizzo del proxy. Aumentare il valore non permette
-  di recuperare un indirizzo client già scartato.
+Per le connessioni dirette mantenga `NUM_PROXIES=0`. Con [Compose in produzione](01-getting-started.md#4-configurare-laccesso-https)
+controlli entrambi i proxy attendibili e `TRUSTED_PROXY_CIDRS` dopo ogni modifica alla rete.
+Con [Kubernetes](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
+verifichi l’IP di origine dell’Ingress e il numero di indirizzi inoltrati.
 
-Per le installazioni personalizzate conti da destra solo gli indirizzi attendibili. Con un valore
-positivo il backend considera attendibile anche `X-Forwarded-Proto`. Limiti l’accesso al backend
-ai proxy affidabili e consulti la [guida alla configurazione dei
-proxy](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies) prima di modificare il
-valore. Mantenga attivi i limiti al numero di richieste.
+Cerchi `proxy-chain-rejected` nei registri JSON del backend. L’avviso riporta il motivo in
+`error.code` e la posizione del proxy a partire dal backend in `openzev.proxy_hop`, al massimo
+una volta al minuto per istanza del middleware. In caso di reindirizzamenti ciclici senza
+avvisi verifichi che il proxy TLS invii `X-Forwarded-Proto: https`. Un valore esplicito `http`
+causa un reindirizzamento senza avviso. Mantenga attivi i limiti e non registri le intestazioni
+originali.
 
 ## Importazione dei dati e misure
 
@@ -309,10 +308,18 @@ progetto di esempio con i suoi. Controlli dapprima `docker compose ls -a` e `doc
 volumi di origine devono esistere. Il nome del nuovo progetto ed entrambi i volumi di destinazione
 devono essere ancora inutilizzati.
 
+Per entrambi i progetti imposti `COMPOSE_FILE` sui file effettivamente in uso. Con l’override
+di rete usi `docker-compose.yml:docker-compose.override.yml` nella shell qui sotto. La rete
+precedente resta attiva dopo l’arresto dei container. Scelga una sottorete libera per il
+nuovo progetto e adegui gli [indirizzi dei proxy](01-getting-started.md#riservare-gli-indirizzi-dei-proxy).
+
 ```bash
 old=openzev
 new=openzev-migrated
 export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
 docker compose ls -a
 docker volume ls
 docker volume inspect "${old}_postgres_data" "${old}_backend_media"
@@ -348,12 +355,15 @@ docker compose -p "$old" stop db
 
 #### 3. Ripristinare nel nuovo progetto
 
-Passi alla cartella con la nuova configurazione e imposti `COMPOSE_FILE` sul nome del nuovo file.
+Passi alla cartella con la nuova configurazione e imposti `COMPOSE_FILE` sul nuovo elenco di file.
 Avvii solo la banca dati. Prima di avviare qualsiasi worker, crei il volume dei file multimediali
 con le etichette del progetto in modo che Compose possa riutilizzarlo.
 
 ```bash
 export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
 docker compose -p "$new" up -d db
 docker volume create --label "com.docker.compose.project=$new" \
   --label com.docker.compose.volume=backend_media "${new}_backend_media"

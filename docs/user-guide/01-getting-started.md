@@ -297,8 +297,9 @@ services:
 Run `docker compose create` to prepare the network and containers without
 starting them. Check the gateway with `docker network inspect openzev_default`
 (replace `openzev` with your project name).
-If using this override with explicit `-f` flags, include `-f docker-compose.override.yml` last on
-every command. For a containerized TLS proxy, reserve its address on its
+When using this override with explicit `-f` flags, include
+`-f docker-compose.override.yml` last on every command. For a containerized
+TLS proxy, reserve its address on its
 private network in the proxy's own Compose file and trust that address
 instead of the host gateway. See [step 4](#4-put-https-in-front-of-it)
 before publishing the service.
@@ -369,8 +370,8 @@ dedicated proxy CIDRs. Write mapped addresses as plain IPv4. Include
 Verify the actual peer at each hop. The gateway in `docker network inspect`
 can differ from the source seen by nginx, especially with rootless networking.
 Every listed address is trusted at every hop. Trust a host gateway only
-on a dedicated host where no untrusted process can
-reach the port through it. Otherwise isolate the proxy on a private network.
+on a dedicated host where no untrusted process can reach the port through
+it. Otherwise isolate the proxy on a private network.
 Never trust the whole shared network. A missing list stops startup. A wrong
 address or missing header can cause an HTTPS redirect loop.
 
@@ -432,11 +433,9 @@ sources from `forwardedHeaders.trustedIPs`. After setup, compare recent
 A shared public IP still shares a rate limit. In an isolated staging
 configuration, check that a synthetic request carrying a different
 `X-Forwarded-For` through the TLS edge still records the known source IP.
-If redirects repeat, check for `proxy-chain-rejected` warnings. They identify
-the reason and hop counted from the backend, without logging IPs or headers.
-See the
-[proxy reference](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
-for custom chains.
+For [redirect loops or shared limits](12-troubleshooting.md#shared-429-errors),
+check the backend's `proxy-chain-rejected` warnings. For custom chains see the
+[proxy reference](../../charts/openzev/README.md#reverse-proxies-and-num_proxies).
 
 Preserve openZEV's `Cache-Control: private, no-store` header. If your proxy or
 CDN caches responses, bypass the cache for the API (`/api/`), the optional
@@ -462,14 +461,22 @@ retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back
 If you use a shared HTTP cache, enable the [cache bypass rules](#4-put-https-in-front-of-it)
 before starting the upgrade.
 
-**Upgrading from one-hop Compose:** before deploying, make the TLS edge
+**Upgrading from one-hop Compose.** Before deploying, make the TLS edge
 overwrite **both** `X-Forwarded-For` and `X-Forwarded-Proto`. Passing through a
 client-supplied address now lets the client choose its audit and rate-limit
 identity. Set [`TRUSTED_PROXY_CIDRS`](#4-put-https-in-front-of-it) and
-`NUM_PROXIES=2` in the environment file. Replace the Compose file with the
-images. Its service definition overrides the hop count and supplies the
+`NUM_PROXIES=2` in the environment file. Update the Compose file and images
+together. The service definition overrides the hop count and supplies the
 new health check. For rollback restore the old files and images together.
 Existing audit entries retain their original addresses.
+
+If the existing Compose-managed network needs a different subnet, schedule
+downtime. After backing up and draining jobs, run `docker compose down` with
+the old files **without `-v`** to keep the volumes. Keep the project name
+and volume names. [Reserve proxy addresses](#reserve-proxy-addresses) in
+the new configuration, pull or build the new images, run `docker compose create`
+and verify the gateway and proxy addresses before `docker compose up -d`.
+Use the same procedure if you need to restore the old subnet.
 
 Review audit access and retention. New events can show client IPs where
 readers previously saw a proxy. Admins see all events. Managers and viewers
@@ -614,8 +621,8 @@ Things that differ from a plain Linux server:
   [restart settings](#restarts-and-health) as on any other server. After a NAS
   reboot, check it once under **Container Manager → Project**.
 - **Updating.** Follow the [upgrade warning](#6-back-up-and-update) before restarting.
-  Replace `docker-compose.yml` with the new release's file (or
-  set `OPENZEV_VERSION` in `.env`), then over SSH run `sudo docker compose pull`
+  Replace `docker-compose.yml` with the new release's file and reapply
+  your fixed network settings and port restrictions. Over SSH run `sudo docker compose pull`
   followed by `sudo docker compose up -d` in the project folder. Make a backup
   first. On the first upgrade to UID 10001, also follow the
   [media ownership migration](#6-back-up-and-update).
@@ -645,6 +652,7 @@ and [restart settings](#restarts-and-health) above. In the two-container stack,
 `backend` shows the health status instead of `app`. Pass
 `-f docker-compose.fullstack.yml -f docker-compose.override.yml` to every
 `docker compose` command for the fullstack stack with the network override.
+Omit `-f docker-compose.override.yml` if you keep all settings in the base file.
 To update, back up the database and media, check out
 the new tag, then rebuild and restart, subject to the
 [upgrade warning](#6-back-up-and-update).

@@ -126,18 +126,19 @@ verschiedenen Netzen in der [Audit-API](14-admin-console.md#audit-logs). Erschei
 dort eine Proxy-Adresse, fehlt möglicherweise die Client-Adresse oder sie konnte nicht
 geprüft werden. Eine ungültige Verbindungsadresse erscheint als `null`.
 
-- **Direkte Verbindungen** verwenden `NUM_PROXIES=0` und ignorieren weitergeleitete Header.
-- **Produktiv-Compose** verwendet `2`. Prüfen Sie [beide Proxy-Adressen](01-getting-started.md#4-https-vorschalten)
-  in `TRUSTED_PROXY_CIDRS`, besonders nach dem Neuerstellen eines Netzwerks. Nehmen Sie
-  Loopback für die Zustandsprüfung auf. Prüfen Sie, ob der TLS-Proxy `X-Forwarded-For`
-  mit der reinen Client-IP überschreibt und bei HTTPS genau einmal
-  `X-Forwarded-Proto: https` setzt. Eine unvollständige oder nicht vertrauenswürdige
-  Kette kann auch wiederholte Weiterleitungen verursachen.
-- **Kubernetes** benötigt meist einen vertrauenswürdigen Ingress. Prüfen Sie die
-  [Proxy-Konfiguration](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies),
-  bevor Sie die Anzahl oder die erlaubten Adressen ändern.
+Belassen Sie `NUM_PROXIES=0` bei direkten Verbindungen. Prüfen Sie bei
+[Compose im Produktivbetrieb](01-getting-started.md#4-https-vorschalten) nach Netzwerkänderungen
+beide vertrauenswürdigen Proxys und `TRUSTED_PROXY_CIDRS`. Prüfen Sie bei
+[Kubernetes](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
+die tatsächliche Ingress-Quelladresse und die Anzahl der weitergeleiteten Adressen.
 
-Lassen Sie die Ratenlimits aktiviert und protokollieren Sie keine unverarbeiteten Header.
+Suchen Sie in den JSON-Protokollen des Backends nach `proxy-chain-rejected`.
+Die Warnung nennt in `error.code` den Grund und in `openzev.proxy_hop` die
+Position des Proxys, vom Backend aus gezählt. Sie erscheint höchstens einmal
+pro Minute und Middleware-Instanz. Prüfen Sie bei wiederholten Weiterleitungen
+ohne Warnung, ob der TLS-Proxy `X-Forwarded-Proto: https` sendet. Der Wert
+`http` löst eine Weiterleitung ohne Warnung aus. Lassen Sie die Ratenlimits
+aktiviert und protokollieren Sie keine unverarbeiteten Header.
 
 ## Datenimport & Messung
 
@@ -299,10 +300,18 @@ Wählen Sie im ursprünglichen Projektverzeichnis die bisher genutzte Datei. Ers
 Beispiel-Projektnamen. Prüfen Sie zuerst `docker compose ls -a` und `docker volume ls`. Die
 Quell-Volumes müssen existieren, neuer Projektname und beide Ziel-Volumes müssen unbenutzt sein.
 
+Geben Sie in `COMPOSE_FILE` für beide Projekte die jeweils verwendeten Dateien an.
+Mit Netzwerk-Override verwenden Sie in der folgenden Shell `docker-compose.yml:docker-compose.override.yml`.
+Das alte Netz bleibt nach dem Stoppen bestehen. Wählen Sie für das neue Projekt ein freies
+Subnetz und passen Sie die [Proxy-Adressen](01-getting-started.md#proxy-adressen-reservieren) an.
+
 ```bash
 old=openzev
 new=openzev-migrated
 export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
 docker compose ls -a
 docker volume ls
 docker volume inspect "${old}_postgres_data" "${old}_backend_media"
@@ -337,12 +346,15 @@ docker compose -p "$old" stop db
 
 #### 3. In das neue Projekt wiederherstellen
 
-Wechseln Sie ins Verzeichnis der neuen Konfiguration und setzen `COMPOSE_FILE` auf deren Dateinamen.
+Wechseln Sie ins Verzeichnis der neuen Konfiguration und setzen `COMPOSE_FILE` auf die neue Dateiliste.
 Starten Sie nur die Datenbank. Erstellen Sie das Medien-Volume mit den Projektlabels, damit Compose
 es vor dem Start eines Workers wiederverwendet.
 
 ```bash
 export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
 docker compose -p "$new" up -d db
 docker volume create --label "com.docker.compose.project=$new" \
   --label com.docker.compose.volume=backend_media "${new}_backend_media"
