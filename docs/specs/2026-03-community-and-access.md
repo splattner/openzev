@@ -499,8 +499,10 @@ key or without the required claims fail validation. See
 **Pre-authentication CSRF.** `GET /api/v1/auth/csrf/` (`AllowAny`, no authentication)
 calls Django's `get_token` and returns `200 {"csrfToken": "<masked>"}` with
 `Cache-Control` including `private, no-store` and `Vary` including `Cookie`.
-Django sets the host-only `csrftoken` cookie. Subsequent GETs change the mask
-and retain a valid cookie secret. No JWT or Django login is needed.
+Django sets the host-only `csrftoken` cookie when missing or malformed.
+For a valid cookie the view masks the secret again and clears the renewal
+flag set by `get_token`. A delayed GET cannot overwrite a later rotation
+with the old secret.
 
 `SignInCsrf` and `JSONParser` apply to the following POST routes under `/api/v1/`.
 
@@ -519,10 +521,15 @@ and uses `SessionAuthentication.enforce_csrf` even for anonymous callers and
 requests with an Authorization header. Django checks the token and any
 `Origin` against the API origin or `CSRF_TRUSTED_ORIGINS`. HTTPS requests
 without `Origin` need a matching secure `Referer`. A CSRF failure returns
-403 before throttling, credential verification, account activation or link use.
-Existing authentication checks can refuse a request earlier.
+403 [`csrf_failed`](2026-12-api-error-codes.md) before throttling, credential
+verification, account activation or link use. IP throttles run before JSON
+parsing. The MFA throttle reads the challenge to identify the account and
+charges malformed input to the caller’s IP. Invalid JSON returns 400.
+Non-object JSON also returns 400 except on onboarding, which gives all
+invalid links the same 404. Existing authentication can refuse a request earlier.
 
-`accounts.sign_in.complete_sign_in` calls `rotate_token` on session issuance.
+`accounts.sign_in.complete_sign_in` requires the `sign_in_csrf_checked`
+marker set by the permission and calls `rotate_token` on session issuance.
 Failures and pending challenges retain the pre-login secret. Routine refresh
 reissues the same CSRF secret. Cookie clients must use the rotated value for
 subsequent writes. Header-only bearer and API-key access to other resources
@@ -623,12 +630,30 @@ The [OAuth binding](2026-10-account-creation-and-sign-in.md#57-oauth) has
 its own path in debug only. `CSRF_TRUSTED_ORIGINS` defaults to `CORS_ALLOWED_ORIGINS` in
 development. Production requires a public HTTPS trusted origin (`accounts.E005`).
 
+`accounts.W003` warns when the public HTTPS frontend origin has no exact or
+wildcard match in the configured CSRF origins. Compare the frontend hostname in
+lowercase and omit the default HTTPS port. Preserve the configured trust list.
+
 **Production configuration checks:** `accounts.checks.production_hosts_configured` rejects empty, wildcard, or loopback-only `ALLOWED_HOSTS` (`accounts.E003`) and requires `FRONTEND_URL` to be a public HTTPS origin (`accounts.E004`). `production_configuration_configured` rejects the console email backend and incomplete SMTP settings (`accounts.E006`/`E007`), and rejects empty or development WebAuthn relying-party settings (`accounts.E008`/`E009`). These checks are skipped when `DEBUG=True`, which is the development `.env.example` mode.
 
 **Frontend.** The credentialed Axios instance in `frontend/src/lib/api/client.ts`
-bootstraps a mask for each `signIn: true` POST and for unsafe requests to the
+bootstraps a mask for each sign-in and logout POST and for unsafe requests to the
 configured cross-origin API. Concurrent callers share the in-flight GET only.
 The client never refreshes or replays bootstrap and sign-in requests on 401.
+The login form renders immediately. `SignInRoute` defers automatic verification,
+OAuth callback, magic and onboarding requests until startup identity settles.
+Identity, bootstrap, refresh, sign-in and logout requests each time out after ten seconds.
+`postSession` queues sign-in and logout behind any active refresh or prior session
+change. A request started before or during the change cannot trigger refresh or
+replay, even after completion. Browsers with Web Locks serialize these cookie
+updates and refresh across tabs on the same frontend origin (`openzev-session`).
+Browsers with `AbortSignal.timeout` limit the wait for a lock to ten seconds.
+Only a completed session or logout increments `openzev.sessionVersion` in
+local storage. OAuth and passkey initiation and pending MFA leave it unchanged.
+This counter contains no account data or credentials. A refresh
+or logout waiting for the lock checks it again before sending. A changed
+counter also prevents replay after refresh. With storage disabled the version
+guard is local to the tab. Without Web Locks only in-tab ordering is guaranteed.
 Other same-origin writes use Axios's current `csrftoken` → `X-CSRFToken` lookup.
 Separate frontend and API origins require credentialed CORS and CSRF trust
 for the exact frontend origin and a same-site deployment for Lax cookies.
@@ -2787,7 +2812,7 @@ functions and count each parametrized case separately.
 | Module | Classes | Tests | Coverage |
 |---|---|---|---|
 | `test_jwt_signing.py` | 1 | 2 | Login signatures and refresh rotation, issuer and audience, cookie and Bearer validation, rejection of old sessions |
-| `test_csrf.py` | 2 | 19 | Anonymous bootstrap, JSON and origin policy, session creation and rotation, OAuth exchange binding, link and MFA state, authenticated cookie writes, bearer and API-key access |
+| `test_csrf.py` | 2 | 22 | Anonymous bootstrap, JSON and origin policy, session creation and rotation, delayed responses, issuer guard, OAuth exchange binding, link and MFA state, authenticated cookie writes, bearer and API-key access |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
 | `test_browser_cookies.py` | 1 | 5 | Production cookie names, malformed and duplicate name rejection, refusal and retirement of legacy cookies, CSRF, impersonation, refresh and logout |
 | `test_independent_password_recovery.py` | 1 | 18 | Operator/admin recovery and password disabling, provenance, stale writes, source containment and OAuth exchange-code retirement |
@@ -2823,7 +2848,7 @@ functions and count each parametrized case separately.
 | `test_ambiguous_database_password_fails_without_disclosing_values` | 1 | Reject repeated password query parameters without exposing values |
 | `test_browser_cookie_defaults_at_startup` | 2 | Production and debug cookie names, Secure and HSTS defaults |
 | `ProductionHostsCheckTests` | 11 | Rejects unsafe hosts and frontend origins; accepts a complete production configuration; preserves distinct system-check IDs |
-| `ProductionConfigurationCheckTests` / `SeedDemoGuardTests` | 7 | Rejects empty/insecure CSRF origins, console or incomplete SMTP mail, and empty WebAuthn settings; refuses demo seeding in production |
+| `ProductionConfigurationCheckTests` / `SeedDemoGuardTests` | 8 | Rejects empty/insecure CSRF origins, console or incomplete SMTP mail, and empty WebAuthn settings. Warns on frontend origin mismatch and refuses demo seeding in production |
 | `ProxySettingsTests` | 3 | Isolated settings imports check private HTTPS marker configuration, zero DRF hops and the required proxy allowlist |
 
 **`config/test_transport_behavior.py`** (`TransportBehaviorTests`, 10 tests)

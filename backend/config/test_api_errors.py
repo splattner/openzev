@@ -80,6 +80,10 @@ def test_openapi_documents_anonymous_sign_in_csrf(db):
     }.items():
         operation = paths["/api/v1/" + path]["post"]
         assert not operation.get("security")
+        denial = operation["responses"]["403"]["content"]["application/json"]["schema"]
+        envelope = schema["components"]["schemas"][denial["$ref"].split("/")[-1]]
+        assert envelope["required"] == ["detail"]
+        assert "csrf_failed" in envelope["properties"]["code"]["description"]
         required = {(p["in"], p["name"]) for p in operation["parameters"] if p.get("required")}
         assert {("cookie", "csrftoken"), ("header", "X-CSRFToken")} <= required
         assert operation["requestBody"]["required"] is True

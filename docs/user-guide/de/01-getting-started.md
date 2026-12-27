@@ -439,6 +439,12 @@ Header kann eine HTTPS-Weiterleitungsschleife verursachen.
 Öffnen Sie die App über die öffentliche `https://`-URL. Nur für einen explizit isolierten
 lokalen Smoke-Test sollte `SECURE_SSL_REDIRECT=False` gesetzt werden.
 
+Aktualisieren Sie Frontend und API gemeinsam. Die Anmeldung benötigt von Anfang an
+Cookies. Leiten Sie den `Origin`-Header unverändert weiter und nehmen Sie
+`/api/v1/auth/csrf/` vom Proxy-Cache aus. Laden Sie nach dem Update offene
+Anmelde-Tabs neu und starten Sie eine unterbrochene Anmeldung über einen
+OAuth-Anbieter im selben Browser erneut.
+
 **HSTS am HTTPS-Proxy.** Belassen Sie `SECURE_HSTS_SECONDS=0` in Django.
 Erstellen Sie nach Änderungen an `.env` die Container mit `docker compose up -d` neu.
 Prüfen Sie Weiterleitungen, Zertifikatserneuerung und Anmeldung. Entfernen
@@ -1032,8 +1038,14 @@ Sie können sich während der Einrichtung auch abmelden.
 
 Um Ihre eigene Gemeinschaft einzurichten, wählen Sie **Konto erstellen**, falls die
 [Selbstregistrierung](02-zev-setup.md#option-a-selbstregistrierung) aktiviert ist. Wenn Sie eine
-Einladung erhalten haben, öffnen Sie den Link aus der E-Mail und setzen Sie Ihr Passwort, um direkt
-zu Ihrer Startseite zu gelangen.
+Einladung erhalten haben, öffnen Sie den Link aus der E-Mail, schliessen Sie eine allfällige
+Zwei-Faktor-Abfrage ab und setzen Sie Ihr Passwort.
+
+Wenn die Sicherheitsprüfung fehlschlägt, erlauben Sie Cookies für diese Website.
+Ist die Code-Eingabe geöffnet, versuchen Sie es dort erneut. Öffnen Sie den ursprünglichen
+Link aus der E-Mail nur dann nochmals im selben Browser, wenn die Prüfung bereits vor
+der Code-Eingabe fehlgeschlagen ist. Bleibt die Meldung bestehen, bitten Sie den Betreiber,
+die konfigurierte Frontend-Origin zu prüfen.
 
 Wenn Sie sich über einen OAuth-Anbieter anmelden oder ein Konto verknüpfen, schliessen Sie den
 Vorgang im selben Browser ab und starten Sie jeweils nur einen Versuch. Das Starten eines zweiten

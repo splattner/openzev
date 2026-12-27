@@ -611,7 +611,7 @@ class MfaThrottleTests(TestCase):
     @mock.patch.object(AuthMfaThrottle, "THROTTLE_RATES", {"auth_mfa": "2/hour"})
     def test_malformed_requests_are_rejected_and_count_per_ip(self):
         for body, detail in (
-            ([1], "Expected an object."),
+            ([1], "Expected a JSON object."),
             ({"mfa_token": [":"], "code": "123456"}, "Invalid or expired code."),
         ):
             with self.subTest(body=body):

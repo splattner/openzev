@@ -105,8 +105,8 @@ to the ZEVs they hold a grant for, [audit/views.py](../../backend/audit/views.py
 
 Backend permission classes: `IsAuthenticated` for every `/me/mfa/**` route; `IsAdmin`
 ([accounts/permissions.py](../../backend/accounts/permissions.py)) for the reset route and the
-policy fields on `AppSettings`. The challenge and passkey-authentication routes are `AllowAny`
-by necessity — the caller is not yet authenticated.
+policy fields on `AppSettings`. The challenge and passkey-authentication routes use
+`SignInCsrf` to check anonymous JSON submissions (§5.1).
 
 Frontend: enrolment lives on `/account` (`AccountProfilePage`, all roles); the policy control
 lives on `/admin/system-settings` (`ProtectedRoute` role `admin`).

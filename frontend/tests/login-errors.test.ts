@@ -122,6 +122,19 @@ it('explains an unreadable authenticator and takes a recovery code on the same c
     expect(container.querySelector('[role="alert"]')).toBeNull()
 })
 
+it('keeps the password form available after a malformed bootstrap or a CSRF refusal', async () => {
+    const { container, mock } = await mountLogin()
+    mock.onGet('/auth/csrf/').reply(200, {})
+    await submitPassword(container)
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(i18n.t('apiErrors.requestFailed'))
+    expect(mock.history.post.some(request => request.url === '/auth/token/')).toBe(false)
+    mock.onGet('/auth/csrf/').reply(200, { csrfToken: 'fresh' })
+    mock.onPost('/auth/token/').reply(403, { code: 'csrf_failed', detail: 'CSRF check failed.' })
+    await submit(container)
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(i18n.t('apiErrors.csrfFailed'))
+    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false)
+})
+
 it.each(['offline', 'gateway'])('shows a request failure for %s errors', async (failure) => {
     const { container, mock } = await mountLogin()
     const login = mock.onPost('/auth/token/')

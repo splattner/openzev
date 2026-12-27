@@ -221,6 +221,7 @@ export const it = {
     },
     apiErrors: {
         requestFailed: 'La richiesta non è riuscita. Riprovi.',
+        csrfFailed: 'Il controllo di sicurezza non è riuscito. Consenta i cookie per questo sito e riprovi.',
         validation: 'Convalida',
         throttled: 'Troppe richieste. Riprovi più tardi.',
         throttledWithWait: 'Troppe richieste. Riprovi tra {{seconds}}\u00a0s.',

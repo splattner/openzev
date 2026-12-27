@@ -82,8 +82,9 @@ link for an eligible account at the address on file.
 | `participant` | Unchanged when logged in; gains the two public paths below |
 | `guest` (bearer of an invoice) | Tier 1: read that one invoice. Tier 2: request a link to the address on file — never chooses the address |
 
-The five public views in `invoices.views_public` use `AllowAny` with
-`authentication_classes = []`. The invoice credential and the one-time
+The five public views in `invoices.views_public` use `authentication_classes = []`.
+Four use `AllowAny`. Session creation in `magic_link_consume` uses
+`SignInCsrf`. The invoice credential and the one-time
 sign-in token have separate scopes (§9).
 
 **Frontend:** `/i/:prefix` sits outside `ProtectedRoute` entirely, like the

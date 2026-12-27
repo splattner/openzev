@@ -221,6 +221,7 @@ export const de = {
     },
     apiErrors: {
         requestFailed: 'Die Anfrage ist fehlgeschlagen. Bitte versuchen Sie es erneut.',
+        csrfFailed: 'Die Sicherheitsprüfung ist fehlgeschlagen. Erlauben Sie Cookies für diese Website und versuchen Sie es erneut.',
         validation: 'Validierung',
         throttled: 'Zu viele Anfragen. Versuchen Sie es später erneut.',
         throttledWithWait: 'Zu viele Anfragen. Versuchen Sie es in {{seconds}}\u00a0s erneut.',

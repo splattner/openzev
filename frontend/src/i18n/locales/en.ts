@@ -230,6 +230,7 @@ export const en = {
     },
     apiErrors: {
         requestFailed: 'Request failed. Try again.',
+        csrfFailed: 'The security check failed. Allow cookies for this site and try again.',
         validation: 'Validation',
         throttled: 'Too many requests. Try again later.',
         throttledWithWait: 'Too many requests. Try again in {{seconds}}\u00a0s.',

@@ -6,7 +6,7 @@ from .jwt_utils import impersonator_of
 
 
 class SignInCsrf(BasePermission):
-    """Check even anonymous requests, before throttles read MFA challenges or views consume links."""
+    """Check CSRF before throttling and credential checks, even for anonymous requests."""
 
     def has_permission(self, request, view):
         if request.method not in SAFE_METHODS:
@@ -14,6 +14,7 @@ class SignInCsrf(BasePermission):
                 raise UnsupportedMediaType(request.content_type)
             # Django can check the header without DRF parsing the credentials first.
             enforce_csrf(request._request)
+            request.sign_in_csrf_checked = True
         return True
 
 

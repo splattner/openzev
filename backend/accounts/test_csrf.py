@@ -1,11 +1,14 @@
 """CSRF for cookie-JWT — cookie unsafe requests need token, header clients don't."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.conf import settings
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
-from rest_framework.test import APIClient
+from rest_framework.request import Request
+from rest_framework.test import APIClient, APIRequestFactory
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from audit.models import AuditEvent
@@ -18,7 +21,9 @@ from . import magic_links
 from .api_keys import generate_key
 from .cookies import ACCESS_COOKIE, OAUTH_BINDING_COOKIE, REFRESH_COOKIE, oauth_exchange_cookie_name
 from .models import ApiKey, EmailVerificationToken, OAuthExchangeCode, OAuthState, User, UserRole
+from .sign_in import SignInMethod, complete_sign_in
 from .test_oauth import fake_provider_http, make_provider
+from .throttling import AuthLoginThrottle, AuthMfaThrottle
 
 _PW = {"old_password": "pass1234", "new_password": "new-password-1234"}
 BOOTSTRAP = "/api/v1/auth/csrf/"
@@ -65,7 +70,22 @@ class SignInCsrfTests(TestCase):
         self.assertNotEqual(response.data["csrfToken"], secret)
         again = self.client.get(BOOTSTRAP)
         self.assertNotEqual(again.data["csrfToken"], response.data["csrfToken"])
-        self.assertEqual(again.cookies[settings.CSRF_COOKIE_NAME].value, secret)
+        self.assertNotIn(settings.CSRF_COOKIE_NAME, again.cookies)
+        self.assertIn("Cookie", again["Vary"])
+        self.assertIn("no-store", again["Cache-Control"])
+        self.client.cookies[settings.CSRF_COOKIE_NAME] = "invalid"
+        repaired = self.client.get(BOOTSTRAP)
+        self.assertNotEqual(repaired.cookies[settings.CSRF_COOKIE_NAME].value, "invalid")
+
+    def test_late_bootstrap_cannot_replace_the_rotated_secret(self):
+        previous = self.bootstrap()
+        other_tab = APIClient(enforce_csrf_checks=True)
+        other_tab.cookies[settings.CSRF_COOKIE_NAME] = previous
+        delayed = other_tab.get(BOOTSTRAP)
+        self.assert_signed_in(self.client.post(LOGIN, self.password, format="json"), previous)
+        self.client.cookies.update(delayed.cookies)
+        self.client.credentials(HTTP_X_CSRFTOKEN=delayed.data["csrfToken"])
+        self.assertEqual(self.client.post("/api/v1/auth/token/refresh/").status_code, 403)
 
     def test_all_sign_in_posts_require_csrf_with_no_cookies(self):
         for url in SIGN_IN:
@@ -73,11 +93,16 @@ class SignInCsrfTests(TestCase):
                 client = APIClient(enforce_csrf_checks=True)
                 response = client.post(url, self.password, format="json")
                 self.assertEqual(response.status_code, 403)
-                self.assertIn("CSRF", str(response.data))
+                self.assertEqual(response.data["code"], "csrf_failed")
                 self.assertFalse(response.cookies)
         self.assertFalse(AuditEvent.objects.filter(action_type__startswith="auth.login").exists())
         self.user.refresh_from_db()
         self.assertIsNone(self.user.last_login)
+
+    def test_new_issuer_cannot_skip_the_sign_in_permission(self):
+        request = Request(APIRequestFactory().post(LOGIN, self.password, format="json"))
+        with self.assertRaisesMessage(ValueError, "Sign-in requires CSRF verification."):
+            complete_sign_in(request, self.user, method=SignInMethod.PASSWORD)
 
     def test_only_json_is_accepted_even_with_matching_csrf(self):
         self.bootstrap()
@@ -87,6 +112,28 @@ class SignInCsrfTests(TestCase):
                     response = self.client.generic("POST", url, b"{}", content_type=content_type)
                     self.assertEqual(response.status_code, 415)
                     self.assertFalse(response.cookies)
+            for body in (b"[]", b"null", b"{"):
+                with self.subTest(url=url, body=body):
+                    response = self.client.generic("POST", url, body, content_type="application/json")
+                    # Onboarding treats any parsed but invalid link as unknown.
+                    expected = 404 if url == ONBOARD and body != b"{" else 400
+                    self.assertEqual(response.status_code, expected)
+                    self.assertFalse(response.cookies)
+        self.assertFalse(OAuthState.objects.exists())
+
+    @patch.object(AuthLoginThrottle, "THROTTLE_RATES", {"auth_login": "1/hour"})
+    @patch.object(AuthMfaThrottle, "THROTTLE_RATES", {"auth_mfa": "1/hour"})
+    def test_malformed_json_counts_against_ip_limit_after_csrf(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        for url in (LOGIN, MFA):
+            with self.subTest(url=url):
+                self.client.credentials()
+                self.assertEqual(self.client.post(url, b"{", content_type="application/json").status_code, 403)
+                self.bootstrap()
+                self.assertEqual(self.client.post(url, b"{", content_type="application/json").status_code, 400)
+                self.assertEqual(self.client.post(url, b"{", content_type="application/json").status_code, 429)
+        self.assertFalse(AuditEvent.objects.filter(action_type__startswith="auth.login").exists())
 
     def test_password_requires_both_cookie_and_header_even_with_authorization(self):
         secret = self.bootstrap()
@@ -96,10 +143,13 @@ class SignInCsrfTests(TestCase):
         authenticate(self.client, self.user)
         self.assertEqual(self.client.post(LOGIN, self.password, format="json").status_code, 403)
         self.client.credentials(HTTP_X_CSRFTOKEN="x" * 32)
-        self.assertEqual(self.client.post(LOGIN, self.password, format="json").status_code, 403)
-        self.client.cookies.clear()
-        self.client.credentials(HTTP_X_CSRFTOKEN=secret)
-        self.assertEqual(self.client.post(LOGIN, self.password, format="json").status_code, 403)
+        with self.assertLogs("accounts.authentication", level="WARNING") as logs:
+            self.assertEqual(self.client.post(LOGIN, self.password, format="json").status_code, 403)
+            self.client.cookies.clear()
+            self.client.credentials(HTTP_X_CSRFTOKEN=secret)
+            self.assertEqual(self.client.post(LOGIN, self.password, format="json").status_code, 403)
+        self.assertEqual([r.error_code for r in logs.records], ["csrf_token", "csrf_cookie"])
+        self.assertNotIn(secret, str(logs.output))
         self.assertFalse(AuditEvent.objects.filter(action_type__startswith="auth.login").exists())
 
     def test_https_origin_and_referer_are_checked_before_login(self):
@@ -107,8 +157,13 @@ class SignInCsrfTests(TestCase):
         for headers in ({}, {"HTTP_ORIGIN": "null"}, {"HTTP_ORIGIN": "https://testserver.invalid"},
                         {"HTTP_REFERER": "https://untrusted.example/"}):
             with self.subTest(headers=headers):
-                response = self.client.post(LOGIN, self.password, format="json", secure=True, **headers)
+                with self.assertLogs("accounts.authentication", level="WARNING") as logs:
+                    response = self.client.post(LOGIN, self.password, format="json", secure=True, **headers)
                 self.assertEqual(response.status_code, 403)
+                self.assertEqual(logs.records[0].error_code, "csrf_origin" if "HTTP_ORIGIN" in headers else "csrf_referer")
+                for value in headers.values():
+                    self.assertNotIn(value, str(logs.output))
+                    self.assertNotIn(value, str(response.data))
                 self.assertFalse(response.cookies)
         self.assert_signed_in(self.client.post(
             LOGIN, self.password, format="json", secure=True, HTTP_REFERER="https://testserver/login",

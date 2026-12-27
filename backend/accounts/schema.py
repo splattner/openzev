@@ -9,6 +9,9 @@ from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 
+from rest_framework import serializers
+
+from config.api_errors import ApiErrorSerializer
 
 
 class RequiredJsonBody(AutoSchema):
@@ -21,11 +24,17 @@ class RequiredJsonBody(AutoSchema):
         return operation
 
 
+class SignInDeniedSerializer(ApiErrorSerializer):
+    # Authentication can reject a request before the CSRF permission runs.
+    code = serializers.CharField(required=False, help_text="csrf_failed for CSRF rejections.")
+
 
 def sign_in_schema(**kwargs):
     """SignInCsrf allows anonymous callers, with the bootstrap cookie and header."""
+    responses = kwargs.pop("responses", {200: dict})
     return extend_schema(
         auth=[],
+        responses={**responses, 403: SignInDeniedSerializer, 415: dict},
         parameters=[
             OpenApiParameter(
                 "csrftoken", location=OpenApiParameter.COOKIE, required=True,

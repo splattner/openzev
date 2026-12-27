@@ -1,11 +1,11 @@
-import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import i18next from 'i18next'
 import type { CsrfToken } from '../../types/api'
 
 declare module 'axios' {
   interface AxiosRequestConfig {
     skipAuthReplay?: boolean
-    signIn?: boolean
+    sessionPost?: boolean
   }
 }
 
@@ -28,44 +28,107 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-const csrfPath = '/auth/csrf/'
+export const csrfPath = '/auth/csrf/'
+export const sessionTimeout = 10_000
 let csrfPromise: Promise<string> | null = null
+let refreshPromise: Promise<void> | null = null
+let sessionChange: Promise<unknown> | null = null
+let sessionVersion = 0
+type AuthRequest = InternalAxiosRequestConfig & { _retry?: boolean; _sessionVersion?: string }
+
+// A counter shared by tabs on this origin. Never store an account identifier,
+// token or credential. Re-read it inside the lock, before using shared cookies.
+const sessionKey = 'openzev.sessionVersion'
+
+function sharedVersion(advance = false): number {
+  try {
+    const version = Number(localStorage.getItem(sessionKey)) || 0
+    if (advance) localStorage.setItem(sessionKey, String(version + 1))
+    return version
+  } catch {
+    return 0 // Storage disabled. The in-tab guard still applies.
+  }
+}
+
+function currentVersion(): string {
+  return `${sessionVersion}:${sharedVersion()}`
+}
 
 function bootstrapCsrf(): Promise<string> {
   // Share only the in-flight GET. Sign-in rotates the secret, including
   // when another tab signs in, so never cache a resolved token.
-  csrfPromise ??= api.get<CsrfToken>(csrfPath, { withXSRFToken: false })
+  csrfPromise ??= api.get<CsrfToken>(csrfPath, { withXSRFToken: false, timeout: sessionTimeout })
     .then(({ data }) => {
-      if (typeof data?.csrfToken !== 'string' || !data.csrfToken) throw new Error('Missing CSRF token')
+      if (typeof data?.csrfToken !== 'string' || !data.csrfToken) throw new AxiosError('Missing CSRF token')
       return data.csrfToken
     })
     .finally(() => { csrfPromise = null })
   return csrfPromise
 }
 
-api.interceptors.request.use(async (config) => {
+// A second tab shares cookies, but not this client's promises. Serialize
+// responses that set or clear them across tabs when Web Locks is available.
+async function writeSession<T>(send: () => Promise<T>): Promise<T> {
+  const locks = globalThis.navigator?.locks
+  if (!locks) return send()
+  const signal = AbortSignal.timeout?.(sessionTimeout)
+  try {
+    return await locks.request('openzev-session', { signal }, send)
+  } catch (error) {
+    if (signal?.aborted && !axios.isAxiosError(error)) throw new AxiosError('Session lock timed out')
+    throw error
+  }
+}
+
+export async function postSession<T = unknown>(url: string, data?: object, phase: 'begin' | 'complete' = 'complete') {
+  const previous = sessionChange ?? refreshPromise
+  const logout = url === '/auth/logout/'
+  const version = sharedVersion()
+  sessionVersion++
+  const change = (async () => {
+    if (previous) await previous.catch(() => undefined)
+    return writeSession(async () => {
+      if (logout && version !== sharedVersion()) throw new AxiosError('Session changed before logout')
+      const response = await api.post<T>(url, data, { sessionPost: true, timeout: sessionTimeout })
+      const challenge = (response.data as { mfa_required?: boolean } | undefined)?.mfa_required
+      if (phase === 'complete' && !challenge) sharedVersion(true)
+      return response
+    })
+  })()
+  sessionChange = change
+  try {
+    return await change
+  } finally {
+    if (sessionChange === change) sessionChange = null
+  }
+}
+
+api.interceptors.request.use(async (config: AuthRequest) => {
+  // Requests started during a switch still carry the outgoing cookies.
+  // Never refresh or replay them, even if their 401 arrives after the switch.
+  config._sessionVersion = sessionChange ? undefined : currentVersion()
   if (typeof window === 'undefined' || !config.method || ['get', 'head', 'options'].includes(config.method)) return config
 
   const base = new URL(API_BASE_URL, window.location.href)
   const target = new URL(api.getUri({ baseURL: config.baseURL, url: config.url }), window.location.href)
   if (target.origin !== base.origin) {
-    if (config.signIn) throw new Error('Unexpected sign-in origin')
+    if (config.sessionPost) throw new AxiosError('Unexpected sign-in origin')
     return config
   }
   // Same-origin writes already use Axios's live cookie lookup. A trusted
   // frontend on another origin can read the masked response with CORS.
-  if (config.signIn || base.origin !== window.location.origin) {
+  if (config.sessionPost || base.origin !== window.location.origin) {
     config.withXSRFToken = false
     config.headers.set('X-CSRFToken', await bootstrapCsrf())
   }
   return config
 })
 
-let refreshPromise: Promise<void> | null = null
-type AuthRequest = InternalAxiosRequestConfig & { _retry?: boolean }
-
-async function refreshAccessToken(): Promise<void> {
-  await api.post('/auth/token/refresh/', null)
+async function refreshAccessToken(version: string): Promise<void> {
+  await writeSession(async () => {
+    if (version !== currentVersion()) throw new AxiosError('Session changed before refresh')
+    await api.post('/auth/token/refresh/', null, { timeout: sessionTimeout })
+  })
 }
 
 api.interceptors.response.use(
@@ -78,7 +141,8 @@ api.interceptors.response.use(
       status !== 401 ||
       !originalRequest ||
       originalRequest._retry ||
-      originalRequest.signIn ||
+      originalRequest._sessionVersion !== currentVersion() ||
+      originalRequest.sessionPost ||
       originalRequest.url === csrfPath ||
       originalRequest.url?.includes('/auth/token/')
     ) {
@@ -88,19 +152,21 @@ api.interceptors.response.use(
     originalRequest._retry = true
 
     if (!refreshPromise) {
-      refreshPromise = refreshAccessToken().finally(() => {
+      refreshPromise = refreshAccessToken(originalRequest._sessionVersion).finally(() => {
         refreshPromise = null
       })
     }
 
     try {
       await refreshPromise
-    } catch {
+    } catch (refreshError) {
+      // An offline refresh cannot confirm that a browser session has ended.
+      if (originalRequest.url === '/auth/me/') throw refreshError
       throw error
     }
 
     // Single-attempt requests only refresh credentials for subsequent calls.
-    if (originalRequest.skipAuthReplay) throw error
+    if (originalRequest.skipAuthReplay || originalRequest._sessionVersion !== currentVersion()) throw error
     return api.request(originalRequest)
   },
 )

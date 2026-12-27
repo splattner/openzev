@@ -221,6 +221,7 @@ export const fr = {
     },
     apiErrors: {
         requestFailed: 'La requête a échoué. Veuillez réessayer.',
+        csrfFailed: 'La vérification de sécurité a échoué. Autorisez les cookies pour ce site et réessayez.',
         validation: 'Validation',
         throttled: 'Trop de requêtes. Réessayez plus tard.',
         throttledWithWait: 'Trop de requêtes. Réessayez dans {{seconds}}\u00a0s.',

@@ -46,7 +46,7 @@ from .cookies import (
 )
 from .jwt_utils import is_participant_link_session
 from .session_revocation import lock_current_session
-from .sign_in import SignInMethod, complete_sign_in
+from .sign_in import SignInMethod, complete_sign_in, sign_in_payload
 from .throttling import AuthOAuthExchangeThrottle, AuthOAuthInitiateThrottle
 from .models import (
     OAuthExchangeCode,
@@ -397,6 +397,7 @@ def _start_authorization(
 @throttle_classes([AuthOAuthInitiateThrottle])
 def oauth_login_initiate(request, provider_slug: str):
     """Send an empty JSON object (``{}``) to get the provider authorization URL."""
+    sign_in_payload(request)
     provider = get_object_or_404(OAuthProvider, name=provider_slug, enabled=True)
     return _start_authorization(provider)
 
@@ -734,9 +735,8 @@ def oauth_token_exchange(request):
     Keep the signed HttpOnly cookie set by the provider callback. Exchange the code
     in the same browser within 60 seconds, using its CSRF cookie and header.
     """
-    code = request.data.get("code") if isinstance(request.data, dict) else None
-    code = code.strip() if isinstance(code, str) else ""
-    if not code:
+    code = sign_in_payload(request).get("code")
+    if not isinstance(code, str) or not (code := code.strip()):
         return Response({"detail": "code is required."}, status=status.HTTP_400_BAD_REQUEST)
 
     # Validate format before touching the DB: exchange codes are

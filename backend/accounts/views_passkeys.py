@@ -19,7 +19,7 @@ from audit.services import record_audit_event
 
 from . import mfa, notifications, passkeys
 from .jwt_utils import is_participant_link_session
-from .sign_in import SignInMethod, complete_sign_in
+from .sign_in import SignInMethod, complete_sign_in, sign_in_payload
 from .models import User, WebAuthnCredential
 from .permissions import SignInCsrf
 from .schema import RequiredJsonBody, sign_in_schema
@@ -190,10 +190,9 @@ class PasskeyAuthenticateBeginView(APIView):
 
     @sign_in_schema(request=inline_serializer("PasskeyBeginRequest", fields={"email": serializers.CharField(required=False)}))
     def post(self, request, *args, **kwargs):
-        if not isinstance(request.data, dict):
-            return Response({"detail": "Expected an object."}, status=status.HTTP_400_BAD_REQUEST)
+        data = sign_in_payload(request)
         try:
-            email = serializers.EmailField().run_validation(request.data.get("email"))
+            email = serializers.EmailField().run_validation(data.get("email"))
         except serializers.ValidationError:
             email = ""  # Only a hint; ignore a malformed address.
         return Response(passkeys.begin_authentication(email))
@@ -208,7 +207,7 @@ class PasskeyAuthenticateCompleteView(APIView):
 
     @sign_in_schema(request=inline_serializer("PasskeyCompleteRequest", fields={"credential": serializers.DictField()}))
     def post(self, request, *args, **kwargs):
-        credential = request.data.get("credential") if isinstance(request.data, dict) else None
+        credential = sign_in_payload(request).get("credential")
         if not isinstance(credential, dict):
             return Response(GENERIC_FAILURE, status=status.HTTP_400_BAD_REQUEST)
 

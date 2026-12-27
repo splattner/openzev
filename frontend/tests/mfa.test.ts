@@ -42,7 +42,7 @@ describe('two-factor API client', () => {
 
         await submitMfaChallenge('signed', '123456')
 
-        expect(post).toHaveBeenCalledWith('/auth/token/mfa/', { mfa_token: 'signed', code: '123456' }, { signIn: true })
+        expect(post).toHaveBeenCalledWith('/auth/token/mfa/', { mfa_token: 'signed', code: '123456' }, expect.objectContaining({ sessionPost: true }))
     })
 
     it('starts passkey sign-in with no email unless one is given', async () => {
@@ -51,8 +51,8 @@ describe('two-factor API client', () => {
         await passkeyAuthenticateBegin()
         await passkeyAuthenticateBegin('a@example.com')
 
-        expect(post).toHaveBeenNthCalledWith(1, '/auth/passkeys/authenticate/begin/', {}, { signIn: true })
-        expect(post).toHaveBeenNthCalledWith(2, '/auth/passkeys/authenticate/begin/', { email: 'a@example.com' }, { signIn: true })
+        expect(post).toHaveBeenNthCalledWith(1, '/auth/passkeys/authenticate/begin/', {}, expect.objectContaining({ sessionPost: true }))
+        expect(post).toHaveBeenNthCalledWith(2, '/auth/passkeys/authenticate/begin/', { email: 'a@example.com' }, expect.objectContaining({ sessionPost: true }))
     })
 
     it('sends the assertion — and no password — to complete a passkey sign-in', async () => {
@@ -60,7 +60,7 @@ describe('two-factor API client', () => {
 
         await passkeyAuthenticateComplete({ id: 'abc' })
 
-        expect(post).toHaveBeenCalledWith('/auth/passkeys/authenticate/complete/', { credential: { id: 'abc' } }, { signIn: true })
+        expect(post).toHaveBeenCalledWith('/auth/passkeys/authenticate/complete/', { credential: { id: 'abc' } }, expect.objectContaining({ sessionPost: true }))
     })
 
     it('registers, renames and removes passkeys under /me/passkeys/', async () => {

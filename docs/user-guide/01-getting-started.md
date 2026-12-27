@@ -1032,8 +1032,13 @@ You can also sign out during setup.
 
 To set up your own community, select **Create account** if
 [self-registration](02-zev-setup.md#option-a-self-registration) is enabled.
-If you received an invitation, open the emailed link and set your password
-to go directly to your start page.
+If you received an invitation, open the emailed link, complete any two-factor
+prompt and set your password.
+
+If the security check fails, allow cookies for this site. If the code prompt
+is open, retry there. Reopen the original email link in the same browser only
+if the check failed before the prompt appeared. If the message persists, ask
+the operator to check the configured frontend origin.
 
 When signing in or linking an account with an OAuth provider, complete the flow
 in the same browser, one attempt at a time. Starting a second login or link

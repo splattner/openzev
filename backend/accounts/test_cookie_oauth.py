@@ -165,4 +165,4 @@ def test_oauth_token_exchange_requires_code():
         response = client.post("/api/v1/auth/oauth/token-exchange/", body, format="json")
 
         assert response.status_code == 400, body
-        assert response.data["detail"] == "code is required."
+        assert response.data["detail"] == ("code is required." if isinstance(body, dict) else "Expected a JSON object.")
