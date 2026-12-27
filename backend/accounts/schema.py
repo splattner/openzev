@@ -40,8 +40,7 @@ class CookieJWTAuthenticationScheme(OpenApiAuthenticationExtension):
             "scheme": "bearer",
             "bearerFormat": "JWT",
             "description": (
-                "The browser session. The access token normally travels in the "
-                "`openzev_access` httpOnly cookie; the `Authorization: Bearer "
-                "<token>` header is accepted as well."
+                "The browser session uses the HttpOnly cookie `__Host-openzev_access` "
+                "(`openzev_access` in debug). API clients can send `Authorization: Bearer <token>`."
             ),
         }

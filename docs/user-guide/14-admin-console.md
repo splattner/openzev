@@ -188,10 +188,9 @@ Configure external OAuth login providers in **Platform → Settings → OAuth**:
 - **Authorization / Token / Userinfo URLs** — Provider endpoint URLs
 - **Redirect URL** — The callback URL registered with the provider (e.g.
   `https://app.example.com/api/v1/auth/oauth/callback/github/`). The URL path
-  must use `/api/v1/auth/oauth/callback/<slug>/`: the browser binding cookie is
-  scoped to `/api/v1/auth/oauth/callback/`, so a path-rewriting reverse proxy
-  that alters this prefix prevents the cookie from being sent and causes sign-in
-  to fail with `invalid_state`.
+  must use `/api/v1/auth/oauth/callback/<slug>/` on the API host that started
+  sign-in. The production cookie covers the whole host. If the callback
+  arrives without it, sign-in fails with `invalid_state`.
 - **Scope** — Space-separated OIDC scopes (default `openid email profile`)
 - **Enabled** — Toggle to activate or deactivate the provider
 

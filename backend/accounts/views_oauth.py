@@ -37,6 +37,7 @@ from . import mfa
 from .api_keys import hash_secret
 from .cookies import (
     OAUTH_BINDING_COOKIE,
+    read_cookie,
     set_oauth_binding_cookie,
 )
 from .jwt_utils import is_participant_link_session
@@ -419,7 +420,7 @@ def _binding_problem(request, state_obj: OAuthState, state_value: str) -> str | 
     """Return the binding refusal reason, or ``None`` when it matches."""
     if not state_obj.binding.startswith("S256."):
         return "state_binding_unset"
-    presented = request.COOKIES.get(OAUTH_BINDING_COOKIE, "")
+    presented = read_cookie(request, OAUTH_BINDING_COOKIE)
     if not presented:
         return "state_binding_missing"
     expected = _browser_binding(state_obj.provider, state_value, presented)

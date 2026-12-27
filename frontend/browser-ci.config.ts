@@ -24,6 +24,8 @@ function server(script: 'preview' | 'dev', port: number) {
   return {
     command: `npm run ${script} -- --host 127.0.0.1 --port ${port} --strictPort`,
     url: `http://127.0.0.1:${port}`,
+    // Preview must use the policy from the build, even under a different environment.
+    env: script === 'preview' ? { VITE_API_BASE_URL: 'https://preview-only.example.test/api/v1' } : undefined,
   }
 }
 

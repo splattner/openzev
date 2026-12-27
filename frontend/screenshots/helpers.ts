@@ -82,6 +82,10 @@ export async function goToPreviousPeriod(page: Page) {
   await page.waitForTimeout(2000)
 }
 
+export function accessCookie(cookies: { name: string; value: string }[]) {
+  return cookies.find(c => c.name === '__Host-openzev_access') ?? cookies.find(c => c.name === 'openzev_access')
+}
+
 /**
  * Reuse the access cookie as a bearer token. Log in only if the context lacks the shared
  * session, since all workers share the same login rate limit.
@@ -90,7 +94,7 @@ export async function getAdminToken(page: Page): Promise<string> {
   // CookieJWTAuthentication also accepts the value as an Authorization bearer
   // header, so the cookie value doubles as the token for direct API calls.
   const readCookie = async () =>
-    (await page.context().cookies(API_BASE)).find(c => c.name === 'openzev_access')?.value
+    accessCookie(await page.context().cookies(API_BASE))?.value
   const existing = await readCookie()
   if (existing) return existing
 
@@ -99,7 +103,7 @@ export async function getAdminToken(page: Page): Promise<string> {
   })
   expect(resp.ok(), `Admin login failed (${resp.status()})`).toBeTruthy()
   const token = await readCookie()
-  expect(token, 'openzev_access cookie missing after login').toBeTruthy()
+  expect(token, 'Access cookie missing after login').toBeTruthy()
   return token!
 }
 

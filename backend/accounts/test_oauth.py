@@ -522,14 +522,19 @@ class OAuthStateBindingTests(OAuthTestCase):
 
     def test_binding_cookie_attributes(self):
         for debug in (True, False):
-            with self.subTest(debug=debug), override_settings(DEBUG=debug):
-                cookie = self.initiate().cookies[OAUTH_BINDING_COOKIE]
+            with self.subTest(debug=debug), override_settings(DEBUG=debug, SESSION_COOKIE_SECURE=not debug):
+                cookies = self.initiate().cookies
+                cookie = cookies[OAUTH_BINDING_COOKIE if debug else "__Host-openzev_oauth_binding"]
 
                 self.assertTrue(cookie["httponly"])
+                self.assertFalse(cookie["domain"])
                 self.assertEqual(cookie["samesite"], "Lax")
-                self.assertEqual(cookie["path"], "/api/v1/auth/oauth/callback/")
+                self.assertEqual(cookie["path"], "/api/v1/auth/oauth/callback/" if debug else "/")
                 self.assertEqual(cookie["max-age"], 600)
                 self.assertEqual(bool(cookie.get("secure")), not debug)
+                if not debug:
+                    self.assertEqual(cookies[OAUTH_BINDING_COOKIE]["max-age"], 0)
+                    self.assertEqual(cookies[OAUTH_BINDING_COOKIE]["path"], "/api/v1/auth/oauth/callback/")
 
     def test_binding_is_stored_as_a_versioned_digest(self):
         response = self.initiate()
@@ -540,6 +545,7 @@ class OAuthStateBindingTests(OAuthTestCase):
         self.assertEqual(row.binding, _browser_binding(self.provider, redirect_state(response), raw))
         self.assertNotEqual(row.binding, hash_secret(raw))
 
+    @override_settings(SESSION_COOKIE_SECURE=True)
     def test_the_initiating_browser_completes_the_flow(self):
         state = redirect_state(self.initiate())
 
@@ -549,6 +555,7 @@ class OAuthStateBindingTests(OAuthTestCase):
         self.assertTrue(response.url.startswith(f"{FRONTEND}/oauth/callback?code="))
         self.assertTrue(OAuthExchangeCode.objects.filter(user__email="bound@example.com").exists())
         self.assertNotIn(OAUTH_BINDING_COOKIE, response.cookies)
+        self.assertNotIn("__Host-openzev_oauth_binding", response.cookies)
 
     def test_a_callback_from_another_client_is_refused(self):
         attacker = APIClient()

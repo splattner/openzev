@@ -177,11 +177,10 @@ Konfigurieren Sie externe OAuth-Anmeldeanbieter unter **Plattform → Einstellun
   mehr angezeigt: Beim Erstellen eingeben, beim Bearbeiten leer lassen, um es zu behalten.
 - **Autorisierungs-URL**, **Token-URL** und **Userinfo-URL** — Endpunkte des Anbieters
 - **Redirect-URL** — Beim Anbieter registrierte Callback-URL (z. B.
-  `https://app.example.com/api/v1/auth/oauth/callback/github/`). Der Pfad muss
-  `/api/v1/auth/oauth/callback/<slug>/` lauten. Das Cookie zur Browserbindung gilt für den Pfad
-  `/api/v1/auth/oauth/callback/`. Ändert ein Reverse-Proxy dieses Präfix in der öffentlich
-  sichtbaren Callback-URL, sendet der Browser das Cookie nicht mit und die Anmeldung scheitert
-  mit `invalid_state`.
+  `https://app.example.com/api/v1/auth/oauth/callback/github/`). Die Callback-URL muss
+  `/api/v1/auth/oauth/callback/<slug>/` auf dem API-Host verwenden, auf dem die
+  Anmeldung begann. Im Produktivbetrieb gilt das Cookie für den ganzen Host.
+  Fehlt es beim Callback, scheitert die Anmeldung mit `invalid_state`.
 - **Scope** — Leerzeichengetrennte OIDC-Scopes (Standard: `openid email profile`)
 - **Aktiv** — Schalter zum Aktivieren oder Deaktivieren des Anbieters
 

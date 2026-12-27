@@ -115,6 +115,7 @@ Fill in every value. The examples below assume the instance is reached at
 | `TRUSTED_PROXY_CIDRS` | See [proxy addresses](#reserve-proxy-addresses) | Required for Compose. List only the actual proxy addresses and loopback. |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Leave empty: nginx serves the UI and the API from the same origin |
 | `FRONTEND_URL` | `https://zev.example.ch` | JWT issuer, email links and redirects |
+| `SECURE_HSTS_SECONDS` | `0` | Set this before first start and keep HSTS off at the proxy until Step 4. |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | your SMTP account | Needed for invitations, password resets and invoice emails — see [Email Configuration](10-email-configuration.md) |
 | `JOB_FAILURE_ALERT_EMAIL` | *(empty)* | Optional [critical job alerts](10-email-configuration.md#operator-alerts) to one operator mailbox |
 | `SDAT_TRANSPORTS` | `{}` | Optional automatic pickup for the [SDAT inbox](05-metering-import.md#sdat-inbox). See the [operator settings](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract) |
@@ -387,15 +388,24 @@ address or missing header can cause an HTTPS redirect loop.
 Open the app at the public `https://` URL. Only an explicitly isolated local
 smoke test should set `SECURE_SSL_REDIRECT=False`.
 
-Initially set `SECURE_HSTS_SECONDS=0`. After verifying the public HTTPS origin,
-set it to `31536000`: browsers then require HTTPS for one year after receiving
-the header over a valid HTTPS connection.
+**HSTS at the HTTPS proxy.** Leave `SECURE_HSTS_SECONDS=0` in Django.
+If you change `.env`, recreate the app with `docker compose up -d`.
+Check redirects, certificate renewal and sign-in, then uncomment the
+HSTS lines for your proxy below. Verify exactly one `Strict-Transport-Security`
+header with `max-age=300` on HTTPS pages, assets, API responses and errors
+before raising it to `31536000` (one year).
+
+Leave preload off. Enable `includeSubDomains` only if every current and
+future subdomain supports HTTPS. To withdraw HSTS, send `max-age=0` over
+HTTPS. Removing the header leaves the policy in browsers until expiry.
+A parent domain's policy can still apply.
 
 **Caddy** obtains and renews the certificate on its own. With Caddy installed
 on the same host, this is the whole `Caddyfile`:
 
 ```caddyfile
 zev.example.ch {
+    # header Strict-Transport-Security "max-age=300"
     reverse_proxy 127.0.0.1:8080
 }
 ```
@@ -423,6 +433,8 @@ services:
       - traefik.http.routers.openzev.rule=Host(`zev.example.ch`)
       - traefik.http.routers.openzev.entrypoints=websecure
       - traefik.http.routers.openzev.tls.certresolver=letsencrypt
+      # - traefik.http.middlewares.openzev-hsts.headers.stsseconds=300
+      # - traefik.http.routers.openzev.middlewares=openzev-hsts
       - traefik.http.services.openzev.loadbalancer.server.port=8080
 
 networks:
@@ -598,8 +610,16 @@ accepted.
 from 80 to 8080, host publication becomes loopback-only, and processes run as
 UID/GID 10001. Replace the release Compose file and update custom proxy ports;
 direct LAN access to `http://server:8080` is replaced by the HTTPS proxy above.
-HTTP now redirects by default, and HSTS defaults to one year. Verify HTTPS
-with `SECURE_HSTS_SECONDS=0` before enabling HSTS.
+HTTP redirects by default. Check the HSTS settings in [Step 4](#4-put-https-in-front-of-it)
+before exposing the site. Older templates enable one year of HSTS.
+
+**Upgrading to prefixed cookies.** Drain old instances and deploy both
+tiers together. Reload open tabs, sign in again and restart pending OAuth
+flows. After rollback, unexpired legacy cookies may work again. Clear site
+data and revoke earlier sessions if they must stay signed out.
+
+Give openZEV a dedicated hostname. Browsers send sign-in cookies to every
+path on that host. Keep cookies out of logs.
 
 Back up the database and media, then stop every application writer before
 migrating existing media ownership. For the downloaded release stack:

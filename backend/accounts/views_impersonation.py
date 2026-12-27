@@ -22,6 +22,7 @@ from .cookies import (
     ADMIN_REFRESH_COOKIE,
     REFRESH_COOKIE,
     clear_auth_cookies,
+    read_cookie,
     set_auth_cookies,
 )
 from .jwt_utils import IMPERSONATOR_SESSION_CLAIM, SESSION_CLAIM, impersonator_of, make_jwt_for_user
@@ -133,8 +134,8 @@ class ImpersonateParticipantView(APIView):
         )
         # Park the caller's current tokens in the backup cookies so
         # stop-impersonation can restore them, then overwrite the main pair.
-        current_access = request.COOKIES.get(ACCESS_COOKIE, "")
-        current_refresh = request.COOKIES.get(REFRESH_COOKIE, "")
+        current_access = read_cookie(request, ACCESS_COOKIE)
+        current_refresh = read_cookie(request, REFRESH_COOKIE)
         if current_access and current_refresh:
             set_auth_cookies(
                 request,
@@ -172,7 +173,7 @@ class StopImpersonationView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        admin_refresh = request.COOKIES.get(ADMIN_REFRESH_COOKIE, "")
+        admin_refresh = read_cookie(request, ADMIN_REFRESH_COOKIE) or ""
         try:
             token = validate_refresh_token(admin_refresh)
             if (str(token[jwt_settings.USER_ID_CLAIM]) != str(impersonator_id) or impersonator_of(token)

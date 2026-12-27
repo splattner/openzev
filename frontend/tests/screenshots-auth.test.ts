@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test'
 // the unit suite without invoking the screenshot runner or a demo server.
 vi.mock('@playwright/test', async () => ({ expect: (await import('vitest')).expect }))
 
-import { API_BASE, DEMO_ZEV_NAME, getAdminToken, pinDemoZev } from '../screenshots/helpers'
+import { accessCookie, API_BASE, DEMO_ZEV_NAME, getAdminToken, pinDemoZev } from '../screenshots/helpers'
 
 function mockPage(cookieValues: Array<string | undefined>, status = 200) {
   const cookies = vi.fn()
@@ -22,6 +22,12 @@ function mockPage(cookieValues: Array<string | undefined>, status = 200) {
 }
 
 describe('screenshot authentication', () => {
+  it('prefers a production session over a stale debug cookie', () => {
+    expect(accessCookie([
+      { name: 'openzev_access', value: 'old' }, { name: '__Host-openzev_access', value: 'current' },
+    ])?.value).toBe('current')
+  })
+
   it('reuses the saved API cookie without spending another login', async () => {
     const { page, cookies, post } = mockPage(['saved-access'])
     await expect(getAdminToken(page)).resolves.toBe('saved-access')
@@ -45,7 +51,7 @@ describe('screenshot authentication', () => {
 
   it('fails if a successful login does not set the access cookie', async () => {
     const { page, post } = mockPage([undefined, undefined])
-    await expect(getAdminToken(page)).rejects.toThrow('openzev_access cookie missing after login')
+    await expect(getAdminToken(page)).rejects.toThrow('Access cookie missing after login')
     expect(post).toHaveBeenCalledTimes(1)
   })
 })

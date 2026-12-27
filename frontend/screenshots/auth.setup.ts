@@ -5,7 +5,7 @@
 import { expect, test as setup } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
-import { AUTH_STATE_PATH, API_BASE, BASE, USER, PASS } from './helpers'
+import { accessCookie, AUTH_STATE_PATH, API_BASE, BASE, USER, PASS } from './helpers'
 
 setup('authenticate as admin', async ({ request }) => {
   const resp = await request.post(`${API_BASE}/auth/token/`, {
@@ -15,8 +15,7 @@ setup('authenticate as admin', async ({ request }) => {
 
   // The API login sets cookies but opens no page, so add the sidebar preference explicitly.
   const state = await request.storageState()
-  expect(state.cookies.some(cookie => cookie.name === 'openzev_access'),
-    'openzev_access cookie missing after login').toBe(true)
+  expect(accessCookie(state.cookies), 'Access cookie missing after login').toBeDefined()
   state.origins = [
     {
       origin: new URL(BASE).origin,

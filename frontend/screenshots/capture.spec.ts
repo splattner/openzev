@@ -20,6 +20,7 @@ import type {
   BankImport, BankTransaction, DynamicTariffSource, MeteringPoint, TariffSeries, ZevAccessGrant,
 } from '../src/types/api'
 import {
+  accessCookie,
   assertPdfLoaded,
   collectBrowserErrors,
   closePdfSidebar,
@@ -158,8 +159,7 @@ test.describe('Unauthenticated Screenshots', () => {
   test('01-login', async ({ page }) => {
     await navigateTo(page, '/login')
     const cookies = await page.context().cookies(API_BASE)
-    expect(cookies.some(cookie => cookie.name === 'openzev_access'),
-      'Login capture must stay signed out').toBe(false)
+    expect(accessCookie(cookies), 'Login capture must stay signed out').toBeUndefined()
     await page.waitForSelector('form')
     await screenshotFull(page, '01-login')
   })

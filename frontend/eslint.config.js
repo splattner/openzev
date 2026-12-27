@@ -27,6 +27,10 @@ export default defineConfig([
       'no-restricted-imports': ['error', {
         paths: [
           {
+            name: 'zod',
+            message: 'Import z from lib/zod to run without dynamic code under the browser policy.',
+          },
+          {
             // SPEC-2026-10-ui-patterns §7.4: one class mapping for every tab strip.
             name: '@mantine/core',
             importNames: ['Tabs'],
@@ -47,8 +51,8 @@ export default defineConfig([
     },
   },
   {
-    // The wrapper itself is the one place that builds on Mantine's Tabs.
-    files: ['src/components/AppTabs.tsx'],
+    // The wrappers themselves import the underlying libraries.
+    files: ['src/components/AppTabs.tsx', 'src/lib/zod.ts'],
     rules: { 'no-restricted-imports': 'off' },
   },
 ])

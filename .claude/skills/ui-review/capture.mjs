@@ -81,7 +81,7 @@ async function signIn(context, persona) {
   if (!resp.ok()) throw new Error(`sign-in as ${email} failed (${resp.status()}); is seed_demo loaded?`)
   if (!ZEV) return
   const cookies = await context.cookies(API)
-  const token = cookies.find(c => c.name === 'openzev_access')?.value
+  const token = (cookies.find(c => c.name === '__Host-openzev_access') ?? cookies.find(c => c.name === 'openzev_access'))?.value
   const headers = { Authorization: `Bearer ${token}` }
   const zevs = await context.request.get(`${API}/zev/zevs/`, { headers })
   if (!zevs.ok()) return // participants may not list communities; their shell picks one
