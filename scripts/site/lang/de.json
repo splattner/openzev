@@ -8,7 +8,7 @@
 
   "hero_eyebrow": "Open Source · ZEV &amp; vZEV Schweiz · <span class=\"nowrap\">selbst gehostet</span> · AGPL-3.0",
   "hero_title": "Vom Lastgang zur <em>QR-Rechnung</em>.",
-  "hero_lede": "Lastgänge importieren, Solarstrom pro Messintervall auf die Teilnehmenden aufteilen, mit Ihren Tarifen abrechnen und QR-Rechnungen versenden.",
+  "hero_lede": "Lastgänge importieren, Solarstrom pro Messintervall auf die Teilnehmer aufteilen, mit Ihren Tarifen abrechnen und QR-Rechnungen versenden.",
   "cta_start": "Mit einem Befehl starten",
   "cta_source": "Quellcode auf GitHub",
   "selfhost_b": "Auf Ihrem Server.",
@@ -37,7 +37,7 @@
 
   "features_eyebrow": "Was es kann",
   "features_title": "Messdaten, Tarife, Abrechnung, Dokumente",
-  "features_lede": "openZEV berücksichtigt die Tarife und Messpunktzuweisungen, die im Abrechnungszeitraum galten. Auf der Rechnung sehen die Teilnehmenden, wie der Betrag zustande kommt.",
+  "features_lede": "openZEV berücksichtigt die Tarife und Messpunktzuweisungen, die im Abrechnungszeitraum galten. Auf der Rechnung sehen die Teilnehmer, wie der Betrag zustande kommt.",
 
   "f1_eyebrow": "Messdaten &amp; Import",
   "f1_title": "CSV, Excel und SDAT-CH",
@@ -53,7 +53,7 @@
   "f2_li1": "Versionierte Tarife mit Hoch- und Niedertarif, Saisonzeiten und Gültigkeitszeiträumen",
   "f2_li2": "Dynamische Preisreihen, einschliesslich des BFE-Referenz-Marktpreises",
   "f2_li3": "Import der maschinenlesbaren Tarifdatei eines Netzbetreibers (Art. 7b StromVV)",
-  "f2_li4": "Aufteilung des lokalen Stroms pro Zeitstempel auf alle Teilnehmenden",
+  "f2_li4": "Aufteilung des lokalen Stroms pro Zeitstempel auf alle Teilnehmer",
 
   "f3_eyebrow": "Dokumente",
   "f3_title": "Rechnungen, Abrechnungen und Verträge",
@@ -65,7 +65,7 @@
 
   "f5_eyebrow": "Planung",
   "f5_title": "Kosten und Einsparungen schätzen",
-  "f5_text": "Schätzen Sie Einsparungen, Amortisationsdauer, Rendite und Kapitalwert. Für einen bestehenden ZEV können Sie Teilnehmende und gemessenen Eigenverbrauch übernehmen.",
+  "f5_text": "Schätzen Sie Einsparungen, Amortisationsdauer, Rendite und Kapitalwert. Für einen bestehenden ZEV können Sie Teilnehmer und gemessenen Eigenverbrauch übernehmen.",
 
   "f6_eyebrow": "Betrieb",
   "f6_title": "Gebaut, um von einer Person betrieben zu werden",
@@ -85,13 +85,13 @@
 
   "s2_eyebrow": "Energiebilanz",
   "s2_title": "Wohin der Solarstrom tatsächlich ging.",
-  "s2_text": "Produktion, Verbrauch, Eigenverbrauch und Netzaustausch für die gewählte Periode, mit einem Sankey-Diagramm, das jede kWh vom Produzenten bis zu den Teilnehmenden verfolgt. Nach Teilnehmenden filtern oder die Auflösung bis auf das Intervall ändern.",
-  "s2_alt": "Energiebilanz mit Kennzahlen-Kacheln und einem Sankey-Diagramm des Energieflusses zwischen Produktion, Teilnehmenden und Netz (Oberfläche auf Englisch)",
+  "s2_text": "Produktion, Verbrauch, Eigenverbrauch und Netzaustausch für die gewählte Periode, mit einem Sankey-Diagramm, das jede kWh vom Produzenten bis zu den Teilnehmern verfolgt. Nach Teilnehmern filtern oder die Auflösung bis auf das Intervall ändern.",
+  "s2_alt": "Energiebilanz mit Kennzahlen-Kacheln und einem Sankey-Diagramm des Energieflusses zwischen Produktion, Teilnehmern und Netz (Oberfläche auf Englisch)",
 
   "s3_eyebrow": "Abrechnung",
-  "s3_title": "Eine Zeile pro Teilnehmende",
+  "s3_title": "Eine Zeile pro Teilnehmer",
   "s3_text": "Jede Rechnung der Periode mit Vollständigkeit der Messdaten, Status, Total und PDF-Stand, dazu Sammelaktionen für die Schritte, die Sie sonst pro Haushalt wiederholen würden.",
-  "s3_alt": "Abrechnungsansicht mit der Rechnung jeder teilnehmenden Person, Statusanzeigen, Totalen und Sammelaktionen (Oberfläche auf Englisch)",
+  "s3_alt": "Abrechnungsansicht mit der Rechnung jedes Teilnehmers, Statusanzeigen, Totalen und Sammelaktionen (Oberfläche auf Englisch)",
 
   "s4_eyebrow": "Tarife",
   "s4_title": "Jede Tarifänderung ist eine neue Version",
@@ -104,7 +104,7 @@
 
   "p1_eyebrow": "Ausprobieren",
   "p1_title": "Demo-Gemeinschaft",
-  "p1_text": "Testen Sie die Abrechnung mit Beispieldaten für Teilnehmende, Messpunkte, Tarife und Messwerte. Verwenden Sie nur Demodaten.",
+  "p1_text": "Testen Sie die Abrechnung mit Beispieldaten für Teilnehmer, Messpunkte, Tarife und Messwerte. Verwenden Sie nur Demodaten.",
   "p1_clone": "klonen, dann:",
   "p2_eyebrow": "Selbst hosten",
   "p2_title": "Docker Compose",

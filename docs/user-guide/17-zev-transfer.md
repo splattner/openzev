@@ -3,13 +3,15 @@
 Move a community between openZEV instances using one archive.
 To transfer only tariffs, select **Tariffs**.
 
+![Export dialog with the sections to include](screenshots/06e-zev-export.png)
+
 ## What it is for
 
 - **Moving a community between instances** — from a trial installation to a
   production one, or between hosting providers.
 - **Taking a copy off the instance** — an archive is a readable record of a
   community. The default export captures the structure (settings, participants,
-  metering points and tariffs); tick readings and invoices for a full copy
+  metering points, tariffs and charges); tick readings and invoices for a full copy
   including billing history, and invoice PDFs too if you need the original
   issued documents rather than a reprint.
 - **Starting a new community from an existing one** — export the tariffs and the
@@ -24,7 +26,7 @@ To restore data in place, use [Backups](18-backups.md).
 1. Open **Setup → Settings → Export / transfer** for the community.
 2. In the **Transfer archive** card, click **Export ZEV**.
 3. Pick the sections you want. The **structure sections are pre-ticked** — ZEV
-   settings, participants, metering points and tariffs — and readings,
+   settings, participants, metering points, tariffs and charges — and readings,
    invoices, invoice PDFs and participant documents start unticked, because they are the bulk of the
    file and can take a while to stream.
 4. Click **Download archive**.

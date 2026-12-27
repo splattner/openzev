@@ -47,7 +47,7 @@ Production requires a PostgreSQL `DATABASE_URL`. The supplied Compose files set 
 
 ## Documentation
 
-- **User guide:** [openzev.ch/docs](https://www.openzev.ch/docs/) (sources in [`docs/user-guide/`](docs/user-guide/README.md)) — setup, imports, tariffs, billing, and administration.
+- **User guide:** [openzev.ch/docs](https://www.openzev.ch/docs/), also in [German](https://www.openzev.ch/docs/de/) (sources in [`docs/user-guide/`](docs/user-guide/README.md)) — setup, imports, tariffs, billing, and administration.
 - **Releases:** [Roadmap](docs/ROADMAP.md) and [release notes](https://github.com/splattner/openzev/releases).
 - **API reference:** OpenAPI schema at `/api/schema/` on a running instance ([how to use it](docs/user-guide/16-api-keys.md#finding-endpoints)). The demo and development stacks also serve Swagger UI at `/api/docs/` and ReDoc at `/api/redoc/`.
 - **Architecture:** [Specs](docs/specs/README.md) and [architecture decision records (ADRs)](docs/adr/README.md).

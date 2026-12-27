@@ -7,6 +7,8 @@ else has the **User** platform role. A user can manage one community, view
 another and be a participant in a third. [Accounts without a community](#accounts-without-a-community)
 can still sign in.
 
+![People & access tab](screenshots/06d-zev-people.png)
+
 ## Access Control Matrix
 
 | Feature | Admin | Manager | Viewer | Participant |
