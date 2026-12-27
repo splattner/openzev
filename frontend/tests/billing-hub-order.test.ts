@@ -15,9 +15,10 @@ vi.mock('../src/lib/managedZev', () => {
     return { ...context, useOptionalManagedZev: context.useManagedZev }
 })
 vi.mock('../src/pages/InvoicesPage', () => ({ InvoicesContent: () => createElement('div') }))
+vi.mock('../src/pages/BillingPaymentsPage', () => ({ BillingPaymentsPage: () => createElement('div') }))
 vi.mock('../src/pages/BillingEmailsPage', () => ({ BillingEmailsPage: () => createElement('div') }))
 
-import { BillingHubPage } from '../src/pages/BillingHubPage'
+import { BillingHubPage, type BillingTab } from '../src/pages/BillingHubPage'
 
 const cleanups: Array<() => void> = []
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
@@ -29,7 +30,7 @@ describe('billing hub information architecture', () => {
         document.head.appendChild(style)
     })
 
-    function mountHub(tab: 'invoices' | 'emails' | 'documents') {
+    function mountHub(tab: BillingTab) {
         const container = document.createElement('div')
         document.body.appendChild(container)
         const root = createRoot(container)
@@ -51,12 +52,13 @@ describe('billing hub information architecture', () => {
         const tabs = [...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)
         expect(tabs).toEqual([
             'pages.billingHub.tabs.invoices',
+            'pages.billingHub.tabs.payments',
             'pages.billingHub.tabs.emails',
         ])
         expect(container.textContent).not.toContain('pages.billingHub.tabs.periods')
     })
 
-    it.each(['invoices', 'emails'] as const)('spaces the active %s panel', (tab) => {
+    it.each(['invoices', 'payments', 'emails'] as const)('spaces the active %s panel', (tab) => {
         const container = mountHub(tab)
 
         const activeTab = container.querySelector('[role="tab"][aria-selected="true"]')!

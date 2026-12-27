@@ -346,7 +346,9 @@ caused it. Those two details are personal data and are not needed once an
 incident can no longer be investigated, so a daily job blanks them after 365
 days. The event itself — who did what, to which record, and when — is kept.
 The same job blanks the recipient address of invoice email attempts after 730
-days (the delivery status stays) and deletes used, revoked or expired sign-in,
+days (the delivery status stays) and the payer's name and message on
+[imported bank payments](09-invoice-management.md#importing-payments-from-the-bank)
+after 730 days (date, amount and reference stay), and deletes used, revoked or expired sign-in,
 verification and onboarding links 30 days after they stopped working.
 
 An operator sets the windows with environment variables; `0` switches a step
@@ -356,6 +358,7 @@ off:
 |---|---|
 | `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS` | Days before an audit event's IP address and user agent are blanked. Default 365. |
 | `PRIVACY_EMAIL_LOG_RETENTION_DAYS` | Days before an invoice email attempt's recipient and error text are blanked. Default 730. |
+| `PRIVACY_BANK_PAYER_RETENTION_DAYS` | Days before the payer's name and message on an imported bank payment are blanked. Default 730. |
 | `PRIVACY_TOKEN_GRACE_DAYS` | Days after a one-time link stopped working before it is deleted. Default 30. |
 | `PRIVACY_NOTIFICATION_READ_RETENTION_DAYS` | Days after a notification was read before it is deleted. Default 30. |
 | `PRIVACY_NOTIFICATION_UNREAD_RETENTION_DAYS` | Days after a notification arrived before an unread one is deleted. Default 180. |

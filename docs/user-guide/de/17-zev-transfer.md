@@ -60,9 +60,24 @@ Sie erhalten eine Datei namens `openzev-export-<community>-<date>.zip`.
 | **Zusatzkosten** | Die [einmaligen Zusatzkosten](07-tariff-configuration.md#zusatzkosten) der Gemeinschaft und wem sie belastet werden — benötigt «Teilnehmer» |
 | **Zählerstände** | Abrechenbare und zurückgehaltene SDAT-CH-Messwerte mit Herkunft der Lieferung und Qualität, als CSV-Dateien pro Zähler |
 | **Eigene Energiedaten (Statistik)** | Persönliche und von der Gemeinschaft betriebene Quellen sowie vorhandene 15-Minuten-Verläufe — nur auf ausdrückliche Auswahl, siehe unten |
-| **Rechnungen** | Rechnungen, Rechnungspositionen und Prüfmarkierungen wegen Messwertkorrekturen samt Nachweis der Quelle |
+| **Rechnungen** | Rechnungen, Rechnungspositionen, Zahlungen (auch aus [Bankdateien](09-invoice-management.md#zahlungen-von-der-bank-importieren)) und Prüfmarkierungen wegen Messwertkorrekturen samt Nachweis der Quelle |
 | **Rechnungs-PDFs** | Das ursprünglich erzeugte Dokument jeder Rechnung, die eines hat — benötigt «Rechnungen» |
 | **Teilnehmerdokumente** | Alles aus den Dokumentablagen der Teilnehmer — Rechnungen, Verträge, Abrechnungen und Dokumente der Verwaltung, mit genau den zugestellten Dateien — benötigt «Teilnehmer» |
+
+### Bankzahlungen auf einem gemeinsamen Konto
+
+Exportieren Sie alle Gemeinschaften mit demselben Konto, bevor Sie wieder Zahlungen
+importieren. Das Archiv hält fest, wie viel zum Zeitpunkt des Exports bereits gebucht
+war. Übertragen Sie eine zweite Gemeinschaft mit demselben Datenstand, übernimmt openZEV
+deren Buchungen, ohne die Beträge doppelt abzuziehen.
+
+Getrennte Installationen erfahren nichts von späteren Buchungen auf der jeweils anderen
+Installation. Würde eine Zahlung doppelt verwendet, lehnt openZEV die Übertragung ab.
+Vergleichen Sie die Buchungen mit dem Kontoauszug und klären Sie Änderungen zwischen den
+Exporten.
+
+Frühere Buchungen finden Sie unter **Abrechnung → Zahlungseingänge** mit dem Filter
+**Gebucht**. Der Verlauf der Dateiimporte bleibt auf der bisherigen Installation.
 
 ### Eigene Energiedaten
 
@@ -219,7 +234,8 @@ openzev-export-demo-community-2026-08-04.zip
   buildings.json         Gebäude der Gemeinschaft
   metering_points.json   mit Zuweisungen und dem Gebäude jedes Zählers
   tariffs.json           Versionen und Tarifperioden
-  invoices.json          Rechnungen und Rechnungspositionen
+  invoices.json          Rechnungen, Rechnungspositionen und Zahlungen
+  bank_transactions.json Bankzahlungen, gemeinsame Salden und Kennungen aufgeschlüsselter Sammelbuchungen
   readings/<meter>.csv   eine Datei pro Zähler (Name mit kurzer Prüfsumme)
   supplementary_sources.json            Energiedatenquellen, falls ausgewählt
   supplementary_readings/<meter>.csv    15-Minuten-Werte, eine Datei pro Zähler mit Verlauf

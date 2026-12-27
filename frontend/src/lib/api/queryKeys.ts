@@ -66,6 +66,12 @@ export const queryKeys = {
       [...queryKeys.charges.listsForZev(zevId ?? 'all'), periodStart ?? null, periodEnd ?? null] as const,
     preview: (payload: unknown) => ['charges', 'preview', payload] as const,
   },
+  bankPayments: {
+    all: ['bank-payments'] as const,
+    imports: (zevId: string, page: number) => [...queryKeys.bankPayments.all, 'imports', zevId, page] as const,
+    transactions: (zevId: string, status: string, page: number, ordering?: string) =>
+      [...queryKeys.bankPayments.all, 'transactions', zevId, status, page, ordering] as const,
+  },
   feasibility: {
     enabled: () => ['feasibility', 'enabled'] as const,
   },

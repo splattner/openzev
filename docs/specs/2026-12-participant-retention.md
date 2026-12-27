@@ -112,7 +112,11 @@ access. Leave invoice and credit snapshots, payments, items, assignments, meter
 readings, PDFs, contracts and delivered documents unchanged. Names may remain
 in these records, including operator document titles
 ([inbox §6.3](2026-11-participant-document-inbox.md#63-interaction-with-anonymisation-793)).
-Do not render replacement PDFs or change delivered titles. The old printed QR
+Clear payer name and text on the [bank payments](2026-12-bank-reconciliation-camt054.md)
+booked on this membership's invoices, and on those that carry a reference of one of
+them, including reversed credits and ambiguous matches recorded in
+`BankPaymentReference`. Later bank files with one of these
+references must leave payer data blank. Assigning another payment to an anonymised membership also clears the payer name and message. Do not render replacement PDFs or change delivered titles. The old printed QR
 links stop resolving. Existing staff access, grants and any separate login
 remain. Anonymisation cannot recall messages already in transit. Prevent
 new drafts, public access, retries and new manager deliveries.

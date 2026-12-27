@@ -13,7 +13,7 @@ from invoices.models import Charge, ChargeAllocation, ChargeVatTreatment
 from tariffs.models import SplitKey
 from testing.helpers import make_user
 from zev.models import Participant, Zev
-from zev.test_transfer import build_populated_zev, export_and_clear, export_to_bytes, rewrite_archive
+from zev.test_transfer import as_format_version, build_populated_zev, export_and_clear, export_to_bytes, rewrite_archive
 from zev.transfer import ImportFailed, import_archive
 from zev.transfer.schema import SECTION_CHARGES, SECTION_DEPENDENCIES, SECTIONS, check_dependencies
 
@@ -75,10 +75,9 @@ class ChargeArchiveTests(TestCase):
         self.assertEqual({row["description"] for row in rows}, {"Porto", "Reparatur"})
 
     def test_format_8_charges_and_readings_import_without_sdat_state(self):
-        raw = export_and_clear(self.zev, ALL)
+        raw = as_format_version(export_and_clear(self.zev, ALL), 8)
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-            manifest["format_version"] = 8
             manifest["counts"].pop("quarantined_readings")
             replacement = {"manifest.json": manifest}
             for name in archive.namelist():

@@ -22,6 +22,7 @@ import hashlib
 import io
 import json
 import logging
+import re
 import uuid
 import zipfile
 from datetime import timedelta
@@ -38,9 +39,11 @@ from config.logging import Event
 from config.ui_notices import UiNotice, notice_data
 from inbox.models import DeliveredDocument, DocumentKind
 from inbox.services import discard_file, store_file
+from invoices.bank_balances import BankSnapshot
 from invoices.models import (
     InvoiceReadingImpact,
-    Charge, Credit, CreditApplication, Invoice, InvoiceDynamicSourceEvidence, InvoiceItem, InvoicePdfStatus, InvoiceStatus, Payment,
+    BankPaymentReference, BankTransaction, Charge, Credit, CreditApplication, Invoice, InvoiceDynamicSourceEvidence, InvoiceItem,
+    InvoicePdfStatus, InvoiceStatus, ItemisedBankEntry, Payment,
 )
 from tariffs.dynamic.diagnostics import normalize_fetch_diagnostics
 from tariffs.dynamic.evidence import lock_sources, record_invoice_evidence
@@ -80,6 +83,8 @@ from ..buildings import assign_buildings_from_participants, default_building, en
 from .export import credit_pdf_member_name, delivered_document_member_name, pdf_member_name
 from .schema import (
     ASSIGNMENT_FIELDS,
+    BANK_TRANSACTION_FIELDS,
+    BANK_TRANSACTIONS_FILE,
     BUILDING_FIELDS,
     BUILDINGS_FILE,
     DYNAMIC_SOURCE_FIELDS,
@@ -802,7 +807,80 @@ def _import_charges(archive, zev, participants_by_archive_id, collector):
     return count
 
 
-def _import_invoices(archive, zev, participants_by_archive_id, collector, *, format_version, parties_by_archive_id):
+def _import_bank_transactions(archive, zev, collector):
+    """Create the payments of imported bank files, returning ``archive id -> transaction``."""
+    id_map = {}
+    data = _load_json(archive, BANK_TRANSACTIONS_FILE, expect_list=False)
+    transactions = data.get("transactions")
+    if not isinstance(transactions, list):
+        raise ArchiveError("Expected bank transactions.")
+    pairs = _bank_pairs(data, "itemised_entries")
+    covered = data.get("covered_entries")
+    if not isinstance(covered, list) or not all(isinstance(key, str) for key in covered):
+        raise ArchiveError("Invalid covered bank entries.")
+    covered = set(covered)
+    if not covered.issubset(key for key, _ in pairs):
+        raise ArchiveError("Missing itemised bank entry.")
+    ItemisedBankEntry.objects.bulk_create([
+        ItemisedBankEntry(zev=zev, entry_key=key, detail_key=detail, transferred_cover=key in covered)
+        for key, detail in pairs
+    ])
+    BankPaymentReference.objects.bulk_create([
+        BankPaymentReference(zev=zev, dedupe_key=key, reference=ref)
+        for key, ref in _bank_pairs(data, "references")
+    ])
+    for position, raw in enumerate(transactions, start=1):
+        fields = _pick(raw, BANK_TRANSACTION_FIELDS, position, SECTION_INVOICES)
+        source_id = raw.get("id")
+        if not isinstance(source_id, str) or not source_id.strip() or source_id in id_map:
+            collector.add(SECTION_INVOICES, position, f"#{position}", {"id": ["Missing or duplicate bank transaction id."]})
+            continue
+        try:
+            with transaction.atomic():
+                row = BankTransaction(zev=zev, **fields)
+                if not re.fullmatch(r"[a-f0-9]{64}", str(row.dedupe_key)):
+                    raise DjangoValidationError("Invalid bank transaction key.")
+                if not {"created_at", "transferred_total_chf", "transferred_local_chf"} <= fields.keys():
+                    raise DjangoValidationError("Missing bank transaction date or reserved amount.")
+                row.full_clean(exclude=["zev"])
+                row.save()
+        except (DjangoValidationError, ValueError, TypeError, IntegrityError) as exc:
+            collector.add(SECTION_INVOICES, position, f"#{position}", exc)
+            continue
+        id_map[source_id] = row
+    return id_map
+
+
+def _bank_pairs(data, name):
+    pairs = data.get(name)
+    if not isinstance(pairs, list):
+        raise ArchiveError(f"Missing bank {name}.")
+    for pair in pairs:
+        if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(value, str) for value in pair):
+            raise ArchiveError(f"Invalid bank {name}.")
+        key, value = pair
+        valid_value = re.fullmatch(r"[a-f0-9]{64}", value) if name == "itemised_entries" else len(value) <= 35
+        if not re.fullmatch(r"[a-f0-9]{64}", key) or not valid_value:
+            raise ArchiveError(f"Invalid bank {name}.")
+    return set(map(tuple, pairs))
+
+
+def _check_transferred_spending(zev, collector, transactions):
+    """Never release a shared reservation for a booking missing from the archive."""
+    snapshot = BankSnapshot.from_zev(zev)
+    for position, transaction_row in enumerate(transactions, start=1):
+        pk = str(transaction_row.pk)
+        row = snapshot.rows[pk]
+        if snapshot.payments[pk] != row["transferred_local_chf"]:
+            collector.add(SECTION_INVOICES, position, f"#{position}", {"payments": ["Bank payment amounts do not match."]})
+    if snapshot.conflicts(zev.pk, lock=True):
+        collector.add(SECTION_INVOICES, 1, "#1", {"payments": ["Conflicting spending on a shared bank account."]})
+
+
+def _import_invoices(
+    archive, zev, participants_by_archive_id, collector, *, format_version, parties_by_archive_id,
+    bank_transactions_by_archive_id,
+):
     """Create invoices and their line items, and return the highest number seen.
 
     The caller uses that to push ``Zev.invoice_counter`` past the imported
@@ -846,7 +924,7 @@ def _import_invoices(archive, zev, participants_by_archive_id, collector, *, for
                         if invoice.due_date else timezone.localdate()
                     )
                 invoice.save()
-                _import_payments(invoice, raw, position)
+                _import_payments(invoice, raw, position, bank_transactions_by_archive_id)
                 _import_credits(invoice, raw, position)
                 if format_version >= 10 and "reading_impacts" not in raw:
                     raise DjangoValidationError({"reading_impacts": "Missing correction state for format 10."})
@@ -904,12 +982,21 @@ def _import_invoices(archive, zev, participants_by_archive_id, collector, *, for
     return count, highest
 
 
-def _import_payments(invoice, raw, position):
+def _import_payments(invoice, raw, position, bank_transactions_by_archive_id):
     """Create the invoice's payments. An archive from before #388 carries none:
     its paid invoice gets one payment for the total, like the migration that
     introduced payments, dated by delivery or else the period end."""
     if "payments" in raw:
-        entries = [_pick(entry, PAYMENT_FIELDS, position, SECTION_INVOICES) for entry in raw["payments"] or []]
+        entries = []
+        for entry in raw["payments"] or []:
+            fields = _pick(entry, PAYMENT_FIELDS, position, SECTION_INVOICES)
+            source_id = entry.get("bank_transaction_id")
+            linked = fields.get("source") == Payment.Source.BANK_FILE
+            if linked or source_id is not None:
+                if not linked or not isinstance(source_id, str) or source_id not in (bank_transactions_by_archive_id or {}):
+                    raise DjangoValidationError({"bank_transaction_id": "Invalid bank transaction for this payment."})
+                fields["bank_transaction"] = bank_transactions_by_archive_id[source_id]
+            entries.append(fields)
     elif invoice.status == InvoiceStatus.PAID and invoice.total_chf:
         paid_on = timezone.localdate(invoice.sent_at) if invoice.sent_at else invoice.period_end
         entries = [{"amount_chf": invoice.total_chf, "paid_on": paid_on, "source": Payment.Source.BACKFILL}]
@@ -919,6 +1006,9 @@ def _import_payments(invoice, raw, position):
     for entry in entries:
         payment = Payment(invoice=invoice, **entry)
         payment.full_clean(exclude=["invoice"])
+        source = payment.bank_transaction
+        if source and (payment.amount_chf <= 0 or source.currency != "CHF" or source.is_reversal or source.is_entry_total):
+            raise DjangoValidationError({"bank_transaction_id": "Expected a positive allocation from a CHF credit."})
         payments.append(payment)
     Payment.objects.bulk_create(payments)
 
@@ -1684,10 +1774,19 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
             )
 
     if SECTION_INVOICES in sections:
+        bank_transactions_by_archive_id = None
+        if manifest["format_version"] >= 19:
+            bank_transactions_by_archive_id = _import_bank_transactions(archive, zev, collector)
+            summary["counts"]["bank_transactions"] = len(bank_transactions_by_archive_id)
         count, highest = _import_invoices(
             archive, zev, participants_by_archive_id, collector,
             format_version=manifest["format_version"], parties_by_archive_id=parties_by_archive_id,
+            bank_transactions_by_archive_id=bank_transactions_by_archive_id,
         )
+        # Rejected invoices leave an incomplete set of payments. Only compare
+        # totals once all the rows used to calculate them have been accepted.
+        if bank_transactions_by_archive_id is not None and not collector:
+            _check_transferred_spending(zev, collector, bank_transactions_by_archive_id.values())
         summary["counts"][SECTION_INVOICES] = count
         # Past the imported history, so the next billing run cannot mint a
         # number this ZEV already carries.

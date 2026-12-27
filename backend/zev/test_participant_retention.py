@@ -24,7 +24,7 @@ from inbox.test_helpers import PDF, deliver_operator_document, make_contract_iss
 from invoices import access_tokens
 from invoices.contract_pdf import issue_contract_pdf
 from invoices.engine import generate_invoice, generate_invoices_for_zev
-from invoices.models import Charge, ChargeAllocation, Credit, CreditApplication, Invoice, InvoiceItem, InvoiceStatus, Payment
+from invoices.models import BankTransaction, Charge, ChargeAllocation, Credit, CreditApplication, Invoice, InvoiceItem, InvoiceStatus, Payment
 from invoices.readiness import compute_readiness
 from invoices.tasks import send_invoice_email_task
 from invoices.test_helpers import make_invoice
@@ -561,6 +561,35 @@ class ParticipantRetentionTests(RetentionFixture):
         for field in set(PARTY_FACADE_FIELDS) - {"kind", "last_name"}:
             self.assertEqual(getattr(member, field), "", field)
         self.assertFalse(member.notes or member.party.notes)
+
+    def test_the_payers_name_and_text_go_but_the_booking_stays(self):
+        invoice = self.invoice()
+        row = BankTransaction.objects.create(
+            zev=self.zev, dedupe_key="a" * 64, amount="42.00", currency="CHF", booked_on=date(2025, 2, 10),
+            reference="RF18539007547034", debtor_name="Mila Roth", remittance="Strom Januar", status="booked",
+        )
+        Payment.objects.create(invoice=invoice, amount_chf="42.00", paid_on=date(2025, 2, 10), bank_transaction=row)
+        self.assertEqual(self.anonymize().status_code, 200)
+        row.refresh_from_db()
+        self.assertEqual((row.debtor_name, row.remittance), ("", ""))
+        self.assertEqual((row.reference, row.amount), ("RF18539007547034", Decimal("42.00")))
+
+    def test_the_payer_of_a_reversed_payment_goes_too(self):
+        # No invoice holds the payment any more, so only its reference leads to it.
+        invoice = self.invoice()
+        Invoice.objects.filter(pk=invoice.pk).update(payment_reference="RF18539007547034", reference_type="SCOR")
+        row, unrelated = (
+            BankTransaction.objects.create(
+                zev=self.zev, dedupe_key=key * 64, amount="42.00", currency="CHF", booked_on=date(2025, 2, 10),
+                reference=reference, debtor_name="Mila Roth", remittance="Strom Januar", status="reversed",
+            )
+            for key, reference in (("a", "RF18539007547034"), ("b", ""))
+        )
+        self.assertEqual(self.anonymize().status_code, 200)
+        row.refresh_from_db()
+        unrelated.refresh_from_db()
+        self.assertEqual((row.debtor_name, row.remittance), ("", ""))
+        self.assertEqual(unrelated.debtor_name, "Mila Roth")
 
     def test_audit_discloses_retained_documents_without_repeating_identity(self):
         member = self.member

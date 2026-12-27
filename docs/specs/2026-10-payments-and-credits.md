@@ -144,7 +144,9 @@ direct status writes), the same way `sent_to_participant()` covers a missing `se
 | `amount_chf` | `DecimalField(10, 2)` | — | Not zero. Same sign as the invoice's amount due. |
 | `paid_on` | `DateField` | today (Swiss civil date) | Not in the future |
 | `note` | `CharField(500, blank=True)` | `""` | e.g. a bank reference |
-| `source` | `CharField(20)`, choices `manual` \| `mark_paid` \| `backfill` | `manual` | How the row was created |
+| `source` | `CharField(20)`, choices `manual` \| `mark_paid` \| `backfill` \| `bank_file` | `manual` | How the row was created |
+| `paid_notice_pending` | `BooleanField(editable=False, db_default=False)` | `False` | Internal flag until a bank import finishes checking reversals |
+| `bank_transaction` | `ForeignKey(BankTransaction, SET_NULL, null=True, related_name="payments")` | — | The bank payment this row was booked from ([bank payments](2026-12-bank-reconciliation-camt054.md)) |
 | `created_by` | `ForeignKey(User, SET_NULL, null=True)` | — | |
 | `created_at` | `DateTimeField(auto_now_add=True)` | — | |
 
@@ -155,7 +157,7 @@ the payments. Every function below locks the invoice row (`select_for_update`) a
 its committed state, like `_lock_and_transition`. Each returns the `before` diff dict
 (`{"status": …}`), with the booked payment under `"payment"` where there is one.
 
-**`record_payment(invoice, *, amount_chf, paid_on, note="", user=None)`**, in order:
+**`record_payment(invoice, *, amount_chf, paid_on, note="", user=None, bank_transaction=None, cap_at_outstanding=False, notify_paid=True)`**, in order:
 
 - The invoice must be `sent`: "Invoice is already fully paid." for `paid`, "Only sent invoices can
   receive payments." otherwise. An approved invoice has to be marked sent first. That keeps today's
@@ -165,16 +167,25 @@ its committed state, like `_lock_and_transition`. Each returns the `before` diff
 - `amount_chf > 0` ("The payment amount must be positive."), `paid_on` not after today ("The
   payment date cannot be in the future."), and `amount_chf ≤ outstanding` ("The payment exceeds
   the outstanding amount of CHF {x}.").
-- Creates a `manual` payment. When it covers the outstanding amount, the status moves
+- For automatic bank bookings and assignments without an amount, `cap_at_outstanding=True`
+  limits the amount to the locked outstanding balance before validation. An explicit amount
+  above that balance is refused.
+- Creates a `manual` payment, or `bank_file` with the supplied `bank_transaction`.
+  When it covers the outstanding amount, the status moves
   `sent → paid`. Otherwise it stays `sent`, and "partly paid" is shown from `paid_chf ≠ 0`. There is
   no new status.
+- Automatic imports pass `notify_paid=False` and notify participants only
+  after checking the final invoice status following all reversals.
 
 **`mark_invoice_paid(invoice, *, paid_on=None, user=None)`** keeps its endpoint and response. The
 invoice must be `sent` ("Only sent invoices can be marked as paid."), `paid_on` defaults to today
 and must not be in the future. It books the outstanding amount (negative for a payout) as one
 `mark_paid` payment, or none when nothing is outstanding (a zero total), and moves to `paid`.
 
-**`delete_payment(payment)`** removes a payment entered by mistake. It is refused when the invoice is
+**`delete_payment(payment)`** removes a payment entered by mistake. If a concurrent request
+already removed it, refuse without reopening the bank payment or clearing a closing note.
+A payment from a bank file returns to the
+open bank payments with the reason `payment_removed`, also when somebody had closed the rest of it. It is refused when the invoice is
 not `sent`/`paid` ("Payments of a cancelled invoice cannot be removed."), and from phase 2 also
 when a credit was derived from the invoice. When the invoice was `paid` and the rest no longer
 equals the amount due, the status moves back `paid → sent`. That is a new transition, reachable only
@@ -439,7 +450,7 @@ pdf_url, pdf_status, created_by_name, created_at, allowed_actions` (`generate_pd
 | `action_type` | Target | Changes / metadata |
 |---|---|---|
 | `invoice.payment_record` | `invoices.Invoice` | `{"status": before/after}`, metadata `{amount_chf, paid_on, payment_id}` |
-| `invoice.payment_delete` | `invoices.Invoice` | same |
+| `invoice.payment_delete` | `invoices.Invoice` | same. Also written when a bank file [reverses the payment](2026-12-bank-reconciliation-camt054.md#7-matching) |
 | `invoice.mark_paid` | unchanged | metadata adds `{amount_chf, payment_id}` |
 | `invoice.correct` | `invoices.Invoice` | `{"status": …}`, metadata `{kind, credit_id, credit_number, amount_chf, reason}` |
 | `credit.refund` | `invoices.Credit` | metadata `{amount_chf, refunded_on}` |
@@ -530,7 +541,7 @@ export interface Payment {
     amount_chf: string
     paid_on: string
     note: string
-    source: 'manual' | 'mark_paid' | 'backfill'
+    source: 'manual' | 'mark_paid' | 'backfill' | 'bank_file'
     created_by_name: string | null
     created_at: string
 }

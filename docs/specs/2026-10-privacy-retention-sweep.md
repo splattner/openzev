@@ -31,6 +31,7 @@ and reports through `--dry-run` before an operator trusts it.
 |---|---|
 | Audit network details | `AuditEvent.ip_address` set to `NULL` and `user_agent` to `""` once the event is older than `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS` (default 365). The event row stays. |
 | Email logs | `EmailLog.recipient` and `error_message` set to `""` once the row is older than `PRIVACY_EMAIL_LOG_RETENTION_DAYS` (default 730). The row stays. |
+| Bank payments | `BankTransaction.debtor_name` and `remittance` set to `""` once the row is older than `PRIVACY_BANK_PAYER_RETENTION_DAYS` (default 730). A community transfer preserves the original creation date. Date, amount, reference and status stay with the accounting records ([bank payments](2026-12-bank-reconciliation-camt054.md)). |
 | One-time tokens | `EmailVerificationToken`, `MagicLinkToken` and `ParticipantOnboardingToken` deleted `PRIVACY_TOKEN_GRACE_DAYS` (default 30) after they stopped being usable. |
 | Notifications | `notifications.Notification` rows deleted `PRIVACY_NOTIFICATION_READ_RETENTION_DAYS` (default 30) after `read_at`, or `PRIVACY_NOTIFICATION_UNREAD_RETENTION_DAYS` (default 180) after `created_at` while unread. The two windows switch off independently (`0`); the step is `notifications` in the report (SPEC-2026-11-notification-center §6). |
 | Retry guard | `retry-email` refuses a log whose recipient was blanked. |
@@ -70,6 +71,7 @@ No model or migration change. A new app `privacy` (in `INSTALLED_APPS`) holds co
 |---|---|---|
 | `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS` | `365` | Age of an `AuditEvent` (`created_at`) after which its IP and user agent are blanked. `0` = never. |
 | `PRIVACY_EMAIL_LOG_RETENTION_DAYS` | `730` | Age of an `EmailLog` (`created_at`) after which recipient and error text are blanked. `0` = never. |
+| `PRIVACY_BANK_PAYER_RETENTION_DAYS` | `730` | Age of a `BankTransaction` (`created_at`) after which payer name and text are blanked. `0` = never. |
 | `PRIVACY_TOKEN_GRACE_DAYS` | `30` | Days after a token stopped being usable before it is deleted. `0` = never. |
 | `PRIVACY_NOTIFICATION_READ_RETENTION_DAYS` | `30` | Days after a notification was read before it is deleted. `0` = never. |
 | `PRIVACY_NOTIFICATION_UNREAD_RETENTION_DAYS` | `180` | Days after an unread notification arrived before it is deleted. `0` = never. |
@@ -84,7 +86,7 @@ without queueing a delivery.
 ## 6. Async and integration behavior
 
 - `privacy/sweep.py` — `sweep(*, dry_run=False, source=AuditEventSource.CELERY) -> dict`. Returns
-  `{"dry_run", "audit_network", "email_log", "tokens": {"email_verification", "magic_link", "onboarding"}, "total"}`.
+  `{"dry_run", "audit_network", "email_log", "bank_payers", "notifications", "tokens": {"email_verification", "magic_link", "onboarding"}, "total"}`.
   A disabled step reports `0` (`{}` for tokens). Each step selects only rows that still hold something
   (`ip_address` not null or `user_agent` not empty; `recipient` or `error_message` not empty), so a
   second run reports zero. A dry run uses the same querysets with `.count()`.
@@ -116,8 +118,8 @@ Single phase.
 
 ## 10. Test plan
 
-`backend/privacy/test_sweep.py` (18 tests): audit blanking keeps the event and actor, boundary of the
-window, idempotence, `0` disables; email log blanking keeps status and subject; each token type
+`backend/privacy/test_sweep.py` (24 tests): audit blanking keeps the event and actor, boundary of the
+window, idempotence, `0` disables; email log blanking keeps status and subject; bank payer blanking keeps the booking; each token type
 deleted only past expiry/consumption plus grace, live tokens kept (including a 10-day-old invitation
 inside its 7-day lifetime plus grace), unique-live-onboarding constraint respected; dry run changes
 nothing and records nothing; one audit event per effective run; an idle run records none; the command

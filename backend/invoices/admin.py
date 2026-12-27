@@ -17,7 +17,7 @@ class EmailLogInline(admin.TabularInline):
 class PaymentInline(admin.TabularInline):
     model = Payment
     extra = 0
-    readonly_fields = ("amount_chf", "paid_on", "note", "source", "created_by", "created_at")
+    readonly_fields = ("amount_chf", "paid_on", "note", "source", "bank_transaction", "created_by", "created_at")
     can_delete = False
 
     def has_add_permission(self, request, obj=None):

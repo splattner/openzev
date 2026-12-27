@@ -326,9 +326,11 @@ Jedes Ereignis speichert IP-Adresse und Browser (User-Agent) der auslösenden An
 personenbezogenen Daten werden nicht mehr benötigt, sobald ein Vorfall nicht mehr untersucht werden
 kann. Ein täglicher Job entfernt sie daher nach 365 Tagen. Wer wann was an welchem Datensatz getan
 hat, bleibt im Ereignis vermerkt. Derselbe Job entfernt nach 730 Tagen die Empfängeradresse aus
-den Versandversuchen für Rechnungs-E-Mails. Der Zustellstatus bleibt erhalten. Anmelde-,
-Bestätigungs- und Einladungslinks löscht der Job 30 Tage, nachdem sie durch Nutzung, Widerruf
-oder Ablauf ungültig geworden sind.
+den Versandversuchen für Rechnungs-E-Mails. Der Zustellstatus bleibt erhalten. Ebenfalls nach
+730 Tagen entfernt er Namen und Mitteilung der zahlenden Person aus
+[importierten Bankzahlungen](09-invoice-management.md#zahlungen-von-der-bank-importieren).
+Datum, Betrag und Referenz bleiben erhalten. Anmelde-, Bestätigungs- und Einladungslinks löscht
+der Job 30 Tage, nachdem sie durch Nutzung, Widerruf oder Ablauf ungültig geworden sind.
 
 Betreiber setzen die Fristen über Umgebungsvariablen; `0` schaltet einen Schritt aus:
 
@@ -336,6 +338,7 @@ Betreiber setzen die Fristen über Umgebungsvariablen; `0` schaltet einen Schrit
 |---|---|
 | `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS` | Tage bis IP-Adresse und User-Agent eines Audit-Ereignisses geleert werden. Standard 365. |
 | `PRIVACY_EMAIL_LOG_RETENTION_DAYS` | Tage bis Empfänger und Fehlertext eines Rechnungs-E-Mail-Versuchs geleert werden. Standard 730. |
+| `PRIVACY_BANK_PAYER_RETENTION_DAYS` | Tage bis Name und Mitteilung der zahlenden Person bei einer importierten Bankzahlung gelöscht werden. Standard 730. |
 | `PRIVACY_TOKEN_GRACE_DAYS` | Tage nach Ungültigkeit eines Einmal-Links bis zu dessen Löschung. Standard 30. |
 | `PRIVACY_NOTIFICATION_READ_RETENTION_DAYS` | Tage nach Lesen einer Benachrichtigung bis zu deren Löschung. Standard 30. |
 | `PRIVACY_NOTIFICATION_UNREAD_RETENTION_DAYS` | Tage nach Eintreffen einer ungelesenen Benachrichtigung bis zu deren Löschung. Standard 180. |

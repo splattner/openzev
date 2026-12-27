@@ -147,3 +147,17 @@ it.each([[60, 1], [61, 2], [3412, 57]])('rounds %s seconds up to %s minutes', (w
     const error = failed({ code: 'throttled', detail: 'Throttled.', params: { wait_seconds } })
     expect(formatApiError(error)).toBe(`Too many requests. Try again in ${minutes}\u00a0min.`)
 })
+
+it.each([
+    ['camt_too_large', { limit_mb: 10 }, 'The file is too large. The limit is 10\u00a0MB.'],
+    ['camt_transaction_conflict', {}, 'ask the bank for a corrected file'],
+    ['camt_booking_conflict', {}, 'remove the duplicate booking'],
+    ['camt_invalid_content', { field: 'Amt', entry: 4 }, 'entry 4, field Amt'],
+    ['camt_wrong_message', { found: 'camt.053.001.08' }, '“camt.053.001.08”'],
+])('translates the billing code %s', (code, params, expected) => {
+    expect(formatApiError(failed({ code, detail: 'English detail', params }))).toContain(expected)
+})
+
+it('keeps the server text when a named value is missing', () => {
+    expect(formatApiError(failed({ code: 'camt_account_unknown', detail: 'English detail' }))).toBe('English detail')
+})

@@ -12,7 +12,9 @@ from audit.models import AuditActionCategory, AuditEvent
 from audit.services import record_audit_event
 from backups.models import BackupJob
 from exports.models import ExportJob, ExportType
-from invoices.models import ContractIssue, Credit, CreditApplication, Invoice, Payment
+from invoices.models import (
+    BankImport, BankTransaction, ContractIssue, Credit, CreditApplication, Invoice, Payment,
+)
 from invoices.test_helpers import make_invoice
 from metering.models import ImportLog, ImportSource, MeterReading
 from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory, TariffPeriod
@@ -100,6 +102,23 @@ class _FullyWiredZev(TestCase):
 
 class PurgeServiceTests(_FullyWiredZev):
     """purge_zev() called directly — the deletion/survival contract."""
+
+    def test_deletes_bank_data(self):
+        bank_import = BankImport.objects.create(
+            zev=self.zev, file_name="camt.xml", file_sha256="a" * 64,
+        )
+        row = BankTransaction.objects.create(
+            zev=self.zev, bank_import=bank_import, dedupe_key="b" * 64, amount="1.00", currency="CHF",
+            booked_on=date(2026, 2, 1),
+        )
+        Payment.objects.create(
+            invoice=self.invoice, amount_chf="1.00", paid_on=date(2026, 2, 1), bank_transaction=row,
+        )
+
+        result = purge_zev(self.zev)
+
+        self.assertEqual(result.deleted_counts["bank_transactions"], 1)
+        self.assertFalse(BankImport.objects.exists() or BankTransaction.objects.exists())
 
     def test_deletes_delivered_documents_and_their_files_once(self):
         from django.core.files.storage import default_storage

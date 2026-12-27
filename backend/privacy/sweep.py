@@ -6,6 +6,8 @@ Zero disables the corresponding step. Repeat runs skip already scrubbed rows.
   the action, actor, target and timestamp.
 * Clear email recipients and SMTP errors, which can repeat the address.
   Keep the log row because the latest delivery status drives invoice readiness.
+* Clear the payer's name and text on payments from bank files. Date, amount and
+  reference stay with the accounting records.
 * Expire read notifications from the time they were read and unread ones
   from arrival, using separate windows.
 * Delete verification, magic-link and onboarding tokens only after they
@@ -23,13 +25,13 @@ from django.utils import timezone
 from accounts.models import MAGIC_LINK_LIFETIME, EmailVerificationToken, MagicLinkToken
 from audit.models import AuditActionCategory, AuditEvent, AuditEventSource
 from audit.services import record_audit_event
-from invoices.models import EmailLog
+from invoices.models import BankTransaction, EmailLog
 from notifications.models import Notification
 from zev.models import ParticipantOnboardingToken
 
 ACTION_SWEPT = "privacy.swept"
 
-STEPS = ("audit_network", "email_log", "notifications", "tokens")
+STEPS = ("audit_network", "email_log", "bank_payers", "notifications", "tokens")
 
 
 def _days(name: str) -> int:
@@ -58,6 +60,16 @@ def _email_log(now, dry_run: bool) -> int:
     if dry_run:
         return rows.count()
     return rows.update(recipient="", error_message="")
+
+
+def _bank_payers(now, dry_run: bool) -> int:
+    days = _days("PRIVACY_BANK_PAYER_RETENTION_DAYS")
+    if not days:
+        return 0
+    rows = BankTransaction.objects.filter(created_at__lt=now - timedelta(days=days)).exclude(
+        debtor_name="", remittance=""
+    )
+    return rows.count() if dry_run else rows.update(debtor_name="", remittance="")
 
 
 def _notifications(now, dry_run: bool) -> int:
@@ -115,10 +127,11 @@ def sweep(*, dry_run: bool = False, source: str = AuditEventSource.CELERY) -> di
         "dry_run": dry_run,
         "audit_network": _audit_network(now, dry_run),
         "email_log": _email_log(now, dry_run),
+        "bank_payers": _bank_payers(now, dry_run),
         "notifications": _notifications(now, dry_run),
         "tokens": tokens,
     }
-    report["total"] = report["audit_network"] + report["email_log"] + report["notifications"] + sum(tokens.values())
+    report["total"] = sum(report[step] for step in STEPS if step != "tokens") + sum(tokens.values())
 
     if report["total"] and not dry_run:
         record_audit_event(

@@ -42,6 +42,12 @@ gleichen Teilen auf die Teilnehmer (Standard) oder nach Zuteilungsgewicht. Siehe
 Ein Messpunkt, der sowohl Verbrauch als auch Produktion (Einspeisung) misst. Üblich bei Haushalten
 mit eigener Solaranlage an einem Zähler.
 
+## C
+
+**camt.054**
+Detailanzeige der Bank zu eingegangenen Zahlungen, als XML-Datei im E-Banking erhältlich.
+Siehe [Zahlungen von der Bank importieren](09-invoice-management.md#zahlungen-von-der-bank-importieren).
+
 ## D
 
 **Datenqualität**

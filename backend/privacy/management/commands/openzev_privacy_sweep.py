@@ -16,6 +16,7 @@ from privacy import sweep
 LABELS = (
     ("audit_network", "audit events with IP address / user agent blanked"),
     ("email_log", "invoice email logs with recipient blanked"),
+    ("bank_payers", "bank payments with payer name and text blanked"),
 )
 TOKEN_LABELS = {
     "email_verification": "email verification tokens",

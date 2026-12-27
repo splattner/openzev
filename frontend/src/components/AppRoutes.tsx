@@ -252,6 +252,14 @@ const appRoutes = (
             }
           />
           <Route
+            path="billing/payments"
+            element={
+              <ProtectedRoute allowedRoles={ZEV_SCOPE}>
+                <BillingHubPage tab="payments" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="billing/emails"
             element={
               <ProtectedRoute allowedRoles={ZEV_SCOPE}>

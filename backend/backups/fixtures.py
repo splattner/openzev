@@ -21,7 +21,9 @@ from django.utils import timezone
 from accounts.models import FeatureFlag, OAuthProvider, UserRole, VatRate
 from audit.models import AuditActionCategory, AuditEvent
 from audit.services import record_audit_event
-from invoices.models import Charge, ChargeAllocation, ContractIssue, EmailLog, Invoice, InvoiceAccessToken
+from invoices.models import (
+    BankImport, BankTransaction, Charge, ChargeAllocation, ContractIssue, EmailLog, Invoice, InvoiceAccessToken,
+)
 from metering.models import ImportLog, SupplementaryReading, SupplementarySource
 from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
 from testing.helpers import make_user
@@ -51,6 +53,9 @@ def build_world() -> World:
 
     alpha = build_populated_zev(owner, name="Alpha", meter_prefix="ALPHA")
     beta = build_populated_zev(owner, name="Beta", meter_prefix="BETA")
+    BankTransaction.objects.filter(zev=beta).update(dedupe_key="f" * 64)
+    beta.itemised_bank_entries.update(entry_key="1" * 64, detail_key="f" * 64)
+    alpha.bank_payment_references.create(dedupe_key="c" * 64)
     owner.preferred_zev = alpha
     owner.save()
 
@@ -96,6 +101,19 @@ def build_world() -> World:
     )
     charge.participants.set([alice])
     ImportLog.objects.create(zev=alpha, imported_by=owner, source="csv", filename="alpha.csv", rows_total=3)
+    bank_import = BankImport.objects.create(
+        zev=alpha, file_name="camt.xml", file_sha256="c" * 64, created_by=owner,
+    )
+    BankTransaction.objects.filter(zev=alpha).update(bank_import=bank_import)
+    # A reversal points at the credit it took back: a link within the table.
+    returned, reversal = (
+        BankTransaction.objects.create(
+            zev=alpha, bank_import=bank_import, dedupe_key=key * 64, amount=Decimal("9.00"), currency="CHF",
+            is_reversal=reverses, booked_on=date(2026, 3, 3), status=status, resolved_by=owner,
+        )
+        for key, reverses, status in (("d", False, "reversed"), ("e", True, "booked"))
+    )
+    BankTransaction.objects.filter(pk=reversal.pk).update(reverses=returned)
     ContractIssue.objects.create(
         zev=alpha, participant=alice, version=1, document_number="C-ALPHA-1", language="de",
         context_hash="a" * 64, pdf=b"%PDF-contract-bytes", issued_by=owner,
