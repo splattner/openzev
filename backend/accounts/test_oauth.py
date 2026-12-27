@@ -112,7 +112,7 @@ class OAuthEndpointSafetyTests(SimpleTestCase):
         from .views_oauth import _exchange_code_for_tokens, _fetch_user_info
 
         if endpoint == "token_url":
-            return _exchange_code_for_tokens(self.provider, "code", "https://app.example/callback", "v" * 43)
+            return _exchange_code_for_tokens(self.provider, "code", "v" * 43)
         return _fetch_user_info(self.provider, "access-token")
 
     @override_settings(DEBUG=False, OAUTH_ALLOW_PRIVATE_HOSTS=False)
@@ -423,16 +423,25 @@ class OAuthPkceTests(OAuthTestCase):
                 record, = logs.records
                 self.assertIsNone(record.exc_info)
                 self.assertEqual(record.exception_class, urllib.error.HTTPError)
-                for output in (logs.output, SafeFormatter("json").format(record), list(AuditEvent.objects.values())):
+                line = SafeFormatter("json").format(record)
+                document = json.loads(line)
+                self.assertEqual(document["error"]["code"], "oauth_token_request")
+                self.assertEqual(document["http"]["response"]["status_code"], 400)
+                for output in (logs.output, line, list(AuditEvent.objects.values())):
                     self.assertNotIn(verifier, str(output))
 
     def test_token_error_even_with_an_access_token_stops_before_userinfo(self):
         _, params = self.initiate()
-        with patch("accounts.views_oauth._open_oauth_json", return_value={
-            "error": "invalid_grant", "access_token": "unexpected",
-        }) as provider:
+        with (
+            patch("accounts.views_oauth._open_oauth_json", return_value={
+                "error": "invalid_grant", "access_token": "unexpected",
+            }) as provider,
+            self.assertLogs("accounts.views_oauth", level="ERROR") as logs,
+        ):
             result = self.callback(state=params["state"][0], code="rejected")
         provider.assert_called_once()
+        line = SafeFormatter("json").format(logs.records[0])
+        self.assertEqual(json.loads(line)["error"]["code"], "oauth_token_response")
         self.assertEqual(result.url, f"{FRONTEND}/login?oauth_error=token_exchange_failed")
         self.assertFalse(OAuthState.objects.exists())
         self.assertFalse(User.objects.exists())
@@ -462,6 +471,9 @@ class OAuthPkceTests(OAuthTestCase):
                 exchange.assert_not_called()
                 self.assertFalse(OAuthState.objects.exists())
                 self.provider.save()
+        self.assertTrue(AuditEvent.objects.filter(
+            action_type="oauth.login_failed", metadata_json__reason="provider_disabled",
+        ).exists())
 
     @patch("accounts.views_oauth._open_oauth_json")
     def test_expired_or_rekeyed_transaction_never_reconstructs_a_verifier(self, provider):
@@ -782,11 +794,17 @@ class CallbackGuardTests(OAuthTestCase):
             self.assertEqual(account.user.last_name, info["family_name"] or "")
 
     def test_non_object_token_and_userinfo_responses_are_controlled_errors(self):
-        for payloads in (([],), ({"access_token": "t"}, [])):
+        for payloads, stage in (
+            (([],), "oauth_token_request"),
+            (({"access_token": "t"}, []), "oauth_userinfo"),
+        ):
             self.start_state()
-            with self.subTest(payloads=payloads), fake_provider_http(*payloads):
+            with self.subTest(payloads=payloads), fake_provider_http(*payloads), self.assertLogs(
+                "accounts.views_oauth", level="ERROR",
+            ) as logs:
                 response = self.callback(code="c", state="state-token")
             self.assertEqual(response.url, f"{FRONTEND}/login?oauth_error=token_exchange_failed")
+            self.assertEqual(json.loads(SafeFormatter("json").format(logs.records[0]))["error"]["code"], stage)
         self.assertFalse(SocialAccount.objects.exists())
 
     def test_provider_error_never_reaches_the_redirect_target(self):
@@ -1409,12 +1427,29 @@ class ProviderConfigAuditTests(OAuthTestCase):
         self.assertNotIn("new-secret", json.dumps(event.changes_json))
         self.assertNotIn("new-secret", json.dumps(event.metadata_json))
 
+    def test_token_url_rejects_a_configured_verifier_on_create_and_update(self):
+        token_url = "https://idp.example/token?tenant=one&code%5Fverifier=static-value"
+        for response in (
+            self.client.post(PROVIDERS_CONFIG, self._payload(token_url=token_url), format="json"),
+            self.client.patch(
+                f"{PROVIDERS_CONFIG}{self.provider.pk}/", {"token_url": token_url.replace("code", "Code")}, format="json",
+            ),
+        ):
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.data["code"], "oauth_static_verifier")
+            self.assertEqual(response.data["token_url"], [response.data["detail"]])
+            self.assertIn("code_verifier", response.data["detail"])
+            self.assertNotIn("static-value", str(response.data).lower())
+        self.assertFalse(AuditEvent.objects.filter(action_type__startswith="oauth_provider.").exists())
+        self.assertEqual(OAuthProvider.objects.get().token_url, self.provider.token_url)
+
     def test_repointing_the_token_url_shows_before_and_after(self):
         url = f"{PROVIDERS_CONFIG}{self.provider.pk}/"
 
         resp = self.client.patch(url, {"token_url": "https://attacker.example/token"}, format="json")
 
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data["redirect_url"], self.provider.redirect_url)
         event = AuditEvent.objects.get(action_type="oauth_provider.update")
         self.assertEqual(
             event.changes_json["token_url"],
@@ -1565,6 +1600,17 @@ class OAuthFlowAuditTests(OAuthTestCase):
 
         self.assertEqual(self._event("oauth.login_failed").metadata_json["reason"],
                          "token_exchange_failed")
+
+    def test_only_a_bound_invalid_request_is_audited_without_provider_text(self):
+        self.start_state()
+        params = {"state": "state-token", "error": "invalid_request", "error_description": "private data"}
+        self.callback(error="invalid_request", state="wrong")
+        self.assertFalse(AuditEvent.objects.exists())
+        self.callback(**params)
+        self.callback(**params)
+        event = self._event("oauth.login_failed")
+        self.assertEqual(event.metadata_json["reason"], "provider_invalid_request")
+        self.assertNotIn("private data", str(event.metadata_json))
 
     def test_normal_user_cancellation_is_not_audited(self):
         """Declining consent at the provider, and bare GETs from crawlers, are

@@ -6333,6 +6333,7 @@ export const en = {
         fieldClientSecretHint: 'A secret is configured for this provider; leave blank to keep it.',
         fieldAuthorizationUrl: 'Authorization URL',
         fieldTokenUrl: 'Token URL',
+        staticVerifier: 'Remove code_verifier from the token URL.',
         fieldUserinfoUrl: 'Userinfo URL',
         fieldRedirectUrl: 'Redirect URL',
         fieldRedirectUrlHint: 'Optional. Leave empty to auto-generate from FRONTEND_URL and provider slug.',

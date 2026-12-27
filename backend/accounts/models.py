@@ -3,7 +3,7 @@ import re
 import uuid
 from collections.abc import Callable
 from datetime import date, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from asgiref.sync import sync_to_async
 
@@ -755,6 +755,10 @@ class FeatureFlag(models.Model):
         if row is None or row["follows_default"]:
             return cls.default_for(name)
         return row["enabled"]
+
+
+def oauth_url_has_verifier(url: str) -> bool:
+    return any(key.lower() == "code_verifier" for key in parse_qs(urlsplit(url).query, keep_blank_values=True))
 
 
 class OAuthProvider(models.Model):

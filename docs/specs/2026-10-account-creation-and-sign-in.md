@@ -199,7 +199,8 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
   of an ordered list containing state, raw cookie, provider PK, name, client ID,
   authorization URL, token URL, userinfo URL and redirect URL. The callback looks up
   state by token and provider slug, checks the binding in constant time using the
-  presented cookie and current provider fields, and refuses disabled providers.
+  presented cookie and current provider fields, and refuses disabled providers
+  with `invalid_state` (audit reason `provider_disabled`).
 - **S256 PKCE:** Derive the 43-character verifier with the same HMAC function and
   encoding over the entire versioned binding, using the separate salt
   `accounts.oauth.pkce.v1`. The authorization URL adds
@@ -224,7 +225,9 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
   Only the callback that deleted it can proceed. Check the ten-minute expiry after the
   delete, then verify the binding and provider before deriving the verifier again.
   A refused exchange consumes the attempt. Provider errors and missing-code callbacks discard a state
-  only when the browser binding matches; uncorrelated errors leave pending states untouched.
+  only when the browser binding matches. A bound, unexpired `invalid_request`
+  refusal records `oauth.login_failed` with reason `provider_invalid_request`.
+  Consent cancellation and uncorrelated errors are not audited.
 - **Provider requests** use separate DNS checks for token and userinfo. Each
   connects directly to a checked address with the original HTTP Host and TLS
   hostname. Both refuse redirects and require HTTPS outside `DEBUG`.
@@ -235,7 +238,8 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
 - **No downgrade:** An HTTP failure or a token response containing `error`, even
   alongside an access token, stops before userinfo or account writes and redirects
   with `token_exchange_failed`. Never retry without S256. Log a fixed event and
-  exception class or proxy reason, without the exception text, body or traceback.
+  [failure stage, exception class and HTTP status when available](2026-09-observability-logging-and-metrics.md) or proxy reason,
+  without the exception text, body or traceback.
   The frontend's separate 60-second exchange code and API response shapes are unchanged.
 
 Browser binding prevents login CSRF: a copied callback URL must not sign another browser

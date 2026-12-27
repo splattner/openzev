@@ -188,18 +188,15 @@ Configure external OAuth login providers in **Platform → Settings → OAuth**:
 - **Scope** — Space-separated OIDC scopes (default `openid email profile`)
 - **Enabled** — Toggle to activate or deactivate the provider
 
-**Check PKCE support before enabling or upgrading a provider.** Sign-in and
-account linking both use `S256`. Check the provider's documentation or look
-for `S256` in its `code_challenge_methods_supported` metadata. Require the
-provider to enforce it for this client. A successful sign-in alone cannot
-confirm enforcement because some providers ignore unknown parameters.
-Leave PKCE parameters out of the endpoint URLs. openZEV generates them for
-each attempt and never retries with `plain` or without PKCE.
+**Before upgrading**, check the provider’s documentation for `S256` PKCE support
+for sign-in and account linking. The provider must check the verifier when
+openZEV sends a challenge. A successful sign-in alone cannot confirm this.
 
-Update all backend replicas together and keep their `SECRET_KEY` identical.
-Restart any sign-in or account linking interrupted by the upgrade. A rollback
-to a version without PKCE can block OAuth sign-in if the provider requires it.
-Keep a working alternative administrator login.
+Pause OAuth and update all backend replicas together using the same `SECRET_KEY`.
+Remove any `code_verifier` from token URLs in the **updated** console. Only then
+enable a policy requiring PKCE for this client, if available, and resume OAuth.
+Restart interrupted attempts. A rollback to a version without PKCE can block
+sign-in while the policy is active. See [Helm upgrades](https://github.com/splattner/openzev/blob/main/charts/openzev/README.md#oauth-upgrades).
 
 New accounts and email-based account matching require the provider to return
 `email_verified: true` by default. **Allow missing email-verification

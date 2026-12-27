@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLocation } from 'react-router-dom'
 import type { QueryClient } from '@tanstack/react-query'
 import { AdminSystemSettingsPage } from '../src/pages/AdminSystemSettingsPage'
-import { updateAppSettings } from '../src/lib/api/auth'
+import { createOAuthProviderConfig, updateAppSettings } from '../src/lib/api/auth'
 import { renderWithDataRouter, setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
@@ -116,6 +116,25 @@ describe('system settings tab strip', () => {
         const invalid = await render('/admin/system-settings?tab=bogus')
         expect(tab(invalid, 'regional').hasAttribute('data-active')).toBe(true)
         expect(activePanel(invalid).textContent).toContain('adminSystemSettings.regional.title')
+    })
+
+    it('focuses the token URL and clears its localized verifier error on edit', async () => {
+        const container = await render('/admin/system-settings?tab=oauth')
+        const add = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'adminOAuth.addProvider')!
+        await act(async () => add.click())
+        const input = container.querySelector<HTMLInputElement>('[name="token_url"]')!
+        vi.mocked(createOAuthProviderConfig).mockRejectedValueOnce({
+            isAxiosError: true, response: { data: { code: 'oauth_static_verifier', detail: 'Server fallback' } },
+        })
+        await act(async () => setInputValue(input, 'https://idp.example/token?code_verifier=old'))
+        await act(async () => { input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+        await waitForCondition(() => document.activeElement === input, 'token URL focus')
+        expect(input.getAttribute('aria-invalid')).toBe('true')
+        expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('adminOAuth.staticVerifier')
+        expect(input.value).toContain('code_verifier=old')
+        await act(async () => setInputValue(input, 'https://idp.example/token'))
+        expect(input.getAttribute('aria-invalid')).toBe('false')
+        expect(input.hasAttribute('aria-describedby')).toBe(false)
     })
 
     it('opens the backup tab from its URL and renders its section', async () => {

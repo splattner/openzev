@@ -13,7 +13,7 @@ import re
 import secrets
 import urllib.error
 import urllib.request
-from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from django.conf import settings
 from django.core.validators import validate_email
@@ -49,6 +49,7 @@ from .models import (
     SocialAccount,
     User,
     UserRole,
+    oauth_url_has_verifier,
 )
 from .permissions import IsAdmin
 from .serializers import (
@@ -105,15 +106,7 @@ def _record_auth_event(request, *, action_type, summary, event_status=AuditEvent
 
 
 def _record_login_failure(request, provider_slug: str, reason: str) -> None:
-    """Record a callback that could not be resolved to a session.
-
-    Only failures that carry signal are recorded. A ``provider_error`` (the
-    user declined consent at the provider) and ``missing_params`` (a bare GET
-    at the callback URL, which any crawler produces) are normal traffic and
-    would drown the AUTH trail; everything else here means a replayed or forged
-    state, a misconfigured provider, or a provider returning an unusable
-    profile.
-    """
+    """Keep ordinary consent cancellations and bare callback requests out of the audit trail."""
     _record_auth_event(
         request,
         action_type="oauth.login_failed",
@@ -187,15 +180,15 @@ def _open_oauth_json(req: urllib.request.Request) -> dict:
 
 
 @sensitive_variables("code", "code_verifier", "body")
-def _exchange_code_for_tokens(provider: OAuthProvider, code: str, redirect_uri: str, code_verifier: str) -> dict:
+def _exchange_code_for_tokens(provider: OAuthProvider, code: str, code_verifier: str) -> dict:
     """Call the provider's token endpoint and return the parsed JSON response."""
-    if "code_verifier" in parse_qs(urlsplit(provider.token_url).query, keep_blank_values=True):
+    if oauth_url_has_verifier(provider.token_url):  # Includes providers saved before PKCE.
         raise ValueError("The token URL must not supply a code verifier.")
     body = urlencode({
         "grant_type": "authorization_code",
         "code": code,
         "code_verifier": code_verifier,
-        "redirect_uri": redirect_uri,
+        "redirect_uri": provider.redirect_url,
         "client_id": provider.client_id,
         "client_secret": provider.client_secret,
     }).encode()
@@ -431,7 +424,9 @@ def oauth_callback(request, provider_slug: str):
         ).first()
     if error or not code or not state_value:
         if state_obj is not None and _binding_problem(request, state_obj) is None:
-            state_obj.delete()
+            deleted, _ = state_obj.delete()
+            if deleted and error == "invalid_request" and state_obj.is_valid():
+                _record_login_failure(request, provider_slug, "provider_invalid_request")
         # Never reflect the provider-supplied error in the redirect (CWE-601).
         slug = "provider_error" if error else "missing_params"
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error={slug}")
@@ -454,7 +449,7 @@ def oauth_callback(request, provider_slug: str):
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=invalid_state")
 
     if not state_obj.provider.enabled:
-        _record_login_failure(request, provider_slug, "invalid_state")
+        _record_login_failure(request, provider_slug, "provider_disabled")
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=invalid_state")
 
     linking_user = state_obj.user
@@ -463,14 +458,16 @@ def oauth_callback(request, provider_slug: str):
     provider = state_obj.provider
 
     # Exchange authorisation code for tokens and fetch user profile
-    redirect_uri = provider.redirect_url
+    failure_stage = "oauth_token_request"
     try:
-        token_data = _exchange_code_for_tokens(provider, code, redirect_uri, _pkce_verifier(state_obj.binding))
+        token_data = _exchange_code_for_tokens(provider, code, _pkce_verifier(state_obj.binding))
+        failure_stage = "oauth_token_response"
         if "error" in token_data:
             raise ValueError("OAuth token request refused.")
         access_token = token_data.get("access_token")
         if not isinstance(access_token, str) or not access_token.strip():
             raise ValueError("OAuth access_token must be a nonempty string.")
+        failure_stage = "oauth_userinfo"
         user_info = _fetch_user_info(provider, access_token)
         provider_uid, email, first_name, last_name = _parse_user_info(user_info)
     except Exception as exc:
@@ -478,7 +475,10 @@ def oauth_callback(request, provider_slug: str):
             logger.error(Event.OAUTH_EXCHANGE_FAILED, extra={"error_code": "proxy_required"})
         else:
             # A provider or transport error can include the token request body.
-            logger.error(Event.OAUTH_EXCHANGE_FAILED, extra={"exception_class": type(exc)})
+            extra = {"exception_class": type(exc), "error_code": failure_stage}
+            if isinstance(exc, urllib.error.HTTPError):
+                extra["status"] = exc.code
+            logger.error(Event.OAUTH_EXCHANGE_FAILED, extra=extra)
         _record_login_failure(request, provider_slug, "token_exchange_failed")
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=token_exchange_failed")
 

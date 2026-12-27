@@ -4,13 +4,16 @@ from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.utils.text import slugify
 from rest_framework import serializers
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import APIException, AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from urllib.parse import urlparse
 from . import email_change, mfa
 from .initial_password import generate_temporary_password, validate_replacement
 from .jwt_utils import is_participant_link_session
-from .models import ApiKey, AppSettings, FeatureFlag, OAuthProvider, SocialAccount, TotpDevice, User, UserRole, VatRate, WebAuthnCredential
+from .models import (
+    ApiKey, AppSettings, FeatureFlag, OAuthProvider, SocialAccount, TotpDevice,
+    User, UserRole, VatRate, WebAuthnCredential, oauth_url_has_verifier,
+)
 from zev.models import Zev
 
 
@@ -426,6 +429,13 @@ class WebAuthnCredentialSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "aaguid", "transports", "created_at", "last_used_at"]
 
 
+class StaticOAuthVerifier(APIException):
+    status_code = 400
+    default_code = "oauth_static_verifier"
+    message = "Remove code_verifier from the token URL."
+    default_detail = {"code": default_code, "detail": message, "token_url": [message]}
+
+
 class OAuthProviderSerializer(serializers.ModelSerializer):
     """Admin CRUD serializer; ``client_secret`` is write-only and a blank
     value on update leaves the stored secret untouched."""
@@ -476,7 +486,10 @@ class OAuthProviderSerializer(serializers.ModelSerializer):
         return self._validate_endpoint_url(value, field="authorization_url")
 
     def validate_token_url(self, value):
-        return self._validate_endpoint_url(value, field="token_url", secure_required=True)
+        url = self._validate_endpoint_url(value, field="token_url", secure_required=True)
+        if oauth_url_has_verifier(url):
+            raise StaticOAuthVerifier()
+        return url
 
     def validate_userinfo_url(self, value):
         return self._validate_endpoint_url(value, field="userinfo_url", secure_required=True)
@@ -499,9 +512,9 @@ class OAuthProviderSerializer(serializers.ModelSerializer):
             attrs.pop("client_secret", None)
 
         provider_name = attrs.get("name") or getattr(self.instance, "name", "")
-        redirect_url = attrs.get("redirect_url")
-
-        if provider_name and (redirect_url is None or redirect_url == ""):
+        if self.partial and self.instance is not None and "redirect_url" not in attrs:
+            return attrs
+        if provider_name and not attrs.get("redirect_url"):
             attrs["redirect_url"] = self._build_default_redirect_url(provider_name)
 
         return attrs

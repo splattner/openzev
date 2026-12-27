@@ -6322,6 +6322,7 @@ export const de = {
         fieldClientSecretHint: 'Für diesen Anbieter ist ein Secret hinterlegt; leer lassen, um es beizubehalten.',
         fieldAuthorizationUrl: 'Autorisierungs-URL',
         fieldTokenUrl: 'Token-URL',
+        staticVerifier: 'Entfernen Sie code_verifier aus der Token-URL.',
         fieldUserinfoUrl: 'Userinfo-URL',
         fieldRedirectUrl: 'Redirect-URL',
         fieldRedirectUrlHint: 'Optional. Leer lassen, um die URL automatisch aus FRONTEND_URL und Anbieter-Slug zu erzeugen.',
