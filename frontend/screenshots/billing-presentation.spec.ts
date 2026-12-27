@@ -103,7 +103,7 @@ test('overview aligns period actions and describes links with the exact dates', 
   await page.reload()
   await card.getByText('Period details').click()
   await expect(card.getByRole('link')).toHaveCount(2)
-  await expect(card.getByRole('link', { name: 'Send invoices' })).toHaveAccessibleDescription(dates)
+  await expect(card.getByRole('link', { name: 'Delivery', exact: true })).toHaveAccessibleDescription(dates)
   const actions = page.locator('.overview-period-card > a.button')
   await expect(actions).toHaveCount(4)
   for (const [width, columns] of [[623, 1], [624, 2], [943, 2], [944, 3]]) {
