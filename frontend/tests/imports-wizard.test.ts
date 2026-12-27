@@ -1271,8 +1271,17 @@ describe('ImportsPage settings detection', () => {
         return container.querySelector(`input[placeholder="${placeholder}"]`) as HTMLInputElement
     }
 
+    function radios(legend: string): HTMLInputElement[] {
+        const group = Array.from(container.querySelectorAll('fieldset')).find((item) => item.querySelector(':scope > legend')?.textContent === legend)
+        return Array.from(group?.querySelectorAll<HTMLInputElement>('input[type=radio]') ?? [])
+    }
+
     function pickAndNext(...names: string[]) {
         openWizard()
+        pick(...names)
+    }
+
+    function pick(...names: string[]) {
         const field = container.querySelector('input[type=file]') as HTMLInputElement
         const picked = names.map((name) => new File(['x'], name, { type: 'text/csv' }))
         Object.defineProperty(field, 'files', { value: picked, configurable: true })
@@ -1304,7 +1313,7 @@ describe('ImportsPage settings detection', () => {
     it('shows the standard interval from preview and requires a fresh preview after an explicit choice', () => {
         detectResult = detected({ interval_minutes: null })
         pickAndNext('hourly.csv')
-        const intervals = Array.from(container.querySelectorAll<HTMLInputElement>('input[type=radio]'))
+        const intervals = radios('pages.imports.wizard.minutesPerInterval')
         expect(intervals.map((input) => input.value)).toEqual(['', '15', '30', '60'])
         const [auto, quarters, , hourly] = intervals
         expect(auto.checked).toBe(true)
@@ -1343,6 +1352,110 @@ describe('ImportsPage settings detection', () => {
         })
         loadPreview()
         expect(mutateCalls[0].vars).toMatchObject({ timestampTimezone: 'UTC' })
+    })
+
+    it('sends the timestamp position with the preview and the import, and shows the resulting interval', () => {
+        detectResult = detected()
+        pickAndNext('readings.csv')
+        const position = () => radios('pages.imports.wizard.timestampPosition')
+        expect(position().map((radio) => [radio.value, radio.checked])).toEqual([['start', true], ['end', false]])
+        loadPreview()
+        const row = { row: 2, meter_id: 'M1', metering_point_exists: true, timestamp: '01.02.2026 00:00', directions: ['in'] }
+        succeedPreview({
+            ...cleanPreview(), interval_minutes: 15, suggested_timestamp_position: 'end',
+            preview_rows: [{ ...row, interval_start: '2026-01-31T23:00:00+00:00' }],
+        })
+        expect(container.textContent).toContain('pages.imports.preview.suggestIntervalEnd')
+        expect(position()[0].checked).toBe(true)
+        expect(startButton().disabled).toBe(false)
+
+        act(() => position()[1].click())
+        expect(startButton().disabled).toBe(true)
+        loadPreview()
+        expect(mutateCalls[1].vars).toMatchObject({ timestampPosition: 'end' })
+        succeedPreview({
+            ...cleanPreview(), interval_minutes: 15, timestamp_position: 'end',
+            preview_rows: [
+                { ...row, interval_start: '2026-01-31T22:45:00+00:00' },
+                { ...row, row: 3, timestamp: 'x', interval_start: null },
+            ],
+        })
+        expect(container.textContent).not.toContain('pages.imports.preview.suggestInterval')
+        const preview = container.querySelector('.import-file-preview table')
+        expect(preview?.textContent).toContain('pages.imports.preview.interval')
+        expect(preview?.querySelector('tbody tr')?.textContent).toContain('–00:00')
+        act(() => startButton().click())
+        expect(mutateCalls[2].vars).toMatchObject({ timestampPosition: 'end' })
+    })
+
+    it('blocks an end-labelled import if the server ignores the position', () => {
+        detectResult = detected()
+        pickAndNext('readings.csv')
+        act(() => radios('pages.imports.wizard.timestampPosition')[1].click())
+        loadPreview()
+        succeedPreview(cleanPreview())
+        expect(container.textContent).toContain('pages.imports.messages.endUnsupported')
+        expect(startButton().disabled).toBe(true)
+    })
+
+    it('translates the midnight error and preserves the position on failed detection', () => {
+        detectResult = detected()
+        pickAndNext('readings.csv')
+        loadPreview()
+        succeedPreview({ ...cleanPreview(), errors: [{ row: 2, code: 'timestamp_requires_end', error: '24:00' }] })
+        expect(container.textContent).toContain('pages.imports.intervalErrors.timestamp_requires_end')
+        const end = () => radios('pages.imports.wizard.timestampPosition')[1]
+        act(() => end().click())
+        detectResult = null
+        act(() => buttons('pages.imports.detection.redetect')[0].click())
+        expect(end().checked).toBe(true)
+    })
+
+    it('keeps the timestamp position when retrying a failed file, but not for a new file', () => {
+        detectResult = detected()
+        pickAndNext('a.csv', 'b.csv')
+        const end = () => radios('pages.imports.wizard.timestampPosition')[1]
+        act(() => end().click())
+        loadPreview()
+        succeedPreview({ ...cleanPreview(), interval_minutes: 15, timestamp_position: 'end' })
+        act(() => startButton().click())
+        const { files } = mutateCalls[1].vars as { files: File[] }
+        act(() => {
+            mutationOptions[1].onSuccess([
+                { file: files[0], value: { id: 'l1', rows_imported: 1, rows_skipped: 0, errors: [] }, error: null },
+                { file: files[1], value: null, error: { response: { status: 400, data: { error: 'Boom' } } } },
+            ], mutateCalls[1].vars)
+        })
+        act(() => buttons('pages.imports.wizard.back')[0].click())
+        act(() => buttons('pages.imports.wizard.nextConfig')[0].click())
+        expect(detectCalls).toHaveLength(1)
+        expect(end().checked).toBe(true)
+
+        act(() => buttons('pages.imports.wizard.back')[0].click())
+        pick('c.csv')
+        expect(end().checked).toBe(false)
+    })
+
+    it('returns to interval start for a daily profile and for newly detected settings', () => {
+        detectResult = detected()
+        pickAndNext('readings.csv')
+        const end = () => radios('pages.imports.wizard.timestampPosition')[1]
+        act(() => end().click())
+        act(() => buttons('pages.imports.detection.redetect')[0].click())
+        expect(end().checked).toBe(false)
+
+        act(() => end().click())
+        const rowFormat = Array.from(container.querySelectorAll('select')).find((select) =>
+            Array.from(select.options).some((option) => option.value === 'daily_15min'),
+        ) as HTMLSelectElement
+        const choose = (value: string) => act(() => {
+            rowFormat.value = value
+            rowFormat.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        choose('daily_15min')
+        expect(end()).toBeUndefined()
+        choose('standard')
+        expect(end().checked).toBe(false)
     })
 
     it('applies a daily-profile detection with interval settings', () => {

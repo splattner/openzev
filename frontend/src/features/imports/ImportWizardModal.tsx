@@ -15,13 +15,14 @@ import { ChoiceFilter } from '../../components/ChoiceFilter'
 import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
 import {
-    MAX_UPLOAD_BYTES, READING_INTERVALS, hasMixedIntervals, importErrorText, intervalRejection, intervalsFor,
+    MAX_UPLOAD_BYTES, READING_INTERVALS, formatStoredInterval, hasMixedIntervals, importErrorText, intervalRejection, intervalsFor,
     type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview, type SelectedImportFile,
 } from './importUtils'
 import { SDAT_UPLOAD_ACCEPT } from './sdatOutcome'
 import { formatBytes } from '../../lib/numbers'
 import { CsvUnits, ConversionPreview } from './CsvUnits'
-import type { CsvFileUnits, ImportTimestampTimezone } from '../../types/api'
+import { useAppSettings } from '../../lib/appSettings'
+import type { CsvFileUnits, ImportTimestampPosition, ImportTimestampTimezone } from '../../types/api'
 import { Notice } from '../../components/Notice'
 
 /**
@@ -62,6 +63,7 @@ export interface ImportWizardModalProps {
     timestampFormat: string
     timestampFormatError: string | null
     timestampTimezone: ImportTimestampTimezone
+    timestampPosition: ImportTimestampPosition
     intervalMinutes: string
     intervalMinutesError: string | null
     valuesCount: string
@@ -91,6 +93,7 @@ export interface ImportWizardModalProps {
     onFormatProfileChange: (profile: FormatProfile) => void
     onTimestampFormatChange: (value: string) => void
     onTimestampTimezoneChange: (value: ImportTimestampTimezone) => void
+    onTimestampPositionChange: (value: ImportTimestampPosition) => void
     onIntervalMinutesChange: (value: string) => void
     onValuesCountChange: (value: string) => void
     onColumnMapChange: (patch: Partial<CsvColumnMap>) => void
@@ -165,14 +168,17 @@ function DetectionNotice({ detection, onRedetect }: { detection: DetectionState;
 
 function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boolean }) {
     const { t } = useTranslation()
+    const { settings } = useAppSettings()
     const { preview } = entry
     const interval = READING_INTERVALS.find(({ minutes }) => minutes === preview?.interval_minutes)
     const rows = preview?.preview_rows ?? []
+    const showsIntervals = rows.some((row) => row.interval_start !== undefined)
     const sorting = useTableSorting(rows, {
         row: row => row.row,
         meterId: row => row.meter_id,
         status: row => Number(row.metering_point_exists),
         timestamp: row => row.timestamp,
+        intervalStart: row => row.interval_start,
         direction: row => row.directions?.join(' '),
         existingData: row => row.existing_data == null ? null : Number(row.existing_data),
     })
@@ -195,17 +201,20 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                         <Notice tone="warning">{t('pages.imports.units.partialDay')}</Notice>
                     )}
                     {preview.interval_warning && (
-                        <p className="warning-banner">
+                        <Notice tone="warning">
                             {t('pages.imports.preview.intervalChanged', {
                                 meter: preview.interval_warning.meter_id,
                                 direction: formatDirections([preview.interval_warning.direction], t),
                             })}
-                        </p>
+                        </Notice>
+                    )}
+                    {preview.suggested_timestamp_position === 'end' && (
+                        <Notice tone="warning">{t('pages.imports.preview.suggestIntervalEnd')}</Notice>
                     )}
                     {!intervalRejection(preview.errors) && preview.summary.rows_skipped_existing > 0 && (
-                        <p className="warning-banner">
+                        <Notice tone="warning">
                             {t('pages.imports.preview.existingRowsSkipped', { count: preview.summary.rows_skipped_existing })}
-                        </p>
+                        </Notice>
                     )}
 
                     {preview.errors.length > 0 && (
@@ -229,6 +238,7 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                                         <SortableHeader {...sorting.header('meterId')}>{t('pages.imports.preview.meterId')}</SortableHeader>
                                         <SortableHeader {...sorting.header('status')}>{t('pages.imports.preview.status')}</SortableHeader>
                                         <SortableHeader {...sorting.header('timestamp')}>{t('pages.imports.preview.timestamp')}</SortableHeader>
+                                        {showsIntervals && <SortableHeader {...sorting.header('intervalStart')}>{t('pages.imports.preview.interval')}</SortableHeader>}
                                         <SortableHeader {...sorting.header('direction')}>{t('pages.imports.preview.direction')}</SortableHeader>
                                         <SortableHeader {...sorting.header('existingData')}>{t('pages.imports.preview.existingData')}</SortableHeader>
                                     </tr>
@@ -242,6 +252,7 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                                                 <CheckBadge label={row.metering_point_exists ? t('pages.imports.preview.exists') : t('pages.imports.preview.missing')} ok={row.metering_point_exists} />
                                             </td>
                                             <td>{row.timestamp ?? '-'}</td>
+                                            {showsIntervals && <td>{formatStoredInterval(row.interval_start, preview.interval_minutes, settings)}</td>}
                                             <td>{formatDirections(row.directions, t)}</td>
                                             <td>
                                                 {row.existing_data == null ? '-' : row.existing_data ? t('pages.imports.preview.yes') : t('pages.imports.preview.no')}
@@ -272,7 +283,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
     }, [props.files])
     const {
         step, source, files, fileErrors, hasHeader, delimiter, delimiterError,
-        formatProfile, timestampFormat, timestampFormatError, timestampTimezone, intervalMinutes,
+        formatProfile, timestampFormat, timestampFormatError, timestampTimezone, timestampPosition, intervalMinutes,
         intervalMinutesError, valuesCount, valuesCountError, overwriteExisting,
         columnMap, previews, detection, missingMeterIds, previewOutdated, previewLoading, missingMeteringPoints,
         scopedZevId, selectedZevName, canGoStep2, canStartImport,
@@ -518,16 +529,28 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                     <p className="form-section-header">{t('pages.imports.wizard.sections.options')}</p>
                                     <div className="actions-row actions-row-wrap actions-row-gap-lg import-wizard-options">
                                         {formatProfile === 'standard' && (
-                                            <ChoiceFilter
-                                                showLabel
-                                                label={t('pages.imports.wizard.minutesPerInterval')}
-                                                value={intervalMinutes}
-                                                onChange={props.onIntervalMinutesChange}
-                                                options={[
-                                                    { value: '', label: t('pages.imports.wizard.standardIntervalAuto') },
-                                                    ...intervalsFor(formatProfile).map(({ minutes, label }) => ({ value: String(minutes), label: t(label) })),
-                                                ]}
-                                            />
+                                            <>
+                                                <ChoiceFilter
+                                                    showLabel
+                                                    label={t('pages.imports.wizard.minutesPerInterval')}
+                                                    value={intervalMinutes}
+                                                    onChange={props.onIntervalMinutesChange}
+                                                    options={[
+                                                        { value: '', label: t('pages.imports.wizard.standardIntervalAuto') },
+                                                        ...intervalsFor(formatProfile).map(({ minutes, label }) => ({ value: String(minutes), label: t(label) })),
+                                                    ]}
+                                                />
+                                                <ChoiceFilter
+                                                    showLabel
+                                                    label={t('pages.imports.wizard.timestampPosition')}
+                                                    value={timestampPosition}
+                                                    onChange={props.onTimestampPositionChange}
+                                                    options={[
+                                                        { value: 'start', label: t('pages.imports.wizard.timestampPositionStart') },
+                                                        { value: 'end', label: t('pages.imports.wizard.timestampPositionEnd') },
+                                                    ]}
+                                                />
+                                            </>
                                         )}
                                         <label className="checkbox-row">
                                             <input

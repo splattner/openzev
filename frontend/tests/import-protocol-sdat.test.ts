@@ -291,6 +291,19 @@ describe('ImportProtocolModal structured SDAT-CH rendering', () => {
 })
 
 describe('ImportProtocolModal correction history', () => {
+    it('shows which edge of the interval CSV timestamps marked, when recorded', () => {
+        const label = 'pages.imports.protocol.timestampPosition'
+        for (const [position, value] of [['start', 'timestampPositionStart'], ['end', 'timestampPositionEnd']] as const) {
+            render(baseLog({ source: 'csv', timestamp_position: position }))
+            const term = Array.from(container.querySelectorAll('dt')).find((item) => item.textContent === label)
+            expect(term?.nextElementSibling?.textContent).toBe(`pages.imports.wizard.${value}`)
+        }
+        for (const position of ['', undefined] as const) {
+            render(baseLog({ source: 'csv', timestamp_position: position }))
+            expect(container.textContent).not.toContain(label)
+        }
+    })
+
     it('shares the pending detail request across a StrictMode remount', async () => {
         let resolve!: (value: ImportLog) => void
         heldApi.fetchImportLog.mockReturnValue(new Promise<ImportLog>(done => { resolve = done }))

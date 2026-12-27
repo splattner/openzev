@@ -150,6 +150,7 @@ Ordering: `["metering_point", "timestamp", "id"]`.
 | `reading_changes` | `JSONField` (default `[]`) | Committed billable-slot changes for invoice-impact consumers (written by SDAT-CH and CSV imports): `{metering_point, meter_id, timestamp, direction, kind: availability|value|metadata, old_energy, new_energy, old_resolution?, new_resolution?, promoted, source_document_id}` (CSV sets `promoted: false` and an empty `source_document_id`). Written in the same transaction as the readings — rolled-back imports record none |
 | `source_delivery` | `JSONField` (default `{}`) | SDAT-CH delivery identity: `{delivery_id, creation, status, reason, sender_id, sender_role, receiver_id, receiver_role}`. The inbox omits the four party fields |
 | `timestamp_timezone` | `CharField(40, blank)` (default `""`) | Zone offset-less timestamps were read in: `"Europe/Zurich"` or `"UTC"` for CSV (the import setting), `"Europe/Zurich"` for SDAT-CH. `""` marks imports from before ADR 0026, which read them as UTC — the batches `reanchor_readings` operates on (spec `2026-09-swiss-civil-time.md` §6.3). Migration `0006_importlog_timestamp_timezone` |
+| `timestamp_position` | `CharField(8, blank)` (default and database default `""`) | Which edge of its interval a standard CSV/Excel timestamp marked: `"start"` or `"end"` (§4.1.3). Also set on failed-attempt logs. `""` for daily profiles, SDAT-CH, ZEV transfer imports and logs from before the setting, which read timestamps as the start. Migration `0016_importlog_timestamp_position` |
 | `created_at` | `DateTimeField` (auto) | Import timestamp |
 
 Ordering: `["-created_at", "id"]` (matches `metering/models.py:ImportLog.Meta.ordering`).
@@ -204,6 +205,7 @@ is rejected with an explicit error asking for `.xlsx` or CSV.
 | `format_profile` | `standard` | `standard` or `daily_15min` |
 | `timestamp_format` | auto-detect | Python `strftime` format string |
 | `timestamp_timezone` | `Europe/Zurich` | Zone for offset-less timestamps and daily-profile dates: `Europe/Zurich` or `UTC`; anything else is a 400 |
+| `timestamp_position` | `start` | For `standard`, whether timestamps mark the `start` or the `end` of their interval (§4.1.3). Blank means `start`; anything else is a 400. Ignored by `daily_15min` |
 | `interval_minutes` | `15` | For `daily_15min`, intervals of `15`, `30`, `60`, and `1440` minutes store `15min`, `30min`, `hourly`, and `daily` respectively |
 | `standard_interval_minutes` | omitted | For `standard`, check an explicit `15`, `30` or `60` against the file instead of requiring automatic detection |
 | `values_count` | `96` | Number of interval columns per row in `daily_15min` profile |
@@ -342,7 +344,7 @@ Parse finite signed decimals, accepting decimal commas. Resolve direction and
 zero placeholders before rounding. Keep `interval_kwh` magnitudes unchanged.
 For `average_kw`, require an explicit interval (15, 30 or 60 minutes) and
 multiply each present magnitude by minutes / 60, including the last. Gaps add
-no duration. Standard timestamps denote interval starts. Daily totals accept
+no duration. Standard timestamps default to interval starts (§4.1.3). Daily totals accept
 only kWh. Round once to four decimals (ties to even), then enforce the stored kWh bound.
 SDAT-CH and supplementary imports retain their own unit rules.
 
@@ -396,7 +398,7 @@ direction metadata, timestamp convention, time zone and verified totals.
 
 #### 4.1.1 Declared zone and daylight saving (ADR 0026)
 
-`TimestampReader(timestamp_format, zone_name)` turns cells into instants.
+`TimestampReader(timestamp_format, zone_name, position="start")` turns cells into instants.
 `parse()` returns an aware UTC value or a naive wall clock.
 `resolve(parsed, series_key)` localizes a wall clock and tracks repeated autumn
 times in file order. `day_window()` returns a daily row's `DayWindow(day, start,
@@ -460,6 +462,42 @@ Interval refusals are file errors with `row: null`, `code`, English `error`,
 `meter_id`, direction when known and the Swiss day for storage conflicts.
 An upload of a file with interval errors and no token returns HTTP 201 with the log, all rows skipped, the file and
 row errors, and no reading changes or invoice impacts.
+
+#### 4.1.3 Timestamps at the interval end
+
+`MeterReading.timestamp` is always the interval start. With
+`timestamp_position=end`, each label is resolved by the rules of §4.1.1. After
+§4.1.2 has determined the interval, `_prepare_standard_rows` subtracts it in
+UTC. Stored-interval checks, duplicates, overwrite, `reading_changes`, invoice
+flags and the preview all use the start. Without a valid interval, nothing can
+be placed or written. SDAT-CH is unaffected.
+
+- **Clock changes.** Labels must show the Swiss clock time at which the interval
+  ends: `03:00` for the last one before the spring change, the second `02:00` for
+  the last of the first autumn hour. All 92 or 100 quarter-hours stay distinct.
+  Start label plus interval (spring `02:00`, first autumn `03:00`) is not
+  supported on these days. In spring a zero reading is skipped with a warning and a nonzero reading is an error. In autumn both
+  `03:00` rows mean 03:00 CET, so the second is a duplicate, or replaces the
+  first with overwrite.
+- **Autumn hour listed once.** Some sources merge both passes into one row per
+  label. The quarter-hours that start at 02:45 CEST and at 02:00, 02:15 and
+  02:30 CET then stay absent, so the interval must be selected (§4.1.2). openZEV
+  does not split the listed values.
+- **`24:00`** ends the named day. `TimestampReader.parse` and the format
+  detection normalize the clock after a date, including compact ISO `T2400`,
+  to midnight of the next day. Minutes, seconds and fractions must be zero.
+  The date and UTC offset are parsed unchanged. With `start` the row error
+  has code `timestamp_requires_end` and a translated message in the wizard and protocol.
+
+**Wrong choice.** openZEV never changes the position. With `start`, the preview
+returns `suggested_timestamp_position: "end"` if every series would cover whole
+days as ends, for example from 00:15 to 00:00. Each series must contain every
+distinct UTC instant at the resolved spacing between those boundaries.
+An offset on a resolved label suppresses the hint. The hint does not block the import.
+
+The daily profile needs no setting. Values map by position within the civil
+day, and `_matches_clock_sequence` accepts headings from `00:00` to `23:45` and
+from `00:15` to `00:00` or `24:00`.
 
 **Write modes:**
 
@@ -883,6 +921,7 @@ and, only when ready to import, `confirmation` to the common fields below.
       "metering_point_exists": true,
       "meter_type": "consumption",
       "timestamp": "2026-01-01T00:00:00+00:00",
+      "interval_start": "2026-01-01T00:00:00+00:00",
       "energy": "1.5000",
       "directions": ["in"]
     }
@@ -897,11 +936,13 @@ and, only when ready to import, `confirmation` to the common fields below.
   "missing_meter_ids": ["CH-MISSING-1", "CH-MISSING-2"],
   "errors": [],
   "timestamp_timezone": "Europe/Zurich",
+  "timestamp_position": "start",
   "rows_skipped_dst_gap": 0
 }
 ```
 
 - Top-level `interval_minutes` and the preview audit report the validated file interval or `null` when unresolved. Each file preview shows this interval next to the meter counts. Optional `interval_warning` identifies one destination with a different latest interval (§4.1.2).
+- For `standard`, `timestamp` is the value from the file and `interval_start` the instant the import stores, as ISO 8601. It is `null` for rows without a valid reading. With `timestamp_position=end` it is also `null` while the interval is unresolved, including after stored-interval conflicts. `timestamp_position` echoes the setting, `""` for `daily_15min`. The preview and upload audit events record it. Optional `suggested_timestamp_position` is described in §4.1.3.
 - `missing_meter_ids` is the sorted distinct missing set, capped at 50
   (truncated with +N). A meter appearing 30× counts as 1.
 
@@ -1740,6 +1781,7 @@ All import endpoints use `MultiPartParser` and `FormParser`.
 | `format_profile` | No | `standard` or `daily_15min` |
 | `timestamp_format` | No | Python strftime string |
 | `timestamp_timezone` | No | `Europe/Zurich` (default) or `UTC`; any other value → 400 `timestamp_timezone must be one of Europe/Zurich, UTC.` |
+| `timestamp_position` | No | `start` (default) or `end` for the standard profile (§4.1.3); any other value → 400 `timestamp_position must be one of start, end.` |
 | `interval_minutes` | No | Daily-profile interval in minutes (§4.1) |
 | `standard_interval_minutes` | No | Explicit standard interval, 15, 30 or 60 minutes (§4.1.2). Omit or leave blank for automatic detection |
 | `values_count` | No | Interval columns per row (default `96`) |
@@ -2005,6 +2047,7 @@ interface ImportLog {
   errors?: ImportError[]
   warnings?: Array<{ row?: number | null; warning: string }>  // SDAT-CH warnings carry no row
   timestamp_timezone?: 'Europe/Zurich' | 'UTC' | ''  // '' = imported before ADR 0026
+  timestamp_position?: 'start' | 'end' | ''  // '' = not a standard CSV import, or imported before the setting
   created_at: string
   result_status?: '' | SdatResultStatus  // '' = CSV/manual/legacy
   result_counts?: SdatResultCounts       // created/overwritten/held/promoted/duplicate/stale/excluded/rejected/quarantine_overwritten
@@ -2030,6 +2073,7 @@ interface ImportPreviewRow {
   metering_point_exists: boolean
   meter_type?: string | null
   timestamp?: string | null
+  interval_start?: string | null    // standard profile: stored interval start, null while unknown
   energy?: string | null
   existing_data?: boolean
   directions?: string[]             // reading directions this row would import ('in' / 'out')
@@ -2045,6 +2089,7 @@ interface ImportPreviewResult {
   total_kwh?: Record<'in' | 'out', string>
   change_kwh?: Record<'in' | 'out', string>
   interval_warning?: { meter_id: string; direction: 'in' | 'out' }
+  suggested_timestamp_position?: 'end'  // read as starts, but covers whole days only as ends (§4.1.3)
   interval_minutes: number | null
   rows_total: number
   preview_rows: ImportPreviewRow[]
@@ -2058,6 +2103,7 @@ interface ImportPreviewResult {
   missing_meter_ids: string[]         // sorted distinct missing IDs over the whole file, capped at 50
   errors: ImportError[]
   timestamp_timezone: 'Europe/Zurich' | 'UTC'
+  timestamp_position: 'start' | 'end' | ''  // '' for daily_15min
   rows_skipped_dst_gap: number        // zero-energy rows in the spring DST gap, skipped (not errors)
 }
 
@@ -2120,7 +2166,7 @@ toolbar holds filename and source filters, **New Import** and the quieter
 and shows `pages.imports.noRows`. Bulk deletion still uses the selected
 community and deletion interval independently of those table filters.
 A viewer can filter and open a protocol but gets neither write action.
-`ImportWizardModal` stays `xl`, with the six-column preview in its own
+`ImportWizardModal` stays `xl`, with the preview table (seven columns for standard files, six for daily profiles) in its own
 scrolling area ([sizing decision](2026-10-ui-patterns-and-component-catalog.md#64-pages-and-longer-workflows)).
 
 `ImportProtocolModal` renders SDAT-CH logs from the structured contract
@@ -2327,6 +2373,7 @@ and participant versus grant-based quality visibility.
 | `metering/test_import_logs.py::ImportLogDeletionTests` | §3.3/§5.7/§8.2: deletion/rollback plus list-payload identity (`zev_name`, `imported_by_display`, `batch_id` alongside the raw IDs); bulk delete without `zev_id` covers all visible ZEVs but never foreign ones; delete/bulk-delete audit events are ZEV-scoped (one per ZEV for bulk), hidden from other owners, and never scoped from an unowned `zev_id` |
 | `metering/test_import_logs.py::ImportLogCommitVisibilityTests` | §4.1 PostgreSQL concurrent uploads share one receipt. Independently approved overlapping writes invalidate the second preview. |
 | `metering/test_import_timezone.py::ImportTimezoneTests` (33) / `SdatTimestampTests` (2) | §4.1.1/§5.6 covers Swiss defaults, UTC, explicit offsets, repeated autumn readings by source series including changes of sign, spring gaps, half-hour ranges across both clock changes, invalid zones, civil-day existing checks, 92/96/100-slot days, and daily totals at the declared midnight. Fall-back cases exercise ordered headings, ambiguous widths, missing fields and Excel blanks. SDAT cases cover rejected offset-less timestamps and retained explicit offsets. |
+| `metering/test_import_interval_end.py::IntervalEndImportTests` (25) | §4.1.3: first 30 preview starts and all stored starts, month and year boundaries, DST and merged autumn hours, descending files with offsets, midnight parsing and rejection, Excel, gaps, overwrite, interval conflicts, whole-day hints, validation, audit, defaults and daily profiles |
 | `metering/test_reanchor_readings.py` (12) | §7 legacy data: `reanchor_readings` list, dry run, apply, idempotency, refusals (SDAT, collisions outside the selection, spring-gap readings with energy, invoiced periods without `--allow-invoiced`), adjacent batches planned together, audit event |
 
 ### Backend (`metering/test_reading_visibility.py`)
@@ -2452,8 +2499,8 @@ both streams stay locked until the transaction commits.
   1. **File format** groups row format, delimiter, date/time format and time zone above the header checkbox.
   2. **Column mapping** groups meter ID, date/timestamp, energy or first interval and optional direction. Daily profiles also show intervals per row and an interval selector before direction. On wide screens the four standard mappings share a row.
   3. **Source units** (`CsvUnits`) asks for a choice per file and offers overrides after preview for multiple series. Header hints never set the choice. Applying the first file’s unit to all files preserves explicit series overrides. Remapping keeps defaults and clears series overrides.
-  4. **Options** offers one-click standard interval choices (Automatic by default, 15 minutes, 30 minutes, 1 hour) using the shared `ChoiceFilter` next to overwrite. Changing layout preserves the daily interval, including a blank choice, and resets standard to automatic. The overwrite confirmation warns about irreversible changes and SDAT ownership.
-  5. **Preview** shows the validated interval, up to three conversion samples in Swiss time with UTC offset and both direction totals and changes. Display daily totals as one day, including on Swiss clock changes. Disable the wizard fieldset during upload. Changing the interval invalidates the preview. The wizard and protocol translate `pages.imports.intervalErrors.*` by code.
+  4. **Options** offers one-click standard interval choices (Automatic by default, 15 minutes, 30 minutes, 1 hour) using the shared `ChoiceFilter` next to overwrite. A second `ChoiceFilter`, **Timestamps mark**, chooses interval start (default) or end for standard files. Changing layout preserves the daily interval, including a blank choice, and resets the standard interval to automatic and the timestamp position to start. A new file selection and a successful **Detect again** reset both. Retrying failed files preserves the interval and timestamp position without rerunning detection. The overwrite confirmation warns about irreversible changes and SDAT ownership.
+  5. **Preview** shows the validated interval, up to three conversion samples in Swiss time with UTC offset and both direction totals and changes. Display daily totals as one day, including on Swiss clock changes. Disable the wizard fieldset during upload. Standard rows show the file's timestamp next to **Interval (Swiss time)**, the range the import stores (`formatStoredInterval`, covered by `frontend/tests/import-stored-interval.test.ts`). If either endpoint falls in the repeated autumn hour, both show UTC offsets. `suggested_timestamp_position` appears as a warning. In end mode each standard preview must echo `timestamp_position=end` or the wizard blocks upload. Changing the interval or timestamp position invalidates the preview. The wizard and protocol translate `pages.imports.intervalErrors.*` by code.
 - Settings detection (frontend side of §4.3.1): entering step 2 of a CSV import calls `detectCsvSettings` (`frontend/src/lib/api/metering.ts`) for the first selected file — once per selection, tracked by a signature of the selection, so moving back and forth never overwrites manual edits; SDAT-CH skips it. A detected result or one requiring an explicit interval is applied through `settingsFromDetection` (`importUtils.ts`): header, delimiter (a tab shown as the `\t` escape the field accepts), profile, timestamp format, interval, values count and the column map, with defaults for unmapped required columns and empty values for direction and the unused energy field when unmapped. For daily profiles, a null interval clears the selection and blocks preview even if another required mapping is missing. For standard files, a null interval enables automatic detection in preview. Applying settings clears previews. `DetectionState` drives a notice above the settings: loading (Load Preview disabled), done (info; warning naming `undetected` fields via the existing field labels), or failed (defaults kept, preview not blocked), each with a **Detect again** button that re-runs and overwrites edits; with several files the notice says the settings apply to all of them. Locale keys: `pages.imports.detection.*`. Covered by `imports-wizard.test.ts` (`ImportsPage settings detection`) and `api-metering.test.ts`.
 - Multi-file import uses one `SelectedImportFile` per file with a stable ID,
   file, unit settings and preview result. A new pick replaces the selection.

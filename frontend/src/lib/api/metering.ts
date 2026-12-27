@@ -10,6 +10,7 @@ import type {
   ImportDeletionResult,
   ImportLog,
   ImportPreviewResult,
+  ImportTimestampPosition,
   ImportTimestampTimezone,
   MeteringDashboardSummary,
   RawMeteringDailyRow,
@@ -85,6 +86,7 @@ export type PreviewCsvImportPayload = CsvFileUnits & {
   formatProfile?: 'standard' | 'daily_15min'
   timestampFormat?: string
   timestampTimezone?: ImportTimestampTimezone
+  timestampPosition?: ImportTimestampPosition
   intervalMinutes?: number
   valuesCount?: number
   overwriteExisting?: boolean
@@ -113,6 +115,7 @@ function meteringFileForm(payload: PreviewCsvImportPayload, source: UploadMeteri
   formData.append('format_profile', profile)
   if (payload.timestampFormat) formData.append('timestamp_format', payload.timestampFormat)
   if (payload.timestampTimezone) formData.append('timestamp_timezone', payload.timestampTimezone)
+  if (profile === 'standard' && payload.timestampPosition) formData.append('timestamp_position', payload.timestampPosition)
   if (payload.intervalMinutes != null) {
     formData.append(profile === 'standard' ? 'standard_interval_minutes' : 'interval_minutes', String(payload.intervalMinutes))
   }

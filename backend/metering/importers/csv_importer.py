@@ -14,8 +14,8 @@ import hashlib
 import io
 import re
 import zipfile
-from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from dataclasses import asdict, dataclass, field, replace
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from itertools import batched, pairwise
 from zoneinfo import ZoneInfo
@@ -92,6 +92,17 @@ class ImportFileError(ValueError):
 # export Swiss local time; UTC is for the few that export UTC without saying so.
 TIMESTAMP_TIMEZONES = {"Europe/Zurich": ZoneInfo("Europe/Zurich"), "UTC": timezone.utc}
 DEFAULT_TIMESTAMP_TIMEZONE = "Europe/Zurich"
+TIMESTAMP_POSITIONS = ("start", "end")
+# Match the hour after a full date, never a two-digit year or a UTC offset.
+_HOUR_24 = re.compile(
+    r"(?P<date>(?:\d{4}-?W\d{2}-?\d|\d{8}|\d{4}-\d{2}-\d{2}).|\d{1,4}[-./]\d{1,2}[-./]\d{1,4}[Tt ]+)"
+    r"24(?P<rest>.*)"
+)
+_MIDNIGHT_SUFFIX = re.compile(r"(?::00(?::00)?|00(?:00)?)?(?:[.,]0+)?(?:Z|[+-]\d{2}(?::?\d{2})?)?")
+
+
+class IntervalEndRequired(ValueError):
+    """A dated midnight label requires interval-end mode."""
 
 
 class NonexistentLocalTime(ValueError):
@@ -133,11 +144,16 @@ class TimestampReader:
     not exist at all and raises ``NonexistentLocalTime``.
 
     The repeated-hour rule keeps state, so resolve standard rows in file order.
+
+    With ``position="end"`` the result is the end of the interval. The caller
+    subtracts the interval once it is known.
     """
 
-    def __init__(self, timestamp_format=None, zone_name=DEFAULT_TIMESTAMP_TIMEZONE):
+    def __init__(self, timestamp_format=None, zone_name=DEFAULT_TIMESTAMP_TIMEZONE, position="start"):
         self.timestamp_format = timestamp_format
         self.zone = TIMESTAMP_TIMEZONES[zone_name]
+        self.marks_end = position == "end"
+        self.saw_offset = False
         self._occurrences: dict = {}
 
     @property
@@ -150,18 +166,37 @@ class TimestampReader:
             return raw_value.astimezone(timezone.utc) if raw_value.tzinfo else raw_value
         text = "" if raw_value is None else str(raw_value).strip()
         try:
-            if self.timestamp_format:
-                parsed = datetime.strptime(text, self.timestamp_format)
-            else:
-                parsed = _parse_flexible(text)
+            parsed, closes_day = self._parse_label(text)
+            if closes_day:
+                if parsed.time() != time.min:
+                    raise ValueError(text)
+                parsed += timedelta(days=1)
+            if parsed.tzinfo:
+                parsed = parsed.astimezone(timezone.utc)
         except (ValueError, TypeError, OverflowError):
             preview = text[:100] + ("…" if len(text) > 100 else "")
             raise ValueError(f"Invalid timestamp value '{preview}'.") from None
-        return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed
+        if closes_day and not self.marks_end:
+            raise IntervalEndRequired(f"Invalid timestamp value '{text[:100]}'. A time of 24:00 marks the end of an interval.")
+        return parsed
+
+    def _parse_label(self, text):
+        # An explicit format determines which digits are hours. strptime rejects hour 24.
+        if self.timestamp_format:
+            try:
+                return datetime.strptime(text, self.timestamp_format), False
+            except ValueError:
+                readable, closes_day = _without_2400(text)
+                if not closes_day:
+                    raise
+                return datetime.strptime(readable, self.timestamp_format), True
+        readable, closes_day = _without_2400(text)
+        return _parse_flexible(readable), closes_day
 
     def resolve(self, parsed, series_key=None):
         """The UTC instant for a value from ``parse``."""
         if parsed.tzinfo is not None:
+            self.saw_offset = True
             return parsed
         if not self.is_local:
             return parsed.replace(tzinfo=timezone.utc)
@@ -212,6 +247,18 @@ def _coerce_timestamp_timezone(value):
     if name not in TIMESTAMP_TIMEZONES:
         raise ImportFileError(f"timestamp_timezone must be one of {', '.join(TIMESTAMP_TIMEZONES)}.")
     return name
+
+
+def _coerce_timestamp_position(value, format_profile):
+    """Validate the interval edge that timestamps mark; daily profiles have none."""
+    if format_profile != "standard":
+        return ""
+    position = str(value).strip() if value is not None else ""
+    if not position:
+        return "start"
+    if position not in TIMESTAMP_POSITIONS:
+        raise ImportFileError(f"timestamp_position must be one of {', '.join(TIMESTAMP_POSITIONS)}.")
+    return position
 
 
 def _day_length_error(window, slots, provided):
@@ -465,10 +512,23 @@ def _cell(row, position):
 
 def _csv_error(row_number, meter_id, error):
     """Row error payload; meter_id is attached when the row names a meter."""
-    payload = {"row": row_number, "error": error}
+    payload = {"row": row_number, "error": str(error)}
+    if isinstance(error, IntervalEndRequired):
+        payload["code"] = "timestamp_requires_end"
     if meter_id is not None:
         payload["meter_id"] = meter_id
     return payload
+
+
+def _without_2400(text):
+    """Normalize only midnight. Leave the date and offset to the configured parser."""
+    match = _HOUR_24.fullmatch(text)
+    if not match:
+        return text, False
+    rest = match["rest"]
+    if not _MIDNIGHT_SUFFIX.fullmatch(rest):
+        raise ValueError(text)
+    return match["date"] + "00" + rest, True
 
 
 def _parse_flexible(text, *, dayfirst=False):
@@ -498,7 +558,7 @@ class StandardRow:
     direction: str | None = None
     energy: Decimal | None = None
     source_direction: str | None = None
-    error: str | DstGapSkip | None = None
+    error: str | IntervalEndRequired | DstGapSkip | None = None
 
 
 def _interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_key=None):
@@ -509,6 +569,8 @@ def _interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_ke
     try:
         parsed = reader.parse(raw_ts)
         energy_raw = csv_units.source_decimal(row[resolved_cols["energy_kwh"]])
+    except IntervalEndRequired as exc:
+        return StandardRow(error=exc)
     except (InvalidOperation, ValueError, TypeError, OverflowError) as exc:
         return StandardRow(error=str(exc))
     explicit_direction, error = _row_direction(row, resolved_cols)
@@ -529,6 +591,16 @@ def _interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_ke
     except OverflowError:
         return StandardRow(error="Timestamp is out of range.")
     return StandardRow(ts, direction, energy, source_direction)
+
+
+def _at_interval_start(reading, minutes):
+    """Shift a reading labelled with its interval end; unplaced while the interval is unknown."""
+    if reading.timestamp is None:
+        return reading
+    try:
+        return replace(reading, timestamp=reading.timestamp - timedelta(minutes=minutes) if minutes else None)
+    except OverflowError:
+        return StandardRow(error="Timestamp is out of range.")
 
 
 def _resolve_column(table, ref):
@@ -1153,9 +1225,23 @@ def _standard_interval_warning(slots, resolution):
     return None
 
 
-def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected, overwrite):
-    """Resolve DST in file order. Check spacing by source and storage by destination."""
+@dataclass(slots=True)
+class StandardRows:
+    rows: list[StandardRow | None]
+    slots: dict
+    minutes: int | None
+    error: dict | None
+    suggested_position: str | None = None
+
+
+def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected, overwrite, *, preview=False):
+    """Resolve DST in file order. Check spacing by source and storage by destination.
+
+    Slots group interval starts by meter and direction.
+    Only end labels need a second pass once the interval is known.
+    """
     streams, slots = {}, {}
+    points = [None] * len(table.rows) if reader.marks_end else None
     interpreted_rows = [None] * len(table.rows)
     for idx, row in enumerate(table.rows):
         meter_id, _ = _parse_meter_id(row[resolved_cols["meter_id"]])
@@ -1168,12 +1254,45 @@ def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected,
         interpreted_rows[idx] = reading
         if reading.timestamp is not None:
             streams.setdefault((meter_id, reading.source_direction), set()).add(reading.timestamp)
-            slots.setdefault((mp, reading.direction), set()).add(reading.timestamp)
+            if points is None:
+                slots.setdefault((mp, reading.direction), set()).add(reading.timestamp)
+            else:
+                points[idx] = mp
 
     minutes, error = _standard_interval(streams, selected)
+    if points is not None:
+        for idx, mp in enumerate(points):
+            if mp is None:
+                continue
+            reading = _at_interval_start(interpreted_rows[idx], minutes)
+            interpreted_rows[idx] = reading
+            if reading.timestamp is not None:
+                slots.setdefault((mp, reading.direction), set()).add(reading.timestamp)
+
     if minutes:
         error = _standard_overlap(slots, INTERVAL_RESOLUTIONS[minutes], selected is not None and overwrite)
-    return interpreted_rows, slots, minutes if not error else None, error
+    result = StandardRows(interpreted_rows, slots, None if error else minutes, error)
+    if preview and result.minutes:
+        result.suggested_position = _suggested_position(streams, timedelta(minutes=minutes), reader)
+    return result
+
+
+def _suggested_position(streams, interval, reader):
+    """``"end"`` if a file read as starts covers whole days only as ends: 00:15 to 00:00.
+
+    No hint for offsets: a UTC day of starts also runs from 01:00 to 00:00 Swiss time.
+    """
+    if not streams or reader.marks_end or reader.saw_offset:
+        return None
+
+    def is_midnight(instant):
+        return instant.astimezone(reader.zone).time() == time.min
+
+    for stream in streams.values():
+        start, end = min(stream) - interval, max(stream)
+        if end - start != len(stream) * interval or not is_midnight(start) or not is_midnight(end):
+            return None
+    return "end"
 
 
 def _prefetch_standard_existing(series):
@@ -1276,6 +1395,7 @@ class CsvOptions:
     values_count: int | str = 96
     overwrite_existing: bool | str = False
     timestamp_timezone: str | None = DEFAULT_TIMESTAMP_TIMEZONE
+    timestamp_position: str | None = "start"
     source_unit: str | None = None
     series_units: str | None = None
 
@@ -1289,6 +1409,7 @@ class CsvOptions:
             self.standard_interval_minutes = _coerce_standard_interval(self.standard_interval_minutes)
         self.values_count = _coerce_values_count(self.values_count)
         self.timestamp_timezone = _coerce_timestamp_timezone(self.timestamp_timezone)
+        self.timestamp_position = _coerce_timestamp_position(self.timestamp_position, self.format_profile)
 
 
 def _source_columns(table, resolved_cols, options, interval_minutes):
@@ -1332,6 +1453,7 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
             "missing_meter_ids": [],
             "errors": [{"row": None, "error": error} for error in config_errors],
             "timestamp_timezone": options.timestamp_timezone,
+            "timestamp_position": options.timestamp_position,
             "rows_skipped_dst_gap": 0,
         }, plan
 
@@ -1351,22 +1473,25 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
     missing_ids: set[str] = set()
     errors: list[dict] = []
     meter_pos = resolved_cols["meter_id"]
-    reader = TimestampReader(options.timestamp_format, options.timestamp_timezone)
-    interval_warning = None
+    reader = TimestampReader(options.timestamp_format, options.timestamp_timezone, options.timestamp_position)
+    interval_warning = suggested_position = None
     resolved_minutes = interval_minutes
     if is_daily:
         known = _prefetch_daily_existing(
             table, resolved_cols, meter_lookup, reader,
         )
     else:
-        interpreted_standard, series, resolved_minutes, interval_error = _prepare_standard_rows(
+        standard = _prepare_standard_rows(
             table, resolved_cols, meter_lookup, reader, options.standard_interval_minutes, options.overwrite_existing,
+            preview=not commit,
         )
-        if interval_error:
-            errors.append(interval_error)
+        resolved_minutes = standard.minutes
+        suggested_position = standard.suggested_position
+        if standard.error:
+            errors.append(standard.error)
         elif resolved_minutes and options.standard_interval_minutes is None:
-            interval_warning = _standard_interval_warning(series, INTERVAL_RESOLUTIONS[resolved_minutes])
-        known = _prefetch_standard_existing(series)
+            interval_warning = _standard_interval_warning(standard.slots, INTERVAL_RESOLUTIONS[resolved_minutes])
+        known = _prefetch_standard_existing(standard.slots)
     # Day-level index for the existing_data flag: any reading that day with an
     # overlapping direction warns, even when no exact slot collides (e.g. an
     # hourly 06:00 reading vs a midnight daily slot).
@@ -1390,6 +1515,7 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
         meter_id, meter_error = _parse_meter_id(row[meter_pos])
         mp = None
         window = None
+        interval_start = None
         row_directions: list = []
         slots = ()
         source_direction = None
@@ -1446,7 +1572,7 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
                     explicit, _ = _row_direction(row, resolved_cols)
                     source_direction = explicit if mp.meter_type == "bidirectional" else next(iter(source_directions), None)
         elif deep:
-            interpreted = interpreted_standard[idx]
+            interpreted = standard.rows[idx]
             if interpreted is None:
                 interpreted = _interpret_standard_row(
                     row,
@@ -1455,6 +1581,8 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
                     meter_type=None,
                     series_key=meter_id,
                 )
+                if reader.marks_end:
+                    interpreted = _at_interval_start(interpreted, resolved_minutes)
             ts, direction, row_error = interpreted.timestamp, interpreted.direction, interpreted.error
             if isinstance(row_error, DstGapSkip):
                 # Not an error: the import skips it with a warning.
@@ -1462,9 +1590,11 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
                 plan.gaps[row_error.day] = plan.gaps.get(row_error.day, 0) + 1
             elif row_error is not None:
                 add_error(errors, _csv_error(row_number, meter_id, row_error))
-            elif ts is not None:
+            elif direction is not None:
                 row_directions = [direction]
-                if mp is not None:
+                if ts is not None and (not reader.marks_end or resolved_minutes):
+                    interval_start = ts
+                if mp is not None and interval_start is not None:
                     slots = [(ts, direction, interpreted.energy)]
                     source_direction = interpreted.source_direction
         if slots:
@@ -1497,6 +1627,7 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
                     item["timestamp"] = window.day.isoformat()
                 item.update(interval_minutes=interval_minutes, values_count=options.values_count)
             else:
+                item["interval_start"] = interval_start.isoformat() if interval_start else None
                 raw_energy = row[resolved_cols["energy_kwh"]]
                 item["energy"] = None if _is_missing(raw_energy) else str(raw_energy)
             preview_rows.append(item)
@@ -1519,6 +1650,7 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
         "rows_total": len(table.rows),
         "interval_minutes": resolved_minutes,
         **({"interval_warning": interval_warning} if interval_warning else {}),
+        **({"suggested_timestamp_position": suggested_position} if suggested_position else {}),
         "preview_rows": preview_rows,
         "summary": {
             "existing_metering_points": len(existing_ids),
@@ -1532,6 +1664,7 @@ def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
         "missing_meter_ids": sorted(missing_ids)[:MAX_REPORTED_ERRORS],
         "errors": errors,
         "timestamp_timezone": options.timestamp_timezone,
+        "timestamp_position": options.timestamp_position,
         "rows_skipped_dst_gap": dst_gap_skipped,
     }
     if not commit and not errors and not missing_ids:
@@ -1576,6 +1709,7 @@ def import_csv(file, user, *, zev, confirmation=None, **options):
         with transaction.atomic():
             preview, plan = _prepare_csv(file, user, zev, settings, commit=True, max_rows=0)
             log.timestamp_timezone = preview["timestamp_timezone"]
+            log.timestamp_position = preview["timestamp_position"]
             log.rows_total = preview["rows_total"]
             log.csv_decision = plan.decision
             key, state = csv_confirmation.verify_preview(confirmation, plan.digest)
@@ -1613,7 +1747,7 @@ def import_csv(file, user, *, zev, confirmation=None, **options):
         # Roll back all effects, then preserve the failed attempt separately.
         ImportLog.objects.create(
             batch_id=log.batch_id, zev=zev, imported_by=user, source=ImportSource.CSV,
-            filename=log.filename, timestamp_timezone=log.timestamp_timezone,
+            filename=log.filename, timestamp_timezone=log.timestamp_timezone, timestamp_position=log.timestamp_position,
             rows_total=log.rows_total, rows_skipped=log.rows_total, csv_decision={**log.csv_decision, "rejected": True},
             errors=[{"row": None, "error": f"Import failed: {exc}"}],
         )

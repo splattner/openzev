@@ -2175,6 +2175,9 @@ export interface PaginatedResponse<T> {
 /** Zone offset-less import timestamps are read in (ADR 0026). */
 export type ImportTimestampTimezone = 'Europe/Zurich' | 'UTC'
 
+/** Which edge of its interval a standard-profile timestamp marks. */
+export type ImportTimestampPosition = 'start' | 'end'
+
 export interface ImportError {
     row: number | null
     error: string
@@ -2221,6 +2224,8 @@ export interface ImportLog {
     warnings?: Array<{ row?: number | null; warning: string }>
     /** '' for batches imported before ADR 0026 (offset-less values read as UTC). */
     timestamp_timezone?: ImportTimestampTimezone | ''
+    /** '' for daily profiles, SDAT-CH and imports before the setting (read as the start). */
+    timestamp_position?: ImportTimestampPosition | ''
     created_at: string
     /** Machine-readable SDAT-CH outcome; blank for CSV/manual imports. */
     result_status?: '' | SdatResultStatus
@@ -2312,6 +2317,8 @@ export interface ImportPreviewRow {
     metering_point_exists: boolean
     meter_type?: string | null
     timestamp?: string | null
+    /** Standard profile: when the imported interval starts; null while it is unknown. */
+    interval_start?: string | null
     energy?: string | null
     existing_data?: boolean
     /** Reading directions this row would import ('in' / 'out'). */
@@ -2362,6 +2369,8 @@ export interface ImportPreviewResult {
     total_kwh?: Record<'in' | 'out', string>
     change_kwh?: Record<'in' | 'out', string>
     interval_warning?: { meter_id: string; direction: 'in' | 'out' }
+    /** Set when a file read as starts covers whole days only as ends. */
+    suggested_timestamp_position?: 'end'
     interval_minutes: number | null
     rows_total: number
     preview_rows: ImportPreviewRow[]
@@ -2375,6 +2384,7 @@ export interface ImportPreviewResult {
     missing_meter_ids: string[]
     errors: ImportError[]
     timestamp_timezone: ImportTimestampTimezone
+    timestamp_position: ImportTimestampPosition | ''
     /** Zero-energy rows at a time that does not exist in Swiss time (DST start); skipped, not errors. */
     rows_skipped_dst_gap: number
 }

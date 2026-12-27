@@ -24,6 +24,7 @@ from .csv_importer import (
     _check_timestamp_format,
     _is_missing,
     _read_table,
+    _without_2400,
 )
 
 MIN_DAILY_VALUES = 12
@@ -167,7 +168,10 @@ def _detect_timestamp_format(cells):
     samples = [cell for cell in cells if not _is_missing(cell)]
     if not samples or all(isinstance(cell, (datetime, date)) for cell in samples):
         return "", True
-    texts = [_text(cell) for cell in samples]
+    try:
+        texts = [_without_2400(_text(cell))[0] for cell in samples]
+    except ValueError:
+        return "", False
     if all(_ISO_RE.match(text) for text in texts):
         try:
             for text in texts:

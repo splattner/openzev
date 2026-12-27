@@ -68,6 +68,10 @@ series. Rows may be out of order except for the repeated autumn hour.
   Longer gaps must be whole multiples of that interval.
 - Import different intervals separately. For daily totals, use **Daily profile**
   with one value per day and **1 day**.
+- Some grid-operator portals label each value with the **end** of its interval:
+  a day then runs from 00:15 to 00:00 instead of 00:00 to 23:45. Set
+  **Timestamps mark** under **Options** to **Interval end** — see
+  [Timestamp Handling](#timestamp-handling).
 
 | Column | Required | Format | Example |
 | --- | --- | --- | --- |
@@ -104,7 +108,7 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
      Viewers can read protocols but cannot start or delete imports.
    - Select your CSV or Excel file — or several at once (Ctrl/Shift-click in the file dialog). Each file gets its own card with a **Remove** button
    - Click **Next: Configuration**. On a phone, scroll across the preview
-     table to see all six columns.
+     table to see all columns.
 
    All selected files are imported with the **same settings** (column mapping,
    date format, overwrite mode), so select files that share one layout. Each
@@ -144,6 +148,7 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
    - Check the sample source values, interval and converted energy. The totals show consumption and feed-in in the file. The change shows how much each total in openZEV will increase or decrease after skipping or replacing existing readings.
    - For daily power values without clock headings, a warning appears if the values cover only part of the day. Check the interval and number of columns. Continue only if the shorter profile is intentional.
    - Check **Interval** for each file against the original export. Automatic detection warns if the latest stored reading uses a different interval. A quarter-hour export missing three of every four readings looks hourly. If the interval is wrong, request a complete export.
+   - For standard files, compare **Date/Timestamp** from your file with **Interval (Swiss time)**, the period openZEV stores the value for.
    - Check **Metering point exists** per row; missing IDs are listed with copy/download actions and block **Start Import** until the meters exist.
    - Check **Direction**. Consumption meters accept `in`, production meters accept `out`, and bidirectional meters accept both.
      A nonzero mismatch rejects the entire row, including all daily intervals, and blocks **Start Import** for all selected files. Check the **Direction column** mapping and meter type, then reload the preview. openZEV skips all-zero rows in the wrong direction.
@@ -151,6 +156,7 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
    - Review **Errors**: parse failures and empty daily rows. Values above 99999999.9999 kWh are rejected: they cannot be stored. Partially duplicate daily rows show no error — the existing slots are skipped and missing ones are imported (gap-fill).
 
 5. **Review Import Options**
+   - **Timestamps mark** (standard files): see [Timestamp Handling](#timestamp-handling).
    - **Overwrite existing readings** for the same metering point + timestamp +
      direction (unchecked by default). When checked, re-importing replaces changed
      existing readings that match; when unchecked, existing readings are kept
@@ -404,11 +410,27 @@ time**. What matters on import is how a timestamp in your file is read:
 - A daily-profile row covers its Swiss calendar day: its first interval starts
   at 00:00 Swiss time.
 
+**Start or end of the interval.** openZEV stores each reading with the start of
+its interval. If a standard file uses the end, choose **Interval end** under
+**Timestamps mark**. For 15-minute readings, the value at `01.02.2026 00:00` then counts for 23:45–00:00 on
+31 January, so it belongs to January's bill. `31.01.2026 24:00` means the same.
+A wrong choice moves every value by one interval. The import protocol records the choice.
+
+To correct earlier imports, [delete all affected imports](#deleting-imports) first, then
+import the files again. An import that overwrote readings cannot be deleted.
+Overwrite updates only matching meters, timestamps and directions. After a correction,
+old readings can remain at gaps, direction changes and period boundaries. Importing
+the following period may leave these in place. Before billing, check both directions
+and adjacent periods against the source and resolve any discrepancies.
+
 **Daylight saving time** is handled for Swiss-time files:
 
 - On the last Sunday of **October**, 02:00–02:59 happens twice. When a file
   lists that hour twice for a meter, the first occurrence is read as summer
   time and the second as winter time — both are imported.
+  If a quarter-hour file lists it only once, set **Interval** to **15 minutes**.
+  Four quarter-hours then stay empty. The listed values may contain the energy
+  of both hours. Ask your grid operator.
 - On the last Sunday of **March**, 02:00–02:59 does not exist. Rows at those
   times with energy 0 are skipped with a warning in the import protocol; a row
   with energy there is reported as an error.

@@ -73,7 +73,7 @@
   flex: 1 1 100%;
 }
 
-@container (min-width: 43rem) {
+@container (min-width: 56rem) {
   .import-wizard-options > .choice-group + .checkbox-row {
     flex-basis: 0;
     /* Centre the first line on the interval buttons below the legend. */

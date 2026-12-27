@@ -171,6 +171,13 @@ export function ImportProtocolModal({ log, onClose, focusCorrections, correction
                                 {log.source === 'csv' && (
                                     <DetailRow label={t('pages.imports.protocol.timestampTimezone')}>{timestampTimezoneLabel(log.timestamp_timezone)}</DetailRow>
                                 )}
+                                {log.timestamp_position && (
+                                    <DetailRow label={t('pages.imports.protocol.timestampPosition')}>
+                                        {t(log.timestamp_position === 'end'
+                                            ? 'pages.imports.wizard.timestampPositionEnd'
+                                            : 'pages.imports.wizard.timestampPositionStart')}
+                                    </DetailRow>
+                                )}
                                 {hasDelivery && (
                                     <>
                                         <DetailRow label={t('pages.imports.protocol.delivery.deliveryId')}>{delivery.delivery_id}</DetailRow>

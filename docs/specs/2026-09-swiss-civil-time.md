@@ -245,7 +245,7 @@ value to prefill.
 against the keys of `TIMESTAMP_TIMEZONES = {"Europe/Zurich": ZoneInfo("Europe/Zurich"), "UTC": timezone.utc}`;
 an empty value means the default, anything else raises `ImportFileError`.
 
-All timestamp interpretation goes through one class, **`TimestampReader(timestamp_format, zone_name)`**:
+All timestamp interpretation goes through one class, **`TimestampReader(timestamp_format, zone_name, position="start")`**:
 
 | Member | Behaviour |
 |---|---|
@@ -261,7 +261,9 @@ sign-derived readings form one source series across both signs.
 always carry an offset.
 
 **Standard profile** (`_interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_key)`,
-shared by prefetch, preview and import; callers pass the meter id as `series_key`):
+shared by prefetch, preview and import; callers pass the meter id as `series_key`).
+For timestamps at the interval end, the interval is subtracted after these rules,
+see the [metering import spec](2026-03-metering-import-and-quality.md#413-timestamps-at-the-interval-end).
 
 1. A value with an offset is converted as written. `timestamp_timezone` is
    ignored.

@@ -1,6 +1,9 @@
 import type { BatchFileOutcome } from '../../lib/api/metering'
 import type { TFunction } from 'i18next'
-import type { CsvDetectResult, CsvFileUnits, CsvUnitHint, ImportError, ImportLog, ImportPreviewResult, ImportTimestampTimezone } from '../../types/api'
+import { formatDateTime } from '../../lib/appSettings'
+import { isRepeatedHour, zonedParts } from '../../lib/dates'
+import { formatMeteringOffset } from '../../lib/meteringLabels'
+import type { AppSettings, CsvDetectResult, CsvFileUnits, CsvUnitHint, ImportError, ImportLog, ImportPreviewResult, ImportTimestampPosition, ImportTimestampTimezone } from '../../types/api'
 
 export type CsvColumnMap = {
     meter_id: string
@@ -61,6 +64,7 @@ export function intervalRejection(errors?: ImportError[]) {
 
 export function importErrorText(error: ImportError, t: TFunction, { showMeter = true } = {}) {
     if (error.code?.startsWith('unit_')) return t(`pages.imports.units.${error.code}`, { defaultValue: error.error })
+    if (error.code === 'timestamp_requires_end') return t('pages.imports.intervalErrors.timestamp_requires_end', { defaultValue: error.error })
     if (!error.code?.startsWith('standard_interval_')) return error.error
     const direction = error.direction && t(error.direction === 'out' ? 'pages.imports.preview.directionOut' : 'pages.imports.preview.directionIn')
     const message = t(`pages.imports.intervalErrors.${error.code}`, { defaultValue: error.error })
@@ -138,6 +142,7 @@ export type PreviewStamp = {
     formatProfile: string
     timestampFormat: string
     timestampTimezone: ImportTimestampTimezone
+    timestampPosition: ImportTimestampPosition
     intervalMinutes: string
     valuesCount: string
     overwriteExisting: boolean
@@ -271,4 +276,19 @@ export function parsePositiveInt(raw: string): number | null {
     if (!/^\d+$/.test(raw.trim())) return null
     const value = parseInt(raw.trim(), 10)
     return Number.isSafeInteger(value) ? value : null
+}
+
+/** The interval a standard row is stored for, in Swiss time. */
+export function formatStoredInterval(start: string | null | undefined, minutes: number | null, settings: AppSettings): string {
+    if (!start) return '-'
+    const from = new Date(start)
+    if (isNaN(from.getTime())) return '-'
+    const end = minutes === null ? null : new Date(from.getTime() + minutes * 60_000)
+    const showOffsets = isRepeatedHour(from.getTime()) || (end && isRepeatedHour(end.getTime()))
+    const offset = (date: Date) => showOffsets ? `\u00a0${formatMeteringOffset(date)}` : ''
+    const first = formatDateTime(start, settings) + offset(from)
+    if (!end) return first
+    const parts = zonedParts(end)
+    const last = `${String(parts.hours).padStart(2, '0')}:${String(parts.minutes).padStart(2, '0')}`
+    return first + (showOffsets ? '\u00a0– ' : '–') + last + offset(end)
 }
