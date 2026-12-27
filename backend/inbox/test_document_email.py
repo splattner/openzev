@@ -49,7 +49,7 @@ class DocumentEmailBase(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             return self.client.post(
                 UPLOAD,
-                {"zev": str(self.zev.pk), "title": "House rules", "file": SimpleUploadedFile("r.pdf", b"%PDF-1.7\n"), **extra},
+                {"zev": str(self.zev.pk), "title": "House rules", "file": SimpleUploadedFile("r.pdf", PDF), **extra},
                 format="multipart",
             )
 

@@ -94,6 +94,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/DeliveryResult'
           description: Delivery created.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: ''
   /api/v1/inbox/documents/{id}/:
     get:
       operationId: inbox_documents_retrieve
@@ -3184,8 +3196,8 @@ components:
         file:
           type: string
           format: binary
-          description: PDF starting with `%PDF-`, within the server's upload size
-            limit.
+          description: Static .pdf within the upload limit, without encryption, forms
+            or attachments.
         audience:
           allOf:
           - $ref: '#/components/schemas/UploadAudience'
@@ -3203,6 +3215,59 @@ components:
       - file
       - title
       - zev
+    UploadError:
+      oneOf:
+      - type: object
+        description: A PDF rejection also carries a field error for older clients.
+        properties:
+          file:
+            type: array
+            items:
+              type: string
+          code:
+            type: string
+          detail:
+            type: string
+        required:
+        - code
+        - detail
+        - file
+      - type: object
+        minProperties: 1
+        additionalProperties: false
+        properties:
+          zev:
+            type: array
+            items:
+              type: string
+          title:
+            type: array
+            items:
+              type: string
+          file:
+            type: array
+            items:
+              type: string
+          audience:
+            type: array
+            items:
+              type: string
+          participant_ids:
+            oneOf:
+            - type: array
+              items:
+                type: string
+            - type: object
+              additionalProperties:
+                type: array
+                items:
+                  type: string
+          notify:
+            type: array
+            items:
+              type: string
+          detail:
+            type: string
     VatModeEnum:
       enum:
       - not_registered

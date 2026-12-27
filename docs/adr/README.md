@@ -72,6 +72,7 @@ This directory captures key architectural decisions for openZEV.
 - [0067: Bind OAuth authorization codes to one browser transaction with S256 PKCE](0067-oauth-s256-pkce.md)
 - [0069: Verify the client address across the trusted proxy chain](0069-trusted-proxy-chain.md)
 - [0070: Bind browser policy to the frontend build and cookie scope](0070-browser-policy.md)
+- [0072: Check operator PDFs locally before delivery](0072-check-operator-pdfs-before-delivery.md)
 - [0073: Limit password checks across sign-in aliases](0073-password-sign-in-limits.md)
 - [0074: Evaluate security alerts outside the application](0074-security-alerting.md)
 - [0075: Sign session JWTs with an independent key](0075-independent-jwt-signing.md)

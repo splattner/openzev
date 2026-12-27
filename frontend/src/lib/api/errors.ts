@@ -106,6 +106,14 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       if (typeof entry === 'number' && typeof field === 'string') return t('apiErrors.camtInvalidContent', { entry, field })
       return
     }
+    case 'inbox_pdf_invalid':
+      return t('inbox.upload.problem.invalid')
+    case 'inbox_pdf_blocked':
+      return t('inbox.upload.problem.blocked')
+    case 'inbox_pdf_too_large':
+      return t('inbox.upload.problem.serverLimit')
+    case 'inbox_check_unavailable':
+      return t('inbox.upload.problem.unavailable')
     case 'participant_csv_stale':
       return t('pages.participants.csv.stale')
     case 'participant_csv_invalid': {

@@ -34,6 +34,19 @@ def test_upload_requires_a_multipart_file_and_accepts_participant_ids():
     validator.validate({**upload, "audience": "selected", "participant_ids": [UUID]})
 
 
+def test_upload_errors_distinguish_field_messages_from_coded_pdf_rejections():
+    response = openapi_snapshot()["paths"][INBOX + "documents/"]["post"]["responses"]["400"]
+    validator = snapshot_validator(response["content"]["application/json"]["schema"])
+    validator.validate({"audience": ["No recipients."]})
+    validator.validate({"participant_ids": {"0": ["Invalid UUID."]}})
+    validator.validate({"file": ["Required."]})
+    rejection = {"code": "inbox_pdf_invalid", "detail": "Invalid PDF.", "file": ["Invalid PDF."]}
+    validator.validate(rejection)
+    assert not validator.is_valid({})
+    assert not validator.is_valid({"code": rejection["code"], "detail": rejection["detail"]})
+    assert not validator.is_valid({"code": rejection["code"], "file": rejection["file"]})
+
+
 @pytest.mark.parametrize(
     ("report", "required_fields"),
     [("annual-statement", {"year": 2026}), ("financial-summary", {"year": 2026}), ("tariff-overview", {})],

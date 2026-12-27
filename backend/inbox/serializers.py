@@ -1,6 +1,5 @@
 from decimal import Decimal
 
-from django.conf import settings
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -168,7 +167,7 @@ class UploadDocumentSerializer(serializers.Serializer):
     zev = serializers.UUIDField()
     title = serializers.CharField(max_length=200)
     file = serializers.FileField(
-        allow_empty_file=True, help_text="PDF starting with `%PDF-`, within the server's upload size limit.",
+        allow_empty_file=True, help_text="Static .pdf within the upload limit, without encryption, forms or attachments.",
     )
     audience = serializers.ChoiceField(choices=UPLOAD_AUDIENCES, default="all")
     participant_ids = serializers.ListField(
@@ -183,23 +182,18 @@ class UploadDocumentSerializer(serializers.Serializer):
             raise serializers.ValidationError("This field may not be blank.")
         return value
 
-    def validate_file(self, value):
-        limit = settings.INBOX_MAX_UPLOAD_BYTES
-        if value.size == 0:
-            raise serializers.ValidationError("The file is empty.")
-        if value.size > limit:
-            raise serializers.ValidationError(f"The file is larger than {limit // (1024 * 1024)} MiB.")
-        # The filename and MIME type come from the client. Check the file signature instead.
-        head = value.read(5)
-        value.seek(0)
-        if head != b"%PDF-":
-            raise serializers.ValidationError("Only PDF files can be delivered.")
-        return value
-
     def validate(self, attrs):
         if attrs["audience"] == "selected" and not attrs.get("participant_ids"):
             raise serializers.ValidationError({"participant_ids": ["Choose at least one participant."]})
         return attrs
+
+
+class UploadErrorSerializer(serializers.Serializer):
+    """A PDF rejection also carries a field error for older clients."""
+
+    file = serializers.ListField(child=serializers.CharField(), allow_empty=False)
+    code = serializers.CharField()
+    detail = serializers.CharField()
 
 
 class IssueSerializer(serializers.Serializer):

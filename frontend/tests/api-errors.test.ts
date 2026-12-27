@@ -136,6 +136,21 @@ it.each([
     expect(formatApiError(failed({ code: 'invalid_metering_alert_email', detail: 'Check your address.' }))).toBe(expected)
 })
 
+it.each([
+    ['en', 'static PDF', 'blocked', 'smaller', 'later'],
+    ['de', 'statisches PDF', 'blockiert', 'kleineres', 'später'],
+    ['fr', 'PDF statique', 'bloqué', 'plus petit', 'plus tard'],
+    ['it', 'PDF statico', 'bloccato', 'più piccolo', 'più tardi'],
+])('explains rejected documents and failed checks in %s', async (language, invalid, blocked, limit, unavailable) => {
+    await i18n.changeLanguage(language)
+    for (const [code, expected] of [
+        ['inbox_pdf_invalid', invalid], ['inbox_pdf_blocked', blocked],
+        ['inbox_pdf_too_large', limit], ['inbox_check_unavailable', unavailable],
+    ]) {
+        expect(formatApiError(failed({ code, detail: 'Fallback.' }))).toContain(expected)
+    }
+})
+
 it('uses JSON detail for unknown codes and reads legacy error messages', () => {
     const unknown = failed({ code: 'future_code', detail: 'Specific failure.' })
     expect(requestFailureMessage(unknown, i18n.t)).toBeUndefined()

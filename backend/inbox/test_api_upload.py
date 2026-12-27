@@ -1,19 +1,29 @@
 """Operator documents: upload, audience, withdrawal (SPEC-2026-11-participant-document-inbox §5.2)."""
 
 from datetime import date, timedelta
+import hashlib
+import socket
+import subprocess
+from unittest import mock
 
+from django.core import mail
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from pypdf.generic import DictionaryObject, NameObject
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
+from weasyprint import HTML
 
 from accounts.models import UserRole
 from audit.models import AuditEvent
 from inbox.models import DeliveredDocument, DocumentKind
-from inbox.test_helpers import PDF, deliver_operator_document
+from inbox.test_helpers import PDF, blank_pdf, deliver_operator_document, pdf_bytes
+from inbox.uploads import validated_upload
 from invoices.test_helpers import make_participant, make_zev
+from notifications.models import Notification
 from testing.helpers import authenticate, make_user
 from testing.openapi import validate_json_response
 from zev.models import Participant
@@ -112,29 +122,132 @@ class UploadTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("participant_ids", response.json())
+        validate_json_response(response)
+        for fields, key in (({"participant_ids": ["bad"]}, "participant_ids"), ({"audience": "unknown"}, "audience")):
+            with self.subTest(field=key):
+                response = self.post(**fields)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(key, response.json())
+                validate_json_response(response)
 
-    def test_upload_rejects_non_pdf_magic_bytes(self):
-        response = self.post(file=upload(b"MZ\x90\x00 not a pdf", "evil.pdf"))
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("file", response.json())
+    def assert_rejected(self, file, code="inbox_pdf_invalid", status=400):
+        with self.captureOnCommitCallbacks(execute=True), mock.patch("inbox.views.store_file") as store:
+            response = self.post(file=file, notify="true")
+        self.assertEqual(response.status_code, status, response.content)
+        validate_json_response(response)
+        self.assertEqual(response.json()["code"], code)
+        if status == 400:
+            self.assertEqual(response.json()["file"], [response.json()["detail"]])
+        self.assertNotIn("rules.pdf", response.json()["detail"])
+        store.assert_not_called()
         self.assertFalse(DeliveredDocument.objects.exists())
+        self.assertFalse(AuditEvent.objects.filter(action_type="inbox.document.delivered").exists())
+        self.assertFalse(Notification.objects.filter(type="document.delivered").exists())
+        self.assertEqual(mail.outbox, [])
+
+    def test_requires_pdf_extension_even_with_pdf_content_and_mime(self):
+        with mock.patch("inbox.uploads.subprocess.run") as parser:
+            for name in ("rules", "rules.pdf.txt", "rules.htm", ".pdf"):
+                with self.subTest(name=name):
+                    self.assert_rejected(upload(name=name))
+            parser.assert_not_called()
+
+    def test_rejects_invalid_structure_and_unsupported_version(self):
+        for body in (
+            b"Notice", b"%PDF-1.7\n%%EOF", PDF[:-10], PDF + b"extra", PDF.replace(b"%PDF-1.", b"%PDF-9."),
+            pdf_bytes(blank_pdf(0)), pdf_bytes(blank_pdf(501)),
+        ):
+            with self.subTest(length=len(body)):
+                self.assert_rejected(upload(body))
+
+    def test_rejects_encryption_even_with_an_empty_user_password(self):
+        for password in ("", "sample"):
+            writer = blank_pdf()
+            writer.encrypt(password, owner_password="owner", algorithm="AES-128")
+            self.assert_rejected(upload(pdf_bytes(writer)))
+
+    def test_rejects_forms_attachments_and_event_actions(self):
+        form = blank_pdf()
+        form.root_object[NameObject("/AcroForm")] = DictionaryObject()
+        attached = blank_pdf()
+        attached.add_attachment("note.txt", b"note")
+        events = blank_pdf(2)
+        events.pages[1][NameObject("/AA")] = DictionaryObject()
+        action = blank_pdf()
+        action.root_object[NameObject("/OpenAction")] = DictionaryObject({NameObject("/S"): NameObject("/JavaScript")})
+        for writer in (form, attached, events, action):
+            self.assert_rejected(upload(pdf_bytes(writer)))
+
+    @override_settings(FILE_UPLOAD_MAX_MEMORY_SIZE=1)
+    def test_accepts_a_compressed_multi_page_print_with_links_and_preserves_bytes(self):
+        body = HTML(string=(
+            '<h1>House rules</h1><a href="https://example.org/">Contact</a>'
+            '<p style="break-before: page">The terms /JavaScript and /Launch are text.</p>'
+        )).write_pdf()
+        with override_settings(INBOX_MAX_UPLOAD_BYTES=len(body)):
+            response = self.post(file=upload(body, "Notice.PDF", "application/octet-stream"))
+        self.assertEqual(response.status_code, 201, response.content)
+        row = DeliveredDocument.objects.get(participant=self.anna)
+        self.assertEqual(row.sha256, hashlib.sha256(body).hexdigest())
+        with row.open_file() as stored:
+            self.assertEqual(stored.read(), body)
+
+    @override_settings(INBOX_MAX_UPLOAD_BYTES=64)
+    def test_actual_read_is_bounded_even_if_size_is_wrong(self):
+        file = upload()
+        file.size = 64
+        with mock.patch.object(file, "read", wraps=file.read) as read, self.assertRaises(ValidationError):
+            validated_upload(file)
+        read.assert_called_once_with(65)
 
     @override_settings(INBOX_MAX_UPLOAD_BYTES=64)
     def test_upload_rejects_oversize(self):
-        response = self.post(file=upload(PDF + b"x" * 100))
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("file", response.json())
+        self.assert_rejected(upload(), "inbox_pdf_too_large")
 
     def test_upload_rejects_empty(self):
-        response = self.post(file=upload(b""))
+        self.assert_rejected(upload(b""))
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("file", response.json())
+    def test_checker_failures_block_storage(self):
+        with mock.patch("inbox.uploads.subprocess.run", side_effect=subprocess.TimeoutExpired("pdf", 6)):
+            self.assert_rejected(upload())
+        with mock.patch("inbox.uploads.subprocess.run", side_effect=OSError("unavailable")):
+            self.assert_rejected(upload(), "inbox_check_unavailable", 503)
+        with mock.patch("inbox.uploads.subprocess.run") as run:
+            run.return_value.returncode = -9
+            self.assert_rejected(upload())
+            self.assertEqual(run.call_args.kwargs["input"], PDF)
+            self.assertEqual(run.call_args.kwargs["env"], {})
+            self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
+            self.assertEqual(run.call_args.kwargs["timeout"], 6)
+            run.return_value.returncode = 1
+            self.assert_rejected(upload(), "inbox_check_unavailable", 503)
+
+    @override_settings(INBOX_CLAMD_SOCKET="/run/clamd.sock")
+    def test_optional_scanner_only_accepts_a_clean_local_scan(self):
+        with mock.patch("inbox.uploads.socket.socket") as connect:
+            scanner = connect.return_value.__enter__.return_value
+            scanner.recv.side_effect = [b"stream: O", b"K\0", b""]
+            response = self.post()
+        self.assertEqual(response.status_code, 201, response.content)
+        connect.assert_called_once_with(socket.AF_UNIX, socket.SOCK_STREAM)
+        scanner.connect.assert_called_once_with("/run/clamd.sock")
+        sent = b"".join(call.args[0] for call in scanner.sendall.call_args_list)
+        self.assertEqual(sent, b"zINSTREAM\0" + len(PDF).to_bytes(4, "big") + PDF + bytes(4))
+
+    @override_settings(INBOX_CLAMD_SOCKET="/run/clamd.sock")
+    def test_scanner_rejections_and_failures_are_private_and_fail_closed(self):
+        with mock.patch("inbox.uploads.socket.socket") as connect:
+            scanner = connect.return_value.__enter__.return_value
+            scanner.recv.side_effect = [b"stream: rules.pdf FOUND\0", b""]
+            self.assert_rejected(upload(), "inbox_pdf_blocked")
+            for reply in ([b"stream: OK", b""], [b"stream: rules.pdf ERROR\0", b""], TimeoutError()):
+                scanner.recv.side_effect = reply
+                self.assert_rejected(upload(), "inbox_check_unavailable", 503)
+            scanner.connect.side_effect = OSError()
+            self.assert_rejected(upload(), "inbox_check_unavailable", 503)
 
     def test_upload_ignores_client_content_type(self):
-        response = self.post(file=upload(PDF, "../../evil.html", content_type="text/html"))
+        response = self.post(file=upload(PDF, "../../notice.PdF", content_type="text/html"))
 
         self.assertEqual(response.status_code, 201)
         row = DeliveredDocument.objects.first()
@@ -142,6 +255,16 @@ class UploadTests(TestCase):
         self.assertNotIn("..", row.file_name)
         self.assertNotIn("/", row.file_name)
         self.assertTrue(row.file.name.startswith(f"inbox/documents/{self.zev.pk}/"))
+        self.assertNotIn("notice", row.file.name)
+
+    def test_zev_disabled_during_check_prevents_storage(self):
+        def disable(_file):
+            type(self.zev).objects.filter(pk=self.zev.pk).update(disabled_at=timezone.now())
+            return PDF
+
+        with mock.patch("inbox.views.validated_upload", side_effect=disable), mock.patch("inbox.views.store_file") as store:
+            self.assertEqual(self.post().status_code, 400)
+        store.assert_not_called()
 
     def test_upload_refused_for_disabled_zev(self):
         self.zev.disabled_at = timezone.now()
@@ -180,8 +303,10 @@ class UploadTests(TestCase):
         stranger = make_user("inbox_up_stranger", UserRole.USER)
         make_zev(stranger, "Elsewhere")
 
-        self.assertEqual(self.post(user=stranger).status_code, 404)
-        self.assertEqual(self.post(user=self.account).status_code, 404)
+        with mock.patch("inbox.views.validated_upload") as check:
+            self.assertEqual(self.post(user=stranger).status_code, 404)
+            self.assertEqual(self.post(user=self.account).status_code, 404)
+            check.assert_not_called()
         self.assertFalse(DeliveredDocument.objects.exists())
 
     def test_anonymous_is_refused(self):
@@ -191,8 +316,6 @@ class UploadTests(TestCase):
 
     def test_a_failed_batch_leaves_no_file_and_no_rows(self):
         before = set(default_storage.listdir(f"inbox/documents/{self.zev.pk}")[1]) if default_storage.exists(f"inbox/documents/{self.zev.pk}") else set()
-        from unittest import mock
-
         with mock.patch("inbox.views.deliver", side_effect=RuntimeError("boom")):
             with self.assertRaises(RuntimeError):
                 self.post()

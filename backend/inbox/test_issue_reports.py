@@ -11,6 +11,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from inbox.models import DeliveredDocument, DocumentKind
+from inbox.test_helpers import PDF
 from invoices.models import InvoiceItem, InvoiceStatus
 from invoices.test_helpers import make_invoice, make_participant, make_zev
 from testing.helpers import authenticate, make_user
@@ -362,7 +363,7 @@ class AnnouncementTests(IssueBase):
 
         return self.client.post(
             "/api/v1/inbox/documents/",
-            {"zev": self.zev.pk, "title": "House rules", "file": SimpleUploadedFile("r.pdf", b"%PDF-1.7\n"), **extra},
+            {"zev": self.zev.pk, "title": "House rules", "file": SimpleUploadedFile("r.pdf", PDF), **extra},
             format="multipart",
         )
 

@@ -102,10 +102,10 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 export type UploadFileProblem = 'empty' | 'tooLarge' | 'notPdf' | null
 
-/** An advisory check only; the server decides by the file's content. */
-export function uploadFileProblem(file: Pick<File, 'name' | 'size' | 'type'>): UploadFileProblem {
+/** Advisory only. The server also inspects the contents. */
+export function uploadFileProblem(file: Pick<File, 'name' | 'size'>): UploadFileProblem {
   if (file.size === 0) return 'empty'
   if (file.size > MAX_UPLOAD_BYTES) return 'tooLarge'
-  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) return 'notPdf'
+  if (file.name.length <= 4 || !file.name.toLowerCase().endsWith('.pdf')) return 'notPdf'
   return null
 }
