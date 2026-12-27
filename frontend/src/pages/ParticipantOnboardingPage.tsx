@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { focusOnMount } from '../lib/useRouteFocus'
+import { useLinkCredential } from '../components/LinkEntry'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 import { useAuth } from '../lib/auth'
@@ -19,8 +20,7 @@ export function ParticipantOnboardingPage() {
     const navigate = useNavigate()
     const { state } = useLocation()
     const { prefix = '' } = useParams<{ prefix: string }>()
-    const [searchParams] = useSearchParams()
-    const secret = searchParams.get('s') ?? ''
+    const secret = useLinkCredential()
     const { refreshUser } = useAuth()
     const [step, setStep] = useState<Step>('signing-in')
     const [zevName, setZevName] = useState('')
@@ -53,7 +53,7 @@ export function ParticipantOnboardingPage() {
                 setZevName(result.zev_name)
                 await refreshUser()
                 setStep('welcome')
-                // Give people time to read the notice without leaving the reusable secret in the URL.
+                // A refreshed welcome page may open the account through the normal session checks.
                 navigate({ search: '' }, { replace: true, state: { onboardingComplete: true } })
             })
             .catch((err) => {

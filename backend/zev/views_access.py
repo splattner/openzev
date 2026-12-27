@@ -190,7 +190,7 @@ def send_invitation(zev, grant, token) -> None:
         zev=zev,
         grant=grant,
         to=grant.user.email,
-        link_url=f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={token.token}",
+        link_url=f"{settings.FRONTEND_URL.rstrip('/')}/verify-email#token={token.token}",
         valid_days=EmailVerificationToken.LIFETIMES[EmailVerificationToken.Purpose.INVITATION].days,
     )
 

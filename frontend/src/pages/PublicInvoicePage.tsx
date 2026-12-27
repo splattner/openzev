@@ -1,11 +1,13 @@
 import axios from 'axios'
-import { Notice } from '../components/Notice'
-import { useMemo, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { useId, useMemo, useState } from 'react'
+import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useLinkCredential } from '../components/LinkEntry'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { appLocale } from '../lib/dates'
+import { downloadBlob } from '../lib/downloadBlob'
+import { Notice } from '../components/Notice'
 import { PrivacyNotice } from '../components/PrivacyNotice'
 import { requestFailureMessage } from '../lib/api/errors'
 
@@ -14,7 +16,7 @@ import { paymentState } from '../features/invoices/invoiceStatus'
 import {
     fetchPublicInvoice,
     fetchPublicInvoiceCharts,
-    publicInvoicePdfUrl,
+    fetchPublicInvoicePdf,
     requestMagicLink,
 } from '../lib/api/public'
 
@@ -29,13 +31,15 @@ import {
 export function PublicInvoicePage() {
     const { t: tBrowser, i18n } = useTranslation()
     const { prefix = '' } = useParams<{ prefix: string }>()
-    const [searchParams] = useSearchParams()
-    const secret = searchParams.get('s') ?? ''
+    const secret = useLinkCredential()
+    // A new visit must prove access, even to a previously viewed prefix.
+    const visit = useId()
 
     const client = useQueryClient()
-    const invoiceKey = ['public-invoice', prefix, secret]
+    const invoiceKey = ['public-invoice', prefix, visit]
     const { data, isPending, isError, error, refetch, isFetching, isPaused } = useQuery({
         queryKey: invoiceKey,
+        gcTime: 0,
         queryFn: async () => {
             const invoice = await fetchPublicInvoice(prefix, secret).catch((err: unknown) => {
                 // Replace cached details on revocation. A later failed refresh retains the last result.
@@ -63,7 +67,8 @@ export function PublicInvoicePage() {
     // period of allocation work to draw these, so the figures should render
     // while the pictures are still coming.
     const { data: charts } = useQuery({
-        queryKey: ['public-invoice-charts', prefix, secret],
+        queryKey: ['public-invoice-charts', prefix, visit],
+        gcTime: 0,
         queryFn: () => fetchPublicInvoiceCharts(prefix, secret).catch(async (err: unknown) => {
             if (!axios.isAxiosError(err) || err.response?.status !== 404) throw err
             // Charts check the same link. A late detail response must not restore a revoked invoice.
@@ -77,9 +82,20 @@ export function PublicInvoicePage() {
 
     const chartList = charts?.charts ?? []
 
+    const pdf = useMutation({
+        mutationFn: async () => {
+            if (!data?.has_pdf) return
+            const blob = await fetchPublicInvoicePdf(prefix, secret)
+            downloadBlob(blob, `${data.invoice_number}.pdf`)
+        },
+        gcTime: 0,
+        retry: false,
+    })
+
     const [linkRequested, setLinkRequested] = useState(false)
     const magicLink = useMutation({
         mutationFn: () => requestMagicLink(prefix, secret),
+        gcTime: 0,
         // Keep the same acknowledgement regardless of delivery or throttling.
         onSettled: () => setLinkRequested(true),
     })
@@ -269,15 +285,16 @@ export function PublicInvoicePage() {
 
                 <footer className="public-invoice-footer">
                     {data.has_pdf && (
-                        <a
+                        <button
+                            type="button"
                             className="button button-secondary"
-                            href={publicInvoicePdfUrl(prefix, secret)}
-                            target="_blank"
-                            rel="noreferrer"
+                            disabled={pdf.isPending}
+                            onClick={() => pdf.mutate()}
                         >
                             {t('pages.publicInvoice.downloadPdf')}
-                        </a>
+                        </button>
                     )}
+                    {pdf.isError && <Notice tone="error">{t('inbox.downloadError')}</Notice>}
                     <p className="muted public-invoice-note">
                         {t('pages.publicInvoice.recipientNote', { name: data.participant_name })}
                     </p>

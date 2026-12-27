@@ -144,7 +144,12 @@ def _serialize(invoice) -> dict:
 
 def _resolve(request, prefix):
     """``(token, None)`` or ``(None, response)``."""
-    token = access_tokens.resolve(prefix, request.query_params.get("s", ""))
+    # Only the SPA reads legacy query links. Never accept a credential in
+    # the API URL, even for a PDF or a warm chart cache.
+    scheme, _, secret = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or "s" in request.query_params:
+        return None, _not_found()
+    token = access_tokens.resolve(prefix, secret)
     if token is None:
         return None, _not_found()
     return token, None

@@ -1,3 +1,4 @@
+import { linkPage } from './helpers/link'
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { act, createElement, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -45,7 +46,7 @@ afterEach(() => {
     vi.clearAllMocks()
 })
 
-async function renderVerification(url = '/verify-email?token=tok', signup = true) {
+async function renderVerification(url = '/verify-email#token=tok', signup = true) {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
@@ -56,7 +57,7 @@ async function renderVerification(url = '/verify-email?token=tok', signup = true
         container.remove()
     })
     const routes = createElement(Routes, null,
-        createElement(Route, { path: '/verify-email', element: createElement(VerifyEmailPage) }),
+        createElement(Route, { path: '/verify-email', element: linkPage(VerifyEmailPage, 'token') }),
         createElement(Route, { path: '/account', element: createElement(Link, {
             to: '/', onClick: () => client.clear(),
         }, 'Finish enrolment') }),

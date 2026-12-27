@@ -136,7 +136,7 @@ the system event must match the ZEV, invoice, surviving token UUID and
 latest revocation timestamp to identify a previous cleanup. Without that
 evidence the revocation cutoff applies.
 
-**The printed URL** is `{FRONTEND_URL}/i/<prefix>?s=<secret>`, built by
+**The printed URL** is `{FRONTEND_URL}/i/<prefix>#s=<secret>`, built by
 `access_tokens.public_url()`. It points at the SPA rather than the API because
 it is a page a person opens; the route resolves the token through the API
 itself.
@@ -192,7 +192,12 @@ including failures.
 
 ### 5.1 Tier 1 — read one invoice
 
-`GET /api/v1/public/invoices/<prefix>/?s=<secret>`
+`GET /api/v1/public/invoices/<prefix>/`
+
+For this GET and both attachment GETs (§§5.2 and 5.5), require
+`Authorization: Bearer <secret>`. The three views have no session
+authentication. Reject an `s` query parameter even with a valid header.
+Resolve the token on every request before reading any file or cached data.
 
 Invoice, PDF and chart reads and sign-in link requests use `access_tokens.resolve()`.
 Before lookup, the prefix must match `[0-9a-f]{16}` and the secret must match
@@ -244,7 +249,7 @@ rather than in the visitor's browser locale. The frontend binds it with
 `getFixedT` — calling `changeLanguage` would persist the ZEV's language as the
 visitor's own app language.
 
-`has_pdf` tells the page whether to show the download link (§5.2).
+`has_pdf` tells the page whether to show the download button (§5.2).
 The response omits the URL to avoid repeating the secret.
 
 After routing and throttling, all three reads return 404 with
@@ -273,7 +278,7 @@ All five public views share the per-IP `InvoiceLinkThrottle` limit
 
 ### 5.2 Tier 1 — the PDF
 
-`GET /api/v1/public/invoices/<prefix>/pdf/?s=<secret>`
+`GET /api/v1/public/invoices/<prefix>/pdf/`
 
 After the same token checks, both endpoints try the delivered PDF first,
 then `Invoice.pdf_file`. The detail response is 200 with `has_pdf: true` if
@@ -338,7 +343,7 @@ credentials and sessions (onboarding spec §4).
 
 ### 5.5 Tier 1 — the charts
 
-`GET /api/v1/public/invoices/<prefix>/charts/?s=<secret>` returns the insights page as
+`GET /api/v1/public/invoices/<prefix>/charts/` returns the insights page as
 data: `{title, intro, charts: [{key, title, description, svg}]}`, laid out on
 the page the way the PDF lays it out — a section heading and intro, then each
 figure under its own title and description.
@@ -477,10 +482,15 @@ paying the wrong thing is the only failure here that costs money.
 
 **File:** `frontend/src/pages/PublicInvoicePage.tsx`
 
-- Route: `/i/:prefix`, `?s=` in the query. Registered **outside**
+- Route: `/i/:prefix`, `#s=` in the fragment (§9.1). Registered **outside**
   `ProtectedRoute`, alongside the login route.
-- The invoice and chart query keys are `['public-invoice', prefix, secret]`
-  and `['public-invoice-charts', prefix, secret]`. Treat both as sensitive (§9.1).
+- The query keys are `['public-invoice', prefix, visit]` and
+  `['public-invoice-charts', prefix, visit]`. A per-mount React `useId()`
+  isolates visits. Both queries set `gcTime: 0` and disable retries.
+- `invoiceRequest` uses Fetch with the bearer header, omits session cookies
+  and referrers, and disables redirects and HTTP caching. Each PDF button
+  press fetches a fresh blob. `downloadBlob` revokes the temporary object URL
+  after the click. A failed download shows a translated error.
 - Renders: ZEV name, participant name, period, status, line items grouped by
   category, total, and a PDF download when `has_pdf` is true.
 - The operator's [privacy notice](2026-03-admin-governance-and-settings.md#94-adminsystemsettingspage) appears before the sign-in link action. The notice and its retry button use the invoice language. Loading and invalid-link cards use the app language. Notice requests omit the invoice credential.
@@ -589,11 +599,20 @@ and gives them no choice of recipient (§§5.3–5.4).
 
 ### 9.1 Invoice links in logs
 
-The complete link is a **bearer credential**. A log reader who obtains
-`/i/<prefix>?s=<secret>` can open that invoice without signing in, subject to
-the same checks as any other holder (§5.1). The token has no automatic expiry.
-The invoice, charts and PDF GET requests also carry `s` in the query string.
-The sign-in link request (§5.3) sends `prefix` and `s` in the POST body.
+Keep the complete link private. For new links the browser sends only the
+path and prefix to the page server. The SPA accepts both the new fragment
+and original `/i/<prefix>?s=<secret>` paper links. The first request for
+old paper inevitably contains the query. Only the page supports this
+compatibility path. The API requires the header (§5.1). The sign-in link
+request sends `prefix` and `s` in the POST body and sends the separate
+`/signin/#token=…` link to the address on file (§5.3).
+
+Reprinting changes the encoding of an older QR while retaining the same
+credential. Revoking that credential blocks both forms on future requests,
+including downloads from an already open page. It cannot recall bytes
+already returned or requests already authorized. No automatic sunset applies
+to old paper. A fixed deadline would invalidate filed invoices without warning.
+See [ADR 0061](../adr/0061-public-link-transport.md) for release and rollback.
 
 The [bundled nginx and Gunicorn access logs](2026-09-production-hardening.md#logging)
 omit raw paths, query strings and `Referer`. Audit events that identify
@@ -606,7 +625,7 @@ ZEV ID and exception type. It omits the link, filename and exception text.
 Before issuing real links, use a dummy invoice and a controlled mailbox
 to exercise the page, API requests and sign-in link request. Include
 failed requests. Check the edge proxy, ingress, application logs, error
-reports and telemetry for captured URLs, bodies and query keys. Omit or
+reports and telemetry for captured URLs, headers, bodies and query keys. Omit or
 redact the secret at each layer. Revoke any exposed link (§5.6).
 
 ## 10. Deferred decisions
@@ -637,7 +656,10 @@ redact the secret at each layer. Revoke any exposed link (§5.6).
 
 ### Backend — `invoices/test_public_invoice_access.py`
 
-The tables below highlight cases from the module's 112 tests.
+The module has 114 tests. In addition to the selection below,
+`test_private_reads_reject_url_secrets_even_with_a_valid_header` checks all
+three GETs. `test_reprints_share_access_until_revoked_including_cached_charts_and_delivered_pdf`
+checks old and new QR credentials through reissue.
 
 **`PublicInvoiceAccessTests`**
 
@@ -669,7 +691,7 @@ The tables below highlight cases from the module's 112 tests.
 | `test_malformed_stored_secret_is_rejected` | A non-ASCII stored value fails closed |
 | `test_token_is_stable_across_regeneration` | Same token and secret on a second lookup |
 | `test_revoke_then_mint_produces_a_new_token` | New prefix and secret, old link returns 404 |
-| `test_public_url_carries_prefix_and_secret` | The URL contains the prefix and its `s` query parameter resolves the token |
+| `test_public_url_carries_prefix_and_secret` | The URL contains the prefix and its `s` fragment resolves the token |
 
 **`MagicLinkTests`**
 
@@ -706,9 +728,11 @@ For revocation, migration and PostgreSQL concurrency tests see the
 
 ### Frontend
 
-- `public-invoice.test.ts` checks the secret in the detail and PDF query strings and 404 handling.
-- `public-invoice-page.test.ts` checks that `has_pdf` controls the link while the invoice stays visible.
-  It covers retry focus, reconnect, throttling and revocation during concurrent invoice and chart requests.
+All three readers send the secret only in the header and reject 404.
+`frontend/screenshots/public-links.spec.ts` checks actual browser requests,
+history, storage, legacy links, the PDF download and a subsequent refusal.
+The page tests check that the PDF button appears only when a file opens.
+They also cover retry focus, reconnect, throttling and revocation during concurrent invoice and chart requests.
 
 ### Production images
 

@@ -1,3 +1,4 @@
+import { LinkEntry } from '../src/components/LinkEntry'
 import MockAdapter from 'axios-mock-adapter'
 import { act, createElement } from 'react'
 import { Route, Routes } from 'react-router-dom'
@@ -143,8 +144,8 @@ it.each([
 })
 
 const links = [
-    ['/signin/:token', '/signin/example', '/public/magic-link/consume/', MagicSignInPage],
-    ['/join/:prefix', '/join/example?s=secret', '/public/onboarding/consume/', ParticipantOnboardingPage],
+    ['/signin/:token?', '/signin/example', '/public/magic-link/consume/', MagicSignInPage],
+    ['/join/:prefix', '/join/example#s=secret', '/public/onboarding/consume/', ParticipantOnboardingPage],
 ] as const
 
 const throttle = { code: 'throttled', detail: 'Throttled.', params: { wait_seconds: 45 } }
@@ -153,7 +154,13 @@ async function mountPublicPage(path: string, entry: string, Page: typeof MagicSi
     if (Page === ParticipantOnboardingPage) vi.stubGlobal('fetch', async () => Response.json({ de: 'Datenschutz' }))
     const { container, router } = await renderWithDataRouter(
         createElement(AuthProvider, null, createElement(Routes, null,
-            createElement(Route, { path, element: createElement(Page) }),
+            createElement(Route, {
+                path,
+                element: Page === OAuthCallbackPage ? createElement(Page) : createElement(LinkEntry, {
+                    field: Page === ParticipantOnboardingPage ? 's' : 'token',
+                    children: createElement(Page),
+                }),
+            }),
             createElement(Route, { path: '*', element: null }))),
         cleanups,
         ['/before', entry],

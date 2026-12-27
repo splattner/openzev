@@ -91,8 +91,8 @@ class OnboardingTokenServiceTests(TestCase):
 
         url = onboarding.public_url(token)
 
-        self.assertIn(f"/join/{token.prefix}", url)
-        self.assertIn(token.secret, url)
+        self.assertTrue(url.endswith(f"/join/{token.prefix}#s={token.secret}"))
+        self.assertNotIn("?", url)
 
 
 class SendOnboardingLinkServiceTests(TestCase):

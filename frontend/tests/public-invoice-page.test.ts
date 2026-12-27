@@ -22,11 +22,10 @@ vi.mock('react-i18next', () => ({
 }))
 
 const mockParams = vi.fn(() => ({ prefix: 'abc123' }))
-const mockSearch = vi.fn(() => [new URLSearchParams('s=sekret')])
+vi.mock('../src/components/LinkEntry', () => ({ useLinkCredential: () => 'sekret' }))
 
 vi.mock('react-router-dom', () => ({
     useParams: () => mockParams(),
-    useSearchParams: () => mockSearch(),
 }))
 
 const fetchPublicInvoice = vi.fn()
@@ -37,7 +36,7 @@ vi.mock('../src/lib/api/public', () => ({
     fetchPrivacyNotice: () => fetchPrivacyNotice(),
     fetchPublicInvoice: (...args: unknown[]) => fetchPublicInvoice(...args),
     fetchPublicInvoiceCharts: (...args: unknown[]) => fetchPublicInvoiceCharts(...args),
-    publicInvoicePdfUrl: () => '/pdf',
+    fetchPublicInvoicePdf: vi.fn(),
     requestMagicLink: vi.fn(() => Promise.resolve()),
 }))
 
@@ -90,6 +89,7 @@ async function renderPage() {
     return {
         client,
         container,
+        client,
         unmount: () => {
             act(() => root.unmount())
             container.remove()
@@ -181,19 +181,21 @@ describe('PublicInvoicePage language', () => {
 })
 
 describe('PublicInvoicePage rendering', () => {
-    it('shows the PDF link when has_pdf is true', async () => {
-        const { container, unmount } = await renderPage()
-
-        expect(container.querySelector('a[href="/pdf"]')?.textContent).toBe('pages.publicInvoice.downloadPdf')
-        unmount()
-    })
-
     it('keeps the invoice visible without a download when has_pdf is false', async () => {
         fetchPublicInvoice.mockResolvedValue(invoice({ has_pdf: false }))
         const { container, unmount } = await renderPage()
 
         expect(container.textContent).toContain('ZEV Musterweg')
-        expect(container.querySelector('a[href="/pdf"]')).toBeNull()
+        expect(container.querySelector('footer button')).toBeNull()
+        unmount()
+    })
+
+    it('keeps the credential out of query keys and the PDF action', async () => {
+        const { container, client, unmount } = await renderPage()
+        expect(fetchPublicInvoiceCharts).toHaveBeenCalledWith('abc123', 'sekret')
+        expect(JSON.stringify(client.getQueryCache().getAll().map(query => query.queryKey))).not.toContain('sekret')
+        expect(container.innerHTML).not.toContain('sekret')
+        expect(container.querySelector('footer button')).not.toBeNull()
         unmount()
     })
 

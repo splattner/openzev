@@ -836,7 +836,7 @@ def _send_verification_email(user, token, *, language) -> None:
     templates = REQUEST_EMAIL_DEFAULTS_IT if language == "it" else EMAIL_TEMPLATE_DEFAULTS
     defaults = templates["email_verification"]
     override = EmailTemplate.objects.filter(template_key="email_verification").first()
-    verify_url = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={token.token}"
+    verify_url = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email#token={token.token}"
     context = build_verification_email_context(verify_url=verify_url)
 
     def render(field):

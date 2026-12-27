@@ -27,7 +27,7 @@ from zev.models import Participant, Zev
 def delivered_token(row) -> str:
     """Read the delivered sign-in or verification link, checking its stored digest."""
     for message in reversed(mail.outbox):
-        for value in re.findall(r"/(?:verify-email\?token=|signin/)([A-Za-z0-9_-]+)", message.body):
+        for value in re.findall(r"/(?:verify-email|signin/)#token=([A-Za-z0-9_-]+)", message.body):
             if hash_secret(value) == row.token_hash:
                 return value
     raise AssertionError("No matching link in the mail outbox.")

@@ -1139,7 +1139,9 @@ The invoice, contract, and annual-statement PDF templates are editable via the a
 The filename is `{invoice_number}.pdf`, sanitized with
 `config.http.sanitize_filename` before constructing `FileResponse` to remove legacy controls and path separators
 from the download name; Django would otherwise percent-encode controls in its header. Public invoice
-PDFs use the same filename handling. Generated report/contract responses use
+PDFs use the same filename handling. The [public invoice page](2026-09-participant-invoice-access.md#52-tier-1--the-pdf)
+sends the QR secret in an authorization header on each download and saves
+the PDF through a temporary browser object URL. Generated report/contract responses use
 `config.http.content_disposition`; Django handles quote escaping and UTF-8
 `filename*` encoding. ZIP/backup downloads sanitize names before `FileResponse`
 constructs attachment headers.

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { focusOnMount } from '../lib/useRouteFocus'
+import { useLinkCredential } from '../components/LinkEntry'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 import { useAuth } from '../lib/auth'
@@ -19,7 +20,7 @@ type Step = 'signing-in' | 'mfa-required' | 'error'
 export function MagicSignInPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const { token = '' } = useParams<{ token: string }>()
+    const token = useLinkCredential()
     const { refreshUser } = useAuth()
     const [step, setStep] = useState<Step>('signing-in')
     const [challenge, setChallenge] = useState<LinkChallenge | null>(null)

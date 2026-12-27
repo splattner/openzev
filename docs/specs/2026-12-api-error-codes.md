@@ -139,7 +139,7 @@ use the caller's fallback or the translated request failure.
 - `requestFailureMessage` handles coded errors, uncoded 429s, connection failures
   and 5xx responses. `LoginPage` (`/login`) uses it for password, MFA, passkeys and
   OAuth initiation, `TotpBlock` for confirming an authenticator app. Registration uses `formatApiError` in both dialog and toast.
-- `MagicSignInPage` (`/signin/:token`), `ParticipantOnboardingPage` (`/join/:prefix`),
+- `MagicSignInPage` (`/signin/:token?`), `ParticipantOnboardingPage` (`/join/:prefix`),
   `OAuthCallbackPage` (`/oauth/callback`) and `ConfirmEmailChangePage` (`/confirm-email-change`)
   show temporary errors with a sign-in link. Never replay a link automatically.
   Rejections retain the form's credential, link or second-factor explanation.

@@ -1,48 +1,61 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 
-import { fetchPublicInvoice, publicInvoicePdfUrl } from '../src/lib/api/public'
-import { api } from '../src/lib/api/client'
+import { fetchPublicInvoice, fetchPublicInvoiceCharts, fetchPublicInvoicePdf } from '../src/lib/api/public'
 import { groupItemsByCategory } from '../src/features/publicInvoice/grouping'
 import type { PublicInvoiceItem } from '../src/types/api'
 
-describe('publicInvoicePdfUrl', () => {
-    it('carries the prefix in the path and the secret as a parameter', () => {
-        const url = publicInvoicePdfUrl('abc123', 'sec-ret')
-
-        expect(url).toContain('/public/invoices/abc123/pdf/')
-        expect(url).toContain('s=sec-ret')
+describe('public invoice reads', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals()
+        vi.unstubAllEnvs()
     })
 
-    it('encodes a secret containing URL-significant characters', () => {
-        // token_urlsafe never emits these, but the page must not silently
-        // mangle a link if that ever changes.
-        expect(publicInvoicePdfUrl('abc', 'a+b/c=d&e')).toContain(
-            's=a%2Bb%2Fc%3Dd%26e',
-        )
-    })
-})
-
-describe('fetchPublicInvoice', () => {
-    beforeEach(() => vi.restoreAllMocks())
-
-    it('sends the secret as a query parameter, never in the path', async () => {
-        const get = vi.spyOn(api, 'get').mockResolvedValue({ data: { invoice_number: 'X' } })
-
-        await fetchPublicInvoice('abc123', 'sec-ret')
-
-        expect(get).toHaveBeenCalledWith('/public/invoices/abc123/', {
-            params: { s: 'sec-ret' },
+    it.each([
+        ['', fetchPublicInvoice],
+        ['charts/', fetchPublicInvoiceCharts],
+        ['pdf/', fetchPublicInvoicePdf],
+    ] as const)('uses only a bearer header for %s, with no session or referrer', async (path, read) => {
+        const ok = path === 'pdf/' ? new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } }) : Response.json({})
+        const request = vi.fn().mockResolvedValueOnce(ok).mockResolvedValueOnce(new Response(null, { status: 404 }))
+        vi.stubGlobal('fetch', request)
+        await read('abc123', 'sec-ret')
+        expect(request).toHaveBeenCalledWith(`/api/v1/public/invoices/abc123/${path}`, {
+            headers: { Authorization: 'Bearer sec-ret' },
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            redirect: 'error',
+            cache: 'no-store',
         })
+        await expect(read('abc123', 'bad')).rejects.toThrow('404')
+        expect(request).toHaveBeenCalledTimes(2)
     })
 
-    it('propagates a 404 rather than translating it', async () => {
-        // Every failure is a 404 by design; the page turns all of them into one
-        // "not valid" state, so the client must not classify them further.
-        vi.spyOn(api, 'get').mockRejectedValue({ response: { status: 404 } })
+    it.each(['/api/v1', '/api/v1/', 'https://api.example.test/v1', 'https://api.example.test/v1/', '/'])(
+        'joins invoice paths under %s', async base => {
+            vi.stubEnv('VITE_API_BASE_URL', base)
+            vi.resetModules()
+            const client = await import('../src/lib/api/public')
+            const request = vi.fn().mockImplementationOnce(() => Response.json({}))
+                .mockImplementationOnce(() => Response.json({})).mockResolvedValueOnce(new Response(null))
+            vi.stubGlobal('fetch', request)
+            await client.fetchPublicInvoice('abc', 'secret')
+            await client.fetchPublicInvoiceCharts('abc', 'secret')
+            await client.fetchPublicInvoicePdf('abc', 'secret')
+            const root = base.replace(/\/$/, '') + '/public/invoices/abc/'
+            expect(request.mock.calls.map(([url]) => url)).toEqual([root, root + 'charts/', root + 'pdf/'])
+        },
+    )
 
-        await expect(fetchPublicInvoice('abc', 'bad')).rejects.toMatchObject({
-            response: { status: 404 },
-        })
+    it('rejects a successful HTML proxy response instead of saving it as PDF', async () => {
+        vi.stubGlobal('fetch', async () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } }))
+        await expect(fetchPublicInvoicePdf('abc', 'secret')).rejects.toThrow('PDF')
+    })
+
+    it('keeps a malformed prefix out of the request path', async () => {
+        const request = vi.fn()
+        vi.stubGlobal('fetch', request)
+        await expect(fetchPublicInvoice('../other', 'secret')).rejects.toThrow()
+        expect(request).not.toHaveBeenCalled()
     })
 })
 

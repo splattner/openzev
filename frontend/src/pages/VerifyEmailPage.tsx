@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { focusOnMount } from '../lib/useRouteFocus'
+import { useLinkCredential } from '../components/LinkEntry'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useAuth } from '../lib/auth'
 import { InitialPasswordPage } from './InitialPasswordPage'
@@ -17,7 +18,7 @@ type Step = 'verifying' | 'mfa' | 'error' | 'retry' | 'set-password'
 export function VerifyEmailPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const [searchParams] = useSearchParams()
+    const token = useLinkCredential().trim()
     const { refreshUser } = useAuth()
     const started = useRef(false)
 
@@ -45,7 +46,6 @@ export function VerifyEmailPage() {
         // The token is single-use, even when Strict Mode replays this effect.
         if (started.current) return
         started.current = true
-        const token = searchParams.get('token')?.trim()
         if (!token) {
             setErrorMsg(t('auth.verify.missingToken'))
             setStep('error')
@@ -66,7 +66,7 @@ export function VerifyEmailPage() {
                 setErrorMsg(formatApiError(err))
                 setStep('error')
             })
-    }, [searchParams, loadProfile, t])
+    }, [token, loadProfile, t])
 
     useDocumentTitle(t({
         verifying: 'auth.verify.verifying',

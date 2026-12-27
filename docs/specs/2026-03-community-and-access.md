@@ -632,7 +632,7 @@ share one public response. Only admins see the [private delay reason](2026-05-au
    earlier unused signup links. An initial token failure rolls back the new user
    as well; an issuance failure releases the owned reservation and returns the
    uniform response, allowing retry.
-5. Commit before rendering and sending `{FRONTEND_URL}/verify-email?token={token}`.
+5. Commit before rendering and sending `{FRONTEND_URL}/verify-email#token={token}`.
    No database transaction remains open during SMTP. Editable templates use
    `config.safe_format.render_with_fallback`. A failed send retains the pending
    credential and atomically releases only its own reservation; a cache failure
@@ -861,7 +861,7 @@ else. A mail failure is logged, releases the cooldown and returns the same answe
 `accounts.password-reset`, 1 h) carrying `{u: user id, f: fingerprint}`, the fingerprint a keyed MAC of the
 account's *current* address, password hash and session version. Using it changes the hash, so it is single-use without a
 table; a password or address change, session revocation, deactivation, or losing the password also kills it. The link is
-`{FRONTEND_URL}/reset-password?token=…`.
+`{FRONTEND_URL}/reset-password#token=…`.
 
 **Confirm:** `POST /api/v1/auth/password-reset/confirm/` `{ token, new_password }` (AllowAny,
 `AuthVerifyThrottle`). An unusable token is `400 "This link is invalid or has expired."`; a missing
@@ -880,7 +880,7 @@ Both routes are absent from `ACCOUNTS_API_KEY_ALLOWLIST` (default-deny) and exem
 `enforce_mfa_enrolment` (`MFA_ENROLMENT_EXEMPT_URL_NAMES`), so an overdue account can still recover.
 
 Frontend: "Forgot your password?" on `LoginPage` → public `/forgot-password` (`ForgotPasswordPage`, same
-success text for every address) and `/reset-password?token=` (`ResetPasswordPage`; new password twice,
+success text for every address) and `/reset-password#token=` (`ResetPasswordPage`; new password twice,
 success points at sign-in). i18n keys `auth.forgot.*` and `auth.reset.*` in all four locales.
 
 Tests: `accounts/test_password_reset.py`; `test_api_keys.py::…::test_a_key_cannot_request_or_complete_a_password_reset`.
@@ -2005,8 +2005,15 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/confirm-email-change` | public | `ConfirmEmailChangePage` |
 | `/oauth/callback` | public | `OAuthCallbackPage` |
 | `/join/:prefix` | public | `ParticipantOnboardingPage` (onboarding bearer link) |
-| `/signin/:token` | public | `MagicSignInPage` (magic sign-in link) |
+| `/signin/:token?` | public | `MagicSignInPage` (magic sign-in link) |
 | `/i/:prefix` | public | `PublicInvoicePage` (invoice bearer link) |
+
+`LinkEntry` reads the `#token=` fragment for verification, reset,
+email-change confirmation and magic sign-in (`/signin/`). Invoice and
+onboarding links use `#s=`. It also accepts existing query links and
+`/signin/<token>`, then replaces the history entry before mounting the page.
+Only a visit identifier goes into history state. The account APIs receive
+credentials in POST bodies. See [ADR 0061](../adr/0061-public-link-transport.md).
 
 `LoginPage` and `OAuthCallbackPage` translate `oauth_error=invalid_state` into a
 retry message in all four locales; unknown errors retain the generic message

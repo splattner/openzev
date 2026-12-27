@@ -319,7 +319,7 @@ class RegistrationTests(TestCase):
 			"/api/v1/auth/register/", {"email": "verifica@example.com"}, format="json", HTTP_ACCEPT_LANGUAGE="it-CH",
 		)
 		self.assertEqual(response.status_code, 201)
-		self.assertIn("/verify-email?token=", mail.outbox[-1].body)
+		self.assertIn("/verify-email#token=", mail.outbox[-1].body)
 		self.assertIn("24 ore", mail.outbox[-1].body)
 
 	def test_register_unsafe_template_uses_the_default_verification_link(self):
@@ -328,7 +328,7 @@ class RegistrationTests(TestCase):
 		)
 		response = APIClient().post("/api/v1/auth/register/", {"email": "safe@example.com"}, format="json")
 		self.assertEqual(response.status_code, 201)
-		self.assertIn("/verify-email?token=", mail.outbox[-1].body)
+		self.assertIn("/verify-email#token=", mail.outbox[-1].body)
 		self.assertNotIn("<class", mail.outbox[-1].body)
 
 	def test_register_accepts_email_only_and_generates_username(self):
@@ -365,9 +365,9 @@ class RegistrationTests(TestCase):
 		self.assertEqual(resp.status_code, 201)
 		message = mail.outbox[-1]
 		self.assertTrue(message.subject.startswith("Verify http"))
-		self.assertIn("/verify-email?token=", message.subject)
+		self.assertIn("/verify-email#token=", message.subject)
 		self.assertTrue(message.body.startswith("Verify http"))
-		self.assertIn("/verify-email?token=", message.body)
+		self.assertIn("/verify-email#token=", message.body)
 
 	def test_register_duplicate_email_is_indistinguishable_and_does_not_create_token(self):
 		User.objects.create_user(

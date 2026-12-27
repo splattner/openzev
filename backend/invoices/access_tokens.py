@@ -73,7 +73,7 @@ def public_url(token: InvoiceAccessToken) -> str:
     itself.
     """
     base = settings.FRONTEND_URL.rstrip("/")
-    return f"{base}/i/{token.prefix}?s={quote(token.secret, safe='')}"
+    return f"{base}/i/{token.prefix}#s={quote(token.secret, safe='')}"
 
 
 def resolve(prefix: object, secret: object) -> InvoiceAccessToken | None:

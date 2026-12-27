@@ -41,7 +41,7 @@ describe('sendOnboardingLink', () => {
 
     it('posts to the send-onboarding-link action with no body', async () => {
         const post = vi.spyOn(api, 'post').mockResolvedValue({
-            data: { detail: 'sent', onboarding_url: 'https://example.com/join/x?s=y' },
+            data: { detail: 'sent', onboarding_url: 'https://example.com/join/x#s=y' },
         })
 
         await sendOnboardingLink('participant-1')
@@ -55,7 +55,7 @@ describe('getOnboardingLink', () => {
 
     it('never sends a request body — nothing to email means nothing to supply', async () => {
         const post = vi.spyOn(api, 'post').mockResolvedValue({
-            data: { onboarding_url: 'https://example.com/join/x?s=y', participant: {} },
+            data: { onboarding_url: 'https://example.com/join/x#s=y', participant: {} },
         })
 
         await getOnboardingLink('participant-1')

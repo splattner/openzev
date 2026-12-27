@@ -1,3 +1,4 @@
+import { LinkEntry } from '../src/components/LinkEntry'
 import { act, createElement } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -34,7 +35,7 @@ function publish(texts = {}) {
 function invitation() {
     return renderWithDataRouter(
         createElement(Routes, null,
-            createElement(Route, { path: '/join/:prefix', element: createElement(ParticipantOnboardingPage) }),
+            createElement(Route, { path: '/join/:prefix', element: createElement(LinkEntry, { field: 's', children: createElement(ParticipantOnboardingPage) }) }),
             createElement(Route, { path: '/', element: createElement('main') }),
             createElement(Route, { path: '/start', element: createElement('main') })),
         cleanups, ['/start', '/join/abc?s=bearer'],
@@ -70,6 +71,8 @@ describe('public privacy notice', () => {
         expect(container.textContent).toContain(text)
         expect(container.querySelector('img')).toBeNull()
         expect(consume).toHaveBeenCalledTimes(1)
+        expect(consume).toHaveBeenCalledWith('abc', 'bearer')
+        expect(JSON.stringify(router.state.location)).not.toContain('bearer')
         expect(request).toHaveBeenCalledWith('/api/v1/auth/privacy-notice/', { credentials: 'omit', referrerPolicy: 'no-referrer' })
         if (step === 'welcome') {
             expect(container.querySelector('a[href="/"]')?.textContent).toBe('pages.onboarding.openAccount')
