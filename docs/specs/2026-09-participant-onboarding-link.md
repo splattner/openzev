@@ -385,7 +385,10 @@ the current account. A request waiting behind password recovery cannot use a
 token read before its revocation. Both onboarding and magic-link consumption
 use `accounts.magic_links.retire_pending_password` to clear the password and flag
 only when `must_change_password=True`, after full authentication, including MFA.
-Issuing a challenge, failing it, or abandoning it leaves both unchanged.
+Retirement also clears the temporary deadline, revokes previous sessions and
+discards OAuth exchange codes before issuing the participant session. The
+issued first password remains ineligible for reuse. Issuing a challenge,
+failing it, or abandoning it leaves credentials unchanged.
 An unflagged chosen password survives sign-in. Inactive accounts are refused by
 both link doors without changing pending credentials.
 

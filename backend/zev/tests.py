@@ -354,6 +354,7 @@ class ZevCreationWizardTests(TestCase):
 		created_zev = Zev.objects.get(name="Wizard ZEV")
 		self.assertEqual(zev_manager(created_zev).role, UserRole.USER)
 		self.assertTrue(zev_manager(created_zev).check_password(resp.data["owner"]["temporary_password"]))
+		self.assertIsNotNone(zev_manager(created_zev).temporary_password_expires_at)
 
 		owner_participant = Participant.objects.get(zev=created_zev, user=zev_manager(created_zev))
 		self.assertEqual(owner_participant.first_name, "Oscar")

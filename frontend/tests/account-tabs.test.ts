@@ -7,12 +7,12 @@ import { MantineProvider } from '@mantine/core'
 import { resolveAccountTab } from '../src/features/account/accountTabs'
 import { AccountProfilePage } from '../src/pages/AccountProfilePage'
 
-const auth = vi.hoisted(() => ({ mustChangePassword: false, isImpersonating: false }))
+const auth = vi.hoisted(() => ({ isImpersonating: false }))
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
 vi.mock('../src/lib/auth', () => ({
-    useAuth: () => ({ user: { must_change_password: auth.mustChangePassword }, isImpersonating: auth.isImpersonating }),
+    useAuth: () => ({ user: { must_change_password: false }, isImpersonating: auth.isImpersonating }),
 }))
 // The cards have their own concerns and API calls; what is under test here is
 // which of them the page shows for which tab.
@@ -28,38 +28,29 @@ const params = (query: string) => new URLSearchParams(query)
 
 describe('resolveAccountTab', () => {
     it('opens Profile by default', () => {
-        expect(resolveAccountTab(params(''), { mustChangePassword: false })).toBe('profile')
+        expect(resolveAccountTab(params(''))).toBe('profile')
     })
 
     it('honours an explicit valid tab', () => {
-        expect(resolveAccountTab(params('tab=tokens'), { mustChangePassword: false })).toBe('tokens')
-        expect(resolveAccountTab(params('tab=security'), { mustChangePassword: false })).toBe('security')
+        expect(resolveAccountTab(params('tab=tokens'))).toBe('tokens')
+        expect(resolveAccountTab(params('tab=security'))).toBe('security')
     })
 
     it('still opens the tab that used to be called API keys', () => {
-        expect(resolveAccountTab(params('tab=api-keys'), { mustChangePassword: false })).toBe('tokens')
+        expect(resolveAccountTab(params('tab=api-keys'))).toBe('tokens')
     })
 
     it('falls back for an unknown tab rather than showing an empty page', () => {
-        expect(resolveAccountTab(params('tab=bogus'), { mustChangePassword: false })).toBe('profile')
-    })
-
-    it('opens Security for a forced password change, where the password form lives', () => {
-        expect(resolveAccountTab(params(''), { mustChangePassword: true })).toBe('security')
+        expect(resolveAccountTab(params('tab=bogus'))).toBe('profile')
     })
 
     it('opens Security when returning from an OAuth link attempt', () => {
-        expect(resolveAccountTab(params('oauth_linked=true'), { mustChangePassword: false })).toBe('security')
-        expect(resolveAccountTab(params('oauth_error=already_linked_other'), { mustChangePassword: false })).toBe('security')
+        expect(resolveAccountTab(params('oauth_linked=true'))).toBe('security')
+        expect(resolveAccountTab(params('oauth_error=already_linked_other'))).toBe('security')
     })
 
     it('no longer has an Energy data tab: that link lands where an unknown tab does', () => {
-        expect(resolveAccountTab(params('tab=energy-data'), { mustChangePassword: false })).toBe('profile')
-        expect(resolveAccountTab(params('tab=energy-data'), { mustChangePassword: true })).toBe('security')
-    })
-
-    it('lets an explicit tab beat the contextual default', () => {
-        expect(resolveAccountTab(params('tab=profile'), { mustChangePassword: true })).toBe('profile')
+        expect(resolveAccountTab(params('tab=energy-data'))).toBe('profile')
     })
 })
 
@@ -74,7 +65,6 @@ function RoutedPage() {
 const cleanups: (() => void)[] = []
 afterEach(() => {
     cleanups.splice(0).forEach((cleanup) => cleanup())
-    auth.mustChangePassword = false
     auth.isImpersonating = false
 })
 
@@ -162,14 +152,5 @@ describe('account page tabs', () => {
 
         expect(container.textContent).toContain('two-factor-card')
         expect(container.textContent).toContain('tokens-card')
-    })
-
-    it('lands a forced password change on Security and keeps the banner above the tabs', async () => {
-        auth.mustChangePassword = true
-
-        const container = await render('/account')
-
-        expect(tab(container, 'security').hasAttribute('data-active')).toBe(true)
-        expect(container.querySelector('.warning-banner')?.textContent).toContain('account.passwordChangeRequired')
     })
 })

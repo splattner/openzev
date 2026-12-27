@@ -34,7 +34,7 @@ export function AccountProfilePage() {
     const oauthHandled = useRef(false)
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
-    const activeTab = resolveAccountTab(searchParams, { mustChangePassword: Boolean(user?.must_change_password) })
+    const activeTab = resolveAccountTab(searchParams)
 
     // Handle oauth_linked / oauth_error query params (the OAuth link callback
     // redirects here). resolveAccountTab has already opened Security for them.
@@ -70,13 +70,6 @@ export function AccountProfilePage() {
         <div className="page-stack">
             <PageHeader title={t('account.title')} description={t('account.titleDescription')} />
             {isImpersonating && <Notice tone="warning">{t('account.impersonationRestrictions')}</Notice>}
-
-            {user?.must_change_password && (
-                <div className="warning-banner" role="alert" style={{ display: 'grid', gap: '0.35rem', maxWidth: '1000px' }}>
-                    <strong>{t('account.passwordChangeRequired')}</strong>
-                    <p className="m-0">{t('account.passwordChangeRequiredDescription')}</p>
-                </div>
-            )}
 
             <AppTabs
                 value={activeTab}

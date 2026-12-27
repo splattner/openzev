@@ -65,6 +65,7 @@ function marker(id: string) {
 
 vi.mock('../src/pages/DashboardPage', () => ({ DashboardPage: marker('dashboard') }))
 vi.mock('../src/pages/HomePage', () => ({ HomePage: marker('home') }))
+vi.mock('../src/components/InitialPasswordForm', () => ({ InitialPasswordForm: marker('initial-password') }))
 vi.mock('../src/pages/AccountProfilePage', () => ({ AccountProfilePage: marker('account') }))
 vi.mock('../src/pages/AdminDashboardPage', () => ({ AdminDashboardPage: marker('admin') }))
 vi.mock('../src/pages/AdminSystemSettingsPage', () => ({ AdminSystemSettingsPage: marker('admin-system-settings') }))
@@ -279,7 +280,8 @@ describe('route guard matrix (tests AppRoutes, not the guard in isolation)', () 
             mockAuth().user.must_change_password = true
             const page = await renderPath(path)
             try {
-                expect(page.shows('account')).toBe(true)
+                expect(page.shows('account')).toBe(false)
+                expect(page.shows('initial-password')).toBe(true)
                 expect(page.location()).toBe(expected)
                 expect(page.state()).toEqual(state)
                 expect(page.shows('dashboard')).toBe(false)

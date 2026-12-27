@@ -260,7 +260,8 @@ The audit service must redact or omit these fields from `changes_json` and
 
 Redaction recursively traverses dictionaries, lists and tuples, including nested
 before/after diff values. Keys are compared case-insensitively against
-`SENSITIVE_KEYS` (password, user_password, token, access_token, refresh, access,
+`SENSITIVE_KEYS` (password, initial_password_hash, temporary_password,
+generated_password, user_password, token, access_token, refresh, access,
 client_secret, secret_key, email_host_password, authorization, api_key,
 api_key_value, push_token, refresh_token), plus
 body/template keys (`email_body_template`, `body`, `template_content`, `content`).

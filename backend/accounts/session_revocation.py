@@ -14,13 +14,14 @@ credentials with their own revocation and are not affected.
 
 from django.db import transaction
 from django.db.models import F
+from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .cookies import set_auth_cookies
-from .jwt_utils import SESSION_CLAIM, impersonator_of, is_participant_link_session, make_jwt_for_user
+from .jwt_utils import SESSION_CLAIM, SETUP_DEADLINE_CLAIM, impersonator_of, is_participant_link_session, make_jwt_for_user
 from .models import OAuthExchangeCode, User
 
 
@@ -31,6 +32,9 @@ def is_session_current(token, user) -> bool:
     ``is_active`` stays at the call sites.
     """
     if token.get(SESSION_CLAIM, 0) != user.session_version:
+        return False
+    deadline = token.get(SETUP_DEADLINE_CLAIM)
+    if deadline is not None and (not user.must_change_password or timezone.now().timestamp() >= deadline):
         return False
     if is_participant_link_session(token):
         from zev.services import requires_independent_login
@@ -80,5 +84,6 @@ def keep_current_session(request, response, user) -> None:
     tokens = make_jwt_for_user(
         user, impersonated_by=impersonator_of(request.auth),
         participant_link=is_participant_link_session(request.auth),
+        setup_until=request.auth.get(SETUP_DEADLINE_CLAIM) if user.must_change_password else None,
     )
     set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])

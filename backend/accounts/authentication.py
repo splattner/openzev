@@ -65,8 +65,39 @@ class CookieJWTAuthentication(JWTAuthentication):
             # Audit events inside authentication cannot read request.auth without recursing.
             request.impersonator_id = impersonator_of(result[1])
             enforce_impersonation_limits(request, *result)
+            enforce_initial_password(request, result[0])
             enforce_mfa_enrolment(request, *result)
         return result
+
+
+# These routes either require their own proof (link, IdP, passkey or MFA)
+# or are needed to finish/exit setup. Enrol durable factors only afterwards:
+# password setup itself is exempt from the separate MFA enrolment gate.
+SETUP_METHODS = {
+    "GET": {"me", "mfa-status", "oauth-providers-public", "oauth-callback", "registration-enabled"},
+    "POST": {
+        "change-password", "set-initial-password", "reset-password",
+        "password-reset-request", "password-reset-confirm", "sessions-revoke-own",
+        "token_refresh", "token-mfa", "stop-impersonation", "verify-email",
+        "passkey-authenticate-begin", "passkey-authenticate-complete",
+        "oauth-login-initiate", "oauth-token-exchange",
+    },
+}
+
+
+def enforce_initial_password(request, user) -> None:
+    """Enforce the live account state for every JWT, including safe methods."""
+    if not user.must_change_password:
+        return
+    match = getattr(request, "resolver_match", None)
+    method = "GET" if request.method == "HEAD" else request.method
+    if (_view_is_in_accounts_app(request)
+            and getattr(match, "url_name", None) in SETUP_METHODS.get(method, ())):
+        return
+    raise exceptions.PermissionDenied({
+        "code": "initial_password_required",
+        "detail": "Set your password before continuing.",
+    })
 
 
 # Default-deny account writes during impersonation, including newly added URLs.
@@ -342,7 +373,8 @@ class ApiKeyAuthentication(BaseAuthentication):
 
         if not verify_secret(secret, api_key.hashed_key):
             raise invalid
-        if not api_key.is_active:
+        # Shared with MCP, which has its own authenticate() implementation.
+        if not api_key.is_active or api_key.user.must_change_password:
             raise invalid
 
         return api_key

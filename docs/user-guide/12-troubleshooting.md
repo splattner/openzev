@@ -80,7 +80,9 @@ such as `{"en":"","de":"","fr":"","it":""}`. In production use the public addres
 On the sign-in page, choose **Forgot your password?**, enter your account email
 address and select **Send reset link**. The link works once and expires after
 one hour. You can use it even if you activated your account through signup or
-an access invitation and left before setting a password.
+an access invitation and left before setting a password. This also works if
+your temporary password expired. If your account has no email address, ask
+the instance operator for [account recovery](11-roles-and-permissions.md#user-cannot-login).
 
 Setting a new password signs you out on every device. Sign in again with the
 new password and your usual second factor, if you use one.

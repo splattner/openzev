@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { matchPath, Navigate, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { InitialPasswordForm } from './InitialPasswordForm'
 import { useAuth } from '../lib/auth'
 import { useCommunityAccess, type ShellRole } from '../lib/communityAccess'
 
@@ -32,8 +33,9 @@ export function ProtectedRoute({
 
     const isAccountPath = matchPath('/account', location.pathname) != null
 
-    if (user?.must_change_password && !isImpersonating && !isAccountPath) {
-        return <Navigate to="/account" replace state={{ forcePasswordChange: true }} />
+    if (user?.must_change_password && !isImpersonating) {
+        if (!isAccountPath) return <Navigate to="/account" replace state={{ forcePasswordChange: true }} />
+        return <InitialPasswordForm key={user.id} />
     }
 
     if (!allowUnlinked && shellRole === 'none' && location.pathname !== '/' && !isAccountPath) {

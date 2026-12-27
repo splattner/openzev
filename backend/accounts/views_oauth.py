@@ -454,7 +454,8 @@ def oauth_callback(request, provider_slug: str):
             ).first()
             if linking_user is None:
                 return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=account_inactive")
-            if link_session_version is None or link_session_version != linking_user.session_version:
+            if (linking_user.must_change_password or link_session_version is None
+                    or link_session_version != linking_user.session_version):
                 _record_auth_event(
                     request, action_type="oauth.link_refused", user=linking_user,
                     summary="Refused OAuth linking: authorizing session revoked.",

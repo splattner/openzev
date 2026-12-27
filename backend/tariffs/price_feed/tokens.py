@@ -26,7 +26,7 @@ from zev.models import Participant, Zev
 
 
 def _has_access(user, zev, participant_id):
-    if not user.is_active or zev.disabled_at is not None:
+    if not user.is_active or user.must_change_password or zev.disabled_at is not None:
         return False
     if participant_id is None:
         return access.can_view(user, zev)

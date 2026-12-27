@@ -1,8 +1,17 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from django.contrib.auth.forms import AdminPasswordChangeForm
+from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm
 from .models import AppSettings, User, VatRate
 from .passwords import recover_password
+
+
+class AccountCreationForm(AdminUserCreationForm):
+    def clean(self):
+        data = super().clean()
+        # Browser setup requires email even when staff normally sign in by username.
+        if data.get("set_usable_password") and data.get("email") == "":
+            self.add_error("email", self.fields["email"].error_messages["required"])
+        return data
 
 
 class IndependentPasswordChangeForm(AdminPasswordChangeForm):
@@ -20,7 +29,15 @@ class IndependentPasswordChangeForm(AdminPasswordChangeForm):
 
 @admin.register(User)
 class CustomUserAdmin(UserAdmin):
+    add_form = AccountCreationForm
     change_password_form = IndependentPasswordChangeForm
+    readonly_fields = ("must_change_password",)
+
+    def save_model(self, request, obj, form, change):
+        if not change and obj.has_usable_password():
+            obj.must_change_password = True
+        super().save_model(request, obj, form, change)
+
     list_display = ("username", "email", "first_name", "last_name", "role", "is_active")
     list_filter = ("role", "is_active", "is_staff")
     fieldsets = UserAdmin.fieldsets + (

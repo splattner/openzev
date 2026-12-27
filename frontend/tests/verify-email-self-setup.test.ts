@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { VerifyEmailPage } from '../src/pages/VerifyEmailPage'
-import { setInitialPassword, verifyEmail } from '../src/lib/api/auth'
+import { setInitialPassword, submitMfaChallenge, verifyEmail } from '../src/lib/api/auth'
 import { setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
@@ -17,11 +17,12 @@ vi.mock('react-i18next', () => ({
 }))
 
 vi.mock('../src/lib/auth', () => ({
-    useAuth: () => ({ user: { email: 'test@example.test' }, refreshUser: vi.fn().mockResolvedValue({}) }),
+    useAuth: () => ({ user: { email: 'test@example.test' }, refreshUser: vi.fn().mockResolvedValue({ must_change_password: true }) }),
 }))
 
 vi.mock('../src/lib/api/auth', () => ({
-    verifyEmail: vi.fn().mockResolvedValue('signup'),
+    verifyEmail: vi.fn().mockResolvedValue({ purpose: 'signup' }),
+    submitMfaChallenge: vi.fn().mockResolvedValue(undefined),
     setInitialPassword: vi.fn().mockResolvedValue(undefined),
 }))
 
@@ -78,13 +79,13 @@ describe('VerifyEmailPage', () => {
     })
 
     it('verifies once under Strict Mode and focuses both signup steps', async () => {
-        const pending = Promise.withResolvers<'signup'>()
+        const pending = Promise.withResolvers<{ purpose: 'signup' }>()
         vi.mocked(verifyEmail).mockReturnValueOnce(pending.promise)
         const container = await renderVerification()
         expect(verifyEmail).toHaveBeenCalledTimes(1)
         expect(verifyEmail).toHaveBeenCalledWith('tok')
         expect(container.querySelector('main [role="status"]')?.textContent).toBe('auth.verify.verifying')
-        await act(async () => pending.resolve('signup'))
+        await act(async () => pending.resolve({ purpose: 'signup' }))
         expect(container.querySelector('main h1')?.textContent).toBe('auth.verify.passwordTitle')
         expect(document.activeElement).toBe(container.querySelector('h1'))
         expect(container.textContent).toContain('Step 1 of 2')
@@ -95,8 +96,21 @@ describe('VerifyEmailPage', () => {
         expect(container.textContent).toContain('Step 2 of 2')
     })
 
+    it('requires a challenged invitee to finish MFA before showing setup', async () => {
+        vi.mocked(verifyEmail).mockResolvedValueOnce({
+            purpose: 'invitation', challenge: { mfaRequired: true, mfaToken: 'challenge', methods: ['totp'] },
+        })
+        const container = await renderVerification()
+        expect(container.querySelector('input[type="password"]')).toBeNull()
+        act(() => setInputValue(container.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!, '123456'))
+        await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+        expect(submitMfaChallenge).toHaveBeenCalledWith('challenge', '123456')
+        await submitPassword(container)
+        expect(container.querySelector('main')?.textContent).toBe('Home')
+    })
+
     it('takes invitees directly to the app after setting a password', async () => {
-        vi.mocked(verifyEmail).mockResolvedValueOnce('invitation')
+        vi.mocked(verifyEmail).mockResolvedValueOnce({ purpose: 'invitation' })
         const container = await renderVerification()
         expect(container.querySelector('main h1')?.textContent).toBe('auth.verify.passwordTitle')
         expect(container.textContent).not.toContain('Step 1 of 2')

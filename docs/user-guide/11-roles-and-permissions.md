@@ -217,9 +217,16 @@ not tied to any community — a second administrator, a service account, or any
 account you want ready before it is needed. Enter a username, email, first and
 last name, and the platform role, then click **Create account**.
 
-There is no password field: openZEV generates one and shows it once, with a
-**Copy** button beside it — share it with the account holder however you
-normally would, then select **Saved, remove**. They set their own password the first time they sign in.
+openZEV shows the temporary password once. Use **Copy**, share it securely
+with the account holder, then select **Saved, remove**. It expires **24 hours
+after creation**. If it expires, the account holder can
+[request a reset link](12-troubleshooting.md#forgot-password).
+
+At first sign-in, complete any two-factor challenge and choose a different
+password. You cannot reuse the temporary password. Until you finish, you can
+sign out or recover access. Community data, account settings and new API keys
+become available after setup. Existing API keys, analytics tokens and price
+feeds pause while a password change is required.
 
 If the form identifies a field error, correct it and submit again without reopening the form.
 

@@ -40,6 +40,7 @@ class AccountCreationTests(TestCase):
         self.assertGreaterEqual(len(password), 16)
         user = User.objects.get(username="aa_new")
         self.assertTrue(user.check_password(password))
+        self.assertIsNotNone(user.temporary_password_expires_at)
         self.assertTrue(user.must_change_password)
         # Never persisted anywhere else, and never in the plain user list either.
         self.assertNotIn("generated_password", self.client.get(USERS_URL).json()["results"][0])
@@ -56,6 +57,7 @@ class AccountCreationTests(TestCase):
         self.assertNotIn("generated_password", response.data)
         user = User.objects.get(username="aa_new")
         self.assertTrue(user.check_password("Uniquely-Long-9164!"))
+        self.assertIsNotNone(user.temporary_password_expires_at)
         self.assertTrue(user.must_change_password)
 
     def test_mismatched_supplied_passwords_are_rejected(self):
@@ -68,11 +70,7 @@ class AccountCreationTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(User.objects.filter(username="aa_new").exists())
 
-    def test_generated_password_skips_validation_but_is_long_enough_to_pass_it(self):
-        # It never goes through validate_password (there is nothing for a
-        # human to judge as weak), but it must still actually satisfy Django's
-        # validators — nothing here should mint a password that would itself
-        # be rejected on the next change.
+    def test_generated_password_passes_validation(self):
         from django.contrib.auth.password_validation import validate_password
 
         response = self._create()

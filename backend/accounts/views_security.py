@@ -4,7 +4,6 @@ import hashlib
 import logging
 
 from django.conf import settings
-from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from redis.exceptions import RedisError
@@ -19,6 +18,7 @@ from audit.services import build_diff, record_audit_event
 from zev import onboarding as zev_onboarding
 
 from . import email_change, emails, magic_links, notifications, password_reset
+from .initial_password import validate_replacement
 from .models import User
 from .permissions import IsAdmin
 from .session_revocation import keep_current_session, lock_current_session, revoke_sessions
@@ -259,7 +259,7 @@ class PasswordResetConfirmView(APIView):
         if not isinstance(new_password, str) or not new_password:
             return Response({"detail": "A new password is required."}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            validate_password(new_password, user=user)
+            validate_replacement(new_password, user)
         except DjangoValidationError as exc:
             # The token is untouched: the password hash it is bound to is unchanged.
             return Response({"detail": " ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)

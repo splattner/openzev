@@ -21,6 +21,7 @@ from allocation.validity import active_during, active_on
 from analytics.policy import AGGREGATE_FLOOR
 from config.logging import Event
 from . import mfa_crypto
+from .initial_password import TEMPORARY_PASSWORD_LIFETIME
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,10 @@ class User(AbstractUser):
         default=UserRole.USER,
     )
     must_change_password = models.BooleanField(default=False)
+    # Only for passwords issued at creation. Keep a single salted verifier to
+    # reject reuse even after link sign-in retires the temporary login hash.
+    initial_password_hash = models.CharField(max_length=128, blank=True, default="", editable=False)
+    temporary_password_expires_at = models.DateTimeField(null=True, editable=False)
     # May set up a ZEV of its own through self-setup (#761). Set by
     # self-registration; not a role — what the account may do in a ZEV comes
     # from its grants (zev.access).
@@ -105,6 +110,11 @@ class User(AbstractUser):
     async def acheck_password(self, raw_password):
         return await sync_to_async(self.check_password, thread_sensitive=True)(raw_password)
 
+    @property
+    def temporary_password_expired(self):
+        return (self.must_change_password and self.temporary_password_expires_at is not None
+                and timezone.now() >= self.temporary_password_expires_at)
+
     def check_password(self, raw_password):
         # A hash upgrade must not restore a password retired during verification.
         current = True
@@ -112,12 +122,15 @@ class User(AbstractUser):
 
         def upgrade(password):
             nonlocal current
+            if self.temporary_password_expired:
+                # A rejected login must not invalidate a recovery link.
+                return
             encoded = make_password(password)
             current = bool(type(self).objects.filter(pk=self.pk, password=verified_hash).update(password=encoded))
             if current:
                 self.password = encoded
 
-        return check_password(raw_password, verified_hash, upgrade) and current
+        return check_password(raw_password, verified_hash, upgrade) and current and not self.temporary_password_expired
 
     def _privilege_field(self):
         """The form field that granted independent access, for error messages."""
@@ -132,6 +145,9 @@ class User(AbstractUser):
 
     @transaction.atomic
     def save(self, *args, **kwargs):
+        if self._state.adding and self.must_change_password and self.has_usable_password():
+            self.initial_password_hash = self.password
+            self.temporary_password_expires_at = timezone.now() + TEMPORARY_PASSWORD_LIFETIME
         # Profile saves must not restore retired credentials or session state.
         # Django sets _password only for an intentional set_password(), not a load.
         if kwargs.get("update_fields") is None and not self._state.adding and not kwargs.get("force_insert"):
@@ -140,10 +156,15 @@ class User(AbstractUser):
                 for field in self._meta.concrete_fields
                 if not field.primary_key and field.name not in (
                     "session_version", "independent_login_required", "password", "password_from_participant_link",
+                    "must_change_password", "initial_password_hash", "temporary_password_expires_at",
                 )
             ]
             if self._password is not None or getattr(self, "_unusable_password_set", False):
-                kwargs["update_fields"].extend(["password", "password_from_participant_link"])
+                kwargs["update_fields"].extend(["password", "password_from_participant_link", "must_change_password"])
+        if (not self._state.adding and not self.must_change_password
+                and {"password", "must_change_password"}.issubset(kwargs.get("update_fields") or ())):
+            self.temporary_password_expires_at = None
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"temporary_password_expires_at"}
         privilege_fields = {"role", "is_superuser", "may_create_zev"}
         update_fields = kwargs.get("update_fields")
         if not self._state.adding and self.is_admin and (

@@ -85,6 +85,10 @@ def consume(token_value: object):
 def retire_pending_password(user) -> None:
     """Retire pending credentials after full link authentication, under the user lock."""
     if user.must_change_password:
+        from .session_revocation import revoke_sessions
+
+        # No session obtained with the retired password may become unrestricted.
+        revoke_sessions(user)
         user.set_unusable_password()
         user.must_change_password = False
         user.save(update_fields=["password", "must_change_password"])

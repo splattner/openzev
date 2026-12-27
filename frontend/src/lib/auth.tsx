@@ -35,7 +35,7 @@ interface AuthContextValue {
     /** Sign in with a passkey — no password (ADR 0020). Throws
      * `PasskeyCancelledError` when the user dismisses the browser prompt. */
     loginWithPasskey: (email?: string) => Promise<User>
-    refreshUser: () => Promise<User>
+    refreshUser: (options?: { newSession: boolean }) => Promise<User>
     /** Persist the account's default community and refresh the cached user. */
     updatePreferredZev: (zevId: string | null) => Promise<void>
     startImpersonation: (participantUserId: number) => Promise<void>
@@ -130,7 +130,11 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                 await passkeyAuthenticateComplete(assertion)
                 return loadCurrentUser()
             },
-            refreshUser() {
+            async refreshUser(options) {
+                if (options?.newSession) {
+                    invalidateSessionRequests()
+                    await resetQueryCache()
+                }
                 return loadCurrentUser()
             },
             async updatePreferredZev(zevId: string | null) {

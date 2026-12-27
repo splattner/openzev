@@ -1,6 +1,3 @@
-import secrets
-import string
-
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth import get_user_model
 from django.conf import settings
@@ -11,6 +8,7 @@ from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from urllib.parse import urlparse
 from . import email_change, mfa
+from .initial_password import generate_temporary_password, validate_replacement
 from .jwt_utils import is_participant_link_session
 from .models import ApiKey, AppSettings, FeatureFlag, OAuthProvider, SocialAccount, TotpDevice, User, UserRole, VatRate, WebAuthnCredential
 from zev.models import Zev
@@ -50,6 +48,11 @@ class UserSerializer(serializers.ModelSerializer):
         if not request.user.is_admin and value != self.instance.role:
             raise serializers.ValidationError("Only admins can change user roles.")
 
+        return value
+
+    def validate_must_change_password(self, value):
+        if self.instance and self.instance.must_change_password and not value:
+            raise serializers.ValidationError("Set a new password to finish password setup.")
         return value
 
     def validate_is_active(self, value):
@@ -198,17 +201,6 @@ class AdminUserSerializer(UserSerializer):
         read_only_fields = UserSerializer.Meta.read_only_fields + ["last_login"]
 
 
-def generate_temporary_password(length: int = 16) -> str:
-    """A random password for an account created on someone else's behalf.
-
-    Never chosen by the admin and never reused — the account must set its own
-    at first sign-in (``must_change_password``), the same escape hatch
-    ``zev.services.create_zev_with_owner_setup`` uses for a self-setup owner.
-    """
-    alphabet = string.ascii_letters + string.digits
-    return "".join(secrets.choice(alphabet) for _ in range(length))
-
-
 class UserCreateSerializer(serializers.ModelSerializer):
     """Admin: create an account (``POST /auth/users/``).
 
@@ -223,8 +215,8 @@ class UserCreateSerializer(serializers.ModelSerializer):
     account holder should keep a password an admin picked or generated.
     """
 
-    password = serializers.CharField(write_only=True, required=False, allow_blank=False)
-    password2 = serializers.CharField(write_only=True, required=False, allow_blank=False)
+    password = serializers.CharField(write_only=True, required=False, trim_whitespace=False)
+    password2 = serializers.CharField(write_only=True, required=False, trim_whitespace=False)
 
     class Meta:
         model = User
@@ -247,7 +239,7 @@ class UserCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"password": exc.messages}) from None
             self.generated_password = None
         else:
-            password = generate_temporary_password()
+            password = generate_temporary_password(**attrs)
             self.generated_password = password
         attrs["password"] = password
         return attrs
@@ -257,8 +249,8 @@ class UserCreateSerializer(serializers.ModelSerializer):
 
 
 class ChangePasswordSerializer(serializers.Serializer):
-    old_password = serializers.CharField(write_only=True)
-    new_password = serializers.CharField(write_only=True, validators=[validate_password])
+    old_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
 
     def validate_old_password(self, value):
         user = self.context["request"].user
@@ -268,7 +260,14 @@ class ChangePasswordSerializer(serializers.Serializer):
 
     def save(self, **kwargs):
         user = self.context["request"].user
-        user.set_password(self.validated_data["new_password"])
+        password = self.validated_data["new_password"]
+        # Report reuse first, including for older passwords that fail today's policy.
+        validate_replacement(password, user, initial_only=True)
+        try:
+            validate_password(password)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"new_password": exc.messages}) from exc
+        user.set_password(password)
         user.password_from_participant_link = is_participant_link_session(self.context["request"].auth)
         user.must_change_password = False
         user.save(update_fields=["password", "password_from_participant_link", "must_change_password"])
@@ -282,6 +281,8 @@ class CustomTokenObtainPairSerializer(TokenObtainSerializer):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Simple JWT inherits DRF's trimming default. Setup and recovery hash the exact input.
+        self.fields["password"].trim_whitespace = False
         # Accept email alone while retaining username sign-in.
         self.fields[self.username_field].required = False
         self.fields[self.username_field].allow_blank = True

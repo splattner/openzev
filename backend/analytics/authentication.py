@@ -47,7 +47,7 @@ class AnalyticsTokenAuthentication(BaseAuthentication):
         token = AnalyticsToken.objects.select_related("created_by", "zev", "participant").filter(prefix=prefix).first()
         if token is None or not verify_secret(secret, token.hashed_key) or not token.is_active:
             raise invalid
-        if not tokens_enabled() or not token.created_by.is_active:
+        if not tokens_enabled() or not token.created_by.is_active or token.created_by.must_change_password:
             raise invalid
 
         touch_last_used(token)

@@ -3,13 +3,15 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { submitMfaChallenge } from '../lib/api/auth'
 import { requestFailureMessage } from '../lib/api/errors'
+import type { User } from '../types/api'
 import type { LinkChallenge } from '../lib/api/public'
 import { useAuth } from '../lib/auth'
 import { challengeInput } from '../lib/mfaChallenge'
 import { Notice } from './Notice'
 
 /** The second factor a sign-in link or an invitation asks for before it opens the account. */
-export function MfaChallengeForm({ challenge, prompt, className, children }: {
+export function MfaChallengeForm({ challenge, prompt, className, children, onAuthenticated }: {
+    onAuthenticated?: (user: User) => void
     challenge: LinkChallenge
     prompt: string
     className?: string
@@ -32,8 +34,9 @@ export function MfaChallengeForm({ challenge, prompt, className, children }: {
         setError(null)
         try {
             await submitMfaChallenge(challenge.mfaToken, code)
-            await refreshUser()
-            navigate('/', { replace: true })
+            const user = await refreshUser({ newSession: true })
+            if (onAuthenticated) onAuthenticated(user)
+            else navigate('/', { replace: true })
         } catch (err) {
             setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
         } finally {

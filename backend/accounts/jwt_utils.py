@@ -9,6 +9,7 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 #: A token whose value no longer matches the account's is a signed-out session
 #: (see ``accounts.session_revocation`` and ADR 0022).
 SESSION_CLAIM = "sv"
+SETUP_DEADLINE_CLAIM = "setup_until"
 
 IMPERSONATOR_CLAIM = "impersonated_by"
 SOURCE_CLAIM = "src"
@@ -19,9 +20,12 @@ PASSWORD_RECOVERY_WINDOW = timedelta(minutes=15)
 
 def make_jwt_for_user(
     user, *, impersonated_by=None, participant_link: bool = False, password_recovery: bool = False,
+    setup_until: float | None = None,
 ) -> dict:
     refresh = RefreshToken.for_user(user)
     add_custom_claims(refresh, user)
+    if setup_until is not None:
+        refresh[SETUP_DEADLINE_CLAIM] = setup_until
     if participant_link:
         refresh[SOURCE_CLAIM] = PARTICIPANT_LINK_SOURCE
     # Impersonation cannot authorize password recovery.

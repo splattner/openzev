@@ -226,6 +226,13 @@ def test_participant_token_stops_when_the_participant_leaves(community):
     assert series(bearer(body["token"])).status_code == 403
 
 
+def test_pending_creator_stops_their_tokens(community):
+    body = create(community.manager, community).json()
+    community.manager.must_change_password = True
+    community.manager.save(update_fields=["must_change_password"])
+    assert series(bearer(body["token"])).status_code == 401
+
+
 def test_inactive_creator_stops_their_tokens(community):
     body = create(community.manager, community).json()
     community.manager.is_active = False

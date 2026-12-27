@@ -66,7 +66,9 @@ Extends `AbstractUser` (Django `accounts.models`).
 | `may_create_zev` | `BooleanField` (default `False`) | May set up a ZEV of its own through self-setup (§7.3); set by self-registration |
 | `independent_login_required` | `BooleanField` (default `False`, `editable=False`) | Preserves independent authentication after access revocation; account policy in onboarding spec §4; schema migration `accounts.0024`, existing independent accounts backfilled by `accounts.0025` without revoking credentials or sessions |
 | `password_from_participant_link` | `BooleanField` (default `False`, `editable=False`) | Password enrollment origin; lifecycle and upgrade policy in onboarding spec §4 |
-| `must_change_password` | `BooleanField` (default `False`) | Set `True` for temporary-password/admin-created or self-registered accounts; participant-only and access-invited accounts start `False` |
+| `must_change_password` | `BooleanField` (default `False`) | True for issued passwords, self-registration and first-use invitation acceptance without independent credentials. Participant-only accounts start False. |
+| `initial_password_hash` | `CharField(max_length=128, blank=True, default="", editable=False)` | Salted Django verifier of the issued first password, retained for reuse checks only (§5.8) |
+| `temporary_password_expires_at` | `DateTimeField(null=True, editable=False)` | Absolute deadline for the issued first password, cleared with setup |
 | `is_active` | `BooleanField` | `False` until email verification for self-registered users |
 | `preferred_zev` | `ForeignKey('zev.Zev')`, null, `SET_NULL` | Account-level default community: an account with several communities lands here on login. `None` = first managed by name. Set by the frontend via `/auth/me/` |
 
@@ -489,18 +491,19 @@ All API responses use [`Cache-Control: private, no-store`](2026-09-production-ha
 
 **Payload:** `{ email, password }` (preferred) or `{ username, password }` (backward-compatible)
 
-Rejected credentials return the same [401 response](2026-12-api-error-codes.md) for email and username sign-in. Missing or malformed input returns 400.
+Password fields preserve surrounding whitespace on creation, sign-in, setup, change and recovery. Rejected credentials return the same [401 response](2026-12-api-error-codes.md) for email and username sign-in. Missing or malformed input returns 400.
 
 **Two-factor challenge:** if the account has a second factor (a confirmed `TotpDevice` or a registered passkey), the password step returns `200 {"mfa_required": true, "mfa_token": "<signed>", "methods": ["totp", "recovery_code"]}` and sets **no** cookies. `POST /api/v1/auth/token/mfa/` `{mfa_token, code}` then completes the login (TOTP code or one-time recovery code). Magic-link consume and onboarding-link consume return the same challenge shape; the OAuth door honours an IdP `amr` claim instead (`OAuthProvider.require_mfa_claim`, default `False`). `methods` is `["recovery_code"]` for an account whose only factor is a passkey. A passkey (WebAuthn) itself signs in on its own via `POST /auth/passkeys/authenticate/{begin,complete}/` with no password and is never challenged. Accounts without a factor see the pre-2FA behaviour unchanged. Full contract: `2026-09-two-factor-authentication.md` §5.
 
-Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonated_by=None, participant_link=False, password_recovery=False) -> dict` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
+Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonated_by=None, participant_link=False, password_recovery=False, setup_until=None) -> dict` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
 
 | Claim | Value |
 |---|---|
 | `role` | `user.role` |
 | `email` | `user.email` |
 | `full_name` | `user.get_full_name()` |
-| `must_change_password` | `user.must_change_password` |
+| `must_change_password` | Snapshot for clients. Authorization uses the current user row (§5.8). |
+| `setup_until` | Absolute Unix deadline for temporary-password sessions only. Checked on access, refresh and locked session rechecks. |
 | `sv` | `user.session_version` — the account's session version when the token was issued (§5.6b) |
 | `impersonated_by` | admin id; only on impersonation sessions |
 | `src` | `"participant_link"` when `participant_link=True`; retains participant origin through credential login and session renewal, independently of recovery authority |
@@ -640,7 +643,9 @@ would need a duplicate-data and blank-address policy across all provisioning pat
    token within its purpose-specific lifetime (signup: 24 hours; invitation: 7 days).
    Missing, cancelled, consumed, expired and already-active cases return `400`.
 4. Mark it consumed, delete other unused verification tokens, activate the user,
-   and record `email.verify` in the same transaction.
+   and record `email.verify` in the same transaction. Invitation acceptance sets
+   `independent_login_required` and requires initial password setup if
+   `has_independent_login_credentials` is false.
 5. After commit, call `accounts.sign_in.complete_sign_in` to return an MFA
    challenge or issue and audit the session. Both responses include the token's
    `purpose`. A later admin cancellation revokes sessions using the version
@@ -652,7 +657,9 @@ reset in §5.6d, then sign in. A failed issuance leaves `last_login` unchanged.
 
 `VerifyEmailPage` shows the `auth.verify.missingToken` alert for a missing or
 blank token. Otherwise it requests verification once per mount, including under
-React Strict Mode. After session refresh the password form supplies the account
+React Strict Mode. A challenge opens `MfaChallengeForm` before any session
+refresh. A completed sign-in clears the previous query cache and loads the new
+identity. Accounts already set up go to `/`. Otherwise the password form supplies the account
 email for username autofill and marks both password fields as `new-password`.
 Signup shows two numbered steps, password and community setup. Each step
 focuses its heading, with the translated step count as its description.
@@ -700,6 +707,9 @@ a failing audit insert rolls back credentials, sessions and links and schedules 
 
 **Endpoint:** `GET | PATCH /api/v1/auth/me/` (IsAuthenticated)
 
+- Pending setup restricts this to GET with `memberships=[]`, `preferred_zev=null`,
+  `may_create_zev=false`, `can_change_email=false` and `password_recovery_expires_at=null`.
+  The other profile rules below apply after setup.
 - GET → returns `UserSerializer` of current user (including `preferred_zev`,
   always present, `null` when unset).
   (The participant-only `zev_name` / `zev_count` were removed in #761 step 7;
@@ -718,7 +728,7 @@ a failing audit insert rolls back credentials, sessions and links and schedules 
   client that sends the whole object back keeps working. (Before this, any user
   could change their own email — the sign-in identifier and magic-link target —
   without re-authenticating, clear a forced password change, or deactivate
-  themselves.) Admins edit all of these through `PATCH /auth/users/{id}/`. The
+  themselves.) Admin updates follow §6.3. The
   response is shaped like GET.
 - `preferred_zev` accepts a ZEV UUID or `null`. Only a community the account
   belongs to is accepted — one it can view (admin, grant) or holds a current
@@ -969,7 +979,9 @@ when unknown.
 
 **Permission:** admin only (`request.user.is_admin`).
 
-**Allowed targets:** any active non-admin account (#761: impersonation is on
+**Allowed targets:** active non-admin accounts that have completed setup.
+A pending target returns 400 `initial_password_required` with a denied audit event.
+(#761: impersonation is on
 the account, and the session sees everything it holds — every grant and
 participant row). Impersonating an admin or an inactive account returns 400
 (`"Admin and inactive accounts cannot be impersonated."`, audited `DENIED` with
@@ -1057,11 +1069,73 @@ or push for these changes. Link/unlink actions leave JWT sessions valid, while A
 permissions use the current database user. Reloading also starts a fresh
 frontend query cache.
 
-### 5.8 Forced password change redirect
+### 5.8 First password setup
 
-`ProtectedRoute` sends required password changes to `/account` with
-`state.forcePasswordChange = true`; see the guard ordering and account-route
-matching in §9.1.
+`CookieJWTAuthentication.authenticate` calls `enforce_initial_password` after
+CSRF and impersonation checks. For a live `must_change_password=True` it
+allows only these methods on named accounts views. All other requests using
+that session, including reads, return 403 `initial_password_required` before
+view permissions. Each allowed endpoint retains its own checks.
+
+- GET/HEAD (where supported) for `me`, `mfa-status`, `registration-enabled`,
+  `oauth-providers-public`, `oauth-callback`. OAuth linking also checks the
+  locked account at callback.
+- POST for `set-initial-password`, `change-password`, `reset-password`,
+  `password-reset-request`, `password-reset-confirm`, `sessions-revoke-own`,
+  `stop-impersonation`, `token_refresh`, `token-mfa`, `verify-email`,
+  `passkey-authenticate-begin`, `passkey-authenticate-complete`,
+  `oauth-login-initiate`, `oauth-token-exchange`.
+- Password login, logout, the public privacy notice and public bearer links
+  do not authenticate with this JWT. Logout still checks CSRF and revokes
+  the session version. Factor enrolment, recovery-code generation, linking,
+  credential issuance, email changes, profile edits and all business access
+  wait for password setup. An overdue MFA policy permits password setup first.
+- Pending owners' API keys (including MCP), analytics and price feed tokens
+  fail authentication (401) before usage tracking. Existing keys remain
+  independent and resume after setup. Source-bound device push tokens have
+  no account session. The optional Django admin refuses pending staff at
+  login and on existing sessions. Its add form requires an email for a usable
+  password so staff can complete setup through the browser.
+
+New users created with a usable first password and the flag set get a
+24-hour deadline. Both creation paths (§6.2, §7.2) use the same 20-character
+generator, sampling letters and digits with `secrets.choice` and retrying a
+Django policy failure up to ten attempts. Expired passwords fail like invalid
+credentials, including at MFA completion before spending a code. Password
+sessions carry the absolute deadline through rotation and signing out other
+devices. A verified link, passkey or IdP independently authenticates without
+that deadline. Only flagged accounts need setup. Eligible participant links
+retire the pending password, flag, deadline, sessions and exchange codes after
+full authentication, before issuing the new session (§8.4).
+
+`InitialPasswordValidator` checks the original salted Django hash without
+upgrading it, even after participant sign-in, reset or a later password change.
+It also rejects the current password when a change is required on an existing
+account. REST setup, change and both recovery endpoints return 400
+`initial_password_reused`, even if a legacy password also fails current policy. Trusted recovery and Django forms enforce the
+same restriction. The verifier stays private like the login hash, including in
+sensitive instance backups. There is no general password history. Plain profile
+saves omit the flag, deadline and verifier. A password write that also clears
+the flag clears the deadline.
+
+**Deployment.** Drain older application processes before migrating.
+`accounts.0033_initial_password_deadline` follows `0032_appsettings_map_and_privacy`.
+Merge parallel accounts migration leaves before deployment. For legacy flagged
+users with a usable hash it records that hash, sets the deadline to 24 hours
+after the earlier of date joined and migration time, bumps `session_version`
+and deletes OAuth exchange codes. This also expires old manually flagged
+passwords because issuance origin is unknown. Existing unflagged accounts and
+passwordless activations keep their state. Advise affected people to request
+a fresh emailed reset (§5.6d) or use verified operator recovery (§5.6b) if
+email is unavailable. Reversing drops the fields, preserves revocations and
+loses reuse protection. Before running older code, disable pending password
+logins or complete recovery to avoid reviving expired passwords.
+
+`ProtectedRoute` sends pending accounts to `/account` with
+`state.forcePasswordChange = true`. It renders only `InitialPasswordForm`,
+including for tab URLs, before the shell and MFA enrolment gate. App settings
+stay disabled. Setup posts to §5.4, refreshes the identity and continues to
+`/` or the signup community form. Sign-out and emailed recovery remain available.
 
 ### 5.9 Auth endpoint throttling
 
@@ -1163,22 +1237,22 @@ nothing extra since it is a plain column on the already-selected row.
 Admin only. An `email` that another account already holds (any case) is a
 `400` on `email`; the same check applies to `PATCH /auth/users/{id}/` (§6.3). `password`/`password2` are **optional**. The admin console's "New
 account" action sends neither: `UserCreateSerializer.validate()` then generates
-a random 16-character password (`generate_temporary_password`) and stashes it
-on `self.generated_password` for the view to read — never persisted anywhere
-but the hashed column. `UserListCreateView.create()` overrides the default
+a random 20-character password (`generate_temporary_password`) and stashes it
+on `self.generated_password` for the view to read. Only salted hashes persist. `UserListCreateView.create()` overrides the default
 `CreateModelMixin` behaviour to add `generated_password` to the response body
 when one was generated (never present when the caller supplied their own).
 Either way `password2` must match `password` (`400` otherwise) and the account
 is created with **`must_change_password=True`**: nobody but the account holder
-should keep a password an admin picked or generated. A supplied password still
-runs through Django's validators; a generated one does not (nothing for a
-human to judge as weak) but is long enough to pass them on the next change.
+should keep a password an admin picked or generated. Both go through Django's
+validators and expire after 24 hours (§5.8).
 
 ### 6.3 User detail
 
 **Endpoint:** `GET | PATCH | DELETE /api/v1/auth/users/{id}/` (IsAdmin)
 
-- PATCH: `UserSerializer` partial update. Role-change safety:
+- PATCH: `UserSerializer` partial update. Requiring a change revokes sessions
+  on the false-to-true transition. Clearing the flag here returns 400. The
+  edit form omits this field. Role-change safety:
   - Admin cannot change own role away from admin.
   - Non-admin cannot change any role.
   - **Deactivation safety** (`validate_is_active`): an admin cannot set
@@ -1256,7 +1330,7 @@ the account's role everywhere.
   The form displays its generic creation error in the selected language.
 - **Actions:** *Edit* (username, email, names, **platform role** — labelled as
   such, with a hint that it applies in every community); menu: *Impersonate*
-  (any active non-admin account — `canImpersonateAccount`), *Reset
+  (active non-admin account with setup complete, `canImpersonateAccount`), *Reset
   two-factor*, **View activity** (navigates to
   `/admin/audit?actor=<id>&actorUsername=<username>` — the platform audit log
   pre-filtered to this account as actor; see
@@ -1734,7 +1808,7 @@ render `/zev-settings` through `AppRoutes` must use the data-router setup —
 1. If loading → show loading indicator.
 2. If not authenticated → redirect to `/login`.
 3. If `must_change_password` and not impersonating and not on `/account`
-   (with an optional trailing slash) → redirect to `/account`.
+   (with an optional trailing slash) → redirect to `/account`. On that route render only password setup (§5.8).
 4. Unless `allowUnlinked` is true, if the selected shell role is `none` and
    the path is neither `/` nor `/account` (with an optional trailing slash)
    → redirect to `/` before mounting the protected page.
@@ -1767,7 +1841,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/analysis` | ZEV scope, `participant` | Alias for `/dashboard?tab=analysis`, retaining other query keys and the fragment. The personal view filters to live participations even when the API allows broader visibility. |
 | `/my-energy` | ZEV scope, `participant` | `MyEnergyPage` ("My energy system"): live energy of the selected community and the own-system history, Today / 7 days / Period via `?range=` (SPEC-2026-live-energy-data §7.1); shows notices while the live flag or the energy data feature is off |
 | `/live` | alias | `AliasNavigate` to `/my-energy` (query and hash kept) |
-| `/account` | any authenticated | `AccountProfilePage` — tabs `profile` (default) · `security` (password, linked accounts, two-factor) · `tokens` (Tokens & keys, legacy `api-keys` accepted) · `teams` (Teams), chosen by `?tab=`. The selected tab names the Profile and Tokens & keys panels without a duplicate heading. A forced password change and an OAuth link return open `security` (`resolveAccountTab`) |
+| `/account` | any authenticated | `AccountProfilePage` — tabs `profile` (default) · `security` (password, linked accounts, two-factor) · `tokens` (Tokens & keys, legacy `api-keys` accepted) · `teams` (Teams), chosen by `?tab=`. The selected tab names the Profile and Tokens & keys panels without a duplicate heading. OAuth link returns default to `security` (`resolveAccountTab`). Pending setup precedes the tabs (§5.8) |
 | `/admin` | `admin` | `AdminOverviewHubPage` (tabs = routes; default tab `overview`) |
 | `/admin/overview` · `/admin/zevs` · `/admin/invoices` · `/admin/dynamic-sources` · `/admin/audit` · `/admin/health` | `admin` | `AdminOverviewHubPage tab=…` (KPIs · ZEVs table · all invoices · dynamic price sources · platform audit log · System health) |
 | `/admin/audit-logs` | `admin` | alias → `/admin/audit` |
@@ -2081,9 +2155,9 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/token/refresh/` | AllowAny | JWT refresh (reads `openzev_refresh` cookie; CSRF via `CookieJWTAuthentication` + `CsrfViewMiddleware`) |
 | POST | `/register/` | AllowAny | Self-register an account that may set up a ZEV (`may_create_zev`) |
 | POST | `/verify-email/` | AllowAny | Consume verification token, activate user |
-| GET / PATCH | `/me/` | IsAuthenticated | View/update own profile |
+| GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. During setup only a limited profile read is available (§5.6) |
 | POST | `/me/change-password/` | IsAuthenticated | Change password (requires old password) |
-| POST | `/me/set-initial-password/` | IsAuthenticated | Set password for first time (verification flow) |
+| POST | `/me/set-initial-password/` | IsAuthenticated | Set a first password or replace a required initial password (§5.4) |
 | POST | `/me/reset-password/` | IsAuthenticated, current eligible link JWT | Replace password without old value during the 15-minute recovery window; retire sessions/onboarding/magic links and keep caller signed in |
 | POST | `/me/email-change/` | IsAuthenticated | Ask for an email change; needs the current password; link goes to the new address (§5.6a) |
 | POST | `/confirm-email-change/` | AllowAny (token) | Apply an emailed email-change link (§5.6a) |
@@ -2380,7 +2454,7 @@ interface ParticipantOnboardingLinkResult { onboarding_url: string; onboarding_e
 
 | Model | Admin class | Key config |
 |---|---|---|
-| `User` | `CustomUserAdmin` | Extends `UserAdmin`; adds `role`, `must_change_password` fieldset. List display: username, email, name, role, is_active. Filter: role, is_active, is_staff. |
+| `User` | `CustomUserAdmin` | Extends `UserAdmin`; adds `role` and read-only `must_change_password`. List display: username, email, name, role, is_active. Filter: role, is_active, is_staff. |
 | `AppSettings` | `AppSettingsAdmin` | List: date formats + updated_at |
 | `VatRate` | `VatRateAdmin` | List: rate, valid_from, valid_to, updated_at. Ordering: `-valid_from`, `-created_at` |
 
@@ -2433,9 +2507,10 @@ functions and count each parametrized case separately.
 | `test_security_notifications.py` | 5 | 26 | Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
 | `test_last_login.py` | 4 | 8 | `last_login` tracking for successful, failed and pending sign-ins. Refresh, password writes and impersonation preserve the stamp and add no `auth.login` event |
+| `test_initial_password.py` | 2 | 14 | Staff creation, password whitespace, legacy reuse, pending session and key restrictions, self-state, migration, deadline, reuse, MFA, independent sign-in, participant retirement, invitations and revocation |
 | `test_password_writes.py` | 1 | 4 | Stale profile saves, intentional usable/unusable writes, synchronous/asynchronous hash upgrades and concurrent password replacement |
 | `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
-| `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password passes the validators anyway, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
+| `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password passes the validators, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
 | `test_api_keys.py` | 11 | 83 | Generation, hashing, auth, read-only keys, scope deny-list, audit, throttling, CRUD, admin management; an impersonation session cannot create a key |
 | `test_oauth.py` | 17 | 109 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration, callback guards, verified-email provisioning/linking and MFA claims. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 68 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
@@ -2552,6 +2627,8 @@ prior readings for that community, including rows outside the new seed window.
   shell roles, denial before rendering for accounts without community access,
   public routes without a session, and
   forced-password access including trailing-slash account URLs.
+- `frontend/screenshots/initial-password.spec.ts` covers a deep link to tokens,
+  setup before any business requests and entry to the shell at 1280 and 400 px.
 - `frontend/tests/route-aliases.test.ts` — legacy alias redirects preserve
   query and params (the §9.2 matrix is the frozen contract).
 - `frontend/tests/managed-zev-selection.test.ts` (28 tests) — the §9.4
@@ -2583,7 +2660,7 @@ prior readings for that community, including rows outside the new seed window.
   wizard actions fit the second step at 360 px without horizontal scrolling.
   At 400 px it checks for overflow from the second step through review.
 - `frontend/tests/verify-email-self-setup.test.ts` covers incomplete links, one
-  verification request under Strict Mode, signup progress and focus, invitation
+  verification request under Strict Mode, MFA, signup progress and focus, invitation
   navigation, and populated or blank bank fields in `createSelfSetupZev`.
 
 ---
@@ -2610,9 +2687,8 @@ prior readings for that community, including rows outside the new seed window.
 2. JWT tokens embed `role`, `email`, `full_name`, `must_change_password`.
 3. Self-registration creates an inactive `user` with `may_create_zev`, sends verification email,
    and auto-logs in on verification.
-4. `must_change_password` flag redirects to profile; cleared on password change
-   or set-initial-password.
-5. Admin can impersonate any active non-admin account, never another admin.
+4. Pending accounts are restricted to setup and recovery (§5.8).
+5. Admins may impersonate active non-admin accounts after setup.
 6. All domain viewsets scope querysets by role and ZEV ownership.
 7. `BaseZevScopedPermission` enforces object-level ZEV ownership checks.
 8. Participant creation auto-provisions a linked user account with temporary

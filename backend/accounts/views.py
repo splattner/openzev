@@ -15,7 +15,6 @@ from django.db import IntegrityError, transaction
 from redis.exceptions import RedisError
 from django.db.models import Prefetch, Q
 from django.utils.text import slugify
-from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.core.mail import EmailMessage
@@ -54,6 +53,7 @@ from .serializers import (
     WebAuthnCredentialSerializer,
 )
 from .authentication import enforce_csrf
+from .initial_password import validate_replacement
 from .jwt_utils import impersonator_of, is_participant_link_session, password_recovery_deadline
 from .session_revocation import (
     is_session_current,
@@ -376,10 +376,13 @@ class UserDetailView(AuditedUpdateMixin, generics.RetrieveUpdateDestroyAPIView):
 
     def perform_update(self, serializer):
         was_active = serializer.instance.is_active
+        was_pending = serializer.instance.must_change_password
         super().perform_update(serializer)
         # Deactivation also ends the sessions: otherwise reactivating the account
         # later would bring back whatever tokens were still unexpired.
-        if was_active and not serializer.instance.is_active:
+        if (was_active and not serializer.instance.is_active) or (
+            not was_pending and serializer.instance.must_change_password
+        ):
             revoke_sessions(serializer.instance)
         # An explicit cancellation also invalidates a still-inactive signup.
         if serializer.validated_data.get("is_active") is False:
@@ -522,6 +525,13 @@ def _serialize_me(user, token=None):
     # Whether this account can re-authenticate with a password, which is what
     # the email-change form needs. Passwordless accounts cannot.
     data["has_usable_password"] = user.has_usable_password()
+    if user.must_change_password:
+        # Keep the wire shape, but withhold community data and capabilities.
+        data.update(
+            preferred_zev=None, memberships=[], may_create_zev=False,
+            can_change_email=False, password_recovery_expires_at=None,
+        )
+        return data
     deadline = password_recovery_deadline(token, user)
     data["password_recovery_expires_at"] = deadline.isoformat() if deadline else None
     # Every ZEV the account relates to, with its grant and participant rows
@@ -630,7 +640,7 @@ def reset_password(request):
         if not isinstance(new_password, str) or not new_password:
             return Response({"detail": "new_password is required."}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            validate_password(new_password, user=user)
+            validate_replacement(new_password, user)
         except DjangoValidationError as exc:
             return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
         user.set_password(new_password)
@@ -1008,6 +1018,13 @@ def verify_email(request):
         if token.purpose == EmailVerificationToken.Purpose.INVITATION:
             user.independent_login_required = True
             update_fields.append("independent_login_required")
+            # A first-use invitation has only the link. Do not impose a local
+            # password on accounts with an independent passkey or IdP.
+            from zev.services import has_independent_login_credentials
+
+            if not has_independent_login_credentials(user):
+                user.must_change_password = True
+                update_fields.append("must_change_password")
         user.save(update_fields=update_fields)
 
         record_audit_event(
@@ -1060,7 +1077,7 @@ def set_initial_password(request):
         )
 
     try:
-        validate_password(new_password, user=user)
+        validate_replacement(new_password, user)
     except DjangoValidationError as exc:
         return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
 

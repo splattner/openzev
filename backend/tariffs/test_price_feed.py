@@ -182,11 +182,13 @@ def test_impersonation_cannot_issue(community):
     assert response.status_code == 403 and not PriceFeedToken.objects.exists()
 
 
-@pytest.mark.parametrize("change", ["inactive", "disabled", "expired", "ended", "unlinked", "wrong_zev"])
+@pytest.mark.parametrize("change", ["inactive", "pending", "disabled", "expired", "ended", "unlinked", "wrong_zev"])
 def test_binding_revalidated_on_every_request(community, feed, change):
     assert feed.get(SERIES).status_code == 200
     if change == "inactive":
         type(community.alice_user).objects.filter(pk=community.alice_user.pk).update(is_active=False)
+    elif change == "pending":
+        type(community.alice_user).objects.filter(pk=community.alice_user.pk).update(must_change_password=True)
     elif change == "disabled":
         Zev.objects.filter(pk=community.zev.pk).update(disabled_at=timezone.now())
         assert not session(community.alice_user).get(ME).json()["can_create"]["price_feed"]

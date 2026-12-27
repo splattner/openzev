@@ -400,10 +400,15 @@ class PasswordResetConfirmTests(PasswordResetBase):
 @override_settings(MFA_ENCRYPTION_KEYS=[TEST_KEY])
 class PasswordResetKeepsMfaTests(PasswordResetBase):
     def test_reset_does_not_bypass_or_remove_the_second_factor(self):
+        # The factor predates the forced change. Pending sessions cannot enrol new factors.
+        self.user.must_change_password = False
+        self.user.save(update_fields=["must_change_password"])
         auth(self.client, self.user)
         secret = self.client.post(TOTP_DEVICE_URL).data["secret"]
         self.assertEqual(self.client.post(TOTP_CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}).status_code, 200)
         self.client.credentials()
+        self.user.must_change_password = True
+        self.user.save(update_fields=["must_change_password"])
 
         self.assertEqual(self.confirm(self.issue()).status_code, 200)
 

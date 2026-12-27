@@ -4,33 +4,33 @@ import { useTranslation } from 'react-i18next'
 import { focusOnMount } from '../lib/useRouteFocus'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useAuth } from '../lib/auth'
-import { verifyEmail, setInitialPassword, type VerificationPurpose } from '../lib/api/auth'
+import { InitialPasswordForm } from '../components/InitialPasswordForm'
+import { MfaChallengeForm } from '../components/MfaChallengeForm'
+import type { LinkChallenge } from '../lib/api/public'
+import { verifyEmail, type VerificationPurpose } from '../lib/api/auth'
 import { createSelfSetupZev } from '../lib/api/zev'
 import { formatApiError } from '../lib/api/errors'
 import { todayBusinessIso } from '../lib/dates'
 import { isValidIban, normalizeIban } from '../lib/iban'
-import type { SelfSetupZevInput } from '../types/api'
+import type { SelfSetupZevInput, User } from '../types/api'
 import { GridOperatorField } from '../features/zev/GridOperatorField'
 import { GridOperatorSuggestion } from '../features/zev/GridOperatorSuggestion'
 import { Notice } from '../components/Notice'
 
-type Step = 'verifying' | 'error' | 'set-password' | 'create-zev' | 'done'
+type Step = 'verifying' | 'mfa' | 'error' | 'set-password' | 'create-zev' | 'done'
 
 export function VerifyEmailPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const [searchParams] = useSearchParams()
-    const { refreshUser, user } = useAuth()
+    const { refreshUser } = useAuth()
     const started = useRef(false)
 
     const [step, setStep] = useState<Step>('verifying')
     const [purpose, setPurpose] = useState<VerificationPurpose>('signup')
     const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
-    const [password, setPassword] = useState('')
-    const [confirmPassword, setConfirmPassword] = useState('')
-    const [pwLoading, setPwLoading] = useState(false)
-    const [pwError, setPwError] = useState<string | null>(null)
+    const [challenge, setChallenge] = useState<LinkChallenge | null>(null)
 
     const [zevForm, setZevForm] = useState<SelfSetupZevInput>({
         name: '',
@@ -60,41 +60,26 @@ export function VerifyEmailPage() {
         }
 
         verifyEmail(token)
-            .then((verifiedPurpose) => {
-                setPurpose(verifiedPurpose)
-                return refreshUser()
-            })
-            .then(() => {
-                setStep('set-password')
+            .then(async ({ purpose, challenge }) => {
+                setPurpose(purpose)
+                if (challenge) {
+                    setChallenge(challenge)
+                    setStep('mfa')
+                    return
+                }
+                const user = await refreshUser({ newSession: true })
+                if (user.must_change_password) setStep('set-password')
+                else navigate('/', { replace: true })
             })
             .catch((err) => {
                 setErrorMsg(formatApiError(err))
                 setStep('error')
             })
-    }, [searchParams, refreshUser, t])
+    }, [searchParams, refreshUser, navigate, t])
 
-    async function handleSetPassword(e: FormEvent) {
-        e.preventDefault()
-        if (password !== confirmPassword) {
-            setPwError(t('auth.verify.passwordMismatch'))
-            return
-        }
-        setPwLoading(true)
-        setPwError(null)
-        try {
-            await setInitialPassword(password)
-            await refreshUser()
-            // Someone invited to an existing ZEV has nothing to set up (#761).
-            if (purpose === 'invitation') {
-                navigate('/', { replace: true })
-                return
-            }
-            setStep('create-zev')
-        } catch (err) {
-            setPwError(formatApiError(err))
-        } finally {
-            setPwLoading(false)
-        }
+    function afterMfa(user: User) {
+        if (user.must_change_password) setStep('set-password')
+        else navigate('/', { replace: true })
     }
 
     async function handleCreateZev(e: FormEvent) {
@@ -135,6 +120,7 @@ export function VerifyEmailPage() {
     // `done` hands over to the app, which titles itself.
     useDocumentTitle(step === 'done' ? undefined : t({
         verifying: 'auth.verify.verifying',
+        mfa: 'auth.mfa.title',
         error: 'auth.verify.errorTitle',
         'set-password': 'auth.verify.passwordTitle',
         'create-zev': 'auth.verify.zevTitle',
@@ -164,51 +150,19 @@ export function VerifyEmailPage() {
         )
     }
 
-    if (step === 'set-password') {
+    if (step === 'mfa' && challenge) {
         return (
             <main className="center-screen">
-                <form className="card verify-card" onSubmit={handleSetPassword}>
-                    {purpose === 'signup' && (
-                        <div id="verify-step" className="verify-step-badge">{t('auth.verify.step', { step: 1 })}</div>
-                    )}
-                    <h1 key={step} ref={focusOnMount} tabIndex={-1} aria-describedby={purpose === 'signup' ? 'verify-step' : undefined}>
-                        {t('auth.verify.passwordTitle')}
-                    </h1>
-                    <p className="muted">{t('auth.verify.passwordDescription')}</p>
-
-                    {user?.email && <input hidden readOnly autoComplete="username" name="username" value={user.email} />}
-                    <label>
-                        <span>{t('auth.verify.passwordLabel')}</span>
-                        <input
-                            type="password"
-                            autoComplete="new-password"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            minLength={8}
-                            required
-                        />
-                    </label>
-
-                    <label>
-                        <span>{t('auth.verify.passwordConfirm')}</span>
-                        <input
-                            type="password"
-                            autoComplete="new-password"
-                            value={confirmPassword}
-                            onChange={(e) => setConfirmPassword(e.target.value)}
-                            minLength={8}
-                            required
-                        />
-                    </label>
-
-                    {pwError ? <Notice tone="error">{pwError}</Notice> : null}
-
-                    <button className="button button-primary" type="submit" disabled={pwLoading}>
-                        {pwLoading ? t('common.loading') : t('auth.verify.passwordSubmit')}
-                    </button>
-                </form>
+                <MfaChallengeForm className="card verify-card" challenge={challenge}
+                    prompt={t('pages.magicSignIn.mfaPrompt')} onAuthenticated={afterMfa}>
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t('auth.mfa.title')}</h1>
+                </MfaChallengeForm>
             </main>
         )
+    }
+
+    if (step === 'set-password') {
+        return <InitialPasswordForm onCreateZev={purpose === 'signup' ? () => setStep('create-zev') : undefined} />
     }
 
     if (step === 'create-zev') {

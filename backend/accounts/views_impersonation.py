@@ -87,6 +87,17 @@ class ImpersonateParticipantView(APIView):
 
         display = target_user.email or target_user.username
 
+        if target_user.must_change_password:
+            _record(
+                request, summary="Denied impersonation during password setup.",
+                event_status=AuditEventStatus.DENIED, target=target_user, target_id=str(target_user.pk),
+                target_display=display,
+            )
+            return Response(
+                {"code": "initial_password_required", "detail": "The account must finish password setup first."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         if target_user.is_admin or not target_user.is_active:
             _record(
                 request,

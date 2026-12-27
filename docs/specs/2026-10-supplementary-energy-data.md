@@ -708,8 +708,7 @@ admin gets `[]` unless linked to a participant), the flagged meters they hold pe
   ones. The history card, `canConnect`, the dashboards' call to action and the "connect your energy
   data" badge use `historyEligible` (capability `history`, or no `eligible_capabilities` field while
   the flag is off); live setup is in SPEC-2026-live-energy-data §7.2.
-- `accountTabs.ts` no longer has an `'energy-data'` tab; `resolveAccountTab` takes only
-  `mustChangePassword`.
+- `accountTabs.ts` no longer has an `'energy-data'` tab; `resolveAccountTab` reads only the URL parameters.
 
 ### 7.2 Owner: the Energy data tab
 
@@ -1071,7 +1070,7 @@ CI runs `npm run lint`, `npm run lint:style`, `node ../scripts/check-frontend-he
   can switch off, delete data and remove behind confirmations; a viewer has no actions; the
   participant table's rate cell with a rate, without one, withheld, and for a non-net-metered row.
 - In `tests/account-tabs.test.ts`, a link to the former `energy-data` tab lands on
-  Profile (Security for a forced password change).
+  Profile. Required password setup precedes all tabs.
 - **`tests/my-metering-points-page.test.ts`** (12), added with §14: the energy data card on the
   held flagged meter and plain cards for the rest; the note on a flagged meter the participant does
   not hold; the hint on who flags a meter; nothing about energy data while the feature is off; only

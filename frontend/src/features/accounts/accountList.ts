@@ -55,9 +55,9 @@ export function canDeleteAccount(account: Pick<AdminUser, 'memberships'>): boole
     return account.memberships.length === 0
 }
 
-/** Any active non-admin account may be impersonated (#761); never an admin. */
-export function canImpersonateAccount(account: Pick<AdminUser, 'role' | 'is_active'>): boolean {
-    return account.role !== 'admin' && account.is_active
+/** Impersonation is unavailable until first password setup is complete. */
+export function canImpersonateAccount(account: Pick<AdminUser, 'role' | 'is_active' | 'must_change_password'>): boolean {
+    return account.role !== 'admin' && account.is_active && !account.must_change_password
 }
 
 export function accountStats(accounts: AdminUser[]) {
