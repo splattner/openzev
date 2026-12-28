@@ -230,8 +230,8 @@ The product screenshots in `docs/site/assets/screens/` show the Sonnenhof
 demo community with localised meter and tariff names. Use a billing period
 without pending corrections. Pair the invoice list with the phone view
 filtered to sent invoices, and the energy flow chart with the phone balance.
-Capture the app at double pixel density so the viewer can open at the
-original layout size. Check the dates, figures and captions in each language.
+Capture the app at double pixel density. Check that the dates, figures and
+captions match what visitors can see in each language and at both sizes.
 
 The invoice previews link to three-page examples in `docs/site/assets/examples/`.
 Generate them from the same seeded charging station invoice using the app’s

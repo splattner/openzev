@@ -61,7 +61,6 @@
 <link rel="preload" href="../assets/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../assets/brand.css">
 <link rel="stylesheet" href="../assets/site.css">
-<script defer src="../assets/viewer.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -103,17 +102,13 @@
   </div>
 
   <figure class="overview" id="screens">
-    <a class="shot" href="../assets/screens/en-bills.png" aria-labelledby="bills-open" aria-describedby="bills-detail" data-caption="Which invoices are still open?">
-      <picture>
-        <source media="(max-width: 52rem)" srcset="../assets/screens/en-sent.png" width="898" height="1038">
-        <img id="bills-detail" src="../assets/screens/en-bills.png" width="2210" height="1898" alt="July to September 2026 billing overview with three drafts, one approved invoice and two sent invoices" fetchpriority="high">
-      </picture>
-      <span class="detail-label" id="bills-open">See what’s still owed</span>
-    </a>
+    <picture>
+      <source media="(max-width: 52rem)" srcset="../assets/screens/en-sent.png" width="898" height="1038">
+      <img src="../assets/screens/en-bills.png" width="2210" height="1898" alt="July to September 2026 billing overview with three drafts, one approved invoice and two sent invoices" fetchpriority="high">
+    </picture>
     <figcaption>
       <strong>Which invoices are still open?</strong>
       <p>In this example, Sonnenhof has sent two invoices. The resident still owes the full amount for the apartment and part of the bill for the charging station.</p>
-      <p class="explanation">The resident paid CHF 127.94 towards the CHF 255.89 charging bill. That leaves CHF 127.95 for charging and CHF 233.82 for the apartment, a total of CHF 361.77.</p>
       <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Record a payment</a>
     </figcaption>
   </figure>
@@ -166,17 +161,11 @@
           </div>
         </div>
         <figure class="flow">
-          <a class="shot" href="../assets/screens/en-flow.png" aria-labelledby="flow-open" aria-describedby="flow-detail" data-caption="Energy flow at Sonnenhof">
-            <picture>
-              <source media="(width <= 43rem), (52rem < width <= 75rem)" srcset="../assets/screens/en-balance.png" width="706" height="616">
-              <img id="flow-detail" src="../assets/screens/en-flow.png" width="1650" height="816" alt="Sonnenhof generated 4,954.9 kWh of solar electricity, used 1,929.3 kWh on site and exported 3,025.6 kWh. It drew another 2,188.9 kWh from the grid." loading="lazy">
-            </picture>
-            <span class="detail-label" id="flow-open">Compare self-consumption and self-sufficiency</span>
-          </a>
-          <figcaption>
-            From July to September 2026, the Sonnenhof demo community used 38.9% of the solar electricity it generated. The rest went to the grid.
-            <p class="explanation">Sonnenhof used 1,929.3 kWh of solar electricity on site. That’s 38.9% of its solar production (self-consumption). Those same kilowatt-hours covered 46.8% of its total electricity use of 4,118.3 kWh (self-sufficiency).</p>
-          </figcaption>
+          <picture>
+            <source media="(width <= 43rem), (52rem < width <= 75rem)" srcset="../assets/screens/en-balance.png" width="706" height="616">
+            <img src="../assets/screens/en-flow.png" width="1650" height="816" alt="Sonnenhof generated 4,954.9 kWh of solar electricity, used 1,929.3 kWh on site and exported 3,025.6 kWh. It drew another 2,188.9 kWh from the grid." loading="lazy">
+          </picture>
+          <figcaption>From July to September 2026, the Sonnenhof demo community used 38.9% of the solar electricity it generated. The rest went to the grid.</figcaption>
         </figure>
       </li>
       <li class="illustrated">
@@ -192,7 +181,7 @@
           </div>
         </div>
         <figure class="invoice">
-          <a class="shot" href="../assets/examples/en-invoice.pdf" type="application/pdf" aria-labelledby="invoice-open" aria-describedby="invoice-detail">
+          <a href="../assets/examples/en-invoice.pdf" type="application/pdf" aria-labelledby="invoice-open" aria-describedby="invoice-detail">
             <img id="invoice-detail" src="../assets/screens/en-invoice.png" width="1588" height="2246" alt="First page of invoice OZV-00028 showing CHF 10.73 for 59.62 kWh of solar electricity." loading="lazy">
             <span class="detail-label" id="invoice-open">Open the sample invoice (PDF, 3 pages)</span>
           </a>
@@ -285,21 +274,5 @@
   </div>
 </footer>
 
-<dialog aria-labelledby="viewer-caption" aria-describedby="viewer-explanation">
-  <div class="toolbar">
-    <span id="viewer-caption" tabindex="-1" autofocus></span>
-    <button type="button" class="zoom" aria-label="Zoom in" data-zoom="Zoom in" data-fit="Fit to window">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
-    </button>
-    <button type="button" class="close" aria-label="Close">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
-    </button>
-  </div>
-  <p id="viewer-explanation"></p>
-  <div class="viewport" role="region" aria-labelledby="viewer-caption">
-    <p role="status" data-loading="Loading image…" data-error="The image couldn’t be loaded."></p>
-    <button type="button" class="retry" hidden>Try again</button>
-  </div>
-</dialog>
 </body>
 </html>
