@@ -58,9 +58,9 @@ def remember_write_proof(user, token):
 
 def recheck_write(user):
     proof = getattr(user, "_mfa_write_proof", None)
-    if proof is None or not enforcing():
+    if proof is None:
         return
-    # A reset during the wait can revoke either form of assurance.
+    # Session and key revocation is immediate even during a staged rollout.
     if "key_id" in proof:
         key = ApiKey.objects.filter(pk=proof["key_id"], user=user).first()
         if not key or not key.is_active:
@@ -72,7 +72,7 @@ def recheck_write(user):
             raise PrivilegedMfaRequired(user, "sign_in")
         if impersonator_of(proof):
             return
-    if (not verified(proof) or user.must_change_password) and privileged(user):
+    if enforcing() and (not verified(proof) or user.must_change_password) and privileged(user):
         raise PrivilegedMfaRequired(user, "sign_in")
 
 

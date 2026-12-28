@@ -2,14 +2,46 @@ import { expect, test } from '@playwright/test'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
 
-test('expired passwordless setup leads to independent password recovery', async ({ page }) => {
-    await page.route('**/api/v1/**', route => route.fulfill({ json: {
-        id: 1, email: 'new@example.test', role: 'user', username: 'new', first_name: '', last_name: '',
-        must_change_password: true, has_usable_password: false, memberships: [], privileged_mfa: 'sign_in',
+for (const expiry of ['before load', 'during entry']) {
+    test(`passwordless setup expiring ${expiry} leads to password recovery`, async ({ page }) => {
+        const unexpected: string[] = []
+        let expired = expiry === 'before load'
+        await page.route('**/api/v1/**', route => {
+            if (route.request().url().endsWith('/auth/me/set-initial-password/')) {
+                expired = true
+                return route.fulfill({ status: 403, json: { code: 'privileged_mfa_required' } })
+            }
+            if (!route.request().url().endsWith('/auth/me/')) unexpected.push(route.request().url())
+            return route.fulfill({ json: {
+                id: 1, email: 'new@example.test', role: 'user', username: 'new', first_name: '', last_name: '',
+                must_change_password: true, has_usable_password: false, memberships: [],
+                privileged_mfa: expired ? 'sign_in' : 'password',
+            } })
+        })
+        await page.goto('/')
+        if (expiry === 'during entry') {
+            await page.locator('input[name="newPassword"]').fill('Example-Only-2026')
+            await page.locator('input[name="confirmPassword"]').fill('Example-Only-2026')
+            await page.locator('form button[type="submit"]').click()
+        }
+        const recovery = page.getByRole('link', { name: 'Forgot your password?' })
+        await expect(recovery).toBeVisible()
+        expect(unexpected).toEqual([])
+        await recovery.click()
+        await expect(page).toHaveURL(/\/forgot-password$/)
+    })
+}
+
+test('expired enrolment replaces the factor controls with a new sign-in', async ({ page }) => {
+    await page.route('**/api/v1/auth/me/', route => route.fulfill({ json: {
+        id: 1, role: 'admin', must_change_password: false, memberships: [], privileged_mfa: 'enrol',
     } }))
+    await page.route('**/api/v1/auth/me/mfa/totp/', route =>
+        route.fulfill({ status: 403, json: { code: 'privileged_mfa_required' } }))
     await page.goto('/')
-    await page.getByRole('link', { name: 'Forgot your password?' }).click()
-    await expect(page).toHaveURL(/\/forgot-password$/)
+    await page.getByRole('button', { name: 'Set up two-factor authentication' }).click()
+    await expect(page.getByRole('link', { name: 'Sign in to openZEV' })).toHaveAttribute('href', '/login')
+    await expect(page.getByRole('button', { name: 'Add a passkey' })).toHaveCount(0)
 })
 
 for (const width of [1360, 400]) {
@@ -35,11 +67,12 @@ for (const width of [1360, 400]) {
         await page.goto('/account?tab=security')
         await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up two-factor authentication')
         await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Sign out on all devices' })).toBeVisible()
         await page.getByRole('button', { name: 'Set up two-factor authentication' }).click()
         await page.locator('input[autocomplete="one-time-code"]').fill('123456')
         await page.locator('form button[type="submit"]').click()
         await expect(page.getByTestId('recovery-codes')).toContainText('example-two')
-        await expect(page.getByText(/Sign out and sign in again/)).toBeVisible()
+        await expect(page.getByRole('link', { name: 'Sign in to openZEV' })).toHaveAttribute('href', '/login')
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
         expect(unexpected).toEqual([])
     })

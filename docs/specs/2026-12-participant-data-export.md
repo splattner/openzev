@@ -51,6 +51,10 @@ Filter out archived memberships before applying the list limit, even for admins.
   for this membership after commit. If storage fails, keep the file reference
   for the normal expiry sweep. Rollback preserves the jobs and files.
   Other memberships and annual statements are unaffected.
+- After waiting for the membership lock, recheck the authenticated requester's
+  session or key and current authority before opening the file. Revocation
+  applies even before the privileged MFA cutover. A rejected request cannot
+  record a successful handover.
 - Hold the membership lock through opening the file and auditing the download
   start. Release it before streaming. Anonymisation cannot recall a transfer
   that has already started or a copy held by a recipient.

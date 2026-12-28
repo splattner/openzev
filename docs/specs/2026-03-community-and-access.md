@@ -2869,7 +2869,7 @@ functions and count each parametrized case separately.
 
 | Module | Classes | Tests | Coverage |
 |---|---|---|---|
-| `test_privileged_mfa.py` | 3 | 21 | Live grants and locked writes, invitations, setup and expiry, password state, keys, passkey reset race, OAuth assurance, impersonation and emergency recovery |
+| `test_privileged_mfa.py` | 3 | 22 | Live grants and locked writes, invitations, setup and expiry, password state, keys, passkey reset race, export revocation, OAuth assurance, impersonation and emergency recovery |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
 | `test_browser_cookies.py` | 1 | 5 | Production cookie names, malformed and duplicate name rejection, refusal and retirement of legacy cookies, CSRF, impersonation, refresh and logout |
 | `test_reauth.py` | 1 | 27 | Session and action binding, existing factors, setup and provider boundaries, expiry across lock waits, admin and owner creation checks, denial, overlapping sends and notification |

@@ -18,6 +18,8 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
 from config.settings import privileged_mfa_cutover
+from exports.models import ExportJob, ExportJobStatus, ExportType
+from exports.scope import lock_export_participant
 from testing.factories import ParticipantFactory, ZevFactory
 from testing.helpers import authenticate, make_user
 from testing.passkeys import ORIGIN, RP_ID, SoftAuthenticator, register_passkey, sign_in_with
@@ -310,21 +312,42 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(event.status, AuditEventStatus.DENIED)
         self.assertEqual(event.metadata_json["url_name"], "team-detail")
 
-    def test_reset_during_a_write_wait_invalidates_verified_session_and_key(self):
+    def test_reset_during_export_lock_wait_blocks_both_credentials_even_before_cutover(self):
         login(self.client, self.admin)
         codes = enrol(self.client)
         finish(self.client, login(self.client, self.admin), codes[0])
-        self.client.post(KEYS, {"name": "verified"}, format="json")
-        key = ApiKey.objects.get(user=self.admin)
-        session_actor = User.objects.get(pk=self.admin.pk)
-        key_actor = User.objects.get(pk=self.admin.pk)
-        privileged_mfa.remember_write_proof(session_actor, AccessToken(self.client.cookies[ACCESS_COOKIE].value))
-        privileged_mfa.remember_write_proof(key_actor, key)
-        privileged_mfa.reset_factors(self.admin)
-        revoke_sessions(self.admin)
-        for actor in (session_actor, key_actor):
-            with self.assertRaises(privileged_mfa.PrivilegedMfaRequired):
-                access.refresh_write_access(actor)
+        raw = self.client.post(KEYS, {"name": "verified"}, format="json").data["key"]
+        script = APIClient()
+        script.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
+        participant = ParticipantFactory()
+        job = ExportJob.objects.create(
+            requester=self.admin, zev=participant.zev, participant=participant,
+            params={"participant_id": str(participant.pk)}, export_type=ExportType.PARTICIPANT_DATA,
+            status=ExportJobStatus.COMPLETED, result_file="exports/example.zip",
+            file_expires_at=timezone.now() + timedelta(days=1),
+        )
+
+        def reset_during_wait(zev_id, participant_id):
+            # The rejected download rolls back this simulated reset, so each
+            # subtest starts with the same valid credentials.
+            user = User.objects.locked().get(pk=self.admin.pk)
+            privileged_mfa.reset_factors(user)
+            revoke_sessions(user)
+            return lock_export_participant(zev_id, participant_id)
+
+        for at in (None, timezone.now() + timedelta(hours=1)):
+            for credential, client in (("session", self.client), ("key", script)):
+                with (
+                    self.subTest(at=at, credential=credential),
+                    self.settings(PRIVILEGED_MFA_ENFORCE_AT=at),
+                    patch("exports.views.lock_export_participant", side_effect=reset_during_wait) as lock,
+                    patch("django.db.models.fields.files.FieldFile.open") as opened,
+                ):
+                    response = client.get(f"/api/v1/exports/jobs/{job.pk}/download/")
+                    lock.assert_called_once()
+                    self.assert_gated(response)
+                    opened.assert_not_called()
+                    self.assertFalse(AuditEvent.objects.filter(action_type="participant_data_export.downloaded").exists())
 
     def test_factor_write_refused_under_the_lock_keeps_one_audit_event(self):
         from .session_revocation import lock_current_session
