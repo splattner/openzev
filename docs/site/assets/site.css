@@ -21,7 +21,7 @@
   --wash: #e6ece1;
   --sun: #ffdc63;
   --focus: #135dc3;
-  --space: clamp(3.5rem, 6vw, 5.75rem);
+  --space: clamp(2.75rem, 4.5vw, 3.75rem);
   --gap: clamp(2rem, 5vw, 5rem);
   color: var(--body);
   background: var(--paper);
@@ -76,7 +76,7 @@ a:hover { text-decoration-thickness: .13em; }
 .bar {
   gap: var(--gap);
   border-bottom: 1px solid var(--ink);
-  padding-block: 1.35rem;
+  padding-block: 1rem;
 }
 .brand {
   color: var(--ink);
@@ -121,21 +121,30 @@ h1, h2, h3 {
   overflow-wrap: anywhere;
 }
 h1, h2 {
-  font: 500 clamp(2.45rem, 4.25vw, 3.65rem)/1.04 Newsreader, Georgia, serif;
+  font: 500 clamp(1.9rem, 3.35vw, 2.75rem)/1.04 Newsreader, Georgia, serif;
   letter-spacing: -.025em;
 }
 h1 {
-  font-size: clamp(2.75rem, 5.7vw, 5.05rem);
+  font-size: clamp(2.5rem, 4.7vw, 4.1rem);
   line-height: 1.03;
 }
 h1 span { display: block; }
 .intro p:first-of-type {
-  margin-top: 1.5rem;
-  font-size: clamp(1.08rem, 1.45vw, 1.25rem);
+  margin-top: 1.15rem;
+  font-size: clamp(1rem, 1.3vw, 1.125rem);
   max-width: 56ch;
 }
+.actions { margin-top: 1.15rem; }
+.actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  font-weight: 600;
+  color: var(--ink);
+  padding-block: .25rem;
+}
 .guide h2, h3, dt {
-  font: 600 clamp(1.25rem, 1.8vw, 1.6rem)/1.23 Inter, Arial, sans-serif;
+  font: 600 clamp(1.16rem, 1.6vw, 1.34rem)/1.23 Inter, Arial, sans-serif;
   letter-spacing: -.035em;
 }
 .guide h2 {
@@ -160,7 +169,7 @@ h1 span { display: block; }
   justify-content: space-between;
   gap: .6rem;
   border-bottom: 1px solid var(--line);
-  padding: .8rem 1.1rem;
+  padding: .66rem 1rem;
 }
 .guide li a::after, dt a::after {
   content: "→" / "";
@@ -170,17 +179,22 @@ h1 span { display: block; }
 .guide a:hover { text-decoration: underline; }
 .guide li a:hover { background: var(--wash); }
 
-/* A wide view of energy flows and the corresponding phone totals. */
-.balance {
-  padding: clamp(1rem, 3vw, 2.75rem);
-  padding-bottom: 1.45rem;
+/* The overview pairs the operator’s screen with a short reading of the demo data. */
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 2.7fr) minmax(15rem, 1fr);
+  gap: clamp(2rem, 4vw, 4rem);
+  align-items: center;
+  padding: clamp(1.6rem, 2.6vw, 2.25rem);
   background: var(--wash);
 }
-figcaption {
-  margin-top: 1.3rem;
-  text-align: center;
-  text-wrap: balance;
+.overview strong {
+  display: block;
+  font-size: 1.15rem;
+  line-height: 1.3;
+  color: var(--ink);
 }
+.overview p { margin-block: .85rem; }
 .shot {
   display: block;
   position: relative;
@@ -250,7 +264,7 @@ svg {
 .steps li {
   counter-increment: step;
   border-top: 1px solid var(--ink);
-  padding-block: 2rem 3.5rem;
+  padding-block: 2rem 2.65rem;
   display: flex;
   flex-direction: column;
   gap: 1.7rem;
@@ -266,26 +280,47 @@ svg {
 .steps p, p + .links, .install p { margin-top: 1rem; }
 .steps .links, footer .links { gap: .65rem 1.35rem; }
 .steps .links a { padding-block: .2rem; }
-.steps .shot {
-  width: 100%;
-  align-self: center;
-}
 .steps .illustrated {
   grid-column: 1/-1;
   display: grid;
   grid-template-columns: 1fr 1.08fr;
   gap: var(--gap);
 }
-.history { padding: 1.5rem; max-width: 35rem; justify-self: center; }
+.steps figure { align-self: center; justify-self: center; width: 100%; }
+.steps figcaption { color: var(--muted); margin-top: .85rem; text-wrap: pretty; }
+.invoice { max-width: 29rem; }
+/* Show the itemised charges here. The full page, including the footer, opens on demand. */
+.invoice img { aspect-ratio: 1; object-fit: cover; object-position: top; }
 
 .participants { border-top: 1px solid var(--ink); }
+.scope { border-top: 1px solid var(--ink); padding-block: var(--space); }
+.scope-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  margin-top: 2rem;
+}
+.scope .links + h3 { margin-top: 2rem; }
+.scope ul {
+  list-style: none;
+  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.scope li {
+  border-bottom: 1px solid var(--line);
+  padding-block: .75rem;
+  max-width: 60ch;
+}
+.scope .links { margin-top: 1.15rem; gap: .65rem 1.35rem; }
+.scope .links a { padding-block: .2rem; }
 .install { border-block: 2px solid var(--ink); }
 .install p { max-width: 38ch; }
 dt a { display: flex; align-items: center; justify-content: space-between; gap: 1em; text-decoration: none; }
 dt a:hover { text-decoration: underline; }
 dd { margin-block: .8rem 1.5rem; }
 dd + dt { border-top: 1px solid var(--line); padding-top: 1.5rem; }
-footer { padding-block: 1.8rem; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
+footer { padding-block: 1.8rem; flex-wrap: wrap; justify-content: space-between; gap: 1rem 2rem; align-items: flex-start; }
+.footer-note p + p { margin-top: .35rem; }
 
 /* The PNG links work on their own. The enhanced viewer supports keyboard panning. */
 html:has(dialog[open]) { overflow: hidden; }
@@ -297,6 +332,8 @@ dialog {
   max-height: 95dvh;
   border: 0;
 }
+dialog:not(.magnified) { width: var(--fit-width, auto); }
+dialog.magnified { width: 95vw; }
 dialog::backdrop { background: rgb(5 24 14 / .82); }
 dialog[open] {
   display: grid;
@@ -340,31 +377,20 @@ dialog:not(.magnified) img {
 }
 
 /* Keep these ranges paired with the picture sources in the template. */
-@media (max-width: 70rem) {
-  .balance { padding: 1.65rem 1rem 1rem; }
-  .balance .shot { max-width: 24rem; margin-inline: auto; border: 0; background: none; }
-  figcaption { max-width: 44ch; margin: 1rem auto 0; text-align: left; }
-}
-@media (40rem <= width <= 70rem) {
-  .balance {
-    display: grid;
-    grid-template-columns: 1.25fr 1fr;
-    align-items: center;
-    padding: var(--gap);
-    gap: var(--gap);
-  }
-  figcaption { font-size: 1.125rem; margin: 0; }
+@media (52rem < width <= 73rem) {
+  .overview { grid-template-columns: 1fr; gap: 1rem; }
+  .overview figcaption { max-width: 66ch; margin-inline: auto; }
+  .overview p { margin-block: .5rem; }
 }
 @media (max-width: 65rem) {
   .wrap { width: 92%; }
   .intro { grid-template-columns: minmax(0, 1fr) 34%; }
-  .intro p:first-of-type { font-size: 1.06rem; }
+  .intro p:first-of-type { font-size: 1rem; }
   .guide li a { padding: .7rem .5rem; }
   .guide h2 { padding: .85rem .6rem; }
   .guide h2, .guide li a { column-gap: .45rem; }
   .section-intro, .install { grid-template-columns: 1fr 1.5fr; }
   .steps .illustrated { grid-template-columns: 1fr 1fr; }
-  .history { padding: 1rem; }
 }
 @media (max-width: 52rem) {
   .wrap { width: min(89%, 40rem); }
@@ -373,31 +399,37 @@ dialog:not(.magnified) img {
   .menu { width: 100%; justify-content: space-between; gap: .25rem .75rem; }
   .menu a { padding-block: .45rem; }
   .languages > * { min-width: 2.35rem; min-height: 2.35rem; }
-  .intro, .section-intro, .install, .steps, .steps .illustrated { grid-template-columns: 1fr; }
-  .intro { gap: 1.85rem; padding-block: 2.75rem 2.4rem; }
-  h1 { font-size: clamp(2rem, 10vw, 4rem); }
+  .intro, .section-intro, .install, .steps, .steps .illustrated, .scope-grid { grid-template-columns: 1fr; }
+  .intro { gap: 1.45rem; padding-block: 2rem; }
+  h1 { font-size: clamp(2rem, 9vw, 3.25rem); }
   .intro p:first-of-type { margin-top: 1rem; }
-  .guide li a { padding: .73rem .8rem; }
+  .guide li a { padding: .64rem .8rem; }
   .guide h2 { padding: .8rem; }
-  .section-intro, .install { padding-block: 3rem 2rem; gap: 1.1rem; }
+  .section-intro, .install, .scope { padding-block: 3rem 2rem; gap: 1.1rem; }
+  .scope-grid { margin-top: 1.5rem; gap: 2rem; }
   .install { padding-bottom: 3rem; gap: 2rem; }
   .steps li { padding-block: 1.65rem 2.35rem; }
   .steps .links { gap: .4rem 1.1rem; }
-  .steps .shot { max-width: 34rem; justify-self: center; }
   .expand { top: -1.2rem; right: -.75rem; }
-  .history { padding: 1.25rem 1rem 1rem; }
 }
-@media (width <= 36rem), (52rem < width <= 74rem) {
-  .steps .payment { max-width: 24rem; justify-self: center; }
+@media (width <= 43rem), (52rem < width <= 75rem) {
+  .flow { max-width: 22rem; }
 }
-@media (width <= 32rem), (52rem < width <= 68rem) {
-  .steps .history { max-width: 25rem; }
+@media (max-width: 52rem) {
+  .overview { grid-template-columns: 1fr; gap: 1rem; padding: 1.6rem 1rem 1rem; }
+  .overview .shot, .overview figcaption { width: 100%; max-width: 24rem; justify-self: center; }
+}
+@media (40rem <= width <= 52rem) {
+  .overview { grid-template-columns: 1.4fr 1fr; gap: 1.65rem; }
+}
+@media (max-width: 28rem) {
+  .menu { font-size: .875rem; column-gap: .45rem; }
 }
 @media (max-width: 24rem) {
   .brand { font-size: 1.25rem; gap: .4rem; }
   .brand img { width: 2rem; height: 2rem; }
   .languages > * { min-width: 2.05rem; }
-  .menu { font-size: .875rem; }
+  .menu { display: grid; grid-template-columns: auto auto; row-gap: 0; }
 }
 @media (forced-colors: active) {
   .languages [aria-current] { border: 2px solid; }

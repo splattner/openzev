@@ -48,6 +48,7 @@
   </nav>
   <nav class="menu" aria-label="{{navigation}}">
     <a href="#features">{{workflow}}</a>
+    <a href="#scope">{{scope_nav}}</a>
     <a href="#quickstart">{{installation}}</a>
     <a href="{{repo}}" aria-label="{{source}}">GitHub<span aria-hidden="true"> ↗</span></a>
   </nav>
@@ -59,6 +60,7 @@
       <h1>{{headline}} <span>{{audience}}</span></h1>
       <p>{{intro}}</p>
       <p class="note">{{hosting}}</p>
+      <p class="actions"><a href="{{guide}}01-getting-started/#{{guide_demo}}" hreflang="{{guide_lang}}">{{demo_jump}}<span aria-hidden="true"> ↗</span></a></p>
     </div>
     <nav class="guide" aria-labelledby="guide-title">
       <h2 id="guide-title">
@@ -70,19 +72,24 @@
         <li><a href="{{guide}}05-metering-import/" hreflang="{{guide_lang}}">{{imports}}</a></li>
         <li><a href="{{guide}}07-tariff-configuration/" hreflang="{{guide_lang}}">{{tariffs}}</a></li>
         <li><a href="{{guide}}09-invoice-management/" hreflang="{{guide_lang}}">{{invoices}}</a></li>
+        <li><a href="{{guide}}13-feasibility-calculator/" hreflang="{{guide_lang}}">{{feasibility}}</a></li>
       </ul>
     </nav>
   </div>
 
-  <figure class="balance" id="screens">
-    <a class="shot" href="{{flow_src}}" aria-labelledby="flow-open" aria-describedby="flow-caption flow-detail" data-caption="{{flow_title}}">
+  <figure class="overview" id="screens">
+    <a class="shot" href="{{bills_src}}" aria-labelledby="bills-open" aria-describedby="bills-detail" data-caption="{{bills_title}}">
       <picture>
-        <source media="(max-width: 70rem)" srcset="{{balance_src}}" {{balance_size}}>
-        <img id="flow-detail" src="{{flow_src}}" {{flow_size}} alt="{{flow_alt}}" fetchpriority="high">
+        <source media="(max-width: 52rem)" srcset="{{sent_src}}" {{sent_size}}>
+        <img id="bills-detail" src="{{bills_src}}" {{bills_size}} alt="{{bills_alt}}" fetchpriority="high">
       </picture>
-      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">{{flow_open}}</span></span>
+      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="bills-open">{{bills_open}}</span></span>
     </a>
-    <figcaption id="flow-caption">{{flow_caption}}</figcaption>
+    <figcaption>
+      <strong>{{bills_title}}</strong>
+      <p>{{bills_caption}}</p>
+      <a href="{{guide}}09-invoice-management/#{{guide_payment}}" hreflang="{{guide_lang}}">{{payment_link}}</a>
+    </figcaption>
   </figure>
 
   <section id="features">
@@ -115,6 +122,7 @@
           <div class="links">
             <a href="{{guide}}05-metering-import/#{{guide_format}}" hreflang="{{guide_lang}}">{{format_link}}</a>
             <a href="{{guide}}05-metering-import/#{{guide_sdat}}" hreflang="{{guide_lang}}">{{sdat_link}}</a>
+            <a href="{{guide}}05-metering-import/#{{guide_sdat_inbox}}" hreflang="{{guide_lang}}">{{sdat_inbox_link}}</a>
             <a href="{{guide}}06-metering-analysis/#{{guide_quality}}" hreflang="{{guide_lang}}">{{quality_link}}</a>
           </div>
         </div>
@@ -126,16 +134,21 @@
           <p>{{example}}</p>
           <div class="links">
             <a href="{{guide}}08-billing-allocation-explained/" hreflang="{{guide_lang}}">{{allocation_link}}</a>
+            <a href="{{guide}}07-tariff-configuration/#{{guide_vse_import}}" hreflang="{{guide_lang}}">{{vse_link}}</a>
+            <a href="{{guide}}07-tariff-configuration/#{{guide_dynamic_tariffs}}" hreflang="{{guide_lang}}">{{dynamic_link}}</a>
             <a href="{{guide}}07-tariff-configuration/#{{guide_versions}}" hreflang="{{guide_lang}}">{{versions_link}}</a>
           </div>
         </div>
-        <a class="shot history" href="{{tariff_src}}" aria-labelledby="tariff-open" aria-describedby="tariff-detail" data-caption="{{tariff_title}}">
-          <picture>
-            <source media="(width <= 32rem), (52rem < width <= 68rem)" srcset="{{history_src}}" {{history_size}}>
-            <img id="tariff-detail" src="{{tariff_src}}" {{tariff_size}} alt="{{tariff_alt}}" loading="lazy">
-          </picture>
-          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="tariff-open">{{tariff_open}}</span></span>
-        </a>
+        <figure class="flow">
+          <a class="shot" href="{{flow_src}}" aria-labelledby="flow-open" aria-describedby="flow-detail" data-caption="{{flow_title}}">
+            <picture>
+              <source media="(width <= 43rem), (52rem < width <= 75rem)" srcset="{{balance_src}}" {{balance_size}}>
+              <img id="flow-detail" src="{{flow_src}}" {{flow_size}} alt="{{flow_alt}}" loading="lazy">
+            </picture>
+            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">{{flow_open}}</span></span>
+          </a>
+          <figcaption>{{flow_caption}}</figcaption>
+        </figure>
       </li>
       <li class="illustrated">
         <div>
@@ -146,16 +159,16 @@
             <a href="{{guide}}09-invoice-management/#{{guide_review}}" hreflang="{{guide_lang}}">{{review_link}}</a>
             <a href="{{guide}}09-invoice-management/#{{guide_pdf}}" hreflang="{{guide_lang}}">{{pdf_link}}</a>
             <a href="{{guide}}09-invoice-management/#{{guide_email}}" hreflang="{{guide_lang}}">{{email_link}}</a>
-            <a href="{{guide}}09-invoice-management/#{{guide_payment}}" hreflang="{{guide_lang}}">{{payment_link}}</a>
+            <a href="{{bank_guide}}09-invoice-management/#{{guide_bank_import}}" hreflang="{{bank_lang}}">{{bank_link}}</a>
           </div>
         </div>
-        <a class="shot payment" href="{{payments_src}}" aria-labelledby="payment-open" aria-describedby="payment-detail" data-caption="{{payment_title}}">
-          <picture>
-            <source media="(width <= 36rem), (52rem < width <= 74rem)" srcset="{{receipt_src}}" {{receipt_size}}>
-            <img id="payment-detail" src="{{payments_src}}" {{payments_size}} alt="{{payment_alt}}" loading="lazy">
-          </picture>
-          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="payment-open">{{payment_open}}</span></span>
-        </a>
+        <figure class="invoice">
+          <a class="shot" href="{{invoice_src}}" aria-labelledby="invoice-open" aria-describedby="invoice-detail" data-caption="{{invoice_title}}">
+            <img id="invoice-detail" src="{{invoice_src}}" {{invoice_size}} alt="{{invoice_alt}}" loading="lazy">
+            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="invoice-open">{{invoice_open}}</span></span>
+          </a>
+          <figcaption>{{invoice_caption}}</figcaption>
+        </figure>
       </li>
     </ol>
   </section>
@@ -168,6 +181,45 @@
         <a href="{{guide}}03-participant-management/#{{guide_invite}}" hreflang="{{guide_lang}}">{{invite_link}}</a>
         <a href="{{guide}}09-invoice-management/#{{guide_documents}}" hreflang="{{guide_lang}}">{{documents_link}}</a>
         <a href="{{guide}}09-invoice-management/#{{guide_statements}}" hreflang="{{guide_lang}}">{{statements_link}}</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="scope" class="scope">
+    <h2>{{scope_title}}</h2>
+    <div class="scope-grid">
+      <div>
+        <h3>{{included_title}}</h3>
+        <ul>
+          <li>{{included_communities}}</li>
+          <li>{{included_billing}}</li>
+          <li>{{included_tariffs}}</li>
+          <li>{{included_documents}}</li>
+          <li>{{included_files}}</li>
+        </ul>
+      </div>
+      <div>
+        <h3>{{operations_title}}</h3>
+        <ul>
+          <li>{{included_languages}}</li>
+          <li>{{included_ops}}</li>
+          <li>{{included_access}}</li>
+        </ul>
+        <div class="links">
+          <a href="{{guide}}18-backups/" hreflang="{{guide_lang}}">{{backups_link}}</a>
+          <a href="{{guide}}17-zev-transfer/" hreflang="{{guide_lang}}">{{transfer_link}}</a>
+          <a href="{{guide}}16-api-keys/" hreflang="{{guide_lang}}">{{api_link}}</a>
+          <a href="{{guide}}19-ai-assistants/" hreflang="{{guide_lang}}">{{mcp_link}}</a>
+        </div>
+        <h3>{{limits_title}}</h3>
+        <ul>
+          <li>{{limit_bank}}</li>
+          <li>{{limit_leg}}</li>
+          <li>{{limit_demand}}</li>
+        </ul>
+        <div class="links">
+          <a href="{{repo}}/blob/main/docs/ROADMAP.md">{{roadmap}}</a>
+        </div>
       </div>
     </div>
   </section>
@@ -192,9 +244,13 @@
 </main>
 
 <footer class="wrap">
-  <p>{{warranty}}</p>
+  <div class="footer-note">
+    <p>{{origin}}</p>
+    <p>{{warranty}}</p>
+  </div>
   <div class="links">
     <a href="{{repo}}/releases">{{releases}}</a>
+    <a href="{{repo}}/blob/main/SECURITY.md">{{security}}</a>
     <a href="{{repo}}/issues">{{issues}}</a>
     <a href="{{repo}}/blob/main/LICENCE.md">{{licence}} AGPL-3.0</a>
   </div>

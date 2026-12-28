@@ -219,11 +219,14 @@ The root favicon serves browsers opening a screenshot directly. After changing
 the SVG, regenerate it with
 `rsvg-convert docs/site/assets/favicon.svg | magick png:- -define icon:auto-resize=64,48,32,16 docs/site/favicon.ico`.
 
-The product screenshots in `docs/site/assets/screens/` show the seeded
-Sonnenhof community. Capture each language at double pixel density, pairing
-the energy flow diagram with the phone balance, the tariff history with
-its narrow layout and the partial payment with its phone summary. Review
-the example dates and figures in the translations when refreshing them.
+The product screenshots in `docs/site/assets/screens/` show the Sonnenhof
+demo community with localised meter and tariff names. Use a billing period
+without pending corrections. Pair the invoice list with the phone view
+filtered to sent invoices, and the energy flow chart with the phone balance.
+Render the first page of the corresponding demo invoice from the app’s PDF
+at 1588 pixels wide. Capture the app at double pixel density so the viewer
+can open at the original layout size. Check the dates, figures and captions
+in each language when refreshing the images.
 
 ### User-guide screenshots
 

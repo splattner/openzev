@@ -39,7 +39,7 @@
   "name": "Facturation de l’électricité pour RCP et RCPv | openZEV",
   "inLanguage": "fr-CH",
   "description": "openZEV est un logiciel libre de facturation pour les RCP et RCPv en Suisse. Importez les relevés, fixez les tarifs et créez les QR-factures sur votre serveur.",
-  "image": "https://www.openzev.ch/assets/screens/fr-flow.png",
+  "image": "https://www.openzev.ch/assets/screens/fr-bills.png",
   "isPartOf": {
     "@type": "WebSite",
     "@id": "https://www.openzev.ch/#website",
@@ -80,6 +80,7 @@
   </nav>
   <nav class="menu" aria-label="Navigation dans la page">
     <a href="#features">Fonctionnement</a>
+    <a href="#scope">Périmètre</a>
     <a href="#quickstart">Installation</a>
     <a href="https://github.com/splattner/openzev" aria-label="Code source sur GitHub">GitHub<span aria-hidden="true"> ↗</span></a>
   </nav>
@@ -91,6 +92,7 @@
       <h1>Facturer l’électricité <span>en RCP ou RCPv</span></h1>
       <p>openZEV est une application web libre pour les RCP en Suisse. Vous importez les relevés et fixez les tarifs. L’application calcule le coût de l’électricité solaire et du réseau pour chaque ménage et établit sa QR-facture.</p>
       <p class="note">L’application fonctionne sur votre serveur. Le projet ne fournit pas d’hébergement.</p>
+      <p class="actions"><a href="../docs/01-getting-started/#demo-and-local-development" hreflang="en">Lancer la démo en local (en anglais)<span aria-hidden="true"> ↗</span></a></p>
     </div>
     <nav class="guide" aria-labelledby="guide-title">
       <h2 id="guide-title">
@@ -102,19 +104,24 @@
         <li><a href="../docs/05-metering-import/" hreflang="en">Importer les données de mesure</a></li>
         <li><a href="../docs/07-tariff-configuration/" hreflang="en">Définir les tarifs</a></li>
         <li><a href="../docs/09-invoice-management/" hreflang="en">Établir les factures</a></li>
+        <li><a href="../docs/13-feasibility-calculator/" hreflang="en">Estimer la rentabilité</a></li>
       </ul>
     </nav>
   </div>
 
-  <figure class="balance" id="screens">
-    <a class="shot" href="../assets/screens/fr-flow.png" aria-labelledby="flow-open" aria-describedby="flow-caption flow-detail" data-caption="Flux d’énergie à Sonnenhof">
+  <figure class="overview" id="screens">
+    <a class="shot" href="../assets/screens/fr-bills.png" aria-labelledby="bills-open" aria-describedby="bills-detail" data-caption="Quelles factures restent à payer ?">
       <picture>
-        <source media="(max-width: 70rem)" srcset="../assets/screens/fr-balance.png" width="706" height="712">
-        <img id="flow-detail" src="../assets/screens/fr-flow.png" width="2198" height="1050" alt="Sur les 4 954,9 kWh d’électricité solaire produits, le RCP Sonnenhof a consommé 1 929,3 kWh sur place et injecté 3 025,6 kWh dans le réseau. Il a aussi prélevé 2 188,9 kWh sur le réseau." fetchpriority="high">
+        <source media="(max-width: 52rem)" srcset="../assets/screens/fr-sent.png" width="898" height="1164">
+        <img id="bills-detail" src="../assets/screens/fr-bills.png" width="2210" height="1942" alt="Facturation de juillet à septembre 2026, avec trois brouillons, une facture approuvée et deux envoyées" fetchpriority="high">
       </picture>
-      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">Voir le diagramme des flux d’énergie en taille réelle</span></span>
+      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="bills-open">Agrandir la liste des factures</span></span>
     </a>
-    <figcaption id="flow-caption">De juillet à septembre 2026, les participants du RCP fictif Sonnenhof ont consommé 38,9 % de leur production solaire. Le reste a été injecté dans le réseau.</figcaption>
+    <figcaption>
+      <strong>Quelles factures restent à payer ?</strong>
+      <p>Dans cet exemple, le RCP Sonnenhof a envoyé deux factures. Celle de l’appartement reste à payer en totalité, celle de la borne de recharge en partie.</p>
+      <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Enregistrer un paiement</a>
+    </figcaption>
   </figure>
 
   <section id="features">
@@ -142,11 +149,12 @@
       <li>
         <div>
           <h3>Importer et vérifier les relevés</h3>
-          <p>Sous « Nouvel import », vous pouvez prévisualiser les fichiers CSV et Excel (.xlsx) avant de confirmer l’importation. Si vous y déposez un fichier SDAT-CH contenant des mesures validées (E66), l’importation démarre aussitôt.</p>
+          <p>Pour un fichier CSV ou Excel (.xlsx), vous vérifiez l’aperçu avant de confirmer l’importation. openZEV importe les fichiers SDAT-CH (E66) valides dès leur dépôt. Pour les envois réguliers, vous pouvez configurer la réception par FTPES ou SFTP.</p>
           <p>La production et la consommation doivent être mesurées au même pas de temps, par exemple toutes les 15 minutes. openZEV signale les lacunes par point de mesure sans estimer les valeurs manquantes.</p>
           <div class="links">
             <a href="../docs/05-metering-import/#file-format" hreflang="en">Formats CSV et Excel</a>
             <a href="../docs/05-metering-import/#sdat-ch-format" hreflang="en">Importer un fichier SDAT-CH</a>
+            <a href="../docs/05-metering-import/#sdat-inbox" hreflang="en">Vérifier les envois SDAT</a>
             <a href="../docs/06-metering-analysis/#data-quality-view" hreflang="en">Repérer les lacunes</a>
           </div>
         </div>
@@ -154,40 +162,45 @@
       <li class="illustrated">
         <div>
           <h3>Répartir l’électricité solaire</h3>
-          <p>Vous fixez les tarifs de l’électricité solaire, des prélèvements sur le réseau et de l’injection. À chaque intervalle, openZEV répartit l’électricité solaire disponible au prorata de la consommation et applique les tarifs en vigueur à ce moment-là.</p>
+          <p>Vous fixez les tarifs de l’électricité solaire et de celle du réseau. À chaque intervalle de mesure, openZEV répartit la production solaire disponible au prorata de la consommation de chaque ménage. Le tarif du réseau s’applique au solde.</p>
           <p>En un quart d’heure, le RCP consomme 4 kWh et en produit 3. Un ménage qui consomme 2 kWh représente la moitié de la demande. Sa part d’électricité solaire est donc de 1,5 kWh. Les 0,5 kWh restants proviennent du réseau.</p>
           <div class="links">
             <a href="../docs/08-billing-allocation-explained/" hreflang="en">Voir le détail du calcul</a>
+            <a href="../docs/07-tariff-configuration/#importing-tariffs-from-your-grid-operator" hreflang="en">Importer les tarifs du GRD</a>
+            <a href="../docs/07-tariff-configuration/#dynamic-tariffs" hreflang="en">Tarifs dynamiques</a>
             <a href="../docs/07-tariff-configuration/#tariff-versions" hreflang="en">Planifier un changement de tarif</a>
           </div>
         </div>
-        <a class="shot history" href="../assets/screens/fr-tariff.png" aria-labelledby="tariff-open" aria-describedby="tariff-detail" data-caption="Historique des tarifs">
-          <picture>
-            <source media="(width <= 32rem), (52rem < width <= 68rem)" srcset="../assets/screens/fr-history.png" width="662" height="948">
-            <img id="tariff-detail" src="../assets/screens/fr-tariff.png" width="1004" height="822" alt="Évolution du haut et du bas tarif en francs par kilowattheure et périodes tarifaires précédentes" loading="lazy">
-          </picture>
-          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="tariff-open">Voir l’historique des tarifs en taille réelle</span></span>
-        </a>
+        <figure class="flow">
+          <a class="shot" href="../assets/screens/fr-flow.png" aria-labelledby="flow-open" aria-describedby="flow-detail" data-caption="Flux d’énergie à Sonnenhof">
+            <picture>
+              <source media="(width <= 43rem), (52rem < width <= 75rem)" srcset="../assets/screens/fr-balance.png" width="706" height="712">
+              <img id="flow-detail" src="../assets/screens/fr-flow.png" width="1650" height="816" alt="Sur les 4 954,9 kWh d’électricité solaire produits, le RCP Sonnenhof a consommé 1 929,3 kWh sur place et injecté 3 025,6 kWh dans le réseau. Il a aussi prélevé 2 188,9 kWh sur le réseau." loading="lazy">
+            </picture>
+            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">Voir le diagramme des flux d’énergie en taille réelle</span></span>
+          </a>
+          <figcaption>De juillet à septembre 2026, les participants du RCP fictif Sonnenhof ont consommé 38,9 % de leur production solaire. Le reste a été injecté dans le réseau.</figcaption>
+        </figure>
       </li>
       <li class="illustrated">
         <div>
           <h3>Approuver et envoyer les factures</h3>
-          <p>openZEV prépare un brouillon de facture par participant. Vous pouvez le recalculer si vous corrigez un relevé ou un tarif. Après approbation, générez le PDF pour le télécharger. Si vous envoyez la facture par e-mail, openZEV génère le PDF automatiquement.</p>
-          <p>openZEV n’encaisse pas les paiements. Vous enregistrez les montants reçus, même en cas de paiement partiel, et voyez le solde dû.</p>
+          <p>Vérifiez les brouillons et recalculez-les après toute correction. Une fois la facture approuvée, vous pouvez générer le PDF et le télécharger. Si vous envoyez la facture par e-mail, openZEV génère le PDF automatiquement.</p>
+          <p>Saisissez les versements ou importez un fichier camt.054 de votre banque. openZEV utilise la référence pour retrouver la facture, même en cas de paiement partiel. Vous vérifiez les excédents et les doublons possibles.</p>
           <div class="links">
             <a href="../docs/09-invoice-management/#reviewing-invoices" hreflang="en">Vérifier les brouillons</a>
             <a href="../docs/09-invoice-management/#generating-and-managing-pdfs" hreflang="en">Générer un PDF</a>
             <a href="../docs/09-invoice-management/#sending-invoices-by-email" hreflang="en">Envoyer par e-mail</a>
-            <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Enregistrer un paiement</a>
+            <a href="../docs/09-invoice-management/#importing-payments-from-the-bank" hreflang="en">Importer un fichier camt.054</a>
           </div>
         </div>
-        <a class="shot payment" href="../assets/screens/fr-payments.png" aria-labelledby="payment-open" aria-describedby="payment-detail" data-caption="Paiement partiel">
-          <picture>
-            <source media="(width <= 36rem), (52rem < width <= 74rem)" srcset="../assets/screens/fr-receipt.png" width="716" height="360">
-            <img id="payment-detail" src="../assets/screens/fr-payments.png" width="1238" height="394" alt="Après un paiement partiel de CHF 127.94, le solde de cette facture s’élève à CHF 127.95" loading="lazy">
-          </picture>
-          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="payment-open">Voir le détail du paiement en taille réelle</span></span>
-        </a>
+        <figure class="invoice">
+          <a class="shot" href="../assets/screens/fr-invoice.png" aria-labelledby="invoice-open" aria-describedby="invoice-detail" data-caption="Exemple de facture pour la borne de recharge · page 1">
+            <img id="invoice-detail" src="../assets/screens/fr-invoice.png" width="1588" height="2246" alt="Première page de la facture OZV-00028. Les 59,62 kWh d’électricité solaire coûtent 10.73 CHF." loading="lazy">
+            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="invoice-open">Agrandir la première page de la facture</span></span>
+          </a>
+          <figcaption>La facture de la borne de recharge distingue l’électricité solaire de celle du réseau. Le total de 255.89 CHF comprend les taxes, la mesure et les autres frais.</figcaption>
+        </figure>
       </li>
     </ol>
   </section>
@@ -204,10 +217,49 @@
     </div>
   </section>
 
+  <section id="scope" class="scope">
+    <h2>Périmètre et limites</h2>
+    <div class="scope-grid">
+      <div>
+        <h3>Facturation</h3>
+        <ul>
+          <li>Gérer plusieurs RCP et définir pour chacun les rôles, l’émetteur des factures et les représentants.</li>
+          <li>Répartir les frais des communs, tenir compte de la production derrière le compteur et appliquer la TVA selon le régime choisi.</li>
+          <li>Importer les tarifs publiés selon l’art. 7b (AES), appliquer des tarifs saisonniers ou dynamiques et rétribuer l’injection au prix de marché de référence de l’OFEN.</li>
+          <li>Examiner les relevés corrigés après facturation, émettre une note de crédit ou annuler une facture en entier.</li>
+          <li>Produire des QR-factures au format PDF/A-3b (QRR ou SCOR), des contrats de participation et des relevés fiscaux pour les producteurs.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Exploitation et accès</h3>
+        <ul>
+          <li>Interface en allemand, français, italien et anglais.</li>
+          <li>Programmer des sauvegardes chiffrées en local ou sur S3 et transférer un RCP entier sur un autre serveur.</li>
+          <li>Consulter le journal d’audit pour suivre les modifications. La connexion peut se faire avec une clé d’accès ou un second facteur.</li>
+        </ul>
+        <div class="links">
+          <a href="../docs/18-backups/" hreflang="en">Sauvegardes</a>
+          <a href="../docs/17-zev-transfer/" hreflang="en">Archive de transfert</a>
+          <a href="../docs/16-api-keys/" hreflang="en">Clés API</a>
+          <a href="../docs/19-ai-assistants/" hreflang="en">Assistants IA (MCP)</a>
+        </div>
+        <h3>Limites</h3>
+        <ul>
+          <li>openZEV ne prélève pas d’argent et ne récupère pas les données bancaires par EBICS.</li>
+          <li>La facturation des communautés électriques locales (CEL) n’est pas encore disponible.</li>
+          <li>Les tarifs de puissance, par exemple un prix par kW de puissance maximale, ne sont pas pris en charge.</li>
+        </ul>
+        <div class="links">
+          <a href="https://github.com/splattner/openzev/blob/main/docs/ROADMAP.md">Feuille de route</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="quickstart" class="install">
     <div>
       <h2>Installer openZEV</h2>
-      <p>Une installation accessible au public nécessite un nom de domaine et une connexion HTTPS. L’envoi d’e-mails requiert un compte SMTP. Les instructions sont en anglais.</p>
+      <p>openZEV est un logiciel libre (AGPL-3.0). Pour un accès public, il vous faut un nom de domaine et HTTPS. L’envoi par e-mail nécessite un accès SMTP. Les instructions sont en anglais.</p>
     </div>
     <div>
       <dl>
@@ -224,9 +276,13 @@
 </main>
 
 <footer class="wrap">
-  <p>openZEV est fourni sans garantie.</p>
+  <div class="footer-note">
+    <p>Développé par un exploitant suisse de RCP pour sa propre communauté, avec l’aide de l’IA.</p>
+    <p>openZEV est fourni sans garantie.</p>
+  </div>
   <div class="links">
     <a href="https://github.com/splattner/openzev/releases">Versions</a>
+    <a href="https://github.com/splattner/openzev/blob/main/SECURITY.md">Sécurité</a>
     <a href="https://github.com/splattner/openzev/issues">Signaler un problème</a>
     <a href="https://github.com/splattner/openzev/blob/main/LICENCE.md">Licence AGPL-3.0</a>
   </div>

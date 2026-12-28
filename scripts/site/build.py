@@ -50,6 +50,11 @@ GUIDE_ANCHORS = {
         "de": "sdat-ch-format",
         "it": "formato-sdat-ch",
     },
+    "sdat_inbox": {
+        "en": "sdat-inbox",
+        "de": "sdat-eingang",
+        "it": "ricezione-sdat",
+    },
     "quality": {
         "en": "data-quality-view",
         "de": "ansicht-datenqualität",
@@ -59,6 +64,16 @@ GUIDE_ANCHORS = {
         "en": "tariff-versions",
         "de": "tarifversionen",
         "it": "versioni-di-una-tariffa",
+    },
+    "vse_import": {
+        "en": "importing-tariffs-from-your-grid-operator",
+        "de": "tarife-vom-netzbetreiber-importieren",
+        "it": "importazione-delle-tariffe-del-gestore-di-rete",
+    },
+    "dynamic_tariffs": {
+        "en": "dynamic-tariffs",
+        "de": "dynamische-tarife",
+        "it": "tariffe-dinamiche",
     },
     "review": {
         "en": "reviewing-invoices",
@@ -79,6 +94,10 @@ GUIDE_ANCHORS = {
         "en": "recording-payments",
         "de": "zahlungen-erfassen",
         "it": "registrazione-dei-pagamenti",
+    },
+    "bank_import": {
+        "en": "importing-payments-from-the-bank",
+        "de": "zahlungen-von-der-bank-importieren",
     },
     "invite": {
         "en": "participant-account-access",
@@ -191,16 +210,22 @@ def render(code: str, template: str, text: dict) -> str:
         for lang in LANGS if lang != code
     ]
     values = {key: escape(value) for key, value in text.items()}
-    for name in ("flow", "balance", "tariff", "history", "payments", "receipt"):
+    for name in ("flow", "balance", "bills", "sent", "invoice"):
         path = f"assets/screens/{code}-{name}.png"
         width, height = png_size(path)
         values[f"{name}_src"] = root + path
         values[f"{name}_size"] = f'width="{width}" height="{height}"'
     edition = guide_edition(code)
-    values.update({f"guide_{name}": ids[edition] for name, ids in GUIDE_ANCHORS.items()})
+    # The Italian handbook covers manual payments only. Link to the bank
+    # import instructions in English until that section is translated.
+    bank_lang = edition if edition in GUIDE_ANCHORS["bank_import"] else "en"
+    for name, ids in GUIDE_ANCHORS.items():
+        values[f"guide_{name}"] = ids[bank_lang if name == "bank_import" else edition]
     values.update(
         guide=root + GUIDES[edition],
         guide_lang=edition,
+        bank_lang=bank_lang,
+        bank_guide=root + GUIDES[bank_lang],
         lang=code,
         root=root,
         repo=REPO,
@@ -211,7 +236,7 @@ def render(code: str, template: str, text: dict) -> str:
         hreflang_links="\n".join(hreflang),
         og_alternates="\n".join(alternates),
         lang_switcher=switcher(code, root),
-        structured_data=structured_data(code, text, BASE + f"assets/screens/{code}-flow.png"),
+        structured_data=structured_data(code, text, BASE + f"assets/screens/{code}-bills.png"),
     )
     missing = set(PLACEHOLDER.findall(template)) - values.keys()
     if missing:

@@ -38,7 +38,7 @@ if (viewer.showModal) {
   function loadImage(src) {
     // Browsers may paint the last successfully loaded image until the new one arrives.
     image.hidden = true
-    viewer.style.width = ''
+    viewer.style.removeProperty('--fit-width')
     zoom.hidden = true
     retry.hidden = true
     status.textContent = status.dataset.loading
@@ -48,7 +48,8 @@ if (viewer.showModal) {
   image.onload = () => {
     status.textContent = ''
     // Firefox can size the scrollable grid to the toolbar alone. CSS caps this to the viewport.
-    viewer.style.width = image.naturalWidth + 'px'
+    // The captures are 2×. Open at the original layout size and keep full pixels for zoom.
+    viewer.style.setProperty('--fit-width', image.naturalWidth / 2 + 'px')
     image.hidden = false
     updateZoom()
   }
