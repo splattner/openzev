@@ -296,7 +296,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
     def test_ordinary_and_impersonated_sessions_cannot_recover(self):
         self.choose_password()
         admin = make_user("impersonator", UserRole.ADMIN)
-        for tokens in (make_jwt_for_user(self.user), make_jwt_for_user(self.user, impersonator=(admin.pk, admin.session_version))):
+        for tokens in (make_jwt_for_user(self.user), make_jwt_for_user(self.user, impersonated_by=admin.pk)):
             self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
             self.assertIsNone(self.client.get(ME).data["password_recovery_expires_at"])
             self.assertEqual(self.client.post(RESET, {"new_password": "Another-password42!"}).status_code, 403)

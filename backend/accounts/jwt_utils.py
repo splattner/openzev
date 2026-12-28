@@ -24,7 +24,8 @@ PASSWORD_RECOVERY_WINDOW = timedelta(minutes=15)
 
 
 def make_jwt_for_user(
-    user, *, impersonated_by=None, participant_link: bool = False, password_recovery: bool = False,
+    user, *, impersonator: tuple[int, int] | None = None, participant_link: bool = False, password_recovery: bool = False,
+    setup_until: float | None = None, independent_setup: bool = False,
     mfa_verified: bool = False, mfa_setup_until: int | None = None,
     initial_setup: bool = False,
 ) -> dict:
@@ -40,7 +41,7 @@ def make_jwt_for_user(
         refresh[SOURCE_CLAIM] = PARTICIPANT_LINK_SOURCE
     elif mfa_verified:
         refresh[MFA_VERIFIED_CLAIM] = True
-    if mfa_setup_until is not None and not impersonated_by and not participant_link:
+    if mfa_setup_until is not None and not impersonator and not participant_link:
         refresh[MFA_SETUP_CLAIM] = mfa_setup_until
     # Impersonation cannot authorize password recovery.
     if impersonator is not None:

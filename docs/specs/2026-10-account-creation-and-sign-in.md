@@ -346,6 +346,13 @@ Admin, inactive and pending password setup targets are refused. The admin's own 
 and restored by `POST /auth/users/stop-impersonation/`. Both ends are audited
 (`impersonation.issue_token`, `impersonation.end`).
 
+The issuing administrator must remain active, retain the role and have no
+pending password change. Match `impersonator_sv` even during MFA preparation.
+After cutover require MFA proof on the impersonation and parked tokens. Only
+stop accepts a stale issuer for cleanup. It returns 400
+`impersonation_session_expired` and clears both cookie pairs when restoration
+fails.
+
 Impersonation must not issue credentials that remain usable after the session ends.
 `CookieJWTAuthentication.authenticate` calls `enforce_impersonation_limits` for cookie and bearer
 sessions. Safe methods pass; unsafe `accounts` requests are default-denied except

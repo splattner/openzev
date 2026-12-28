@@ -29,7 +29,7 @@ from zev.parties import assign_role
 from zev.services import ensure_participant_account, issue_invitation
 
 from . import mfa, privileged_mfa
-from .cookies import ACCESS_COOKIE, REFRESH_COOKIE
+from .cookies import ACCESS_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE, REFRESH_COOKIE
 from .jwt_utils import MFA_SETUP_CLAIM, MFA_VERIFIED_CLAIM, make_jwt_for_user
 from .models import ApiKey, AppSettings, EmailVerificationToken, OAuthExchangeCode, SocialAccount, TotpDevice, User, UserRole
 from .session_revocation import revoke_sessions
@@ -435,9 +435,21 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(self.client.post(url).status_code, 200)
         self.assertEqual(self.client.get(ME).data["impersonated_by"]["id"], self.admin.pk)
         self.assertEqual(self.client.post(BASE + "token/refresh/").status_code, 200)
+        stop = USERS + "stop-impersonation/"
+        self.assertEqual(self.client.post(stop).status_code, 200)
+        self.assertEqual(self.client.get(USERS).status_code, 200)
+        self.assertEqual(self.client.post(url).status_code, 200)
+        refresh_client = APIClient()
+        refresh_client.cookies[REFRESH_COOKIE] = self.client.cookies[REFRESH_COOKIE].value
         revoke_sessions(self.admin)
         self.assertEqual(self.client.get(ME).status_code, 401)
-        self.assertEqual(self.client.post(BASE + "token/refresh/").status_code, 401)
+        self.assertEqual(refresh_client.post(BASE + "token/refresh/").status_code, 401)
+        response = self.client.post(stop)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["code"], "impersonation_session_expired")
+        for name in (ACCESS_COOKIE, REFRESH_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE):
+            self.assertEqual(response.cookies[name]["max-age"], 0)
+        self.assertEqual(AuditEvent.objects.filter(action_type="impersonation.end").count(), 2)
 
     def test_locked_team_write_checks_impersonator_instead_of_pending_target(self):
         target = make_user("team_lead")
@@ -461,9 +473,14 @@ class PrivilegedMfaTests(TestCase):
             revoke_sessions(self.admin)
             reload_actor(actor)
 
-        with patch("zev.access.refresh_write_access", side_effect=after_revocation):
-            self.assert_gated(self.client.post(url, {"email": "another@example.com"}, format="json"))
-        self.assertFalse(User.objects.filter(email="another@example.com").exists())
+        for at in (None, timezone.now() + timedelta(hours=1)):
+            with (
+                self.subTest(at=at),
+                self.settings(PRIVILEGED_MFA_ENFORCE_AT=at),
+                patch("zev.access.refresh_write_access", side_effect=after_revocation),
+            ):
+                self.assert_gated(self.client.post(url, {"email": "another@example.com"}, format="json"))
+                self.assertFalse(User.objects.filter(email="another@example.com").exists())
 
     def test_preflight_counts_unreadable_devices_and_keys_without_identifiers(self):
         login(self.client, self.admin)

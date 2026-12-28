@@ -26,13 +26,14 @@ from .cookies import (
     set_auth_cookies,
 )
 from .jwt_utils import (
-    IMPERSONATOR_CLAIM, IMPERSONATOR_SESSION_CLAIM, MFA_VERIFIED_CLAIM, add_custom_claims, impersonator_of,
+    IMPERSONATOR_CLAIM, IMPERSONATOR_SESSION_CLAIM, MFA_VERIFIED_CLAIM, SESSION_CLAIM,
+    add_custom_claims, impersonator_of,
 )
-from .privileged_mfa import verified
+from .privileged_mfa import enforcing, verified
 from .models import User
 from .permissions import IsAdmin
 from .serializers import UserSerializer
-from .session_revocation import validate_refresh_token
+from .session_revocation import is_session_current, validate_refresh_token
 
 # Impersonation covers the account's full access.
 # Admin and inactive accounts are excluded.
@@ -185,7 +186,9 @@ class StopImpersonationView(APIView):
         try:
             token = validate_refresh_token(admin_refresh)
             if (str(token[jwt_settings.USER_ID_CLAIM]) != str(impersonator_id) or impersonator_of(token)
-                    or token.get(SESSION_CLAIM, 0) != request.auth.get(IMPERSONATOR_SESSION_CLAIM)):
+                    or token.get(SESSION_CLAIM, 0) != request.auth.get(IMPERSONATOR_SESSION_CLAIM)
+                    or not is_session_current(request.auth, request.user)
+                    or (enforcing() and not verified(token))):
                 raise TokenError("The parked session does not belong to this impersonation.")
             serializer = TokenRefreshSerializer(data={"refresh": admin_refresh})
             serializer.is_valid(raise_exception=True)

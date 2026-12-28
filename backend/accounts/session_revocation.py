@@ -37,13 +37,17 @@ def is_session_current(token, user, *, ending_impersonation=False) -> bool:
     """
     if token.get(SESSION_CLAIM, 0) != user.session_version:
         return False
-    if impersonator_of(token) and privileged_mfa.enforcing():
-        admin = User.objects.filter(pk=impersonator_of(token), is_active=True).first()
-        return bool(
-            admin and admin.is_admin and not admin.must_change_password
-            and admin.session_version == token.get(IMPERSONATOR_SESSION_CLAIM)
-            and privileged_mfa.verified(token) and not user.is_admin
-        )
+    # Only the stop endpoint can still clear a stale impersonation.
+    issuer_id = impersonator_of(token)
+    if issuer_id and not ending_impersonation:
+        issuer = User.objects.filter(
+            pk=issuer_id, is_active=True, must_change_password=False,
+            session_version=token.get(IMPERSONATOR_SESSION_CLAIM),
+        ).only("is_superuser", "role").first()
+        if issuer is None or not issuer.is_admin or user.is_admin:
+            return False
+        if privileged_mfa.enforcing() and not privileged_mfa.verified(token):
+            return False
     if is_participant_link_session(token):
         from zev.services import requires_independent_login
 
@@ -92,7 +96,8 @@ def keep_current_session(request, response, user) -> None:
     """
     issuer = impersonator_of(request.auth)
     tokens = make_jwt_for_user(
-        user, impersonator=(issuer, request.auth[IMPERSONATOR_SESSION_CLAIM]) if issuer else None,
+        user, impersonated_by=impersonator_of(request.auth),
+        impersonator_version=request.auth.get(IMPERSONATOR_SESSION_CLAIM) if impersonator_of(request.auth) else None,
         participant_link=is_participant_link_session(request.auth),
         mfa_verified=privileged_mfa.verified(request.auth),
         mfa_setup_until=request.auth.get(MFA_SETUP_CLAIM) if hasattr(request.auth, "get") else None,
