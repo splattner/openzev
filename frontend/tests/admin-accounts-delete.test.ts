@@ -45,7 +45,12 @@ async function itemFor(container: HTMLElement, username: string, label = 'common
 it('only offers MFA reset for a different account', async () => {
     const { container } = await renderWithProviders(createElement(AdminAccountsPage), cleanups)
     await waitForCondition(() => container.textContent?.includes('operator') === true, 'the accounts')
-    expect(await itemFor(container, 'operator', 'pages.accounts.resetMfa')).toBeUndefined()
+    // With reset and sign-out hidden, Activity is the only remaining action.
+    // ActionMenu renders a single item directly instead of a popup.
+    const ownRow = Array.from(container.querySelectorAll('tbody tr')).find(row => row.textContent?.includes('operator'))!
+    expect(ownRow.textContent).toContain('pages.accounts.viewActivity')
+    expect(ownRow.querySelector('button[aria-label="pages.accounts.moreActions: operator"]')).toBeNull()
+    expect(ownRow.textContent).not.toContain('pages.accounts.resetMfa')
     expect(await itemFor(container, 'member', 'pages.accounts.resetMfa')).toBeDefined()
 })
 
