@@ -59,6 +59,12 @@ def propagate_context(headers=None, **kwargs):
             headers.pop(header, None)
 
 
+@signals.task_revoked.connect
+def log_expired_account_link(sender, expired=False, **kwargs):
+    if expired and sender.name == "accounts.tasks.deliver_account_link":
+        logger.warning(Event.LINK_REQUEST_EXPIRED)
+
+
 @signals.task_prerun.connect
 def bind_task_context(task, task_id, kwargs, **options):
     request = task.request

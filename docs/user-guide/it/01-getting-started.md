@@ -85,9 +85,9 @@ pubblicata è `127.0.0.1:8080`, accessibile solo in locale. PostgreSQL e Valkey 
 solo sulla rete Compose. Le immagini sono firmate con cosign e corredate di una distinta dei
 componenti software (SBOM).
 
-Mantenga la cache Valkey fornita da Compose. I worker del backend devono condividere le prenotazioni
-delle registrazioni e i limiti di frequenza delle richieste. Una cache in memoria è accessibile
-soltanto al singolo processo.
+Mantenga la cache Valkey condivisa di Compose. L’API e i worker Celery la usano per le
+richieste di registrazione e di reimpostazione della password, le prenotazioni e i limiti
+di frequenza. Devono avere gli stessi valori di `CACHE_URL` e `SECRET_KEY`.
 
 ### 1. Scaricare i file della release
 
@@ -648,6 +648,13 @@ link di accesso revocati restano invalidi.
 usi `database.url` o il Secret esistente della banca dati. Nessuna delle due immagini
 dell’applicazione include più il driver MySQL.
 
+**E-mail di registrazione e reimpostazione della password.** I worker Celery delle versioni
+precedenti scartano la nuova attività di invio. Aggiorni tutti i worker prima dell’API.
+Se li aggiorna insieme con Compose o Helm, blocchi le richieste a `/api/v1/auth/register/` e
+`/api/v1/auth/password-reset/` sul proxy fino al termine dell’aggiornamento dei worker.
+Verifichi che le impostazioni SMTP, `FRONTEND_URL` e
+l’eventuale impostazione per la registrazione autonoma coincidano per i worker e l’API.
+
 **Recupero degli invii di fatture per e-mail.** Prima di un aggiornamento che comprende
 `invoices.0036`, attenda la conclusione dei processi di fatturazione in coda. Il primo controllo
 di recupero considera anche le vecchie fatture. Se l’ultima voce del registro e-mail indica che
@@ -959,7 +966,7 @@ Dopo la creazione dell’account proceda come segue.
    comunità di cui diventa emittente e gestore. Per limitare le registrazioni, disattivi la
    funzione in **Piattaforma → Impostazioni → Funzioni** oppure [imposti la variabile
    d’ambiente](14-admin-console.md#precedenza-delle-variabili-dambiente)
-   `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` e ricrei i container.
+   `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` e ricrei i container dell’applicazione e del worker Celery.
 
 Prima di aprire l’accesso verifichi che un secondo amministratore possa accedere.
 Se ha perso le credenziali segua la [procedura di recupero](11-roles-and-permissions.md#accesso-bloccato).

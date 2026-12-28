@@ -38,12 +38,16 @@ was accepted. A worker makes one attempt and leaves resubmission to the person.
 
 ## Consequences
 
-Deploy workers before API instances. Both need the same private shared Django
+Deploy workers before API instances. If they roll out together, pause signup
+and password reset requests until all workers understand the new task.
+Old workers discard it. Both need the same private shared Django
 RedisCache, secret key, database and broker. Workers also need the intended
 `FRONTEND_URL`, registration flag overrides and SMTP settings. Keep eager
-execution confined to tests. Monitor queue lag and worker failures. A stalled
-queue or lost cache entry can cost a request, and the person may need to wait
-up to 15 minutes before retrying.
+execution confined to tests. Monitor queue lag and worker failures, including
+warnings for expired or missing requests. Unclaimed jobs hold a slot for five
+minutes. Before checking eligibility the worker atomically extends its own
+reservation to 15 minutes from submission. This uses the same Valkey Lua
+permissions as release plus `EXPIRE`. Keep API and worker clocks synchronized.
 
 No new service, setting, migration or token format is required. To roll back,
 revert the API first, allow queued requests to finish or expire, then revert

@@ -330,12 +330,14 @@ Bei älteren Anmeldungen ist unter Umständen nur eines dieser Ereignisse protok
 Um fehlgeschlagene Zustellungen bei E-Mail-Änderungen zu finden, filtern Sie nach **Aktionscode**
 `auth.email_change.failed` und dem Status **Fehlgeschlagen**. Die Metadaten nennen `mail_failed`.
 
-Bei Registrierung und Passwortzurücksetzung gibt die Bestätigung keine Auskunft über den
-Versand. Überwachen Sie die Celery-Warteschlange, den Worker-Task
-`accounts.tasks.deliver_account_link` und Cache-Fehler bei der Registrierung (`503`).
-Worker und Backend benötigen denselben Cache und denselben geheimen Schlüssel. Anfragen
-verfallen nach fünf Minuten in der Warteschlange. Bitten Sie die betroffene Person,
-15 Minuten nach ihrer letzten Anfrage einen neuen Link anzufordern.
+Die Bestätigung bei Registrierung und Passwortzurücksetzung sagt nichts über den
+Versand aus. Achten Sie in den API-Logs auf `Could not queue account link`. Bei
+Cache-Ausfällen meldet die Registrierung `503`, die Passwortzurücksetzung wie gewohnt
+`202`. Richten Sie einen Alarm ein, wenn die Wartezeit in der Queue fünf Minuten
+erreicht oder `accounts.tasks.deliver_account_link` wiederholt fehlende oder abgelaufene
+Anfragen meldet. Halten Sie auch bei Backups und Rechnungsläufen Worker-Kapazität frei.
+Bleibt die E-Mail aus, bitten Sie die betroffene Person, es 15 Minuten nach der letzten
+Anfrage erneut zu versuchen.
 
 ### Gefiltertes Audit-Log herunterladen
 
@@ -773,11 +775,12 @@ Beispiel:
 FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false
 ```
 
-Nach dem Ändern von Umgebungsvariablen starten Sie den Backend-Dienst (und bei Bedarf das Frontend)
-neu:
+Übernehmen Sie Änderungen an `.env` für die Anwendung und den Celery-Worker. Bei einem
+Neustart bleiben die alten Werte erhalten. Erstellen Sie die betroffenen Container im
+Release-Verzeichnis neu.
 
 ```bash
-docker compose restart backend frontend
+docker compose up -d
 ```
 
 ### Beispiel: Selbstregistrierung deaktivieren

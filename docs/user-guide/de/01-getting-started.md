@@ -84,9 +84,10 @@ Frontend aus und leitet `/api/` im selben Container an Django/gunicorn weiter), 
 einen Celery-Beat-Scheduler, PostgreSQL und Valkey auf einem Host. Es wird nur der auf Loopback
 gebundene Port `127.0.0.1:8080` veröffentlicht; PostgreSQL und Valkey sind nur im Compose-Netzwerk
 erreichbar. Die Images sind mit cosign signiert und werden mit einem SBOM ausgeliefert.
-Behalten Sie den von Compose bereitgestellten gemeinsamen Valkey-Cache bei:
-Registrierungsreservierungen und Ratenbegrenzungen müssen zwischen den Backend-Workern geteilt
-werden; ein In-Memory-Cache gilt nur lokal pro Prozess.
+
+Behalten Sie den gemeinsamen Valkey-Cache von Compose bei. API und Celery-Worker nutzen ihn
+für Registrierungsanfragen, Passwortzurücksetzungen, Reservierungen und Ratenbegrenzungen.
+Sie benötigen dieselben Werte für `CACHE_URL` und `SECRET_KEY`.
 
 ### 1. Release-Dateien herunterladen
 
@@ -656,6 +657,13 @@ von PostgreSQL 18 (auch bei openZEV v1.32.0) auf 19, [verschieben Sie Datenbank 
 Bei gleicher Hauptversion und gleichem Mount [übernehmen Sie die bestehende Datenbank](12-troubleshooting.md#bestehende-compose-datenbank-übernehmen).
 Eine Änderung von `OPENZEV_VERSION` allein lässt alte Stacks mit Administratorrechten weiterlaufen.
 
+**E-Mails für Registrierung und Passwortzurücksetzung.** Ältere Celery-Worker verwerfen den
+neuen Versandauftrag. Aktualisieren Sie zuerst alle Worker und danach die API. Bei einem
+gemeinsamen Update mit Compose oder Helm sperren Sie `/api/v1/auth/register/` und
+`/api/v1/auth/password-reset/` am Proxy, bis alle Worker aktualisiert sind. Prüfen Sie,
+ob SMTP-Einstellungen, `FRONTEND_URL` und die Vorgabe
+zur Selbstregistrierung bei Workern und API übereinstimmen.
+
 **Wiederaufnahme von Rechnungs-E-Mails.** Lassen Sie vor einem Upgrade über `invoices.0036` hinweg
 eingereihte Rechnungs-Jobs fertig laufen. Die erste Prüfung danach betrachtet auch ältere
 Rechnungen. Zeigt der neueste E-Mail-Logeintrag einen Versand bei oder nach der Freigabe, der
@@ -963,7 +971,8 @@ Danach:
    erreicht, kann sich registrieren, ihre E-Mail bestätigen und eine Gemeinschaft als
    Rechnungssteller und Verwaltung anlegen. Um die Registrierung einzuschränken, schalten Sie sie
    unter **Plattform → Einstellungen → Funktionen** aus, oder setzen Sie
-   `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` in `.env`.
+   `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` in `.env` und erstellen Sie die Container
+   für die Anwendung und die Worker neu.
 
 Prüfen Sie vor der Freigabe auch die Anmeldung eines zweiten Administrators.
 Bei Verlust der Zugangsdaten hilft die [Anleitung zur Wiederherstellung](11-roles-and-permissions.md#ausgesperrt).

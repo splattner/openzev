@@ -4,11 +4,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import hashlib
 import re
+from smtplib import SMTPRecipientsRefused
 from threading import Barrier
 from unittest.mock import patch
 from uuid import UUID
 
 import pytest
+from celery import signals
 from django.core.cache import cache
 from django.db import connection, connections
 from django.test import override_settings
@@ -23,6 +25,7 @@ from accounts.tasks import AccountLinkError, deliver_account_link
 from accounts.throttling import AuthPasswordResetThrottle
 from audit.models import AuditEvent
 from config.celery import propagate_context
+from config.job_alerts import send_job_alert
 from config.logging import Event
 from testing.helpers import authenticate, make_user
 
@@ -177,6 +180,55 @@ def test_delivery_failure_is_sanitized_and_only_a_new_request_can_retry(url, err
     assert not mailoutbox
     submit(url)
     assert len(mailoutbox) == 1
+
+
+def test_anonymous_recipient_refusals_share_one_sanitized_operator_alert(settings, caplog):
+    settings.JOB_FAILURE_ALERT_EMAIL = "ops@example.com"
+    with patch.object(send_job_alert, "apply_async") as alert:
+        for email in (EMAIL, "another@example.com"):
+            job_id = queue(SIGNUP, email=email)
+            error = SMTPRecipientsRefused({email: (550, b"sensitive relay error")})
+            with patch.object(link_mail.EmailMessage, "send", side_effect=error):
+                assert deliver_account_link.apply(args=(job_id,), throw=False).failed()
+    alert.assert_called_once()
+    assert alert.call_args.kwargs["args"][0] == deliver_account_link.name
+    for private in (EMAIL, "another@example.com", "sensitive relay error"):
+        assert private not in repr(alert.call_args) + caplog.text
+
+
+@pytest.mark.parametrize("url,purpose", [(SIGNUP, link_mail.SIGNUP), (RESET, link_mail.RESET)])
+def test_only_claimed_requests_hold_the_full_cooldown_from_submission(url, purpose, mailoutbox, caplog):
+    # The existing address is eligible only for reset, the new address only for signup.
+    existing = make_user("existing").email
+    now = timezone.now().timestamp()
+    with patch("time.time", return_value=now) as clock, patch.object(link_mail, "time", clock):
+        lost = queue(url)
+        clock.return_value = now + 301
+        deliver_account_link(lost)
+        assert Event.LINK_REQUEST_MISSING in caplog.messages
+        assert lost not in caplog.text
+        assert not mailoutbox
+
+        submitted = clock.return_value
+        owners = {link_mail._slot(purpose, email): queue(url, email) for email in (EMAIL, existing)}
+        clock.return_value = submitted + 240
+        for job_id in owners.values():
+            deliver_account_link(job_id)
+        assert len(mailoutbox) == 1
+        clock.return_value = submitted + 899
+        for slot, owner in owners.items():
+            assert cache.get(slot) == owner
+        clock.return_value = submitted + 901
+        assert all(cache.get(slot) is None for slot in owners)
+
+
+def test_expired_link_task_warns_without_request_data(caplog):
+    signals.task_revoked.send(sender=deliver_account_link, expired=False, request=EMAIL)
+    signals.task_revoked.send(sender=send_job_alert, expired=True, request=EMAIL)
+    assert Event.LINK_REQUEST_EXPIRED not in caplog.messages
+    signals.task_revoked.send(sender=deliver_account_link, expired=True, request=EMAIL)
+    assert caplog.messages.count(Event.LINK_REQUEST_EXPIRED) == 1
+    assert EMAIL not in caplog.text
 
 
 @pytest.mark.parametrize("url", [SIGNUP, RESET])

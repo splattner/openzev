@@ -155,7 +155,8 @@ prefork parent also reports child loss and hard timeouts via `task_failure`.
 |---|---|---|
 | `backups` | `run_backup_job`, `run_restore_job`, `scheduled_backup`, `run_verify_job`, `sweep_backup_artifacts` | Failed scheduling, negative verification, stalled jobs or verification claims, or failed file deletion during expiry or retention |
 | `invoices` | `generate_zev_invoices_task`, `generate_zev_pdfs_task`, `generate_invoice_pdf_task`, `generate_credit_pdf_task`, `send_invoice_email_task` | Unexpected shared or participant calculation errors, isolated PDF failures, unknown email delivery or bookkeeping failure after successful SMTP |
-| `inbox`, `accounts` | `send_document_email_task` and the account tasks `send_security_notification`, `deliver_account_link` | Document notification gave up after its final attempt |
+| `inbox` | `send_document_email_task` | Document notification gave up after its final attempt |
+| `accounts` | `send_security_notification`, `deliver_account_link` | None |
 | `exports` | `run_export_job`, `sweep_export_jobs` | Stalled export or failed deletion of an expired file |
 | `notifications` | `check_metering_coverage` | A community that could not be checked |
 | `privacy` | `sweep_personal_data` | None |
@@ -172,6 +173,14 @@ Skip partial ZIPs and exports with no eligible participants.
 A job's own unexpected failure takes precedence over incidental recovery.
 Otherwise report cleanup failures under the sweep name with the executing task ID,
 even if the new job ends in an expected refusal.
+
+For `deliver_account_link`, include SMTP recipient refusals. A relay configuration
+error can produce the same refusal as an invalid mailbox. Public submissions can
+therefore trigger an opt-in operator alert, subject to the shared 15-minute
+suppression below. Keep addresses and transport details out of these alerts.
+A missing cached request (including an already consumed duplicate) or expiry
+reported by Celery emits a fixed warning without an alert. Losing a competing
+claim or a cooldown reservation is an ordinary skip.
 
 Use a shared cache across workers. Reserve each task name across all communities
 for one minute before publishing. On success extend suppression to 15 minutes

@@ -354,12 +354,13 @@ Per individuare gli invii non riusciti dopo una richiesta di cambio dell’indir
 per codice azione `auth.email_change.failed` e stato **Non riuscito**. I metadati riportano
 `mail_failed`.
 
-Per la registrazione e la reimpostazione della password, la conferma non indica se l’e-mail
-è stata inviata. Controlli la coda di Celery, l’attività `accounts.tasks.deliver_account_link`
-sul worker e gli errori della cache di registrazione (`503`). Il worker e il backend devono
-usare la stessa cache e la stessa chiave segreta. Le richieste in coda scadono dopo cinque
-minuti. Chieda alla persona interessata di richiedere un nuovo link 15 minuti dopo l’ultima
-richiesta.
+La conferma di registrazione o di reimpostazione della password non indica se l’e-mail
+è stata inviata. Cerchi `Could not queue account link` nei log dell’API. Se la cache non
+è disponibile, la registrazione restituisce `503` e la reimpostazione della password
+il consueto `202`. Imposti un avviso se l’attesa in coda si avvicina a cinque minuti
+o se `accounts.tasks.deliver_account_link` segnala più volte richieste mancanti o
+scadute. Riservi capacità per queste attività anche durante i backup e la fatturazione.
+Se l’e-mail non arriva, chieda alla persona di riprovare 15 minuti dopo l’ultima richiesta.
 
 ### Scaricare il registro di audit filtrato
 
@@ -798,7 +799,7 @@ Esempio:
 FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false
 ```
 
-Per applicare una modifica a `.env` occorre ricreare i container interessati. Un semplice
+Per applicare una modifica a `.env` ricrei i container dell’applicazione e del worker Celery. Un semplice
 riavvio con `docker compose restart` mantiene i valori precedenti. Nella cartella della release
 esegua:
 

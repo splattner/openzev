@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 import hashlib
 import json
 import logging
+from math import ceil
 import secrets
 from time import time
 from uuid import uuid4
@@ -24,7 +25,7 @@ from redis.exceptions import RedisError
 
 from audit.models import AuditActionCategory
 from audit.services import record_audit_event
-from config.cache import delete_if_value
+from config.cache import delete_if_value, get_primary, touch_if_value
 from config.log_context import LogContext, current_context
 from config.logging import Event
 from config.safe_format import render_with_fallback
@@ -98,7 +99,7 @@ def enqueue(request, email, *, purpose):
     job_id = str(uuid4())
     deadline = time() + MAX_AGE
     slot = _slot(purpose, email)
-    cache.add(slot, job_id, COOLDOWN)
+    cache.add(slot, job_id, MAX_AGE)
     try:
         state = _account(email).values_list(*_STATE_FIELDS).first()
         job = LinkRequest(
@@ -147,11 +148,24 @@ class RecordingError(Exception):
 
 def deliver(job_id):
     key = _job_key(job_id)
-    sealed = cache.get(key)
-    if not sealed or not delete_if_value(key, sealed):
+    sealed = get_primary(key)
+    if not sealed:
+        logger.warning(Event.LINK_REQUEST_MISSING)
+        return
+    if not delete_if_value(key, sealed):
         return
     job = LinkRequest(**json.loads(_cipher().decrypt(sealed, ttl=MAX_AGE)))
-    if job.job_id != job_id or not job.current():
+    if job.job_id != job_id:
+        logger.warning(Event.LINK_REQUEST_MISSING)
+        return
+    remaining = ceil(job.deadline - time())
+    if remaining <= 0:
+        logger.warning(Event.LINK_REQUEST_EXPIRED)
+        return
+    # Preserve the original 15 minutes from submission, including time in
+    # the queue. Only the winner extends its slot, before eligibility checks.
+    timeout = COOLDOWN - MAX_AGE + min(MAX_AGE, remaining)
+    if not touch_if_value(job.slot, job_id, timeout):
         return
 
     try:
