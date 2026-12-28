@@ -5005,6 +5005,15 @@ export const fr = {
                 expired: 'Ce lien de téléchargement a expiré. Préparez un nouvel export pour télécharger les données actuelles.',
                 error: 'Le décompte annuel n\'a pas pu être généré. Veuillez réessayer.',
             },
+            ancillary: {
+                title: 'Électricité facturée',
+                description: 'Factures et avoirs pour la gérance. Les factures à cheval sur plusieurs périodes sont indiquées séparément.',
+                download: 'Électricité (XLSX)',
+                error: 'Échec du téléchargement.',
+                custom: 'Période personnalisée',
+                from: 'Du',
+                to: 'Au',
+            },
             documentsTitle: 'Documents annuels',
             annualReport: {
                 title: 'Rapport annuel {{year}}',

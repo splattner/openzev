@@ -811,7 +811,8 @@ Wenn Sie als Verwaltung einer Gemeinschaft angemeldet sind:
 - Öffnen Sie **Abrechnung**, um Rechnungen zu erstellen und zu verwalten sowie den E-Mail-Versand zu
   prüfen oder zu wiederholen
 - Öffnen Sie **Berichte** für den Jahresbericht (Eigenverbrauch, Autarkie, Ersparnis der
-  Teilnehmer), Jahresabrechnungen und Steuerübersichten
+  Teilnehmer), [verrechnete Stromkosten](09-invoice-management.md#verrechnete-stromkosten-als-excel-exportieren),
+  Jahresabrechnungen und Steuerübersichten
 - Öffnen Sie **Dokumente**, um zu sehen, was an Teilnehmer zugestellt wurde, und um Dokumente
   auszustellen oder hochzuladen
 - Wenn Sie selbst ebenfalls Teilnehmer sind (oder einen Messpunkt halten), enthält der Bereich **Persönlich**

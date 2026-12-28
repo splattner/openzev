@@ -5005,6 +5005,15 @@ export const de = {
                 expired: 'Dieser Download-Link ist abgelaufen. Bereiten Sie einen neuen Export vor, um aktuelle Daten herunterzuladen.',
                 error: 'Jahresabrechnung konnte nicht erstellt werden. Bitte versuchen Sie es erneut.',
             },
+            ancillary: {
+                title: 'Verrechnete Stromkosten',
+                description: 'Rechnungen und Gutschriften für die Verwaltung. Periodenübergreifende Rechnungen sind separat ausgewiesen.',
+                download: 'Stromkosten (XLSX)',
+                error: 'Download fehlgeschlagen.',
+                custom: 'Eigener Zeitraum',
+                from: 'Von',
+                to: 'Bis',
+            },
             documentsTitle: 'Jahresdokumente',
             annualReport: {
                 title: 'Jahresbericht {{year}}',

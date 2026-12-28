@@ -23,8 +23,10 @@ from zev.parties import issuer_on
 
 from .annual_report import build_annual_report
 from .annual_statement import generate_annual_statement_pdf
+from .ancillary_workbook import ancillary_workbook
 from .financial_summary import generate_financial_summary_pdf
 from .tariff_overview import generate_tariff_overview_pdf
+from .views_readiness import parse_explicit_period
 
 
 def _parse_year(year_raw: str | None) -> tuple[int | None, Response | None]:
@@ -241,6 +243,44 @@ class AnnualReportView(APIView):
             return error
 
         return Response(build_annual_report(zev, year))
+
+
+class AncillaryCostsView(APIView):
+    """Download billed costs for one community and inclusive reporting range."""
+
+    permission_classes = [IsAuthenticated, HasZevAccess]
+
+    def get(self, request, *args, **kwargs):
+        params = request.query_params
+        if not params.get("zev_id"):
+            return Response({"error": "zev_id is required."}, status=400)
+        if "year" in params:
+            if "period_start" in params or "period_end" in params:
+                return Response({"error": "Choose a year or a date range."}, status=400)
+            year, error = _parse_year(params["year"])
+            if error:
+                return error
+            start, end = date(year, 1, 1), date(year, 12, 31)
+        else:
+            start, end, error = parse_explicit_period(request)
+            if error is not None:
+                return error
+            if start is None:
+                return Response({"error": "Choose a year or a date range."}, status=400)
+        if start.year < 1900:
+            return Response({"error": "Choose a year between 1900 and 9998."}, status=400)
+        zev, error = _get_authorised_zev(request, params["zev_id"])
+        if error:
+            return error
+        response = HttpResponse(
+            ancillary_workbook(zev, start, end),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = content_disposition(
+            "attachment", f"ancillary-costs-{start}-{end}-{zev.pk}.xlsx",
+        )
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class TariffOverviewView(APIView):

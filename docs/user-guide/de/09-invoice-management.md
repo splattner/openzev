@@ -425,6 +425,31 @@ unvollständige Daten meldet. Sobald die aktualisierte Übersicht vollständige 
 können Sie die aktuellen Rechnungen der Periode exportieren, auch wenn einzelne Ersatzrechnungen nie
 ankamen.
 
+### Verrechnete Stromkosten als Excel exportieren
+
+Admins, Verwalter und Einsicht-Rollen können unter **Berichte → Jahresdokumente** die Datei
+**Stromkosten (XLSX)** herunterladen. Nutzen Sie das gewählte Jahr oder wählen Sie **Eigener
+Zeitraum**, etwa für 1. Juli bis 30. Juni. Für die aktuelle Abrechnungsperiode nutzen Sie
+**Abrechnung → Rechnungen**. Ist die Schaltfläche nicht sichtbar, öffnen Sie **Weitere
+Sammelaktionen**. Die Arbeitsmappe umfasst unabhängig von Filtern die ganze Gemeinschaft.
+
+- **Verrechnete Stromkosten** enthält auch Verkauf, Einspeisung und Zusatzkosten. Belasten Sie
+  separat verrechnete Beträge nicht ein zweites Mal. Gleichen Sie Zuweisungen und aktuelle
+  Zählerbezeichnungen mit Ihren Mietunterlagen ab. Prüfen Sie überlappende Rechnungen und **Davon
+  nicht zugeordnet**, bevor Sie Totale verwenden. Bei mehreren Verbrauchszählern, einem
+  Zählerwechsel während der Abrechnungsperiode, Lücken oder widersprüchlichen Zuweisungen bleibt der
+  ganze Betrag zusammen und muss manuell zugeordnet werden. Ein separater Produktionszähler löst
+  dies nicht aus: Seine Erlöse und Gebühren stehen in der Zeile des Verbrauchszählers.
+- Filtern Sie **Perioden** nach Abrechnungsdaten. Es zählen nur ganze, ausgestellte und nicht
+  stornierte Rechnungen. Eine Rechnung über den Jahreswechsel fehlt in beiden Jahrestotalen. Wählen
+  Sie einen Zeitraum, der die ganze Rechnung umfasst, um sie einzubeziehen. Filter ändern die Totale
+  nicht.
+- Prüfen Sie im **Belegabgleich** ausgeschlossene Rechnungen und Gutschriften. Eine Gutschrift von
+  CHF 15 senkt die ursprüngliche Rechnung von CHF 100 auf CHF 85, auch wenn sie später ausgestellt
+  wird. In der späteren Periode erscheint sie mit null. Gutschriften ändern nur CHF-Beträge.
+  Zahlungen und Rückerstattungen ändern die verrechneten Kosten nicht. Bewahren Sie die beim
+  Abschluss verwendete Datei auf, um spätere Korrekturen und Stornierungen damit zu vergleichen.
+
 ## Rechnungen generieren
 
 1. Navigieren Sie zur gewünschten Abrechnungsperiode.
@@ -1004,6 +1029,9 @@ Anschlusspunkt und schliessen direkt hinter dem Zähler verbrauchten Strom aus.
 Unter dem Bericht, unter **Jahresdokumente**:
 
 - **Steuerübersicht** — lädt die jährliche Steuerübersicht des ZEV für Produzenten als PDF herunter.
+- **Verrechnete Stromkosten** — lädt die
+  [Excel-Arbeitsmappe](#verrechnete-stromkosten-als-excel-exportieren) für ein Jahr oder einen
+  eigenen Zeitraum herunter.
 - **Jahresabrechnung** — erstellt ein ZIP mit den Jahresabrechnungen aller Teilnehmer des gewählten
   ZEV. Laden Sie es herunter, sobald es bereit ist. Sie können nach einem Neuladen zurückkehren;
   Links laufen nach 24 Stunden ab. Teilweise Exporte enthalten eine Datei `omitted.txt` mit

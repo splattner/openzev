@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Notice } from '../../components/Notice'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faDownload } from '@fortawesome/free-solid-svg-icons'
 
@@ -9,6 +11,7 @@ export type YearDownloadCardProps = {
     error: string | null
     onDownload: () => void
     actionLabelKey?: string
+    children?: ReactNode
 }
 
 export function YearDownloadCard({
@@ -18,6 +21,7 @@ export function YearDownloadCard({
     error,
     onDownload,
     actionLabelKey,
+    children,
 }: YearDownloadCardProps) {
     const { t } = useTranslation()
 
@@ -25,6 +29,7 @@ export function YearDownloadCard({
         <section className="card">
             <h3 className="mt-0">{t(titleKey)}</h3>
             <p className="muted mb-1">{t(descriptionKey)}</p>
+            {children}
             <div className="actions-row">
                 <button
                     type="button"
@@ -37,9 +42,9 @@ export function YearDownloadCard({
                 </button>
             </div>
             {error && (
-                <p className="error-text mt-05" role="alert">
-                    {error}
-                </p>
+                <div className="mt-05">
+                    <Notice tone="error">{error}</Notice>
+                </div>
             )}
         </section>
     )

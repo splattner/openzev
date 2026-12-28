@@ -116,11 +116,9 @@ describe('YearDownloadCard', () => {
         unmount()
     })
 
-    it('error renders as alert with error-text styling hook', () => {
+    it('shows a download failure in an error notice with an alert role', () => {
         const { container, unmount } = renderCard({ ...baseProps, error: 'boom' })
-        expect(container.textContent).toContain('boom')
-        expect(container.querySelector('.error-text')).toBeTruthy()
-        expect(container.querySelector('[role="alert"]')).toBeTruthy()
+        expect(container.querySelector('.error-banner[role="alert"]')?.textContent).toContain('boom')
         unmount()
     })
 

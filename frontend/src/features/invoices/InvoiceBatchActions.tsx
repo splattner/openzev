@@ -12,6 +12,7 @@ type InvoiceBatchActionsProps = {
   pdfCount: number
   anyBatchPending: boolean
   onDownloadAll: () => void
+  workbookDownload?: { onClick: () => void; disabled: boolean; busy: boolean }
   lineDownload?: { onClick: () => void; disabled: boolean }
 }
 
@@ -23,13 +24,22 @@ export function InvoiceBatchActions({
   anyBatchPending,
   onDownloadAll,
   lineDownload,
+  workbookDownload,
 }: InvoiceBatchActionsProps) {
   const { t } = useTranslation()
   const scopeId = useId()
 
   const menuActions = menuItems.filter((item) => item.key !== recommendedAction?.key)
   const hasMenu = menuActions.length > 0 && (anyBatchPending || menuActions.some((item) => !item.disabled))
-  if (!recommendedAction && pdfCount === 0 && !lineDownload && !hasMenu) return null
+  if (!recommendedAction && pdfCount === 0 && !lineDownload && !workbookDownload && !hasMenu) return null
+
+  const workbook = workbookDownload && {
+    key: 'electricity-costs',
+    icon: <FontAwesomeIcon icon={faDownload} fixedWidth />,
+    label: workbookDownload.busy ? t('pages.reports.downloading') : t('pages.reports.ancillary.download'),
+    disabled: workbookDownload.disabled,
+    onClick: workbookDownload.onClick,
+  }
 
   return (
     <div className="invoice-batch-actions" role="group" aria-label={t('pages.invoices.batch.title')}>
@@ -68,17 +78,27 @@ export function InvoiceBatchActions({
           {t('pages.invoices.batch.downloadLines')}
         </button>
       )}
+      {workbook && !hasMenu && (
+        <button className="button button-secondary" type="button" disabled={workbook.disabled} onClick={workbook.onClick}>
+          {workbook.icon}
+          {workbook.label}
+        </button>
+      )}
       {hasMenu && (
         <ActionMenu
           label={t('pages.invoices.moreBatchActions')}
           iconOnly
           icon={<FontAwesomeIcon icon={faEllipsis} fixedWidth />}
-          items={menuActions}
+          items={workbook ? [...menuActions, workbook] : menuActions}
         />
       )}
       {lineDownload && (
         <small id={scopeId} className="muted invoice-lines-scope">{t('pages.invoices.batch.linesScope')}</small>
       )}
+      {/* The menu closes on click, so its item cannot show that the download is running. */}
+      <small role="status" className={hasMenu && workbookDownload?.busy ? 'muted invoice-workbook-status' : 'visually-hidden'}>
+        {workbookDownload?.busy ? `${t('pages.reports.ancillary.download')} · ${t('pages.reports.downloading')}` : ''}
+      </small>
     </div>
   )
 }

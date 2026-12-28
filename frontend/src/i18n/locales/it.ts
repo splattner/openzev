@@ -5005,6 +5005,15 @@ export const it = {
                 expired: 'Il link per il download è scaduto. Prepari una nuova esportazione per scaricare i dati aggiornati.',
                 error: 'Il conteggio annuale non è stato generato. Riprovi.',
             },
+            ancillary: {
+                title: 'Elettricità fatturata',
+                description: 'Fatture e note di credito per la gestione immobiliare. Le fatture a cavallo di più periodi sono indicate separatamente.',
+                download: 'Elettricità (XLSX)',
+                error: 'Download non riuscito.',
+                custom: 'Periodo personalizzato',
+                from: 'Dal',
+                to: 'Al',
+            },
             documentsTitle: 'Documenti annuali',
             annualReport: {
                 title: 'Rapporto annuale {{year}}',

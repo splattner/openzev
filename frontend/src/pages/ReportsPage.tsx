@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useMutation } from '@tanstack/react-query'
 import { downloadFinancialSummary } from '../lib/api/invoices'
 import { downloadBlob } from '../lib/downloadBlob'
+import { AncillaryCostsCard } from '../features/reports/AncillaryCostsCard'
 import { useAuth } from '../lib/auth'
 import { useManagedZev } from '../lib/managedZev'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
@@ -70,7 +71,7 @@ export function ReportsPage() {
                         <AnnualReportSection zevId={selectedZevId} year={selectedYear} />
 
                         <h3 style={{ margin: '0.5rem 0 0' }}>{t('pages.reports.documentsTitle')}</h3>
-                        <div className="grid grid-2">
+                        <div className="grid grid-3">
                             <YearDownloadCard
                                 titleKey="pages.reports.financialSummary.title"
                                 descriptionKey="pages.reports.financialSummary.ownerDescription"
@@ -79,6 +80,13 @@ export function ReportsPage() {
                                 onDownload={() => financialSummaryMutation.mutate()}
                                 actionLabelKey="pages.reports.financialSummary.download"
                             />
+                            {selectedZevId && (
+                                <AncillaryCostsCard
+                                    key={`${user?.id}-${selectedZevId}-${selectedYear}`}
+                                    zevId={selectedZevId}
+                                    year={selectedYear}
+                                />
+                            )}
                             <AnnualStatementsExportCard
                                 zevId={selectedZevId}
                                 year={selectedYear}

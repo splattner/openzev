@@ -54,7 +54,7 @@ def _resolve_zev(request) -> tuple[Zev | None, Response | None]:
     return zev, None
 
 
-def _parse_period(request) -> tuple[date_type | None, date_type | None, Response | None]:
+def parse_explicit_period(request) -> tuple[date_type | None, date_type | None, Response | None]:
     start_raw = request.query_params.get("period_start")
     end_raw = request.query_params.get("period_end")
     if not start_raw and not end_raw:
@@ -185,7 +185,7 @@ class ReadinessView(APIView):
                 }
             )
 
-        start, end, period_error = _parse_period(request)
+        start, end, period_error = parse_explicit_period(request)
         if period_error:
             return period_error
 

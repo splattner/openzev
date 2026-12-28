@@ -25,7 +25,7 @@
 ## Billing and Invoicing
 
 - **[How Energy Allocation and Billing Work](08-billing-allocation-explained.md)** — Check how each meter reading contributes to an invoice
-- **[Invoice Management](09-invoice-management.md)** — Lifecycle, PDF generation, tracking, participant access links, and yearly reports (annual statements, tax overviews)
+- **[Invoice Management](09-invoice-management.md)** — Lifecycle, PDF generation, tracking, participant access links, billed electricity costs, annual statements and tax overviews
 - **[Email Configuration](10-email-configuration.md)** — Templates, delivery, and resend behavior
 
 ## Administration

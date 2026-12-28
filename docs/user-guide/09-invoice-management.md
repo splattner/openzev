@@ -443,6 +443,30 @@ Select **Retry** if invoice generation times out or the overview reports
 incomplete data. Once the refreshed overview has complete line data, you can
 export the period’s current invoices even if some replacements never arrived.
 
+### Export billed electricity costs as Excel
+
+Admins, managers and viewers can download **Electricity costs (XLSX)** under
+**Reports → Annual documents**. Use the selected year or choose **Custom period**
+for dates such as 1 July to 30 June. For the current billing period, use
+**Billing → Invoices**. Look under **More batch actions** if the button is hidden.
+The workbook covers the whole community regardless of filters.
+
+- **Billed electricity costs** includes sales, feed-in and one-off charges.
+  Do not bill amounts collected separately a second time. Match assignments
+  and current meter labels to your tenancy records. Review overlapping bills
+  and **Of which unallocated** before using totals. Several consumption meters,
+  a meter replaced during the billing period, gaps or conflicting assignments
+  leave the full amount together for manual matching. A separate production
+  meter does not: its revenue and fees are part of the consumption meter's row.
+- Filter **Periods** by billing dates. Only whole issued, uncancelled bills count.
+  A bill spanning two years is excluded from both annual totals. Choose a range
+  containing the entire bill to include it. Filters leave totals unchanged.
+- Check **Reconciliation** for excluded bills and credits. A CHF 15 credit reduces
+  the original CHF 100 bill to CHF 85 even if issued later. It appears in the
+  later period at zero. Credits change CHF only. Payments and refunds do not
+  change billed costs. Keep your closing copy to compare later corrections
+  and cancellations against it.
+
 ## Generating Invoices
 
 1. Navigate to the desired billing period.
@@ -1028,6 +1052,8 @@ Below the report, under **Annual documents**:
 
 - **Tax Overview** — download the ZEV's yearly tax overview for producers as a
   PDF.
+- **Billed electricity costs** — download the [Excel workbook](#export-billed-electricity-costs-as-excel)
+  for a year or a custom period.
 - **Annual Statement** — prepare a ZIP of the selected ZEV's annual statements
   for all participants. Download it when ready. You can return after
   reloading; links expire after 24 hours. Partial exports include an
