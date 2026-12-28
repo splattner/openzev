@@ -17,6 +17,7 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from accounts import public_links
 from accounts.sign_in import SignInMethod, complete_sign_in
 from accounts.throttling import OnboardingLinkThrottle
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
@@ -40,8 +41,7 @@ def onboarding_consume(request):
     to prove by first asking for a second link the way tier 2 does. Reusable
     and not consumed — see ``ParticipantOnboardingToken`` for why.
     """
-    prefix = (request.data or {}).get("prefix", "")
-    secret = (request.data or {}).get("s", "")
+    prefix, secret = public_links.credentials_from_body(request.data)
     token = onboarding.resolve(prefix, secret)
     if token is None:
         return Response({"detail": "This link is not valid."}, status=status.HTTP_404_NOT_FOUND)

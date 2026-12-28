@@ -6,6 +6,8 @@ from rest_framework.throttling import SimpleRateThrottle, UserRateThrottle
 
 from config.workload_metrics import record_rejection
 
+from . import public_links
+
 logger = logging.getLogger(__name__)
 
 
@@ -204,8 +206,8 @@ class MagicLinkRequestThrottle(InstrumentedRateThrottle):
     scope = "magic_link_request"
 
     def get_cache_key(self, request, view):
-        prefix = (request.data or {}).get("prefix") or ""
-        if not prefix:
+        prefix, _ = public_links.credentials_from_body(request.data)
+        if not public_links.valid_prefix(prefix):
             return None
         return self.cache_format % {"scope": self.scope, "ident": prefix}
 

@@ -177,8 +177,11 @@ including failures.
 
 `GET /api/v1/public/invoices/<prefix>/?s=<secret>`
 
-The indexed prefix selects the row. `access_tokens.resolve()` compares the
-supplied secret with the stored value using `hmac.compare_digest` (§4.1).
+Invoice, PDF and chart reads and sign-in link requests use `access_tokens.resolve()`.
+Before lookup, the prefix must match `[0-9a-f]{16}` and the secret must match
+`[A-Za-z0-9_-]{43}`. Both must be strings that match in full, without trimming
+or coercion. The resolver also validates the stored secret before comparing
+the two with `hmac.compare_digest`.
 
 **Response 200:**
 
@@ -227,8 +230,9 @@ visitor's own app language.
 `has_pdf` tells the page whether to show the download link (§5.2).
 The response omits the URL to avoid repeating the secret.
 
-All failed token lookups return the same 404 response so a caller cannot
-distinguish a wrong secret from an unknown prefix.
+After routing and throttling, all three reads return 404 with
+`{"detail": "This link is not valid."}` for malformed credentials or any other
+failed token lookup. They leave `last_used_at` unchanged and record no view.
 
 `energy_summary` is `pdf_stats._build_energy_summary(invoice)` verbatim — the
 same four figures the insights page prints, read off `Invoice.total_local_kwh`
@@ -267,10 +271,11 @@ and streams the PDF with `Content-Disposition: inline` or returns the generic
 The invoice token identifies the participant. The server uses
 `participant.email` and ignores any address supplied by the caller.
 
-**Unthrottled requests return 202** with
+Invalid JSON returns 400. **Parsed, unthrottled requests return 202** with
 `{"detail": "If the account can be reached, a link has been sent."}`.
 The response is the same for an invalid invoice link, a participant without
 an email address or an account that requires independent authentication.
+Malformed credentials and non-object JSON bodies get the same 202 without a token or email.
 `account_for_participant`
 catches `LinkRefused` from `link_account_for` and returns `None`; nothing is
 issued or sent. Eligibility, promotion and cancellation follow the canonical
@@ -282,9 +287,10 @@ the user before token writes, serializing issuance with recovery and promotion.
 Email delivery occurs after that transaction. Issuance ordered after a password
 write may create a new link; a promoted account cannot consume participant links.
 
-`MagicLinkRequestThrottle` also limits requests per invoice prefix
-(default 5/hour, configured by `MAGIC_LINK_THROTTLE_RATE`). Exceeding
-either limit returns 429.
+`MagicLinkRequestThrottle` also limits requests per well-formed invoice prefix
+(default 5/hour, configured by `MAGIC_LINK_THROTTLE_RATE`), across IP addresses
+and regardless of the secret. A missing or malformed prefix uses only the
+per-IP limit. Exceeding either limit returns 429.
 
 ### 5.4 Tier 2 — consume
 
@@ -310,7 +316,7 @@ credentials and sessions (onboarding spec §4).
 | Status | When |
 |---|---|
 | 200 | Valid, unconsumed, within 15 minutes |
-| 400 | Unknown, consumed, expired, or the account now has its own login |
+| 400 | Malformed, unknown, consumed, expired, or the account now has its own login |
 | 429 | Throttled |
 
 ### 5.5 Tier 1 — the charts
@@ -451,8 +457,8 @@ paying the wrong thing is the only failure here that costs money.
   it on a `magic_link_available` flag, but the endpoint answers 202 either way
   by design, so a flag would have been a second, weaker answer to the question
   the 202 refuses.
-- 404 renders a plain "This link is not valid" page with no detail and no retry
-  affordance.
+- A 404 shows "Invoice link unavailable" and suggests checking the QR code or
+  contacting the issuer.
 
 **No app chrome.** The page must not mount the authenticated `Layout`: a reader
 here has no ZEV switcher, no nav, and no session, and showing the shell of an
@@ -580,7 +586,7 @@ redact the secret at each layer. Revoke any exposed link (§5.6).
 
 ### Backend — `invoices/test_public_invoice_access.py`
 
-The tables below highlight cases from the module's 95 tests.
+The tables below highlight cases from the module's 103 tests.
 
 **`PublicInvoiceAccessTests`**
 
@@ -588,6 +594,7 @@ The tables below highlight cases from the module's 95 tests.
 |---|---|
 | `test_valid_token_returns_the_invoice` | 200, invoice number and total match |
 | `test_wrong_secret_is_indistinguishable_from_unknown_prefix` | Same 404 status and JSON for either failure |
+| `test_malformed_links_get_the_same_404_on_all_reads` | Invoice, PDF and charts return the same 404 without stamping use or recording a view |
 | `test_missing_secret_is_404` | A prefix alone grants no access |
 | `test_revoked_token_is_404` | 404 |
 | `test_zev_not_opted_in_is_404` | 404 even with a valid token |
@@ -607,6 +614,8 @@ The tables below highlight cases from the module's 95 tests.
 
 | Test | Asserts |
 |---|---|
+| `test_malformed_credentials_are_rejected_before_lookup` | Invalid types, lengths and characters require no query |
+| `test_malformed_stored_secret_is_rejected` | A non-ASCII stored value fails closed |
 | `test_token_is_stable_across_regeneration` | Same token and secret on a second lookup |
 | `test_revoke_then_mint_produces_a_new_token` | New prefix and secret, old link returns 404 |
 | `test_public_url_carries_prefix_and_secret` | The URL contains the prefix and its `s` query parameter resolves the token |
@@ -618,11 +627,16 @@ The tables below highlight cases from the module's 95 tests.
 | `test_sends_to_the_address_on_file` | Mail goes to the participant address |
 | `test_the_caller_cannot_choose_the_destination` | An address supplied by the caller is ignored |
 | `test_a_bad_link_is_still_202` | Wrong secret gives the same 202 response and sends nothing |
+| `test_malformed_requests_are_accepted_without_issuing_or_sending_a_link` | Generic 202 with no token, email or request event |
+| `test_numeric_prefix_does_not_consume_string_prefix_budget` | An integer cannot request mail or consume the matching string prefix's budget |
+| `test_malformed_prefixes_count_only_against_the_ip_limit` | Malformed prefixes share the caller's IP limit and leave other IPs unaffected |
+| `test_bad_secrets_count_per_prefix_across_ips` | Each well-formed prefix has its own limit across IPs, even for malformed or incorrect secrets |
 | `test_a_participant_without_an_address_is_still_202` | 202 without sending mail |
 | `test_no_link_for_an_account_with_its_own_login` | 202, nothing sent, no token for an account that manages another ZEV |
 | `test_an_outstanding_link_stops_once_the_account_requires_independent_login` | 400 and no session once the account gained independent access |
 | `test_consume_issues_a_session` | Auth cookies set and `auth.login` recorded with invoice-link source |
 | `test_consume_is_one_time` | Second attempt 400 |
+| `test_malformed_sign_in_tokens_are_rejected` | Non-object bodies and malformed tokens return the same 400 |
 | `test_expired_link_is_rejected` | Expired sign-in token returns 400 |
 | `test_the_user_is_not_trapped_in_a_password_form` | `must_change_password` false |
 | `test_consume_stamps_last_login` | `User.last_login` set after a successful consume |

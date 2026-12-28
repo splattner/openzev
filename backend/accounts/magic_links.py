@@ -15,6 +15,7 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from . import public_links
 from .models import MagicLinkToken, User
 
 TOKEN_BYTES = 32
@@ -49,11 +50,11 @@ def issue(user) -> MagicLinkToken:
     return MagicLinkToken.objects.create(user=user, token=secrets.token_urlsafe(TOKEN_BYTES))
 
 
-def consume(token_value: str):
+def consume(token_value: object):
     """Spend a valid token even on refusal; return its user only when participant links are allowed."""
     from zev.services import requires_independent_login
 
-    if not token_value:
+    if not public_links.valid_secret(token_value):
         return None
 
     with transaction.atomic():

@@ -11,6 +11,7 @@ from decimal import Decimal
 from io import BytesIO
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import connection
@@ -20,11 +21,13 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
+from accounts.throttling import InvoiceLinkThrottle, MagicLinkRequestThrottle
 from audit.models import AuditEvent, AuditEventSource
 from config.logging import Event, SafeFormatter
 from inbox.producers import deliver_invoice_document
 from metering.models import MeterReading, ReadingDirection
 from testing.helpers import authenticate, make_user
+from testing.public_links import malformed_credentials, malformed_link_bodies, wrong_secret
 from zev.models import MeteringPoint, MeteringPointAssignment
 
 from . import access_tokens
@@ -33,6 +36,7 @@ from .test_helpers import make_invoice, make_participant, make_zev
 
 PUBLIC_URL = "/api/v1/public/invoices/{prefix}/"
 PUBLIC_PDF_URL = "/api/v1/public/invoices/{prefix}/pdf/"
+PUBLIC_CHARTS_URL = "/api/v1/public/invoices/{prefix}/charts/"
 REVOKE_URL = "/api/v1/invoices/invoices/{pk}/revoke-access/"
 DETAIL_URL = "/api/v1/invoices/invoices/{pk}/"
 
@@ -77,13 +81,28 @@ class PublicInvoiceAccessTests(PublicInvoiceTestCase):
         self.assertEqual(resp.json()["total_chf"], "238.87")
 
     def test_wrong_secret_is_indistinguishable_from_unknown_prefix(self):
-        """The one leak that would make walking the keyspace worth starting."""
-        wrong_secret = self._get(secret="not-the-secret")
+        mismatch = self._get(secret=wrong_secret(self.secret))
         unknown_prefix = self._get(prefix="ffffffffffffffff")
 
-        self.assertEqual(wrong_secret.status_code, 404)
+        self.assertEqual(mismatch.status_code, 404)
         self.assertEqual(unknown_prefix.status_code, 404)
-        self.assertEqual(wrong_secret.json(), unknown_prefix.json())
+        self.assertEqual(mismatch.json(), unknown_prefix.json())
+
+    def test_malformed_links_get_the_same_404_on_all_reads(self):
+        for url in (PUBLIC_URL, PUBLIC_PDF_URL, PUBLIC_CHARTS_URL):
+            for case, prefix, secret in (
+                ("non-ASCII secret", self.token.prefix, "é" + self.secret[1:]),
+                ("trailing newline", self.token.prefix, self.secret + "\n"),
+                ("null byte in prefix", "\x00" + self.token.prefix[1:], self.secret),
+            ):
+                with self.subTest(url=url, case=case):
+                    response = self._get(prefix=prefix, secret=secret, url=url)
+                    self.assertEqual(response.status_code, 404)
+                    self.assertEqual(response.json(), {"detail": "This link is not valid."})
+
+        self.token.refresh_from_db()
+        self.assertIsNone(self.token.last_used_at)
+        self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.viewed").exists())
 
     def test_missing_secret_is_404(self):
         resp = self.client.get(PUBLIC_URL.format(prefix=self.token.prefix))
@@ -326,11 +345,22 @@ class PublicInvoicePdfTests(PublicInvoiceTestCase):
         deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
         with patch.object(default_storage, "open") as open_file:
             for url in (PUBLIC_URL, PUBLIC_PDF_URL):
-                self.assertEqual(self._get(secret="wrong", url=url).status_code, 404)
+                self.assertEqual(self._get(secret=wrong_secret(self.secret), url=url).status_code, 404)
         open_file.assert_not_called()
 
 
 class InvoiceAccessTokenTests(PublicInvoiceTestCase):
+    def test_malformed_credentials_are_rejected_before_lookup(self):
+        with self.assertNumQueries(0):
+            for prefix, secret in malformed_credentials(self.token.prefix, self.secret):
+                with self.subTest(prefix=prefix, secret=secret):
+                    self.assertIsNone(access_tokens.resolve(prefix, secret))
+
+    def test_malformed_stored_secret_is_rejected(self):
+        self.token.secret = "é" * 43
+        self.token.save(update_fields=["secret"])
+        self.assertIsNone(access_tokens.resolve(self.token.prefix, self.secret))
+
     def test_token_is_stable_across_regeneration(self):
         """A regenerated PDF must carry the same QR as the copy in the post."""
         again = access_tokens.get_or_create_for_invoice(self.invoice)
@@ -388,7 +418,7 @@ class PublicInvoiceAuditTests(PublicInvoiceTestCase):
         self.assertEqual(self._events().count(), 2)
 
     def test_a_refused_link_records_nothing(self):
-        self._get(secret="wrong")
+        self._get(secret=wrong_secret(self.secret))
 
         self.assertEqual(self._events().count(), 0)
 
@@ -457,14 +487,16 @@ class MagicLinkTests(PublicInvoiceTestCase):
 
     def setUp(self):
         super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.participant.email = "anna@example.com"
         self.participant.save()
 
-    def _request(self, prefix=None, secret=None):
+    def _request(self, prefix=None, secret=None, ip="192.0.2.1"):
         return self.client.post(
             self.REQUEST_URL,
-            {"prefix": prefix or self.token.prefix, "s": self.secret if secret is None else secret},
-            format="json",
+            {"prefix": self.token.prefix if prefix is None else prefix, "s": self.secret if secret is None else secret},
+            format="json", REMOTE_ADDR=ip,
         )
 
     def _link_token(self):
@@ -497,11 +529,55 @@ class MagicLinkTests(PublicInvoiceTestCase):
         from django.core import mail
 
         ok = self._request()
-        bad = self._request(secret="wrong")
+        bad = self._request(secret=wrong_secret(self.secret))
 
         self.assertEqual(bad.status_code, 202)
         self.assertEqual(bad.json(), ok.json())
         self.assertEqual(len(mail.outbox), 1, "nothing sent for the bad link")
+
+    # Test settings disable rates, so DRF would skip get_cache_key entirely.
+    @patch.object(MagicLinkRequestThrottle, "THROTTLE_RATES", {"magic_link_request": "100/hour"})
+    def test_malformed_requests_are_accepted_without_issuing_or_sending_a_link(self):
+        from django.core import mail
+
+        from accounts.models import MagicLinkToken
+
+        for case, body in malformed_link_bodies(self.token.prefix, self.secret):
+            with self.subTest(case=case):
+                response = self.client.post(self.REQUEST_URL, body, format="json")
+                self.assertEqual(response.status_code, 202)
+                self.assertEqual(response.json(), {"detail": "If the account can be reached, a link has been sent."})
+
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(MagicLinkToken.objects.exists())
+        self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.magic_link_requested").exists())
+
+    @patch.object(MagicLinkRequestThrottle, "THROTTLE_RATES", {"magic_link_request": "1/hour"})
+    def test_numeric_prefix_does_not_consume_string_prefix_budget(self):
+        from django.core import mail
+
+        self.token.prefix = "1234567890123456"
+        self.token.save(update_fields=["prefix"])
+
+        self.assertEqual(self._request(prefix=int(self.token.prefix)).status_code, 202)
+        self.assertEqual(mail.outbox, [])
+        self.assertEqual(self._request().status_code, 202)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(self._request().status_code, 429)
+
+    @patch.object(InvoiceLinkThrottle, "THROTTLE_RATES", {"invoice_link": "1/hour"})
+    @patch.object(MagicLinkRequestThrottle, "THROTTLE_RATES", {"magic_link_request": "1/hour"})
+    def test_malformed_prefixes_count_only_against_the_ip_limit(self):
+        self.assertEqual(self._request(prefix="bad").status_code, 202)
+        self.assertEqual(self._request(prefix="other").status_code, 429)
+        self.assertEqual(self._request(prefix="bad", ip="192.0.2.2").status_code, 202)
+
+    @patch.object(MagicLinkRequestThrottle, "THROTTLE_RATES", {"magic_link_request": "1/hour"})
+    def test_bad_secrets_count_per_prefix_across_ips(self):
+        for prefix, secret in (("a" * 16, "bad"), ("b" * 16, wrong_secret(self.secret))):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(self._request(prefix=prefix, secret=secret).status_code, 202)
+                self.assertEqual(self._request(prefix=prefix, ip="192.0.2.2").status_code, 429)
 
     def test_a_participant_without_an_address_is_still_202(self):
         from django.core import mail
@@ -581,6 +657,13 @@ class MagicLinkTests(PublicInvoiceTestCase):
         second = self.client.post(self.CONSUME_URL, {"token": token}, format="json")
 
         self.assertEqual(second.status_code, 400)
+
+    def test_malformed_sign_in_tokens_are_rejected(self):
+        for body in ([1], "x", {"token": [1]}, {"token": "\x00" * 43}):
+            with self.subTest(body=body):
+                response = self.client.post(self.CONSUME_URL, body, format="json")
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {"detail": "This sign-in link has expired or already been used."})
 
     def test_expired_link_is_rejected(self):
         from accounts.models import MAGIC_LINK_LIFETIME, MagicLinkToken
@@ -801,17 +884,13 @@ class MagicLinkTemplateTests(PublicInvoiceTestCase):
 class PublicInvoiceChartsTests(PublicInvoiceTestCase):
     """The three figures from the invoice's insights page (spec §9)."""
 
-    CHARTS_URL = "/api/v1/public/invoices/{prefix}/charts/"
-
     def setUp(self):
         super().setUp()
-        from django.core.cache import cache
-
         cache.clear()
 
     def _charts(self, secret=None, headers=None):
         return self.client.get(
-            self.CHARTS_URL.format(prefix=self.token.prefix),
+            PUBLIC_CHARTS_URL.format(prefix=self.token.prefix),
             {"s": self.secret if secret is None else secret},
             **(headers or {}),
         )
@@ -876,7 +955,7 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
         )
 
     def test_a_bad_link_gets_nothing(self):
-        self.assertEqual(self._charts(secret="wrong").status_code, 404)
+        self.assertEqual(self._charts(secret=wrong_secret(self.secret)).status_code, 404)
 
     def test_zev_not_opted_in_gets_nothing(self):
         self.zev.participant_invoice_access = False

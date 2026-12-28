@@ -22,7 +22,7 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts import magic_links
+from accounts import magic_links, public_links
 from accounts.sign_in import SignInMethod, complete_sign_in
 from accounts.throttling import InvoiceLinkThrottle, MagicLinkRequestThrottle
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
@@ -220,8 +220,7 @@ def magic_link_request(request):
     Once past throttling, return 202 even if no message was sent. The
     response must not reveal whether the account can receive a link.
     """
-    prefix = (request.data or {}).get("prefix", "")
-    secret = (request.data or {}).get("s", "")
+    prefix, secret = public_links.credentials_from_body(request.data)
     accepted = Response(
         {"detail": "If the account can be reached, a link has been sent."},
         status=status.HTTP_202_ACCEPTED,
@@ -268,7 +267,8 @@ def magic_link_request(request):
 @transaction.atomic
 def magic_link_consume(request):
     """Trade a one-time link for an ordinary participant session."""
-    user = magic_links.consume((request.data or {}).get("token", ""))
+    token = request.data.get("token") if isinstance(request.data, dict) else None
+    user = magic_links.consume(token)
     if user is None:
         return Response(
             {"detail": "This sign-in link has expired or already been used."},
