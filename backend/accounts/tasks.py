@@ -58,8 +58,8 @@ def deliver_account_link(job_id: str) -> None:
 
     try:
         return link_mail.deliver(job_id)
-    except link_mail.RecordingError:
-        logging.getLogger(__name__).error(Event.LINK_RECORD_FAILED)
+    except link_mail.RecordingError as exc:
+        logging.getLogger(__name__).error(Event.LINK_RECORD_FAILED, extra={"exception_class": exc.exception_class})
     except Exception as exc:
         logging.getLogger(__name__).error(Event.LINK_DELIVERY_FAILED, extra={"exception_class": type(exc)})
     # Do not let Celery serialize the original exception, including its context.

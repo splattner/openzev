@@ -60,6 +60,7 @@ class Event(StrEnum):
     LINK_QUEUE_FAILED = "Could not queue account link"
     LINK_REQUEST_MISSING = "Account link request missing or already claimed"
     LINK_REQUEST_EXPIRED = "Account link request expired"
+    LINK_RESERVATION_MISSING = "Account link reservation missing before delivery"
     LINK_DELIVERY_FAILED = "Account link issuance or delivery failed"
     LINK_RESERVATION_FAILED = "Could not release account link reservation"
     LINK_RECORD_FAILED = "Could not record account link delivery"

@@ -649,11 +649,11 @@ usi `database.url` o il Secret esistente della banca dati. Nessuna delle due imm
 dell’applicazione include più il driver MySQL.
 
 **E-mail di registrazione e reimpostazione della password.** I worker Celery delle versioni
-precedenti scartano la nuova attività di invio. Aggiorni tutti i worker prima dell’API.
-Se li aggiorna insieme con Compose o Helm, blocchi le richieste a `/api/v1/auth/register/` e
-`/api/v1/auth/password-reset/` sul proxy fino al termine dell’aggiornamento dei worker.
-Verifichi che le impostazioni SMTP, `FRONTEND_URL` e
-l’eventuale impostazione per la registrazione autonoma coincidano per i worker e l’API.
+precedenti scartano la nuova attività di invio. Durante l’aggiornamento con Compose o Helm,
+blocchi le richieste a `/api/v1/auth/register/` e `/api/v1/auth/password-reset/` sul proxy
+fino al completamento delle migrazioni e dell’aggiornamento di tutti i worker. Verifichi
+che le impostazioni SMTP, `FRONTEND_URL` e l’eventuale impostazione per la registrazione
+autonoma coincidano per i worker e l’API.
 
 **Recupero degli invii di fatture per e-mail.** Prima di un aggiornamento che comprende
 `invoices.0036`, attenda la conclusione dei processi di fatturazione in coda. Il primo controllo

@@ -658,11 +658,10 @@ Bei gleicher Hauptversion und gleichem Mount [übernehmen Sie die bestehende Dat
 Eine Änderung von `OPENZEV_VERSION` allein lässt alte Stacks mit Administratorrechten weiterlaufen.
 
 **E-Mails für Registrierung und Passwortzurücksetzung.** Ältere Celery-Worker verwerfen den
-neuen Versandauftrag. Aktualisieren Sie zuerst alle Worker und danach die API. Bei einem
-gemeinsamen Update mit Compose oder Helm sperren Sie `/api/v1/auth/register/` und
-`/api/v1/auth/password-reset/` am Proxy, bis alle Worker aktualisiert sind. Prüfen Sie,
-ob SMTP-Einstellungen, `FRONTEND_URL` und die Vorgabe
-zur Selbstregistrierung bei Workern und API übereinstimmen.
+neuen Versandauftrag. Sperren Sie bei einem Update mit Compose oder Helm
+`/api/v1/auth/register/` und `/api/v1/auth/password-reset/` am Proxy, bis die Migrationen
+abgeschlossen und alle Worker aktualisiert sind. Prüfen Sie, ob SMTP-Einstellungen,
+`FRONTEND_URL` und die Vorgabe zur Selbstregistrierung bei Workern und API übereinstimmen.
 
 **Wiederaufnahme von Rechnungs-E-Mails.** Lassen Sie vor einem Upgrade über `invoices.0036` hinweg
 eingereihte Rechnungs-Jobs fertig laufen. Die erste Prüfung danach betrachtet auch ältere

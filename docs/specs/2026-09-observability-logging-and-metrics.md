@@ -179,8 +179,12 @@ error can produce the same refusal as an invalid mailbox. Public submissions can
 therefore trigger an opt-in operator alert, subject to the shared 15-minute
 suppression below. Keep addresses and transport details out of these alerts.
 A missing cached request (including an already consumed duplicate) or expiry
-reported by Celery emits a fixed warning without an alert. Losing a competing
-claim or a cooldown reservation is an ordinary skip.
+detected by Celery or during processing emits a fixed warning without an alert.
+Warn when an extended reservation disappears before delivery. A competing
+owner is an ordinary skip. Unreadable ciphertext, including a key mismatch,
+is a task failure. Authenticated expiry is checked against the request deadline.
+For delivery or post-send failures log the fixed event and only the exception
+class to distinguish a transport error from a recording failure.
 
 Use a shared cache across workers. Reserve each task name across all communities
 for one minute before publishing. On success extend suppression to 15 minutes

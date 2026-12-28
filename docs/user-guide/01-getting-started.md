@@ -648,9 +648,9 @@ If the PostgreSQL major version and mount are unchanged, [adopt the existing dat
 Changing `OPENZEV_VERSION` alone leaves old stacks using the administrator.
 
 **Signup and password reset emails.** Older Celery workers discard the new
-delivery task. Upgrade all workers before the API or pause requests to
-`/api/v1/auth/register/` and `/api/v1/auth/password-reset/` at the proxy during
-the Compose or Helm update. Resume once all workers are current. Check the
+delivery task. Pause requests to `/api/v1/auth/register/` and
+`/api/v1/auth/password-reset/` at the proxy during the Compose or Helm update.
+Resume once migrations have finished and all workers are current. Check the
 workers' SMTP settings, `FRONTEND_URL` and registration override against the
 API configuration.
 

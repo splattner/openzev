@@ -141,11 +141,25 @@ def test_broker_failure_cancels_unclaimed_job_and_allows_resubmission(url, mailo
         failed = submit(url)
     deliver_account_link(*publish.call_args.kwargs["args"])
     assert not mailoutbox and not EmailVerificationToken.objects.exists()
-    report, = [record for record in caplog.records if getattr(record, "error_code", None) == "link_publish"]
-    assert report.exception_class is OSError
+    report, = [record for record in caplog.records if record.msg == Event.LINK_QUEUE_FAILED]
+    assert report.error_code == "link_publish" and report.exception_class is OSError
     assert EMAIL not in caplog.text
     ok = submit(url)
     assert (failed.status_code, failed.content) == (STATUS[url], ok.content)
+    assert len(mailoutbox) == 1
+
+
+def test_snapshot_failure_is_sanitized_and_allows_resubmission(mailoutbox, caplog):
+    with patch.object(link_mail, "_account", side_effect=RuntimeError(EMAIL)), patch.object(
+        deliver_account_link, "apply_async"
+    ) as publish:
+        failed = submit(SIGNUP)
+    publish.assert_not_called()
+    report, = [record for record in caplog.records if record.msg == Event.LINK_QUEUE_FAILED]
+    assert report.error_code == "link_prepare" and report.exception_class is RuntimeError
+    assert EMAIL not in caplog.text
+    accepted = submit(SIGNUP)
+    assert failed.status_code == accepted.status_code == 201 and failed.content == accepted.content
     assert len(mailoutbox) == 1
 
 
@@ -272,7 +286,9 @@ def test_post_send_audit_failure_keeps_cooldown_and_never_replays(mailoutbox, ca
     with patch.object(link_mail, "record_audit_event", side_effect=RuntimeError(EMAIL)):
         with pytest.raises(AccountLinkError):
             deliver_account_link(job_id)
-    assert Event.LINK_RECORD_FAILED in caplog.messages
+    report, = [record for record in caplog.records if record.msg == Event.LINK_RECORD_FAILED]
+    assert report.exception_class is RuntimeError
+    assert EMAIL not in caplog.text
     assert Event.LINK_DELIVERY_FAILED not in caplog.messages
     deliver_account_link(job_id)
     submit(RESET)
@@ -327,17 +343,74 @@ def test_delayed_signup_cannot_recreate_or_repurpose_an_account(change, mailoutb
 
 
 @pytest.mark.parametrize("url", [SIGNUP, RESET])
-def test_job_deadline_is_rechecked_after_lock_wait(url, mailoutbox):
+def test_job_deadline_is_rechecked_after_lock_wait(url, mailoutbox, caplog):
     eligible(url)
     job_id = queue(url)
     now = timezone.now().timestamp()
-    with patch.object(link_mail, "time", side_effect=[now, now + 301]):
+
+    def delay_user_read(execute, sql, params, many, context):
+        result = execute(sql, params, many, context)
+        if "accounts_user" in sql:
+            clock.return_value = now + 301
+        return result
+
+    with patch.object(link_mail, "time", return_value=now) as clock, connection.execute_wrapper(delay_user_read):
         deliver_account_link(job_id)
     assert not mailoutbox and not EmailVerificationToken.objects.exists()
+    assert Event.LINK_REQUEST_EXPIRED in caplog.messages
+    submit(url)
+    assert len(mailoutbox) == 1
+
+
+def test_expiry_after_claim_is_a_warning_and_allows_retry(mailoutbox, caplog):
+    job_id = queue(SIGNUP)
+    now = timezone.now().timestamp()
+    claim = link_mail.delete_if_value
+
+    def slow_claim(key, value):
+        result = claim(key, value)
+        if key == link_mail._job_key(job_id):
+            clock.return_value = now + 301
+        return result
+
+    with (
+        patch("time.time", return_value=now) as clock,
+        patch.object(link_mail, "time", clock),
+        patch.object(link_mail, "delete_if_value", side_effect=slow_claim),
+    ):
+        deliver_account_link(job_id)
+        assert Event.LINK_REQUEST_EXPIRED in caplog.messages
+        assert Event.LINK_DELIVERY_FAILED not in caplog.messages
+        assert not mailoutbox and not User.objects.exists()
+        # Keep the cache clock after expiry for the fresh request.
+        submit(SIGNUP)
+        assert len(mailoutbox) == 1
+
+
+@pytest.mark.parametrize("new_owner", [None, "newer"])
+def test_lost_reservation_after_render_never_sends(new_owner, mailoutbox, caplog):
+    job_id = queue(SIGNUP)
+    slot = link_mail._slot(link_mail.SIGNUP, EMAIL)
+    render = link_mail._verification_message
+
+    def lose_slot(*args, **kwargs):
+        message = render(*args, **kwargs)
+        if new_owner is None:
+            cache.delete(slot)
+        else:
+            cache.set(slot, new_owner)
+        return message
+
+    with patch.object(link_mail, "_verification_message", side_effect=lose_slot):
+        deliver_account_link(job_id)
+    assert not mailoutbox
+    assert cache.get(slot) == new_owner
+    assert (Event.LINK_RESERVATION_MISSING in caplog.messages) == (new_owner is None)
+    assert EMAIL not in caplog.text
 
 
 @pytest.mark.parametrize("delay", ["insert", "render"])
-def test_expiry_during_signup_rolls_back_pending_writes_or_skips_handoff(delay, mailoutbox):
+def test_expiry_during_signup_rolls_back_pending_writes_or_skips_handoff(delay, mailoutbox, caplog):
     job_id = queue(SIGNUP)
     operation = "_create_pending_user" if delay == "insert" else "_verification_message"
     original = getattr(link_mail, operation)
@@ -357,6 +430,9 @@ def test_expiry_during_signup_rolls_back_pending_writes_or_skips_handoff(delay, 
     assert not mailoutbox
     # Rendering follows commit. In that case preserve the pending state for a later resend.
     assert User.objects.exists() == EmailVerificationToken.objects.exists() == (delay == "render")
+    assert Event.LINK_REQUEST_EXPIRED in caplog.messages
+    submit(SIGNUP)
+    assert len(mailoutbox) == EmailVerificationToken.objects.count() == 1
 
 
 @pytest.mark.parametrize("url", [SIGNUP, RESET])

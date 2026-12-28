@@ -70,8 +70,14 @@ class LinkRequest:
     def slot(self):
         return _slot(self.purpose, self.email)
 
-    def current(self):
-        return cache.get(self.slot) == self.job_id and time() < self.deadline
+    def require_current(self):
+        owner = get_primary(self.slot)
+        if time() >= self.deadline:
+            raise _Expired
+        if owner != self.job_id:
+            if owner is None:
+                logger.warning(Event.LINK_RESERVATION_MISSING)
+            raise _Superseded
 
 
 def _slot(purpose, email):
@@ -139,11 +145,18 @@ def enqueue(request, email, *, purpose):
 
 
 class _Superseded(Exception):
-    """Roll back a signup whose reservation expired or changed during issuance."""
+    """Another request owns the slot, or the slot is gone."""
+
+
+class _Expired(Exception):
+    """The deadline passed before handoff to SMTP."""
 
 
 class RecordingError(Exception):
     """SMTP accepted the message but bookkeeping failed."""
+
+    def __init__(self, exception_class):
+        self.exception_class = exception_class
 
 
 def deliver(job_id):
@@ -154,21 +167,23 @@ def deliver(job_id):
         return
     if not delete_if_value(key, sealed):
         return
-    job = LinkRequest(**json.loads(_cipher().decrypt(sealed, ttl=MAX_AGE)))
+    # Check the authenticated deadline below. A second TTL would make expiry
+    # indistinguishable from a key mismatch or damaged ciphertext.
+    job = LinkRequest(**json.loads(_cipher().decrypt(sealed)))
     if job.job_id != job_id:
         logger.warning(Event.LINK_REQUEST_MISSING)
         return
-    remaining = ceil(job.deadline - time())
-    if remaining <= 0:
-        logger.warning(Event.LINK_REQUEST_EXPIRED)
-        return
-    # Preserve the original 15 minutes from submission, including time in
-    # the queue. Only the winner extends its slot, before eligibility checks.
-    timeout = COOLDOWN - MAX_AGE + min(MAX_AGE, remaining)
-    if not touch_if_value(job.slot, job_id, timeout):
-        return
 
     try:
+        remaining = ceil(job.deadline - time())
+        if remaining <= 0:
+            raise _Expired
+        # Preserve the original 15 minutes from submission, including time in
+        # the queue. Only the winner extends its slot, before eligibility checks.
+        timeout = COOLDOWN - MAX_AGE + min(MAX_AGE, remaining)
+        if not touch_if_value(job.slot, job_id, timeout):
+            return
+
         prepared = _prepare(job)
         if prepared is None:
             return
@@ -179,11 +194,14 @@ def deliver(job_id):
             url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password#token={token}"
             message = emails.password_reset_message(user.email, url, language=job.language)
         # Even a template read can block. Check just before handing off to SMTP.
-        if not job.current():
-            return
+        job.require_current()
         if message.send(fail_silently=False) != 1:
             raise RuntimeError("No message delivered")
     except _Superseded:
+        return
+    except _Expired:
+        logger.warning(Event.LINK_REQUEST_EXPIRED)
+        _release_mail_slot(job.slot, job.job_id)
         return
     except Exception:
         _release_mail_slot(job.slot, job.job_id)
@@ -199,8 +217,8 @@ def deliver(job_id):
                 target_type="accounts.User", target=user, target_id=str(user.pk), target_display=user.email,
                 summary="Password reset link sent.",
             )
-    except Exception:
-        raise RecordingError from None
+    except Exception as exc:
+        raise RecordingError(type(exc)) from None
 
 
 @transaction.atomic
@@ -208,12 +226,14 @@ def _prepare(job):
     """Revalidate after the lock wait and issue at worker time, never at enqueue time."""
     user = _account(job.email).select_for_update().first()
     state = tuple(getattr(user, field) for field in _STATE_FIELDS) if user else None
-    if _fingerprint(state) != job.state or not job.current():
+    job.require_current()
+    if _fingerprint(state) != job.state:
         return None
 
     if job.purpose == RESET:
-        if not password_reset.can_reset(user) or not job.current():
+        if not password_reset.can_reset(user):
             return None
+        job.require_current()
         return user, password_reset.issue_token(user), ()
 
     if job.purpose != SIGNUP or not FeatureFlag.is_enabled(FeatureFlag.ZEV_SELF_REGISTRATION_ENABLED):
@@ -228,10 +248,8 @@ def _prepare(job):
         purpose=EmailVerificationToken.Purpose.SIGNUP, consumed_at__isnull=True,
     ).values_list("pk", flat=True))
     token = EmailVerificationToken.objects.create(user=user, token=secrets.token_urlsafe(48))
-    # The unique username insert and the token write can themselves wait.
-    # Leave neither a new account nor a credential from a stale request.
-    if not job.current():
-        raise _Superseded
+    # Roll back both writes if either insert outlasted the reservation.
+    job.require_current()
     return user, token, previous_ids
 
 

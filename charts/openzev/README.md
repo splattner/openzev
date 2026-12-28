@@ -724,13 +724,15 @@ Admins can identify private delays by the `password_throttled` audit reason.
 
 All backend and Celery worker replicas need the same cache and `SECRET_KEY`
 for encrypted signup and password reset requests. The cache also coordinates
-reservations and throttles. Allow atomic Lua operations including `EXPIRE`.
+reservations and throttles. Allow `EVAL` with `GET`, `DEL` and `EXPIRE` on the
+cache keys. Keep capacity available during long jobs and alert on queue
+delays approaching five minutes.
 
 When upgrading to asynchronous signup and password reset, pause requests to
 `/api/v1/auth/register/` and `/api/v1/auth/password-reset/` at the ingress
-until all workers have rolled out. Old workers discard the new task. Keep
-`FRONTEND_URL`, SMTP settings and the registration override in sync between
-the backend and worker deployments.
+until any release migrations finish and all workers have rolled out. Old workers discard
+the new task. Keep `FRONTEND_URL`, SMTP settings and the registration override
+in sync between the backend and worker deployments.
 
 ### Upgrading from `redis.*`
 
