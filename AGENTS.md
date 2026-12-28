@@ -133,7 +133,7 @@ After relevant changes, run what CI runs for the side you touched:
 
 ## Documentation
 
-- **User guide** (`docs/user-guide/`): update the matching chapter in all editions (English, `de/` and `it/`) when a change alters what a user sees or does. German and Italian headings carry no `{ #id }`: link to the heading's own slug, so links also work on GitHub. Regenerate only affected screenshots. Reserve the full set for broad visual changes. Inspect each image and commit only intentional changes. Never edit generated images by hand.
+- **User guide** (`docs/user-guide/`): update the matching chapter in all editions (English, `de/` and `it/`) only when a change makes the guide wrong or users need to know [something the screen doesn't tell them](CONTRIBUTING.md#documentation). Many UI changes need no guide text, but a new feature still needs a short entry. German and Italian headings carry no `{ #id }`: link to the heading's own slug, so links also work on GitHub. Regenerate only affected screenshots. Reserve the full set for broad visual changes. Inspect each image and commit only intentional changes. Never edit generated images by hand.
 - **Release notes** (`docs/release-notes/`): written for minor and major releases only, using the [release-notes skill](.claude/skills/release-notes/SKILL.md). Don't write them per PR, and never hand-edit `CHANGELOG.md` — release-please regenerates it on every merge.
 
 ## Git and Pull Requests
