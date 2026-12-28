@@ -1182,6 +1182,7 @@ export const fr = {
                 blocked: 'Le contrôle de sécurité a bloqué ce fichier. Choisissez un autre PDF.',
                 serverLimit: 'Ce fichier dépasse la limite du serveur. Choisissez un PDF plus petit.',
                 unavailable: 'Le document n’a pas pu être vérifié. Réessayez plus tard.',
+                unconfirmed: 'L’envoi n’a pas pu être confirmé. Vérifiez la liste des documents avant de renvoyer le fichier pour éviter un double envoi.',
             },
             audienceAll: 'Toute la communauté',
             submit: 'Remettre',

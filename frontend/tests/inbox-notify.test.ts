@@ -35,6 +35,7 @@ describe('the notify flag', () => {
         const file = new File(['%PDF-'], 'a.pdf', { type: 'application/pdf' })
         await uploadInboxDocument({ zev: 'z', title: 'T', file, audience: 'all' })
         expect((post.mock.calls[0][1] as FormData).has('notify')).toBe(false)
+        expect(post.mock.calls[0][2]).toMatchObject({ timeout: 120_000 })
 
         await uploadInboxDocument({ zev: 'z', title: 'T', file, audience: 'all', notify: true })
         expect((post.mock.calls[1][1] as FormData).get('notify')).toBe('true')
@@ -43,6 +44,12 @@ describe('the notify flag', () => {
     it('sends the chosen date with a tariff overview', async () => {
         await issueTariffOverview({ zev: 'z', asOf: '2027-01-01' })
         expect(post.mock.calls[0][1].as_of).toBe('2027-01-01')
+    })
+
+    it('does not confirm delivery from an unreadable success response', async () => {
+        post.mockResolvedValueOnce({ data: '' })
+        await expect(uploadInboxDocument({ zev: 'z', title: 'T', file: new File([], 'a.pdf'), audience: 'all' }))
+            .rejects.toThrow('Missing inbox delivery confirmation')
     })
 
     it('is sent with an issue only when it is set', async () => {

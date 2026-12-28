@@ -1182,6 +1182,7 @@ export const de = {
                 blocked: 'Die Sicherheitsprüfung hat diese Datei blockiert. Wählen Sie ein anderes PDF.',
                 serverLimit: 'Diese Datei überschreitet die Grössenlimite des Servers. Wählen Sie ein kleineres PDF.',
                 unavailable: 'Das Dokument konnte nicht geprüft werden. Versuchen Sie es später erneut.',
+                unconfirmed: 'Die Zustellung konnte nicht bestätigt werden. Prüfen Sie vor einem erneuten Versand die Dokumentenliste, um eine doppelte Zustellung zu vermeiden.',
             },
             audienceAll: 'Alle in dieser Gemeinschaft',
             submit: 'Zustellen',

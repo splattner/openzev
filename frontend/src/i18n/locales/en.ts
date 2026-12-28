@@ -1191,6 +1191,7 @@ export const en = {
                 blocked: 'The security scan blocked this file. Choose another PDF.',
                 serverLimit: 'This file exceeds the server’s upload limit. Choose a smaller PDF.',
                 unavailable: 'The document could not be checked. Try again later.',
+                unconfirmed: 'Delivery could not be confirmed. Check the Documents list before sending again to avoid duplicates.',
             },
             audienceAll: 'Everyone in this community',
             submit: 'Deliver',
