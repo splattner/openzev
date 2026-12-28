@@ -82,7 +82,9 @@ Se riceve una risposta diversa, proceda come segue.
 Nella pagina di accesso scelga **Password dimenticata?**, inserisca l’indirizzo e-mail del suo
 account e selezioni **Invia il link**. Il link è monouso e scade dopo un’ora. Può usarlo anche se
 ha attivato l’account tramite registrazione o invito e ha interrotto la procedura prima di
-impostare una password.
+impostare una password. Il link funziona anche se la password temporanea è scaduta. Se l’account non ha un
+indirizzo e-mail, chieda al gestore del server di [recuperare
+l’account](11-roles-and-permissions.md#un-utente-non-riesce-ad-accedere).
 
 Quando imposta una nuova password, tutte le sessioni vengono chiuse su tutti i dispositivi. Acceda
 di nuovo con la nuova password e con il consueto secondo fattore, se previsto.

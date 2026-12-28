@@ -149,9 +149,10 @@ proprio metodo di accesso.
 
 ## Accesso dell’amministratore a nome di un utente
 
-Gli amministratori possono assumere l’identità di un account attivo senza diritti di
-amministrazione. Una barra color oro in alto identifica l’account e rimane visibile anche scorrendo
-la pagina. Selezioni **Termina** per tornare al suo account di amministratore. Se la sessione di
+Gli amministratori possono agire a nome di un utente se il suo account è attivo, non ha diritti
+di amministrazione e non richiede un cambio di password. Una barra color oro in alto identifica
+l’account e rimane visibile anche scorrendo la pagina. Selezioni **Termina** per tornare al
+suo account di amministratore. Se la sessione di
 amministrazione è scaduta, acceda di nuovo. Le sessioni dell’altro account sugli altri dispositivi
 restano attive.
 
@@ -230,12 +231,14 @@ per un servizio o in vista di un uso futuro, apra **Piattaforma → Account → 
 **Nuovo account**. Inserisca nome utente, indirizzo e-mail, nome, cognome e ruolo sulla
 piattaforma, quindi scelga **Crea account**.
 
-La password viene generata da openZEV e mostrata una sola volta. Usi **Copia** per trasmetterla al
-titolare dell’account tramite il canale sicuro abituale, poi scelga **Salvato, rimuovi**. Al primo
-accesso il titolare imposta la propria password.
+openZEV mostra la password temporanea una sola volta. Selezioni **Copia**, la comunichi al
+titolare dell’account tramite un canale sicuro e scelga **Salvato, rimuovi**. Il titolare ha
+**24 ore dalla creazione dell’account** per scegliere una password diversa. Se la password
+temporanea scade, può [richiedere un link per reimpostarla](12-troubleshooting.md#password-dimenticata).
 
-Se il modulo segnala un errore, corregga il campo indicato e invii nuovamente il modulo senza
-riaprirlo.
+Finché il cambio di password è in sospeso, le chiavi API, i token di analisi e i token per i
+prezzi dell’elettricità sono disabilitati. Dopo il cambio di password occorre sostituire le
+credenziali revocate durante la [migrazione](../../credential-provenance-upgrade.md#initial-password-setup).
 
 Per creare un account **per un partecipante specifico** usi la pagina **Partecipanti** della
 comunità, come descritto di seguito.
@@ -304,8 +307,8 @@ indipendenti, segua la procedura di [recupero dell’account](#un-utente-non-rie
 Nel menu **Altro** sulla riga dell’account trova le azioni seguenti.
 
 - **Impersona** permette di visualizzare la piattaforma come la vede il titolare dell’account in
-  ciascuna delle sue comunità. È disponibile per tutti gli account attivi esclusi gli
-  amministratori.
+  ciascuna delle sue comunità. L’account deve essere attivo, senza diritti di amministrazione
+  e senza un cambio di password in sospeso.
 - **Reimposta secondo fattore** rimuove le passkey, la configurazione dell’app di autenticazione e
   i codici di recupero. Chi non riesce più ad accedere può così usare nuovamente la password.
 - **Visualizza attività** — apre il registro di audit della piattaforma filtrato per le azioni di

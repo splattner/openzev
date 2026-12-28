@@ -48,7 +48,12 @@ può disattivarla in **Piattaforma → Impostazioni → Funzioni**.
 
 1. Inserisca una nuova password (minimo 8 caratteri)
 2. Confermi la password
-3. Faccia clic su **Imposta la password e continua**
+3. Faccia clic su **Imposta password**.
+
+Se richiesto, configuri l’autenticazione a due fattori in **Account → Sicurezza**.
+Per proseguire, scelga **Configura il RCP** in **Account**, anche se partecipa già a
+un’altra comunità. Se attende di essere aggiunto a una comunità esistente, può tornare
+alle **Impostazioni account**. Non occorre riaprire il link nell’e-mail.
 
 **Passo 4. Creazione del RCP (passaggio 2 di 2)**
 
