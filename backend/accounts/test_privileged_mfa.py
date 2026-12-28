@@ -31,7 +31,9 @@ from zev.services import ensure_participant_account, issue_invitation
 from . import mfa, privileged_mfa
 from .cookies import ACCESS_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE, REFRESH_COOKIE
 from .jwt_utils import MFA_SETUP_CLAIM, MFA_VERIFIED_CLAIM, make_jwt_for_user
-from .models import ApiKey, AppSettings, EmailVerificationToken, OAuthExchangeCode, SocialAccount, TotpDevice, User, UserRole
+from .models import (
+    ApiKey, AppSettings, EmailVerificationToken, FeatureFlag, OAuthExchangeCode, SocialAccount, TotpDevice, User, UserRole,
+)
 from .session_revocation import revoke_sessions
 from .test_api_keys import create_api_key
 from .test_oauth import OAuthTestCase, fake_provider_http
@@ -231,6 +233,7 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(self.client.delete(ME + f"passkeys/{self.admin.webauthn_credentials.get().pk}/").status_code, 409)
 
     def test_session_and_key_do_not_inherit_an_activated_grant(self):
+        FeatureFlag.objects.update_or_create(name=FeatureFlag.MCP_SERVER_ENABLED, defaults={"enabled": True})
         user = make_user("future")
         zev = ZevFactory()
         tomorrow = timezone.localdate() + timedelta(days=1)
