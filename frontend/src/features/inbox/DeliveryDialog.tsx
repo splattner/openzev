@@ -18,7 +18,7 @@ export type DeliveryActionProps = {
   recipients: Recipients
 }
 
-export function useDelivery(deliver: () => Promise<DeliveryResult>) {
+export function useDelivery(deliver: () => Promise<DeliveryResult>, upload?: { zevId: string; unconfirmed: (error: unknown) => boolean }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [offline, setOffline] = useState(false)
@@ -27,8 +27,17 @@ export function useDelivery(deliver: () => Promise<DeliveryResult>) {
     mutationFn: deliver,
     // A delivery must never wait in the offline mutation queue.
     networkMode: 'always',
+    retry: false,
     onError: () => { sending.current = false },
-    onSuccess: () => {
+    onSettled: (_, error) => {
+      if (error && !upload?.unconfirmed(error)) return
+      if (upload) {
+        // A first read started before delivery could still return an empty list.
+        void queryClient.cancelQueries({
+          queryKey: queryKeys.inbox.list('outbox', { zevId: upload.zevId }),
+          predicate: query => query.state.data === undefined && query.state.fetchStatus !== 'idle',
+        })
+      }
       void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.all })
     },
   })
@@ -42,7 +51,7 @@ export function useDelivery(deliver: () => Promise<DeliveryResult>) {
   }
 
   const error = offline ? t('common.offlineSave') : mutation.isError ? formatApiError(mutation.error, t('common.error')) : null
-  return { send, error, isPending: mutation.isPending, result: mutation.data }
+  return { send, error, failure: mutation.error, reset: mutation.reset, isPending: mutation.isPending, result: mutation.data }
 }
 
 type DeliveryFormProps = {

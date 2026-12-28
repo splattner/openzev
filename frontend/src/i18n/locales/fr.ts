@@ -1182,7 +1182,7 @@ export const fr = {
                 blocked: 'Le contrôle de sécurité a bloqué ce fichier. Choisissez un autre PDF.',
                 serverLimit: 'Ce fichier dépasse la limite du serveur. Choisissez un PDF plus petit.',
                 unavailable: 'Le document n’a pas pu être vérifié. Réessayez plus tard.',
-                unconfirmed: 'L’envoi n’a pas pu être confirmé. Vérifiez la liste des documents avant de renvoyer le fichier pour éviter un double envoi.',
+                unconfirmed: 'Envoi non confirmé. Effacez les filtres et vérifiez les documents avant de réessayer pour éviter un double envoi.',
             },
             audienceAll: 'Toute la communauté',
             submit: 'Remettre',
@@ -1227,6 +1227,8 @@ export const fr = {
             withoutEmail_other: '{{count}} participants n\'ont pas d\'adresse e-mail et n\'ont pas été prévenus.',
         },
         outbox: {
+            offline: 'Connectez-vous à Internet pour charger les documents.',
+            refreshing: 'La liste des documents peut être incomplète jusqu’à son actualisation.',
             issue: 'Établir des documents',
             upload: 'Téléverser un document',
             participant: 'Participant',

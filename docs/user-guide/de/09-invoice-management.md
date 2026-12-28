@@ -246,9 +246,13 @@ zugestellte Datei.
 Rechnungen landen hier automatisch beim Versand per E-Mail oder über **Als versendet markieren**.
 Alles andere stellen Sie gezielt zu:
 
-- **Dokument hochladen** — ein PDF (standardmässig bis 10 MiB) mit Titel, für alle oder ausgewählte Teilnehmer. Nur
-  Personen, die **jetzt** Teilnehmer sind, erhalten es; wer später eintritt, erhält nichts. Das
-  Ergebnis nennt die Anzahl Empfänger und wie viele noch kein Konto haben.
+- **Dokument hochladen** — senden Sie ein statisches PDF an alle oder einzelne aktuelle
+  Teilnehmer. Wer später eintritt, erhält es nicht. Standardmässig sind bis zu 10 MiB
+  und 500 Seiten erlaubt. Exportieren Sie eine unsignierte `.pdf`-Datei ohne Verschlüsselung,
+  Formulare, Skripte, Multimedia oder Anhänge. Verwenden Sie direkte Seitenverweise,
+  vollständige HTTP- oder HTTPS-Adressen oder E-Mail-Links.
+  Ist die Zustellung unklar, entfernen Sie die Filter und warten Sie, bis **Dokumente**
+  aktualisiert ist. Prüfen Sie die Liste nochmals. Erneuter Versand führt zur doppelten Zustellung.
 - **Dokumente ausstellen** — die **Jahresabrechnung** erhält, wer eine versandte,
   nicht stornierte Rechnung mit einer Abrechnungsperiode vollständig im gewählten Jahr hat.
   Die **Steuerübersicht** ist für Produzenten mit Einspeisung oder Gutschriften für lokale

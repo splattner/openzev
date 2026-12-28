@@ -75,7 +75,7 @@ The access rules also differ by endpoint, so every new participant-visible resou
 - Two-way messaging or replies from participants.
 - Documents addressed to accounts rather than participants (platform notices from an admin).
 - **Read receipts.** Decided: not built. `delivered_at` is the only fact stored. See §8.
-- Per-ZEV or per-participant storage quotas, virus scanning, and file types other than PDF.
+- Per-ZEV or per-participant storage quotas, running an antivirus service, and file types other than PDF.
 - Automatic issue of annual statements at year end. Decided: the operator issues them explicitly (§4.1, §5.3).
 - Anonymisation itself (#793). This spec states what the inbox needs from it (§6.3).
 - Retrofitting the notification visibility rule for documents (§3, last paragraph).
@@ -185,11 +185,40 @@ directly without combining the invoice, contract and report tables.
 
 Validation for `POST`:
 
-- `file`: `%PDF-` magic bytes in the first 5 bytes, size ≤ `INBOX_MAX_UPLOAD_BYTES` (default `10 * 1024 * 1024`), non-empty. The filename is only a suggestion and is sanitised; the content type is set by the server, never taken from the client.
+- For `create`, append `InboxUploadThrottle` to the existing API key throttle. Count attempts per account across ZEVs and API keys, by default six per minute (`INBOX_UPLOAD_THROTTLE_RATE`). On exhaustion return 429 `throttled` before parsing. Reads and other actions keep their existing budgets.
+- After `manageable_zev`, `inbox.uploads.validated_upload` requires a final `.pdf` suffix (case-insensitive) and a nonempty file within `INBOX_MAX_UPLOAD_BYTES` (default 10 MiB). Read at most that limit plus one byte, check against the uploaded size and require the PDF signature at byte zero. Ignore client MIME. Store the checked bytes once under a generated name, with the sanitised download name and server-set PDF content type.
+- Before storage, run `inbox/pdf_check.py` once per upload with isolated Python, empty environment, bytes on stdin and discarded output. Require a PDF 1.0–1.7 or 2.0 header, final `%%EOF` with only trailing whitespace, strict pypdf parsing, an unencrypted catalog, page tree matching its count (1–500), numeric media boxes and stream references for non-null page contents. Follow reachable dictionaries and arrays from the trailer. Check references again when used in a different context. Resource, glyph, role and destination names are arbitrary. Inspect their values and allow page destinations as arrays or dictionaries with `/D`. Permit an empty `/AcroForm` field array, but reject fields, widgets, XFA, scripts, embedded files, external streams, multimedia and active actions. Permit initial page destinations, direct page jumps and absolute HTTP(S) and mail links. Named viewer commands are unsupported. Do not render pages, follow links or decode image data for inspection.
+- The reader has a 160 MiB address-space limit, three CPU seconds (hard stop at four), a six-second wall timeout and disabled core dumps. Limit the trailer size and cross-reference stream entries to 50,000, page tree entries to 2,000, page dictionary copies and graph traversal (including scalar values) to 250,000 entries each, and pypdf decoding work to 32 MiB per stream. Reject on parser error or resource exhaustion.
+- An optional local scan follows structural validation ([ADR 0072](../adr/0072-check-operator-pdfs-before-delivery.md)). After checking the file, refresh the caller's write access, repeat `manageable_zev` and resolve the recipients. No validation failure writes a blob or delivery, emits a delivery audit event or announces the document.
+- A PDF rejection returns 400 with `file: [detail]`, `detail` and `code` (`inbox_pdf_invalid` for unreadable files or an invalid extension, `inbox_pdf_unsupported` for excluded features or encryption, `inbox_pdf_too_large`, `inbox_pdf_limits` for page, complexity or CPU limits, or `inbox_pdf_blocked` for a detection). Checker startup failures, unexpected exits, wall timeouts and scan errors return 503 `inbox_check_unavailable`. Log detections and outages as fixed events. Responses and application logs omit filenames, parser diagnostics and scanner replies.
 - `audience="all"`: one row for every **person** in the ZEV whose link is current **now** (`live_participant_q`, excluding anonymised memberships). A person who holds several participant rows (a flat and a parking space) has one account and one inbox, so `issuing.one_per_person` keeps the first row, in the participants' usual order, for each linked user; rows without a linked account are kept, because nothing says two of them are the same person. `selected` is reduced the same way, and `delivered` counts the rows written. No participant to deliver to → 400 on `audience`. A participant who joins later gets nothing (same rule as notification recipients).
 - `selected`: the server requires at least one `participant_ids` value. Repeat the multipart field for additional recipients. Each ID must belong to a non-anonymised participant in `zev`. Otherwise the API returns a 400 field error. The field is optional in the snapshot because `all` needs no IDs.
 - The ZEV must not be disabled (`assert_zev_not_disabled`).
 - Response `201`: `{ batch_id, delivered: <n>, without_account: <m>, emailed: <e>, without_email: <w>, email_queue_unconfirmed: [<document UUID>, ...], email_queue_skipped: [<document UUID>, ...], documents: [...] }`. `without_account` counts rows whose participant has no linked account, so the manager sees "3 of 12 will see this once an account is linked". `emailed` and `without_email` are 0 unless `notify` was set: emails queued, and recipients skipped for want of an address (§6.5). `email_queue_unconfirmed` lists delivered document IDs whose email publication raised. `email_queue_skipped` lists documents whose publication was never attempted after an outage or timeout. Neither counts towards `emailed`. Both lists are empty without `notify`.
+
+#### Deployment and rollback
+
+The Linux images already include pypdf and Python's `resource` module.
+Allow local child processes. For synchronous workers, budget up to
+`GUNICORN_WORKERS × 160 MiB` for concurrent checkers on top of the web
+workers and uploads. DRF's cache-based throttle can allow concurrent bursts.
+The bundled fullstack and Compose proxies allow 11 MiB on the exact collection
+path to accommodate one default-sized file and multipart fields. Match outer
+proxy limits to the upload policy, since Django processes multipart requests
+before file validation. No migration or change to existing files,
+issued PDFs, restore or transfer is involved.
+
+`INBOX_CLAMD_SOCKET` defaults to empty (no malware scan). To require scanning,
+mount a trusted local clamd socket directory in every web replica, grant the
+web user access, set the absolute socket path and restart the web processes.
+Keep signatures current, restrict scanner logs and temporary storage, disable
+external submissions and configure `StreamMaxLength`, file and scan limits to
+cover accepted files, with alerts on exceeded limits. The client streams the
+bytes using `zINSTREAM` and accepts only a single NUL-terminated `stream: OK`
+reply followed by EOF within five seconds. A detection blocks the file.
+An unavailable socket, malformed reply or timeout blocks delivery until
+the scanner recovers. Clear the setting and restart to disable scanning.
+Reverting the release removes the new checks for future uploads only.
 
 ### 5.3 Write: issue reports, deliver a contract
 
@@ -380,7 +409,9 @@ The [participant retention workflow](2026-12-participant-retention.md) implement
   prevent edits, dismissal and repeat submission. Success clears the discard
   guard and focuses **Close**.
 - The outbox sorts by title, recipient, delivery timestamp or status. Broadcasts stay grouped and use the first recipient's name for sorting. Long recipient names wrap. At ≤640px, the ordered rows become cards under the sortable headings, with download and withdrawal actions still attached to their entries.
-- *Upload document* (dialog, `FormModal` size md; one task, a few fields): title, PDF file (an advisory check of size and type; the server decides), audience (everyone currently in the community / selected participants, chosen from a checkbox list). The submit button is not disabled for missing input: after the first submit each missing field says what is needed (a title, a PDF, at least one participant). On success the dialog shows the result: how many received it and how many of them have no account.
+- *Upload document* (`FormModal` size md) asks for a title, a PDF and an audience (everyone currently in the community or selected participants). Check the extension and 10 MiB default in the browser. Show missing fields after submit. Disable editing and dismissal during delivery. Submit only while online with a two-minute request timeout and no mutation retries. The HTTP client can repeat a 401 after refreshing credentials. Reconnecting never submits a delivery.
+- Focus the file picker for 400 file errors and proxy 413 responses. Keep the translated error until the file changes or the operator retries. A checker outage is safe to retry. Missing or unreadable confirmation and other server errors leave delivery uncertain. Keep this warning even if the operator picks another file. Advise clearing filters and checking the outbox before retrying. Success shows how many received the document and how many have no account.
+- After success or uncertain delivery, cancel pending first outbox reads for this community before invalidating inbox queries. A paused first load explains how to reconnect. While paused or refreshing invalidated data, label cached rows as potentially incomplete and withhold empty results. Routine background refreshes leave the list in place.
 - *Issue documents* (dialog): which document (annual statement, financial summary, tariff overview), the year (`YearPicker` over this year and the five before, defaulting to the year just ended) or, for the tariff overview, the date it is valid on (`CivilDateInput`, default today) and the ZEV's saved overview note ([tariff overview spec](2026-09-tariff-overview-pdf.md) §8.2; saved before issuing), all eligible or selected participants, and a note that issuing again supersedes (for an overview: the same date only). Selecting individual recipients shows the minimum selection requirement while none are selected. The same result view.
 - For tariff overviews, the [ElCom comparison](2026-12-elcom-advisory.md) follows the selected date. No recipient data enters the comparison. Its availability and profile do not affect issuance or the saved note.
 - Refresh the year choices at Swiss New Year, keeping any selected year visible.
@@ -457,7 +488,7 @@ Decisions the issue left open, and how this spec settles them:
 | Retention and anonymisation (#793) | Files stay; anonymisation unlinks the account (§6.3) | Accounting retention wins over metadata; the account link is what grants access |
 | Annual statement automatic or issued | **Issued by the operator**, bulk action available | Figures can still be corrected after year end; a wrong statement must not arrive unreviewed |
 | Read receipts | **No.** The outbox shows `delivered_at`. | The timestamp records when the document entered the inbox. Whether the participant opened it is unknown. |
-| Upload limits and types | Nonempty uploads must start with `%PDF-` and fit within `INBOX_MAX_UPLOAD_BYTES` (10 MiB by default). | The authenticated, scoped file endpoint serves downloads as attachments with `X-Content-Type-Options: nosniff`. The upload checks do not inspect the PDF contents. |
+| Upload limits and types | Check extension, size, structure and interactive features before delivery (§5.2). Optionally require local malware scanning. | Structural checks cannot guarantee safety in every viewer. Scoped downloads remain attachments with `X-Content-Type-Options: nosniff`. |
 | Notification | `invoice.sent` reused; `document.delivered` new; email opt-in, link-only, no attachment | The invoice email already attaches the PDF; a second mail for the same fact is noise |
 | Contract delivery | Explicit action, not on issue (§5.3) | `ContractIssue` also records manager previews |
 
@@ -511,9 +542,19 @@ Decisions the issue left open, and how this spec settles them:
 
 `test_rows_and_files_travel_and_contracts_go_by_reference`, `test_another_zev_does_not_carry_the_documents`, `test_restoring_brings_documents_back_with_their_bytes`, `test_a_document_the_restore_would_delete_needs_force`; `test_deletes_delivered_documents_and_their_files_once` (a shared file counts once). Kept out of the shared `build_world` fixture, whose counts other backup tests pin.
 
-### Backend — `inbox/test_api_upload.py` (increment 3, 25 tests)
+### Backend — `inbox/test_api_upload.py` (47 tests)
 
-`UploadTests` (19): a row per current participant sharing one stored file and one batch, one copy for a person with two participant rows (also when both are selected) while rows without an account are not merged, `selected` delivers to exactly the two recipients named in repeated multipart fields, a participant of another ZEV is a field error, `selected` without participants is a field error, non-PDF magic bytes, oversize (`INBOX_MAX_UPLOAD_BYTES`), empty, the client's content type and filename are ignored, a disabled ZEV refuses a manager but not an admin, a later participant gets no backlog, recipients without an account are counted, the participant downloads exactly what was uploaded (attachment, nosniff, no-store), only a manager of the ZEV may upload (404), anonymous is refused (401), a failed batch leaves no file and no rows, one audit event per recipient. `WithdrawTests` (6): the row and file are kept, the participant loses it while a manager still lists it, withdrawing twice is harmless, a non-operator document is refused (400), a participant, a viewer and a stranger get 404, the withdrawal is audited.
+`UploadTests` (41) cover broadcast and selected recipients, account deduplication,
+managers and admins, a disabled ZEV or revoked grant during validation,
+unauthorised calls, account and API key budgets,
+one shared file, rollback, per-recipient audit, attachment headers and exact
+download bytes. Synthetic PDFs exercise extension and size checks, MIME
+independence, linearized documents, compressed printing with links, named destinations and Type 3
+glyphs, resource names, null page contents, empty form fields, malformed and unsupported files, page count, object and graph budgets,
+encryption, forms, attachments and actions. Checker limits, scanner framing,
+private diagnostics, detections and outages include rejection without delivery or storage.
+`WithdrawTests` (6) cover retention, scoped visibility, idempotence, document kind,
+permissions and audit.
 
 ### Backend — `inbox/test_producers.py` (increment 2, 9 tests)
 
@@ -537,7 +578,7 @@ All three report endpoints return 201 with a delivery result checked against the
 
 ### Backend — other
 
-- `inbox/test_openapi.py` (5 cases): required contract-delivery body and exclusive selectors, multipart uploads with a required file and optional recipient IDs, and nonempty explicit recipients for the three reports.
+- `inbox/test_openapi.py` (6 cases): required contract-delivery body and exclusive selectors, multipart uploads with a required file and optional recipient IDs, field errors (including indexed UUID errors) or a PDF rejection requiring `file`, `code` and `detail`, and nonempty explicit recipients for the three reports.
 - `inbox/test_figures.py`: the invoice, credit, and credit-application fields match the OpenAPI snapshot, which also accepts document rows with null figures.
 - `inbox/test_credit_notes.py` (increment 6a, 17 tests): `DeliveryOnRenderTests` (6) the first render delivers the credit note with its number and issue date, no period, and the exact bytes, a re-render leaves the delivered copy alone, a failed render delivers nothing and a later one does, the participant is told once, a failing delivery neither raises nor undoes the render (and is audited), a credit note with no document is not delivered; `ServiceTests` (4) the number is required, the same number returns the row, another ZEV's identical number is its own document, the database refuses a second row; `BackfillTests` (7) the stored PDF is delivered dated by issue, missing documents are reported, a storage error is reported as failed, idempotent and `--dry-run` writes nothing, a note delivered by the render is not delivered again, `--zev` limits the run, the command and the task cover credit notes.
 - `inbox/test_backfill.py` (increment 2, 9 tests): creates rows for sent invoices dated by `sent_at`, leaves drafts and approved invoices alone, skips and reports missing documents (`no_document`, `file_missing`), a storage error is reported as failed and the run goes on, `--dry-run` writes nothing, idempotent, the date falls back to approval, `--zev` limits the run, the command prints what it skipped.
@@ -547,7 +588,7 @@ All three report endpoints return 201 with a delivery result checked against the
 - `inbox/test_issue_reports.py::AnnouncementTests` (increment 5, 5 tests): an upload notifies participants with a login only, the tariff overview notifies per row, a contract delivered twice notifies once, a refused delivery notifies nobody, a re-issued statement notifies again.
 - `inbox/test_document_email.py` (26 tests) covers opt-in delivery and templates (`NotifyFlagTests`, 10), isolated publication failure, broker setup, outage and batch deadline (`QueueFailureTests`, 4), rollback, audit redaction, send results and retries (`SendTaskTests`, 12). Plain and JSON log checks use the production formatter. `invoices/test_field_catalog.py` and `test_template_admin.py` cover the template key.
 - `invoices/test_public_invoice_access.py` checks that `has_pdf` and the download agree with and without a usable snapshot.
-- `frontend/tests/inbox-notify.test.ts` (7 tests) covers the tariff date, opt-in email, delivery counts and separate notices for unconfirmed and skipped recipients, including missing names.
+- `frontend/tests/inbox-notify.test.ts` (8 tests) covers the tariff date, upload timeout and rejection of an unreadable success response, opt-in email, delivery counts and separate notices for unconfirmed and skipped recipients, including missing names.
 - `frontend/tests/notifications.test.ts` (increment 5, 2 added): links for `invoice.sent` with and without `document_id`, and for `document.delivered`.
 - Phase 6b: `invoices/test_participant_invoice_visibility.py` is rewritten (13 tests) so a participant gets an empty list or 404 on every live endpoint, a former participant too, a manager who rents elsewhere no live access there, and managers are unchanged; the statement and summary tests (`test_reports.py`, `test_disabled_zev_reports.py`, `tests.py`) assert 404 for a participant call. About 35 existing tests that expected participant access were changed to the new answer (`test_access_regression`, `test_access_scoping`, `test_credits`, `test_credit_application`, `test_reading_impact`, `test_payments`, `test_invoice_list_filter`, `test_pdf_approval`, `test_template_admin`, the seed test). `inbox/test_figures.py` (10 tests): what an invoice row carries (total, credit applied, amount due, paid, outstanding), that it is read live while the file's checksum stays, a cancelled invoice owes nothing, open corrections are counted without their evidence, other kinds carry no figures, a credit note's balance and applications, a released application is not listed, the invoice it corrects, the detail route, and a query count that does not grow with the rows.
 
@@ -565,11 +606,11 @@ All three report endpoints return 201 with a delivery result checked against the
   paired previews, a second type arriving on refresh, offline recovery,
   lazy loading, retries, download reuse and cleanup.
 - `tests/invoice-detail-participant-redirect.test.ts` (3: a participant lands on *My documents*, a manager and an admin keep the error), `tests/layout-nav.test.ts` and `tests/route-guard-matrix.test.ts` (*My documents* for a manager or viewer who holds a participation, and the route is open to the management shells), `tests/dashboard-behavior.test.ts` (the invoice card and its polling tests are gone with the card), `tests/inbox-documents-page.test.ts` (an invoice row is not a link). The *My invoices* tests in `readiness-cockpit.test.ts` and `invoice-presentation.test.ts` moved to the new file.
-- `tests/inbox-outbox.test.ts` (21) covers partial withdrawals, lost replies, stale filters,
+- `tests/inbox-outbox.test.ts` (24) covers uncertain delivery, offline and invalidated refreshes, partial withdrawals, lost replies, stale filters,
   changed confirmations, community switches, access denial, the status column, wrapping actions,
   write access, grouped recipients on desktop and mobile, clearing filters,
   Swiss New Year, offline submission, lookup retry and the selected IDs submitted after a delayed refresh.
-- `tests/inbox-upload-dialog.test.ts` (10) covers upload field validation, recipient
+- `tests/inbox-upload-dialog.test.ts` (14) covers file rejections, proxy limits, uncertain delivery, checker outages, upload field validation, recipient
   lookup and retry in both dialogs, changed and empty recipient lists, file and email
   drafts, offline submission, the pending state and dismissal after success.
 - `tests/participant-documents-page.test.ts` (3) covers the standalone page,
@@ -585,7 +626,7 @@ All three report endpoints return 201 with a delivery result checked against the
 - [ ] A cancelled invoice stays in the inbox with its cancelled status. A later replacement invoice and any issued credit note appear as separate entries.
 - [ ] A participant whose link has ended, or whose ZEV is disabled, can still list and download every entry delivered to them, and sees no live data.
 - [ ] An entry delivered before an account existed is visible as soon as an account is linked.
-- [ ] An operator can upload one PDF to everyone in the ZEV or to selected participants and sees how many recipients have no account; an empty or oversized file, or a file without the `%PDF-` prefix, is refused with a field error.
+- [ ] An operator can deliver one accepted PDF to everyone or selected participants and sees how many have no account. Rejected files produce a field error and failed checks leave no delivery or stored upload.
 - [ ] A contract enters the inbox only through the explicit action; downloading a contract as a manager delivers nothing.
 - [ ] An annual statement enters the inbox only when the operator issues it, and re-issuing supersedes the earlier one.
 - [ ] A manager can see what was delivered to whom and when, and can withdraw an operator document without losing the file.

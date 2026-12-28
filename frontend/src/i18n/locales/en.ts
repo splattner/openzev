@@ -1191,7 +1191,7 @@ export const en = {
                 blocked: 'The security scan blocked this file. Choose another PDF.',
                 serverLimit: 'This file exceeds the server’s upload limit. Choose a smaller PDF.',
                 unavailable: 'The document could not be checked. Try again later.',
-                unconfirmed: 'Delivery could not be confirmed. Check the Documents list before sending again to avoid duplicates.',
+                unconfirmed: 'Delivery unconfirmed. Clear filters and check Documents before retrying to avoid duplicates.',
             },
             audienceAll: 'Everyone in this community',
             submit: 'Deliver',
@@ -1236,6 +1236,8 @@ export const en = {
             withoutEmail_other: '{{count}} participants have no email address and were not emailed.',
         },
         outbox: {
+            offline: 'Connect to the internet to load documents.',
+            refreshing: 'The document list may be incomplete until it refreshes.',
             issue: 'Issue documents',
             upload: 'Upload document',
             participant: 'Participant',

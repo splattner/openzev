@@ -3,6 +3,8 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setInputValue } from './helpers/render'
+import { queryKeys } from '../src/lib/api/queryKeys'
 import { deferred, flush } from './pdf-test-utils'
 import { waitForCondition } from './helpers/waitForCondition'
 import type { DeliveryResult, Participant } from '../src/types/api'
@@ -39,7 +41,7 @@ function render(Dialog = UploadDocumentDialog, initial: Recipients = ready) {
         ),
     )))
     update(initial)
-    return { update, onClose, unmount: () => { act(() => root.unmount()); client.clear(); container.remove() } }
+    return { client, update, onClose, unmount: () => { act(() => root.unmount()); client.clear(); container.remove() } }
 }
 
 const close = () => act(() => document.querySelector<HTMLButtonElement>('.form-modal-close')!.click())
@@ -47,8 +49,22 @@ const selectAudience = () => act(() => document.querySelectorAll<HTMLInputElemen
 const submit = () => document.querySelector('button[type="submit"]') as HTMLButtonElement
 const text = () => document.body.textContent ?? ''
 
+function fillUpload() {
+    const title = document.querySelector<HTMLInputElement>('input[type="text"]')!
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const choose = (name: string) => {
+        Object.defineProperty(input, 'files', { configurable: true, value: [new File(['sample'], name)] })
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    act(() => {
+        setInputValue(title, 'House rules')
+        choose('notice.pdf')
+    })
+    return { title, input, choose }
+}
+
 describe('UploadDocumentDialog', () => {
-    afterEach(() => vi.clearAllMocks())
+    afterEach(() => { vi.clearAllMocks(); onlineManager.setOnline(true) })
 
     it('keeps the submit button live and names what is missing, by the field, after the first submit', async () => {
         const { unmount } = render()
@@ -73,6 +89,84 @@ describe('UploadDocumentDialog', () => {
         await flush()
 
         expect(text()).toContain('inbox.audience.required')
+        unmount()
+    })
+
+    it('shows a server rejection at the file input and clears it for a replacement', async () => {
+        vi.mocked(inboxApi.uploadInboxDocument).mockRejectedValueOnce({
+            isAxiosError: true,
+            response: { status: 400, data: { code: 'inbox_pdf_invalid', detail: 'Invalid PDF.', file: ['Invalid PDF.'] } },
+        })
+        const { unmount } = render()
+        const { title, input, choose } = fillUpload()
+        await act(async () => { submit().click() })
+        await flush()
+        expect(input.getAttribute('aria-invalid')).toBe('true')
+        expect(input.closest('label')?.querySelector('[role="alert"]')).toBeTruthy()
+        act(() => choose('new.pdf'))
+        expect(input.hasAttribute('aria-invalid')).toBe(false)
+        expect(title.value).toBe('House rules')
+        unmount()
+    })
+
+    it('requires an explicit retry after a failed offline submission', async () => {
+        const send = vi.mocked(inboxApi.uploadInboxDocument)
+        send.mockRejectedValueOnce({ isAxiosError: true })
+        const { unmount } = render()
+        onlineManager.setOnline(false)
+        fillUpload()
+        await act(async () => { submit().click() })
+        await flush()
+        expect(text()).toContain('common.offlineSave')
+        expect(document.querySelector<HTMLButtonElement>('.form-modal-close')!.disabled).toBe(false)
+        await act(async () => { onlineManager.setOnline(true) })
+        await flush()
+        expect(send).not.toHaveBeenCalled()
+        await act(async () => { submit().click() })
+        await flush()
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(text()).toContain('inbox.upload.problem.unconfirmed')
+        unmount()
+    })
+
+    it('refreshes the outbox for an uncertain delivery but distinguishes a failed check', async () => {
+        const { client, unmount } = render()
+        const key = queryKeys.inbox.list('outbox')
+        client.setQueryData(key, [])
+        vi.mocked(inboxApi.uploadInboxDocument)
+            .mockRejectedValueOnce({
+                isAxiosError: true,
+                response: { status: 503, data: { code: 'inbox_check_unavailable', detail: 'Retry later.' } },
+            })
+            .mockRejectedValueOnce({ isAxiosError: true, response: { status: 502, data: { file: ['unexpected'] } } })
+        const { choose } = fillUpload()
+        await act(async () => { submit().click() })
+        await flush()
+        expect(text()).toContain('inbox.upload.problem.unavailable')
+        expect(client.getQueryState(key)?.isInvalidated).toBe(false)
+        await act(async () => { submit().click() })
+        await flush()
+        expect(text()).toContain('inbox.upload.problem.unconfirmed')
+        expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+        act(() => choose('another.pdf'))
+        expect(text()).toContain('inbox.upload.problem.unconfirmed')
+        unmount()
+    })
+
+    it('guards a pending delivery from dismissal and explains a proxy size limit', async () => {
+        const request = deferred<never>()
+        vi.mocked(inboxApi.uploadInboxDocument).mockReturnValueOnce(request.promise)
+        const { unmount } = render()
+        const { input } = fillUpload()
+        await act(async () => { submit().click() })
+        await flush()
+        const close = document.querySelector<HTMLButtonElement>('.form-modal-close')!
+        expect(close.disabled).toBe(true)
+        expect(input.disabled).toBe(true)
+        await act(async () => { request.reject({ isAxiosError: true, response: { status: 413 } }) })
+        await flush()
+        expect(close.disabled).toBe(false)
+        expect(input.closest('label')?.textContent).toContain('inbox.upload.problem.serverLimit')
         unmount()
     })
 })

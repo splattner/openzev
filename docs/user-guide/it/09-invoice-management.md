@@ -256,10 +256,13 @@ e anno. **Scarica** apre la versione consegnata.
 Le fatture compaiono automaticamente nell’elenco quando le invia per e-mail o sceglie **Segna come
 inviata**. Per gli altri documenti è lei a decidere quando effettuare la consegna.
 
-- **Carica documento** permette di inviare un PDF (massimo 10 MiB) con un titolo a tutta la
-  comunità o ai partecipanti selezionati. Lo ricevono solo i partecipanti attuali. Chi aderisce in
-  seguito non lo riceve. Il risultato indica il numero di destinatari e quanti di loro non hanno
-  ancora un account.
+- **Carica documento** permette di inviare un PDF statico a tutti i partecipanti attuali
+  o solo ad alcuni. Chi aderisce in seguito non lo riceve. Il limite predefinito è di
+  10 MiB e 500 pagine. Esporti un file `.pdf` senza firme, cifratura, moduli, script,
+  contenuti multimediali o allegati. Usi link diretti alle pagine, indirizzi HTTP o HTTPS
+  completi o link e-mail. Se la consegna non è confermata, rimuova i filtri e attenda
+  che **Documenti** si aggiorni. Ricontrolli l’elenco prima di riprovare. Se invia lo stesso
+  file due volte, i destinatari lo ricevono due volte.
 - Con **Emetti documenti** può emettere il **conteggio annuale** per chi ha ricevuto almeno una
   fattura non annullata il cui periodo di fatturazione rientra interamente nell’anno scelto.
   Può anche emettere la **panoramica fiscale** per i produttori con immissioni in rete o accrediti
