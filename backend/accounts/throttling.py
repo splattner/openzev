@@ -5,8 +5,7 @@ from rest_framework.exceptions import APIException
 from rest_framework.throttling import SimpleRateThrottle, UserRateThrottle
 
 from config.workload_metrics import record_rejection
-
-from . import public_links
+from . import login_limits, public_links
 
 logger = logging.getLogger(__name__)
 
@@ -65,13 +64,7 @@ class ApiKeyRateThrottle(InstrumentedRateThrottle):
 
 
 class AuthRateThrottle(InstrumentedRateThrottle):
-    """Per-IP rate limit for public auth endpoints.
-
-    Login, refresh, registration and email verification are the only endpoints
-    a stranger can hit without any credential, so each gets its own budget
-    keyed by client IP. Each endpoint uses a dedicated subclass so budgets
-    never share a counter.
-    """
+    """Per-IP rate limit with a separate scope for each public auth endpoint."""
 
     def get_cache_key(self, request, view):
         return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
@@ -79,6 +72,18 @@ class AuthRateThrottle(InstrumentedRateThrottle):
 
 class AuthLoginThrottle(AuthRateThrottle):
     scope = "auth_login"
+
+    def get_cache_key(self, request, view):
+        return login_limits.network_key(request)
+
+    def allow_request(self, request, view):
+        if self.rate is None:
+            return True
+        self._wait = login_limits.network_wait(self.get_cache_key(request, view), self.num_requests, self.duration)
+        return self._wait is None or self.throttle_failure()
+
+    def wait(self):
+        return self._wait
 
 
 class AuthRefreshThrottle(AuthRateThrottle):
@@ -132,16 +137,7 @@ class AuthEmailChangeThrottle(AccountRateThrottle):
 
 
 class AuthMfaThrottle(InstrumentedRateThrottle):
-    """Per-account budget on the MFA challenge-exchange endpoint.
-
-    Keyed on the account named by the challenge token, not the caller's IP:
-    ``auth_login`` already bounds password guessing per IP, but credential
-    stuffing spread across a botnet is invisible to a per-IP budget on the
-    *second* factor — this is the brake that catches guessing one account's
-    TOTP/recovery code from many sources. Falls back to per-IP keying when
-    the token cannot be resolved at all (malformed input), so a flood of
-    garbage requests is still bounded rather than skipping throttling.
-    """
+    """Limit MFA attempts per account. Use the client IP when the challenge cannot be resolved."""
 
     scope = "auth_mfa"
 

@@ -90,17 +90,19 @@ class CustomTokenObtainPairView(TokenViewBase):
     serializer_class = CustomTokenObtainPairSerializer
     throttle_classes = [AuthLoginThrottle]
 
-    @extend_schema(responses={200: dict, 400: dict, 401: ApiErrorSerializer, 429: ApiErrorSerializer})
+    @extend_schema(responses={
+        200: dict, 400: dict, 401: ApiErrorSerializer, 429: ApiErrorSerializer, 503: ApiErrorSerializer,
+    })
     def post(self, request, *args, **kwargs):
         # The serializer verifies the password without minting any tokens.
         serializer = self.get_serializer(data=request.data)
         try:
             serializer.is_valid(raise_exception=True)
         except TokenError as exc:
-            self._record_login_failed(request)
+            self._record_login_failed(request, serializer)
             raise InvalidToken(exc.args[0]) from exc
         except (AuthenticationFailed, ValidationError):
-            self._record_login_failed(request)
+            self._record_login_failed(request, serializer)
             raise
 
         user = serializer.user
@@ -108,10 +110,13 @@ class CustomTokenObtainPairView(TokenViewBase):
             request, user, method=SignInMethod.PASSWORD, participant_link=user.password_from_participant_link,
         )
 
-    def _record_login_failed(self, request):
-        # Keep the attempted identifier for audit.
-        data = request.data if isinstance(request.data, dict) else {}
-        identifier = str(data.get("email") or data.get("username") or "").strip()
+    def _record_login_failed(self, request, serializer):
+        identifier = serializer.attempted_identifier
+        if identifier is None:
+            # Field errors skip validate(). Never log structured input.
+            data = request.data if isinstance(request.data, dict) else {}
+            fields = (data.get("email"), data.get("username"))
+            identifier = next((v.strip() for v in fields if isinstance(v, str) and v.strip()), "")
         # PostgreSQL cannot store null bytes or lone surrogates.
         identifier = identifier.encode("utf-8", "replace").decode().replace("\x00", "?")
         record_audit_event(
@@ -122,6 +127,7 @@ class CustomTokenObtainPairView(TokenViewBase):
             target_display=identifier,
             summary=f"Password login failed for {identifier or '(no identifier supplied)'}.",
             status=AuditEventStatus.FAILED,
+            metadata={"reason": "password_throttled"} if serializer.password_throttled else None,
         )
 
 

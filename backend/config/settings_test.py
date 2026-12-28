@@ -35,6 +35,9 @@ REST_FRAMEWORK = {
     },
 }
 
+# As with DRF rates, password-limit tests restore the production schedule.
+LOGIN_FAILURE_DELAYS = ()
+
 # Pin the env-tunable upload caps to their defaults so a developer's local
 # .env cannot change what the suite observes; limit tests patch the module
 # constants directly.

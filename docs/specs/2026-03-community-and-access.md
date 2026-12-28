@@ -491,7 +491,7 @@ All API responses use [`Cache-Control: private, no-store`](2026-09-production-ha
 
 **Payload:** `{ email, password }` (preferred) or `{ username, password }` (backward-compatible)
 
-Password fields preserve surrounding whitespace on creation, sign-in, setup, change and recovery. Rejected credentials return the same [401 response](2026-12-api-error-codes.md) for email and username sign-in. Missing or malformed input returns 400.
+Password fields preserve surrounding whitespace on creation, sign-in, setup, change and recovery. Rejected credentials return the same [401 response](2026-12-api-error-codes.md) for email and username sign-in. Missing or malformed input returns 400. See §5.9 for retry delays and temporary unavailability.
 
 **Two-factor challenge:** if the account has a second factor (a confirmed `TotpDevice` or a registered passkey), the password step returns `200 {"mfa_required": true, "mfa_token": "<signed>", "methods": ["totp", "recovery_code"]}` and sets **no** cookies. `POST /api/v1/auth/token/mfa/` `{mfa_token, code}` then completes the login (TOTP code or one-time recovery code). Magic-link consume and onboarding-link consume return the same challenge shape; the OAuth door honours an IdP `amr` claim instead (`OAuthProvider.require_mfa_claim`, default `False`). `methods` is `["recovery_code"]` for an account whose only factor is a passkey. A passkey (WebAuthn) itself signs in on its own via `POST /auth/passkeys/authenticate/{begin,complete}/` with no password and is never challenged. Accounts without a factor see the pre-2FA behaviour unchanged. Full contract: `2026-09-two-factor-authentication.md` §5.
 
@@ -566,9 +566,10 @@ responses, and the detail view do not carry it.
 [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
 `CustomTokenObtainPairView.post` records `auth.login_failed` with `status=failed`
 and no actor for a wrong password, unknown username, or inactive account. Its
-`target_display` holds the attempted `email` or `username`, with null bytes and
-lone surrogates replaced by `?`. These failures share
-the same response and audit action to avoid disclosing account existence.
+`target_display` holds the attempted `email` or `username` after field conversion.
+For earlier field errors, retain only the first nonblank string (trimmed email,
+then username). In both cases, replace NUL and lone surrogates with `?`. Credential failures
+share one public response. Only admins see the [private delay reason](2026-05-audit-log-and-operational-traceability.md).
 
 ### 5.2 Self-registration
 
@@ -1160,14 +1161,13 @@ require replaying the verification link.
 
 ### 5.9 Auth endpoint throttling
 
-Every public auth *write* endpoint carries a per-IP rate limit
-(`AuthRateThrottle` subclasses in `accounts/throttling.py`), so a stranger who
-can hit them without any credential is bounded even when the interactive UI's
-cookie sessions stay unthrottled:
+The DRF throttles in `accounts/throttling.py` use the client IP unless
+the table specifies another identity. Password validation also enforces
+[progressive delays](#password-sign-in-limits) across networks.
 
 | Endpoint | Throttle class | Scope | Default rate (env override) |
 |---|---|---|---|
-| `POST /api/v1/auth/token/` | `AuthLoginThrottle` | `auth_login` | `40/hour` (`AUTH_LOGIN_THROTTLE_RATE`) |
+| `POST /api/v1/auth/token/` | `AuthLoginThrottle` | `auth_login` | `40/hour` per network identity (`AUTH_LOGIN_THROTTLE_RATE`) |
 | `POST /api/v1/auth/token/mfa/` | `AuthMfaThrottle` | `auth_mfa` | `10/hour` (`AUTH_MFA_THROTTLE_RATE`), keyed on the account in the challenge token (per-IP if the token is unreadable) |
 | `POST /api/v1/auth/passkeys/authenticate/{begin,complete}/` | `AuthPasskeyThrottle` | `auth_passkey` | `30/hour` (`AUTH_PASSKEY_THROTTLE_RATE`), per IP, both calls counted |
 | `POST /api/v1/auth/token/refresh/` | `AuthRefreshThrottle` | `auth_refresh` | `60/hour` (`AUTH_REFRESH_THROTTLE_RATE`) |
@@ -1178,8 +1178,8 @@ cookie sessions stay unthrottled:
 | `POST /api/v1/auth/oauth/login/<provider_slug>/` | `AuthOAuthInitiateThrottle` | `auth_oauth_initiate` | `60/hour` (`AUTH_OAUTH_INITIATE_THROTTLE_RATE`) |
 | `POST /api/v1/auth/oauth/token-exchange/` | `AuthOAuthExchangeThrottle` | `auth_oauth_exchange` | `40/hour` (`AUTH_OAUTH_EXCHANGE_THROTTLE_RATE`) |
 
-Rates live in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]`. A request over the
-budget is refused with `429 Too Many Requests` before the view body runs.
+DRF reads these rates from `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` and
+returns `429 Too Many Requests` before the view body when a scope is full.
 The test settings (`config/settings_test.py`) disable all scopes so the rest of the
 suite is not throttled.
 
@@ -1194,6 +1194,57 @@ Only a complete trusted chain can set the private HTTPS marker for Django.
 Gunicorn's independent scheme inference is disabled. See
 [production hardening](2026-09-production-hardening.md#2-transport-settings-and-proxy-trust)
 for address selection, invalid input and deployment requirements.
+
+#### Password sign-in limits
+
+[ADR 0073](../adr/0073-password-sign-in-limits.md) applies to `POST /api/v1/auth/token/`.
+The optional Django admin and other sign-in methods are outside this limit.
+
+1. `AuthLoginThrottle` counts successes and malformed requests too. Group
+   `config.client_ip.client_ip(request)` by IPv4 (including mapped IPv6) or
+   IPv6 /64. Missing or invalid addresses share one bucket and log
+   `LOGIN_ADDRESS_UNAVAILABLE`. Keep up to the configured number of timestamps
+   for one rolling interval. Return 429 until capacity frees up, or for the
+   full interval if the limit is nonpositive.
+2. After field validation, trim both identifiers. Prefer nonblank email
+   (`email__iexact`) over exact username. Fetch at most two matches. Reserve
+   the submitted name and, for a unique match including inactive users,
+   the account ID and session version in one transaction before hashing.
+   Django authentication must return that same account and version to rule
+   out username reassignment or revocation between reads.
+3. Check the name first regardless of the lookup result. A name delay returns
+   [429 with the remaining wait](2026-12-api-error-codes.md) without hashing
+   or charging either password history. A private account delay charges only
+   the name, performs one dummy hash and returns the same 401 as a missing
+   or ambiguous account. Only the admin audit event records
+   `metadata_json.reason = password_throttled`. Each rejection counts once
+   toward the `auth_login` metric.
+4. Each history retains up to nine (random ticket, time) pairs. Check the
+   last reservation's delay **before** discarding entries at least 15 minutes
+   old. Apply `LOGIN_FAILURE_DELAYS` to the count including the new reservation.
+5. A verified password removes each ticket and its predecessors, even before
+   an MFA challenge. Leave newer attempts, replaced records, other names,
+   network and MFA limits intact. A session version change (including password
+   reset) starts a fresh private budget. The displayed wait survives a reset.
+
+| Attempts within 15 minutes | 1–4 | 5 | 6 | 7 | 8 | 9+ |
+|---|---|---|---|---|---|---|
+| Minimum wait in seconds | 0 | 2 | 4 | 8 | 16 | 30 |
+
+Identify entries by HMAC-SHA256 under Django's secret with salt
+`accounts.login.v1`. Hash the field and lowercase email or exact username.
+The first four hex digits select one of 65,536 name slots. A different full
+digest replaces the slot without inheriting its wait. Account keys use the
+full digest. Network records expire one interval after the last write and
+password records after 15 minutes. Tests disable the schedule with an empty
+tuple and serialize LocMemCache updates with a process-local lock.
+
+The [shared cache primary](../../charts/openzev/README.md#valkey) must support
+multi-key transactions. Retry only confirmed WATCH conflicts, up to 16 total
+attempts. An unsupported or unavailable cache, invalid URL, uncertain EXEC
+or exhausted retries returns 503 `login_unavailable` before verification.
+Log only the fixed diagnostic and exception class. Failed cleanup leaves a
+bounded reservation without reversing successful authentication.
 
 ---
 
@@ -2555,6 +2606,7 @@ functions and count each parametrized case separately.
 | `test_cookie_oauth.py` | — (8 module-level test functions) | 8 | Refresh/logout cookie handling; token exchange sets cookies, consumes codes, and stamps `last_login` |
 | `test_impersonation.py` | 6 | 38 | Permissions, audit, cookie round-trip, stop-impersonation; parked identity binding before rotation, unavailable accounts during refresh, and invalid refresh ending only the browser session; credential issuers (API key, TOTP, recovery codes, passkey, OAuth link, password change) refused while impersonating over bearer *and* cookie sessions with nothing written and a `DENIED` `auth.impersonation.refused` event, reads and `PATCH /auth/me/` unaffected, key revocation, refresh, logout and stop allowed |
 | `test_throttling.py` | 4 | 17 | Auth and upload limits, MCP fan-out, zero-hop wiring and login bucket isolation for direct clients, one and two proxies, IPv6 aliases, mapped IPv4, spoofed prefixes and malformed forwarding |
+| `test_login_limits.py` | 1 and 1 module-level function | 39 cases | Password delay progression and window boundaries, alias changes, Unicode case rules, audit identifiers, account isolation, successful checks, recovery, MFA, network identity, bounded name slots, collisions, account changes between reads, outages, configuration errors, confirmed conflicts, a lost EXEC reply and late cleanup. Concurrent POSTs exercise network, name and mixed-alias admission with LocMemCache and Valkey on PostgreSQL. |
 
 **`config/test_settings_guards.py`** (5 classes and 1 parameterized function, 36 cases):
 

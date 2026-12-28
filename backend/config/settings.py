@@ -274,6 +274,9 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 50,
 }
 
+# Seconds after each failed password check within 15 minutes. Saturates at 30s.
+LOGIN_FAILURE_DELAYS = (0, 0, 0, 0, 2, 4, 8, 16, 30)
+
 # ── Upload hardening volume caps ──────────────────────────────────────────────
 # Rationale: docs/specs/2026-03-metering-import-and-quality.md §4.4.
 IMPORT_MAX_ROWS = env.int("IMPORT_MAX_ROWS", default=200_000)

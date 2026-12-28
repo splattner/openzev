@@ -62,7 +62,7 @@ Se riceve una risposta diversa, proceda come segue.
 
 | Sintomo | Causa probabile | Soluzione |
 | --- | --- | --- |
-| «Accesso non riuscito. Controlli l’indirizzo e-mail e la password.» | Indirizzo e-mail o password errati | Per accedere usi l’indirizzo e-mail anziché il nome utente. Verifichi gli [account demo](01-getting-started.md#account-demo). Su una nuova istanza di produzione [crei il primo account amministratore](01-getting-started.md#creazione-del-primo-account-amministratore) |
+| «Accesso non riuscito» | Credenziali errate o breve pausa dopo vari tentativi | Controlli l’indirizzo e-mail e la password. Dopo diversi tentativi attenda 30 secondi anche se la password è corretta. Verifichi gli [account demo](01-getting-started.md#account-demo). Su una nuova istanza di produzione [crei il primo account amministratore](01-getting-started.md#creazione-del-primo-account-amministratore) |
 | Il partecipante non ha mai impostato una password | Il link di invito è scaduto o non è stato usato | Se l’account è riservato ai partecipanti, un gestore può inviare un nuovo link dal menu **⋯** sulla riga del partecipante. Se sono stati aggiunti diritti di gestione o consultazione, usi l’invito per tale accesso |
 | «Link alla fattura non disponibile» o «Questo link non è più valido» | Il link potrebbe essere incompleto oppure l’accesso potrebbe essere terminato. I link di invito scadono inoltre dopo 30 giorni | Scansioni di nuovo il codice QR di accesso sulla fattura o riapra l’e-mail di invito originale. Se il link continua a non funzionare, contatti chi ha emesso la fattura o un gestore. Non condivida il link completo |
 | Il partecipante ha dimenticato la password | La password corrente è sconosciuta | Se l’account è riservato ai partecipanti, acceda con il link di invito o con il link monouso richiesto dalla pagina della fattura e ricevuto per e-mail e completi l’eventuale verifica a due fattori. Entro 15 minuti dal completamento dell’accesso, salvi la nuova password in **Account → Sicurezza → Reimposta password**. Consulti [recupero password](03-participant-management.md#password-dimenticata-da-un-partecipante) |
@@ -74,8 +74,16 @@ Se riceve una risposta diversa, proceda come segue.
 | Il link per cambiare indirizzo e-mail non funziona | Il link è già stato usato, sono trascorse più di 24 ore oppure la password o l’indirizzo sono cambiati dopo la richiesta. | Richieda nuovamente la modifica in **Account → Profilo**. |
 | Il link per reimpostare la password non funziona | Il link è già stato usato, è trascorsa più di un’ora oppure la password o l’indirizzo sono cambiati dopo la richiesta. | Richieda un nuovo link con **Password dimenticata?** nella pagina di accesso. |
 | «La richiesta non è riuscita. Riprovi.» | Un problema di connessione o del server ha interrotto la richiesta. | Controlli la connessione. Se ha già usato un link ricevuto per e-mail, torni alla pagina di accesso o richieda un nuovo link. |
-| «Troppe richieste» (HTTP 429) | Troppi tentativi in poco tempo | Attenda il tempo indicato o riprovi più tardi. Se si tratta di un link di accesso o di conferma, lo riapra dall’e-mail dopo l’attesa. Se persone su reti diverse raggiungono lo stesso limite, chieda al gestore dell’istanza di [controllare le impostazioni del proxy](#errori-429-condivisi). |
+| «Troppe richieste» (HTTP 429) | Troppi tentativi in poco tempo | Attenda il tempo indicato o riprovi più tardi. Se si tratta di un link di accesso o di conferma, lo riapra dall’e-mail dopo l’attesa. Se account diversi su reti diverse raggiungono lo stesso limite, chieda al gestore dell’istanza di [controllare le impostazioni del proxy](#errori-429-condivisi). |
+| «L’accesso è temporaneamente indisponibile» | La verifica della password non è disponibile | Riprovi più tardi o usi una passkey registrata |
 | Registrazione temporaneamente non disponibile | Il servizio che limita i tentativi di registrazione non è disponibile. | Riprovi a registrarsi più tardi. |
+
+Dopo diversi tentativi non riusciti, openZEV sospende la verifica della
+password per un massimo di 30 secondi, anche se cambia rete.
+Può comunque usare una passkey registrata o scegliere
+**Password dimenticata?**. Reimpostare la password non riduce il tempo di
+attesa indicato. Il limite di rete può comportare un’attesa più
+lunga.
 
 ### Password dimenticata
 
@@ -120,8 +128,9 @@ a un suo gestore o a un amministratore di concederle l’accesso.
 ### Errori 429 condivisi
 
 Chi usa lo stesso router in ufficio condivide spesso un indirizzo IP pubblico e quindi i limiti
-ai tentativi di accesso e di registrazione. Se presente, l’intestazione `Retry-After` indica il
-tempo di attesa in secondi. Se persone su reti diverse raggiungono insieme il limite, è possibile
+ai tentativi di accesso e di registrazione. Per l’accesso con password, chi usa la stessa
+rete IPv6 (/64) condivide il limite di rete. Se presente, l’intestazione `Retry-After` indica il
+tempo di attesa in secondi. Se account diversi su reti diverse raggiungono insieme il limite, è possibile
 che openZEV attribuisca tutte le richieste all’indirizzo di un proxy.
 
 Se amministra la piattaforma, confronti il valore `ip_address` degli eventi `auth.login` recenti

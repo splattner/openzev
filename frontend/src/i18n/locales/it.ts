@@ -162,6 +162,7 @@ export const it = {
         throttledMinutes: 'Troppe richieste. Riprovi tra {{minutes}}\u00a0min.',
         uploadTooLarge: 'Il file è troppo grande. Provi con un file più piccolo.',
         auditExportLimit: 'Può esportare fino a {{limit}} eventi. Riduca l’intervallo di date o aggiunga filtri.',
+        loginUnavailable: 'L’accesso è temporaneamente indisponibile. Riprovi più tardi.',
         registrationUnavailable: 'La registrazione è temporaneamente indisponibile. Riprovi più tardi.',
         emailInProgress: 'È in corso l’invio di un’e-mail per questa fattura. Attenda che il risultato sia noto.',
         emailAttemptOutdated: 'Nel frattempo questa fattura è stata inviata di nuovo per e-mail. Verifichi prima l’e-mail più recente.',
@@ -188,7 +189,7 @@ export const it = {
         email: 'Indirizzo e-mail',
         password: 'Password',
         submit: 'Accedi',
-        invalid: 'Accesso non riuscito. Controlli l’indirizzo e-mail e la password.',
+        invalid: 'Accesso non riuscito. Controlli l’indirizzo e-mail e la password. Dopo diversi tentativi, attenda 30 secondi prima di riprovare.',
         adminSessionExpired: 'La sessione di amministrazione è scaduta. Acceda di nuovo.',
         mfa: {
             title: 'Autenticazione a due fattori',

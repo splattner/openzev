@@ -59,7 +59,7 @@ Wenn Backend und Datenbank funktionieren, liefert er `200` und einen Eintrag pro
 
 | Symptom | Wahrscheinliche Ursache | Lösung |
 | --- | --- | --- |
-| «Anmeldung fehlgeschlagen. Prüfen Sie Ihre E-Mail-Adresse und Ihr Passwort.» | Falsche E-Mail-Adresse oder falsches Passwort | Mit der E-Mail-Adresse anmelden, nicht mit dem Benutzernamen. Prüfen Sie die [Demo-Konten](01-getting-started.md#demo-konten); bei einer neuen Produktivinstanz [das erste Admin-Konto anlegen](01-getting-started.md#erstes-admin-konto-anlegen) |
+| «Anmeldung fehlgeschlagen» | Falsche Anmeldedaten oder kurze Wartezeit nach mehreren Versuchen | Prüfen Sie Ihre E-Mail-Adresse und Ihr Passwort. Warten Sie nach mehreren Versuchen auch bei richtigem Passwort 30 Sekunden. Prüfen Sie die [Demo-Konten](01-getting-started.md#demo-konten). Bei einer neuen Produktivinstanz [das erste Admin-Konto anlegen](01-getting-started.md#erstes-admin-konto-anlegen) |
 | Teilnehmer haben nie ein Passwort gesetzt | Einladungslink nicht genutzt oder abgelaufen | Bei einem reinen Teilnehmer-Konto sendet die Verwaltung über **⋯** in der Zeile einen neuen Einladungslink. Bei Verwaltungs-/Einsichtsrechten nutzen Sie stattdessen die Zugangseinladung |
 | «Rechnungslink nicht verfügbar» oder «Dieser Link ist nicht mehr gültig» | Der Link ist möglicherweise unvollständig oder der Zugang beendet. Einladungslinks laufen zudem nach 30 Tagen ab | Zugangs-QR-Code auf der Rechnung erneut scannen oder die ursprüngliche Einladungs-E-Mail öffnen. Funktioniert der Link weiterhin nicht, an den Rechnungssteller oder die Verwaltung wenden. Den vollständigen Link nicht weitergeben |
 | Teilnehmer haben selbst gewähltes Passwort vergessen | Aktuelles Passwort unbekannt | Über Einladungs- oder Rechnungs-Anmeldelink anmelden, allfällige Zwei-Faktor-Prüfung abschliessen und innerhalb von 15 Minuten **Konto → Sicherheit → Passwort zurücksetzen** öffnen. Siehe [Passwort vergessen](03-participant-management.md#passwort-vergessen) |
@@ -71,8 +71,16 @@ Wenn Backend und Datenbank funktionieren, liefert er `200` und einen Eintrag pro
 | Link zur E-Mail-Änderung «funktioniert nicht» | Link bereits genutzt, älter als 24 Stunden oder Passwort/Adresse danach geändert | Änderung unter **Mein Konto → Profil** erneut anfordern |
 | Link zum Passwort-Zurücksetzen «funktioniert nicht» | Link bereits genutzt, älter als eine Stunde oder Passwort/Adresse danach geändert | Auf der Anmeldeseite unter **Passwort vergessen?** neuen Link anfordern |
 | «Die Anfrage ist fehlgeschlagen. Bitte versuchen Sie es erneut.» | Verbindungs- oder Serverproblem unterbrach die Anfrage | Verbindung prüfen. Wurde ein E-Mail-Link bereits genutzt, zur Anmeldung zurückkehren oder neuen Link anfordern |
-| «Zu viele Anfragen» (HTTP 429) | Zu viele Versuche in kurzer Zeit | Angezeigte Wartezeit abwarten oder später erneut versuchen. Bei Anmelde- oder Bestätigungslinks den E-Mail-Link nach der Wartezeit erneut öffnen. Treffen Personen in verschiedenen Netzen dasselbe Limit, soll der Betreiber die [Proxy-Einstellungen prüfen](#gemeinsame-429-fehler) |
+| «Zu viele Anfragen» (HTTP 429) | Zu viele Versuche in kurzer Zeit | Angezeigte Wartezeit abwarten oder später erneut versuchen. Bei Anmelde- oder Bestätigungslinks den E-Mail-Link nach der Wartezeit erneut öffnen. Erreichen verschiedene Konten in unterschiedlichen Netzen dasselbe Limit, soll der Betreiber die [Proxy-Einstellungen prüfen](#gemeinsame-429-fehler) |
+| «Die Anmeldung ist vorübergehend nicht verfügbar» | Passwörter können derzeit nicht geprüft werden | Versuchen Sie es später erneut oder nutzen Sie einen registrierten Passkey |
 | «Die Registrierung ist vorübergehend nicht verfügbar.» | Der Dienst zur Begrenzung von Registrierungsversuchen ist vorübergehend nicht verfügbar | Registrierung später erneut versuchen |
+
+Nach mehreren Fehlversuchen wartet openZEV bis zu 30 Sekunden, bevor es
+das Passwort erneut prüft. Das gilt auch bei einem Netzwechsel.
+Sie können weiterhin einen registrierten Passkey
+oder **Passwort vergessen?** nutzen. Das Zurücksetzen des Passworts verkürzt
+die angezeigte Wartezeit nicht. Für das Netz kann eine längere Wartezeit
+gelten.
 
 ### Passwort vergessen
 
@@ -120,9 +128,10 @@ Sie teilnehmen.
 ### Gemeinsame 429-Fehler
 
 Personen hinter demselben Bürorouter teilen sich oft eine öffentliche IP-Adresse und damit dieselben
-Anmelde- und Registrierungslimits. Der Header `Retry-After` nennt, sofern vorhanden, die Wartezeit
-in Sekunden. Erreichen Personen aus verschiedenen Netzen gleichzeitig das Limit, zählt openZEV ihre
-Anfragen möglicherweise gegen eine Proxy-Adresse.
+Anmelde- und Registrierungslimits. Bei der Anmeldung mit Passwort teilen sich alle im selben
+IPv6-Netz (/64) das Netzlimit. Der Header `Retry-After` nennt, sofern vorhanden, die Wartezeit
+in Sekunden. Erreichen verschiedene Konten in unterschiedlichen Netzen gleichzeitig das Limit,
+zählt openZEV ihre Anfragen möglicherweise gegen eine Proxy-Adresse.
 
 Vergleichen Sie als Plattform-Admin `ip_address` in neueren `auth.login`-Ereignissen aus
 verschiedenen Netzen in der [Audit-API](14-admin-console.md#audit-logs). Erscheint

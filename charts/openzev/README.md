@@ -514,6 +514,12 @@ entries and /0. List IPv4-mapped proxy addresses as plain IPv4.
 Recheck the addresses after network changes. To roll back, restore the
 previous chart, image and values together.
 
+Before upgrading, check recent sign-in audit events for missing client IPs.
+Password sign-in shares one fallback budget for unreadable or missing
+addresses and logs `Password sign-in using shared fallback network limit`.
+Ensure the selected entry contains a bare IP address. IPv4-mapped addresses
+use the IPv4 budget. Each IPv6 /64 shares one password sign-in network budget.
+
 ## Email configuration
 
 Set email-related values under `email` in `values.yaml`:
@@ -554,9 +560,8 @@ worker:
 
 ## Valkey
 
-Valkey is external to this chart (see [Not included](#not-included)). Any
-Redis-compatible server works: Valkey speaks the Redis protocol, so the URLs
-keep the `redis://` scheme. Point the Celery broker at `valkey.url`, and the
+Valkey is external to this chart (see [Not included](#not-included)).
+Valkey uses the Redis protocol and `redis://` URLs. Point the Celery broker at `valkey.url`, and the
 cache database (e.g. geocoding results — kept on a separate logical DB so
 cache keys never collide with Celery's broker) at `valkey.cacheUrl`:
 
@@ -566,8 +571,21 @@ valkey:
   cacheUrl: redis://valkey.example.svc.cluster.local:6379/1
 ```
 
-All backend replicas must share this cache for registration reservations and
-throttles; a process-local cache does not coordinate workers.
+Share one cache primary across backend replicas and keep their clocks and
+secret keys consistent. In addition to ordinary cache access and `EVAL` for
+registration, [password limits](../../docs/specs/2026-03-community-and-access.md#password-sign-in-limits)
+need multi-key `WATCH` and `MGET`, `UNWATCH`, `MULTI`, `SET` with expiry,
+`DEL` and `EXEC`. Check support in both the cache endpoint and its ACLs.
+
+During a rolling upgrade, old replicas enforce only the previous IP limit.
+New replicas start with an empty network history. If this overlap is
+unacceptable, pause sign-in traffic at the ingress until all old replicas drain.
+
+Verify a password sign-in after upgrading. Check logs for
+`Password sign-in rate limit unavailable` even on success, since cleanup can
+fail separately. Admission failures return HTTP 503. Restore cache access or
+roll back the application. Monitor cache evictions and `auth_login` rejections.
+Admins can identify private delays by the `password_throttled` audit reason.
 
 ### Upgrading from `redis.*`
 

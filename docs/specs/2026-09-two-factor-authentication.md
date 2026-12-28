@@ -53,8 +53,8 @@ phished a password most plausibly also has.
 ### Already shipped
 
 **Part 0 — `auth.*` audit events — is done** (PR #741, released in 1.15.0).
-`CustomTokenObtainPairView.post` records `auth.login` on success and `auth.login_failed` on
-every failure. This spec extends that namespace rather than establishing it.
+Completed password sign-ins record `auth.login`. Credential and validation failures
+record `auth.login_failed`. Network and submitted-name limits return 429 without a login event.
 
 ---
 
@@ -438,7 +438,7 @@ New scope in `accounts/throttling.py` and `DEFAULT_THROTTLE_RATES`:
 
 | Scope | Default | Keyed on | Purpose |
 |---|---|---|---|
-| `auth_mfa` | `10/hour` | The **user PK** from the challenge token | The per-account brake that `auth_login` (40/hour per IP) does not provide |
+| `auth_mfa` | `10/hour` | The **user PK** from the challenge token | Independent second-factor budget. A correct password clears the [submitted name and account delays](2026-03-community-and-access.md#password-sign-in-limits), even when it issues a new challenge. |
 | `auth_passkey` | `30/hour` | Source IP | Bounds assertion-verification cost |
 
 *Both scopes are overridable (`AUTH_MFA_THROTTLE_RATE`, `AUTH_PASSKEY_THROTTLE_RATE`). `auth_passkey` covers `begin` and `complete` together, so 30/hour is about fifteen sign-ins per IP. A challenge token that cannot be resolved falls back to per-IP keying.*
@@ -453,7 +453,7 @@ All `AuditActionCategory.AUTH`, `target_type = "accounts.User"`, `zev = None` (�
 | Action type | Status | Actor | Notes |
 |---|---|---|---|
 | `auth.login` | SUCCESS | the user | One per completed browser sign-in, with `metadata.method` and MFA details as applicable. See the [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail) |
-| `auth.login_failed` | FAILED | none | **Existing**, unchanged |
+| `auth.login_failed` | FAILED | none | [Admin-only audit](2026-05-audit-log-and-operational-traceability.md) records `metadata_json.reason = password_throttled` for a private password delay |
 | `auth.mfa.challenge_failed` | FAILED | none | The second step failed. `metadata.reason` ∈ `invalid_code` \| `replayed_code` \| `expired_challenge` \| `invalid_challenge` \| `mfa_key_missing` \| `mfa_key_invalid` \| `mfa_key_mismatch` (§4.5) |
 | `auth.mfa.enrolled` | SUCCESS | the user | `metadata.method` ∈ `totp` \| `passkey` |
 | `auth.mfa.removed` | SUCCESS | the user | Self-service removal |
@@ -762,7 +762,7 @@ user-facing text, per AGENTS.md.
 | `WEBAUTHN_RP_ID` or `WEBAUTHN_ORIGIN` missing/misconfigured | Medium — all passkey ceremonies fail opaquely | System check warns and the production configuration check rejects empty/development values; documented in the Helm values |
 | TOTP code replayed within its window | Medium | `last_used_step` written under a row lock (§4.1) |
 | Cloned authenticator | Medium | `sign_count` regression detection, audited as `DENIED` (§4.2) |
-| Audit log becomes an account-enumeration oracle | Medium | Failures are undifferentiated, exactly as `auth.login_failed` already is (PR #741) |
+| Audit log becomes an account-enumeration oracle | Medium | Public credential rejections are identical. Only admins can see the private delay reason (§5.6). |
 | Recovery codes treated as a password | Low | Hashed, single-use, ten per issue, regeneration invalidates the old set |
 | Users enrol then lose both factors | Medium | Admin reset (D3), audited |
 

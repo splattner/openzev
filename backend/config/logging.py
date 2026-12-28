@@ -50,6 +50,8 @@ class Event(StrEnum):
     CREDIT_MISSING = "Credit missing at task start"
     ZEV_MISSING = "Community missing at task start"
     AUDIT_FAILED = "Could not record audit event"
+    LOGIN_LIMIT_UNAVAILABLE = "Password sign-in rate limit unavailable"
+    LOGIN_ADDRESS_UNAVAILABLE = "Password sign-in using shared fallback network limit"
     ASSIGNMENT_GAPS = "Excluded readings in assignment gaps"
     MAGIC_LINK_FAILED = "Magic-link delivery failed"
     CHARTS_FAILED = "Public invoice charts failed"

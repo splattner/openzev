@@ -77,7 +77,10 @@ it.each([
 it('translates credential and registration failures ahead of the English detail', async () => {
     await i18n.changeLanguage('de')
     expect(formatApiError(failed({ code: 'invalid_credentials', detail: 'No active account.' })))
-        .toBe('Anmeldung fehlgeschlagen. Prüfen Sie Ihre E-Mail-Adresse und Ihr Passwort.')
+        .toBe('Anmeldung fehlgeschlagen. Prüfen Sie Ihre E-Mail-Adresse und Ihr Passwort. '
+            + 'Warten Sie nach mehreren Versuchen 30 Sekunden, bevor Sie es erneut versuchen.')
+    expect(formatApiError(failed({ code: 'login_unavailable', detail: 'Server error.' })))
+        .toBe('Die Anmeldung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.')
     expect(formatApiError(failed({ code: 'registration_unavailable', detail: 'Registration is unavailable.' })))
         .toBe('Die Registrierung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.')
 })

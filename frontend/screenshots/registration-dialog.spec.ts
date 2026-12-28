@@ -45,6 +45,44 @@ for (const enabled of [true, false]) {
   })
 }
 
+test('password limits preserve retry guidance and access to recovery', async ({ page }, testInfo) => {
+  const errors: string[] = []
+  const login = '/api/v1/auth/token/'
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error' && !message.location().url.endsWith(login)) errors.push(message.text())
+  })
+  await openLogin(page, false, errors)
+  await page.getByLabel('Email address', { exact: true }).fill('login@example.test')
+  const password = page.getByLabel('Password', { exact: true })
+  await password.fill('example-only')
+  const cases = [
+    {
+      status: 401, code: 'invalid_credentials',
+      message: 'Sign-in failed. Check your email address and password. After several attempts, wait 30 seconds before trying again.',
+    },
+    { status: 429, code: 'throttled', message: 'Too many requests. Try again in 16 s.' },
+    { status: 503, code: 'login_unavailable', message: 'Sign-in is temporarily unavailable. Try again later.' },
+  ]
+  for (const width of [1440, 400]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const { status, code, message } of cases) {
+      await page.route(login, route => route.fulfill({
+        status,
+        headers: status === 429 ? { 'Retry-After': '16' } : undefined,
+        json: { code, detail: 'Server error.', params: status === 429 ? { wait_seconds: 16 } : undefined },
+      }), { times: 1 })
+      await password.press('Enter')
+      await expect(page.getByRole('alert')).toHaveText(message)
+      await expect(password).toBeEditable()
+      await expect(page.getByRole('link', { name: 'Forgot your password?' })).toBeInViewport({ ratio: 1 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.screenshot({ path: testInfo.outputPath(`login-${status}-${width}.png`) })
+    }
+  }
+  expect(errors).toEqual([])
+})
+
 test('public registration retains a pending request across dismissal', async ({ page }, testInfo) => {
   const registrationPath = '/api/v1/auth/register/'
   const address = 'signup@example.test'

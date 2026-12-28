@@ -162,6 +162,7 @@ export const de = {
         throttledMinutes: 'Zu viele Anfragen. Versuchen Sie es in {{minutes}}\u00a0Min. erneut.',
         uploadTooLarge: 'Die Datei ist zu gross. Versuchen Sie es mit einer kleineren Datei.',
         auditExportLimit: 'Sie können höchstens {{limit}} Ereignisse exportieren. Verkürzen Sie den Zeitraum oder setzen Sie weitere Filter.',
+        loginUnavailable: 'Die Anmeldung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.',
         registrationUnavailable: 'Die Registrierung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.',
         emailInProgress: 'Diese Rechnung wird gerade per E-Mail gesendet. Warten Sie, bis das Ergebnis feststeht.',
         emailAttemptOutdated: 'Diese Rechnung wurde seither erneut per E-Mail gesendet. Prüfen Sie zuerst die neueste E-Mail.',
@@ -188,7 +189,7 @@ export const de = {
         email: 'E-Mail-Adresse',
         password: 'Passwort',
         submit: 'Anmelden',
-        invalid: 'Anmeldung fehlgeschlagen. Prüfen Sie Ihre E-Mail-Adresse und Ihr Passwort.',
+        invalid: 'Anmeldung fehlgeschlagen. Prüfen Sie Ihre E-Mail-Adresse und Ihr Passwort. Warten Sie nach mehreren Versuchen 30 Sekunden, bevor Sie es erneut versuchen.',
         adminSessionExpired: 'Ihre Admin-Sitzung ist abgelaufen. Melden Sie sich erneut an.',
         mfa: {
             title: 'Zwei-Faktor-Authentifizierung',

@@ -537,6 +537,10 @@ notification. The `recover_password` management command likewise wraps trusted
 recovery and `auth.password.recovered` auditing in one transaction; an audit failure
 rolls back its password, session and link/code retirement. Initial setup records the actual prior pending-change flag.
 MFA login events follow the [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
+A [private password delay](2026-03-community-and-access.md#password-sign-in-limits)
+adds `metadata_json.reason = password_throttled` to the instance-wide
+`auth.login_failed` event. Only admins can read it. The event retains the
+submitted identifier without adding an account ID or another sign-in name.
 Grant PATCH/DELETE, party-role changes, account deletion and participant account
 link/unlink keep the mutation and success audit in one transaction. Denied account
 deletion events are recorded after rollback. If authorization refresh discovers

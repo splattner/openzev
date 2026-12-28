@@ -27,7 +27,7 @@ These POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 
 | Path and view | Permission | Request | Coded errors |
 |---|---|---|---|
-| `token/` · `CustomTokenObtainPairView` | Empty permission classes | `password` and either `email` or `username` | 401 `invalid_credentials`, 429 `throttled` |
+| `token/` · `CustomTokenObtainPairView` | Empty permission classes | `password` and either `email` or `username` | 401 `invalid_credentials`, 429 `throttled`, 503 `login_unavailable` |
 | `token/mfa/` · `TokenMfaView` | `AllowAny` | `mfa_token`, `code` | 429 `throttled`, 503 `totp_unavailable` |
 | `me/mfa/totp/` · `TotpDeviceView` | `IsAuthenticated` | None | 503 `totp_not_configured` |
 | `me/mfa/totp/confirm/` · `TotpEnrolConfirmView` | `IsAuthenticated` | `code` | 503 `totp_setup_unavailable` |
@@ -42,7 +42,13 @@ Invoice routes are not in the OpenAPI contract yet.
 
 - `CustomTokenObtainPairSerializer` returns the same 401 body and
   `WWW-Authenticate: Bearer realm="api"` for all rejected credentials.
-  If an email has no unique match, run the password hasher once and reject it.
+  For a missing or ambiguous account or a private cross-alias delay, run the
+  password hasher once and reject it. Network and submitted-name delays
+  return 429. If the [password limits](2026-03-community-and-access.md#password-sign-in-limits)
+  cannot admit checks, `LoginUnavailable` returns 503 before verification.
+  The client translates `login_unavailable` with `apiErrors.loginUnavailable`.
+  Every `invalid_credentials` message gives the same advice to wait 30 seconds
+  after several attempts. It never signals whether a delay applies.
   Missing passwords, malformed email addresses and absent identifiers keep 400
   field lists under `password`, `email` and `non_field_errors` respectively.
 - On any endpoint, `api_exception_handler` delegates status, headers and rollback
@@ -140,4 +146,4 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `invoices/test_batch_actions.py` · `TestInvoiceRetryEmailAction` | `test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest` checks `email_attempt_outdated`. |
 | `api-errors.test.ts` (45 cases), `login-errors.test.ts` (17 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `notifications/test_metering_alerts.py` · `MeteringAlertTests` | `test_invalid_email_and_invalid_request_are_coded` checks the 400 code and schema. |
-| `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog. |
+| `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog, password 401, 429 and 503 messages with recovery access at 1440 and 400 pixels. |
