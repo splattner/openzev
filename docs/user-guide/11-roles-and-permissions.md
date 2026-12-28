@@ -372,10 +372,12 @@ participant access is unchanged.
 1. Sign in again if your access has changed. Set or change your password first
    if prompted. You have 15 minutes from sign-in to finish setup.
 2. Add a passkey or authenticator app and save your recovery codes offline.
-   If time runs out, sign in again. You must keep at least one factor.
-3. Sign out and sign in with a passkey, or use your password or external
+   If time runs out, sign in again. If you have yet to set a first password,
+   choose **Forgot your password?**. You must keep at least one factor.
+3. Sign in again with a passkey, or use your password or external
    provider followed by an authenticator or recovery code. Your provider's
-   own two-factor prompt can appear as well.
+   own two-factor prompt can appear as well. If you just configured your app,
+   wait for its next code.
 
 **Before upgrading**, test passkeys at the exact HTTPS address or configure
 `MFA_ENCRYPTION_KEYS` for authenticator apps. Check a second administrator
@@ -386,7 +388,10 @@ with time zone, for example `2027-01-15T09:00:00+01:00`. Until then single-facto
 access remains possible. Run `python manage.py privileged_mfa_status` after
 migration to check readiness. Enrol under **Account → Security**, sign in again
 with two factors and replace existing API keys, including read-only and MCP
-keys. At cutover, privileged accounts need keys created after two-factor
+keys. Replace analytics tokens for whole communities or other participants too.
+Under **Platform → Accounts → Users**, the setup filter includes privileged
+accounts even when the optional requirement for everyone is off.
+At cutover, privileged accounts need keys created after two-factor
 sign-in. The separate Django admin site closes. Use **Platform** in openZEV.
 
 ### Confirming your identity
@@ -436,7 +441,7 @@ openZEV code, even during a staged upgrade. An administrator can require an
 additional check at the provider.
 
 If you can remove your last factor, doing so deletes the recovery codes,
-signs you out everywhere and revokes API keys created after two-factor sign-in.
+signs you out everywhere and revokes API keys and analytics tokens created after two-factor sign-in.
 
 **Regenerate codes** under **Recovery codes** asks you to confirm first: your current codes stop
 working immediately, and the new ones are shown only once.
@@ -471,7 +476,8 @@ administrator: **Platform → Accounts → Users → More → Reset two-factor**
 and all recovery codes for that user, and is recorded in the audit log. An administrator can never see
 or recover your secrets, and cannot set up a factor on your behalf.
 
-Resetting factors ends sessions and revokes API keys issued after two-factor
+Administrators cannot reset their own factors. Resetting factors ends sessions
+and revokes API keys and analytics tokens issued after two-factor
 sign-in. If every administrator is locked out, an authorised server operator
 can verify the administrator's identity separately, record the approval and
 run `python manage.py recover_password USER --reset-mfa` for that active admin.

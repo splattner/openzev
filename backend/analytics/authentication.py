@@ -14,9 +14,11 @@ from rest_framework import exceptions
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 
 from accounts.api_keys import split_key, touch_last_used, verify_secret
+from accounts.privileged_mfa import enforcing
 from accounts.throttling import InstrumentedRateThrottle
 
 from .models import TOKEN_NAMESPACE, AnalyticsToken
+from .scope import needs_privileged_access
 
 
 def tokens_enabled() -> bool:
@@ -48,6 +50,9 @@ class AnalyticsTokenAuthentication(BaseAuthentication):
         if token is None or not verify_secret(secret, token.hashed_key) or not token.is_active:
             raise invalid
         if not tokens_enabled() or not token.created_by.is_active or token.created_by.must_change_password:
+            raise invalid
+        if (enforcing() and (not token.issued_with_mfa or token.created_by.must_change_password)
+                and needs_privileged_access(token)):
             raise invalid
 
         touch_last_used(token)

@@ -531,8 +531,10 @@ When a signed, unexpired impersonation refresh is rejected, record
 
 **Privileged access.** A restricted sign-in adds `privileged_setup` to `auth.login`.
 The authentication gate records `auth.mfa.privileged_required` (`DENIED`) with
-method, route name and next step. `auth.mfa.reset` reports counts of removed
-factors and revoked MFA-issued keys. Emergency operator recovery records that
+method, route name and next step. A failed audit write is logged separately
+and preserves the original 403. A key rejected during a lock wait retains
+the 401 response without a browser MFA denial event. `auth.mfa.reset` reports counts of removed
+factors, revoked MFA-issued API keys and analytics tokens. Emergency operator recovery records that
 event and `auth.password.recovered` with source `management_command`.
 
 Mixin-driven events (`AuditedUpdateMixin`, `AuditedCreateDestroyMixin` in

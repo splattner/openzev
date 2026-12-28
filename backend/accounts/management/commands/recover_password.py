@@ -13,6 +13,11 @@ from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 
 
+def check_reset_target(user):
+    if not user.is_active or not user.is_admin:
+        raise CommandError("Emergency MFA reset requires an active administrator.")
+
+
 class Command(BaseCommand):
     help = "Recover an account with an independent password and sign out existing sessions."
     independent = True
@@ -21,7 +26,7 @@ class Command(BaseCommand):
         parser.add_argument("username")
         parser.add_argument(
             "--reset-mfa", action="store_true",
-            help="Emergency recovery of a verified active administrator. Retire factors and MFA-issued API keys.",
+            help="Emergency recovery of a verified active administrator. Retire factors, MFA-issued API keys and analytics tokens.",
         )
 
     def handle(self, *args, **options):
@@ -29,26 +34,22 @@ class Command(BaseCommand):
             user = User.objects.get(username=options["username"])
         except User.DoesNotExist:
             raise CommandError("Unknown username.") from None
-        # Avoid prompting for an unusable replacement. Recheck under lock on save.
-        try:
-            validate_recovery_target(user, independent=self.independent)
-        except ValidationError as exc:
-            raise CommandError(" ".join(exc.messages)) from exc
+        if options["reset_mfa"]:
+            check_reset_target(user)
         password = getpass(f"New password for {user.username}: ")
         if not password or password != getpass("New password (again): "):
             raise CommandError("Passwords must be nonempty and match.")
         with transaction.atomic():
             user = recover_password(user, password)
             if options["reset_mfa"]:
-                if not user.is_active or not user.is_admin:
-                    raise CommandError("Emergency MFA reset requires an active administrator.")
+                check_reset_target(user)
                 removed, revoked = privileged_mfa.reset_factors(user)
                 record_audit_event(
                     action_category=AuditActionCategory.AUTH, action_type="auth.mfa.reset",
                     target_type="accounts.User", target=user, target_id=str(user.pk),
                     summary="Operator reset administrator MFA during emergency password recovery.",
                     source=AuditEventSource.MANAGEMENT_COMMAND,
-                    metadata={"removed": removed, "verified_keys_revoked": revoked},
+                    metadata={"removed": removed, **revoked},
                 )
                 transaction.on_commit(lambda: notifications.notify(user, "mfa_reset_by_admin"))
             record_audit_event(

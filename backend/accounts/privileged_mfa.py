@@ -6,10 +6,10 @@ from django.conf import settings
 from django.http import Http404
 from django.utils import timezone
 from django.utils.deprecation import MiddlewareMixin
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 
 from audit.models import AuditActionCategory, AuditEventStatus
-from audit.services import record_audit_event
+from audit.services import record_audit_event_best_effort
 from zev.access import viewable_zev_ids
 from zev.models import TeamMembership
 
@@ -45,7 +45,7 @@ def verified(token):
 def remember_write_proof(user, token):
     """Keep just the claims needed after a lock wait, never a reusable credential."""
     if isinstance(token, ApiKey):
-        user._mfa_write_proof = {"key_id": token.pk, MFA_VERIFIED_CLAIM: token.issued_with_mfa}
+        user._mfa_write_proof = {"key_id": token.pk}
         return
     user._mfa_write_proof = {
         MFA_VERIFIED_CLAIM: verified(token),
@@ -56,6 +56,16 @@ def remember_write_proof(user, token):
     }
 
 
+def check_key_access(key, user):
+    """Apply the same credential policy on authentication and after a lock wait."""
+    if not key or not key.is_active:
+        raise AuthenticationFailed("Invalid or expired API key.")
+    if not user.is_active:
+        raise AuthenticationFailed("User inactive or deleted.")
+    if enforcing() and (not key.issued_with_mfa or user.must_change_password) and privileged(user):
+        raise AuthenticationFailed("Invalid or expired API key.")
+
+
 def recheck_write(user):
     proof = getattr(user, "_mfa_write_proof", None)
     if proof is None:
@@ -63,15 +73,15 @@ def recheck_write(user):
     # Session and key revocation is immediate even during a staged rollout.
     if "key_id" in proof:
         key = ApiKey.objects.filter(pk=proof["key_id"], user=user).first()
-        if not key or not key.is_active:
-            raise PrivilegedMfaRequired(user, "sign_in")
-    else:
-        from .session_revocation import is_session_current
+        check_key_access(key, user)
+        return
 
-        if not is_session_current(proof, user):
-            raise PrivilegedMfaRequired(user, "sign_in")
-        if impersonator_of(proof):
-            return
+    from .session_revocation import is_session_current
+
+    if not is_session_current(proof, user):
+        raise AuthenticationFailed("This session has been signed out.", code="session_revoked")
+    if impersonator_of(proof):
+        return
     if enforcing() and (not verified(proof) or user.must_change_password) and privileged(user):
         raise PrivilegedMfaRequired(user, "sign_in")
 
@@ -91,11 +101,9 @@ def restriction(user, token):
         return "sign_in" if until is not None else None
     if type(until) is not int or timezone.now().timestamp() >= until or is_participant_link_session(token):
         return "sign_in"
-    if not mfa.has_any_factor(user):
-        return "enrol"
-    if user.must_change_password and (verified(token) or not user.has_usable_password()):
-        return "password"
-    return "sign_in"
+    if user.must_change_password:
+        return "password" if verified(token) or not mfa.has_any_factor(user) else "sign_in"
+    return "sign_in" if mfa.has_any_factor(user) else "enrol"
 
 
 # Public sign-in ceremonies verify their own proof. Nothing here grants a
@@ -104,7 +112,7 @@ PUBLIC = {
     "GET": {"oauth-providers-public", "registration-enabled", "privacy-notice"},
     "POST": {
         "token_obtain_pair", "token_refresh", "token-mfa", "logout",
-        "password-reset-request", "password-reset-confirm", "verify-email",
+        "password-reset-request", "password-reset-confirm", "verify-email", "email-change-confirm", "register",
         "passkey-authenticate-begin", "passkey-authenticate-complete",
         "oauth-login-initiate", "oauth-token-exchange", "stop-impersonation",
     },
@@ -154,7 +162,7 @@ class PrivilegedMfaRequired(PermissionDenied):
 
     def record_denial(self, request):
         match = getattr(request, "resolver_match", None)
-        record_audit_event(
+        record_audit_event_best_effort(
             request=request, user=self.actor, action_category=AuditActionCategory.AUTH,
             action_type="auth.mfa.privileged_required", status=AuditEventStatus.DENIED,
             target_type="accounts.User", target=self.actor, target_id=str(self.actor.pk),
@@ -164,7 +172,15 @@ class PrivilegedMfaRequired(PermissionDenied):
 
 
 def revoke_verified_keys(user):
-    return ApiKey.objects.filter(user=user, issued_with_mfa=True, revoked_at=None).update(revoked_at=timezone.now())
+    now = timezone.now()
+    return {
+        "verified_keys_revoked": ApiKey.objects.filter(
+            user=user, issued_with_mfa=True, revoked_at=None,
+        ).update(revoked_at=now),
+        "analytics_tokens_revoked": user.analytics_tokens.filter(
+            issued_with_mfa=True, revoked_at=None,
+        ).update(revoked_at=now),
+    }
 
 
 def reset_factors(user):

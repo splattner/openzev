@@ -521,10 +521,22 @@ class MfaPolicyTests(TestCase):
         self.assertEqual(resp.status_code, 200)
 
     def test_status_reports_no_requirement_by_default(self):
-        data = self.admin_client.get(MFA_STATUS_URL).data
+        client = APIClient()
+        auth(client, make_user("ordinary", UserRole.USER))
+        data = client.get(MFA_STATUS_URL).data
 
         self.assertFalse(data["required"])
         self.assertIsNone(data["grace_until"])
+
+    def test_privileged_accounts_see_the_earlier_cutover_during_rollout(self):
+        cutover = timezone.now() + timedelta(days=3)
+        with self.settings(PRIVILEGED_MFA_ENFORCE_AT=cutover):
+            for required in (False, True):
+                if required:
+                    self._set_policy(mfa_required=True, mfa_grace_period_days=14)
+                data = self.admin_client.get(MFA_STATUS_URL).data
+                self.assertTrue(data["required"])
+                self.assertEqual(data["grace_until"], cutover.isoformat())
 
     def test_grace_runs_from_the_later_of_account_creation_and_policy_change(self):
         # An admin whose account is years older than the policy must still get

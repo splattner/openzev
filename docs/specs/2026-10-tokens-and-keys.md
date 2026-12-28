@@ -65,6 +65,13 @@ console gets the same overview across users. Each credential keeps its own model
 | `admin` | same as above | every API key, analytics token, price feed token and push token, with owner |
 | API key, analytics token, price feed token, push token | `401`: only a session authenticates (`CookieJWTAuthentication` is the one authentication class), so a credential cannot enumerate credentials | same |
 
+Privileged accounts need a verified session to administer credentials.
+During the [MFA rollout](2026-09-two-factor-authentication.md#73b-privileged-access)
+replace API keys of privileged owners and analytics tokens with access beyond
+the creator's own live participation. An MFA reset or removal of the final
+factor revokes MFA-issued keys and analytics tokens. Price-only and supplementary
+push credentials retain their existing scope.
+
 **Analytics tokens are private to their creator.** `AnalyticsTokenViewSet.get_queryset` returns the caller's own
 non-revoked tokens, or all non-revoked tokens for an admin. The earlier rule that a ZEV manager sees and
 revokes tokens of their ZEV is removed: a participant's token is their own business, and a manager has no need

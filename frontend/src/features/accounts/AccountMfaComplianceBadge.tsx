@@ -10,6 +10,7 @@ export function AccountMfaComplianceBadge({ compliance }: { compliance: MfaCompl
 
     if (compliance === null || compliance.status === 'compliant') return null
 
+    if (!compliance.deadline) return <IssueText>{t('pages.accounts.mfa.requiredNow')}</IssueText>
     const deadline = formatShortDate(compliance.deadline, settings)
     return (
         <IssueText tone={compliance.status === 'overdue' ? 'error' : 'warning'}>

@@ -124,9 +124,8 @@ Fill in every value. The examples below assume the instance is reached at
 
 | Setting | Example | Notes |
 |---|---|---|
-| `SECRET_KEY` | *(generated, see below)* | Required for Django signatures |
-| `JWT_SIGNING_KEY` | *(generate separately)* | Required for access and refresh tokens. [Upgrade instructions](#signing-key-upgrades-and-rotation) |
-| `DJANGO_ADMIN_ENABLED` | `False` | Keeps Django's separate `/admin/` login disabled. Use the platform pages for normal administration; enable Django admin only behind a private network or ingress/nginx allowlist. |
+| `SECRET_KEY` | *(generated, see below)* | The backend refuses to start without it |
+| `DJANGO_ADMIN_ENABLED` | `False` | Keep it disabled during preparation. The separate Django site returns 404 once privileged MFA takes effect. Use the platform pages in openZEV. |
 | `API_DOCS_ENABLED` | `False` | Keeps Swagger UI and ReDoc off. Turning them on is **potentially unsafe**: both pages run the latest scripts from a public CDN, which could act as any signed-in user who opens them. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Bare hostname(s), comma-separated, no scheme or port |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Full public origin — set it even though CORS stays empty |
@@ -542,6 +541,8 @@ See [Creating the first admin account](#creating-the-first-admin-account) below.
 
 ### 6. Back up and update
 
+**Privileged accounts require two factors immediately by default.** Before deploying, [check the sign-in methods, recovery and credential rotation](11-roles-and-permissions.md#privileged-access). To stage the change, set the same fixed `PRIVILEGED_MFA_ENFORCE_AT` on every server before the first restart.
+
 Before upgrading, check [outbound proxy settings](#outbound-proxies) and
 retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back).
 If you use a shared HTTP cache, enable the [cache bypass rules](#4-put-https-in-front-of-it)
@@ -929,7 +930,7 @@ Then:
 1. Open the instance in the browser and sign in with that email address and
    password.
 2. Follow the setup prompt to register a passkey or authenticator app, save the
-   recovery codes securely, then sign out and sign in with two factors.
+   recovery codes securely, then sign in again with two factors.
    During a staged upgrade, start under **Account → Security**.
 3. Create the other people's accounts in **Platform → Accounts → Users**, or
    create a community and its first manager with the wizard in **Platform → ZEVs** —
@@ -1051,7 +1052,7 @@ To set up your own community, select **Create account** if
 If you received an invitation, open the emailed link and set your password.
 For [privileged access](11-roles-and-permissions.md#privileged-access), add a
 passkey or authenticator app when prompted, save your recovery codes, then sign
-out and sign in again. If the setup period ends before you set a password,
+in again. If the setup period ends before you set a password,
 use **Forgot your password?** to request a new link.
 
 When signing in or linking an account with an OAuth provider, complete the flow

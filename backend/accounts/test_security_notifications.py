@@ -223,7 +223,7 @@ class AdminActionNotificationTests(TestCase):
         self._give_target_a_totp()
         with self.captureOnCommitCallbacks(execute=True):
             self.assertEqual(sensitive(self.client, f"/api/v1/auth/users/{self.target.pk}/mfa/", method="delete").status_code, 200)
-            self.assertEqual(mail.outbox, [])
+            self.assertEqual(_subjects(), [])
         self.assertEqual(_subjects(), ["Two-factor authentication was reset on your openZEV account"])
         self.assertEqual(mail.outbox[0].to, ["nt_target@example.com"])
         self.assertIn("contact your administrator", mail.outbox[0].body)

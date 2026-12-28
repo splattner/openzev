@@ -168,7 +168,13 @@ class AdminUserSerializer(UserSerializer):
         """One entry per community the account relates to — its grant there and
         its participant rows — built from the stored relationships (#761), the
         same shape ``/auth/me`` returns (``zev.access.build_memberships``)."""
-        from zev.access import build_memberships, role_holdings_by_account, team_grants_by_account
+        from zev.access import build_memberships
+
+        grants, roles = self._authority(user)
+        return build_memberships(grants, user.participations.all(), roles=roles)
+
+    def _authority(self, user):
+        from zev.access import role_holdings_by_account, team_grants_by_account
 
         # Avoid per-account grant and role queries.
         roles = self.context.get("_role_holdings")
@@ -177,7 +183,7 @@ class AdminUserSerializer(UserSerializer):
         if "_team_grants" not in self.context:
             self.context["_team_grants"] = team_grants_by_account()
         grants = [*user.active_zev_grants, *self.context["_team_grants"].get(user.pk, ())]
-        return build_memberships(grants, user.participations.all(), roles=roles.get(user.pk, ()))
+        return grants, roles.get(user.pk, ())
 
     def get_mfa_methods(self, user):
         methods = []
@@ -192,8 +198,7 @@ class AdminUserSerializer(UserSerializer):
         return methods
 
     def get_mfa_compliance(self, user):
-        """Where this account stands against ``AppSettings.mfa_required``,
-        or ``None`` when the policy is off.
+        """Show either policy using the same active grants as the membership list.
 
         ``AppSettings`` is loaded once per request (cached on ``self``, the one
         child serializer instance a ``many=True`` list reuses for every row —
@@ -202,7 +207,11 @@ class AdminUserSerializer(UserSerializer):
         """
         if not hasattr(self, "_app_settings"):
             self._app_settings = AppSettings.load()
-        return mfa.compliance_status(user, app_settings=self._app_settings, has_factor=bool(self.get_mfa_methods(user)))
+        grants, roles = self._authority(user)
+        privileged = user.is_active and (user.is_admin or user.may_create_zev or user.is_team_admin or bool(grants or roles))
+        return mfa.compliance_status(
+            user, app_settings=self._app_settings, has_factor=bool(self.get_mfa_methods(user)), privileged=privileged,
+        )
 
     class Meta(UserSerializer.Meta):
         fields = UserSerializer.Meta.fields + ["memberships", "mfa_methods", "mfa_compliance", "last_login"]

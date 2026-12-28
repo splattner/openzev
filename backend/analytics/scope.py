@@ -38,6 +38,14 @@ def can_create_token(user, zev, participant=None) -> bool:
     return access.can_manage(user, zev)
 
 
+def needs_privileged_access(token: AnalyticsToken) -> bool:
+    """Only a live self-participation can be read without a privileged grant."""
+    return (
+        not token.participant_id or token.participant.user_id != token.created_by_id
+        or token.participant_id not in _own_participant_ids(token.created_by, token.zev)
+    )
+
+
 def token_is_still_valid(token: AnalyticsToken) -> bool:
     """The token's creator can still reach what it is scoped to."""
     return can_create_token(token.created_by, token.zev, token.participant)

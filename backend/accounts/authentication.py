@@ -215,6 +215,7 @@ MFA_ENROLMENT_EXEMPT_URL_NAMES: dict[str, frozenset[str] | None] = {
     "oauth-login-initiate": None,
     "oauth-token-exchange": None,
     "verify-email": None,
+    "register": None,
     "logout": None,
     # SelfUserSerializer keeps email, role and account status read-only.
     "me": None,

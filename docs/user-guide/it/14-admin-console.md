@@ -246,6 +246,8 @@ token e userinfo, anche per i fornitori privati.
 
 ### Sicurezza
 
+Il periodo di tolleranza generale non modifica i requisiti per l’[accesso con privilegi](11-roles-and-permissions.md#accesso-con-privilegi).
+
 In **Piattaforma → Impostazioni → Sicurezza** può rendere obbligatoria l’autenticazione a due
 fattori per tutti gli account e stabilire il periodo di tolleranza. Consulti [Ruoli e
 autorizzazioni → Autenticazione a due fattori obbligatoria per

@@ -153,7 +153,9 @@ or passkeys. The origin and promotion contract is defined in
 apply independently to sensitive reads and writes. After email verification,
 set the required password first. Enrol a first factor in the restricted session,
 then sign in again before creating a community. The OAuth callback rechecks
-the initiating session's proof for account linking.
+the initiating session's proof for account linking. If that proof is insufficient,
+the account page receives `oauth_error=privileged_mfa_required`. Creators
+already linked to a participant use Account to resume at `/?setup=community`.
 
 `AppSettings.mfa_required` is a single instance-wide switch (needs `MFA_ENCRYPTION_KEYS`).
 After `mfa_grace_period_days` it blocks unsafe methods for interactive sessions through
@@ -337,7 +339,8 @@ into the attacker's account.
 - Admins can reset a user's second factor (`DELETE /auth/users/<id>/mfa/`), which
   ends the user's sessions and revokes MFA-issued keys. Single-use recovery
   codes are issued with the first factor. Removing the last optional factor
-  also ends sessions and revokes those keys. The 204 response clears auth
+  also ends sessions and revokes those keys. Both paths revoke analytics tokens
+  issued with MFA too. The 204 response clears auth
   cookies and signals `X-OpenZEV-Session-Ended: true` to the browser.
 
 ### 5.10 Impersonation

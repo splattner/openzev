@@ -28,9 +28,16 @@ links carry no privileged proof.
 A new privileged account can set its required password and register a first
 factor during a short setup session. It must then sign in again. Block the
 separate password-only Django admin site. Keep automation possible by recording
-proof at API key creation, with no backfill. This trusts the key as a separate
-bearer credential until revoked or expired. An MFA reset revokes keys issued
-with that proof.
+proof at API key and analytics token creation, with no backfill. A credential
+is independent until revoked or expired. An MFA reset revokes credentials
+issued with that proof. Require analytics proof for whole communities and
+other participants. A person's own active participation retains its scope.
+
+Existing electricity price feeds expose only unit prices. Existing push
+tokens accept supplementary energy data outside billing (ADR 0030). Neither
+credential grants a session, billing access or management rights. Retain these
+narrow integrations, including community-held devices. Their administration
+by a privileged account still requires MFA.
 
 ## Consequences
 

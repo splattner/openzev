@@ -378,10 +378,12 @@ Teilnehmerkonten ändert sich nichts.
    zuerst ein neues Passwort fest. Ab Anmeldung haben Sie 15 Minuten Zeit.
 2. Fügen Sie einen Passkey oder eine Authenticator-App hinzu und sichern Sie die
    Wiederherstellungscodes offline. Nach Ablauf der Frist melden Sie sich erneut
-   an. Mindestens ein Faktor muss eingerichtet bleiben.
-3. Melden Sie sich ab und mit Passkey wieder an. Alternativ verwenden Sie Ihr
+   an. Fehlt das erste Passwort noch, wählen Sie **Passwort vergessen?**.
+   Mindestens ein Faktor muss eingerichtet bleiben.
+3. Melden Sie sich mit dem Passkey erneut an. Alternativ verwenden Sie Ihr
    Passwort oder einen externen Anbieter und danach einen App- oder
    Wiederherstellungscode. Auch der Anbieter kann einen zweiten Faktor verlangen.
+   Warten Sie nach dem Einrichten der App auf den nächsten Code.
 
 **Vor dem Upgrade** testen Sie Passkeys unter der genauen HTTPS-Adresse oder
 richten `MFA_ENCRYPTION_KEYS` für Authenticator-Apps ein. Prüfen Sie Anmeldung
@@ -393,6 +395,9 @@ Bis dahin bleibt die Anmeldung mit einem Faktor möglich. Prüfen Sie nach der
 Migration den Stand mit `python manage.py privileged_mfa_status`. Richten Sie
 unter **Konto → Sicherheit** zwei Faktoren ein, melden Sie sich damit erneut an
 und ersetzen Sie bisherige API-Schlüssel, auch für Lesezugriff und MCP.
+Ersetzen Sie auch Analyse-Tokens für ganze Gemeinschaften oder andere Teilnehmer.
+Unter **Plattform → Konten → Benutzer** zeigt der Zwei-Faktor-Filter auch
+Konten mit erweiterten Rechten, wenn die allgemeine Pflicht deaktiviert ist.
 Ab dem Stichtag benötigen Konten mit erweiterten Rechten Schlüssel aus einer
 Anmeldung mit zwei Faktoren. Die separate Django-Administration wird gesperrt.
 Nutzen Sie **Plattform** in openZEV.
@@ -453,7 +458,7 @@ Umstellung. Ein Administrator kann zusätzlich eine Prüfung beim Anbieter verla
 
 Falls Sie den letzten Faktor entfernen dürfen, werden dadurch die
 Wiederherstellungscodes gelöscht, alle Sitzungen beendet und die nach einer
-Zwei-Faktor-Anmeldung erstellten API-Schlüssel widerrufen.
+Zwei-Faktor-Anmeldung erstellten API-Schlüssel und Analyse-Tokens widerrufen.
 
 **Codes neu generieren** unter **Wiederherstellungscodes** bittet zuerst um Bestätigung: Ihre
 bisherigen Codes werden sofort ungültig, und die neuen werden nur einmal angezeigt.
@@ -492,7 +497,8 @@ Mehr → Zwei-Faktor zurücksetzen** entfernt alle Passkeys, die Authenticator-A
 Wiederherstellungscodes und protokolliert dies im Audit-Log. Ein Administrator kann Ihre Geheimnisse
 nie sehen oder wiederherstellen und keinen Faktor in Ihrem Namen einrichten.
 
-Das Zurücksetzen beendet Sitzungen und widerruft API-Schlüssel, die nach
+Administratoren können die eigenen Faktoren nicht selbst zurücksetzen.
+Das Zurücksetzen beendet Sitzungen und widerruft API-Schlüssel und Analyse-Tokens, die nach
 Zwei-Faktor-Anmeldung erstellt wurden. Sind alle Administratoren ausgesperrt,
 kann der autorisierte Serverbetreiber die Identität separat prüfen, die Freigabe
 dokumentieren und für ein aktives Administratorkonto

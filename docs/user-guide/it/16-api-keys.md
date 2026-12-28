@@ -217,7 +217,7 @@ chiave. Anche dopo la revoca può risalire alle azioni eseguite con quella chiav
 | `403 This API key is read-only.` | La chiave è di sola lettura e la richiesta è diversa da `GET`/`HEAD`/`OPTIONS`. Crei una nuova chiave senza selezionare l’opzione di sola lettura. |
 | `403 This endpoint cannot be used with an API key.` | Consulti [Endpoint inaccessibili con una chiave](#endpoint-inaccessibili-con-una-chiave). |
 | `429 Request was throttled.` | Ha superato il limite orario della chiave o, per gli eventi di audit, il limite al minuto dell’account. Attenda il tempo indicato da `Retry-After` o riduca la frequenza delle richieste dello script. |
-| `401` su una chiave che ha funzionato ieri | Controlli la scadenza nell’elenco delle chiavi; una chiave scaduta viene rifiutata esattamente come una revocata. |
+| `401` su una chiave che ha funzionato ieri | Controlli la scadenza. Se i diritti o i requisiti di accesso sono cambiati, acceda con due fattori, sostituisca le chiavi contrassegnate e aggiorni lo script. |
 
 ## Indicazioni di sicurezza
 

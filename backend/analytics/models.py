@@ -41,6 +41,7 @@ class AnalyticsToken(models.Model):
     # Stored in clear: it identifies the token, it is not a secret.
     prefix = models.CharField(max_length=16, unique=True, db_index=True)
     hashed_key = models.CharField(max_length=64)
+    issued_with_mfa = models.BooleanField(default=False, db_default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField(null=True, blank=True)
     last_used_at = models.DateTimeField(null=True, blank=True)

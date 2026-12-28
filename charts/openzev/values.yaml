@@ -38,8 +38,8 @@ jwtSigningKey:
 
 # Fernet key(s) that encrypt two-factor (TOTP) secrets at rest, comma-separated
 # newest-first so a key can be rotated without invalidating enrolments. Kept
-# separate from secretKey on purpose (ADR 0021). Empty means two-factor
-# enrolment is refused until a key is set. Generate one with:
+# separate from secretKey on purpose (ADR 0021). Without this key, test
+# passkeys before enforcing privileged MFA. Generate a key with:
 #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 mfaEncryptionKeys:
   value: ""
@@ -111,6 +111,9 @@ backend:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # Privileged MFA starts immediately, including upgrades. Optional fixed
+  # cutover via extraEnv.PRIVILEGED_MFA_ENFORCE_AT (ISO 8601 with offset).
+  # See the README for preflight and privileged key/token rotation.
   extraEnv: {}
   # Comma-separated list for Django ALLOWED_HOSTS.
   # Example: "openzev.example.com,openzev.local"

@@ -217,7 +217,7 @@ Ein Widerruf erhält den Eintrag, sodass vergangene Aktionen nachvollziehbar ble
 | `403 This API key is read-only.` | Der Schlüssel wurde schreibgeschützt erstellt und die Anfrage ist kein `GET`/`HEAD`/`OPTIONS`. Erstellen Sie einen neuen Schlüssel ohne diese Option. |
 | `403 This endpoint cannot be used with an API key.` | Siehe [Für Schlüssel gesperrte Endpunkte](#für-schlüssel-gesperrte-endpunkte). |
 | `429 Request was throttled.` | Über dem Stundenlimit. Auf `Retry-After` warten oder das Skript verlangsamen. |
-| `401` bei einem Schlüssel, der gestern funktionierte | Ablaufdatum in der Schlüsselliste prüfen; ein abgelaufener Schlüssel wird wie ein widerrufener abgelehnt. |
+| `401` bei einem Schlüssel, der gestern funktionierte | Prüfen Sie das Ablaufdatum. Melden Sie sich nach einer Rechteänderung oder der Einführung der Zwei-Faktor-Pflicht mit zwei Faktoren an. Ersetzen Sie entsprechend markierte Schlüssel und aktualisieren Sie Ihr Skript. |
 
 ## Sicherheitshinweise
 

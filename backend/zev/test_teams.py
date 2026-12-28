@@ -10,8 +10,8 @@ from django.test import RequestFactory, TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.api_keys import generate_key
 from accounts.models import ApiKey, User, UserRole
+from analytics.models import AnalyticsToken
 from analytics.testing import enable_tokens
 from audit.middleware import AuditRequestContextMiddleware
 from audit.models import AuditEvent
@@ -255,11 +255,14 @@ class TeamTests(TestCase):
             team=self.team, zev=self.zev, role="viewer", valid_from=self.today, valid_to=self.today,
         )
         with patch("zev.access._today", return_value=self.today) as today:
-            def issue_after_midnight(namespace):
-                today.return_value = self.today + timedelta(days=1)
-                return generate_key(namespace)
+            # Cross midnight after authorization, before the audit event.
+            create_token = AnalyticsToken.objects.create
 
-            with patch("analytics.views.generate_key", side_effect=issue_after_midnight):
+            def issue_after_midnight(**fields):
+                today.return_value = self.today + timedelta(days=1)
+                return create_token(**fields)
+
+            with patch.object(AnalyticsToken.objects, "create", side_effect=issue_after_midnight):
                 response = self.lead_api.post("/api/v1/analytics/tokens/", {"name": "Energy", "zev": str(self.zev.pk)})
 
             self.assertEqual(response.status_code, 201)

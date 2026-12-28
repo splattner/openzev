@@ -15,6 +15,7 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import Literal
 
+from django.conf import settings
 from django.core import signing
 from django.db import transaction
 from django.utils import timezone
@@ -103,15 +104,14 @@ def resolve_challenge(token: object, *, lock: bool = False) -> MfaChallenge:
         if lock:
             # Recheck expiry after waiting for the user lock.
             payload = _challenge_payload(token)
-        if payload.get("method") in (None, "password") and not payload.get("password_recovery"):
-            # A legacy challenge has no signed password state. Only accept
-            # one for a settled ordinary account, never for privileged login.
-            if "must_change_password" not in payload:
-                from .privileged_mfa import privileged
+        if "must_change_password" in payload:
+            if payload["must_change_password"] is not user.must_change_password:
+                raise MfaChallengeError("invalid_challenge")
+        elif payload.get("method") in (None, "password") and not payload.get("password_recovery"):
+            # Legacy password challenges are safe only for settled ordinary accounts.
+            from .privileged_mfa import privileged
 
-                if user.must_change_password or privileged(user):
-                    raise MfaChallengeError("invalid_challenge")
-            elif payload["must_change_password"] is not user.must_change_password:
+            if user.must_change_password or privileged(user):
                 raise MfaChallengeError("invalid_challenge")
         if payload["sv"] != user.session_version:
             raise MfaChallengeError("invalid_challenge")
@@ -175,24 +175,27 @@ def grace_deadline(user: User, *, app_settings: AppSettings | None = None):
     return since + timedelta(days=app_settings.mfa_grace_period_days)
 
 
-def compliance_status(user: User, *, app_settings: AppSettings, has_factor: bool) -> dict | None:
-    """Where ``user`` stands against the MFA policy, for the admin accounts
-    list — ``None`` when the policy is off.
+def compliance_status(user: User, *, app_settings: AppSettings, has_factor: bool, privileged=False) -> dict | None:
+    """Project the earliest applicable deadline without per-account queries.
 
-    ``has_factor`` is passed in rather than recomputed with ``has_any_factor``:
-    the caller (``AdminUserSerializer``) already has it from prefetched
-    relations, and this function must not query.
+    The optional enrolment write gate uses just the instance policy. The two
+    status views include privileged access, whose authentication gate runs
+    independently and may be immediate (no scheduled deadline).
     """
     deadline = grace_deadline(user, app_settings=app_settings)
-    if deadline is None:
+    if privileged:
+        cutover = settings.PRIVILEGED_MFA_ENFORCE_AT
+        if cutover is None or deadline is None or cutover < deadline:
+            deadline = cutover
+    elif deadline is None:
         return None
     if has_factor:
         compliance = "compliant"
-    elif timezone.now() < deadline:
+    elif deadline is not None and timezone.now() < deadline:
         compliance = "grace"
     else:
         compliance = "overdue"
-    return {"status": compliance, "deadline": deadline.isoformat()}
+    return {"status": compliance, "deadline": deadline.isoformat() if deadline else None}
 
 
 def removal_blocked(user: User, *, leaving: int) -> bool:
@@ -205,7 +208,7 @@ def removal_blocked(user: User, *, leaving: int) -> bool:
     from . import privileged_mfa
 
     return leaving == 0 and (
-        AppSettings.load().mfa_required or (privileged_mfa.enforcing() and privileged_mfa.privileged(user))
+        AppSettings.load().mfa_required or privileged_mfa.privileged(user)
     )
 
 

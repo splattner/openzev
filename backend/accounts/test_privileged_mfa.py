@@ -348,7 +348,8 @@ class PrivilegedMfaTests(TestCase):
                 ):
                     response = client.get(f"/api/v1/exports/jobs/{job.pk}/download/")
                     lock.assert_called_once()
-                    self.assert_gated(response)
+                    self.assertEqual(response.status_code, 401)
+                    self.assertFalse(AuditEvent.objects.filter(action_type="auth.mfa.privileged_required").exists())
                     opened.assert_not_called()
                     self.assertFalse(AuditEvent.objects.filter(action_type="participant_data_export.downloaded").exists())
 
@@ -515,8 +516,47 @@ class PrivilegedMfaTests(TestCase):
                 self.settings(PRIVILEGED_MFA_ENFORCE_AT=at),
                 patch("zev.access.refresh_write_access", side_effect=after_revocation),
             ):
-                self.assert_gated(self.client.post(url, {"email": "another@example.com"}, format="json"))
+                response = self.client.post(url, {"email": "another@example.com"}, format="json")
+                self.assertEqual(response.status_code, 401)
                 self.assertFalse(User.objects.filter(email="another@example.com").exists())
+
+    def test_restricted_cookie_preserves_public_registration_and_email_confirmation(self):
+        FeatureFlag.objects.update_or_create(
+            name=FeatureFlag.ZEV_SELF_REGISTRATION_ENABLED, defaults={"enabled": True, "follows_default": False},
+        )
+        login(self.client, self.admin)
+        for endpoint in ("register/", "confirm-email-change/"):
+            self.assertEqual(self.client.post(BASE + endpoint, {}, format="json").status_code, 400)
+        self.assert_gated(self.client.get(USERS))
+
+    def test_administrator_cannot_reset_own_factors(self):
+        login(self.client, self.admin)
+        codes = enrol(self.client)
+        finish(self.client, login(self.client, self.admin), codes[0])
+        self.assertEqual(self.client.delete(USERS + f"{self.admin.pk}/mfa/").status_code, 400)
+        self.assertTrue(mfa.has_any_factor(self.admin))
+        self.assertEqual(self.client.get(USERS).status_code, 200)
+
+    def test_admin_writes_recheck_after_target_lock_and_audit_cutover_once(self):
+        target = make_user("other")
+        url = USERS + f"{target.pk}/"
+        reload_actor = access.refresh_write_access
+
+        def after_cutover(actor):
+            with self.settings(PRIVILEGED_MFA_ENFORCE_AT=None):
+                reload_actor(actor)
+
+        with self.settings(PRIVILEGED_MFA_ENFORCE_AT=timezone.now() + timedelta(hours=1)):
+            login(self.client, self.admin)
+            with patch("zev.access.refresh_write_access", side_effect=after_cutover):
+                self.assert_gated(self.client.patch(url, {"is_active": False}, format="json"))
+                self.assert_gated(self.client.delete(url + "mfa/"))
+                self.assert_gated(self.client.delete(url))
+        target.refresh_from_db()
+        self.assertTrue(target.is_active)
+        self.assertEqual(target.session_version, 0)
+        self.assertEqual(AuditEvent.objects.filter(action_type="auth.mfa.privileged_required").count(), 3)
+        self.assertFalse(AuditEvent.objects.filter(action_type__in=["user.delete", "auth.mfa.reset"]).exists())
 
     def test_preflight_counts_unreadable_devices_and_keys_without_identifiers(self):
         login(self.client, self.admin)

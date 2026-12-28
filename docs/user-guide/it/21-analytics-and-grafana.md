@@ -94,6 +94,11 @@ Aggiunga `&format=csv` per ottenere un file CSV da aprire ad esempio in un fogli
 
 ## Token di analisi
 
+Quando entra in vigore l’obbligo per gli account con privilegi, acceda con due fattori e sostituisca
+i token per un’intera comunità o altri partecipanti anche nel pannello collegato. Il token per la propria
+partecipazione attiva continua a funzionare. La reimpostazione dei fattori revoca i token di analisi
+emessi dopo l’accesso con due fattori.
+
 Una chiave API conferisce i diritti dell’intero account. Per uno strumento che deve solo tracciare
 grafici crei un **token di analisi**. Consente l’accesso in lettura unicamente a questo endpoint per
 un RCP o un singolo partecipante. Ha una scadenza e può essere revocato singolarmente.

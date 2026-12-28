@@ -119,9 +119,8 @@ sull’interfaccia di loopback (`127.0.0.1:8080`) per un proxy TLS sullo stesso 
 
 | Impostazione | Esempio | Note |
 |---|---|---|
-| `SECRET_KEY` | *(da generare, si veda sotto)* | Necessaria per le firme di Django |
-| `JWT_SIGNING_KEY` | *(da generare separatamente)* | Necessaria per i token di accesso e di rinnovo. [Istruzioni per l’aggiornamento](#rotazione-delle-chiavi-di-firma) |
-| `DJANGO_ADMIN_ENABLED` | `False` | Disattiva l’accesso separato a Django tramite `/admin/`. Per l’amministrazione ordinaria usi le pagine della piattaforma. Abiliti l’amministrazione Django solo in una rete privata o limitando gli accessi con un elenco di indirizzi autorizzati in ingress/nginx. |
+| `SECRET_KEY` | *(da generare, si veda sotto)* | Senza questa chiave il backend non si avvia |
+| `DJANGO_ADMIN_ENABLED` | `False` | Lasci disattivata l’amministrazione separata di Django. Quando entra in vigore l’obbligo per gli account con privilegi, `/admin/` restituisce 404. Usi le pagine della piattaforma. |
 | `API_DOCS_ENABLED` | `False` | Disattiva Swagger UI e ReDoc. Attivarli **può comportare rischi**. Entrambe le pagine eseguono l’ultima versione di script provenienti da una CDN pubblica. Questi script potrebbero agire a nome dell’utente autenticato che apre la pagina. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Nomi host separati da virgole, senza protocollo né porta |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Origine pubblica completa. La imposti anche se CORS rimane vuoto |
@@ -136,6 +135,7 @@ sull’interfaccia di loopback (`127.0.0.1:8080`) per un proxy TLS sullo stesso 
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Origine completa per le passkey |
 | `CREDENTIAL_ENCRYPTION_KEYS` | *(da generare separatamente)* | Prima di aggiornare, configuri questa chiave per OAuth, i link di invito e i codici QR delle fatture. |
 | `MFA_ENCRYPTION_KEYS` | *(da generare, si veda sotto)* | Cifra i segreti dell’autenticazione a due fattori. Senza questa impostazione nessuno può registrare un’app di autenticazione |
+| `PRIVILEGED_MFA_ENFORCE_AT` | *(vuoto per applicare subito la regola)* | Data e ora con fuso orario per un’introduzione graduale. Consulti [Accesso con privilegi](11-roles-and-permissions.md#accesso-con-privilegi) prima di aggiornare. |
 | `BACKUP_ENCRYPTION_KEYS` | *(da generare, si veda sotto)* | Cifra gli archivi di backup. In produzione, senza chiave openZEV crea backup solo se ha autorizzato esplicitamente i backup non cifrati con `BACKUP_REQUIRE_ENCRYPTION=False`. Consulti [Backup](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(facoltativa, una chiave Fernet come per `MFA_ENCRYPTION_KEYS`)* | Cifra le chiavi API inserite dai partecipanti per collegare Solar Manager. Attiva anche la funzione [Dati energetici personali](20-energy-data.md), che un amministratore può comunque disattivare. Senza questa chiave funzionano solo le fonti push e i file. |
 
@@ -539,6 +539,8 @@ amministratore](#creazione-del-primo-account-amministratore).
 
 ### 6. Eseguire il backup e aggiornare
 
+**Per gli account con privilegi sono richiesti subito due fattori per impostazione predefinita.** Prima di aggiornare, [verifichi l’accesso, il recupero e la sostituzione delle chiavi](11-roles-and-permissions.md#accesso-con-privilegi). Per introdurre la regola gradualmente, imposti lo stesso valore fisso di `PRIVILEGED_MFA_ENFORCE_AT` su ogni server prima del primo riavvio.
+
 Prima di eseguire l’aggiornamento, verifichi le [impostazioni del proxy in
 uscita](#proxy-per-le-connessioni-in-uscita) e conservi un [backup verificato per tornare alla
 versione precedente](18-backups.md#aggiornamento-e-ritorno-alla-versione-precedente).
@@ -929,8 +931,9 @@ docker compose exec -e DJANGO_SUPERUSER_PASSWORD app \
 Dopo la creazione dell’account proceda come segue.
 
 1. Apra l’istanza nel browser e acceda con l’indirizzo e-mail e la password appena inseriti.
-2. In **Account → Sicurezza**, attivi l’autenticazione a due fattori o aggiunga una passkey per
-   l’account amministratore.
+2. Quando richiesto, registri una passkey o un’app di autenticazione, conservi i codici di
+   recupero e acceda di nuovo con due fattori. Durante la fase di transizione inizi da
+   **Account → Sicurezza**.
 3. Crei gli altri account in **Piattaforma → Account → Utenti** oppure crei una comunità e il suo
    primo gestore con la procedura guidata in **Piattaforma → Panoramica → RCP** (si veda
    [Amministrazione della piattaforma](14-admin-console.md)).
@@ -941,8 +944,9 @@ Dopo la creazione dell’account proceda come segue.
    d’ambiente](14-admin-console.md#precedenza-delle-variabili-dambiente)
    `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` e ricrei i container.
 
-Usi di nuovo `createsuperuser` se deve creare un altro amministratore e non riesce ad accedere, ad
-esempio perché l’unico account amministratore è bloccato.
+Prima di aprire l’accesso verifichi che un secondo amministratore possa accedere.
+Se ha perso le credenziali segua la [procedura di recupero](11-roles-and-permissions.md#accesso-bloccato).
+La configurazione vale anche per gli account demo con privilegi.
 
 ## Account demo
 
@@ -1053,17 +1057,9 @@ all’account o alla comunità. Può anche selezionare **Esci**. Se la password 
 
 Per configurare la sua comunità selezioni **Crea account**, se la [registrazione
 autonoma](02-zev-setup.md#opzione-a-registrazione-autonoma) è abilitata. Se ha ricevuto un invito,
-apra il link nell’e-mail, completi l’eventuale autenticazione a due fattori e imposti la password.
-
-Se il controllo di sicurezza non riesce durante l’accesso tramite link
-e vede la richiesta del codice,
-riprovi da lì. Altrimenti riapra il link originale dell’e-mail nello stesso
-browser. Se il problema persiste, chieda al gestore di verificare l’origine
-configurata per il frontend.
-
-Dopo l’accesso, **Riprova** ricarica solo l’account. Il link o il codice
-potrebbero essere già stati usati. Se **Verifica disconnessione** riapre
-l’account, si disconnetta di nuovo prima di lasciare il dispositivo.
+apra il link nell’e-mail e imposti la password. Per l’[accesso con privilegi](11-roles-and-permissions.md#accesso-con-privilegi)
+registri una passkey o un’app di autenticazione, salvi i codici di recupero e acceda di nuovo.
+Se il tempo scade prima di impostare la password, selezioni **Password dimenticata?**.
 
 Quando accede o collega un account tramite OAuth, completi l’operazione nello stesso browser,
 un tentativo alla volta. Se avvia un secondo tentativo di accesso o di collegamento in un’altra

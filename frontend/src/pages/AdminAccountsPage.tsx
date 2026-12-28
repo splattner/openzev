@@ -140,6 +140,7 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
         mutationFn: (userId: number) => resetUserMfa(userId),
         onSuccess: () => {
             pushToast(t('pages.accounts.feedback.resetMfaSuccess'), 'success')
+            void queryClient.invalidateQueries({ queryKey: queryKeys.auth.allCredentialsRoot })
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.users() })
         },
         onError: onAuthError((error) => pushToast(formatApiError(error, t('pages.accounts.feedback.resetMfaFailed')), 'error')),
@@ -388,13 +389,13 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
                                             onClick: () => confirmImpersonate(account),
                                         }]
                                         : []),
-                                    {
+                                    ...(isSelf ? [] : [{
                                         key: 'reset-mfa',
                                         label: t('pages.accounts.resetMfa'),
                                         icon: <FontAwesomeIcon icon={faShieldHalved} fixedWidth />,
                                         disabled: resetMfaMutation.isPending || dialogLoading,
                                         onClick: () => confirmResetMfa(account),
-                                    },
+                                    }]),
                                     {
                                         key: 'view-activity',
                                         label: t('pages.accounts.viewActivity'),
