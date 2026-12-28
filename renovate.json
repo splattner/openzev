@@ -13,7 +13,21 @@
     "dependencies"
   ],
   "timezone": "Europe/Zurich",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track the isolated promtool image in the CI shell step.",
+      "managerFilePatterns": [".github/workflows/pr-quality.yml"],
+      "matchStrings": ["(?<depName>prom/prometheus):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
+    {
+      "matchDepNames": ["prom/prometheus"],
+      "matchFileNames": [".github/workflows/pr-quality.yml"],
+      "automerge": false
+    },
     {
       "matchManagers": ["github-actions"],
       "groupName": "github-actions",
