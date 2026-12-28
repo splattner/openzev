@@ -92,6 +92,10 @@ describe('DocumentsPage', () => {
         expect(rows[0]).toContain('House rules')
         expect(rows[1]).toContain('Statement 2025')
         expect(rows[1]).toContain('inbox.standing.superseded')
+        for (const title of ['.doc-wide tbody td:first-child', '.doc-card-head strong']) {
+            const icons = page.container.querySelectorAll(`${title} svg[aria-hidden="true"]`)
+            expect(Array.from(icons, icon => icon.getAttribute('data-icon'))).toEqual(['file-lines', 'file-signature'])
+        }
         expect(page.container.textContent).not.toContain('Someone else')
         page.unmount()
     })

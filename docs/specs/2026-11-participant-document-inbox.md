@@ -334,6 +334,9 @@ The [participant retention workflow](2026-12-participant-retention.md) implement
 - Show a skeleton during initial loading, an offline notice for a paused
   initial request and a retry action for errors. Keep loaded rows visible
   after a failed refresh.
+- In both lists, desktop rows and phone cards show the document type icon
+  beside the title for quick scanning. Hide the icon from assistive technology
+  (`aria-hidden="true"`) because the title or caption names the type.
 - Both lists use `documentCaption` on desktop and mobile. Use the period
   start year, falling back to delivery year. Omit the caption for a matching
   generated statement or tax overview title (case insensitive) or a matching

@@ -275,6 +275,10 @@ describe('Outbox table', () => {
             'Anna', expect.stringContaining('Ben'),
         ])
         expect(rows[1].textContent).toContain('Anna')
+        for (const title of ['.doc-wide tbody td:first-child', '.doc-card-head strong']) {
+            const icons = page.container.querySelectorAll(`${title} svg[aria-hidden="true"]`)
+            expect(Array.from(icons, icon => icon.getAttribute('data-icon'))).toEqual(['file-lines', 'file-invoice'])
+        }
         page.unmount()
     })
 

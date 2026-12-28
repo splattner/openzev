@@ -75,7 +75,7 @@ an explanation. Aliases share the destination's entry.
 | Invoices | Manager, viewer | 5, 7. Approve, send and settle have distinct consequences. Keep action names and a step key on desktop, with words on narrow cards. |
 | Invoice detail | Admin | 3, 12. Fold long calculation histories and repeat identity before confirmation to avoid acting on the wrong invoice. |
 | Billing emails | Manager | 5, 7. Explain failures for visible deliveries only. Label retries because they can send mail. Attempt logs are secondary history (3). |
-| Delivered documents and personal inbox | Manager, participant | 5, 7, 12. Show the type and year in text only where the title leaves them out. The current inbox and outbox supersede the original icon exception. See the [document inbox](2026-11-participant-document-inbox.md). |
+| Delivered documents and personal inbox | Manager, participant | 5, 7, 12. Keep document icons as a rule 7 exception to help readers scan mixed lists. The type and year remain visible because similar icons and document numbers can be ambiguous. Explain review and overdue symbols. **Download** distinguishes retrieval from issuing or notifying. |
 | Reports | Manager, participant | 5. Name report actions because outputs serve different recipients. |
 | Feasibility and price progression | Manager | 2, 3, 7. Filters precede results. Keep units and chart keys in view. Detailed assumptions can fold because they support the calculation. |
 

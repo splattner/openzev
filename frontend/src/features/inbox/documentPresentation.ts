@@ -1,3 +1,13 @@
+import {
+  faFileContract,
+  faFileInvoice,
+  faFileLines,
+  faFileSignature,
+  faReceipt,
+  faTags,
+  faChartPie,
+  type IconDefinition,
+} from '@fortawesome/free-solid-svg-icons'
 import type { DeliveredDocument, DocumentKind } from '../../types/api'
 
 export const DOCUMENT_KINDS: readonly DocumentKind[] = [
@@ -9,6 +19,16 @@ export const DOCUMENT_KINDS: readonly DocumentKind[] = [
   'contract',
   'operator',
 ]
+
+export const KIND_ICON: Record<DocumentKind, IconDefinition> = {
+  invoice: faFileInvoice,
+  contract: faFileContract,
+  credit_note: faReceipt,
+  annual_statement: faFileSignature,
+  financial_summary: faChartPie,
+  tariff_overview: faTags,
+  operator: faFileLines,
+}
 
 /** What a row says about its own standing; a document is never deleted, only marked. */
 export type DocumentStanding = 'withdrawn' | 'cancelled' | 'superseded' | null

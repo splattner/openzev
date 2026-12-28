@@ -23,7 +23,7 @@ import { useManagedZev } from '../../lib/managedZev'
 import { useToast } from '../../lib/toast'
 import type { DeliveredDocument, DocumentKind } from '../../types/api'
 import { participantLabel, type Recipients } from './AudienceFields'
-import { DOCUMENT_KINDS, documentCaption, documentStanding, groupOutbox, type OutboxEntry } from './documentPresentation'
+import { DOCUMENT_KINDS, documentCaption, documentStanding, groupOutbox, KIND_ICON, type OutboxEntry } from './documentPresentation'
 import { StandingBadge, useDownloadDocument } from './DocumentsList'
 import { IssueReportsDialog, issueYears } from './IssueReportsDialog'
 import { UploadDocumentDialog } from './UploadDocumentDialog'
@@ -278,6 +278,7 @@ export function Outbox() {
                   return (
                     <tr key={entry.key}>
                       <td>
+                        <FontAwesomeIcon icon={KIND_ICON[document.kind]} fixedWidth aria-hidden="true" />{' '}
                         {document.title}
                         {caption && <small className="muted doc-note">{caption}</small>}
                       </td>
@@ -308,7 +309,7 @@ export function Outbox() {
               return (
                 <li key={entry.key} className="doc-card">
                   <div className="doc-card-head">
-                    <strong>{document.title}</strong>
+                    <strong><FontAwesomeIcon icon={KIND_ICON[document.kind]} fixedWidth aria-hidden="true" /> {document.title}</strong>
                     <span>{statusBadges(entry)}</span>
                   </div>
                   <div className="doc-participant-cell">{participantCell(entry)}</div>

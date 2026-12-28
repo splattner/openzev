@@ -11,7 +11,7 @@ import { downloadInboxDocument } from '../../lib/api/inbox'
 import { downloadBlob } from '../../lib/downloadBlob'
 import { useToast } from '../../lib/toast'
 import type { DeliveredDocument } from '../../types/api'
-import { documentCaption, documentStanding } from './documentPresentation'
+import { documentCaption, documentStanding, KIND_ICON } from './documentPresentation'
 import './DocumentCards.css'
 
 export function StandingBadge({ document }: { document: DeliveredDocument }) {
@@ -149,6 +149,7 @@ export function DocumentsList({ documents, showCommunity }: { documents: readonl
             {sorting.rows.map((document) => (
               <tr key={document.id}>
                 <td>
+                  <FontAwesomeIcon icon={KIND_ICON[document.kind]} fixedWidth aria-hidden="true" />{' '}
                   {document.title}
                   <small className="muted doc-note">{meta(document)}</small>
                 </td>
@@ -166,7 +167,7 @@ export function DocumentsList({ documents, showCommunity }: { documents: readonl
         {sorting.rows.map((document) => (
           <li key={document.id} className="doc-card">
             <div className="doc-card-head">
-              <strong>{document.title}</strong>
+              <strong><FontAwesomeIcon icon={KIND_ICON[document.kind]} fixedWidth aria-hidden="true" /> {document.title}</strong>
               {showAmount && <span className="doc-card-amount"><AmountCell document={document} /></span>}
             </div>
             <p className="muted doc-card-meta">
