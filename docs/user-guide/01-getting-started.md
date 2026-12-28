@@ -235,7 +235,8 @@ ranges or wildcard domains such as `*.example.org` here.
 #### Participant inbox uploads
 
 openZEV checks the structure of each new operator PDF locally. The default
-file limit is 10 MiB (`INBOX_MAX_UPLOAD_BYTES`). Allow 11 MiB at the reverse
+file limit is 10 MiB. Use `INBOX_MAX_UPLOAD_BYTES` to lower the server limit.
+The upload form always stops at 10 MiB. Allow 11 MiB at the reverse
 proxy for the file and form fields. Each account can submit six uploads per
 minute by default (`INBOX_UPLOAD_THROTTLE_RATE=6/minute`).
 

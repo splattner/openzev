@@ -50,6 +50,12 @@ const PLAIN_CODES: Record<string, string> = {
   reauth_link_expired: 'reauth.linkExpired',
   reauth_setup_expired: 'reauth.setupExpired',
   last_login_method: 'reauth.lastMethod',
+  inbox_pdf_invalid: 'inbox.upload.problem.invalid',
+  inbox_pdf_unsupported: 'inbox.upload.problem.unsupported',
+  inbox_pdf_limits: 'inbox.upload.problem.limits',
+  inbox_pdf_blocked: 'inbox.upload.problem.blocked',
+  inbox_pdf_too_large: 'inbox.upload.problem.serverLimit',
+  inbox_check_unavailable: 'inbox.upload.problem.unavailable',
   registration_unavailable: 'apiErrors.registrationUnavailable',
   credentials_unavailable: 'apiErrors.credentialsUnavailable',
   onboarding_delivery_failed: 'apiErrors.onboardingDeliveryFailed',
@@ -106,16 +112,6 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       if (typeof entry === 'number' && typeof field === 'string') return t('apiErrors.camtInvalidContent', { entry, field })
       return
     }
-    case 'inbox_pdf_invalid':
-      return t('inbox.upload.problem.invalid')
-    case 'inbox_pdf_limits':
-      return t('inbox.upload.problem.limits')
-    case 'inbox_pdf_blocked':
-      return t('inbox.upload.problem.blocked')
-    case 'inbox_pdf_too_large':
-      return t('inbox.upload.problem.serverLimit')
-    case 'inbox_check_unavailable':
-      return t('inbox.upload.problem.unavailable')
     case 'participant_csv_stale':
       return t('pages.participants.csv.stale')
     case 'participant_csv_invalid': {

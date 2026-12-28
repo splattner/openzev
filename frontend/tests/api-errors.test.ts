@@ -141,10 +141,10 @@ it.each([
     ['de', 'statisches PDF', 'blockiert', 'kleineres', 'später'],
     ['fr', 'PDF statique', 'bloqué', 'plus petit', 'plus tard'],
     ['it', 'PDF statico', 'bloccato', 'più piccolo', 'più tardi'],
-])('explains rejected documents and failed checks in %s', async (language, invalid, blocked, limit, unavailable) => {
+])('explains rejected documents and failed checks in %s', async (language, unsupported, blocked, limit, unavailable) => {
     await i18n.changeLanguage(language)
     for (const [code, expected] of [
-        ['inbox_pdf_invalid', invalid], ['inbox_pdf_blocked', blocked],
+        ['inbox_pdf_invalid', '.pdf'], ['inbox_pdf_unsupported', unsupported], ['inbox_pdf_blocked', blocked],
         ['inbox_pdf_limits', '500'],
         ['inbox_pdf_too_large', limit], ['inbox_check_unavailable', unavailable],
     ]) {

@@ -230,7 +230,8 @@ wie `*.example.org`.
 #### Dokumente für Teilnehmer hochladen
 
 openZEV prüft die Struktur jedes neu hochgeladenen Betreiber-PDFs lokal.
-Die Dateigrösse ist standardmässig auf 10 MiB begrenzt (`INBOX_MAX_UPLOAD_BYTES`).
+Die Dateigrösse ist standardmässig auf 10 MiB begrenzt. Mit `INBOX_MAX_UPLOAD_BYTES`
+können Sie die Serverlimite senken. Das Formular erlaubt immer höchstens 10 MiB.
 Erlauben Sie am Reverse-Proxy 11 MiB für die Datei und die Formularfelder.
 Pro Konto sind standardmässig sechs Uploads pro Minute möglich
 (`INBOX_UPLOAD_THROTTLE_RATE=6/minute`).

@@ -46,10 +46,12 @@ def _check_structure(body, zev_id):
         _unavailable(zev_id, "pdf_checker_timeout", exc)
     except OSError as exc:
         _unavailable(zev_id, "pdf_checker_failed", exc)
-    # Only explicit rejection statuses from pdf_check.py or its CPU limit
-    # describe the file. An unexpected exit (including SIGKILL) is an outage.
+    # Exit protocol of the isolated pdf_check.py script. Unexpected exits
+    # (including SIGKILL) mean the check was unavailable.
     if result.returncode == 3:
-        _reject("inbox_pdf_invalid", "Export a static, unsigned PDF without encryption, forms or attachments.")
+        _reject("inbox_pdf_invalid", "Choose a readable PDF with the .pdf extension.")
+    if result.returncode == 5:
+        _reject("inbox_pdf_unsupported", "Export a static, unsigned PDF without encryption, forms or attachments.")
     if result.returncode in (4, -signal.SIGXCPU):
         _reject("inbox_pdf_limits", "Simplify the PDF or split it into files of at most 500 pages.")
     if result.returncode != 0:

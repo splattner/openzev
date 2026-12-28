@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 import hashlib
 from io import BytesIO
+from pathlib import Path
 import signal
 import socket
 import subprocess
@@ -15,9 +16,9 @@ from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
+import pydyf
 from pypdf.annotations import Link
-from pypdf.errors import LimitReachedError
-from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject
+from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NullObject
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 from weasyprint import HTML
@@ -174,16 +175,32 @@ class UploadTests(TestCase):
         self.assertEqual(self.post(file=upload(pdf_bytes(blank_pdf(500)))).status_code, 201)
 
     def test_small_object_and_graph_budgets_stop_a_normal_document(self):
-        for limit in ("MAX_OBJECTS", "MAX_VALUES"):
-            with self.subTest(limit=limit), mock.patch.object(pdf_check, limit, 2), self.assertRaises(LimitReachedError):
-                pdf_check._valid_pdf(PDF)
+        # The compressed document has an xref stream. pypdf wraps its limit
+        # in a read error, unlike the direct limit on a classic xref table.
+        compressed = HTML(string="<p>Notice</p>").write_pdf()
+        for limit, body in (("MAX_OBJECTS", PDF), ("MAX_OBJECTS", compressed), ("MAX_VALUES", PDF)):
+            with self.subTest(limit=limit, size=len(body)), mock.patch.object(pdf_check, limit, 2):
+                self.assertEqual(pdf_check._exit_code(body), pdf_check.TOO_COMPLEX)
+
+    def test_accepts_a_linearized_pdf(self):
+        # Generated once from blank_pdf(2) with qpdf --deterministic-id --linearize.
+        body = Path(__file__).with_name("fixtures").joinpath("linearized.pdf").read_bytes()
+        self.assertEqual(self.post(file=upload(body)).status_code, 201)
 
     def test_accepts_a_static_document_at_the_default_size_limit(self):
-        writer = blank_pdf()
-        stream = DecodedStreamObject()
-        writer.pages[0][NameObject("/Contents")] = writer._add_object(stream)
-        stream.set_data(b" " * (10 * 1024**2 - 1000))
-        body = pdf_bytes(writer)
+        # Use compressed page dictionaries and xref, with a large content
+        # stream. The checker must resolve the former without rendering the latter.
+        pdf = pydyf.PDF()
+        stream = pydyf.Stream([b" " * (10 * 1024**2 - 1000)])
+        pdf.add_object(stream)
+        pdf.add_page(pydyf.Dictionary({
+            "Type": "/Page", "Parent": pdf.pages.reference, "MediaBox": pydyf.Array([0, 0, 595, 842]),
+            "Resources": pydyf.Dictionary(), "Contents": stream.reference,
+        }))
+        output = BytesIO()
+        pdf.write(output, compress=True)
+        body = output.getvalue()
+        self.assertIn(b"/ObjStm", body)
         body += b"\n" * (10 * 1024**2 - len(body))
         self.assertEqual(len(body), 10 * 1024**2)
         self.assertEqual(self.post(file=upload(body)).status_code, 201)
@@ -191,7 +208,7 @@ class UploadTests(TestCase):
     def test_link_policy(self):
         relative = blank_pdf()
         relative.add_annotation(0, Link(rect=(0, 0, 50, 10), url="terms.pdf"))
-        self.assert_rejected(upload(pdf_bytes(relative)))
+        self.assert_rejected(upload(pdf_bytes(relative)), "inbox_pdf_unsupported")
         writer = blank_pdf()
         writer.add_annotation(0, Link(rect=(0, 0, 50, 10), url="mailto:info@example.org"))
         self.assertEqual(self.post(file=upload(pdf_bytes(writer))).status_code, 201)
@@ -200,11 +217,13 @@ class UploadTests(TestCase):
         for password in ("", "sample"):
             writer = blank_pdf()
             writer.encrypt(password, owner_password="owner", algorithm="AES-128")
-            self.assert_rejected(upload(pdf_bytes(writer)))
+            self.assert_rejected(upload(pdf_bytes(writer)), "inbox_pdf_unsupported")
 
     def test_rejects_forms_attachments_and_event_actions(self):
         form = blank_pdf()
-        form.root_object[NameObject("/AcroForm")] = DictionaryObject()
+        form.root_object[NameObject("/AcroForm")] = DictionaryObject({
+            NameObject("/Fields"): ArrayObject([DictionaryObject({NameObject("/FT"): NameObject("/Sig")})]),
+        })
         attached = blank_pdf()
         attached.add_attachment("note.txt", b"note")
         events = blank_pdf(2)
@@ -212,25 +231,65 @@ class UploadTests(TestCase):
         action = blank_pdf()
         action.root_object[NameObject("/OpenAction")] = DictionaryObject({NameObject("/S"): NameObject("/JavaScript")})
         for writer in (form, attached, events, action):
-            self.assert_rejected(upload(pdf_bytes(writer)))
+            self.assert_rejected(upload(pdf_bytes(writer)), "inbox_pdf_unsupported")
 
-    def test_accepts_a_named_destination_called_s(self):
+    def test_empty_form_and_null_page_contents_are_static(self):
+        writer = blank_pdf()
+        form = DictionaryObject({NameObject("/Fields"): ArrayObject()})
+        writer.root_object[NameObject("/AcroForm")] = form
+        writer.pages[0][NameObject("/Contents")] = NullObject()
+        self.assertEqual(self.post(file=upload(pdf_bytes(writer))).status_code, 201)
+        form[NameObject("/XFA")] = ArrayObject()
+        self.assertEqual(pdf_check._exit_code(pdf_bytes(writer)), pdf_check.UNSUPPORTED)
+        form.clear()
+        self.assertEqual(pdf_check._exit_code(pdf_bytes(writer)), pdf_check.UNSUPPORTED)
+
+    def test_map_values_are_checked_even_when_resource_names_look_like_actions(self):
+        writer = blank_pdf()
+        font = DictionaryObject({NameObject("/Type"): NameObject("/Font")})
+        fonts = DictionaryObject({NameObject("/AA"): font})
+        writer.pages[0]["/Resources"][NameObject("/Font")] = writer._add_object(fonts)
+        font[NameObject("/AA")] = DictionaryObject()
+        self.assert_rejected(upload(pdf_bytes(writer)), "inbox_pdf_unsupported")
+        del font["/AA"]
+        # The same reference in an ordinary dictionary must still be checked.
+        writer.root_object[NameObject("/Extra")] = fonts.indirect_reference
+        self.assert_rejected(upload(pdf_bytes(writer)), "inbox_pdf_unsupported")
+
+    def test_checker_distinguishes_wrapped_limits_from_programming_errors(self):
+        def wrapped_limit(*args, **kwargs):
+            try:
+                raise MemoryError
+            except MemoryError:
+                raise ValueError("wrapped")
+
+        with mock.patch.object(pdf_check, "PdfReader", side_effect=wrapped_limit):
+            self.assertEqual(pdf_check._exit_code(PDF), pdf_check.TOO_COMPLEX)
+        with mock.patch.object(pdf_check, "PdfReader", side_effect=RuntimeError("unavailable")):
+            with self.assertRaises(RuntimeError):
+                pdf_check._exit_code(PDF)
+
+    def test_destination_names_are_not_actions(self):
         writer = blank_pdf()
         destination = ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")])
-        writer.root_object[NameObject("/Dests")] = DictionaryObject({NameObject("/S"): destination})
+        names = DictionaryObject({NameObject("/S"): destination, NameObject("/AA"): DictionaryObject()})
+        writer.root_object[NameObject("/Dests")] = names
         writer.root_object[NameObject("/OpenAction")] = destination
+        self.assert_rejected(upload(pdf_bytes(writer)))
+        names[NameObject("/AA")] = DictionaryObject({NameObject("/D"): destination})
         self.assertEqual(self.post(file=upload(pdf_bytes(writer))).status_code, 201)
 
     def test_accepts_a_type_three_font_with_a_glyph_called_s(self):
         writer = blank_pdf()
         font = DictionaryObject.read_from_stream(BytesIO(
             b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 500 500] /FontMatrix [.001 0 0 .001 0 0] "
-            b"/Encoding << /Type /Encoding /Differences [83 /S] >> /FirstChar 83 /LastChar 83 /Widths [500] >>"
+            b"/Encoding << /Type /Encoding /Differences [83 /S /AA] >> /FirstChar 83 /LastChar 84 /Widths [500 500] >>"
         ), None)
         glyph = DecodedStreamObject()
         glyph.set_data(b"500 0 d0\n")
-        font[NameObject("/CharProcs")] = DictionaryObject({NameObject("/S"): writer._add_object(glyph)})
-        writer.pages[0]["/Resources"][NameObject("/Font")] = DictionaryObject({NameObject("/F1"): font})
+        reference = writer._add_object(glyph)
+        font[NameObject("/CharProcs")] = DictionaryObject({NameObject("/S"): reference, NameObject("/AA"): reference})
+        writer.pages[0]["/Resources"][NameObject("/Font")] = DictionaryObject({NameObject("/JS"): font})
         self.assertEqual(self.post(file=upload(pdf_bytes(writer))).status_code, 201)
 
     @override_settings(FILE_UPLOAD_MAX_MEMORY_SIZE=1)
