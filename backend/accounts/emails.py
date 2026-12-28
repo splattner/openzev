@@ -139,10 +139,10 @@ def send_email_change_notice(old_email: str, new_email: str, *, language="en") -
     ).send(fail_silently=True)
 
 
-def send_password_reset_link(email: str, reset_url: str, *, language="en") -> None:
+def send_password_reset_link(email: str, reset_url: str, *, language="en") -> int:
     from .password_reset import LIFETIME_SECONDS
 
-    EmailMessage(
+    return EmailMessage(
         subject="Reimposti la password di openZEV" if language == "it" else "Reset your openZEV password",
         body=(
             "Buongiorno,\n\n"

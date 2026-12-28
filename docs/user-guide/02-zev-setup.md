@@ -33,7 +33,8 @@ New users can register themselves and create their ZEV without admin involvement
 2. Enter your **Email address**. It is your sign-in name.
 3. Select **Request verification link**.
 
-The dialog shows the same confirmation for a successful request. A pending
+The dialog shows the same confirmation for every accepted request.
+The email may take a few minutes. A pending
 registration can receive a fresh verification link. openZEV normally sends at
 most one link per address every 15 minutes. Established accounts receive no
 registration email.

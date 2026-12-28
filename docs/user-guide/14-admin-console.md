@@ -339,10 +339,13 @@ Email verification, OAuth callbacks and link use log separate events.
 Older sign-ins may only have one of those events.
 
 For email-change delivery failures, filter action type `auth.email_change.failed`
-and status **Failed**; the event metadata identifies `mail_failed`. Operators
-should monitor these events and the registration issuance/send/cleanup error
-logs, since public confirmation responses deliberately do not report mail failure.
-Alert on registration cache-unavailable `503` responses as well.
+and status **Failed**. The event metadata identifies `mail_failed`.
+
+Signup and password reset confirmations give no delivery status. Monitor
+the Celery queue and worker task `accounts.tasks.deliver_account_link`, as
+well as registration cache errors (`503`). Workers need the same cache and
+secret key as the backend. If a request waits over five minutes, it expires.
+Ask the person to request a new link 15 minutes after their last request.
 
 ### Download a filtered audit log
 

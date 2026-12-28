@@ -354,7 +354,7 @@ export const en = {
             title: 'Reset your password',
             description: 'Enter your account email address to request a password reset link.',
             submit: 'Send reset link',
-            success: 'If you can reset your password by email, we sent you a link. It works for one hour. Wait 15 minutes before requesting another.',
+            success: 'If you can reset your password by email, check your inbox in a few minutes. The link works for one hour. Wait 15 minutes before requesting another.',
             back: 'Back to sign-in',
         },
         reset: {

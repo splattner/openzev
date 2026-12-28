@@ -24,6 +24,7 @@ ERROR_CODES = frozenset({
     "credential_key_missing", "credential_key_invalid", "credential_unreadable",
     "csrf_failed", "csrf_origin", "csrf_referer", "csrf_cookie", "csrf_token",
     "pdf_checker_failed", "pdf_checker_timeout", "pdf_scan_failed", "pdf_scan_reply", "pdf_scan_timeout",
+    "link_throttle", "link_cache", "link_prepare", "link_publish",
 })
 
 
@@ -56,6 +57,11 @@ class Event(StrEnum):
     LOGIN_LIMIT_UNAVAILABLE = "Password sign-in rate limit unavailable"
     LOGIN_ADDRESS_UNAVAILABLE = "Password sign-in using shared fallback network limit"
     ASSIGNMENT_GAPS = "Excluded readings in assignment gaps"
+    LINK_QUEUE_FAILED = "Could not queue account link"
+    LINK_DELIVERY_FAILED = "Account link issuance or delivery failed"
+    LINK_RESERVATION_FAILED = "Could not release account link reservation"
+    LINK_RECORD_FAILED = "Could not record account link delivery"
+    LINK_TEMPLATE_FALLBACK = "Invalid account link template, using default"
     MAGIC_LINK_FAILED = "Magic-link delivery failed"
     REGISTRATION_LINK_FAILED = "Registration link delivery failed"
     ONBOARDING_LINK_FAILED = "Onboarding link delivery failed"

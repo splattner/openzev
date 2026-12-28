@@ -700,37 +700,32 @@ share one public response. Only admins see the [private delay reason](2026-05-au
 **Payload:** `{ email }`
 
 **Flow:**
-1. Apply the per-IP throttle (`429` when exceeded), then require an object payload
-   and validate the email, including the `User.email` model length limit
-   (254 characters; `400` otherwise). Over-length addresses are refused before
-   reserving a mail slot or issuing an account/token.
-2. Reserve `register-mail:<sha256(lowercase email)>` for 15 minutes with an ownership
-   nonce. An existing reservation does no work.
-   A cache connection failure in either operation returns a
-   [coded 503](2026-12-api-error-codes.md) before issuance. The throttle is never bypassed.
-3. In a short transaction, lock an existing user row before checking eligibility.
-   A pending signup is inactive, has an unusable password and at least one `signup`
-   token, with no invitation or consumed-token history. Other existing accounts
-   get no mail or token. Otherwise create the inactive user (`role=user`,
-   `may_create_zev=True`, `must_change_password=True`, unusable password), retrying
-   only a confirmed username collision (up to 3 attempts).
-4. Create the new `signup` token in the same transaction and capture the IDs of
-   earlier unused signup links. An initial token failure rolls back the new user
-   as well; an issuance failure releases the owned reservation and returns the
-   uniform response, allowing retry.
-5. Commit before rendering and sending `{FRONTEND_URL}/verify-email#token={token}`.
-   No database transaction remains open during SMTP. Editable templates use
-   `config.safe_format.render_with_fallback`. A failed send retains the pending
-   credential and atomically releases only its own reservation; a cache failure
-   during release is logged and leaves the cooldown to expire.
-6. After delivery, take the user lock again. Retire only the captured older links,
+1. Apply the per-IP throttle (`429` when exceeded). Return `403` when
+   `zev_self_registration_enabled` is off. Require an object payload and validate
+   the email, including the `User.email` model length limit (254 characters).
+   Invalid input gets `400` before reserving a mail slot or issuing a credential.
+2. Use the shared queue below. A throttle, reservation or job cache connection failure returns a
+   [coded 503](2026-12-api-error-codes.md). Normal responses, including
+   duplicate requests and broker failures, remain `201` with
+   `{"detail": "If that address can be used, check your inbox."}`.
+3. The worker locks the matching user and rechecks the feature flag before
+   deciding eligibility. A pending signup is inactive, has an unusable password
+   and at least one `signup` token with no invitation or consumed-token history.
+   Other existing accounts get no mail or token. For an unused address create
+   an inactive user (`role=user`, `may_create_zev=True`, `must_change_password=True`,
+   unusable password). Reserve 16 characters of the username limit for a random
+   hex suffix. Check the base name and suffixes 2–10 in one query. Use the first
+   free name or append the random suffix if all ten are taken. Retry only
+   confirmed username collisions, up to three attempts.
+4. Create the new 24-hour `signup` token and capture the IDs of earlier unused
+   signup links in the same transaction. A failed initial issuance rolls back
+   the user too. After commit, render the editable template with
+   `config.safe_format.render_with_fallback` and send
+   `{FRONTEND_URL}/verify-email#token={token}`. A failed send leaves the
+   pending credential and earlier links intact.
+5. After delivery, lock the user again. Retire only the captured older links,
    and only if the issued token is still unused and the account inactive. Never
    delete a later issuance, recreate a cancelled token, or undo verification.
-   Cleanup failures are logged separately and retain the delivered mail's cooldown.
-7. Normal attempts return `201` with
-   `{"detail": "If that address can be used, check your inbox."}`, including
-   unavailable addresses and issuance/delivery failures. The guarantee is
-   status/body normalization, not timing resistance.
 
 On `/login`, **Create account** opens the registration dialog when public registration is enabled.
 Closing with an unsent address prompts for discard. A pending request continues while the
@@ -749,10 +744,41 @@ user/token creation is atomic, so a failed first issuance cannot leave a new
 account without the token history that identifies a pending signup.
 
 Registration, verification and admin updates serialize on the user row, always
-locking it before reading/updating its credentials. Email is not unique at the
-database level: creation of the same address is protected only by the cache
-reservation, not a database invariant. A case-insensitive uniqueness migration
-would need a duplicate-data and blank-address policy across all provisioning paths.
+locking it before issuing or changing credentials. The partial unique constraint
+`accounts_user_email_unique_ci` on `Lower(email)` excludes blank addresses.
+If another creation wins the race, this worker skips the new account.
+
+### 5.2a Signup and password reset mail
+
+Both endpoints call `accounts.link_mail.enqueue` for every valid, admitted request.
+The HTTP path performs the same operations even during cooldown. Eligibility,
+account writes, token creation, template rendering and SMTP all run on the worker.
+Database and network latency can vary. There is no sleep or fixed duration guarantee.
+
+1. Attempt `cache.add` with a fresh UUID and 15-minute expiry under
+   `register-mail:<sha256(lowercase email)>` or `password-reset-mail:<sha256(lowercase email)>`.
+   Only the owner may issue. Keep the cooldown for ineligible addresses too.
+2. Make one non-locking, case-insensitive read of the nonblank address. Compute
+   an HMAC-SHA256 fingerprint of the JSON array of PK, email, password hash,
+   session version, active flag and independent-login requirement (JSON null
+   for absence). This binds queued work to the original account, including
+   requests made just before revocation, reassignment or deletion.
+3. Cache one encrypted request for five minutes and publish
+   `accounts.tasks.deliver_account_link` with only its UUID, including for a
+   losing reservation. The existing per-IP limit bounds submissions. See
+   [ADR 0076](../adr/0076-account-link-delivery.md) for privacy and deployment.
+4. The worker atomically consumes the cached value with `delete_if_value`.
+   Missing or already claimed work stops. Check the job ID, reservation owner
+   and deadline, acquire the user lock and recheck state, ownership and deadline.
+   Issue only for an eligible, unchanged account. Check ownership and deadline
+   again before delivery. SMTP runs outside the transaction.
+5. Publish once with a five-minute expiry. A failed publish races the worker
+   for the same claim and frees the slot only if cancellation wins. A worker
+   acknowledges early, has a 120-second time limit and never automatically
+   resends. An issuance or mail failure (including a zero send count) releases
+   only that job's reservation for a fresh request. Missing jobs, lost workers,
+   failed releases and post-send failures leave the cooldown to expire.
+   Task failures surface as `AccountLinkError` without the original error text.
 
 ### 5.3 Email verification
 
@@ -1031,18 +1057,19 @@ Recovery for an account whose password is lost (#1006), by an emailed one-time l
 
 **Request:** `POST /api/v1/auth/password-reset/` `{ email }` (AllowAny, `PasswordResetRequestView`,
 `AuthPasswordResetThrottle`, scope `auth_password_reset`, per IP, `10/hour`,
-`AUTH_PASSWORD_RESET_THROTTLE_RATE`). A malformed address is `400`. Anything else is the same
-`202 {detail: "If that address belongs to an account with a password, a reset link has been sent."}`,
-whatever happened. A per-address mail cooldown (15 minutes, the cache slot `register` uses, key
-`password-reset-mail:<sha256(lowercased address)>`) is taken **before** the account is looked up, so it
-behaves the same for every address; an unreachable cache gives the neutral answer and no mail. The address
-is matched case-insensitively against the unique `User.email`. A link is sent only when
+`AUTH_PASSWORD_RESET_THROTTLE_RATE`). A malformed address is `400`. A valid address within
+budget gets the same
+`202 {detail: "If you can reset your password by email, check your inbox in a few minutes."}`.
+Use the [shared mail queue](#52a-signup-and-password-reset-mail). An unavailable
+throttle, reservation or job cache gives the neutral answer without sending.
+The worker issues a signed link only when
 `password_reset.can_reset(user)` holds: active, has an address and either a **usable password** or no
 password but `zev.services.requires_independent_login` (a manager, admin or accepted invitee who left before
 choosing a password). Participant-only accounts without a password, other OAuth-only accounts and inactive
 (pending signup or invitation, resend the invitation instead) accounts get the neutral answer and nothing else. A participant who has chosen a password can be reset like anyone
-else. A mail failure is logged, releases the cooldown and returns the same answer. A sent link is audited
-`password.reset_requested` (no actor: the requester is unauthenticated).
+else. A successful send records `password.reset_requested` against the account,
+with the original API request ID, client IP and user agent and no actor. An audit
+failure cannot reopen the reservation or trigger a resend.
 
 **Token:** `accounts/password_reset.py`, modelled on `email_change.py`: a `django.core.signing` token (salt
 `accounts.password-reset`, 1 h) carrying `{u: user id, f: fingerprint}`, the fingerprint a keyed MAC of the
@@ -1438,6 +1465,7 @@ the table specifies another identity. Password validation also enforces
 | `POST /api/v1/auth/passkeys/authenticate/{begin,complete}/` | `AuthPasskeyThrottle` | `auth_passkey` | `30/hour` (`AUTH_PASSKEY_THROTTLE_RATE`), per IP, both calls counted |
 | `POST /api/v1/auth/token/refresh/` | `AuthRefreshThrottle` | `auth_refresh` | `60/hour` (`AUTH_REFRESH_THROTTLE_RATE`) |
 | `POST /api/v1/auth/register/` | `AuthRegisterThrottle` | `auth_register` | `10/hour` (`AUTH_REGISTER_THROTTLE_RATE`) |
+| `POST /api/v1/auth/password-reset/` | `AuthPasswordResetThrottle` | `auth_password_reset` | `10/hour` (`AUTH_PASSWORD_RESET_THROTTLE_RATE`) |
 | `POST /api/v1/auth/verify-email/` | `AuthVerifyThrottle` | `auth_verify` | `30/hour` (`AUTH_VERIFY_THROTTLE_RATE`) |
 | `POST /api/v1/auth/confirm-email-change/` | `AuthVerifyThrottle` | `auth_verify` | shares the verify budget |
 | `POST /api/v1/auth/me/email-change/` | `AuthEmailChangeThrottle` | `auth_email_change` | `5/hour` (`AUTH_EMAIL_CHANGE_THROTTLE_RATE`), per authenticated account |
@@ -2556,7 +2584,8 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/passkeys/authenticate/begin/`, `/passkeys/authenticate/complete/` | SignInCsrf | Passwordless passkey sign-in requires user verification. Completion sets the same cookies as `/token/` |
 | POST | `/oauth/login/<provider_slug>/`, `/oauth/token-exchange/` | SignInCsrf | Start provider sign-in and redeem the browser-bound code |
 | POST | `/token/refresh/` | AllowAny | Refresh JWTs using the refresh cookie and an explicit CSRF check |
-| POST | `/register/` | AllowAny | Self-register an account that may set up a ZEV (`may_create_zev`) |
+| POST | `/register/` | AllowAny | Request a signup link for an account that may set up a ZEV (`may_create_zev`) |
+| POST | `/password-reset/` | AllowAny | Request a one-hour recovery link (§5.6d) |
 | POST | `/verify-email/` | SignInCsrf | Consume verification token, activate user and start sign-in |
 | GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. Restricted sessions can only read their identity with empty memberships, null preferred ZEV and `privileged_mfa: "enrol" \| "password" \| "sign_in"` |
 | POST | `/me/change-password/` | IsAuthenticated | Change password (requires old password) |
@@ -2890,7 +2919,7 @@ functions and count each parametrized case separately.
 | `PasswordChangeFlagTests` | 1 | `must_change_password` cleared on password change |
 | `TokenLoginCredentialTests` | 1 | Email login issues httpOnly cookie JWTs instead of a response body token |
 | `PasswordLoginAuditTests` | 7 | Successful sign-in records `auth.login`. Rejections record `auth.login_failed` with the attempted identifier and no actor. Covers equivalent credential rejections and missing or malformed input. |
-| `RegistrationTests` | 34 | Email-only signup and validation, including rejection above the model email length limit before issuance and acceptance at the limit; uniform response; pending-registration resend rules (invitation, verified/disabled and active accounts excluded); per-address reservation and release; retry after a mail failure; username-collision retry; explicit inactive-signup cancellation and full admin-form edit preservation; atomic initial issuance, delivery/cleanup failure handling and cache outages; verification payload types/length and active-account refusal; template fallback; disabled registration |
+| `RegistrationTests` | 35 | Email-only signup and validation, including rejection above the model email length limit before issuance and acceptance at the limit; uniform response; pending-registration resend rules (invitation, verified/disabled and active accounts excluded); per-address reservation and release; retry after a mail failure; username-collision retry and long-name fallback; explicit inactive-signup cancellation and full admin-form edit preservation; atomic initial issuance, delivery/cleanup failure handling and cache outages; verification payload types/length and active-account refusal; template fallback; disabled registration |
 | `FeatureFlagRegistryTests` | 1 | Registered flag descriptions fit the database column |
 | `FeatureFlagsApiTests` | 5 | Anonymous 401 and non-admin 403 on list; admin can list and toggle; defaults sync on read |
 | `ImpersonationTests` | 4 | Admin can impersonate participant/owner; non-admin blocked; admin cannot impersonate admin |
@@ -2928,6 +2957,7 @@ functions and count each parametrized case separately.
 | `test_oauth.py` | 18 | 124 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration and redacted URL changes, callback guards, verified-email provisioning, explicit linking, legacy mailbox evidence and MFA claims. S256 PKCE for login and linking, RFC 7636 vector, swapped codes, provider rejection, private diagnostics, legacy state, key rotation and endpoint changes. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 69 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, privileged cutover, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
 | `test_mfa.py` | 7 | 38 | TOTP enrolment/removal/recovery codes, unreadable TOTP secrets, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
+| `test_link_mail.py` | — (14 functions) | 35 cases | Uniform request work, cache and broker privacy, failed delivery and audit, cooldown ownership, expiry, account changes, PostgreSQL concurrent submission and redelivery |
 | `test_registration_concurrency.py` | — (3 functions) | 7 cases | PostgreSQL cancellation/verification/resend row-lock ordering; SMTP outside transactions; transitions during delivery; late cleanup preserves newer links |
 | `test_cookie_oauth.py` | — (8 module-level test functions) | 8 | Refresh/logout cookie handling; token exchange sets cookies, consumes codes, and stamps `last_login` |
 | `test_impersonation.py` | 6 | 38 | Permissions, audit, cookie round-trip, stop-impersonation; parked identity binding before rotation, unavailable accounts during refresh, and invalid refresh ending only the browser session; credential issuers (API key, TOTP, recovery codes, passkey, OAuth link, password change) refused while impersonating over bearer *and* cookie sessions with nothing written and a `DENIED` `auth.impersonation.refused` event, reads and `PATCH /auth/me/` unaffected, key revocation, refresh, logout and stop allowed |

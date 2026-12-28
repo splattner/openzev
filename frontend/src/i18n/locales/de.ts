@@ -345,7 +345,7 @@ export const de = {
             title: 'Passwort zurücksetzen',
             description: 'Geben Sie die E-Mail-Adresse Ihres Kontos ein, um einen Link zum Zurücksetzen Ihres Passworts anzufordern.',
             submit: 'Link zum Zurücksetzen senden',
-            success: 'Falls Sie Ihr Passwort per E-Mail zurücksetzen können, haben wir Ihnen einen Link gesendet. Er ist eine Stunde gültig. Warten Sie 15 Minuten, bevor Sie einen weiteren anfordern.',
+            success: 'Falls Sie Ihr Passwort per E-Mail zurücksetzen können, prüfen Sie in einigen Minuten Ihren Posteingang. Der Link ist eine Stunde gültig. Warten Sie 15 Minuten, bevor Sie einen weiteren anfordern.',
             back: 'Zurück zur Anmeldung',
         },
         reset: {

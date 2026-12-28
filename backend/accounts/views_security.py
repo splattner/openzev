@@ -1,6 +1,5 @@
 """Email changes, password resets and session revocation (ADR 0022)."""
 
-import hashlib
 import logging
 
 from django.conf import settings
@@ -12,18 +11,19 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.logging import Event
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import build_diff, record_audit_event
 
 from zev import onboarding as zev_onboarding
 
-from . import email_change, emails, magic_links, notifications, password_reset, mfa, reauth
+from . import email_change, emails, link_mail, magic_links, notifications, password_reset, mfa, reauth
 from .initial_password import validate_replacement
 from .models import User
 from .permissions import IsAdmin
 from .session_revocation import keep_current_session, lock_current_session, revoke_sessions
 from .throttling import AuthEmailChangeThrottle, AuthPasswordResetThrottle, AuthVerifyThrottle
-from .views import _password_policy_error, _release_mail_slot, _reserve_mail_slot
+from .views import _password_policy_error
 
 logger = logging.getLogger(__name__)
 
@@ -192,17 +192,26 @@ class EmailChangeConfirmView(APIView):
         return Response({"detail": "Email address updated. Sign in again with the new address."})
 
 
-PASSWORD_RESET_REQUEST_DETAIL = "If that address belongs to an account with a password, a reset link has been sent."
+PASSWORD_RESET_REQUEST_DETAIL = "If you can reset your password by email, check your inbox in a few minutes."
 
 
 class PasswordResetRequestView(APIView):
     """Return the same 202 for every valid address, even if delivery fails.
 
-    Reserve the mail slot before lookup to avoid revealing registered addresses.
+    The worker checks eligibility and sends the link.
     """
 
     permission_classes = [AllowAny]
     throttle_classes = [AuthPasswordResetThrottle]
+    throttle_unavailable = False
+
+    def check_throttles(self, request):
+        try:
+            super().check_throttles(request)
+        except (RedisError, OSError) as exc:
+            # Never enqueue without the per-IP check, even if the cache recovers.
+            self.throttle_unavailable = True
+            logger.error(Event.LINK_QUEUE_FAILED, extra={"error_code": "link_throttle", "exception_class": type(exc)})
 
     def post(self, request, *args, **kwargs):
         if not isinstance(request.data, dict):
@@ -214,34 +223,12 @@ class PasswordResetRequestView(APIView):
         except serializers.ValidationError as exc:
             return Response({"email": exc.detail}, status=status.HTTP_400_BAD_REQUEST)
 
-        accepted = Response({"detail": PASSWORD_RESET_REQUEST_DETAIL}, status=status.HTTP_202_ACCEPTED)
-        key = "password-reset-mail:" + hashlib.sha256(email.lower().encode()).hexdigest()
         try:
-            nonce = _reserve_mail_slot(key)
-        except (RedisError, OSError):
-            logger.exception("Could not reserve a password-reset mail slot")
-            return accepted
-        if nonce is None:
-            return accepted
-
-        user = User.objects.filter(email__iexact=email).first()
-        if not password_reset.can_reset(user):
-            return accepted
-
-        reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password#token={password_reset.issue_token(user)}"
-        try:
-            emails.send_password_reset_link(user.email, reset_url, language=emails.request_language(request))
-        except Exception:
-            logger.exception("Could not send the password-reset link for user %s", user.pk)
-            _release_mail_slot(key, nonce)
-            return accepted
-
-        # Nobody is signed in here, so no actor: the event is about the account.
-        _audit(
-            request, "password.reset_requested", user,
-            f"Password reset link sent to {user.email}.",
-        )
-        return accepted
+            if not self.throttle_unavailable:
+                link_mail.enqueue(request, email, purpose=link_mail.RESET)
+        except (RedisError, OSError) as exc:
+            logger.error(Event.LINK_QUEUE_FAILED, extra={"error_code": "link_cache", "exception_class": type(exc)})
+        return Response({"detail": PASSWORD_RESET_REQUEST_DETAIL}, status=status.HTTP_202_ACCEPTED)
 
 
 class PasswordResetConfirmView(APIView):

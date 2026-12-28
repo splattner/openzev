@@ -47,7 +47,7 @@ def test_missing_or_expired_reservation_is_not_deleted(reservation_cache):
 
 
 def test_release_never_uses_separate_public_get_and_delete(reservation_cache):
-    from accounts.views import _release_mail_slot
+    from accounts.link_mail import _release_mail_slot
 
     reservation_cache.add("slot", "owner", 60)
     with (
@@ -59,7 +59,7 @@ def test_release_never_uses_separate_public_get_and_delete(reservation_cache):
 
 
 def test_replacement_before_the_redis_operation_is_preserved(reservation_cache):
-    from accounts.views import _release_mail_slot
+    from accounts.link_mail import _release_mail_slot
 
     from django.core.cache.backends.redis import RedisCache
     if not isinstance(reservation_cache, RedisCache):

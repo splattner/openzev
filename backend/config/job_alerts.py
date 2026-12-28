@@ -45,6 +45,7 @@ _ACTIONS = {
     "invoices.tasks.generate_credit_pdf_task": _PDF,
     "invoices.tasks.send_invoice_email_task": "Check delivery history and SMTP logs before resending any invoice.",
     "inbox.tasks.send_document_email_task": "Check the document email audit event and mail transport.",
+    "accounts.tasks.deliver_account_link": "Check account link delivery, shared cache and mail transport.",
     "accounts.tasks.send_security_notification": "Check security notice delivery and mail transport.",
     "exports.tasks.run_export_job": "Check export history and storage availability.",
     "exports.tasks.sweep_export_jobs": "Check stalled exports and storage access for expired files.",

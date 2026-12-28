@@ -4,6 +4,7 @@ from redis.exceptions import RedisError
 from rest_framework.exceptions import APIException, ParseError
 from rest_framework.throttling import SimpleRateThrottle, UserRateThrottle
 
+from config.logging import Event
 from config.workload_metrics import record_rejection
 from . import login_limits, public_links
 
@@ -96,8 +97,8 @@ class AuthRegisterThrottle(AuthRateThrottle):
     def allow_request(self, request, view):
         try:
             return super().allow_request(request, view)
-        except (RedisError, OSError):
-            logger.exception("Registration rate-limit cache is unavailable")
+        except (RedisError, OSError) as exc:
+            logger.error(Event.LINK_QUEUE_FAILED, extra={"error_code": "link_throttle", "exception_class": type(exc)})
             raise RegistrationUnavailable from None
 
 

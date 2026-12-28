@@ -100,7 +100,7 @@ passphrase with the same link before it expires.
 Setting a new password signs you out on every device. Sign in again with the
 new password and your usual second factor, if you use one.
 
-The confirmation is the same for every address. If no email arrives, check
+The confirmation is the same for every address. If no email arrives within a few minutes, check
 the address and your spam folder. If you already requested a link in the last
 15 minutes, use that link or wait before requesting another. If you have yet
 to activate the account, use the original verification or invitation email.

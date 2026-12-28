@@ -270,7 +270,7 @@ class RegistrationTests(TestCase):
 
 	def test_mail_failure_keeps_the_pending_account_and_lets_the_user_retry(self):
 		User.objects.create_user(username="registered", email="registered@example.com")
-		with mock.patch("accounts.views.EmailMessage.send", side_effect=OSError("smtp down")):
+		with mock.patch("accounts.link_mail.EmailMessage.send", side_effect=OSError("smtp down")):
 			existing = self.post_register("registered@example.com")
 			new = self.post_register("new@example.com")
 		self.assertEqual((new.status_code, new.data), (existing.status_code, existing.data))
@@ -293,15 +293,11 @@ class RegistrationTests(TestCase):
 	def test_register_rejects_email_over_model_limit_before_issuance(self):
 		email = "a@" + ".".join(("b" * 63, "c" * 63, "d" * 63, "e" * 57, "com"))
 		self.assertEqual(len(email), User._meta.get_field("email").max_length + 1)
-		with mock.patch("accounts.views._reserve_mail_slot") as reserve, mock.patch(
-			"accounts.views._prepare_signup_link", return_value=None
-		) as prepare, mock.patch("accounts.views.logger.exception") as log_error:
+		with mock.patch("accounts.link_mail.enqueue") as enqueue:
 			response = self.post_register(email)
 		self.assertEqual(response.status_code, 400)
 		self.assertIn("email", response.data)
-		reserve.assert_not_called()
-		prepare.assert_not_called()
-		log_error.assert_not_called()
+		enqueue.assert_not_called()
 		self.assertFalse(User.objects.exists())
 		self.assertFalse(EmailVerificationToken.objects.exists())
 		self.assertEqual(len(mail.outbox), 0)
@@ -415,7 +411,7 @@ class RegistrationTests(TestCase):
 
 	def test_a_failed_resend_keeps_the_old_link_and_can_be_retried_at_once(self):
 		user = self.make_pending()
-		with mock.patch("accounts.views.EmailMessage.send", side_effect=OSError("smtp down")):
+		with mock.patch("accounts.link_mail.EmailMessage.send", side_effect=OSError("smtp down")):
 			self.assertEqual(self.post_register(user.email).status_code, 201)
 		self.assertTrue(user.email_verification_tokens.filter(token_hash=hash_secret(f"old-{user.email}")).exists())
 		self.post_register(user.email)
@@ -429,9 +425,10 @@ class RegistrationTests(TestCase):
 		self.assertEqual(len(mail.outbox), 0)
 
 	def test_a_stale_request_does_not_free_a_newer_requests_reservation(self):
-		from accounts.views import _release_mail_slot, _reserve_mail_slot
+		from accounts.link_mail import _release_mail_slot
 		cache.clear()
-		mine = _reserve_mail_slot("k")
+		mine = "mine"
+		cache.add("k", mine, 60)
 		cache.set("k", "newer")
 		_release_mail_slot("k", mine)
 		self.assertEqual(cache.get("k"), "newer")
@@ -464,16 +461,27 @@ class RegistrationTests(TestCase):
 
 		def miss_concurrent_username(*args, **kwargs):
 			nonlocal checked
-			if kwargs == {"username": "race"} and not checked:
+			if "username__in" in kwargs and not checked:
 				checked = True
-				query = mock.Mock()
-				query.exists.return_value = False
-				return query
+				return User.objects.none()
 			return real_filter(*args, **kwargs)
 
 		with mock.patch.object(User.objects, "filter", side_effect=miss_concurrent_username):
 			self.assertEqual(self.post_register("race@example.com").status_code, 201)
+		self.assertTrue(checked)
 		self.assertEqual(User.objects.get(email="race@example.com").username, "race2")
+		self.assertEqual(len(mail.outbox), 1)
+
+	def test_a_long_signup_name_has_room_for_the_random_suffix_after_ten_collisions(self):
+		limit = User._meta.get_field("username").max_length
+		base = "a" * (limit - 16)
+		for suffix in ["", *range(2, 11)]:
+			User.objects.create_user(username=f"{base}{suffix}")
+		email = "a" * (limit + 1) + "@example.com"
+		self.assertEqual(self.post_register(email).status_code, 201)
+		username = User.objects.get(email=email).username
+		self.assertEqual(len(username), limit)
+		self.assertRegex(username, f"^{base}[0-9a-f]{{16}}$")
 		self.assertEqual(len(mail.outbox), 1)
 
 	def test_unrelated_integrity_failures_are_not_retried(self):
@@ -592,16 +600,23 @@ class RegistrationTests(TestCase):
 	def test_failed_reservation_release_does_not_change_the_public_response(self):
 		from redis.exceptions import ConnectionError
 
+		from config.cache import delete_if_value
+
+		def fail_release(key, value):
+			if key.startswith("register-mail:"):
+				raise ConnectionError("cache down")
+			return delete_if_value(key, value)
+
 		with (
-			mock.patch("accounts.views.EmailMessage.send", side_effect=OSError("smtp down")),
-			mock.patch("accounts.views.delete_if_value", side_effect=ConnectionError("cache down")),
+			mock.patch("accounts.link_mail.EmailMessage.send", side_effect=OSError("smtp down")),
+			mock.patch("accounts.link_mail.delete_if_value", side_effect=fail_release),
 		):
 			response = self.post_register("failed@example.com")
 		self.assertEqual(response.status_code, 201)
 		self.assertEqual(EmailVerificationToken.objects.count(), 1)
 
 	def test_post_delivery_cleanup_failure_keeps_the_cooldown(self):
-		with mock.patch("accounts.views._retire_previous_signup_links", side_effect=RuntimeError("cleanup failed")):
+		with mock.patch("accounts.link_mail._retire_previous_signup_links", side_effect=RuntimeError("cleanup failed")):
 			self.assertEqual(self.post_register("sent@example.com").status_code, 201)
 		self.assertEqual(self.post_register("sent@example.com").status_code, 201)
 		self.assertEqual(len(mail.outbox), 1)

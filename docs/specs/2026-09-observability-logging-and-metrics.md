@@ -74,6 +74,9 @@ diagnostics set `exception_class` to the exception class itself so
 The formatter ignores strings and instances supplied in this field.
 Batch events report broker connection errors or the number of skipped
 document emails (`omitted`).
+Account link failures use the same class-only reporting. Before a job reaches
+the worker, `link-queue-failed` identifies the stage with `error.code` set to
+`link_throttle`, `link_cache`, `link_prepare` (snapshot or encryption) or `link_publish`.
 Share `audit.constants.SENSITIVE_KEYS` and reject all nested extras.
 Recognize Django request and security diagnostics and Celery trace templates.
 Never interpolate arguments or copy preformatted text. Exclude names, email,
@@ -129,6 +132,8 @@ Apply Django logging via `setup_logging`. Emit fixed `worker_ready` and
 `openzev_request_id`, `openzev_correlation_id` and `openzev_user_id`,
 including on retries and child dispatch. Propagate fingerprints unchanged.
 Leave broker properties, task arguments and delivery semantics alone.
+For public signup and recovery, publish with only the safe request ID in
+context so no account ID follows an authenticated browser into the job.
 
 On `task_prerun`, use the explicit workflow `correlation_id` (dynamic
 tariffs), then inherited workflow ID, originating request ID or task ID.
@@ -150,7 +155,7 @@ prefork parent also reports child loss and hard timeouts via `task_failure`.
 |---|---|---|
 | `backups` | `run_backup_job`, `run_restore_job`, `scheduled_backup`, `run_verify_job`, `sweep_backup_artifacts` | Failed scheduling, negative verification, stalled jobs or verification claims, or failed file deletion during expiry or retention |
 | `invoices` | `generate_zev_invoices_task`, `generate_zev_pdfs_task`, `generate_invoice_pdf_task`, `generate_credit_pdf_task`, `send_invoice_email_task` | Unexpected shared or participant calculation errors, isolated PDF failures, unknown email delivery or bookkeeping failure after successful SMTP |
-| `inbox`, `accounts` | `send_document_email_task`, `send_security_notification` respectively | Document notification gave up after its final attempt |
+| `inbox`, `accounts` | `send_document_email_task` and the account tasks `send_security_notification`, `deliver_account_link` | Document notification gave up after its final attempt |
 | `exports` | `run_export_job`, `sweep_export_jobs` | Stalled export or failed deletion of an expired file |
 | `notifications` | `check_metering_coverage` | A community that could not be checked |
 | `privacy` | `sweep_personal_data` | None |

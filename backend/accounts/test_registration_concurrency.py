@@ -108,8 +108,9 @@ def test_delivery_does_not_reverse_a_completed_transition(action):
         else:
             response = client.post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
         assert response.status_code == 200, response.data
+        return 1
 
-    with patch("accounts.views._send_verification_email", side_effect=send):
+    with patch("accounts.link_mail._send_verification_email", side_effect=send):
         response = APIClient().post("/api/v1/auth/register/", {"email": user.email}, format="json")
     assert response.status_code == 201
     user.refresh_from_db()
@@ -131,8 +132,9 @@ def test_late_delivery_cleanup_preserves_a_newer_link():
             cache.clear()
             response = APIClient().post("/api/v1/auth/register/", {"email": user.email}, format="json")
             assert response.status_code == 201
+        return 1
 
-    with patch("accounts.views._send_verification_email", side_effect=send):
+    with patch("accounts.link_mail._send_verification_email", side_effect=send):
         response = APIClient().post("/api/v1/auth/register/", {"email": "late@example.com"}, format="json")
     assert response.status_code == 201
     assert len(issued) == 2

@@ -352,10 +352,14 @@ solo uno di questi eventi.
 
 Per individuare gli invii non riusciti dopo una richiesta di cambio dell’indirizzo e-mail, filtri
 per codice azione `auth.email_change.failed` e stato **Non riuscito**. I metadati riportano
-`mail_failed`. Chi gestisce l’istanza dovrebbe monitorare questi eventi e i log degli errori di
-creazione, invio e pulizia delle registrazioni. Per ragioni di riservatezza, le conferme pubbliche
-non segnalano gli errori di posta. Configuri avvisi anche per le risposte `503` dovute
-all’indisponibilità della cache di registrazione.
+`mail_failed`.
+
+Per la registrazione e la reimpostazione della password, la conferma non indica se l’e-mail
+è stata inviata. Controlli la coda di Celery, l’attività `accounts.tasks.deliver_account_link`
+sul worker e gli errori della cache di registrazione (`503`). Il worker e il backend devono
+usare la stessa cache e la stessa chiave segreta. Le richieste in coda scadono dopo cinque
+minuti. Chieda alla persona interessata di richiedere un nuovo link 15 minuti dopo l’ultima
+richiesta.
 
 ### Scaricare il registro di audit filtrato
 

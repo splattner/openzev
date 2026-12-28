@@ -112,6 +112,9 @@ class PasswordResetRequestTests(PasswordResetBase):
         response = self.request_reset()
 
         self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.data, {
+            "detail": "If you can reset your password by email, check your inbox in a few minutes.",
+        })
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, [self.user.email])
         self.assertEqual(password_reset.resolve_token(_token_from_mail(mail.outbox[0])), self.user)
@@ -179,7 +182,7 @@ class PasswordResetRequestTests(PasswordResetBase):
     def test_unreachable_cache_gives_the_neutral_response_and_no_mail(self):
         from redis.exceptions import ConnectionError as RedisConnectionError
 
-        with mock.patch("accounts.views_security._reserve_mail_slot", side_effect=RedisConnectionError("down")):
+        with mock.patch.object(cache, "add", side_effect=RedisConnectionError("down")):
             response = self.request_reset()
 
         self.assertEqual(response.status_code, 202)

@@ -329,10 +329,13 @@ Bei älteren Anmeldungen ist unter Umständen nur eines dieser Ereignisse protok
 
 Um fehlgeschlagene Zustellungen bei E-Mail-Änderungen zu finden, filtern Sie nach **Aktionscode**
 `auth.email_change.failed` und dem Status **Fehlgeschlagen**. Die Metadaten nennen `mail_failed`.
-Öffentliche Bestätigungsantworten geben bewusst keine Auskunft über Versandfehler. Betreiber sollten
-daher diese Ereignisse und die Fehlerprotokolle für das Erstellen, Versenden und Bereinigen von
-Registrierungslinks überwachen. Richten Sie auch eine Warnung für `503`-Antworten ein, die auf einen
-nicht verfügbaren Registrierungs-Cache zurückgehen.
+
+Bei Registrierung und Passwortzurücksetzung gibt die Bestätigung keine Auskunft über den
+Versand. Überwachen Sie die Celery-Warteschlange, den Worker-Task
+`accounts.tasks.deliver_account_link` und Cache-Fehler bei der Registrierung (`503`).
+Worker und Backend benötigen denselben Cache und denselben geheimen Schlüssel. Anfragen
+verfallen nach fünf Minuten in der Warteschlange. Bitten Sie die betroffene Person,
+15 Minuten nach ihrer letzten Anfrage einen neuen Link anzufordern.
 
 ### Gefiltertes Audit-Log herunterladen
 
