@@ -171,7 +171,7 @@ class PasswordResetRequestTests(PasswordResetBase):
         self.assertEqual(len(mail.outbox), 1)
 
     def test_delivery_failure_is_not_revealed_and_frees_the_cooldown(self):
-        with mock.patch("accounts.emails.send_password_reset_link", side_effect=OSError("smtp down")):
+        with mock.patch("accounts.emails.EmailMessage.send", side_effect=OSError("smtp down")):
             failed = self.request_reset()
         ok = self.request_reset()
 

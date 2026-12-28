@@ -139,7 +139,7 @@ def send_email_change_notice(old_email: str, new_email: str, *, language="en") -
     ).send(fail_silently=True)
 
 
-def send_password_reset_link(email: str, reset_url: str, *, language="en") -> int:
+def password_reset_message(email: str, reset_url: str, *, language="en") -> EmailMessage:
     from .password_reset import LIFETIME_SECONDS
 
     return EmailMessage(
@@ -166,4 +166,4 @@ def send_password_reset_link(email: str, reset_url: str, *, language="en") -> in
         ),
         from_email=settings.DEFAULT_FROM_EMAIL,
         to=[email],
-    ).send(fail_silently=False)
+    )

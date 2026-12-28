@@ -770,8 +770,10 @@ Database and network latency can vary. There is no sleep or fixed duration guara
 4. The worker atomically consumes the cached value with `delete_if_value`.
    Missing or already claimed work stops. Check the job ID, reservation owner
    and deadline, acquire the user lock and recheck state, ownership and deadline.
-   Issue only for an eligible, unchanged account. Check ownership and deadline
-   again before delivery. SMTP runs outside the transaction.
+   Issue only for an eligible, unchanged account. Recheck ownership and deadline
+   before committing signup writes and after rendering, immediately before SMTP.
+   A stale signup rolls back inside the transaction. After commit, keep the
+   pending state and skip delivery. SMTP runs outside the transaction.
 5. Publish once with a five-minute expiry. A failed publish races the worker
    for the same claim and frees the slot only if cancellation wins. A worker
    acknowledges early, has a 120-second time limit and never automatically
@@ -2957,7 +2959,7 @@ functions and count each parametrized case separately.
 | `test_oauth.py` | 18 | 124 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration and redacted URL changes, callback guards, verified-email provisioning, explicit linking, legacy mailbox evidence and MFA claims. S256 PKCE for login and linking, RFC 7636 vector, swapped codes, provider rejection, private diagnostics, legacy state, key rotation and endpoint changes. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 69 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, privileged cutover, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
 | `test_mfa.py` | 7 | 38 | TOTP enrolment/removal/recovery codes, unreadable TOTP secrets, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
-| `test_link_mail.py` | — (14 functions) | 35 cases | Uniform request work, cache and broker privacy, failed delivery and audit, cooldown ownership, expiry, account changes, PostgreSQL concurrent submission and redelivery |
+| `test_link_mail.py` | — (15 functions) | 37 cases | Uniform request work, cache and broker privacy, failed delivery and audit, cooldown ownership, expiry, account changes, PostgreSQL concurrent submission and redelivery |
 | `test_registration_concurrency.py` | — (3 functions) | 7 cases | PostgreSQL cancellation/verification/resend row-lock ordering; SMTP outside transactions; transitions during delivery; late cleanup preserves newer links |
 | `test_cookie_oauth.py` | — (8 module-level test functions) | 8 | Refresh/logout cookie handling; token exchange sets cookies, consumes codes, and stamps `last_login` |
 | `test_impersonation.py` | 6 | 38 | Permissions, audit, cookie round-trip, stop-impersonation; parked identity binding before rotation, unavailable accounts during refresh, and invalid refresh ending only the browser session; credential issuers (API key, TOTP, recovery codes, passkey, OAuth link, password change) refused while impersonating over bearer *and* cookie sessions with nothing written and a `DENIED` `auth.impersonation.refused` event, reads and `PATCH /auth/me/` unaffected, key revocation, refresh, logout and stop allowed |

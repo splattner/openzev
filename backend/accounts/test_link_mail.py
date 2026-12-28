@@ -23,6 +23,7 @@ from accounts.tasks import AccountLinkError, deliver_account_link
 from accounts.throttling import AuthPasswordResetThrottle
 from audit.models import AuditEvent
 from config.celery import propagate_context
+from config.logging import Event
 from testing.helpers import authenticate, make_user
 
 pytestmark = pytest.mark.django_db
@@ -213,12 +214,14 @@ def test_failed_cache_write_does_not_publish_or_leak_a_reservation(url, expected
     assert len(mailoutbox) == 1
 
 
-def test_post_send_audit_failure_keeps_cooldown_and_never_replays(mailoutbox):
+def test_post_send_audit_failure_keeps_cooldown_and_never_replays(mailoutbox, caplog):
     make_user("address")
     job_id = queue(RESET)
     with patch.object(link_mail, "record_audit_event", side_effect=RuntimeError(EMAIL)):
         with pytest.raises(AccountLinkError):
             deliver_account_link(job_id)
+    assert Event.LINK_RECORD_FAILED in caplog.messages
+    assert Event.LINK_DELIVERY_FAILED not in caplog.messages
     deliver_account_link(job_id)
     submit(RESET)
     assert len(mailoutbox) == 1
@@ -279,6 +282,29 @@ def test_job_deadline_is_rechecked_after_lock_wait(url, mailoutbox):
     with patch.object(link_mail, "time", side_effect=[now, now + 301]):
         deliver_account_link(job_id)
     assert not mailoutbox and not EmailVerificationToken.objects.exists()
+
+
+@pytest.mark.parametrize("delay", ["insert", "render"])
+def test_expiry_during_signup_rolls_back_pending_writes_or_skips_handoff(delay, mailoutbox):
+    job_id = queue(SIGNUP)
+    operation = "_create_pending_user" if delay == "insert" else "_verification_message"
+    original = getattr(link_mail, operation)
+    now = timezone.now().timestamp()
+
+    def slow(*args, **kwargs):
+        result = original(*args, **kwargs)
+        clock.return_value = now + 301
+        return result
+
+    with (
+        patch.object(link_mail, "time", return_value=now) as clock,
+        patch.object(link_mail, operation, side_effect=slow) as step,
+    ):
+        deliver_account_link(job_id)
+    step.assert_called_once()
+    assert not mailoutbox
+    # Rendering follows commit. In that case preserve the pending state for a later resend.
+    assert User.objects.exists() == EmailVerificationToken.objects.exists() == (delay == "render")
 
 
 @pytest.mark.parametrize("url", [SIGNUP, RESET])

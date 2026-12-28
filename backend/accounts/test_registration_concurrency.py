@@ -98,9 +98,10 @@ def test_delivery_does_not_reverse_a_completed_transition(action):
     old = EmailVerificationToken.objects.create(user=user, token="old-link")
     admin = make_user("send_admin", UserRole.ADMIN)
 
-    def send(account, token, *, language):
+    def send(message, **kwargs):
         assert not connection.in_atomic_block
-        assert EmailVerificationToken.objects.filter(pk=token.pk).exists()
+        token = user.email_verification_tokens.exclude(pk=old.pk).get()
+        assert token.token in message.body
         client = APIClient()
         if action == "cancel":
             authenticate(client, admin)
@@ -110,7 +111,7 @@ def test_delivery_does_not_reverse_a_completed_transition(action):
         assert response.status_code == 200, response.data
         return 1
 
-    with patch("accounts.link_mail._send_verification_email", side_effect=send):
+    with patch("accounts.link_mail.EmailMessage.send", autospec=True, side_effect=send):
         response = APIClient().post("/api/v1/auth/register/", {"email": user.email}, format="json")
     assert response.status_code == 201
     user.refresh_from_db()
@@ -124,17 +125,19 @@ def test_late_delivery_cleanup_preserves_a_newer_link():
     cache.clear()
     issued = []
 
-    def send(user, token, *, language):
+    def send(message, **kwargs):
         assert not connection.in_atomic_block
+        token = EmailVerificationToken.objects.latest("pk")
+        assert token.token in message.body
         issued.append(token)
         if len(issued) == 1:
             # The earlier request's lease expired while its SMTP operation was in flight.
             cache.clear()
-            response = APIClient().post("/api/v1/auth/register/", {"email": user.email}, format="json")
+            response = APIClient().post("/api/v1/auth/register/", {"email": message.to[0]}, format="json")
             assert response.status_code == 201
         return 1
 
-    with patch("accounts.link_mail._send_verification_email", side_effect=send):
+    with patch("accounts.link_mail.EmailMessage.send", autospec=True, side_effect=send):
         response = APIClient().post("/api/v1/auth/register/", {"email": "late@example.com"}, format="json")
     assert response.status_code == 201
     assert len(issued) == 2

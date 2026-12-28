@@ -137,6 +137,14 @@ def enqueue(request, email, *, purpose):
         current_context.reset(context)
 
 
+class _Superseded(Exception):
+    """Roll back a signup whose reservation expired or changed during issuance."""
+
+
+class RecordingError(Exception):
+    """SMTP accepted the message but bookkeeping failed."""
+
+
 def deliver(job_id):
     key = _job_key(job_id)
     sealed = cache.get(key)
@@ -148,16 +156,21 @@ def deliver(job_id):
 
     try:
         prepared = _prepare(job)
-        if prepared is None or not job.current():
+        if prepared is None:
             return
         user, token, previous_ids = prepared
         if job.purpose == SIGNUP:
-            sent = _send_verification_email(user, token, language=job.language)
+            message = _verification_message(user, token, language=job.language)
         else:
             url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password#token={token}"
-            sent = emails.send_password_reset_link(user.email, url, language=job.language)
-        if sent != 1:
+            message = emails.password_reset_message(user.email, url, language=job.language)
+        # Even a template read can block. Check just before handing off to SMTP.
+        if not job.current():
+            return
+        if message.send(fail_silently=False) != 1:
             raise RuntimeError("No message delivered")
+    except _Superseded:
+        return
     except Exception:
         _release_mail_slot(job.slot, job.job_id)
         raise
@@ -173,8 +186,7 @@ def deliver(job_id):
                 summary="Password reset link sent.",
             )
     except Exception:
-        logger.error(Event.LINK_RECORD_FAILED)
-        raise
+        raise RecordingError from None
 
 
 @transaction.atomic
@@ -186,7 +198,7 @@ def _prepare(job):
         return None
 
     if job.purpose == RESET:
-        if not password_reset.can_reset(user):
+        if not password_reset.can_reset(user) or not job.current():
             return None
         return user, password_reset.issue_token(user), ()
 
@@ -202,10 +214,14 @@ def _prepare(job):
         purpose=EmailVerificationToken.Purpose.SIGNUP, consumed_at__isnull=True,
     ).values_list("pk", flat=True))
     token = EmailVerificationToken.objects.create(user=user, token=secrets.token_urlsafe(48))
+    # The unique username insert and the token write can themselves wait.
+    # Leave neither a new account nor a credential from a stale request.
+    if not job.current():
+        raise _Superseded
     return user, token, previous_ids
 
 
-def _send_verification_email(user, token, *, language) -> int:
+def _verification_message(user, token, *, language) -> EmailMessage:
     from invoices.models import EMAIL_TEMPLATE_DEFAULTS, REQUEST_EMAIL_DEFAULTS_IT, EmailTemplate
 
     templates = REQUEST_EMAIL_DEFAULTS_IT if language == "it" else EMAIL_TEMPLATE_DEFAULTS
@@ -227,7 +243,7 @@ def _send_verification_email(user, token, *, language) -> int:
         body=render("body"),
         from_email=settings.DEFAULT_FROM_EMAIL,
         to=[user.email],
-    ).send(fail_silently=False)
+    )
 
 
 def _is_pending_self_registration(user) -> bool:
