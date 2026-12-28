@@ -24,6 +24,14 @@ function fallbackText(key: 'requestFailed' | 'validation'): string {
 /** Codes whose text needs no value from the response. */
 const PLAIN_CODES: Record<string, string> = {
   login_unavailable: 'apiErrors.loginUnavailable',
+  boundary_conflict: 'pages.gridBalance.conflict',
+  boundary_stale: 'pages.gridBalance.stale',
+  boundary_withdrawal: 'pages.gridBalance.withdrawError',
+  boundary_period: 'pages.gridBalance.periodError',
+  boundary_profile: 'pages.gridBalance.profileError',
+  boundary_reset_profile: 'pages.gridBalance.resetProfile',
+  boundary_history: 'pages.gridBalance.historyError',
+  boundary_limit: 'pages.gridBalance.limit',
   registration_unavailable: 'apiErrors.registrationUnavailable',
   credentials_unavailable: 'apiErrors.credentialsUnavailable',
   onboarding_delivery_failed: 'apiErrors.onboardingDeliveryFailed',
@@ -87,6 +95,13 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       return t('account.mfa.notConfigured')
     case 'invalid_metering_alert_email':
       return t('notifications.invalidEmail')
+    case 'boundary_format': {
+      const row = data.params?.row
+      // The first row is the fixed header. There are no meter values to correct there.
+      return typeof row === 'number' && row > 1
+        ? t('pages.gridBalance.invalidRow', { row })
+        : t('pages.gridBalance.invalidFile')
+    }
     case 'audit_export_limit_exceeded': {
       const limit = data.params?.limit
       if (typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0) {

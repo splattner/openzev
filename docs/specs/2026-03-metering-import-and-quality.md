@@ -1488,6 +1488,12 @@ including unassigned days, and also reports partial days, which raise no alert.
 The alert link supplies `zev`, `period_start`
 and `period_end` and selects no individual meter.
 
+Grid connection CSV imports preview on selection and require confirmation.
+The [Grid meter check](2026-12-physical-zev-reconciliation.md) in Energy balance
+(`/dashboard?tab=grid-balance`) supports a local comparison with statement totals and a
+quarter-hour comparison with imported readings. Both check internal coverage
+independently of the quality counts below.
+
 | Method | URL | Permission | Query params |
 |---|---|---|---|
 | `GET` | `/readings/data-quality-status/` | `IsAuthenticated` | `date_from` (default: 30 days ago), `date_to` (default: yesterday, or `date_from` if that is later — today's readings arrive with the next import), `zev_id`, `metering_point` (both optional) |

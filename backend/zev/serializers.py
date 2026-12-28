@@ -11,7 +11,7 @@ from .grid_operators import grid_operator_ids
 from django.utils import timezone
 
 from .models import (
-    Building, PvPlane, Zev, Participant, Party, PartyKind, PartyTitle, MeteringPoint,
+    Building, GridConfigurationError, PvPlane, Zev, Participant, Party, PartyKind, PartyTitle, MeteringPoint,
     MeteringPointAssignment, MeteringPointType, VatMode, PartyRole, ZevPartyRole,
     normalize_secondary_meter_id, validate_meter_identities, validity_date_errors,
 )
@@ -32,6 +32,8 @@ from .iban import (
 
 
 def django_validation_error(exc):
+    if isinstance(exc, GridConfigurationError):
+        return serializers.ValidationError({"code": exc.api_code, "detail": exc.messages[0]})
     errors = exc.message_dict if hasattr(exc, "message_dict") else {"detail": exc.messages}
     return serializers.ValidationError(errors)
 
@@ -851,7 +853,10 @@ class ZevSerializer(BankIbanValidationMixin, serializers.ModelSerializer):
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         # A full save would rewind counters allocated since this instance was loaded.
-        instance.save(update_fields=[*validated_data, "updated_at"])
+        try:
+            instance.save(update_fields=[*validated_data, "updated_at"])
+        except GridConfigurationError as exc:
+            raise django_validation_error(exc) from exc
         instance.refresh_from_db()
         return instance
 

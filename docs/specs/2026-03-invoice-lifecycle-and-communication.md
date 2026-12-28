@@ -989,6 +989,9 @@ account, community or date changes, discard stale results and allow retry.
 
 ### 5.6a Readiness and attention
 
+Open cards of ended periods in physical ZEVs link to [Grid meter check](2026-12-physical-zev-reconciliation.md)
+in Energy balance with the same dates. The report leaves readiness and approval eligibility unchanged.
+
 Pure computation lives in `invoices/readiness.py`; the endpoints in
 `views_readiness.py` mirror the period-overview RBAC pattern (`zev_id`
 required → 400, unknown ZEV → 404, non-owner → 403 via `HasZevAccess`).

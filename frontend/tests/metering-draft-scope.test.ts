@@ -327,14 +327,15 @@ describe('metering write ownership', () => {
                 expect(state.toast).not.toHaveBeenCalled()
                 if (change === 'community' && outcome === 'success') {
                     // Building counts and the map's current participants follow
-                    // metering points and assignments (#890); readings do not.
+                    // metering points and assignments (#890). The grid check
+                    // follows the original community’s meter inventory too.
                     const keys = name.includes('assignment')
                         ? [queryKeys.metering.pointAssignmentsRoot, queryKeys.metering.points('42'), queryKeys.zev.participants('42'), queryKeys.zev.buildings('42')]
                         : name === 'meter delete'
                             ? [['metering'], queryKeys.zev.buildings('42')]
                             : name === 'reading delete'
                                 ? [['metering'], ['invoices']]
-                                : [queryKeys.metering.points('42'), queryKeys.zev.buildings('42')]
+                                : [queryKeys.metering.points('42'), queryKeys.metering.gridBalance('42'), queryKeys.zev.buildings('42')]
                     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(keys)
                 } else {
                     expect(invalidate).not.toHaveBeenCalled()

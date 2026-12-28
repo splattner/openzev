@@ -102,8 +102,11 @@ test('overview aligns period actions and describes links with the exact dates', 
   }
   await page.reload()
   await card.getByText('Period details').click()
-  await expect(card.getByRole('link')).toHaveCount(2)
+  await expect(card.getByRole('link')).toHaveCount(3)
   await expect(card.getByRole('link', { name: 'Delivery', exact: true })).toHaveAccessibleDescription(dates)
+  const balance = card.getByRole('link', { name: 'Grid meter check' })
+  await expect(balance).toHaveAccessibleDescription(dates)
+  await expect(balance).toHaveAttribute('href', '/dashboard?tab=grid-balance&period_start=2025-11-01&period_end=2026-01-31')
   const actions = page.locator('.overview-period-card > a.button')
   await expect(actions).toHaveCount(4)
   for (const [width, columns] of [[623, 1], [624, 2], [943, 2], [944, 3]]) {

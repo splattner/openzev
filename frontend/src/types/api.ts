@@ -2061,6 +2061,64 @@ export interface ReadinessSetupBlock {
     issuer_link: string | null
 }
 
+/** Only complete, aligned quarter-hours contribute to the kWh figures. */
+export interface GridBalance {
+    expected: number
+    matched: number
+    missing_boundary: number
+    missing_internal: number
+    invalid: number
+    estimated: number
+    import_kwh: string | null
+    export_kwh: string | null
+    consumption_kwh: string | null
+    production_kwh: string | null
+    residual_kwh: string | null
+    absolute_residual_kwh: string | null
+    deviation_pct: string | null
+    warning: boolean
+}
+
+export interface GridReconciliation {
+    total: GridBalance
+    days: (GridBalance & {
+        date: string
+        first_grid_gap: string | null
+        meter_ids: string[]
+        missing_meter_ids: string[]
+        invalid_meter_ids: string[]
+        missing_directions: Record<string, ('IN' | 'OUT')[]>
+    })[]
+    threshold_pct: string
+    minimum_kwh: string
+    internal: { consumption_kwh: string; production_kwh: string } | null
+}
+
+export interface ReconciliationProfile {
+    id: string
+    valid_from: string | null
+    valid_to: string | null
+    signed: boolean
+}
+
+export interface BoundaryInventory {
+    page: number
+    batch_count: number
+    meters: (ReconciliationProfile & Pick<MeteringPoint, 'meter_id' | 'meter_type'>)[]
+    batches: { batch_id: string; filename: string; count: number; created_at: string; meter_id: string }[]
+}
+
+export interface BoundaryImport {
+    meter_id: string
+    first: string
+    last: string
+    added: number
+    changed: number
+    unchanged: number
+    estimated: number
+    preview_token: string
+}
+
 export interface ReadinessResponse {
     zev_id: string
     period: {

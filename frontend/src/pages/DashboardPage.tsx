@@ -29,22 +29,25 @@ export function DashboardPage() {
         && (canManage || participants.length)
         ? { userId: user.id, zevId: selectedZevId, participants, canManage } : undefined
     const requested = searchParams.get('tab')
-    const tab = requested === 'analysis' || (requested === 'savings' && savingsScope) ? requested : 'balance'
+    const gridZevId = isZevScopedRole && selectedZev?.zev_type === 'zev' ? selectedZevId : undefined
+    const tab = requested === 'grid-balance' && gridZevId ? requested
+        : requested === 'analysis' || (requested === 'savings' && savingsScope) ? requested : 'balance'
     const { period, setPeriod, isReady: periodReady } = useBillingPeriodParams({
         interval,
         ready: isZevScopedRole ? !!selectedZev : isParticipantScope,
         scopeId: selectedZevId,
         fallback: tab === 'analysis' ? today => lastCompleteDays(today, 28)
-            : tab === 'savings' ? 'previous-complete' : 'current',
+            : tab === 'savings' || tab === 'grid-balance' ? 'previous-complete' : 'current',
         scopeChange: 'reset',
         presetParam: 'analysis_period',
         resetPreset: tab === 'analysis' ? '28' : undefined,
     })
-    const periodProps: DashboardBodyProps = { interval, period, onPeriodChange: setPeriod, periodReady, tab, savingsScope }
+    const periodProps: DashboardBodyProps = { interval, period, onPeriodChange: setPeriod, periodReady, tab, savingsScope, gridZevId }
 
     const scopeName = selectedCommunityName({ selectedZev, entries, selectedZevId })
     let descriptionKey = 'dashboard.description'
     if (tab === 'analysis') descriptionKey = isZevScopedRole ? 'pages.analysis.community' : 'pages.analysis.personal'
+    else if (tab === 'grid-balance') descriptionKey = 'pages.gridBalance.description'
     else if (tab === 'savings') descriptionKey = canManage ? 'savings.management' : 'savings.description'
     else if (isZevScopedRole) descriptionKey = 'pages.energyBalancePage.description'
     else if (isParticipantScope) descriptionKey = 'dashboard.participantDescription'

@@ -591,6 +591,7 @@ The first implementation slices must instrument these existing modules:
 | `backend/invoices/views_public.py` | [Invoice link visits](2026-09-participant-invoice-access.md#8-audit) |
 | `invoices.0040` | [Legacy invoice link cleanup](2026-09-participant-invoice-access.md#8-audit) (system) |
 | `backend/metering/views.py` | import preview/import commit/delete-data and import log–adjacent actions |
+| `backend/metering/views_boundary.py` | `boundary.import` (import counts) and `boundary.withdraw` (active count) target the grid meter PK and include batch ID in metadata. `boundary.profile` (internal point and settings). Written within the mutation transaction. No preview token or file contents. |
 | `backend/invoices/job_recovery.py` | `FAILED` outcomes with `metadata.stale = true` for PDFs, emails and `generate-all` batches whose worker was killed; `SUCCESS` for an email that had gone out |
 | `backend/invoices/tasks.py` | send-email queued/success/failure/retry outcome, including a `FAILED` `invoice.email_task` event when pre-send PDF conflicts exhaust all retries |
 | `backend/metering/supplementary/views.py` | `supplementary_source.revoke_push_token` (category `metering`, metadata `prefix`; never the token), see SPEC-2026-tokens-and-keys §5.3 |

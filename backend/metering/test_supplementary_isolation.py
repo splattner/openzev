@@ -68,6 +68,12 @@ class SupplementaryIsolationTests(SimpleTestCase):
         ]
         self.assertEqual(offenders, [], "Billing code must not read live energy data (ADR 0044).")
 
+    def test_grid_balance_is_separate_from_billing_and_live_data(self):
+        for path in _billing_sources():
+            self.assertNotRegex(path.read_text(), r"BoundaryReading|BoundaryMeter|metering\.(boundary|reconciliation)", str(path))
+        for name in ("boundary.py", "reconciliation.py"):
+            self.assertNotRegex((BACKEND / "metering" / name).read_text(), r"(?i)supplementary|\blive\b")
+
     def test_billing_and_quality_do_not_consume_participant_simulations(self):
         files = [*_billing_sources(), BACKEND / "metering" / "analytics.py"]
         for path in files:

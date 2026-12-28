@@ -39,6 +39,7 @@ export function TransferSectionPicker({
         // A section whose prerequisite is unticked is greyed out rather than
         // left clickable to fail at import time.
         const isDisabled = disabled || notInArchive || !isSelectable(section, selected)
+        const showGrid = section.name === 'readings' && !!counts?.boundary_readings
         const count = counts?.[section.name]
 
         return (
@@ -56,12 +57,19 @@ export function TransferSectionPicker({
             <span className="checkbox-row-text">
               <span>
                 {t(`zevTransfer.sections.${section.name}`)}
-                {typeof count === 'number' && (
+                {!showGrid && typeof count === 'number' && (
                   <span className="muted" style={{ marginLeft: '0.4rem', fontSize: '0.85rem' }}>
                     ({count})
                   </span>
                 )}
               </span>
+              {showGrid && counts && (
+                <small className="muted">
+                  {t('zevTransfer.readingCounts', {
+                    internal: count, grid: counts.boundary_readings,
+                  })}
+                </small>
+              )}
               {notInArchive && (
                 <small className="muted">{t('zevTransfer.notInArchive')}</small>
               )}

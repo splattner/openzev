@@ -20,15 +20,21 @@ from decimal import Decimal
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, transaction
-from django.db.models import Prefetch, Q, Sum
+from django.db.models import F, Prefetch, Q, Sum
 
 from inbox.models import DeliveredDocument
 from invoices.models import BankTransaction, Charge, Credit, Invoice, ItemisedBankEntry
-from metering.models import MeterReading, QuarantinedReading, SupplementaryReading, SupplementarySource
+from metering.models import (
+    BoundaryMeter, BoundaryReading, MeterReading, QuarantinedReading, ReconciliationProfile,
+    SupplementaryReading, SupplementarySource,
+)
 from tariffs.models import Tariff, TariffPeriod
 from zev.models import Building, MeteringPoint, MeteringPointAssignment, Participant, Party, PvPlane, ZevPartyRole
 
 from .schema import (
+    BOUNDARY_CONFIG_FILE,
+    BOUNDARY_READINGS_FILE,
+    BOUNDARY_READING_CSV_COLUMNS,
     CHARGE_FIELDS,
     ASSIGNMENT_FIELDS,
     BANK_TRANSACTION_FIELDS,
@@ -375,6 +381,28 @@ def _write_quarantine(archive, zev):
     return sum(_write_observation_members(archive, points, QuarantinedReading, _quarantine_csv_name).values())
 
 
+def _write_reconciliation(archive, zev):
+    """Keep boundary evidence separate from the CSVs fed to ordinary meters."""
+    meters = list(BoundaryMeter.objects.filter(zev=zev).order_by("meter_id").values("meter_id", "released"))
+    profiles = list(
+        ReconciliationProfile.objects.filter(metering_point__zev=zev).order_by("metering_point__meter_id")
+        .values("valid_from", "valid_to", "signed", meter_id=F("metering_point__meter_id"))
+    )
+    archive.writestr(BOUNDARY_CONFIG_FILE, _dump({"meters": meters, "profiles": profiles}))
+    readings = (
+        BoundaryReading.objects.filter(meter__zev=zev).order_by("meter_id", "timestamp", "created_at", "pk")
+        .values_list("meter__meter_id", *BOUNDARY_READING_CSV_COLUMNS[1:])
+    )
+    count = 0
+    with archive.open(BOUNDARY_READINGS_FILE, "w") as member, io.TextIOWrapper(member, encoding="utf-8", newline="") as text:
+        writer = csv.writer(text)
+        writer.writerow(BOUNDARY_READING_CSV_COLUMNS)
+        for row in readings.iterator(chunk_size=READING_CHUNK_SIZE):
+            writer.writerow(value.isoformat() if isinstance(value, datetime) else value for value in row)
+            count += 1
+    return {"boundary_meters": len(meters), "boundary_profiles": len(profiles), "boundary_readings": count}
+
+
 def _write_observation_members(archive, points, model, member_name):
     counts = {}
     for point in points:
@@ -548,6 +576,7 @@ def _write_archive(zev, sections, fileobj, *, instance_name=""):
             per_meter = _write_readings(archive, zev)
             counts[SECTION_READINGS] = sum(per_meter.values())
             counts["quarantined_readings"] = _write_quarantine(archive, zev)
+            counts.update(_write_reconciliation(archive, zev))
 
         if SECTION_SUPPLEMENTARY in sections:
             sources = _export_supplementary_sources(zev)

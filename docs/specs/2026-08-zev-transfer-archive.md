@@ -117,7 +117,31 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 19`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}`.
+`FORMAT_VERSION = 20`. Read versions 1–20.
+
+Version 20 adds two required members to the `readings` section, including when
+the community has no grid data. The manifest counts `boundary_meters`,
+`boundary_profiles` and `boundary_readings` separately. The existing
+`readings` count still covers only ordinary meter readings. If there are grid
+readings, the import picker shows both reading counts under **Meter readings**.
+
+- `boundary_config.json` contains a `meters` array of objects with `meter_id` and
+  boolean `released`, and a
+  `profiles` array. Each profile references an imported internal point by its
+  primary `meter_id` and supplies nullable inclusive `valid_from` and `valid_to`
+  dates and a boolean `signed`. Signed series require a bidirectional point.
+- `boundary_readings.csv` stores every revision in column order
+  `meter_id,timestamp,import_kwh,export_kwh,quality,batch_id,filename,created_at,current`.
+  The ID must occur in `meters`. Both timestamps include an offset. The first
+  identifies the UTC quarter-hour start. `quality` is `W` or `E`, `batch_id` is
+  the original UUID and `current` is `True` or `False`. At most one revision
+  per instant may be current across all the ZEV's grid meters.
+
+When settings are omitted, any nonzero grid count selects a physical ZEV.
+An explicit vZEV may retain released meters with inactive history only.
+Only meters with active readings may reserve an ID. A reserved ID colliding with another
+reserved grid ID or an internal primary or secondary ID rolls back the import. Importing
+versions through 19 or omitting `readings` creates no grid data or profiles.
 
 Version 19 adds `bank_transactions.json`, the `bank_transactions` count and
 `bank_transaction_id` on invoice payments. Older importers would discard
@@ -323,6 +347,8 @@ openzev-export-<community>-<date>.zip
                           "references": [[dedupe_key, reference], ...]}   (format 19, with invoices)
   readings/<meter>.csv   one file per meter
   quarantine/<meter>.csv   one file per meter with held observations (format 9+)
+  boundary_config.json      grid meter IDs and internal point profiles (format 20+)
+  boundary_readings.csv    grid register pairs and their revision history (format 20+)
   invoices/pdf/<invoice_number>.pdf   one file per invoice that has a rendered PDF
   invoices/pdf/credit-<credit_number>-<hash>.pdf   one per credit note that has one
   delivered_documents.json     [{"id", "participant_id", "invoice_number", "superseded_by_id", <DELIVERED_DOCUMENT_FIELDS>}]  (format 11)
@@ -674,6 +700,13 @@ The route/history policy is described in `2026-03-community-and-access.md` §9.2
 
 ## 11. Test plan
 
+### Backend — `backend/zev/test_transfer_boundary.py`
+
+`BoundaryTransferTests` covers round trips with a meter change, profile links,
+section selection, versions 17 and 19, bank payments with grid evidence in version 20, missing counts, invalid rows,
+overlapping current readings, alias conflicts, release flags and reversed service dates.
+The fixed-share transfer test verifies the tariff cap with formats 18, 19 and 20.
+
 ### Backend — `backend/zev/test_transfer.py`
 
 **`SectionDependencyTests`**: readings require metering points, assignments
@@ -782,6 +815,8 @@ FIELDS_EXCLUDED_FROM_ARCHIVE[section])` for every section/model pair, `PAYMENT_F
 against `Payment` included (exclusions: `id`, `user`, `created_by`, `zev`/parent FKs, `party` (travels as `party_id`),
 `sort_name` (derived), `created_at`, `updated_at`, `pdf_file`); `test_reading_csv_columns_exist_on_the_reading_model`.
 The equality test also covers `PV_PLANE_FIELDS`, `CHARGE_FIELDS` and `DELIVERED_DOCUMENT_FIELDS`.
+`test_boundary_csv_includes_all_revision_fields` checks the grid reading columns
+against all `BoundaryReading` field attributes except the generated primary key.
 `test_every_field_list_is_checked_or_exempt` requires every `*_FIELDS` name in `schema.py` to be either in
 `MODEL_BY_SECTION` or in `UNCHECKED_FIELD_LISTS`, never both; the only exempt list is `LEGACY_PARTICIPANT_FIELDS`
 (the format 1–4 participant layout).
@@ -822,8 +857,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests` checks that exports use version 19, that imports support
-versions 1 through 19, and that `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that exports use version 20, that imports support
+versions 1–20, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not

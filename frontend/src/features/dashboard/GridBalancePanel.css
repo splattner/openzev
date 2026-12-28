@@ -1,0 +1,145 @@
+@media (max-width: 40rem) {
+  .app-tabs-list.dashboard-tabs-full {
+    gap: 0;
+  }
+}
+
+.grid-calculation {
+  display: grid;
+  gap: var(--space-8);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Text wraps beside its actions instead of pushing them onto their own line.
+   Below 701px the toolbar is a column, where the basis would become a height. */
+@media (min-width: 701px) {
+  .toolbar > .toolbar-main:has(> :is(.grid-instruction, .grid-calculation)) {
+    flex: 1 1 18rem;
+  }
+}
+
+.grid-calculation p {
+  margin: 0;
+  font-size: var(--font-size-14);
+}
+
+.grid-day {
+  padding-block: var(--space-8);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+
+.grid-day-summary {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8) var(--space-16);
+  font-variant-numeric: tabular-nums;
+}
+
+.grid-day-summary strong {
+  margin-inline-start: auto;
+}
+
+.grid-limits {
+  margin: 0;
+  font-size: var(--font-size-14);
+  color: var(--text-muted);
+}
+
+.grid-instruction,
+.grid-internal {
+  margin: 0;
+  font-size: var(--font-size-14);
+}
+
+.grid-internal {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+/* A light summary inside the card, without the record tables' dark sticky header. */
+.page-stack .grid-flows {
+  max-width: 32rem;
+  overflow-wrap: normal;
+}
+
+.page-stack .grid-flows :is(thead, thead tr, thead th) {
+  position: static;
+  background: none;
+}
+
+.page-stack .grid-flows :is(th, td) {
+  padding: var(--space-8) 0 var(--space-8) var(--space-12);
+  border-bottom: 1px solid var(--border-subtle);
+  background: none;
+  color: inherit;
+  font-size: var(--font-size-14);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: right;
+}
+
+.page-stack .grid-flows :is(th, td):first-child {
+  padding-inline-start: 0;
+  text-align: left;
+}
+
+.page-stack .grid-flows thead th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.page-stack .grid-flows .grid-flows-net :is(th, td) {
+  border-bottom: 0;
+  font-weight: 700;
+}
+
+.grid-sources {
+  display: grid;
+  gap: var(--space-12);
+}
+
+.boundary-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-12);
+  align-items: center;
+  padding-block: var(--space-12);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--font-size-14);
+  overflow-wrap: anywhere;
+}
+
+.boundary-reset {
+  justify-self: start;
+}
+
+.boundary-form {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.boundary-form code {
+  white-space: pre-wrap;
+  font-size: var(--font-size-13);
+  padding: var(--space-12);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.boundary-form input[type="file"] {
+  max-width: 100%;
+}
+
+.boundary-format {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding-inline-start: var(--space-16);
+}

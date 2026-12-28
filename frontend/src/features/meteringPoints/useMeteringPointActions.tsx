@@ -19,7 +19,7 @@ import {
     updateMeteringPoint,
     updateMeteringPointAssignment,
 } from '../../lib/api/zev'
-import { formatApiError } from '../../lib/api/errors'
+import { apiErrorPayload, formatApiError } from '../../lib/api/errors'
 import { fetchMeteringDataQualityStatus } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { invalidateReadingQueries } from '../../lib/api/invalidateReadingQueries'
@@ -390,6 +390,9 @@ export function useMeteringPointActions({
         onSuccess: (_, variables, submittedScope) => {
             if (!ownsCurrentSession(submittedScope)) return
             void queryClient.invalidateQueries({ queryKey: queryKeys.metering.points(submittedScope.selectedZevId || undefined) })
+            if (submittedScope.selectedZevId) {
+                void queryClient.invalidateQueries({ queryKey: queryKeys.metering.gridBalance(submittedScope.selectedZevId) })
+            }
             // A building's metering-point count (and whether it can be deleted) follows its points.
             void queryClient.invalidateQueries({ queryKey: queryKeys.zev.buildings(submittedScope.selectedZevId || '') })
             if (!isCurrent(submittedScope.scope) || submittedScope.generation !== mpFormGeneration.current) return
@@ -402,6 +405,9 @@ export function useMeteringPointActions({
         onError: (error, variables, submittedScope) => {
             if (isCurrent(variables.scope) && variables.scope.canWrite && submittedScope?.generation === mpFormGeneration.current) {
                 const fields = meteringPointFieldErrors(error)
+                if (apiErrorPayload(error)?.code === 'boundary_reset_profile') {
+                    fields.gridBalance = t('pages.gridBalance.resetProfile')
+                }
                 setMpFieldErrors(fields)
                 // Field-keyed collisions already render under their field;
                 // only toast when there is nothing field-specific to show.

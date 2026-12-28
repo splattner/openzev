@@ -27,6 +27,7 @@ from typing import IO, BinaryIO
 from django.apps import apps
 from django.conf import settings
 from django.core import serializers
+from django.core.exceptions import ValidationError
 from django.core.files.base import File
 from django.core.files.storage import default_storage
 from django.core.management.color import no_style
@@ -34,12 +35,15 @@ from django.core.serializers.base import DeserializationError
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.recorder import MigrationRecorder
+from django.db.models import Q
 
 from accounts import mfa_crypto, stored_credentials
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event_best_effort
 
 from config.logging import Event
+from metering.boundary import validate_inventory
+from zev.models import Zev
 from . import archive, crypto
 from .archive import SCOPE_INSTANCE
 from .registry import (
@@ -60,6 +64,10 @@ _AUTO_PK_TYPES = {"AutoField", "BigAutoField", "SmallAutoField"}
 # Creates only excluded tables, so older backups still fit. A restore needs them to clear the inbox.
 _SDAT_MIGRATION = "0014_sdat_reception"
 _INVOICE_LINK_MIGRATION = "0040_one_unrevoked_access_token_per_invoice"
+# Older import logs get the empty default the migration also gave existing rows. Receipts are never archived.
+_CSV_MIGRATION = "0015_csv_units"
+# Only adds tables. Older archives contain no grid rows, but restore still clears and counts them.
+_GRID_MIGRATION = "0016_grid_boundary"
 
 _CREDENTIAL_MIGRATIONS = {
     "accounts": "0037_protect_login_credentials",
@@ -100,12 +108,12 @@ def _relevant_apps() -> set[str]:
 def check_migrations(manifest: dict, *, single_community=False) -> None:
     """Refuse unless the database schema is the one the archive was written from.
 
-    Rows are loaded through the *current* models, so a column the archive has but
-    the schema lacks (or the reverse) would be silently dropped or defaulted.
+    Rows are loaded through the current models. Only explicitly compatible
+    additions may be absent, to avoid silently dropping or defaulting columns.
     Backups are logical dumps of one schema state; only that state restores
     them. Only the apps that own backed-up tables are compared, so an unrelated
     library upgrading its own migrations does not block a restore. The SDAT
-    inbox tables are never archived but always required.
+    inbox and grid tables must exist even for archives predating them.
     """
     apps = _relevant_apps()
     archived = {app: set(names) for app, names in manifest["migrations"].items() if app in apps}
@@ -122,16 +130,22 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
             f"migrations this code does not have ({_sample(unknown)}). Upgrade openZEV first."
         )
 
-    required = {**archived, "metering": archived.get("metering", set()) | {_SDAT_MIGRATION}}
-    # Rolling back any prerequisite (including one in another app) would also
-    # drop the inbox. Migrating it back in would recreate the original mismatch.
-    prerequisites = graph.forwards_plan(("metering", _SDAT_MIGRATION))
-    if any(app in apps and name not in required.get(app, set()) for app, name in prerequisites):
-        raise RestoreError(
-            "This backup predates migrations required by SDAT reception. Rolling back would drop the SDAT inbox "
-            "and its routes. Restore the backup in a separate installation running the openZEV version that "
-            "created it, then upgrade that installation."
-        )
+    required = {
+        **archived,
+        "metering": archived.get("metering", set()) | {_SDAT_MIGRATION, _CSV_MIGRATION, _GRID_MIGRATION},
+    }
+    # Rolling back a prerequisite would also remove a required table or column.
+    for migration, feature in (
+        (("metering", _SDAT_MIGRATION), "SDAT reception"),
+        (("metering", _GRID_MIGRATION), "grid readings"),
+    ):
+        prerequisites = graph.forwards_plan(migration)
+        if any(app in apps and name not in required.get(app, set()) for app, name in prerequisites):
+            raise RestoreError(
+                f"This backup predates migrations required by {feature}. "
+                "Restore the backup in a separate installation running the openZEV version that "
+                "created it, then upgrade that installation."
+            )
     behind = sorted(f"{app}.{n}" for app, names in required.items() for n in names - current.get(app, set()))
     if behind:
         raise RestoreError(
@@ -504,6 +518,22 @@ def _reconcile_sequences(report: RestoreReport, labels: list[str] | None = None)
 
 # ── entry point ──────────────────────────────────────────────────────────────
 
+def _validate_boundary(report: RestoreReport, *, zev_id=None) -> None:
+    if not (report.counts.get("metering.BoundaryMeter") or report.counts.get("metering.ReconciliationProfile")):
+        return
+    if zev_id is None:
+        communities = Zev.objects.filter(
+            Q(boundary_meters__isnull=False) | Q(metering_points__reconciliation_profile__isnull=False)
+        ).distinct()
+    else:
+        communities = Zev.objects.filter(pk=zev_id)
+    try:
+        for zev in communities.iterator():
+            validate_inventory(zev)
+    except ValidationError as exc:
+        raise RestoreError("Invalid restored grid meter or reconciliation data.") from exc
+
+
 def restore_instance(
     source: BinaryIO,
     *,
@@ -556,6 +586,7 @@ def restore_instance(
                     )
                 _verify_database_counts(report)
                 connection.check_constraints()
+                _validate_boundary(report)
                 progress("Restoring invoice PDFs…")
                 _restore_media(zf, manifest, referenced_media, report, undo)
                 _reconcile_sequences(report)

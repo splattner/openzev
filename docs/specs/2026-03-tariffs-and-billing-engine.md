@@ -768,6 +768,11 @@ inside a premium tariff window then takes precedence over a mixed pool.
 
 ### 4.3 Timestamp-level energy allocation (consumers)
 
+The pool includes only internal `MeterReading` data. The independent
+[physical ZEV reconciliation](2026-12-physical-zev-reconciliation.md) comparison reads these flows before
+splitting common loads. Grid connection readings never enter allocation,
+pricing, correction detection or invoice statistics.
+
 For **each** consumption reading (ordered by timestamp):
 
 ```
@@ -953,7 +958,7 @@ raises `DynamicPriceGapError` (`dynamic_price_gap`), including when no one
 market-price interval covers the whole quarter-hour reading. Single generation and
 batch preflight reject non-quarter-hour readings in the community totals
 during the premium tariff’s validity: consumption-meter imports and
-production-meter exports of every ZEV meter, assigned or not (ADR 0013).
+production-meter exports of every internal ZEV meter, assigned or not (ADR 0013).
 The period's resolution set answers this check for a full-period tariff or
 when all readings are quarter-hourly. Otherwise the tariff window is checked.
 Coarse readings yield `premium_reading_resolution`. A premium tariff without confirmed settlement
@@ -2088,6 +2093,7 @@ These tests use plain readings and a stub rate lookup.
 | Test case | Validates |
 |---|---|
 | Engine bills each holder exactly their readings, gap excluded | §4.1/§4.3 gap exclusion |
+| `test_boundary_measurements_do_not_reach_invoices_reports_or_dashboard` | Identical invoice amounts, quantities, PDF statistics and dashboard totals after importing grid connection data |
 | PDF stats reconcile with engine invoices | PDF stats == billed totals on the same fixture |
 | Owner dashboard reconciles with engine invoices | Dashboard == billed totals, gap only in physical totals |
 | Analytics and PDF stats agree on participant splits | Charting consumers are mutually consistent |

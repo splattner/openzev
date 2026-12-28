@@ -1,6 +1,8 @@
 import type { AssignmentFilter } from './zev'
 import type { InvoiceListFilters, SavingsParams, SavingsRange } from '../../types/api'
 
+const gridBalance = (zevId: string) => ['metering', 'grid-balance', zevId] as const
+
 export const queryKeys = {
   managementList: (prefix: readonly string[], scope?: { accountId?: number; canWrite: boolean; role?: string }) =>
     scope ? [...prefix, 'management', scope] as const : [...prefix, 'management'] as const,
@@ -128,6 +130,9 @@ export const queryKeys = {
     auditFilterOptions: () => ['admin', 'audit-events', 'filter-options'] as const,
   },
   metering: {
+    gridBalance,
+    boundary: (zevId: string, page = 1) => [...gridBalance(zevId), 'inventory', page] as const,
+    reconciliation: (zevId: string, start: string, end: string) => [...gridBalance(zevId), 'report', start, end] as const,
     savingsOptions: (userId: number, managed: boolean, range: SavingsRange) =>
       ['metering', 'savings-options', userId, managed, range] as const,
     savings: (userId: number, params: SavingsParams) => ['metering', 'savings', userId, params] as const,

@@ -116,6 +116,17 @@ the same code for impersonating a pending target. Reusing an issued first
 password on setup, change or recovery returns 400 `initial_password_reused`.
 Expired password login retains the generic 401 `invalid_credentials` response.
 
+[Physical ZEV reconciliation](2026-12-physical-zev-reconciliation.md) adds
+HTTP 400 codes on `metering/zevs/{zev_id}/boundary/`. POST can return
+`boundary_format` or `boundary_limit` with optional integer `params.row`,
+`boundary_conflict` or `boundary_stale`. PUT can return `boundary_profile`.
+DELETE uses `boundary_withdrawal` for invalid input (400) or a changed count (409).
+The `grid-balance/` GET returns `boundary_period` for invalid dates (400).
+ZEV and metering point updates use `boundary_history` and
+`boundary_reset_profile` to explain blocked type or community changes.
+`BoundaryApiTests` exercises these refusals and `grid-balance.test.ts`
+checks localized messages in the four supported languages.
+
 ## Client behavior
 
 `frontend/src/lib/api/errors.ts` translates known codes. Only positive safe integer

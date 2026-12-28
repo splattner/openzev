@@ -26,6 +26,14 @@ class ZevType(models.TextChoices):
     VZEV = "vzev", "vZEV (Virtueller Zusammenschluss zum Eigenverbrauch)"
 
 
+class GridConfigurationError(ValidationError):
+    """Keep admin field errors and expose a translatable reason to API clients."""
+
+    def __init__(self, code, fields, message):
+        self.api_code = code
+        super().__init__({field: message for field in fields})
+
+
 class InvoiceLanguage(models.TextChoices):
     DE = "de", "Deutsch"
     FR = "fr", "Français"
@@ -232,7 +240,27 @@ class Zev(models.Model):
     def is_disabled(self) -> bool:
         return self.disabled_at is not None
 
+    def validate_grid_meter_type(self):
+        if self.zev_type == ZevType.ZEV or self._state.adding:
+            return
+        if self.boundary_meters.filter(released=False).exists() or self.metering_points.filter(reconciliation_profile__isnull=False).exists():
+            raise GridConfigurationError(
+                "boundary_history", ["zev_type"], "Withdraw active grid readings and reset grid balance settings first.",
+            )
+
+    def save(self, *args, **kwargs):
+        fields = kwargs.get("update_fields")
+        if self._state.adding or (fields is not None and "zev_type" not in fields) or self.zev_type == ZevType.ZEV:
+            return super().save(*args, **kwargs)
+        # An operator delivery or a profile can arrive after form validation.
+        with transaction.atomic():
+            current = type(self).objects.select_for_update(no_key=True).filter(pk=self.pk)
+            if current.values_list("zev_type", flat=True).first() == ZevType.ZEV:
+                self.validate_grid_meter_type()
+            return super().save(*args, **kwargs)
+
     def clean(self):
+        self.validate_grid_meter_type()
         if self.bank_iban:
             self.bank_iban = normalize_iban(self.bank_iban)
             if not is_valid_iban(self.bank_iban):
@@ -847,8 +875,10 @@ class AmbiguousMeterIdentity(Exception):
         self.point_ids = list(point_ids)
 
 
-def validate_meter_identities(*, meter_id: str, secondary_meter_id=None, exclude_pk=None) -> None:
+def validate_meter_identities(*, meter_id: str, secondary_meter_id=None, exclude_pk=None, exclude_boundary_pk=None) -> None:
     """Reject global identity collisions, excluding the edited point, without tenant details."""
+    from metering.models import BoundaryMeter
+
     secondary = normalize_secondary_meter_id(secondary_meter_id)
     if secondary is not None and secondary == meter_id:
         raise ValidationError({"secondary_meter_id": "The secondary ID must differ from this point's own primary ID."})
@@ -858,8 +888,10 @@ def validate_meter_identities(*, meter_id: str, secondary_meter_id=None, exclude
         models.Q(meter_id__in=values) | models.Q(secondary_meter_id__in=values)
     ).values_list("meter_id", "secondary_meter_id")
     taken = {value for pair in matches for value in pair if value is not None}
+    taken.update(BoundaryMeter.objects.exclude(pk=exclude_boundary_pk).filter(released=False, meter_id__in=values)
+                 .values_list("meter_id", flat=True))
     errors = {
-        field: "This ID is already used by another metering point."
+        field: "This meter ID is already in use."
         for field, value in identities.items() if value is not None and value in taken
     }
     if errors:
@@ -997,6 +1029,10 @@ class MeteringPoint(models.Model):
         }
         if changed and previous.has_reading_history():
             raise ValidationError(changed)
+        if changed and hasattr(previous, "reconciliation_profile"):
+            raise GridConfigurationError(
+                "boundary_reset_profile", changed, "Reset grid balance settings before changing this field.",
+            )
         if "zev" in changed and previous.assignments.exists():
             raise ValidationError({"zev": "Remove assignment history before moving this metering point."})
 

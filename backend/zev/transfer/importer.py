@@ -25,7 +25,7 @@ import logging
 import re
 import uuid
 import zipfile
-from datetime import timedelta
+from datetime import UTC, date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -47,6 +47,7 @@ from invoices.models import (
 )
 from tariffs.dynamic.diagnostics import normalize_fetch_diagnostics
 from tariffs.dynamic.evidence import lock_sources, record_invoice_evidence
+from metering.boundary import valid_grid_start, validate_inventory
 from metering.importers.csv_importer import _parse_datetime_utc, _parse_decimal
 from metering.importers.limits import (
     MAX_REPORTED_ERRORS,
@@ -56,12 +57,15 @@ from metering.importers.limits import (
     validate_zip,
 )
 from metering.models import (
+    BoundaryMeter,
+    BoundaryReading,
     ImportLog,
     ImportSource,
     MeterReading,
     QuarantinedReading,
     ReadingDirection,
     ReadingResolution,
+    ReconciliationProfile,
     SupplementaryProvider,
     SupplementaryReading,
     SupplementarySource,
@@ -72,7 +76,7 @@ from tariffs.dynamic.protocol import V2_PRODUCT_REQUIRED
 from tariffs.models import BillingMode, PeriodType, Tariff, TariffPeriod
 from zev.models import (
     PARTY_FACADE_FIELDS, SINGLE_HOLDER_ROLES, Building, MeteringPoint, MeteringPointAssignment, Participant, Party, PvPlane,
-    VatMode, Zev, ZevPartyRole,
+    VatMode, Zev, ZevPartyRole, ZevType,
 )
 
 logger = logging.getLogger(__name__)
@@ -85,6 +89,10 @@ from .schema import (
     ASSIGNMENT_FIELDS,
     BANK_TRANSACTION_FIELDS,
     BANK_TRANSACTIONS_FILE,
+    BOUNDARY_CONFIG_FILE,
+    BOUNDARY_COUNTS,
+    BOUNDARY_READINGS_FILE,
+    BOUNDARY_READING_CSV_COLUMNS,
     BUILDING_FIELDS,
     BUILDINGS_FILE,
     DYNAMIC_SOURCE_FIELDS,
@@ -325,6 +333,10 @@ def read_manifest(archive):
 
     if manifest["format_version"] >= 9 and SECTION_READINGS in manifest["sections"] and "quarantined_readings" not in counts:
         raise ArchiveError(f"{MANIFEST_NAME} does not record a count for 'quarantined_readings'.")
+    if manifest["format_version"] >= 20 and SECTION_READINGS in manifest["sections"]:
+        for name in BOUNDARY_COUNTS:
+            if name not in counts:
+                raise ArchiveError(f"{MANIFEST_NAME} does not record a count for '{name}'.")
 
     source_zev = manifest.get("source_zev")
     if source_zev is not None and not isinstance(source_zev, dict):
@@ -1355,6 +1367,95 @@ def _import_row_members(archive, directory, model, points_by_meter_id, collector
     return total
 
 
+# ── Physical grid connection (format 20) ──────────────────────────────────
+
+
+def _import_boundary_readings(archive, meters, collector):
+    """Restore every revision. Only a meter created in this import can own a row."""
+    name = BOUNDARY_READINGS_FILE
+    total = 0
+    pending = []
+    try:
+        with archive.open(name) as member, io.TextIOWrapper(member, encoding="utf-8", newline="") as text:
+            reader = csv.DictReader(text, strict=True)
+            if reader.fieldnames != list(BOUNDARY_READING_CSV_COLUMNS):
+                raise ArchiveError(f"Invalid columns in {name}.")
+            for line, row in enumerate(reader, start=2):
+                try:
+                    meter = meters.get(row.pop("meter_id"))
+                    if not meter or None in row or None in row.values():
+                        raise ValueError("Unknown grid meter or incomplete row.")
+                    for field in ("timestamp", "created_at"):
+                        value = parse_datetime(row[field])
+                        if value is None or timezone.is_naive(value):
+                            raise ValueError(f"Invalid {field} or missing UTC offset.")
+                        row[field] = value.astimezone(UTC)
+                    if not valid_grid_start(row["timestamp"]):
+                        raise ValueError("Invalid grid interval.")
+                    if row["current"] not in ("True", "False") or not row["filename"].isprintable():
+                        raise ValueError("Invalid revision metadata.")
+                    reading = BoundaryReading(meter=meter, **row)
+                    # Field validation checks the declared precision, quality and UUID.
+                    # The meter is already scoped above. Avoid a DB query per reading.
+                    reading.clean_fields(exclude={"meter"})
+                except (DjangoValidationError, ValueError, OverflowError) as exc:
+                    collector.add(SECTION_READINGS, line, name, exc)
+                    continue
+                pending.append(reading)
+                if len(pending) >= READING_BATCH_SIZE:
+                    total += _bulk_create_readings(pending, name, collector, BoundaryReading)
+                    pending = []
+            if pending:
+                total += _bulk_create_readings(pending, name, collector, BoundaryReading)
+    except (zipfile.BadZipFile, UnicodeDecodeError, csv.Error) as exc:
+        collector.add(SECTION_READINGS, None, name, {"__all__": [_unreadable_member(name, exc)]})
+    return total
+
+
+def _import_reconciliation(archive, zev, points, collector):
+    for name in (BOUNDARY_CONFIG_FILE, BOUNDARY_READINGS_FILE):
+        if archive.namelist().count(name) != 1:
+            raise ArchiveError(f"The readings section requires exactly one {name}.")
+    config = _load_json(archive, BOUNDARY_CONFIG_FILE, expect_list=False)
+    if not isinstance(config.get("meters"), list) or not isinstance(config.get("profiles"), list):
+        raise ArchiveError(f"{BOUNDARY_CONFIG_FILE} must include meters and profiles arrays.")
+    meters = {}
+    for position, raw in enumerate(config["meters"], start=1):
+        if (not isinstance(raw, dict) or set(raw) != {"meter_id", "released"}
+                or not isinstance(raw["meter_id"], str) or not isinstance(raw["released"], bool)):
+            raise ArchiveError("Invalid grid meter.")
+        try:
+            meters[raw["meter_id"]] = BoundaryMeter.objects.create(zev=zev, **raw)
+        except DjangoValidationError as exc:
+            collector.add(SECTION_READINGS, position, BOUNDARY_CONFIG_FILE, exc)
+
+    profiles = 0
+    for position, raw in enumerate(config["profiles"], start=1):
+        if not isinstance(raw, dict) or set(raw) != {"meter_id", "signed", "valid_from", "valid_to"}:
+            raise ArchiveError(f"Invalid reconciliation profile {position}.")
+        identity = raw.pop("meter_id")
+        point = points.get(identity) if isinstance(identity, str) else None
+        if not point or not isinstance(raw["signed"], bool):
+            raise ArchiveError(f"Unknown point or invalid signed series flag in profile {position}.")
+        try:
+            for key in ("valid_from", "valid_to"):
+                if raw[key] is not None:
+                    raw[key] = date.fromisoformat(raw[key])
+            profile = ReconciliationProfile(metering_point=point, **raw)
+            profile.full_clean()
+            profile.save()
+            profiles += 1
+        except (DjangoValidationError, ValueError, TypeError, OverflowError) as exc:
+            collector.add(SECTION_READINGS, position, BOUNDARY_CONFIG_FILE, exc)
+    readings = _import_boundary_readings(archive, meters, collector)
+    if meters or profiles:
+        try:
+            validate_inventory(zev)
+        except DjangoValidationError as exc:
+            collector.add(SECTION_READINGS, None, BOUNDARY_CONFIG_FILE, exc)
+    return {"boundary_meters": len(meters), "boundary_profiles": profiles, "boundary_readings": readings}
+
+
 # ── Supplementary energy data (format 7) ───────────────────────────────────
 
 _SUPPLEMENTARY_VALUE_COLUMNS = tuple(
@@ -1663,6 +1764,12 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
             for key, value in _load_json(archive, SECTION_FILES[SECTION_ZEV], expect_list=False).items()
             if key in ZEV_FIELDS and value is not None
         }
+    elif SECTION_READINGS in sections and manifest["format_version"] >= 20 and any(
+        manifest["counts"][key] for key in BOUNDARY_COUNTS
+    ):
+        # A readings-only selection omits the ZEV settings. Grid evidence
+        # identifies a physical ZEV even in this case.
+        zev_fields["zev_type"] = ZevType.ZEV
 
     # A name is needed whether or not the settings section travels, so it falls
     # back to what the manifest recorded about the source ZEV.
@@ -1748,6 +1855,8 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
             summary["counts"]["quarantined_readings"] = _import_quarantine(
                 archive, points_by_meter_id, collector, batch_id=batch_id, format_version=manifest["format_version"]
             )
+        if manifest["format_version"] >= 20:
+            summary["counts"].update(_import_reconciliation(archive, zev, points_by_meter_id, collector))
         ImportLog.objects.create(
             batch_id=batch_id,
             zev=zev,
