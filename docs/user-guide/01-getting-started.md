@@ -1,17 +1,15 @@
 # Getting Started with openZEV
 
-![Manager Overview](screenshots/02-dashboard.png)
-
 ## Choose an Installation
 
-| You want to… | Use | Section |
-|---|---|---|
-| Try openZEV with sample data | `scripts/start-demo-environment.sh` | [Demo and local development](#demo-and-local-development) |
-| Work on the code | `docker-compose.dev.yml` | [Demo and local development](#demo-and-local-development) |
-| Run it for a real community on one server | `docker-compose.yml` from the release | [Production with Docker Compose](#production-with-docker-compose) |
-| Run it on a Synology NAS | Release `docker-compose.yml` in Container Manager | [Synology NAS](#synology-nas-container-manager) |
-| Build the production stack from source | `docker-compose.yml` or `docker-compose.fullstack.yml` | [Building from source](#building-from-source) |
-| Run it on Kubernetes | Helm chart `charts/openzev` | [Production on Kubernetes (Helm)](#production-on-kubernetes-helm) |
+| Task | Instructions |
+|---|---|
+| Try openZEV with sample data | [Local demo](#demo-and-local-development) |
+| Work on the code | [Development environment](#demo-and-local-development) |
+| Run a community on one server | [Docker Compose](#production-with-docker-compose) |
+| Install on a Synology NAS | [Container Manager](#synology-nas-container-manager) |
+| Build your own images | [Build from source](#building-from-source) |
+| Run on Kubernetes | [Helm](#production-on-kubernetes-helm) |
 
 A production instance starts empty: no accounts, no communities. After
 installing, [create the first admin account](#creating-the-first-admin-account).
@@ -787,6 +785,8 @@ If logged in as admin:
 - Once signed in, the first Tab on a page reaches **Skip to main content**, which jumps past the navigation. After you open another page, focus starts at its title; switching tabs or changing filters keeps focus where it was. The browser tab shows the page and the community, e.g. *Billing · Muster ZEV – openZEV*.
 
 ### 3. Explore as a Manager
+
+![Manager Overview](screenshots/02-dashboard.png)
 
 If logged in as a community's manager:
 - Go to **Overview** for setup guidance and billing work grouped by period

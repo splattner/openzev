@@ -2,7 +2,7 @@
 
 ## Getting Started
 
-- **[Getting Started](01-getting-started.md)** — Demo and production installation (Docker Compose, Kubernetes), creating the first admin account, and demo accounts
+- **[Install openZEV](01-getting-started.md)** — Demo and production installation (Docker Compose, Kubernetes), creating the first admin account, and demo accounts
 - **[Roles and Permissions](11-roles-and-permissions.md)** — Understand platform roles and access to each community
 - **[Notifications](22-notifications.md)** — See which events appear under the bell and how long they stay there
 

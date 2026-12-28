@@ -59,6 +59,7 @@
 </script>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/brand.css">
 <link rel="stylesheet" href="assets/site.css">
 <script defer src="assets/viewer.js"></script>
 </head>
@@ -70,18 +71,13 @@
   </symbol>
 </svg>
 
-<header class="wrap bar">
-  <div class="brand"><img src="assets/favicon.svg" width="40" height="40" alt="">openZEV</div>
+<header class="bar">
+  <span class="brand"><img src="assets/favicon.svg" width="40" height="40" alt="">openZEV</span>
   <nav class="languages" aria-label="Sprache">
-      <span lang="de" aria-current="page">DE</span>
-      <a lang="fr" hreflang="fr" href="fr/" aria-label="Français (FR)">FR</a>
-      <a lang="it" hreflang="it" href="it/" aria-label="Italiano (IT)">IT</a>
-      <a lang="en" hreflang="en" href="en/" aria-label="English (EN)">EN</a>
+    <span lang="de" aria-current="page">DE</span> <a lang="fr" hreflang="fr" href="fr/" aria-label="Français (FR)">FR</a> <a lang="it" hreflang="it" href="it/" aria-label="Italiano (IT)">IT</a> <a lang="en" hreflang="en" href="en/" aria-label="English (EN)">EN</a>
   </nav>
-  <nav class="menu" aria-label="Seitennavigation">
-    <a href="#features">Ablauf</a>
-    <a href="#scope">Umfang</a>
-    <a href="#quickstart">Installation</a>
+  <nav class="menu" aria-label="Hauptnavigation">
+    <span aria-current="page">Überblick</span> <a href="docs/de/">Handbuch</a> <a href="docs/de/01-getting-started/">Installation</a>
     <a href="https://github.com/splattner/openzev" aria-label="Quellcode auf GitHub">GitHub<span aria-hidden="true"> ↗</span></a>
   </nav>
 </header>
@@ -92,13 +88,16 @@
       <h1>Stromabrechnung <span>für ZEV und vZEV</span></h1>
       <p>openZEV ist eine quelloffene Webanwendung für die interne Stromabrechnung. Aus Ihren Messwerten und Tarifen berechnet sie die Kosten für Solar- und Netzstrom pro Haushalt und erstellt Schweizer QR-Rechnungen.</p>
       <p class="note">Sie betreiben openZEV auf einem eigenen Server. Das Projekt bietet kein Hosting an.</p>
-      <p class="actions"><a href="docs/de/01-getting-started/#demo-und-lokale-entwicklung" hreflang="de">Demo lokal starten<span aria-hidden="true"> ↗</span></a></p>
+      <p class="actions"><a href="docs/de/01-getting-started/#demo-und-lokale-entwicklung" hreflang="de">Demo lokal starten<span aria-hidden="true"> →</span></a></p>
     </div>
-    <nav class="guide" aria-labelledby="guide-title">
-      <h2 id="guide-title">
-        <a href="docs/de/" hreflang="de">Handbuch<span aria-hidden="true"> ↗</span></a>
-        <small></small>
-      </h2>
+    <nav class="guide" aria-label="Handbuch">
+      <noscript><a href="docs/de/" hreflang="de">Handbuch →</a></noscript>
+      <form role="search" action="docs/de/" method="get">
+        <input type="search" name="q" aria-label="Handbuch durchsuchen" placeholder="Handbuch durchsuchen" required>
+        <button type="submit" aria-label="Suchen" title="Suchen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        </button>
+      </form>
       <ul>
         <li><a href="docs/de/02-zev-setup/" hreflang="de">ZEV einrichten</a></li>
         <li><a href="docs/de/05-metering-import/" hreflang="de">Messwerte importieren</a></li>

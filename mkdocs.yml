@@ -21,12 +21,11 @@ exclude_docs: |
 
 theme:
   name: material
+  custom_dir: scripts/site/overrides
   language: en
   logo: assets/logo.svg
   favicon: assets/favicon.svg
-  font:
-    text: Inter
-    code: IBM Plex Mono
+  font: false
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -53,13 +52,14 @@ theme:
     - toc.follow
 
 extra_css:
+  - assets/brand.css
   - assets/docs.css
 
 extra_javascript:
+  - assets/navigation.js
   - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
 
 extra:
-  homepage: https://www.openzev.ch/
   generator: false
   alternate:
     - name: English

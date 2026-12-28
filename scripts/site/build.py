@@ -15,14 +15,13 @@ import sys
 from html import escape
 from pathlib import Path
 
+from site_header import (
+    DEFAULT, GUIDES, HEADER_KEYS, LANGS, REPO, directory, guide_edition, site_header, translations,
+)
+
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent.parent / "docs" / "site"
 BASE = "https://www.openzev.ch/"
-REPO = "https://github.com/splattner/openzev"
-DEFAULT = "de"
-LANGS = {"de": "Deutsch", "fr": "Français", "it": "Italiano", "en": "English"}
-# Handbook editions. Other page languages link to the English one.
-GUIDES = {"en": "docs/", "de": "docs/de/", "it": "docs/it/"}
 # Heading IDs per edition, available in the template as {{guide_<name>}}.
 GUIDE_ANCHORS = {
     "people": {
@@ -139,28 +138,6 @@ PREVIEW_SIZE = (1200, 630)
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
 
-def directory(code: str) -> str:
-    return "" if code == DEFAULT else f"{code}/"
-
-
-def guide_edition(code: str) -> str:
-    return code if code in GUIDES else "en"
-
-
-def switcher(code: str, root: str) -> str:
-    items = []
-    for lang, name in LANGS.items():
-        if code == lang:
-            items.append(f'<span lang="{lang}" aria-current="page">{lang.upper()}</span>')
-        else:
-            href = root + directory(lang)
-            items.append(
-                f'<a lang="{lang}" hreflang="{lang}" href="{href}" '
-                f'aria-label="{name} ({lang.upper()})">{lang.upper()}</a>'
-            )
-    return "\n      ".join(items)
-
-
 def png_size(path: str) -> tuple[int, int]:
     # Use the real dimensions of each translated capture, including phone layouts.
     with (OUT / path).open("rb") as image:
@@ -235,7 +212,7 @@ def render(code: str, template: str, text: dict) -> str:
         canonical=BASE + directory(code),
         hreflang_links="\n".join(hreflang),
         og_alternates="\n".join(alternates),
-        lang_switcher=switcher(code, root),
+        site_header=site_header(code, text, root=root),
         structured_data=structured_data(code, text, BASE + f"assets/screens/{code}-bills.png"),
     )
     missing = set(PLACEHOLDER.findall(template)) - values.keys()
@@ -265,12 +242,9 @@ def main() -> int:
     check = "--check" in sys.argv[1:]
     template = (HERE / "template.html").read_text(encoding="utf-8")
     used = set(PLACEHOLDER.findall(template))
-    texts = {
-        code: json.loads((HERE / "lang" / f"{code}.json").read_text(encoding="utf-8"))
-        for code in LANGS
-    }
+    texts = {code: translations(code) for code in LANGS}
     reference = set(texts[DEFAULT])
-    unused = reference - used
+    unused = reference - used - HEADER_KEYS
     if unused:
         raise SystemExit(f"keys never used by the template: {sorted(unused)}")
 

@@ -5,7 +5,7 @@ in italiano.
 
 ## Primi passi
 
-- **[Primi passi](01-getting-started.md)** — Installazione della demo e dell’ambiente di produzione
+- **[Installare openZEV](01-getting-started.md)** — Installazione della demo e dell’ambiente di produzione
   (Docker Compose, Kubernetes), primo account amministratore e account demo
 - **[Ruoli e autorizzazioni](11-roles-and-permissions.md)** — Ruoli sulla piattaforma e diritti
   di accesso alle singole comunità

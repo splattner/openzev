@@ -208,6 +208,13 @@ and its own sitemap under `/docs/`. The strict MkDocs builds check the generated
 pages’ handbook links against the rendered chapters and heading IDs. Regenerate
 the landing pages before checking a changed link.
 
+The overview and handbook share the masthead in `scripts/site/site_header.py`
+and styles in `docs/site/assets/brand.css`. The MkDocs hook includes those
+styles and local fonts in each edition. The home search form passes `q` to
+Material’s search in the relevant handbook. When changing the theme or
+upgrading Material, try a query from the overview and switch editions
+on a chapter. The French overview links to the English handbook.
+
 The pages self-host the Latin subsets of [Inter v21](https://fonts.google.com/specimen/Inter)
 and [Newsreader v26](https://fonts.google.com/specimen/Newsreader) with their OFL
 licences. After changing the headline, fonts or wordmark, rebuild the pages,

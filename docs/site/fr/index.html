@@ -59,6 +59,7 @@
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="../assets/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/brand.css">
 <link rel="stylesheet" href="../assets/site.css">
 <script defer src="../assets/viewer.js"></script>
 </head>
@@ -70,18 +71,13 @@
   </symbol>
 </svg>
 
-<header class="wrap bar">
-  <div class="brand"><img src="../assets/favicon.svg" width="40" height="40" alt="">openZEV</div>
+<header class="bar">
+  <span class="brand"><img src="../assets/favicon.svg" width="40" height="40" alt="">openZEV</span>
   <nav class="languages" aria-label="Langue">
-      <a lang="de" hreflang="de" href="../" aria-label="Deutsch (DE)">DE</a>
-      <span lang="fr" aria-current="page">FR</span>
-      <a lang="it" hreflang="it" href="../it/" aria-label="Italiano (IT)">IT</a>
-      <a lang="en" hreflang="en" href="../en/" aria-label="English (EN)">EN</a>
+    <a lang="de" hreflang="de" href="../" aria-label="Deutsch (DE)">DE</a> <span lang="fr" aria-current="page">FR</span> <a lang="it" hreflang="it" href="../it/" aria-label="Italiano (IT)">IT</a> <a lang="en" hreflang="en" href="../en/" aria-label="English (EN)">EN</a>
   </nav>
-  <nav class="menu" aria-label="Navigation dans la page">
-    <a href="#features">Fonctionnement</a>
-    <a href="#scope">Périmètre</a>
-    <a href="#quickstart">Installation</a>
+  <nav class="menu" aria-label="Navigation principale">
+    <span aria-current="page">Aperçu</span> <a href="../docs/" hreflang="en">Manuel (EN)</a> <a href="../docs/01-getting-started/" hreflang="en">Installation (EN)</a>
     <a href="https://github.com/splattner/openzev" aria-label="Code source sur GitHub">GitHub<span aria-hidden="true"> ↗</span></a>
   </nav>
 </header>
@@ -92,13 +88,16 @@
       <h1>Facturer l’électricité <span>en RCP ou RCPv</span></h1>
       <p>openZEV est une application web libre pour les RCP en Suisse. Vous importez les relevés et fixez les tarifs. L’application calcule le coût de l’électricité solaire et du réseau pour chaque ménage et établit sa QR-facture.</p>
       <p class="note">L’application fonctionne sur votre serveur. Le projet ne fournit pas d’hébergement.</p>
-      <p class="actions"><a href="../docs/01-getting-started/#demo-and-local-development" hreflang="en">Lancer la démo en local (en anglais)<span aria-hidden="true"> ↗</span></a></p>
+      <p class="actions"><a href="../docs/01-getting-started/#demo-and-local-development" hreflang="en">Lancer la démo en local (en anglais)<span aria-hidden="true"> →</span></a></p>
     </div>
-    <nav class="guide" aria-labelledby="guide-title">
-      <h2 id="guide-title">
-        <a href="../docs/" hreflang="en">Manuel<span aria-hidden="true"> ↗</span></a>
-        <small>en anglais</small>
-      </h2>
+    <nav class="guide" aria-label="Manuel (EN)">
+      <noscript><a href="../docs/" hreflang="en">Manuel (EN) →</a></noscript>
+      <form role="search" action="../docs/" method="get">
+        <input type="search" name="q" aria-label="Rechercher en anglais" placeholder="Rechercher en anglais" required>
+        <button type="submit" aria-label="Rechercher" title="Rechercher">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        </button>
+      </form>
       <ul>
         <li><a href="../docs/02-zev-setup/" hreflang="en">Configurer le RCP</a></li>
         <li><a href="../docs/05-metering-import/" hreflang="en">Importer les données de mesure</a></li>

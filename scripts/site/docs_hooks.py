@@ -20,6 +20,10 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from xml.sax.saxutils import escape
 
+from mkdocs.structure.files import File
+
+from site_header import directory, site_header, translations
+
 log = logging.getLogger("mkdocs.hooks.landing_pages")
 
 GITHUB_BLOB = "https://github.com/splattner/openzev/blob/main/"
@@ -44,7 +48,20 @@ def on_page_markdown(markdown, page, config, files):
     return OUTSIDE_LINK.sub(lambda m: _to_github(m, page_dir), markdown)
 
 
+def on_config(config):
+    code = config.theme["language"]
+    config.extra["homepage"] = "/" + directory(code)
+    config.extra["site_text"] = translations(code)
+
+
 def on_files(files, config):
+    # Keep standalone handbook previews self-contained with the same licensed
+    # fonts and masthead as the overview. Do not copy the product screenshots.
+    site = Path(config.docs_dir).parent / "site"
+    assets = [site / "assets/brand.css", *sorted((site / "assets/fonts").iterdir())]
+    for asset in assets:
+        files.append(File(asset.relative_to(site).as_posix(), str(site), config.site_dir, config.use_directory_urls))
+
     language = config.theme["language"]
     if language == "en":
         return files
@@ -57,6 +74,9 @@ def on_files(files, config):
 
 
 def on_page_context(context, page, config, nav):
+    context["site_header"] = site_header(
+        config.theme["language"], config.extra["site_text"], root="/", chapter=page.url
+    )
     # Link the language selector to this chapter in each edition. The theme does
     # that itself only when no edition's URL contains the other's (/docs/, /docs/de/).
     for alternate in config.extra["alternate"]:

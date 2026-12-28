@@ -1,20 +1,18 @@
 # Primi passi con openZEV
 
-![Panoramica del gestore](../screenshots/02-dashboard.png)
-
 Se openZEV è già installato, passi alla [configurazione iniziale](#configurazione-iniziale).
 Per provare la demo usi gli [account di esempio](#account-demo).
 
 ## Scelta dell’installazione
 
-| Obiettivo | Strumento | Sezione |
-|---|---|---|
-| Provare openZEV con dati di esempio | `scripts/start-demo-environment.sh` | [Demo e sviluppo locale](#demo-e-sviluppo-locale) |
-| Lavorare sul codice | `docker-compose.dev.yml` | [Demo e sviluppo locale](#demo-e-sviluppo-locale) |
-| Gestire una comunità su un solo server | `docker-compose.yml` della release | [Produzione con Docker Compose](#produzione-con-docker-compose) |
-| Installare openZEV su un NAS Synology | `docker-compose.yml` della release in Container Manager | [NAS Synology](#nas-synology-container-manager) |
-| Creare lo stack di produzione dai sorgenti | `docker-compose.yml` o `docker-compose.fullstack.yml` | [Creazione delle immagini dai sorgenti](#creazione-delle-immagini-dai-sorgenti) |
-| Eseguire openZEV su Kubernetes | Chart Helm `charts/openzev` | [Produzione su Kubernetes (Helm)](#produzione-su-kubernetes-helm) |
+| Obiettivo | Istruzioni |
+|---|---|
+| Provare openZEV con dati di esempio | [Demo locale](#demo-e-sviluppo-locale) |
+| Lavorare sul codice | [Ambiente di sviluppo](#demo-e-sviluppo-locale) |
+| Gestire un RCP su un solo server | [Docker Compose](#produzione-con-docker-compose) |
+| Installare openZEV su un NAS Synology | [Container Manager](#nas-synology-container-manager) |
+| Creare le immagini dai sorgenti | [Compilazione](#creazione-delle-immagini-dai-sorgenti) |
+| Installare openZEV su Kubernetes | [Helm](#produzione-su-kubernetes-helm) |
 
 Un’istanza di produzione appena installata non contiene né account né comunità. Dopo l’installazione
 [crei il primo account amministratore](#creazione-del-primo-account-amministratore).
@@ -807,6 +805,8 @@ Se ha effettuato l’accesso come amministratore, può procedere come segue.
   ad esempio *Fatturazione · Muster ZEV – openZEV*.
 
 ### 3. Esplorare la comunità come gestore
+
+![Panoramica del gestore](../screenshots/02-dashboard.png)
 
 Dopo l’accesso come gestore, nella barra laterale trova le pagine seguenti.
 

@@ -59,6 +59,7 @@
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="../assets/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/brand.css">
 <link rel="stylesheet" href="../assets/site.css">
 <script defer src="../assets/viewer.js"></script>
 </head>
@@ -70,18 +71,13 @@
   </symbol>
 </svg>
 
-<header class="wrap bar">
-  <div class="brand"><img src="../assets/favicon.svg" width="40" height="40" alt="">openZEV</div>
+<header class="bar">
+  <span class="brand"><img src="../assets/favicon.svg" width="40" height="40" alt="">openZEV</span>
   <nav class="languages" aria-label="Language">
-      <a lang="de" hreflang="de" href="../" aria-label="Deutsch (DE)">DE</a>
-      <a lang="fr" hreflang="fr" href="../fr/" aria-label="Français (FR)">FR</a>
-      <a lang="it" hreflang="it" href="../it/" aria-label="Italiano (IT)">IT</a>
-      <span lang="en" aria-current="page">EN</span>
+    <a lang="de" hreflang="de" href="../" aria-label="Deutsch (DE)">DE</a> <a lang="fr" hreflang="fr" href="../fr/" aria-label="Français (FR)">FR</a> <a lang="it" hreflang="it" href="../it/" aria-label="Italiano (IT)">IT</a> <span lang="en" aria-current="page">EN</span>
   </nav>
-  <nav class="menu" aria-label="Page navigation">
-    <a href="#features">How it works</a>
-    <a href="#scope">Scope</a>
-    <a href="#quickstart">Installation</a>
+  <nav class="menu" aria-label="Main navigation">
+    <span aria-current="page">Overview</span> <a href="../docs/">Handbook</a> <a href="../docs/01-getting-started/">Installation</a>
     <a href="https://github.com/splattner/openzev" aria-label="Source on GitHub">GitHub<span aria-hidden="true"> ↗</span></a>
   </nav>
 </header>
@@ -92,13 +88,16 @@
       <h1>Electricity billing <span>for ZEVs and vZEVs</span></h1>
       <p>openZEV is an open-source web app for Swiss self-consumption communities. You import meter readings and set tariffs. The app calculates each household’s solar and grid electricity costs and prepares Swiss QR-bills.</p>
       <p class="note">You run openZEV on your own server. There’s no hosted billing service at openzev.ch.</p>
-      <p class="actions"><a href="../docs/01-getting-started/#demo-and-local-development" hreflang="en">Run the demo locally<span aria-hidden="true"> ↗</span></a></p>
+      <p class="actions"><a href="../docs/01-getting-started/#demo-and-local-development" hreflang="en">Run the demo locally<span aria-hidden="true"> →</span></a></p>
     </div>
-    <nav class="guide" aria-labelledby="guide-title">
-      <h2 id="guide-title">
-        <a href="../docs/" hreflang="en">Handbook<span aria-hidden="true"> ↗</span></a>
-        <small></small>
-      </h2>
+    <nav class="guide" aria-label="Handbook">
+      <noscript><a href="../docs/" hreflang="en">Handbook →</a></noscript>
+      <form role="search" action="../docs/" method="get">
+        <input type="search" name="q" aria-label="Search the handbook" placeholder="Search the handbook" required>
+        <button type="submit" aria-label="Search" title="Search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        </button>
+      </form>
       <ul>
         <li><a href="../docs/02-zev-setup/" hreflang="en">Set up a ZEV</a></li>
         <li><a href="../docs/05-metering-import/" hreflang="en">Import meter readings</a></li>

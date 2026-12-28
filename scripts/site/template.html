@@ -30,6 +30,7 @@
 </script>
 <link rel="icon" href="{{root}}assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="{{root}}assets/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{root}}assets/brand.css">
 <link rel="stylesheet" href="{{root}}assets/site.css">
 <script defer src="{{root}}assets/viewer.js"></script>
 </head>
@@ -41,18 +42,7 @@
   </symbol>
 </svg>
 
-<header class="wrap bar">
-  <div class="brand"><img src="{{root}}assets/favicon.svg" width="40" height="40" alt="">openZEV</div>
-  <nav class="languages" aria-label="{{languages}}">
-      {{lang_switcher}}
-  </nav>
-  <nav class="menu" aria-label="{{navigation}}">
-    <a href="#features">{{workflow}}</a>
-    <a href="#scope">{{scope_nav}}</a>
-    <a href="#quickstart">{{installation}}</a>
-    <a href="{{repo}}" aria-label="{{source}}">GitHub<span aria-hidden="true"> ↗</span></a>
-  </nav>
-</header>
+{{site_header}}
 
 <main id="main" class="wrap">
   <div class="intro">
@@ -60,13 +50,16 @@
       <h1>{{headline}} <span>{{audience}}</span></h1>
       <p>{{intro}}</p>
       <p class="note">{{hosting}}</p>
-      <p class="actions"><a href="{{guide}}01-getting-started/#{{guide_demo}}" hreflang="{{guide_lang}}">{{demo_jump}}<span aria-hidden="true"> ↗</span></a></p>
+      <p class="actions"><a href="{{guide}}01-getting-started/#{{guide_demo}}" hreflang="{{guide_lang}}">{{demo_jump}}<span aria-hidden="true"> →</span></a></p>
     </div>
-    <nav class="guide" aria-labelledby="guide-title">
-      <h2 id="guide-title">
-        <a href="{{guide}}" hreflang="{{guide_lang}}">{{handbook}}<span aria-hidden="true"> ↗</span></a>
-        <small>{{guide_language}}</small>
-      </h2>
+    <nav class="guide" aria-label="{{handbook}}">
+      <noscript><a href="{{guide}}" hreflang="{{guide_lang}}">{{handbook}} →</a></noscript>
+      <form role="search" action="{{guide}}" method="get">
+        <input type="search" name="q" aria-label="{{guide_search}}" placeholder="{{guide_search}}" required>
+        <button type="submit" aria-label="{{search}}" title="{{search}}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        </button>
+      </form>
       <ul>
         <li><a href="{{guide}}02-zev-setup/" hreflang="{{guide_lang}}">{{setup}}</a></li>
         <li><a href="{{guide}}05-metering-import/" hreflang="{{guide_lang}}">{{imports}}</a></li>
