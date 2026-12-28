@@ -6118,7 +6118,7 @@ export const de = {
         title: 'Jetzt',
         none: 'Zurzeit keine Live-Produktionsdaten',
         noneZev: 'Für Live-Summen des ZEV müssen alle Produktionszähler aktuelle Werte liefern.',
-        othersUnknown: 'Wir wissen nicht, wie viel die anderen Teilnehmenden gerade verbrauchen. Ein Teil davon wird deshalb vielleicht schon genutzt.',
+        othersUnknown: 'Wir wissen nicht, wie viel die anderen Teilnehmer gerade verbrauchen. Ein Teil davon wird deshalb vielleicht schon genutzt.',
         nothingSpare: 'Zurzeit nichts übrig',
         production: 'ZEV-Produktion',
         consumption: 'ZEV-Verbrauch',

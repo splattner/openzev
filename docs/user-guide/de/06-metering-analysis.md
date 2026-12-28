@@ -136,6 +136,10 @@ Admins und Verwalter können **Energiebilanz → Ersparnis** öffnen und einen T
 Verbrauchsstelle wählen. Die Schätzung nutzt nur offizielle Messwerte. Nehmen Sie selbst am ZEV
 teil, wählen Sie Ihren eigenen Eintrag mit der Markierung **Sie**, um Ihre Solardaten zu sehen.
 
+Ist die Liste leer, öffnen Sie **Teilnehmer**. Fehlen Preise, wählen Sie **Tarife**.
+Fehlen Messwerte oder lassen sie sich nicht eindeutig zuordnen, öffnet sich
+**Datenqualität** mit demselben Zeitraum. Nur Admins und Verwalter sehen diese Links.
+
 ![Admin vergleicht Bens Wohnung mit dem ElCom-Profil H4](../screenshots/02g-managed-savings.png)
 
 ### Wenn Sie eigene Solarmodule haben
