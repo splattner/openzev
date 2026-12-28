@@ -43,7 +43,11 @@ cifratura. Custodisca le chiavi separatamente per poter ripristinare l’archivi
 Dopo un ripristino i gestori devono riattivare gli [avvisi per e-mail sulle letture
 mancanti](06-metering-analysis.md#avvisi-per-i-gestori).
 
-I backup comprendono le letture importate e la relativa cronologia. Sono esclusi i file, le
+I backup comprendono le letture importate, tutte le versioni delle letture di rete e le impostazioni
+di confronto. Il ripristino di un backup precedente all’introduzione del bilancio di rete
+cancella i dati di rete delle comunità ripristinate. Crei prima un nuovo backup.
+
+Sono esclusi i file, le
 ricevute, i canali, i mandati e le prove di ricezione della [casella SDAT](05-metering-import.md#ricezione-sdat).
 Prima del ripristino chieda al gestore dell’istanza di verificare le consegne in sospeso e di
 conservare gli originali necessari per recuperare i dati.

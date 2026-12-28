@@ -156,6 +156,53 @@ coperto dalla fonte. Se i dati mancano o sono insufficienti, al posto del valore
 totale relativi all’energia solare compare un trattino. Può comunque confrontare gli acquisti ed
 esaminare gli altri mesi.
 
+## Bilancio di rete
+
+Per un RCP fisico, **Bilancio energetico → Bilancio di rete** confronta il contatore del gestore di rete con
+tutti i contatori interni. Una differenza persistente può indicare un contatore mancante, una direzione errata
+o una data di servizio sbagliata. Il confronto non modifica le fatture e non impedisce l’approvazione. Usa
+sempre le letture più recenti, anche per i periodi conclusi.
+
+- **Totali del periodo** richiede solo i due valori della fattura del gestore di rete. Le date devono
+  coincidere esattamente e tutte le letture interne devono essere complete.
+- **Letture ogni 15 minuti** richiede l’importazione di un CSV e mostra in quali giorni nasce la differenza.
+
+La differenza è **(prelievo − immissione) − (consumo − produzione)**. Con 10 kWh di consumo e 6 kWh di
+produzione, un prelievo di 4 kWh dà un saldo esatto. Con 6 kWh restano 2 kWh senza spiegazione, un terzo dello
+scambio con la rete. Un avviso appare solo se la differenza supera sia il 2% dello scambio con la rete sia
+1 kWh. Può controllare al massimo un anno alla volta.
+
+![Bilancio di rete con 2 kWh di differenza su 96 quarti d’ora](../screenshots/02e-grid-balance.png)
+
+### Importare le letture di rete
+
+Converta il file del gestore di rete, anche SDAT-CH, in queste cinque colonne:
+
+```csv
+meter_id,start,import_kwh,export_kwh,quality
+CH123,2026-01-01T00:00:00+01:00,1.25,0,W
+CH123,2026-01-01T00:15:00+01:00,0,0.1,E
+```
+
+Inserisca 0 per un valore nullo misurato e ometta gli intervalli con valori sconosciuti. Usi `end` al posto di
+`start` se il gestore indica la fine di ogni quarto d’ora. Lo scarto UTC è necessario perché con il ritorno
+all’ora solare un’ora si ripete. Un file può avere fino a 8 MiB, circa tre anni. Vale inoltre il limite di
+righe dell’installazione (200 000 per impostazione predefinita).
+
+Non aggiunga il contatore di rete anche tra i **Punti di misura**, altrimenti la sua energia viene contata due
+volte. Dopo una sostituzione, importi il file del nuovo contatore, che subentra nei quarti d’ora contenuti.
+
+Se rimuove un’importazione, resta una lacuna. I valori sostituiti in precedenza non vengono ripristinati.
+Importi quindi di nuovo il file corretto. Prima di passare a un RCP virtuale, rimuova tutte le importazioni di
+rete e ripristini i contatori interni.
+
+### Contatori interni
+
+Il confronto prevede una lettura di ogni contatore interno per ogni quarto d’ora. Inserisca le date di servizio
+se un contatore è stato installato o rimosso durante il periodo. Un contatore bidirezionale richiede IN e OUT.
+Scelga **Un valore con segno** solo se la fonte fornisce un unico valore netto per quarto d’ora. Queste
+impostazioni valgono solo per questo confronto.
+
 ## Visualizzazione dei dati
 
 Apra **Misure** per tracciare il consumo e la produzione per ogni punto di misura.

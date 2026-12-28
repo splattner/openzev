@@ -58,7 +58,7 @@ Sie erhalten eine Datei namens `openzev-export-<community>-<date>.zip`.
 | **Messpunkte & Zuweisungen** | Gebäude der Gemeinschaft, die zugehörigen Zähler und die Zuordnung der Zähler zu den Teilnehmern mit den jeweiligen Zeiträumen |
 | **Tarife** | Jeder Tarif mit allen Versionen und Tarifperioden |
 | **Zusatzkosten** | Die [einmaligen Zusatzkosten](07-tariff-configuration.md#zusatzkosten) der Gemeinschaft und wem sie belastet werden — benötigt «Teilnehmer» |
-| **Zählerstände** | Abrechenbare und zurückgehaltene SDAT-CH-Messwerte mit Herkunft der Lieferung und Qualität, als CSV-Dateien pro Zähler |
+| **Zählerstände** | Abrechenbare und zurückgehaltene SDAT-CH-Messwerte mit Herkunft der Lieferung und Qualität, als CSV-Dateien pro Zähler. Enthält auch Netzmesswerte und Einstellungen für den Netzabgleich. |
 | **Eigene Energiedaten (Statistik)** | Persönliche und von der Gemeinschaft betriebene Quellen sowie vorhandene 15-Minuten-Verläufe — nur auf ausdrückliche Auswahl, siehe unten |
 | **Rechnungen** | Rechnungen, Rechnungspositionen, Zahlungen (auch aus [Bankdateien](09-invoice-management.md#zahlungen-von-der-bank-importieren)) und Prüfmarkierungen wegen Messwertkorrekturen samt Nachweis der Quelle |
 | **Rechnungs-PDFs** | Das ursprünglich erzeugte Dokument jeder Rechnung, die eines hat — benötigt «Rechnungen» |
@@ -236,6 +236,8 @@ openzev-export-demo-community-2026-08-04.zip
   tariffs.json           Versionen und Tarifperioden
   invoices.json          Rechnungen, Rechnungspositionen und Zahlungen
   bank_transactions.json Bankzahlungen, gemeinsame Salden und Kennungen aufgeschlüsselter Sammelbuchungen
+  boundary_config.json   Netzzähler und Einstellungen der internen Zähler für den Netzabgleich
+  boundary_readings.csv  Netzmesswerte einschliesslich früherer Versionen
   readings/<meter>.csv   eine Datei pro Zähler (Name mit kurzer Prüfsumme)
   supplementary_sources.json            Energiedatenquellen, falls ausgewählt
   supplementary_readings/<meter>.csv    15-Minuten-Werte, eine Datei pro Zähler mit Verlauf

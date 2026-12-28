@@ -58,7 +58,7 @@ Il file esportato si chiama `openzev-export-<community>-<date>.zip`.
 | **Punti di misura e assegnazioni** | Edifici della comunità, contatori con il rispettivo edificio e assegnazioni ai partecipanti con le relative date |
 | **Tariffe** | Tutte le tariffe con le rispettive versioni e fasce |
 | **Costi aggiuntivi** | [Costi una tantum](07-tariff-configuration.md#costi-una-tantum) della comunità e partecipanti a cui sono addebitati. Richiede **Partecipanti**. |
-| **Letture del contatore** | Letture fatturabili e valori SDAT-CH trattenuti con informazioni sulla provenienza e sulla qualità della consegna, in file CSV distinti per contatore e per tipo di dato |
+| **Letture del contatore** | Letture fatturabili e valori SDAT-CH trattenuti con informazioni sulla provenienza e sulla qualità della consegna, in file CSV distinti per contatore e per tipo di dato. Include anche le letture di rete e le impostazioni di confronto. |
 | **Dati energetici propri (statistica)** | Fonti personali e fonti gestite dalla comunità con lo storico disponibile a intervalli di 15 minuti. Da selezionare esplicitamente (si veda sotto). |
 | **Fatture** | Fatture e singole posizioni, comprese le segnalazioni di correzioni delle letture da verificare e i dati che ne documentano l’origine |
 | **PDF delle fatture** | PDF originale di ogni fattura per cui è stato generato. Richiede **Fatture**. |
@@ -218,6 +218,8 @@ openzev-export-demo-community-2026-08-04.zip
   metering_points.json   assegnazioni e edificio di ciascun contatore inclusi
   tariffs.json           versioni e fasce tariffarie
   invoices.json          fatture e singole posizioni
+  boundary_config.json   contatori di rete e impostazioni dei contatori interni
+  boundary_readings.csv  letture di rete, comprese le versioni sostituite
   readings/<meter>.csv   letture fatturabili, un file per contatore (nome con una breve somma di controllo)
   quarantine/<meter>.csv valori SDAT-CH trattenuti, solo per i contatori interessati
   supplementary_sources.json            fonti di dati energetici, se selezionate
