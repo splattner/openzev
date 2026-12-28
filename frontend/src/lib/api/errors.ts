@@ -24,6 +24,7 @@ function fallbackText(key: 'requestFailed' | 'validation'): string {
 
 /** Codes whose text needs no value from the response. */
 const PLAIN_CODES: Record<string, string> = {
+  passkey_last_sign_in: 'account.passkeys.lastSignIn',
   login_unavailable: 'apiErrors.loginUnavailable',
   boundary_conflict: 'pages.gridBalance.conflict',
   boundary_stale: 'pages.gridBalance.stale',
@@ -121,6 +122,8 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       return t('account.initialPasswordReused')
     case 'invalid_credentials':
       return t('auth.invalid')
+    case 'impersonation_session_expired':
+      return t('auth.adminSessionExpired')
     case 'privileged_mfa_required':
       return t('mfaGate.signInAgain')
     case 'totp_unavailable':
@@ -265,6 +268,22 @@ export function apiErrorPayload(error: unknown): Record<string, unknown> | null 
   }
   const data = error.response?.data
   return isRecord(data) ? data : null
+}
+
+/** Downloads use responseType=blob even when the server sends a JSON denial.
+ * Read its code without replacing the original response seen by the caller. */
+export async function sessionErrorCode(error: unknown): Promise<unknown> {
+  if (!axios.isAxiosError(error)) return
+  const data = error.response?.data
+  if (error.response?.status === 403 && data instanceof Blob && data.type.includes('json')) {
+    try {
+      const body: unknown = JSON.parse(await data.text())
+      return isRecord(body) ? body.code : undefined
+    } catch {
+      return
+    }
+  }
+  return apiErrorPayload(error)?.code
 }
 
 /** Dismissing the confirmation leaves the original form open without reporting a failed write. */

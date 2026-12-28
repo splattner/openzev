@@ -469,6 +469,33 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         expect(queryClient.getQueryData(['invoices', 'list', 'all', 'all'])).toBeUndefined()
     })
 
+    it.each(['read', 'stop'])('clears an impersonation when refresh rejects a %s request', async action => {
+        apiAuth.fetchMe.mockResolvedValue({ ...baseUser(null), impersonated_by: adminUser })
+        const latest = renderProvider()
+        await flush()
+        queryClient.setQueryData(['private'], 'participant')
+        const mock = new MockAdapter(api, { onNoMatch: 'throwException' })
+        try {
+            const stop = '/auth/users/stop-impersonation/'
+            apiAuth.stopImpersonation.mockImplementationOnce(() => api.post(stop))
+            mock.onPost(stop).reply(401)
+            mock.onGet('/protected').reply(401)
+            mock.onPost('/auth/token/refresh/').reply(401, { code: 'impersonation_session_expired' })
+            await act(async () => {
+                const request = action === 'stop' ? latest.current!.stopImpersonation() : api.get('/protected')
+                await expect(request).rejects.toMatchObject({
+                    response: { data: { code: 'impersonation_session_expired' } },
+                })
+            })
+            await flush()
+            expect(latest.current?.user).toBeNull()
+            expect(queryClient.getQueryData(['private'])).toBeUndefined()
+            expect(apiAuth.logout).not.toHaveBeenCalled()
+        } finally {
+            mock.restore()
+        }
+    })
+
     it('clears expired impersonation locally without calling logout', async () => {
         apiAuth.fetchMe.mockResolvedValue({ ...baseUser(null), impersonated_by: adminUser })
         const error = { isAxiosError: true, response: { data: { code: 'impersonation_session_expired' } } }

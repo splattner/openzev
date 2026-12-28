@@ -180,8 +180,12 @@ api.interceptors.response.use(
     try {
       await refreshPromise
     } catch (refreshError) {
-      // An offline refresh cannot confirm that a browser session has ended.
-      if (originalRequest.method === 'get' && originalRequest.url === '/auth/me/') throw refreshError
+      // Preserve the terminal impersonation signal for the caller, including
+      // stop when the access cookie expired before it reached the view.
+      if (axios.isAxiosError<{ code?: string }>(refreshError)
+          && refreshError.response?.data?.code === 'impersonation_session_expired') {
+        throw refreshError
+      }
       throw error
     }
 

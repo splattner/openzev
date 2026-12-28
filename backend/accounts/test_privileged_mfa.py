@@ -442,17 +442,50 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(self.client.post(stop).status_code, 200)
         self.assertEqual(self.client.get(USERS).status_code, 200)
         self.assertEqual(self.client.post(url).status_code, 200)
-        refresh_client = APIClient()
-        refresh_client.cookies[REFRESH_COOKIE] = self.client.cookies[REFRESH_COOKIE].value
         revoke_sessions(self.admin)
         self.assertEqual(self.client.get(ME).status_code, 401)
-        self.assertEqual(refresh_client.post(BASE + "token/refresh/").status_code, 401)
         response = self.client.post(stop)
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data["code"], "impersonation_session_expired")
         for name in (ACCESS_COOKIE, REFRESH_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE):
             self.assertEqual(response.cookies[name]["max-age"], 0)
         self.assertEqual(AuditEvent.objects.filter(action_type="impersonation.end").count(), 2)
+
+    def test_expired_access_then_rejected_impersonation_refresh_clears_the_browser(self):
+        target = make_user("target")
+        login(self.client, self.admin)
+        codes = enrol(self.client)
+        finish(self.client, login(self.client, self.admin), codes[0])
+        self.assertEqual(self.client.post(USERS + f"{target.pk}/impersonate/").status_code, 200)
+        revoke_sessions(self.admin)
+        del self.client.cookies[ACCESS_COOKIE]
+        stop = USERS + "stop-impersonation/"
+        self.assertEqual(self.client.post(stop).status_code, 401)
+        response = self.client.post(BASE + "token/refresh/")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data["code"], "impersonation_session_expired")
+        for name in (ACCESS_COOKIE, REFRESH_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE):
+            self.assertEqual(response.cookies[name]["max-age"], 0)
+        self.assertEqual(self.client.post(stop).status_code, 401)
+        self.assertEqual(self.client.get(ME).status_code, 401)
+        event = AuditEvent.objects.get(action_type="impersonation.end")
+        self.assertEqual(event.target_id, str(target.pk))
+        self.assertEqual(event.metadata_json["impersonated_by"], self.admin.pk)
+        self.assertEqual(event.metadata_json["reason"], "refresh_rejected")
+
+    def test_pending_administrator_cannot_start_impersonation_during_preparation(self):
+        target = make_user("target")
+        User.objects.filter(pk=self.admin.pk).update(must_change_password=True)
+        with self.settings(PRIVILEGED_MFA_ENFORCE_AT=timezone.now() + timedelta(hours=1)):
+            login(self.client, self.admin)
+            response = self.client.post(USERS + f"{target.pk}/impersonate/")
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.data["code"], "initial_password_required")
+            for name in (ACCESS_COOKIE, REFRESH_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE):
+                self.assertNotIn(name, response.cookies)
+            self.assertEqual(self.client.get(ME).data["id"], self.admin.pk)
+        event = AuditEvent.objects.get(action_type="impersonation.issue_token")
+        self.assertEqual(event.status, AuditEventStatus.DENIED)
 
     def test_locked_team_write_checks_impersonator_instead_of_pending_target(self):
         target = make_user("team_lead")

@@ -17,6 +17,13 @@ from .models import (
 from zev.models import Zev
 
 
+class SessionRejectionSerializer(serializers.Serializer):
+    """Some existing session errors only return the fallback detail."""
+
+    detail = serializers.CharField()
+    code = serializers.CharField(required=False)
+
+
 class UserSerializer(serializers.ModelSerializer):
     # UUID primary key of the default community, or null. Exposed read-write
     # so the frontend can persist the community a user lands on.

@@ -128,7 +128,12 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             }
             return response
         }, error => {
-            if (sessionVersion.current === version && apiErrorPayload(error)?.code === 'privileged_mfa_required') {
+            const code = apiErrorPayload(error)?.code
+            if (sessionVersion.current === version && user.impersonated_by && code === 'impersonation_session_expired') {
+                invalidateSessionRequests()
+                setUser(null)
+                void resetQueryCache()
+            } else if (sessionVersion.current === version && code === 'privileged_mfa_required') {
                 invalidateSessionRequests()
                 setUser({ ...user, memberships: [], preferred_zev: null, privileged_mfa: 'sign_in' })
                 void resetQueryCache()
@@ -247,13 +252,17 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             },
             async stopImpersonation() {
                 invalidateSessionRequests()
+                const version = sessionVersion.current
                 await resetQueryCache()
                 try {
                     await stopImpersonationRequest()
                 } catch (error) {
-                    if (apiErrorPayload(error)?.code === 'impersonation_session_expired') setUser(null)
+                    if (sessionVersion.current === version && apiErrorPayload(error)?.code === 'impersonation_session_expired') {
+                        setUser(null)
+                    }
                     throw error
                 }
+                if (sessionVersion.current !== version) return
                 setIsLoading(true)
                 setUser(null)
                 try {

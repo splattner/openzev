@@ -47,6 +47,7 @@ from .models import (
 )
 from .serializers import (
     AdminUserSerializer, SelfUserSerializer, UserSerializer, UserCreateSerializer, ChangePasswordSerializer, CustomTokenObtainPairSerializer,
+    SessionRejectionSerializer,
     ApiKeySerializer, ApiKeyCreateSerializer, AdminApiKeySerializer,
     AppSettingsSerializer,
     PublicAppSettingsSerializer,
@@ -79,6 +80,7 @@ from .permissions import IsAdmin, SignInCsrf
 from .schema import sign_in_schema
 from .sign_in import SignInMethod, complete_sign_in, sign_in_payload
 from .throttling import AuthLoginThrottle, AuthMfaThrottle, AuthRefreshThrottle, AuthRegisterThrottle, AuthVerifyThrottle, RegistrationUnavailable
+from .views_impersonation import EXPIRED_IMPERSONATION
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.mixins import AuditedUpdateMixin
 from audit.services import build_diff, record_audit_event
@@ -250,30 +252,54 @@ class CookieTokenRefreshView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [AuthRefreshThrottle]
 
+    @extend_schema(request=None, responses={200: dict, 401: SessionRejectionSerializer})
     def post(self, request, *args, **kwargs):
-        refresh_token = read_cookie(request, REFRESH_COOKIE)
-        if not refresh_token:
-            response = Response({"detail": "Refresh token not found."}, status=status.HTTP_401_UNAUTHORIZED)
-            # Never clear a new session from a late, pre-login 401.
-            retire_legacy_jwts(request, response)
-            return response
+        refresh_token = request.COOKIES.get(REFRESH_COOKIE)
+        parked = bool(request.COOKIES.get(ADMIN_REFRESH_COOKIE) or request.COOKIES.get(ADMIN_ACCESS_COOKIE))
+        if not refresh_token and not parked:
+            return Response({"detail": "Refresh token not found."}, status=status.HTTP_401_UNAUTHORIZED)
 
         enforce_csrf(request)
+        if not refresh_token:
+            return _reject_refresh(request, None, parked)
 
         serializer = TokenRefreshSerializer(data={"refresh": refresh_token})
         try:
             validate_refresh_token(refresh_token)
             serializer.is_valid(raise_exception=True)
         except (TokenError, ValidationError, AuthenticationFailed, User.DoesNotExist):
-            response = Response({"detail": "Token is invalid or expired."}, status=status.HTTP_401_UNAUTHORIZED)
-            clear_auth_cookies(response)
-            return response
+            return _reject_refresh(request, refresh_token, parked)
 
         new_access = serializer.validated_data["access"]
         new_refresh = serializer.validated_data.get("refresh", refresh_token)
         response = Response({"detail": "Token refreshed."})
         set_auth_cookies(request, response, access=new_access, refresh=new_refresh)
         return response
+
+
+def _reject_refresh(request, raw, parked):
+    # A signed but revoked refresh identifies a terminated impersonation.
+    # Never infer audit identities from invalid tokens or parked cookies.
+    try:
+        token = RefreshToken(raw) if raw else None
+    except TokenError:
+        token = None
+    issuer_id = impersonator_of(token)
+    if issuer_id:
+        record_audit_event(
+            request=request, action_category=AuditActionCategory.AUTH, action_type="impersonation.end",
+            target_type="accounts.User", target_id=str(token[jwt_settings.USER_ID_CLAIM]),
+            summary="Ended impersonation after the current session could not be refreshed.",
+            metadata={"impersonated_by": issuer_id, "reason": "refresh_rejected"},
+        )
+    if issuer_id or parked:
+        response = Response(EXPIRED_IMPERSONATION, status=status.HTTP_401_UNAUTHORIZED)
+        clear_auth_cookies(response, access_cookie=ADMIN_ACCESS_COOKIE, refresh_cookie=ADMIN_REFRESH_COOKIE)
+    else:
+        response = Response({"detail": "Token is invalid or expired."}, status=status.HTTP_401_UNAUTHORIZED)
+    clear_auth_cookies(response)
+    return response
+
 
 @api_view(["POST"])
 @permission_classes([AllowAny])

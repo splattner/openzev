@@ -34,16 +34,26 @@ These POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 
 | Path and view | Permission | Request | Coded errors |
 |---|---|---|---|
-| `token/` · `CustomTokenObtainPairView` | Empty permission classes | `password` and either `email` or `username` | 401 `invalid_credentials`, 429 `throttled`, 503 `login_unavailable` |
+| `token/` · `CustomTokenObtainPairView` | Empty permission classes | `password` and either `email` or `username` | 401 `invalid_credentials`, 429 `throttled` |
+| `token/refresh/` · `CookieTokenRefreshView` | `AllowAny` | refresh cookie | 401 `impersonation_session_expired` |
+| `users/{user_id}/impersonate/` · `ImpersonateParticipantView` | `IsAuthenticated`, `IsAdmin` | empty | 403 `initial_password_required` during rollout |
+| `users/stop-impersonation/` · `StopImpersonationView` | `IsAuthenticated` | parked refresh cookie | 400 `impersonation_session_expired` |
 | `token/mfa/` · `TokenMfaView` | `AllowAny` | `mfa_token`, `code` | 429 `throttled`, 503 `totp_unavailable` |
 | `me/mfa/totp/` · `TotpDeviceView` | `IsAuthenticated` | empty | 403 `privileged_mfa_required`, 503 `totp_not_configured` |
 | `me/mfa/totp/confirm/` · `TotpEnrolConfirmView` | `IsAuthenticated` | `code` | 503 `totp_setup_unavailable` |
 | `register/` · `register` | `AllowAny`, self-registration enabled | `email` | 429 `throttled`, 503 `registration_unavailable` |
 
+Refresh and impersonation use `SessionRejectionSerializer` with optional
+`code` because some pre-existing rejections only return `detail`. The
+browser clears cached data on terminal impersonation expiry.
+
 JWT authentication can also return 403 `privileged_mfa_required` on reads
 and writes. Clear stale application data and prompt for sign-in. A
 `totp_not_configured` response directs the user to try a passkey or ask
-an operator to configure TOTP.
+an operator to configure TOTP. Deleting the last passkey without another way
+to sign in returns 409 `passkey_last_sign_in` and prompts for a password.
+A key denied by the privileged policy gets the normal invalid-key 401,
+including when the policy changes while waiting on a lock.
 
 `POST invoices/invoices/{id}/send-email/` and `…/retry-email/{email_log_id}/` answer
 409 `email_in_progress` (`invoices.email_attempts.EmailInProgress`) while an earlier
