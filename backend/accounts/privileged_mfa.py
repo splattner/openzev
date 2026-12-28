@@ -14,7 +14,10 @@ from zev.access import viewable_zev_ids
 from zev.models import TeamMembership
 
 from . import mfa
-from .jwt_utils import MFA_SETUP_CLAIM, MFA_VERIFIED_CLAIM, impersonator_of, is_participant_link_session
+from .jwt_utils import (
+    IMPERSONATOR_CLAIM, IMPERSONATOR_SESSION_CLAIM, MFA_SETUP_CLAIM, MFA_VERIFIED_CLAIM,
+    SESSION_CLAIM, SOURCE_CLAIM, impersonator_of, is_participant_link_session,
+)
 from .models import ApiKey, MfaRecoveryCode, TotpDevice
 
 SETUP_WINDOW = timedelta(minutes=15)
@@ -37,6 +40,40 @@ def privileged(user):
 def verified(token):
     return (hasattr(token, "get") and token.get(MFA_VERIFIED_CLAIM) is True
             and not is_participant_link_session(token))
+
+
+def remember_write_proof(user, token):
+    """Keep just the claims needed after a lock wait, never a reusable credential."""
+    if isinstance(token, ApiKey):
+        user._mfa_write_proof = {"key_id": token.pk, MFA_VERIFIED_CLAIM: token.issued_with_mfa}
+        return
+    user._mfa_write_proof = {
+        MFA_VERIFIED_CLAIM: verified(token),
+        IMPERSONATOR_CLAIM: impersonator_of(token),
+        IMPERSONATOR_SESSION_CLAIM: token.get(IMPERSONATOR_SESSION_CLAIM),
+        SESSION_CLAIM: token.get(SESSION_CLAIM, 0),
+        SOURCE_CLAIM: token.get(SOURCE_CLAIM),
+    }
+
+
+def recheck_write(user):
+    proof = getattr(user, "_mfa_write_proof", None)
+    if proof is None or not enforcing():
+        return
+    # A reset during the wait can revoke either form of assurance.
+    if "key_id" in proof:
+        key = ApiKey.objects.filter(pk=proof["key_id"], user=user).first()
+        if not key or not key.is_active:
+            raise PrivilegedMfaRequired(user, "sign_in")
+    else:
+        from .session_revocation import is_session_current
+
+        if not is_session_current(proof, user):
+            raise PrivilegedMfaRequired(user, "sign_in")
+        if impersonator_of(proof):
+            return
+    if (not verified(proof) or user.must_change_password) and privileged(user):
+        raise PrivilegedMfaRequired(user, "sign_in")
 
 
 def restriction(user, token):
@@ -101,21 +138,29 @@ def enforce(request, user, token):
             # An invitation establishes an independent passwordless account.
             if name == "set-initial-password" and user.must_change_password and not user.has_usable_password():
                 return
-    record_audit_event(
-        request=request, user=user, action_category=AuditActionCategory.AUTH,
-        action_type="auth.mfa.privileged_required", status=AuditEventStatus.DENIED,
-        target_type="accounts.User", target=user, target_id=str(user.pk),
-        summary="Privileged request requires two-factor authentication.",
-        metadata={"method": method, "url_name": name, "step": state},
-    )
-    deny_access()
+    raise PrivilegedMfaRequired(user, state)
 
 
-def deny_access():
-    raise PermissionDenied({
-        "code": "privileged_mfa_required",
-        "detail": "Sign in with two-factor authentication to continue.",
-    })
+class PrivilegedMfaRequired(PermissionDenied):
+    """Record one denial at the API boundary, outside the rejected write."""
+
+    def __init__(self, user, step):
+        self.actor = user
+        self.step = step
+        super().__init__({
+            "code": "privileged_mfa_required",
+            "detail": "Sign in with two-factor authentication to continue.",
+        })
+
+    def record_denial(self, request):
+        match = getattr(request, "resolver_match", None)
+        record_audit_event(
+            request=request, user=self.actor, action_category=AuditActionCategory.AUTH,
+            action_type="auth.mfa.privileged_required", status=AuditEventStatus.DENIED,
+            target_type="accounts.User", target=self.actor, target_id=str(self.actor.pk),
+            summary="Privileged request requires two-factor authentication.",
+            metadata={"method": request.method, "url_name": getattr(match, "url_name", None), "step": self.step},
+        )
 
 
 def revoke_verified_keys(user):

@@ -6441,6 +6441,7 @@ export const de = {
     mfaGate: {
         privileged: 'Dieses Konto hat erweiterte Rechte. Richten Sie innerhalb von 15 Minuten einen Passkey oder eine Authenticator-App ein und sichern Sie Ihre Wiederherstellungscodes.',
         signInAgain: 'Melden Sie sich ab und mit Zwei-Faktor-Authentifizierung wieder an, um fortzufahren.',
+        setupExpired: 'Die Frist für das erste Passwort ist abgelaufen. Fordern Sie einen Link zum Zurücksetzen des Passworts an und melden Sie sich an, um die Einrichtung abzuschliessen.',
         title: 'Zwei-Faktor-Authentifizierung einrichten',
         body: 'Ihre Plattformverwaltung verlangt einen Passkey oder eine Authenticator-App.',
         graceUntil: 'Sie können dies später einrichten, ab {{date}} ist es jedoch verpflichtend.',

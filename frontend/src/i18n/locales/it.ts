@@ -6441,6 +6441,7 @@ export const it = {
     mfaGate: {
         privileged: 'Questo account dispone di privilegi elevati. Aggiunga una passkey o un’app di autenticazione entro 15 minuti, poi salvi i codici di recupero.',
         signInAgain: 'Per continuare, esca e acceda nuovamente con l’autenticazione a due fattori.',
+        setupExpired: 'Il tempo per impostare la prima password è scaduto. Richieda un link per reimpostare la password e acceda per completare la configurazione.',
         title: 'Configura l\'autenticazione a due fattori',
         body: 'Il suo amministratore richiede una passkey o un’app di autenticazione.',
         graceUntil: 'Può configurarla più tardi, ma dal {{date}} sarà obbligatoria.',

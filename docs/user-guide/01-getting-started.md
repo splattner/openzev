@@ -1048,17 +1048,11 @@ You can also sign out during setup.
 
 To set up your own community, select **Create account** if
 [self-registration](02-zev-setup.md#option-a-self-registration) is enabled.
-If you received an invitation, open the emailed link, complete any two-factor
-prompt and set your password.
-
-If the security check fails during sign-in from an email, retry at the code
-prompt if it’s open. Otherwise
-reopen the original email link in the same browser. If the problem persists,
-ask the operator to check the configured frontend origin.
-
-After successful sign-in, **Retry** reloads only your account. A link or code
-may already be spent. If **Check sign-out** reopens your account, sign out
-again before leaving the device.
+If you received an invitation, open the emailed link and set your password.
+For [privileged access](11-roles-and-permissions.md#privileged-access), add a
+passkey or authenticator app when prompted, save your recovery codes, then sign
+out and sign in again. If the setup period ends before you set a password,
+use **Forgot your password?** to request a new link.
 
 When signing in or linking an account with an OAuth provider, complete the flow
 in the same browser, one attempt at a time. Starting a second login or link

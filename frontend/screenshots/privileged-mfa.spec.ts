@@ -2,6 +2,16 @@ import { expect, test } from '@playwright/test'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
 
+test('expired passwordless setup leads to independent password recovery', async ({ page }) => {
+    await page.route('**/api/v1/**', route => route.fulfill({ json: {
+        id: 1, email: 'new@example.test', role: 'user', username: 'new', first_name: '', last_name: '',
+        must_change_password: true, has_usable_password: false, memberships: [], privileged_mfa: 'sign_in',
+    } }))
+    await page.goto('/')
+    await page.getByRole('link', { name: 'Forgot your password?' }).click()
+    await expect(page).toHaveURL(/\/forgot-password$/)
+})
+
 for (const width of [1360, 400]) {
     test(`privileged enrollment isolates the shell and displays recovery codes at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 850 })

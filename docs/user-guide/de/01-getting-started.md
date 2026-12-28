@@ -1056,18 +1056,11 @@ Sie können sich während der Einrichtung auch abmelden.
 
 Um Ihre eigene Gemeinschaft einzurichten, wählen Sie **Konto erstellen**, falls die
 [Selbstregistrierung](02-zev-setup.md#option-a-selbstregistrierung) aktiviert ist. Wenn Sie eine
-Einladung erhalten haben, öffnen Sie den Link aus der E-Mail, schliessen Sie eine allfällige
-Zwei-Faktor-Abfrage ab und setzen Sie Ihr Passwort.
-
-Wenn die Sicherheitsprüfung beim Anmelden per E-Mail-Link fehlschlägt
-und die Code-Eingabe geöffnet ist,
-versuchen Sie es dort erneut. Öffnen Sie andernfalls den ursprünglichen
-E-Mail-Link im selben Browser. Bleibt das Problem bestehen, bitten Sie den
-Betreiber, die konfigurierte Frontend-Origin zu prüfen.
-
-Nach erfolgreicher Anmeldung lädt **Erneut versuchen** nur Ihr Konto neu.
-Link oder Code können bereits verbraucht sein. Öffnet **Abmeldung prüfen**
-Ihr Konto, melden Sie sich erneut ab, bevor Sie das Gerät verlassen.
+Einladung erhalten haben, öffnen Sie den Link aus der E-Mail und setzen Sie Ihr Passwort.
+Bei [erweiterten Rechten](11-roles-and-permissions.md#erweiterte-rechte) fügen Sie
+auf Aufforderung einen Passkey oder eine Authenticator-App hinzu, sichern die
+Wiederherstellungscodes und melden sich ab und wieder an. Läuft die Frist vor
+dem Festlegen des Passworts ab, fordern Sie über **Passwort vergessen?** einen neuen Link an.
 
 Wenn Sie sich über einen OAuth-Anbieter anmelden oder ein Konto verknüpfen, schliessen Sie den
 Vorgang im selben Browser ab und starten Sie jeweils nur einen Versuch. Das Starten eines zweiten

@@ -6441,6 +6441,7 @@ export const fr = {
     mfaGate: {
         privileged: 'Ce compte dispose de droits étendus. Ajoutez une clé d’accès ou une application d’authentification dans les 15 minutes, puis sauvegardez vos codes de récupération.',
         signInAgain: 'Déconnectez-vous puis reconnectez-vous avec l’authentification à deux facteurs pour continuer.',
+        setupExpired: 'Le délai pour définir votre premier mot de passe a expiré. Demandez un lien de réinitialisation, puis connectez-vous pour terminer la configuration.',
         title: 'Configurer l\'authentification à deux facteurs',
         body: 'Votre administrateur exige une clé d’accès ou une application d’authentification.',
         graceUntil: 'Vous pouvez le configurer plus tard, mais cela deviendra obligatoire le {{date}}.',

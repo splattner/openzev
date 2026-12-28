@@ -1,27 +1,21 @@
 // Benchmark a production build with demo data. See CONTRIBUTING.md.
 import { setTimeout as delay } from 'node:timers/promises'
+import { signInToDemo } from './demo-session.mjs'
 import { chromium } from '@playwright/test'
 
 const { APP_URL, SITE_URL, CHROMIUM_PATH, RUNS = '3' } = process.env
 const runs = Number(RUNS)
 if (!Number.isSafeInteger(runs) || runs < 1) throw new Error('RUNS must be a positive integer')
 if (!APP_URL && !SITE_URL) throw new Error('Set APP_URL or SITE_URL')
-if (APP_URL && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(APP_URL).hostname)) {
-  throw new Error('Only sign in to an isolated loopback demo')
-}
 
 async function session(browser, user) {
   const context = await browser.newContext()
   try {
-    const bootstrap = await context.request.get(new URL('/api/v1/auth/csrf/', APP_URL).href, { maxRedirects: 0 })
-    if (!bootstrap.ok()) throw new Error('CSRF bootstrap failed (' + bootstrap.status() + ')')
-    const { csrfToken } = await bootstrap.json()
-    const response = await context.request.post(new URL('/api/v1/auth/token/', APP_URL).href, {
-      data: { email: user + '@openzev.local', password: user + '1234' },
-      headers: { Origin: new URL(APP_URL).origin, 'X-CSRFToken': csrfToken },
-      maxRedirects: 0,
+    await signInToDemo(context.request, {
+      base: APP_URL, api: new URL('/api/v1', APP_URL).href,
+      email: user + '@openzev.local', password: user + '1234', role: user === 'admin' ? 'admin' : 'user',
+      codeVariable: user === 'admin' ? 'MEASURE_ADMIN_MFA_CODE' : 'MEASURE_PARTICIPANT_MFA_CODE',
     })
-    if (!response.ok()) throw new Error('Demo sign-in failed (' + response.status() + ')')
     return await context.storageState()
   } finally {
     await context.close()

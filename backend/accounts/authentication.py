@@ -86,7 +86,7 @@ class CookieJWTAuthentication(JWTAuthentication):
             request.impersonator_id = impersonator_of(result[1])
             enforce_impersonation_limits(request, *result)
             privileged_mfa.enforce(request, *result)
-            result[0]._requires_privileged_mfa = not privileged_mfa.verified(result[1])
+            privileged_mfa.remember_write_proof(*result)
             enforce_mfa_enrolment(request, *result)
         return result
 
@@ -436,7 +436,7 @@ class ApiKeyAuthentication(BaseAuthentication):
         if privileged_mfa.enforcing() and privileged_mfa.privileged(api_key.user):
             if not api_key.issued_with_mfa or api_key.user.must_change_password:
                 raise invalid
-        api_key.user._requires_privileged_mfa = not api_key.issued_with_mfa
+        privileged_mfa.remember_write_proof(api_key.user, api_key)
         return api_key
 
     def _enforce_scope(self, request, api_key) -> None:

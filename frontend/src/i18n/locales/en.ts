@@ -6452,6 +6452,7 @@ export const en = {
     mfaGate: {
         privileged: 'This account has privileged access. Add a passkey or an authenticator app within 15 minutes, then save your recovery codes.',
         signInAgain: 'Sign out and sign in again with two-factor authentication to continue.',
+        setupExpired: 'The time to set your first password has expired. Request a password reset link, then sign in to finish setup.',
         title: 'Set up two-factor authentication',
         body: 'Your administrator requires a passkey or an authenticator app.',
         graceUntil: 'You can set this up later, but it becomes mandatory on {{date}}.',

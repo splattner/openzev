@@ -7,13 +7,14 @@ import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useLinkExchange } from '../lib/linkVisit'
 import { LinkProgress } from '../components/LinkProgress'
 import { useAuth } from '../lib/auth'
-import { InitialPasswordPage } from './InitialPasswordPage'
-import { MfaChallengeForm } from '../components/MfaChallengeForm'
-import type { LinkChallenge } from '../lib/api/public'
-import { verifyEmail, type VerificationPurpose } from '../lib/api/auth'
-import { SignInProfile } from '../components/SignInProfile'
-import { formatApiError, requestFailureMessage } from '../lib/api/errors'
-import type { User } from '../types/api'
+import { verifyEmail, setInitialPassword, type VerificationPurpose } from '../lib/api/auth'
+import { createSelfSetupZev } from '../lib/api/zev'
+import { apiErrorPayload, formatApiError } from '../lib/api/errors'
+import { todayBusinessIso } from '../lib/dates'
+import { isValidIban, normalizeIban } from '../lib/iban'
+import type { SelfSetupZevInput } from '../types/api'
+import { GridOperatorField } from '../features/zev/GridOperatorField'
+import { GridOperatorSuggestion } from '../features/zev/GridOperatorSuggestion'
 import { Notice } from '../components/Notice'
 import { MfaChallengeForm } from '../components/MfaChallengeForm'
 import type { LinkChallenge } from '../lib/api/public'
@@ -23,9 +24,8 @@ type Step = 'verifying' | 'mfa' | 'error' | 'retry' | 'set-password'
 export function VerifyEmailPage({ resume = false }: { resume?: boolean } = {}) {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const token = useLinkCredential().trim()
-    const { completeLinkSignIn, isLoading, user } = useAuth()
-    const exchange = useLinkExchange()
+    const [searchParams] = useSearchParams()
+    const { refreshUser, user, logout } = useAuth()
     const started = useRef(false)
 
     const [step, setStep] = useState<Step>(resume ? 'create-zev' : 'verifying')
@@ -93,6 +93,11 @@ export function VerifyEmailPage({ resume = false }: { resume?: boolean } = {}) {
             }
             setStep('create-zev')
         } catch (err) {
+            if (apiErrorPayload(err)?.code === 'privileged_mfa_required' && user?.has_usable_password === false) {
+                // The verification link is spent. Resume at password recovery.
+                navigate('/forgot-password', { replace: true })
+                return
+            }
             setPwError(formatApiError(err))
         } finally {
             setPwLoading(false)
@@ -214,8 +219,170 @@ export function VerifyEmailPage({ resume = false }: { resume?: boolean } = {}) {
         )
     }
 
-    if (step === 'set-password') {
-        return <InitialPasswordPage key={user?.id} exchange={exchange} signup={purpose === 'signup'} />
+    if (step === 'create-zev') {
+        return (
+            <main className="center-screen">
+                <form className="card verify-card" onSubmit={handleCreateZev}>
+                    <div id="verify-step" className="verify-step-badge">{t('auth.verify.step', { step: 2 })}</div>
+                    <h1 key={step} ref={focusOnMount} tabIndex={-1} aria-describedby="verify-step">{t('auth.verify.zevTitle')}</h1>
+                    <p className="muted">{t('auth.verify.zevDescription')}</p>
+                    {resume && (
+                        <div className="actions-row">
+                            <Link to="/account" className="text-link">{t('account.title')}</Link>
+                            <button className="button button-secondary" type="button" onClick={logout}>{t('nav.logout')}</button>
+                        </div>
+                    )}
+
+                    <label>
+                        <span>{t('auth.verify.zevName')}</span>
+                        <input
+                            name="name"
+                            value={zevForm.name}
+                            onChange={(e) => setZevForm((f) => ({ ...f, name: e.target.value }))}
+                            required
+                        />
+                    </label>
+
+                    <label>
+                        <span>{t('auth.verify.zevStartDate')}</span>
+                        <input
+                            name="start_date"
+                            type="date"
+                            value={zevForm.start_date}
+                            onChange={(e) => setZevForm((f) => ({ ...f, start_date: e.target.value }))}
+                            required
+                        />
+                    </label>
+
+                    <label>
+                        <span>{t('auth.verify.zevType')}</span>
+                        <select
+                            value={zevForm.zev_type}
+                            onChange={(e) => setZevForm((f) => ({ ...f, zev_type: e.target.value as 'zev' | 'vzev' }))}
+                        >
+                            <option value="zev">{t('auth.verify.zevTypeZev')}</option>
+                            <option value="vzev">{t('auth.verify.zevTypeVzev')}</option>
+                        </select>
+                    </label>
+
+                    <label>
+                        <span>{t('auth.verify.zevBillingInterval')}</span>
+                        <select
+                            value={zevForm.billing_interval}
+                            onChange={(e) =>
+                                setZevForm((f) => ({
+                                    ...f,
+                                    billing_interval: e.target.value as SelfSetupZevInput['billing_interval'],
+                                }))
+                            }
+                        >
+                            <option value="monthly">{t('auth.verify.billingMonthly')}</option>
+                            <option value="quarterly">{t('auth.verify.billingQuarterly')}</option>
+                            <option value="semi_annual">{t('auth.verify.billingSemiAnnual')}</option>
+                            <option value="annual">{t('auth.verify.billingAnnual')}</option>
+                        </select>
+                    </label>
+
+                    <label>
+                        <span>{t('auth.verify.zevPostalCode')}</span>
+                        <input
+                            value={zevForm.postal_code ?? ''}
+                            onChange={(e) => setZevForm((f) => ({ ...f, postal_code: e.target.value }))}
+                        />
+                        <small className="muted">{t('auth.verify.zevPostalCodeHint')}</small>
+                    </label>
+
+                    <GridOperatorField
+                        label={t('auth.verify.zevGridOperator')}
+                        value={zevForm.grid_operator ?? ''}
+                        elcomId={zevForm.grid_operator_elcom_id ?? null}
+                        onChange={(next) => setZevForm((f) => ({ ...f, ...next }))}
+                    />
+
+                    {(zevForm.postal_code ?? '').trim() && (
+                        <GridOperatorSuggestion
+                            postalCode={zevForm.postal_code ?? ''}
+                            currentElcomId={zevForm.grid_operator_elcom_id}
+                            onApplyOperator={(operator) =>
+                                setZevForm((f) => ({ ...f, grid_operator: operator.name, grid_operator_elcom_id: operator.id }))
+                            }
+                            onApplyTariffUrl={() => {
+                                // Self-setup has no ZEV ID yet, so the operator suggestion
+                                // cannot offer a tariff URL.
+                            }}
+                        />
+                    )}
+                    <div className="payment-recipient-section">
+                        <strong>{t('auth.verify.paymentRecipientHeader')}</strong>
+                        <p className="muted">{t('auth.verify.paymentRecipientHint')}</p>
+                        <div className="payment-fields-grid aligned-fields">
+                            <label>
+                                <span>{t('auth.verify.addressLine1')}</span>
+                                <input
+                                    name="owner_address_line1"
+                                    value={zevForm.owner_address_line1 ?? ''}
+                                    maxLength={200}
+                                    onChange={(e) => setZevForm((f) => ({ ...f, owner_address_line1: e.target.value }))}
+                                />
+                            </label>
+                            <label>
+                                <span>{t('auth.verify.addressLine2')}</span>
+                                <input
+                                    name="owner_address_line2"
+                                    value={zevForm.owner_address_line2 ?? ''}
+                                    maxLength={200}
+                                    onChange={(e) => setZevForm((f) => ({ ...f, owner_address_line2: e.target.value }))}
+                                />
+                            </label>
+                            <label>
+                                <span>{t('auth.verify.postalCode')}</span>
+                                <input
+                                    name="owner_postal_code"
+                                    value={zevForm.owner_postal_code ?? ''}
+                                    maxLength={10}
+                                    onChange={(e) => setZevForm((f) => ({ ...f, owner_postal_code: e.target.value }))}
+                                />
+                            </label>
+                            <label>
+                                <span>{t('auth.verify.city')}</span>
+                                <input
+                                    name="owner_city"
+                                    value={zevForm.owner_city ?? ''}
+                                    maxLength={100}
+                                    onChange={(e) => setZevForm((f) => ({ ...f, owner_city: e.target.value }))}
+                                />
+                            </label>
+                            <label>
+                                <span>{t('auth.verify.zevBankName')}</span>
+                                <input
+                                    name="bank_name"
+                                    value={zevForm.bank_name ?? ''}
+                                    maxLength={200}
+                                    onChange={(e) => setZevForm((f) => ({ ...f, bank_name: e.target.value }))}
+                                />
+                            </label>
+                            <label>
+                                <span>{t('auth.verify.zevIban')}</span>
+                                <input
+                                    name="bank_iban"
+                                    value={zevForm.bank_iban ?? ''}
+                                    maxLength={34}
+                                    onChange={(e) => setZevForm((f) => ({ ...f, bank_iban: e.target.value }))}
+                                    onBlur={(e) => setZevForm((f) => ({ ...f, bank_iban: normalizeIban(e.target.value) }))}
+                                />
+                            </label>
+                        </div>
+                        <small className="muted">{t('auth.verify.zevIbanHint')}</small>
+                    </div>
+
+                    {zevError ? <Notice tone="error">{zevError}</Notice> : null}
+
+                    <button className="button button-primary" type="submit" disabled={zevLoading}>
+                        {zevLoading ? t('common.loading') : t('auth.verify.zevSubmit')}
+                    </button>
+                </form>
+            </main>
+        )
     }
 
     return null

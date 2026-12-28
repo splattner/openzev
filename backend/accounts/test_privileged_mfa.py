@@ -16,7 +16,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
-from audit.models import AuditEvent, AuditEventSource
+from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
 from config.settings import privileged_mfa_cutover
 from testing.factories import ParticipantFactory, ZevFactory
 from testing.helpers import authenticate, make_user
@@ -158,6 +158,35 @@ class PrivilegedMfaTests(TestCase):
                 self.assertEqual(finish(client, login(client, user, PASSWORD), codes[0]).status_code, 200)
                 self.assertTrue(client.get(ME).data["memberships"])
 
+    def test_expired_signup_and_invitation_can_recover_first_password_without_privileged_access(self):
+        for signup in (True, False):
+            with self.subTest(signup=signup):
+                user = User.objects.create_user(
+                    username=f"expired{signup}", email=f"expired{signup}@example.com", is_active=False,
+                    may_create_zev=signup, must_change_password=signup,
+                )
+                if signup:
+                    token = EmailVerificationToken.objects.create(user=user, token="expired-setup")
+                else:
+                    token = issue_invitation(user)
+                    ZevAccessGrant.objects.create(user=user, zev=ZevFactory(), role="manager")
+                client = APIClient()
+                with patch("accounts.privileged_mfa.SETUP_WINDOW", timedelta(0)):
+                    self.assertEqual(client.post(BASE + "verify-email/", {"token": token.token}).status_code, 200)
+                self.assertEqual(client.get(ME).data["privileged_mfa"], "sign_in")
+                self.assert_gated(client.post(ME + "set-initial-password/", {"new_password": PASSWORD}, format="json"))
+                with patch("accounts.emails.send_password_reset_link") as send:
+                    self.assertEqual(client.post(BASE + "password-reset/", {"email": user.email}).status_code, 202)
+                reset = send.call_args.args[1].split("?token=")[1]
+                result = client.post(BASE + "password-reset/confirm/", {
+                    "token": reset, "new_password": PASSWORD,
+                }, format="json")
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(client.get(ME).status_code, 401)
+                login(client, user, PASSWORD)
+                self.assertEqual(client.get(ME).data["privileged_mfa"], "enrol")
+                self.assert_gated(client.get(INVOICES))
+
     def test_removing_an_optional_final_factor_ends_sessions_and_revokes_verified_keys(self):
         for last in ("totp", "passkey"):
             with self.subTest(last=last):
@@ -277,6 +306,41 @@ class PrivilegedMfaTests(TestCase):
         self.assert_gated(response)
         team.refresh_from_db()
         self.assertEqual(team.name, "Before")
+        event = AuditEvent.objects.get(action_type="auth.mfa.privileged_required")
+        self.assertEqual(event.status, AuditEventStatus.DENIED)
+        self.assertEqual(event.metadata_json["url_name"], "team-detail")
+
+    def test_reset_during_a_write_wait_invalidates_verified_session_and_key(self):
+        login(self.client, self.admin)
+        codes = enrol(self.client)
+        finish(self.client, login(self.client, self.admin), codes[0])
+        self.client.post(KEYS, {"name": "verified"}, format="json")
+        key = ApiKey.objects.get(user=self.admin)
+        session_actor = User.objects.get(pk=self.admin.pk)
+        key_actor = User.objects.get(pk=self.admin.pk)
+        privileged_mfa.remember_write_proof(session_actor, AccessToken(self.client.cookies[ACCESS_COOKIE].value))
+        privileged_mfa.remember_write_proof(key_actor, key)
+        privileged_mfa.reset_factors(self.admin)
+        revoke_sessions(self.admin)
+        for actor in (session_actor, key_actor):
+            with self.assertRaises(privileged_mfa.PrivilegedMfaRequired):
+                access.refresh_write_access(actor)
+
+    def test_factor_write_refused_under_the_lock_keeps_one_audit_event(self):
+        from .session_revocation import lock_current_session
+
+        def after_cutover(request):
+            with self.settings(PRIVILEGED_MFA_ENFORCE_AT=None):
+                return lock_current_session(request)
+
+        with self.settings(PRIVILEGED_MFA_ENFORCE_AT=timezone.now() + timedelta(hours=1)):
+            login(self.client, self.admin)
+            with patch("accounts.views.lock_current_session", side_effect=after_cutover):
+                self.assert_gated(self.client.post(TOTP))
+        self.assertFalse(TotpDevice.objects.exists())
+        event = AuditEvent.objects.get(action_type="auth.mfa.privileged_required")
+        self.assertEqual(event.status, AuditEventStatus.DENIED)
+        self.assertEqual(event.metadata_json["url_name"], "mfa-totp-device")
 
     def test_cutover_restricts_legacy_sessions_and_keys_without_restarting(self):
         legacy, raw = create_api_key(self.admin)
@@ -351,6 +415,32 @@ class PrivilegedMfaTests(TestCase):
         revoke_sessions(self.admin)
         self.assertEqual(self.client.get(ME).status_code, 401)
         self.assertEqual(self.client.post(BASE + "token/refresh/").status_code, 401)
+
+    def test_locked_team_write_checks_impersonator_instead_of_pending_target(self):
+        target = make_user("team_lead")
+        target.must_change_password = True
+        target.save(update_fields=["must_change_password"])
+        team = Team.objects.create(name="Team")
+        TeamMembership.objects.create(team=team, user=target, role="admin")
+        member = make_user("candidate")
+        login(self.client, self.admin)
+        codes = enrol(self.client)
+        finish(self.client, login(self.client, self.admin), codes[0])
+        self.assertEqual(self.client.post(USERS + f"{target.pk}/impersonate/").status_code, 200)
+        url = f"/api/v1/zev/teams/{team.pk}/members/"
+        with patch("zev.views_teams._deliver", return_value=True):
+            response = self.client.post(url, {"email": member.email}, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertTrue(team.memberships.filter(user=member).exists())
+        reload_actor = access.refresh_write_access
+
+        def after_revocation(actor):
+            revoke_sessions(self.admin)
+            reload_actor(actor)
+
+        with patch("zev.access.refresh_write_access", side_effect=after_revocation):
+            self.assert_gated(self.client.post(url, {"email": "another@example.com"}, format="json"))
+        self.assertFalse(User.objects.filter(email="another@example.com").exists())
 
     def test_preflight_counts_unreadable_devices_and_keys_without_identifiers(self):
         login(self.client, self.admin)

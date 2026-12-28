@@ -56,12 +56,12 @@ with the new password to continue ZEV setup without reopening the verification l
 
 1. Enter a new password.
 2. Confirm the password
-3. Click **Set password**.
+3. Click **Set password & continue**
+4. When prompted, register a passkey or authenticator app, save your recovery
+   codes, sign in again to continue creating your community. If
+   time runs out before you set a password, choose **Forgot your password?**.
 
-If prompted, finish two-factor enrolment in **Account → Security**. Choose
-**Set up your ZEV** in Account to continue, even if you already participate
-in another community. You can return to **Account settings** if you are
-waiting to join an existing community. You don't need to reopen the email link.
+If your participant inbox opens instead, go to **Account → Set up your ZEV**.
 
 **Step 4: Create your ZEV (Step 2 of 2)**
 
