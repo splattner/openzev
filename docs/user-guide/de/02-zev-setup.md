@@ -48,7 +48,7 @@ unter **Plattform → Einstellungen → Funktionen** ausschalten).
 
 **Schritt 3: Passwort festlegen (Schritt 1 von 2)**
 
-1. Geben Sie ein neues Passwort ein (mindestens 8 Zeichen)
+1. Geben Sie ein neues Passwort ein.
 2. Bestätigen Sie das Passwort
 3. Klicken Sie auf **Passwort setzen**.
 

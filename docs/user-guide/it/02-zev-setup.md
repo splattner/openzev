@@ -46,7 +46,7 @@ può disattivarla in **Piattaforma → Impostazioni → Funzioni**.
 
 **Passo 3. Impostazione della password (passaggio 1 di 2)**
 
-1. Inserisca una nuova password (minimo 8 caratteri)
+1. Inserisca una nuova password.
 2. Confermi la password
 3. Faccia clic su **Imposta password**.
 

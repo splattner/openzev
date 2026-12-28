@@ -78,6 +78,8 @@ METRICS_PATH = env("METRICS_PATH", default="/metrics")
 # ── Applications ─────────────────────────────────────────────────────────────
 INSTALLED_APPS = [
     "config.apps.StaffAdminConfig",
+    # Resolve openZEV's session-revoking changepassword before Django's.
+    "accounts",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -90,7 +92,6 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "django_celery_beat",
     # openZEV apps
-    "accounts",
     "zev",
     "tariffs",
     "metering",
@@ -223,11 +224,7 @@ AUTH_USER_MODEL = "accounts.User"
 
 # ── Password validation ───────────────────────────────────────────────────────
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
-    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
-    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
-    {"NAME": "accounts.passwords.AllowedCharactersValidator"},
+    {"NAME": "accounts.password_policy.PasswordPolicyValidator"},
     {"NAME": "accounts.initial_password.InitialPasswordValidator"},
 ]
 

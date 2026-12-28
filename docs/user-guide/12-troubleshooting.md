@@ -94,6 +94,9 @@ an access invitation and left before setting a password. This also works if
 your temporary password expired. If your account has no email address, ask
 the instance operator for [account recovery](11-roles-and-permissions.md#user-cannot-login).
 
+If openZEV rejects the password, try another
+passphrase with the same link before it expires.
+
 Setting a new password signs you out on every device. Sign in again with the
 new password and your usual second factor, if you use one.
 

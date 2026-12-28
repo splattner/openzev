@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm
+from django.db import transaction
 from .models import AppSettings, User, VatRate
 from .passwords import recover_password
 
@@ -16,6 +17,11 @@ class AccountCreationForm(AdminUserCreationForm):
 
 class IndependentPasswordChangeForm(AdminPasswordChangeForm):
     """Trusted recovery on save(); commit=False only stages Django's password write."""
+
+    def clean(self):
+        # Validate against the same account snapshot recover_password saves.
+        self.user = User.objects.locked().get(pk=self.user.pk)
+        return super().clean()
 
     def save(self, commit=True):
         if commit:
@@ -37,6 +43,10 @@ class CustomUserAdmin(UserAdmin):
         if not change and obj.has_usable_password():
             obj.must_change_password = True
         super().save_model(request, obj, form, change)
+
+    @transaction.atomic
+    def user_change_password(self, request, id, form_url=""):
+        return super().user_change_password(request, id, form_url)
 
     list_display = ("username", "email", "first_name", "last_name", "role", "is_active")
     list_filter = ("role", "is_active", "is_staff")

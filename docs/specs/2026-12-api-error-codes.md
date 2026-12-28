@@ -127,6 +127,25 @@ ZEV and metering point updates use `boundary_history` and
 `BoundaryApiTests` exercises these refusals and `grid-balance.test.ts`
 checks localized messages in the four supported languages.
 
+### Password validation
+
+New-password policy rejections on `users/`, `me/change-password/`,
+`me/set-initial-password/`, `me/reset-password/` and `password-reset/confirm/`
+under `/api/v1/auth/` return HTTP 400 with `code` and an English `detail` string.
+Admin creation and change retain the `password` or `new_password` field list.
+The initial and participant endpoints previously returned a list in `detail`.
+The existing `ApiErrorResponse` type covers the coded response. The client
+still reads older list responses. These routes are outside the checked snapshot.
+
+`password_too_short` and `password_too_long` report the allowed range,
+`password_whitespace` rejects an all-whitespace value,
+`password_too_common` covers common and breach-derived entries,
+`password_too_similar` covers service or personal context, and
+`password_invalid` covers unrepresentable input rejected by the policy.
+Missing or malformed fields may fail before the policy runs. Neither the
+candidate nor its digest appears in the error. `NewPasswordFields` shows
+translated guidance and retains the controls for retry.
+
 ## Client behavior
 
 `frontend/src/lib/api/errors.ts` translates known codes. Only positive safe integer

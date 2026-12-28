@@ -344,6 +344,20 @@ Plattform-Log zusätzlich nach Aktionscode, Objekttyp oder ID filtern.
 - Verwenden Sie ein starkes Passwort und aktivieren Sie die Zwei-Faktor-Authentifizierung unter **Konto
   → Sicherheit**.
 
+## Passwörter
+
+Öffnen Sie **Konto → Sicherheit**. Geben Sie das aktuelle Passwort einmal und das
+neue zweimal ein. Wählen Sie **Passwort ändern**. Sie können eine Passphrase
+einfügen oder einen Passwortmanager verwenden. Wählen Sie 15 bis 1024 Zeichen.
+Leerzeichen zählen auch am Anfang und am Ende. Sie können Buchstaben, Ziffern
+und Sonderzeichen frei kombinieren.
+
+openZEV prüft neue Passwörter lokal auf häufige und aus Datenlecks bekannte
+Passwörter sowie auf Ähnlichkeit mit dem Dienstnamen und Ihren Kontodaten.
+Wird Ihr Passwort abgelehnt, wählen Sie unabhängige Wörter oder lassen Sie ein
+neues Passwort erstellen. Ihr bisheriges Passwort bleibt gültig. Geben Sie es
+genau so ein, wie Sie es gespeichert haben.
+
 ## Zwei-Faktor-Authentifizierung
 
 Jede Person kann ihr Konto mit einem **Passkey**, einer **Authenticator-App** oder beidem schützen.
@@ -521,8 +535,9 @@ früher schon angemeldet hat. Wählen Sie bei aktiven Konten die passende Wieder
 
    Der Benutzername steht in der Spalte **Konto** der Kontenliste. Diese Aktion setzt ein
    eigenständiges Passwort und meldet bestehende Sitzungen ab. Das Passwortänderungsformular im
-   Django-Admin leistet dasselbe. Ein einfaches Django-`changepassword` ändert nur den Hash und
-   begründet keinen eigenständigen Besitz.
+   Django-Admin leistet dasselbe. Auch `changepassword` beendet die Sitzungen und widerruft
+   Anmeldelinks für Teilnehmer. Die bisherigen Anmeldebeschränkungen und eine allfällige
+   Pflicht zur Passwortänderung bleiben bestehen.
 5. **Durch Zwei-Faktor ausgesperrt:** siehe [Ausgesperrt?](#ausgesperrt)
 
 ## Nächste Schritte

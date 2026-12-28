@@ -12,6 +12,7 @@ from pyotp.utils import strings_equal
 
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, URLValidator
 from django.db import connection, models, transaction
@@ -44,6 +45,10 @@ class OpenZevUserManager(UserManager):
         extra_fields.setdefault("role", UserRole.ADMIN)
         if extra_fields.get("role") != UserRole.ADMIN:
             raise ValueError("Superuser must have role='admin'.")
+        # createsuperuser --noinput skips validation and interactive Django
+        # allows a bypass. Passwordless bootstrap remains possible.
+        if password is not None:
+            validate_password(password, user=self.model(username=username, email=email or "", **extra_fields))
         return super().create_superuser(username, email=email, password=password, **extra_fields)
 
     def locked(self):

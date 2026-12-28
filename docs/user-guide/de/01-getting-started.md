@@ -886,14 +886,15 @@ kubectl -n openzev exec -it deploy/openzev-backend -- python manage.py createsup
 ```
 
 Das Konto erhält die Rolle **Admin**. Sie melden sich mit der **E-Mail-Adresse** an, nicht mit dem
-Benutzernamen. Das Passwort muss die üblichen Stärkeregeln erfüllen (mindestens 8 Zeichen, nicht nur
-Ziffern, kein gängiges Passwort).
+Benutzernamen. Wählen Sie ein eigenes Passwort mit 15 bis 1024 Zeichen. openZEV prüft es
+auch bei der Einrichtung per Skript. Bei einem schwachen Passwort legt openZEV kein Konto an,
+selbst wenn Sie die Prüfung in Django überspringen. Siehe [Passwörter](11-roles-and-permissions.md#passwörter).
 
-Um das Konto stattdessen aus einem Skript anzulegen, übergeben Sie das Passwort über die
-Umgebungsvariable:
+Um das Konto stattdessen aus einem Skript anzulegen, übergeben Sie das Passwort aus Ihrem Passwortmanager über die
+exportierte Umgebungsvariable `DJANGO_SUPERUSER_PASSWORD`.
 
 ```bash
-docker compose exec -e DJANGO_SUPERUSER_PASSWORD='choose-a-strong-password' app \
+docker compose exec -e DJANGO_SUPERUSER_PASSWORD app \
   python manage.py createsuperuser --noinput --username admin --email admin@example.ch
 ```
 

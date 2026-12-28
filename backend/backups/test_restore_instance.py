@@ -318,7 +318,7 @@ class RoundTripTests(RestoreTestCase):
 
     def test_a_bootstrap_superuser_does_not_make_the_instance_non_empty(self):
         wipe()
-        User.objects.create_superuser(username="bootstrap", email="boot@example.com", password="x" * 12)
+        User.objects.create_superuser(username="bootstrap", email="boot@example.com", password="first admin sentence")
         restore_from(self.raw)
         self.assertFalse(User.objects.filter(username="bootstrap").exists())
         self.assertEqual(snapshot()["accounts.User"], self.original["accounts.User"])

@@ -50,7 +50,7 @@ can turn it off under **Platform → Settings → Functions**).
 
 **Step 3: Set your password (Step 1 of 2)**
 
-1. Enter a new password (minimum 8 characters)
+1. Enter a new password.
 2. Confirm the password
 3. Click **Set password**.
 

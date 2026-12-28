@@ -9,7 +9,7 @@ import { changePassword, resetPassword, setInitialPassword } from '../src/lib/ap
 
 const state = vi.hoisted(() => ({
     user: { has_usable_password: true, can_change_email: true, password_recovery_expires_at: null as string | null },
-    refreshUser: vi.fn(), pushToast: vi.fn(),
+    isCurrentSession: () => true, refreshUser: vi.fn(), pushToast: vi.fn(),
 }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => state }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => state }))
@@ -54,7 +54,8 @@ async function submit(container: HTMLElement) {
     await act(async () => {
         container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
-    await waitForCondition(() => state.pushToast.mock.calls.length > 0, 'password mutation result')
+    await waitForCondition(() => state.pushToast.mock.calls.length > 0
+        || !!container.querySelector('[role="alert"], .field-error'), 'password submission result')
 }
 
 function recover(container: HTMLElement) {
@@ -124,10 +125,34 @@ describe('PasswordCard', () => {
         const container = render()
         recover(container)
         await submit(container)
-        const message = state.pushToast.mock.calls[0][0]
-        expect(typeof message).toBe('string')
+        const message = container.querySelector('[role="alert"]')!.textContent
         expect(message).toContain('Too common')
         expect(message).toContain('Too similar')
+    })
+
+    it('focuses a translated policy error and retains the passphrase for correction', async () => {
+        vi.mocked(changePassword).mockRejectedValueOnce({
+            isAxiosError: true, response: { data: { code: 'password_too_common', detail: 'Fallback' } },
+        })
+        const container = render()
+        await submit(container)
+        expect(container.querySelector('.field-error')?.textContent).toBe('account.passwordCommon')
+        const password = container.querySelector<HTMLInputElement>('[name="newPassword"]')!
+        expect(document.activeElement).toBe(password)
+        expect(password.value).toBe('Replacement-password42!')
+        expect(state.refreshUser).not.toHaveBeenCalled()
+    })
+
+    it('submits an exact autofill without change events and clears it on success', async () => {
+        const container = render()
+        const fields = container.querySelectorAll<HTMLInputElement>('input[type="password"]')
+        const replacement = '  snowy valleys ' + '🌳'.repeat(70) + '  '
+        expect([...fields].map(field => field.autocomplete)).toEqual(['current-password', 'new-password', 'new-password'])
+        fields[0].value = ' old '
+        fields[1].value = fields[2].value = replacement
+        await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+        expect(changePassword).toHaveBeenCalledWith(' old ', replacement)
+        expect(fields[1].value).toBe('')
     })
 
     it('keeps participant email manager-maintained even with a password', () => {

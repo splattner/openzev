@@ -722,6 +722,63 @@ session version before creating a code. Any session revocation discards pending
 codes, so an exchange racing recovery either precedes revocation (its JWT is
 then invalid) or fails. Account deactivation refuses redemption.
 
+### Password policy
+
+[ADR 0077](../adr/0077-offline-password-policy.md) applies to new credentials.
+`AUTH_PASSWORD_VALIDATORS` loads `accounts.password_policy.PasswordPolicyValidator`.
+Self-registration accepts an email and creates no usable password. Signup and
+invitation verification lead to initial setup. Validate with the prospective
+user for admin creation and bootstrap, and with the locked account for initial
+setup, change, participant recovery, emailed reset and operator recovery.
+Django admin forms also run the configured policy. Bootstrap checks the password
+at `OpenZevUserManager.create_superuser` even for `--noinput` or a requested
+Django bypass. Omitting a password can still create an unusable credential.
+Low-level ORM writes and the development-only demo seed remain trusted code.
+
+- Accept 15–1024 Unicode code points inclusive. Reject invalid Unicode, NUL
+  and all-whitespace submissions. Numeric or single-case values are allowed.
+  `PasswordField` requires strings with `trim_whitespace=False` on login,
+  admin creation and change. Compare both copies exactly. Hash and verify
+  without normalization, trimming or truncation. Existing password checks
+  including email change have no new length or strength requirements.
+- Compare the entire value, stripped and case-folded for lookup only, by
+  SHA-256 against the 3,000 unique digests in `accounts/blocked_passwords.sha256`.
+  Also run Django’s `CommonPasswordValidator` and `UserAttributeSimilarityValidator`.
+  Never store or send a candidate fingerprint. The snapshot is public screening
+  data. Account password hashing continues to use Django's configured hashers.
+- Compare the case-folded letters of the entire value with the nonempty letters
+  of username, email local part, first name and last name, and with
+  `openzev`, `openzevch`, `openzevlocal`, `openzevopenzev`, `openzevadministrator`
+  and `openzev` joined in either order with `admin`, `password`, `passwort` or
+  `motdepasse`. This catches punctuation and year variants. An unrelated phrase
+  containing one of those words remains possible.
+- The snapshot uses the Xato breach-derived frequency list in SecLists
+  [revision 9d4bac7, MIT](https://github.com/danielmiessler/SecLists/blob/9d4bac77227046b9dfb13f9caa4e5f0f96377e09/LICENSE),
+  file `Passwords/Common-Credentials/xato-net-10-million-passwords.txt`,
+  source SHA-256 `c95989fecfae9c91aa9f5c730344d5cabd6335bb094c9c60aba16bf1742a72fe`.
+  To refresh, use a reviewed ranked source offline. Read UTF-8 lines without
+  CR/LF, skip undecodable rows, NUL, lengths outside 15–1024 and stripped
+  lengths under 15. Take the first 3,000 distinct comparison digests, sort the
+  lowercase hex lines, terminate each with LF, and update the source reference,
+  license and validator checksum together. Missing or changed data prevents
+  validator initialization. No request triggers a download.
+- `NewPasswordFields` and `usePasswordForm` serve verification, account security
+  and emailed reset. Read named masked controls via FormData, count code points,
+  compare confirmation, focus errors and allow paste and autofill. Use
+  `new-password` for both copies and `current-password` for the old value.
+  The account form resets on account change and invalidates `queryKeys.auth.mfa()`
+  on success. Verification checks the refreshed account before submitting.
+  [Password errors](2026-12-api-error-codes.md#password-validation) are localized.
+
+**Deployment and rollback.** No schema, data, worker or network migration.
+Ship the digest file and license with the backend. Upgrade all API instances
+together before enabling the new UI. A mixed fleet may trim spaces differently.
+Existing hashes remain valid, with no periodic rotation. For older credentials
+created through a trimming field, use the value that was actually stored without
+the outer spaces. Reverting restores the previous rules. Keep the exact-input
+login change on rollback or use emailed recovery for newly space-sensitive
+passwords. The temporary-password gate and session lifetime are separate controls.
+
 ### 5.4 Initial password set
 
 **Endpoint:** `POST /api/v1/auth/me/set-initial-password/` (IsAuthenticated)
@@ -735,8 +792,7 @@ An established password requires the old password or the separate, timed
 here as at every other credential issuer (§5.7).
 
 **Flow:**
-1. Validate the password with Django's password validators. Wherever these validators run,
-   `AllowedCharactersValidator` rejects new passwords containing null bytes or Unicode surrogates.
+1. Apply the [password policy](#password-policy) after locking the current session.
 2. Set password and its participant origin from the authenticated session, clear `must_change_password`, then `_finish_password_change` revokes other sessions and all onboarding/magic links across communities. API keys are retained.
 3. `keep_current_session` sets fresh cookies retaining credential origin but without recovery permission; schedule `password_changed` after commit. Audit `password.set_initial` records both link-retirement counts and the actual prior pending-change flag.
 
@@ -746,7 +802,7 @@ here as at every other credential issuer (§5.7).
 
 **Payload:** `{ old_password, new_password }`
 
-Validates old password, sets new password, clears `must_change_password`, then **signs the account out of every other session** (`revoke_sessions`, §5.6b) and revokes the account's onboarding and outstanding magic links: whoever knew the old password, or held a stolen session, must not stay signed in. The response carries a fresh token pair under the new session version, so the caller stays signed in. Impersonation cannot change passwords (§5.7). API keys are not revoked — they are separate credentials. `_finish_password_change` shares retirement, cookies and the post-commit notification with initial setup and recovery; `password.change` audits both link-retirement counts inside the password transaction;
+Under the current session lock, check the old password without upgrading its hash and apply the [password policy](#password-policy) to the new one. Success sets the password, clears `must_change_password`, then **signs the account out of every other session** (`revoke_sessions`, §5.6b) and revokes the account's onboarding and outstanding magic links: whoever knew the old password, or held a stolen session, must not stay signed in. The response carries a fresh token pair under the new session version, so the caller stays signed in. Impersonation cannot change passwords (§5.7). API keys are not revoked — they are separate credentials. `_finish_password_change` shares retirement, cookies and the post-commit notification with initial setup and recovery; `password.change` audits both link-retirement counts inside the password transaction;
 a failing audit insert rolls back credentials, sessions and links and schedules no notification.
 
 ### 5.6 Profile (me)
@@ -867,9 +923,10 @@ table; a password or address change, session revocation, deactivation, or losing
 
 **Confirm:** `POST /api/v1/auth/password-reset/confirm/` `{ token, new_password }` (AllowAny,
 `AuthVerifyThrottle`). An unusable token is `400 "This link is invalid or has expired."`; a missing
-or weak password (`validate_password` with the account) is `400 {detail}` and leaves the token valid.
-Otherwise, under the user lock, `password_reset.resolve_token(token, user=locked)`
-rechecks signed expiry, activity, address, password hash and session version. Set an
+password returns 400. Under the user lock, `password_reset.resolve_token(token, user=locked)`
+rechecks signed expiry, activity, address, password hash and session version.
+Then validate the new password against that account. Policy failures return
+400 `{code, detail}` and leave the token valid. On success set an
 independent password (`password_from_participant_link=False`), clear
 `must_change_password`, **revoke all sessions** (§5.6b), revoke the account's participant onboarding
 and outstanding magic links, and audit `password.reset` (actor = the account;
@@ -910,16 +967,19 @@ replay that intent. Explicit hash writes require `update_fields`.
 Profile serializers save only submitted writable fields. Admin/self-setup promotion
 preserves independent password/requirement changes and synchronizes retired credential
 state; combining a marked password write with promotion raises `ValidationError`.
-Trusted recovery: `python manage.py recover_password <username>` prompts twice,
-validates the password, and calls `accounts.passwords.recover_password` under the user
-lock. It writes the password, clears `password_from_participant_link` and
+The `recover_password <username>` command prompts twice, then
+`accounts.passwords.recover_password` locks the user and validates the password. It writes the password, clears `password_from_participant_link` and
 `must_change_password`, and revokes sessions, onboarding links and outstanding magic tokens. Invalid input leaves the account
 unchanged. Password-hash upgrades use a conditional update against the verified
 hash, preserve provenance, and refuse authentication if a concurrent credential
 write wins. `acheck_password` delegates to the same protected synchronous path
 through `sync_to_async`, including its conditional hash upgrade. The command records `auth.password.recovered` with management-command
 source in the recovery transaction; audit failure rolls back credentials and
-session/link/code retirement. Django admin's `IndependentPasswordChangeForm` uses the same service, including
+session/link/code retirement. The openZEV `changepassword [username]` command
+also revokes sessions and links, preserving both origin and pending-change
+flags and recording `password.change`. The accounts app precedes Django auth for
+command resolution. Both commands take one matching pair per invocation.
+Django admin's `IndependentPasswordChangeForm` uses the same recovery service, including
 password disabling; Django admin records its normal change log. `commit=False` only
 stages the hash: deferred callers must use the recovery service to establish independent
 ownership and revoke sessions/links. Ordinary
@@ -1360,8 +1420,11 @@ on `self.generated_password` for the view to read. Only salted hashes persist. `
 when one was generated (never present when the caller supplied their own).
 Either way `password2` must match `password` (`400` otherwise) and the account
 is created with **`must_change_password=True`**: nobody but the account holder
-should keep a password an admin picked or generated. Both go through Django's
-validators and expire after 24 hours (§5.8).
+should keep a password an admin picked or generated. Both paths validate against the prospective account.
+`accounts.initial_password.generate_temporary_password` draws 20 ASCII
+letters or digits independently with `secrets.choice`, retrying up to ten
+candidates before raising `ValidationError`. New ZEV owners use the same generator.
+Both expire after 24 hours (§5.8).
 
 ### 6.3 User detail
 
@@ -2656,6 +2719,7 @@ functions and count each parametrized case separately.
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
 | `test_last_login.py` | 4 | 8 | `last_login` tracking for successful, failed and pending sign-ins. Refresh, password writes and impersonation preserve the stamp and add no `auth.login` event |
 | `test_initial_password.py` | 2 | 17 | Staff creation, password whitespace, legacy reuse, pending session and key restrictions, self-state, migration, deadline, reuse, MFA, independent sign-in, participant retirement, invitations and revocation |
+| `test_password_policy.py` | 1 | 11 | Length, composition, local screening, exact input, registration, admin creation, bootstrap, change, email confirmation and reset, locked recovery, operator commands and generator retry |
 | `test_password_writes.py` | 1 | 4 | Stale profile saves, intentional usable/unusable writes, synchronous/asynchronous hash upgrades and concurrent password replacement |
 | `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
 | `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password passes the validators, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
@@ -2812,7 +2876,10 @@ prior readings for that community, including rows outside the new seed window.
 - `frontend/screenshots/admin-form-grid.spec.ts` checks that all three French
   wizard actions fit the second step at 360 px without horizontal scrolling.
   At 400 px it checks for overflow from the second step through review.
-- `frontend/tests/verify-email-self-setup.test.ts` covers incomplete links, one
+- `frontend/tests/password-card.test.ts` covers exact autofill, policy error focus,
+  change, setup, link recovery and expiry.
+- `frontend/tests/verify-email-self-setup.test.ts` covers Unicode length and exact
+  confirmation on verification and emailed reset, incomplete links, one
   verification request under Strict Mode, profile retries, MFA challenge and delayed enrolment status, signup progress and focus, invitation
   navigation, and populated or blank bank fields in `createSelfSetupZev`.
 

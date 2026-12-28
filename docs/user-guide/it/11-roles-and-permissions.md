@@ -371,6 +371,18 @@ di oggetto o ID.
   responsabilità.
 - Usi una password sicura e attivi l’autenticazione a due fattori in **Account → Sicurezza**.
 
+## Password
+
+Apra **Account → Sicurezza**, inserisca la password attuale una volta e quella
+nuova due volte, poi selezioni **Cambia password**. Può incollare una frase o usare
+un gestore di password. Scelga da 15 a 1024 caratteri. Contano anche gli spazi
+iniziali e finali. Può combinare liberamente lettere, cifre e simboli.
+
+openZEV confronta la nuova password in locale con quelle comuni, una selezione
+di password esposte in fughe di dati, il nome del servizio e i dati dell’account.
+Se la password viene rifiutata, scelga parole non correlate o generi una nuova
+password. Quella attuale resta valida. La inserisca esattamente come l’ha salvata.
+
 ## Autenticazione a due fattori
 
 Può proteggere il suo account con una **passkey**, un’**app di autenticazione** o entrambe. Le
@@ -559,8 +571,9 @@ accede.
 
    Il nome utente figura nella colonna **Account** dell’elenco degli account. L’operazione imposta
    una password indipendente e chiude le sessioni esistenti. Il modulo di modifica della password
-   nell’amministrazione Django permette lo stesso recupero. Il comando standard `changepassword` di
-   Django modifica solo l’hash e non conferisce la titolarità indipendente dell’account.
+   nell’amministrazione Django permette lo stesso recupero. Anche il comando `changepassword`
+   chiude le sessioni e revoca i link di accesso dei partecipanti. Mantiene le restrizioni
+   di accesso ed eventuali obblighi di modifica della password.
 5. **Problemi con il secondo fattore.** Si veda [Accesso bloccato?](#accesso-bloccato)
 
 ## Passi successivi

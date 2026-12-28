@@ -70,11 +70,12 @@ class AccountCreationTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(User.objects.filter(username="aa_new").exists())
 
-    def test_generated_password_passes_validation(self):
+    def test_generated_password_meets_the_policy_for_the_created_user(self):
         from django.contrib.auth.password_validation import validate_password
 
         response = self._create()
-        validate_password(response.data["generated_password"])  # raises on failure
+        self.assertEqual(len(response.data["generated_password"]), 20)
+        validate_password(response.data["generated_password"], user=User.objects.get(pk=response.data["id"]))
 
     def test_response_carries_the_new_accounts_id(self):
         response = self._create()

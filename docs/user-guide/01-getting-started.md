@@ -885,14 +885,15 @@ kubectl -n openzev exec -it deploy/openzev-backend -- python manage.py createsup
 ```
 
 The account gets the **admin** role. You sign in with the **email address**,
-not the username. The password must pass the usual strength checks (at least
-8 characters, not entirely numeric, not a common password).
+not the username. Choose a unique password of 15 to 1024 characters.
+openZEV also checks scripted setup. A weak password stops account creation
+even if you accept Django’s bypass prompt. See [passwords](11-roles-and-permissions.md#passwords).
 
 To create the account from a script instead of interactively, pass the
-password through the environment:
+password from your secret manager through the exported `DJANGO_SUPERUSER_PASSWORD` variable.
 
 ```bash
-docker compose exec -e DJANGO_SUPERUSER_PASSWORD='choose-a-strong-password' app \
+docker compose exec -e DJANGO_SUPERUSER_PASSWORD app \
   python manage.py createsuperuser --noinput --username admin --email admin@example.ch
 ```
 

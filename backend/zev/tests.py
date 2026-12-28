@@ -7,6 +7,7 @@ from unittest import mock
 from zoneinfo import ZoneInfo
 
 from django.core.management import call_command
+from django.contrib.auth.password_validation import validate_password
 from django.test import TestCase
 from django.core import mail
 from django.core.exceptions import ValidationError
@@ -355,6 +356,9 @@ class ZevCreationWizardTests(TestCase):
 		self.assertEqual(zev_manager(created_zev).role, UserRole.USER)
 		self.assertTrue(zev_manager(created_zev).check_password(resp.data["owner"]["temporary_password"]))
 		self.assertIsNotNone(zev_manager(created_zev).temporary_password_expires_at)
+
+		self.assertEqual(len(resp.data["owner"]["temporary_password"]), 20)
+		validate_password(resp.data["owner"]["temporary_password"], user=zev_manager(created_zev))
 
 		owner_participant = Participant.objects.get(zev=created_zev, user=zev_manager(created_zev))
 		self.assertEqual(owner_participant.first_name, "Oscar")

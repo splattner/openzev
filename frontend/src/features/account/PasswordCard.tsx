@@ -1,20 +1,26 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../lib/auth'
 import { changePassword, resetPassword, setInitialPassword } from '../../lib/api/auth'
 import { useToast } from '../../lib/toast'
-import { apiErrorPayload, formatApiError } from '../../lib/api/errors'
-
-const EMPTY_FORM = { oldPassword: '', newPassword: '', confirmPassword: '' }
+import { apiErrorPayload } from '../../lib/api/errors'
+import { NewPasswordFields, usePasswordForm } from '../../components/NewPasswordFields'
+import { FormFieldError } from '../../components/FormFieldError'
+import { Notice } from '../../components/Notice'
+import { queryKeys } from '../../lib/api/queryKeys'
 
 /** Set, change, or explicitly recover the account password. */
 export function PasswordCard() {
     const { t } = useTranslation()
-    const { user, refreshUser } = useAuth()
+    const { user, refreshUser, isCurrentSession } = useAuth()
     const { pushToast } = useToast()
 
-    const [form, setForm] = useState(EMPTY_FORM)
+    const queryClient = useQueryClient()
+    const form = useRef<HTMLFormElement>(null)
+    const { errors, read, showFailure } = usePasswordForm()
+    const oldPassword = errors.field('oldPassword')
+    const [pending, setPending] = useState(false)
     const [recoveryDeadline, setRecoveryDeadline] = useState<number | null>(null)
     const [now, setNow] = useState(() => Date.now())
     const deadline = user?.password_recovery_expires_at ? Date.parse(user.password_recovery_expires_at) : 0
@@ -28,65 +34,51 @@ export function PasswordCard() {
         return () => clearTimeout(timer)
     }, [deadline])
 
-    const mutation = useMutation({
-        mutationFn: async () => {
-            if (mode === 'initial') await setInitialPassword(form.newPassword)
-            else if (mode === 'recovery') await resetPassword(form.newPassword)
-            else await changePassword(form.oldPassword, form.newPassword)
-        },
-        onSuccess: async () => {
-            setForm(EMPTY_FORM)
+    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault()
+        if (pending || !isCurrentSession()) return
+        if (mode === 'recovery' && deadline <= Date.now()) {
+            errors.showError(t('account.passwordRecoveryExpired'))
+            return
+        }
+        const credentials = read(event.currentTarget)
+        if (!credentials) return
+        if (mode === 'change' && !credentials.current) {
+            errors.setFieldErrors({ oldPassword: t('account.oldPasswordRequired') })
+            return
+        }
+
+        setPending(true)
+        try {
+            if (mode === 'initial') await setInitialPassword(credentials.password)
+            else if (mode === 'recovery') await resetPassword(credentials.password)
+            else await changePassword(credentials.current, credentials.password)
+            if (!isCurrentSession()) return
+            form.current?.reset()
             setRecoveryDeadline(null)
             pushToast(t('account.passwordChangedSuccess'), 'success')
+            void queryClient.invalidateQueries({ queryKey: queryKeys.auth.mfa() })
             await refreshUser().catch(() => pushToast(t('account.profileRefreshFailed'), 'info'))
-        },
-        onError: async (error) => {
-            const expired = apiErrorPayload(error)?.code === 'password_recovery_required'
-            pushToast(expired ? t('account.passwordRecoveryExpired') : formatApiError(error, t('common.error')), 'error')
-            if (expired) {
+        } catch (error) {
+            if (!isCurrentSession()) return
+            if (apiErrorPayload(error)?.code === 'password_recovery_required') {
+                pushToast(t('account.passwordRecoveryExpired'), 'error')
                 setRecoveryDeadline(null)
                 await refreshUser().catch(() => pushToast(t('account.profileRefreshFailed'), 'info'))
+            } else {
+                showFailure(error)
             }
-        },
-    })
-
-    const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-        const { name, value } = event.target
-        setForm((previous) => ({ ...previous, [name]: value }))
-    }
-
-    const handleSubmit = (event: FormEvent) => {
-        event.preventDefault()
-
-        if (mode === 'recovery' && deadline <= Date.now()) {
-            pushToast(t('account.passwordRecoveryExpired'), 'error')
-            return
+        } finally {
+            setPending(false)
         }
-        if (mode === 'change' && !form.oldPassword) {
-            pushToast(t('account.oldPasswordRequired'), 'error')
-            return
-        }
-        if (!form.newPassword) {
-            pushToast(t('account.newPasswordRequired'), 'error')
-            return
-        }
-        if (form.newPassword !== form.confirmPassword) {
-            pushToast(t('account.passwordsDoNotMatch'), 'error')
-            return
-        }
-        if (form.newPassword.length < 8) {
-            pushToast(t('account.passwordTooShort'), 'error')
-            return
-        }
-
-        mutation.mutate()
     }
 
     const toggleRecovery = () => {
         setRecoveryDeadline(mode === 'recovery' ? null : deadline)
-        setForm(EMPTY_FORM)
+        form.current?.reset()
+        errors.reset()
     }
-    const submitDisabled = mutation.isPending || (mode === 'recovery' && !recoveryAvailable)
+    const submitDisabled = pending || (mode === 'recovery' && !recoveryAvailable)
 
     return (
         <div className="card">
@@ -97,53 +89,33 @@ export function PasswordCard() {
                 <button
                     type="button"
                     className="button button-secondary"
-                    disabled={mutation.isPending}
+                    disabled={pending}
                     onClick={toggleRecovery}
                 >
                     {t(mode === 'recovery' ? 'account.useCurrentPassword' : 'account.recoverPassword')}
                 </button>
                 {mode === 'recovery' && <p role="status">{t(recoveryAvailable ? 'account.passwordRecoveryActive' : 'account.passwordRecoveryExpired')}</p>}
             </>}
-            <form onSubmit={handleSubmit}>
+            <form ref={form} id={errors.formId} onSubmit={handleSubmit} aria-busy={pending}>
+                {user?.email && <input hidden readOnly autoComplete="username" name="username" value={user.email} />}
                 {mode === 'change' && <label>
                     <span>{t('account.oldPassword')}</span>
                     <input
                         type="password"
                         name="oldPassword"
-                        value={form.oldPassword}
-                        onChange={handleChange}
+                        readOnly={pending}
+                        onInput={() => errors.clearField('oldPassword')}
+                        {...oldPassword.controlProps}
                         required
                         autoComplete="current-password"
                     />
+                    <FormFieldError {...oldPassword} />
                 </label>}
-
-                <label>
-                    <span>{t('account.newPassword')}</span>
-                    <input
-                        type="password"
-                        name="newPassword"
-                        value={form.newPassword}
-                        onChange={handleChange}
-                        required
-                        autoComplete="new-password"
-                    />
-                    <small className="muted">{t('account.passwordMinLength')}</small>
-                </label>
-
-                <label>
-                    <span>{t('account.confirmPassword')}</span>
-                    <input
-                        type="password"
-                        name="confirmPassword"
-                        value={form.confirmPassword}
-                        onChange={handleChange}
-                        required
-                        autoComplete="new-password"
-                    />
-                </label>
+                <NewPasswordFields errors={errors} pending={pending} />
+                {errors.message && <Notice tone="error">{errors.message}</Notice>}
 
                 <button type="submit" className="button button-primary" disabled={submitDisabled} style={{ width: '100%' }}>
-                    {mutation.isPending ? t('common.saving') : t(submitLabel)}
+                    {pending ? t('common.saving') : t(submitLabel)}
                 </button>
             </form>
             <small className="muted" style={{ marginTop: '1rem', display: 'block' }}>

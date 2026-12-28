@@ -543,7 +543,10 @@ Password setup/change/recovery also write their audit event inside the credentia
 transaction; audit failures roll back password/session/link changes and the post-commit
 notification. The `recover_password` management command likewise wraps trusted
 recovery and `auth.password.recovered` auditing in one transaction; an audit failure
-rolls back its password, session and link/code retirement. Initial setup records the actual prior pending-change flag.
+rolls back its password, session and link/code retirement. The openZEV
+`changepassword` command records `password.change` with the same management
+command source and transaction boundary, preserving credential origin and
+pending-change state. Initial setup records the actual prior pending-change flag.
 MFA login events follow the [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
 A [private password delay](2026-03-community-and-access.md#password-sign-in-limits)
 adds `metadata_json.reason = password_throttled` to the instance-wide
