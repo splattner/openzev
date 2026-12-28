@@ -607,6 +607,13 @@ die Regeln für `/api/v1/public/invoices/`. Anfragen für Rechnungen, Diagramme 
 verwenden `Authorization` bereits für den Rechnungslink. Im selben Header können sie
 keine zusätzlichen Basic-Zugangsdaten senden.
 
+**Passwörter beim Upgrade.** Auch per Skript mit `createsuperuser`
+gesetzte Passwörter benötigen mindestens 15 Zeichen. Ältere Versionen entfernten
+teils Leerzeichen am Anfang und Ende. Falls die Anmeldung scheitert, versuchen
+Sie es ohne diese Leerzeichen. Nach einem Rollback kann bei neuen Passwörtern mit
+solchen Leerzeichen ein Zurücksetzen per E-Mail nötig sein. Widerrufene Sitzungen
+und Anmeldelinks bleiben ungültig.
+
 **Der Produktivbetrieb erfordert PostgreSQL.** Setzen Sie bei `DEBUG=False` `DATABASE_URL` vor dem
 Upgrade auf eine `postgres://`- oder `postgresql://`-URL. Compose setzt dies automatisch. Bei Helm
 verwenden Sie `database.url` oder das bestehende Datenbank-Secret. Beide Anwendungs-Images enthalten
@@ -894,6 +901,8 @@ Um das Konto stattdessen aus einem Skript anzulegen, übergeben Sie das Passwort
 exportierte Umgebungsvariable `DJANGO_SUPERUSER_PASSWORD`.
 
 ```bash
+: "${DJANGO_SUPERUSER_PASSWORD:?DJANGO_SUPERUSER_PASSWORD setzen und exportieren}"
+export DJANGO_SUPERUSER_PASSWORD
 docker compose exec -e DJANGO_SUPERUSER_PASSWORD app \
   python manage.py createsuperuser --noinput --username admin --email admin@example.ch
 ```

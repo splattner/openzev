@@ -14,7 +14,7 @@ from django.core.exceptions import ValidationError
 from django.test import override_settings
 from rest_framework.test import APIClient
 
-from accounts.models import FeatureFlag, UserRole, VatRate
+from accounts.models import FeatureFlag, User, UserRole, VatRate
 from audit.models import AuditActionCategory, AuditEvent
 from audit.services import record_audit_event
 from zev.management.commands.seed_demo import (
@@ -353,12 +353,19 @@ class ZevCreationWizardTests(TestCase):
 		self.assertTrue(resp.data["owner"]["temporary_password"])
 
 		created_zev = Zev.objects.get(name="Wizard ZEV")
-		self.assertEqual(zev_manager(created_zev).role, UserRole.USER)
-		self.assertTrue(zev_manager(created_zev).check_password(resp.data["owner"]["temporary_password"]))
-		self.assertIsNotNone(zev_manager(created_zev).temporary_password_expires_at)
-
-		self.assertEqual(len(resp.data["owner"]["temporary_password"]), 20)
-		validate_password(resp.data["owner"]["temporary_password"], user=zev_manager(created_zev))
+		owner = zev_manager(created_zev)
+		password = resp.data["owner"]["temporary_password"]
+		self.assertEqual(owner.role, UserRole.USER)
+		self.assertTrue(owner.check_password(password))
+		self.assertTrue(owner.must_change_password)
+		self.assertIsNotNone(owner.temporary_password_expires_at)
+		self.assertEqual(len(password), 20)
+		validate_password(password, user=User(
+			username=owner.username, email=owner.email, first_name=owner.first_name, last_name=owner.last_name,
+		))
+		with self.assertRaises(ValidationError) as rejected:
+			validate_password(password, user=owner)
+		self.assertEqual(rejected.exception.error_list[0].code, "initial_password_reused")
 
 		owner_participant = Participant.objects.get(zev=created_zev, user=zev_manager(created_zev))
 		self.assertEqual(owner_participant.first_name, "Oscar")

@@ -143,6 +143,21 @@ describe('PasswordCard', () => {
         expect(state.refreshUser).not.toHaveBeenCalled()
     })
 
+    it('shows both password errors and focuses the first invalid field', async () => {
+        vi.mocked(changePassword).mockRejectedValueOnce({
+            isAxiosError: true, response: { data: {
+                old_password: ['Wrong password'], new_password: ['Too common'],
+                code: 'password_too_common', detail: 'Too common',
+            } },
+        })
+        const container = render()
+        await submit(container)
+        expect([...container.querySelectorAll('.field-error')].map(el => el.textContent)).toEqual([
+            'account.emailChange.invalidPassword', 'account.passwordCommon',
+        ])
+        expect(document.activeElement).toBe(container.querySelector('[name="oldPassword"]'))
+    })
+
     it('submits an exact autofill without change events and clears it on success', async () => {
         const container = render()
         const fields = container.querySelectorAll<HTMLInputElement>('input[type="password"]')

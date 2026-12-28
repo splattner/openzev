@@ -606,6 +606,13 @@ le regole per `/api/v1/public/invoices/`. Le richieste di fatture, grafici e PDF
 `Authorization` per il link alla fattura. Non possono inviare anche le credenziali Basic
 nella stessa intestazione.
 
+**Password durante l’aggiornamento.** Anche le password impostate da script con
+`createsuperuser` richiedono almeno 15 caratteri. Le versioni precedenti a volte
+eliminavano gli spazi iniziali e finali. Se l’accesso non riesce, riprovi senza
+questi spazi. Dopo il ritorno a una versione precedente potrebbe essere necessario
+reimpostare via e-mail le nuove password contenenti questi spazi. Le sessioni e i
+link di accesso revocati restano invalidi.
+
 **In produzione è necessario PostgreSQL.** Con `DEBUG=False`, prima di aggiornare imposti
 `DATABASE_URL` su un URL `postgres://` o `postgresql://`. Compose lo fa automaticamente. Con Helm
 usi `database.url` o il Secret esistente della banca dati. Nessuna delle due immagini
@@ -889,6 +896,8 @@ Per creare l’account da uno script senza interazione, passi la password dal su
 la variabile d’ambiente esportata `DJANGO_SUPERUSER_PASSWORD`.
 
 ```bash
+: "${DJANGO_SUPERUSER_PASSWORD:?Imposti ed esporti DJANGO_SUPERUSER_PASSWORD}"
+export DJANGO_SUPERUSER_PASSWORD
 docker compose exec -e DJANGO_SUPERUSER_PASSWORD app \
   python manage.py createsuperuser --noinput --username admin --email admin@example.ch
 ```

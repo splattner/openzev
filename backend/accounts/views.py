@@ -317,8 +317,12 @@ def _password_policy_error(exc: DjangoValidationError) -> Response:
 def _password_field_errors(serializer, field):
     """Preserve DRF field lists and provide a translatable policy rejection."""
     errors = serializer.errors
-    if errors.get(field) and errors[field][0].code.startswith("password_"):
-        errors["code"] = errors[field][0].code
+    code = errors[field][0].code if errors.get(field) else ""
+    # DRF rejects these characters before the password policy runs.
+    if code in {"null_characters_not_allowed", "surrogate_characters_not_allowed"}:
+        code = "password_invalid"
+    if code.startswith("password_") or code == "initial_password_reused":
+        errors["code"] = code
         errors["detail"] = " ".join(errors[field])
     return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 

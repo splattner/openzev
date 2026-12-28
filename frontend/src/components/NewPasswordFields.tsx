@@ -1,3 +1,4 @@
+import type { ClipboardEvent, DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiErrorPayload, formatApiError, translateApiError } from '../lib/api/errors'
 import { FormFieldError } from './FormFieldError'
@@ -31,13 +32,13 @@ export function usePasswordForm() {
     function showFailure(error: unknown) {
         const data = apiErrorPayload(error)
         const message = translateApiError(data, t)
-        if (data?.old_password) {
-            errors.setFieldErrors({ oldPassword: t('account.emailChange.invalidPassword') })
-        } else if (message && typeof data?.code === 'string' && data.code.startsWith('password_')) {
-            errors.setFieldErrors({ newPassword: message })
-        } else {
-            errors.showError(formatApiError(error))
+        const fields: Record<string, string> = {}
+        if (data?.old_password) fields.oldPassword = t('account.emailChange.invalidPassword')
+        if (message && typeof data?.code === 'string' && (data.code.startsWith('password_') || data.code === 'initial_password_reused')) {
+            fields.newPassword = message
         }
+        if (Object.keys(fields).length) errors.setFieldErrors(fields)
+        else errors.showError(formatApiError(error))
     }
 
     return { errors, read, showFailure }
@@ -52,6 +53,19 @@ export function NewPasswordFields({ errors, pending, autoFocus }: {
     const hint = `${errors.formId}-password-hint`
     const password = errors.field('newPassword', hint)
     const confirmation = errors.field('confirmPassword')
+
+    function checkIncomingText(event: ClipboardEvent<HTMLInputElement> | DragEvent<HTMLInputElement>) {
+        if (pending) {
+            event.preventDefault()
+            return
+        }
+        // Inspect the transfer before the browser silently removes line breaks.
+        const data = 'clipboardData' in event ? event.clipboardData : event.dataTransfer
+        if (/[\r\n]/.test(data.getData('text/plain'))) {
+            event.preventDefault()
+            errors.setFieldErrors({ [event.currentTarget.name]: t('account.passwordInvalid') })
+        }
+    }
     return <>
         <label>
             <span>{t('account.newPassword')}</span>
@@ -62,6 +76,8 @@ export function NewPasswordFields({ errors, pending, autoFocus }: {
                 autoFocus={autoFocus}
                 readOnly={pending}
                 autoComplete="new-password"
+                onPaste={checkIncomingText}
+                onDrop={checkIncomingText}
                 onInput={() => { errors.clearField('newPassword'); errors.clearField('confirmPassword') }}
                 {...password.controlProps}
             />
@@ -76,6 +92,8 @@ export function NewPasswordFields({ errors, pending, autoFocus }: {
                 required
                 readOnly={pending}
                 autoComplete="new-password"
+                onPaste={checkIncomingText}
+                onDrop={checkIncomingText}
                 onInput={() => errors.clearField('confirmPassword')}
                 {...confirmation.controlProps}
             />

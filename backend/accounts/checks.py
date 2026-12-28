@@ -8,10 +8,26 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.core.checks import Error, Tags, Warning, register
+from django.core.exceptions import ImproperlyConfigured
 
 from . import mfa_crypto, stored_credentials
+from .password_policy import PasswordPolicyValidator
 
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
+
+
+@register(Tags.security)
+def password_blocklist_available(app_configs, **kwargs):
+    """Check the packaged data before an operator needs password recovery."""
+    try:
+        PasswordPolicyValidator()
+    except (OSError, ImproperlyConfigured):
+        return [Error(
+            "The password blocklist is missing or damaged.",
+            hint="Restore the complete backend package for this release.",
+            id="accounts.E017",
+        )]
+    return []
 
 
 def _is_public_https_origin(value):

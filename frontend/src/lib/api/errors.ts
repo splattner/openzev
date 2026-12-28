@@ -32,6 +32,7 @@ const PLAIN_CODES: Record<string, string> = {
   boundary_reset_profile: 'pages.gridBalance.resetProfile',
   boundary_history: 'pages.gridBalance.historyError',
   boundary_limit: 'pages.gridBalance.limit',
+  initial_password_reused: 'account.initialPasswordReused',
   password_too_short: 'account.passwordLength',
   password_too_long: 'account.passwordLength',
   password_whitespace: 'account.passwordWhitespace',

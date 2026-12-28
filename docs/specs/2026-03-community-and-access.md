@@ -735,23 +735,28 @@ at `OpenZevUserManager.create_superuser` even for `--noinput` or a requested
 Django bypass. Omitting a password can still create an unusable credential.
 Low-level ORM writes and the development-only demo seed remain trusted code.
 
-- Accept 15–1024 Unicode code points inclusive. Reject invalid Unicode, NUL
-  and all-whitespace submissions. Numeric or single-case values are allowed.
+- Accept 15–1024 Unicode code points inclusive. Reject invalid Unicode, NUL,
+  CR, LF and all-whitespace submissions. Browser password controls silently
+  discard CR and LF, so refuse multiline paste and drop before insertion. Numeric or single-case values are allowed.
   `PasswordField` requires strings with `trim_whitespace=False` on login,
   admin creation and change. Compare both copies exactly. Hash and verify
   without normalization, trimming or truncation. Existing password checks
   including email change have no new length or strength requirements.
 - Compare the entire value, stripped and case-folded for lookup only, by
   SHA-256 against the 3,000 unique digests in `accounts/blocked_passwords.sha256`.
-  Also run Django’s `CommonPasswordValidator` and `UserAttributeSimilarityValidator`.
+  Run Django’s `CommonPasswordValidator` on the original input and, if case
+  folding differs from lowercasing, on the folded comparison value too.
   Never store or send a candidate fingerprint. The snapshot is public screening
   data. Account password hashing continues to use Django's configured hashers.
-- Compare the case-folded letters of the entire value with the nonempty letters
-  of username, email local part, first name and last name, and with
-  `openzev`, `openzevch`, `openzevlocal`, `openzevopenzev`, `openzevadministrator`
-  and `openzev` joined in either order with `admin`, `password`, `passwort` or
-  `motdepasse`. This catches punctuation and year variants. An unrelated phrase
-  containing one of those words remains possible.
+- Reject when all case-folded letters, in order, consist of one or more of
+  the following words, allowing repeats. Use the letters of username, email,
+  email local part, first name and last name, plus `openzev`, `zev`, `openzevch`,
+  `openzevlocal`, `admin`, `administrator`, `login`, `anmeldung`, `connexion`,
+  `accesso`, `password`, `passwort` and `motdepasse`. Ignore empty words. This
+  catches punctuation and year variants while allowing unrelated passphrases.
+- When `must_change_password` is set and a usable password exists, refuse an
+  exact match with that hash (`initial_password_reused`). Use `check_password`
+  without a setter to leave the hash and any reset token untouched.
 - The snapshot uses the Xato breach-derived frequency list in SecLists
   [revision 9d4bac7, MIT](https://github.com/danielmiessler/SecLists/blob/9d4bac77227046b9dfb13f9caa4e5f0f96377e09/LICENSE),
   file `Passwords/Common-Credentials/xato-net-10-million-passwords.txt`,
@@ -761,18 +766,24 @@ Low-level ORM writes and the development-only demo seed remain trusted code.
   lengths under 15. Take the first 3,000 distinct comparison digests, sort the
   lowercase hex lines, terminate each with LF, and update the source reference,
   license and validator checksum together. Missing or changed data prevents
-  validator initialization. No request triggers a download.
+  validator initialization. The Django security check `accounts.E017` flags
+  incomplete packaging during `manage.py check`. No request triggers a download.
 - `NewPasswordFields` and `usePasswordForm` serve verification, account security
-  and emailed reset. Read named masked controls via FormData, count code points,
-  compare confirmation, focus errors and allow paste and autofill. Use
+  and emailed reset. Read masked controls via FormData, count code points and
+  focus the first invalid field. Preserve values when refusing multiline paste
+  or drop, and ignore transfers while saving. Allow paste and autofill with
   `new-password` for both copies and `current-password` for the old value.
   The account form resets on account change and invalidates `queryKeys.auth.mfa()`
-  on success. Verification checks the refreshed account before submitting.
+  on success. Verification waits for boot and checks the refreshed account
+  before submitting. On success invalidate MFA methods and retry a failed
+  account refresh without resubmitting the initial password. Email changes
+  also read the current password from the submitted form.
   [Password errors](2026-12-api-error-codes.md#password-validation) are localized.
 
 **Deployment and rollback.** No schema, data, worker or network migration.
-Ship the digest file and license with the backend. Upgrade all API instances
-together before enabling the new UI. A mixed fleet may trim spaces differently.
+Ship the digest file and license with the backend. Compose updates the API and UI
+in one image. For separate deployments, switch all API instances together before
+enabling the new UI. A mixed fleet may trim spaces differently.
 Existing hashes remain valid, with no periodic rotation. For older credentials
 created through a trimming field, use the value that was actually stored without
 the outer spaces. Reverting restores the previous rules. Keep the exact-input
@@ -982,7 +993,12 @@ command resolution. Both commands take one matching pair per invocation.
 Django admin's `IndependentPasswordChangeForm` uses the same recovery service, including
 password disabling; Django admin records its normal change log. `commit=False` only
 stages the hash: deferred callers must use the recovery service to establish independent
-ownership and revoke sessions/links. Ordinary
+ownership and revoke sessions/links. The optional Django staff console also uses
+`StaffSelfPasswordChangeForm` for its own-password page. Verify the old value,
+then under lock require an unchanged password hash and active staff status.
+Revalidate the policy there and revoke openZEV sessions and sign-in links,
+preserving origin and pending flags. Django keeps its current staff session.
+Ordinary
 `set_password()` and password-hash upgrades never clear provenance automatically.
 
 Participant-derived JWTs are rejected when independent login is required.
@@ -2719,10 +2735,10 @@ functions and count each parametrized case separately.
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
 | `test_last_login.py` | 4 | 8 | `last_login` tracking for successful, failed and pending sign-ins. Refresh, password writes and impersonation preserve the stamp and add no `auth.login` event |
 | `test_initial_password.py` | 2 | 17 | Staff creation, password whitespace, legacy reuse, pending session and key restrictions, self-state, migration, deadline, reuse, MFA, independent sign-in, participant retirement, invitations and revocation |
-| `test_password_policy.py` | 1 | 11 | Length, composition, local screening, exact input, registration, admin creation, bootstrap, change, email confirmation and reset, locked recovery, operator commands and generator retry |
+| `test_password_policy.py` | 2 | 19 | Length, composition, local screening, snapshot checks, temporary reuse, exact input, registration, admin routes, scripted and interactive bootstrap, change, email confirmation and reset, locked recovery, concurrent staff password changes, operator commands and generator retry |
 | `test_password_writes.py` | 1 | 4 | Stale profile saves, intentional usable/unusable writes, synchronous/asynchronous hash upgrades and concurrent password replacement |
 | `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
-| `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password passes the validators, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
+| `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password meets the prospective account policy and cannot be reused after issuance, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
 | `test_api_keys.py` | 11 | 83 | Generation, hashing, auth, read-only keys, scope deny-list, audit, throttling, CRUD, admin management; an impersonation session cannot create a key |
 | `test_oauth.py` | 18 | 122 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration and redacted URL changes, callback guards, verified-email provisioning/linking and MFA claims. S256 PKCE for login and linking, RFC 7636 vector, swapped codes, provider rejection, private diagnostics, legacy state, key rotation and endpoint changes. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 68 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
@@ -2876,6 +2892,7 @@ prior readings for that community, including rows outside the new seed window.
 - `frontend/screenshots/admin-form-grid.spec.ts` checks that all three French
   wizard actions fit the second step at 360 px without horizontal scrolling.
   At 400 px it checks for overflow from the second step through review.
+- `frontend/tests/email-change-capability.test.ts` covers silent password-manager fills.
 - `frontend/tests/password-card.test.ts` covers exact autofill, policy error focus,
   change, setup, link recovery and expiry.
 - `frontend/tests/verify-email-self-setup.test.ts` covers Unicode length and exact

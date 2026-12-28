@@ -2,14 +2,17 @@
 
 import hashlib
 import io
+import json
 import os
 from unittest.mock import patch
 
+from django.contrib import admin
 from django.contrib.auth.password_validation import get_default_password_validators, validate_password
 from django.core.cache import cache
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.urls import path
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
@@ -17,6 +20,7 @@ from testing.helpers import authenticate, make_user
 
 from . import password_reset
 from .admin import IndependentPasswordChangeForm
+from .checks import password_blocklist_available
 from .initial_password import generate_temporary_password
 from .models import User, UserRole
 from .password_policy import PasswordPolicyValidator
@@ -26,6 +30,7 @@ AUTH = "/api/v1/auth/"
 PASSPHRASE = "  café 💧 " + "oak meadow " * 8 + "  "
 CONTEXT = "openZEV-Admin-2026"
 SHORT = "🌿" * 14
+urlpatterns = [path("admin/", admin.site.urls)]
 
 
 class PasswordPolicyTests(TestCase):
@@ -38,7 +43,7 @@ class PasswordPolicyTests(TestCase):
         return self.client.post(AUTH + path, data, format="json")
 
     def test_boundaries_and_composition(self):
-        for value in ("🌿" * 15, "a long unbroken sentence", "609831724057492", "🔆" * 1024,
+        for value in ("🌿" * 15, "a long unbroken sentence", "609831724057492", "🔆" * 1024, " \ttrail and meadow\t ",
                       "many trails through openZEV and back"):
             validate_password(value)
         for value, code in ((SHORT, "password_too_short"), ("🔆" * 1025, "password_too_long"),
@@ -50,8 +55,11 @@ class PasswordPolicyTests(TestCase):
 
     def test_local_blocklist_is_loaded_and_checks_whole_values_without_disclosure(self):
         validator = next(v for v in get_default_password_validators() if isinstance(v, PasswordPolicyValidator))
-        self.assertGreaterEqual(len(validator.blocked), 3000)
-        candidate = "  Synthetic denied example  "
+        self.assertEqual(len(validator.blocked), 3000)
+        # Synthetic repeated/sequential patterns in the packaged snapshot.
+        for value in ("1" * 15, "1234567890" * 2):
+            self.assertIn(hashlib.sha256(value.encode()).hexdigest(), validator.blocked)
+        candidate = "  Synthetic Straße example  "
         digest = hashlib.sha256(candidate.strip().casefold().encode()).hexdigest()
         user = make_user("local_check")
         authenticate(self.client, user)
@@ -69,6 +77,46 @@ class PasswordPolicyTests(TestCase):
             self.assertNotIn(material, str(response.data))
             self.assertNotIn(material, str(list(AuditEvent.objects.values())))
 
+    def test_common_list_also_screens_short_padded_and_case_folded_values(self):
+        validator = PasswordPolicyValidator()
+        with patch.object(validator.common, "passwords", {"strasse"}):
+            with self.assertRaises(ValidationError) as rejected:
+                validator.validate("  Straße        ")
+        self.assertEqual(rejected.exception.error_list[0].code, "password_too_common")
+
+    def test_character_rejections_keep_field_lists_and_policy_code(self):
+        authenticate(self.client, make_user("character_admin", UserRole.ADMIN))
+        for char in ("\x00", "\ud800"):
+            value = "river path through" + char + " fields"
+            for route, field, payload in (
+                ("users/", "password", {"username": "fieldtest", "email": "field@example.test",
+                                        "role": "user", "password2": value}),
+                ("me/change-password/", "new_password", {"old_password": "incorrect"}),
+            ):
+                with self.subTest(route=route, character=repr(char)):
+                    response = self.client.post(AUTH + route, json.dumps({field: value, **payload}),
+                                                content_type="application/json")
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.data["code"], "password_invalid")
+                    self.assertEqual(response.data[field], [response.data["detail"]])
+                    if field == "new_password":
+                        self.assertIn("old_password", response.data)
+
+    def test_system_check_reports_a_missing_or_damaged_snapshot(self):
+        self.assertEqual(password_blocklist_available(None), [])
+        for failure in ({"return_value": b"incomplete"}, {"side_effect": FileNotFoundError}):
+            with patch("accounts.password_policy.Path.read_bytes", **failure):
+                self.assertEqual(password_blocklist_available(None)[0].id, "accounts.E017")
+
+    def test_context_checks_combinations_without_fuzzy_letter_matching(self):
+        user = User(username="hmeier", first_name="Hans", last_name="Meier", email="hmeier@example.test")
+        for value in ("HansMeier2026!!", "meier meier meier", "openZEV openZEV openZEV", "openZEV Login 2026",
+                      "ZEV Passwort 2026", "hmeier@example.test"):
+            with self.assertRaises(ValidationError):
+                validate_password(value, user)
+        validate_password("cedar planet shimmer", User(username="andrea.steiner", email="andrea.steiner@example.ch"))
+        validate_password("openZEV by the lakeshore", user)
+
     def test_registration_defers_the_password_until_verification_and_allows_retry(self):
         email = "skyline.meadows@example.test"
         response = self.post("register/", email=email, password=PASSPHRASE)
@@ -77,7 +125,7 @@ class PasswordPolicyTests(TestCase):
         self.assertFalse(user.has_usable_password())
         token = user.email_verification_tokens.get().token
         self.assertEqual(self.post("verify-email/", token=token).status_code, 200)
-        for value in (SHORT, CONTEXT, email, 609831724057492):
+        for value in (SHORT, CONTEXT, email, 609831724057492, PASSPHRASE + "\r", "valley\n" + PASSPHRASE):
             response = self.post("me/set-initial-password/", new_password=value)
             self.assertEqual(response.status_code, 400)
         user.refresh_from_db()
@@ -108,6 +156,9 @@ class PasswordPolicyTests(TestCase):
         self.assertTrue(user.must_change_password)
 
     def test_legacy_login_and_change_use_exact_strings_and_the_locked_account(self):
+        trimmed = make_user("legacy_trimmed", password="old")
+        self.assertEqual(self.post("token/", username=trimmed.username, password="  old  ").status_code, 401)
+        self.assertEqual(self.post("token/", username=trimmed.username, password="old").status_code, 200)
         user = User.objects.create_user(username="riverside.meadows", password="  old  ")
         self.assertEqual(self.post("token/", username=user.username, password="old").status_code, 401)
         self.assertEqual(self.post("token/", username=user.username, password="  old  ").status_code, 200)
@@ -117,6 +168,26 @@ class PasswordPolicyTests(TestCase):
         self.assertEqual(self.post("me/change-password/", old_password="  old  ", new_password=PASSPHRASE).status_code, 200)
         self.assertEqual(self.post("token/", username=user.username, password=PASSPHRASE.rstrip()).status_code, 401)
         self.assertEqual(self.post("token/", username=user.username, password=PASSPHRASE).status_code, 200)
+
+    def test_an_issued_password_cannot_become_permanent(self):
+        temporary = generate_temporary_password(username="issued")
+        user = make_user("issued", password=temporary)
+        user.must_change_password = True
+        user.save(update_fields=["must_change_password"])
+        authenticate(self.client, user)
+        token = password_reset.issue_token(user)
+        for route, extra in (
+            ("me/change-password/", {"old_password": temporary}),
+            ("me/set-initial-password/", {}),
+            ("password-reset/confirm/", {"token": token}),
+        ):
+            response = self.post(route, new_password=temporary, **extra)
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.data["code"], "initial_password_reused")
+        user.refresh_from_db()
+        self.assertTrue(user.must_change_password)
+        self.assertEqual(user.session_version, 0)
+        self.assertEqual(self.post("password-reset/confirm/", token=token, new_password=PASSPHRASE).status_code, 200)
 
     def test_email_reset_rechecks_context_after_resolution_and_preserves_the_link(self):
         user = make_user("reset_policy")
@@ -168,6 +239,41 @@ class PasswordPolicyTests(TestCase):
             call_command("createsuperuser", **options)
         self.assertTrue(User.objects.get(username="policy_root").check_password(PASSPHRASE))
 
+    def test_interactive_bootstrap_cannot_bypass_the_policy(self):
+        with (
+            patch("getpass.getpass", return_value=CONTEXT),
+            patch("builtins.input", return_value="y"),
+            self.assertRaises(CommandError),
+        ):
+            call_command("createsuperuser", interactive=True, username="policy_root", email="root@example.test",
+                         stdin=object(), stdout=io.StringIO(), stderr=io.StringIO())
+        self.assertFalse(User.objects.filter(username="policy_root").exists())
+
+    def test_django_staff_self_change_requires_an_unchanged_password_and_retires_api_sessions(self):
+        user = make_user("staff_account", password="  old  ")
+        user.is_staff = True
+        user.save(update_fields=["is_staff"])
+        authenticate(self.client, user)
+
+        def form(old, new):
+            return admin.site.password_change_form(user, data={
+                "old_password": old, "new_password1": new, "new_password2": new,
+            })
+
+        self.assertFalse(form("old", PASSPHRASE).is_valid())
+        self.assertFalse(form("  old  ", CONTEXT).is_valid())
+        first = form("  old  ", PASSPHRASE)
+        stale = form("  old  ", "another sentence for staff")
+        self.assertTrue(first.is_valid(), first.errors)
+        self.assertTrue(stale.is_valid(), stale.errors)
+        first.save()
+        with self.assertRaises(PermissionDenied):
+            stale.save()
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(PASSPHRASE))
+        self.assertEqual(user.session_version, 1)
+        self.assertEqual(self.client.get(AUTH + "me/").status_code, 401)
+
     def test_changepassword_retires_sessions_without_upgrading_ownership(self):
         user = make_user("command_policy")
         user.password_from_participant_link = user.must_change_password = True
@@ -197,3 +303,36 @@ class PasswordPolicyTests(TestCase):
         accepted = "othergeneratedstring"
         with patch("accounts.initial_password.secrets.choice", side_effect=name + accepted):
             self.assertEqual(generate_temporary_password(username=name), accepted)
+
+
+@override_settings(ROOT_URLCONF=__name__)
+class AdminPasswordRouteTests(TransactionTestCase):
+    """Exercise the real admin transactions without a TestCase outer lock."""
+
+    def test_add_recover_and_change_own_password(self):
+        operator = User.objects.create_superuser("robin", email="robin@example.test", password=PASSPHRASE)
+        self.client.force_login(operator)
+        data = {"username": "hillside.meadows", "role": UserRole.USER, "usable_password": "true"}
+        create = "/admin/accounts/user/add/"
+        self.client.post(create, {**data, "password1": data["username"], "password2": data["username"]})
+        self.assertFalse(User.objects.filter(username=data["username"]).exists())
+        self.assertEqual(self.client.post(create, {**data, "password1": PASSPHRASE, "password2": PASSPHRASE}).status_code, 302)
+        user = User.objects.get(username=data["username"])
+        self.assertTrue(user.check_password(PASSPHRASE))
+        update = f"/admin/accounts/user/{user.pk}/password/"
+        new = "  maple ridge and lake  "
+        for value, expected in ((SHORT, 200), (new, 302)):
+            response = self.client.post(update, {"password1": value, "password2": value, "usable_password": "true"})
+            self.assertEqual(response.status_code, expected)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(new))
+        self.assertEqual(user.session_version, 1)
+        response = self.client.post("/admin/password_change/", {
+            "old_password": PASSPHRASE, "new_password1": new, "new_password2": new,
+        })
+        self.assertEqual(response.status_code, 302)
+        operator.refresh_from_db()
+        self.assertTrue(operator.check_password(new))
+        self.assertEqual(operator.session_version, 1)
+        self.assertTrue(AuditEvent.objects.filter(action_type="password.change", target_id=str(operator.pk)).exists())
+        self.assertEqual(self.client.get("/admin/password_change/done/").status_code, 200)

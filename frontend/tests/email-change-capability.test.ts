@@ -62,6 +62,15 @@ describe('email-change capability', () => {
         expect(container.querySelector('form')).not.toBeNull()
         expect(container.textContent).not.toContain('account.emailChange.managed')
     })
+    it('reads the current password exactly from a silent password-manager fill', async () => {
+        await render(true)
+        await act(async () => container.querySelector('button')!.click())
+        await fill('form input[type="email"]', 'new@example.com')
+        const password = container.querySelector<HTMLInputElement>('input[autocomplete="current-password"]')!
+        password.value = '  quiet creek  '
+        await act(async () => container.querySelector('form')!.requestSubmit())
+        expect(requestEmailChange).toHaveBeenCalledWith('new@example.com', '  quiet creek  ')
+    })
     it.each(['no_password', 'managed_email'])('explains a %s refusal after opening the form', async (code) => {
         vi.mocked(requestEmailChange).mockRejectedValue({
             isAxiosError: true, response: { data: { code, detail: 'Raw server detail' } },

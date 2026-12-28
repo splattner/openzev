@@ -344,15 +344,13 @@ Admins can also filter the platform log by action code, object type or ID.
 
 ## Passwords
 
-To change your password, open **Account → Security**, enter the current password
-and the new one twice, then select **Change Password**. You can paste a passphrase
-or use a password manager. Use 15 to 1024 characters. Spaces count even at the
-start and end. No particular mix of letters, digits or symbols is required.
+Under **Account → Security**, you can paste a passphrase or use a password
+manager. Spaces at either end count. If an older saved password fails, try it
+without those spaces. Earlier versions sometimes removed them.
 
-openZEV checks new passwords locally against common passwords, a selection of
-passwords exposed in breaches, the service name and your account details.
-If yours is rejected, choose unrelated words or generate a new password.
-Your existing password still works. Enter it exactly as saved.
+openZEV checks new passwords locally against common and exposed passwords,
+login terms and your account details. Use unrelated words or generate a new
+password. You cannot keep a temporary password.
 
 ## Two-Factor Authentication
 
@@ -525,9 +523,10 @@ method based on how they sign in.
 
    The username is shown in the **Account** column of the accounts list. This
    operation establishes an independent password and signs out existing sessions.
-   Django admin's password-change form performs the same recovery. The
-   `changepassword` command also signs out existing sessions and retires participant
-   sign-in links. It keeps the original login restrictions and any required password change.
+   Resetting an account's password from the Django admin user list performs the same recovery.
+   Changing your own password from the Django admin menu keeps that admin session open.
+   Both the menu action and `changepassword` end openZEV sessions and retire participant
+   sign-in links. They keep the original login restrictions and any required password change.
 4. **Locked out by two-factor:** see [Locked out?](#locked-out)
 
 ## Next Steps

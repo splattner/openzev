@@ -373,15 +373,14 @@ di oggetto o ID.
 
 ## Password
 
-Apra **Account → Sicurezza**, inserisca la password attuale una volta e quella
-nuova due volte, poi selezioni **Cambia password**. Può incollare una frase o usare
-un gestore di password. Scelga da 15 a 1024 caratteri. Contano anche gli spazi
-iniziali e finali. Può combinare liberamente lettere, cifre e simboli.
+In **Account → Sicurezza** può incollare una frase o usare un gestore di
+password. Contano anche gli spazi iniziali e finali. Se una password salvata
+in precedenza non funziona, riprovi senza questi spazi. Alcune versioni
+precedenti li eliminavano.
 
-openZEV confronta la nuova password in locale con quelle comuni, una selezione
-di password esposte in fughe di dati, il nome del servizio e i dati dell’account.
-Se la password viene rifiutata, scelga parole non correlate o generi una nuova
-password. Quella attuale resta valida. La inserisca esattamente come l’ha salvata.
+openZEV confronta la nuova password in locale con password comuni o esposte
+in fughe di dati, termini di accesso e dati dell’account. Scelga parole non
+correlate o generi una nuova password. Non può mantenere la password temporanea.
 
 ## Autenticazione a due fattori
 
@@ -570,10 +569,11 @@ accede.
    ```
 
    Il nome utente figura nella colonna **Account** dell’elenco degli account. L’operazione imposta
-   una password indipendente e chiude le sessioni esistenti. Il modulo di modifica della password
-   nell’amministrazione Django permette lo stesso recupero. Anche il comando `changepassword`
-   chiude le sessioni e revoca i link di accesso dei partecipanti. Mantiene le restrizioni
-   di accesso ed eventuali obblighi di modifica della password.
+   una password indipendente e chiude le sessioni esistenti. La reimpostazione della password dall’elenco utenti
+   dell’amministrazione Django ha lo stesso effetto. Se cambia la propria password dal menu di
+   amministrazione Django, la sessione di amministrazione corrente resta aperta. Sia questa azione
+   sia `changepassword` chiudono le sessioni di openZEV e revocano i link di accesso dei partecipanti.
+   Le restrizioni di accesso e gli eventuali obblighi di modifica della password restano in vigore.
 5. **Problemi con il secondo fattore.** Si veda [Accesso bloccato?](#accesso-bloccato)
 
 ## Passi successivi
