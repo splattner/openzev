@@ -291,7 +291,10 @@ token."): unknown prefix, wrong secret, revoked, expired, flag off, creator inac
 applies, a whole-community or other-participant token also needs `issued_with_mfa`
 and a creator without a pending password change. Only a live self-participation
 is exempt. Creation locks the user before rechecking session, scope and proof.
-An MFA reset or final factor removal revokes tokens issued with proof.
+An MFA reset or final factor removal revokes tokens issued with proof. A
+single-community restore revokes any such tokens restored from the archive.
+The preflight does not count inaccessible scopes (including disabled
+communities) for rotation. Their normal access denial remains 403.
 Per request
 `resolve_visibility` additionally requires (`403`): token's ZEV equals the requested one, the ZEV is
 not disabled, and `token_is_still_valid` (the creator could still create this token today), so a

@@ -656,7 +656,10 @@ the account’s communities.
 
 - **Review restored links and tokens.** The backup includes the revocation
   state of analytics tokens, onboarding links and invoice access links.
-  Revoke any that became active again after the restore.
+  A community restore revokes analytics tokens created after two-factor
+  sign-in, so it cannot undo their revocation by an MFA reset. Replace these
+  tokens in connected dashboards. Review all other restored credentials,
+  especially after a full instance restore, and revoke any reactivated by it.
 - **A deleted community is recreated** with everything the backup holds. Its old
   audit events stay in the trail as they are.
 - **Invoice PDFs** are restored under their original names. Files for invoices

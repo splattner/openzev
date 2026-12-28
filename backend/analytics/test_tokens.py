@@ -266,8 +266,9 @@ def test_token_does_not_outlive_its_creators_access(community):
     assert response.status_code == 403
 
 
-def test_participant_token_stops_when_the_participant_leaves(community):
+def test_participant_token_stops_when_the_participant_leaves(community, settings):
     body = create(community.alice_user, community, participant=str(community.alice.pk)).json()
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
     community.alice.valid_to = DAY.replace(month=3, day=1)
     community.alice.save()
 
@@ -289,8 +290,9 @@ def test_inactive_creator_stops_their_tokens(community):
     assert series(bearer(body["token"])).status_code == 401
 
 
-def test_token_of_a_disabled_zev_is_refused(community):
+def test_token_of_a_disabled_zev_is_refused(community, settings):
     body = create(community.manager, community).json()
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
     community.zev.disabled_at = timezone.now()
     community.zev.save()
 
