@@ -103,9 +103,16 @@ def resolve_challenge(token: object, *, lock: bool = False) -> MfaChallenge:
         if lock:
             # Recheck expiry after waiting for the user lock.
             payload = _challenge_payload(token)
-        if (payload.get("method") in (None, "password") and not payload.get("password_recovery")
-                and payload.get("must_change_password") is not user.must_change_password):
-            raise MfaChallengeError("invalid_challenge")
+        if payload.get("method") in (None, "password") and not payload.get("password_recovery"):
+            # A legacy challenge has no signed password state. Only accept
+            # one for a settled ordinary account, never for privileged login.
+            if "must_change_password" not in payload:
+                from .privileged_mfa import privileged
+
+                if user.must_change_password or privileged(user):
+                    raise MfaChallengeError("invalid_challenge")
+            elif payload["must_change_password"] is not user.must_change_password:
+                raise MfaChallengeError("invalid_challenge")
         if payload["sv"] != user.session_version:
             raise MfaChallengeError("invalid_challenge")
         return MfaChallenge(

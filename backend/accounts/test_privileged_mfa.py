@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pyotp
 from cryptography.fernet import Fernet
+from django.core import signing
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -23,7 +24,7 @@ from zev import access
 from zev.models import Party, PartyRole, Team, TeamMembership, ZevAccessGrant
 from zev.parties import assign_role
 
-from . import privileged_mfa
+from . import mfa, privileged_mfa
 from .cookies import ACCESS_COOKIE, REFRESH_COOKIE
 from .jwt_utils import MFA_SETUP_CLAIM, MFA_VERIFIED_CLAIM, make_jwt_for_user
 from .models import ApiKey, AppSettings, EmailVerificationToken, OAuthExchangeCode, SocialAccount, TotpDevice, User, UserRole
@@ -241,6 +242,12 @@ class PrivilegedMfaTests(TestCase):
     def test_changed_password_state_invalidates_challenge_before_spending_recovery(self):
         login(self.client, self.admin)
         codes = enrol(self.client)
+        old = signing.TimestampSigner(salt=mfa.MFA_CHALLENGE_SALT).sign_object({
+            "user": self.admin.pk, "sv": self.admin.session_version,
+        })
+        self.assertEqual(self.client.post(BASE + "token/mfa/", {
+            "mfa_token": old, "code": codes[0],
+        }, format="json").status_code, 400)
         challenge = login(self.client, self.admin)
         User.objects.filter(pk=self.admin.pk).update(must_change_password=True)
         self.assertEqual(finish(self.client, challenge, codes[0]).status_code, 400)
