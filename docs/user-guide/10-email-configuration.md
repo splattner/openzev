@@ -185,6 +185,8 @@ for a Celery worker.
 | **failed** | The mail server refused the email or could not be reached, or sending did not start | Check error, retry or fix recipient email |
 | **delivery unknown** | Sending was interrupted and the email may have arrived | [Decide what to do](#delivery-unknown) |
 
+Showing affected invoices from a warning changes the status filter. It never resends an email.
+
 ### Email History
 
 Choose **View history** in **Billing → Emails** or **View email history** on

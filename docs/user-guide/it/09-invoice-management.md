@@ -10,6 +10,9 @@ Può quindi [inviare le fatture](#invio-delle-fatture-per-e-mail) e
 Nella **Panoramica** del gestore i periodi di fatturazione aperti sono elencati dal meno recente al
 più recente. Ogni scheda mostra il prossimo passo e gli eventuali avvisi.
 
+Con l’accesso in sola lettura, segua il collegamento sulla scheda del periodo per verificare
+i dati interessati. Per generare e inviare fatture occorrono diritti di scrittura.
+
 ![Panoramica del gestore](../screenshots/02-dashboard.png)
 
 - **Giallo oro** per letture corrette, lacune nei dati, bozze da aggiornare, addebiti senza
@@ -86,19 +89,19 @@ dopo la data di costituzione della comunità.
 
 Quando non ci sono attività immediate si distinguono tre situazioni.
 
-- **Prima configurazione** — se mancano i partecipanti o i contatori compare una lista di controllo
+- **Prima configurazione** — se mancano i partecipanti o i punti di misura compare una lista di controllo
   oppure, se occorre intervenire sulle fatture, un link alla configurazione accanto al periodo.
   Anche dopo un cambio dell’intervallo di fatturazione, la panoramica mostra i link ai pagamenti e i
   costi non fatturati.
-- **In attesa del primo periodo** — sono già presenti partecipanti e contatori, ma il primo periodo
+- **In attesa del primo periodo** — sono già presenti partecipanti e punti di misura, ma il primo periodo
   non si è ancora concluso. Sopra il messaggio di attesa restano gli avvisi per assegnazioni, IBAN o
   emittente mancanti o per un indirizzo incompleto dell’emittente.
 - **Tutto in ordine** — per i periodi conclusi non ci sono più fatture in bozza o approvate e tutti
   gli aventi diritto hanno ricevuto una fattura. In Panoramica compare **Nessuna attività di
   fatturazione in sospeso**. Sotto, la sezione dei periodi completati resta chiusa.
 
-Se esistono contatori ma nessuno è attualmente assegnato a un partecipante attivo, la panoramica
-rimanda alle assegnazioni. Se non vi sono contatori, propone di aggiungerne uno. È comunque
+Se nessun punto di misura è assegnato a un partecipante attivo, la panoramica rimanda alle
+assegnazioni. Se non vi sono punti di misura, propone di aggiungerne uno. È comunque
 possibile generare le fatture. Gli avvisi per IBAN o emittente mancanti o per un indirizzo
 incompleto dell’emittente restano visibili accanto al periodo senza bloccare la generazione.
 L’avviso di configurazione rimanda a [Configurazione → Impostazioni → Persone e
@@ -359,14 +362,12 @@ risolto tutti questi casi.
 | Colonna | Descrizione |
 |---|---|
 | **Partecipante** | Nome attuale, link alla fattura e date di partecipazione rilevanti. L’ubicazione dei contatori distingue più partecipazioni della stessa persona. Eventuali problemi figurano sotto il nome. |
-| **Avanzamento** | Dati di misura → Fattura → Approvata → Inviata → Pagata. I segni di spunta indicano le fasi concluse, gli indicatori animati le attività in corso e i simboli rossi i problemi. Sotto la tabella trova la legenda. |
+| **Avanzamento** | Dati di misura → Fattura → Approvata → Inviata → Pagata. I segni di spunta indicano le fasi concluse, gli indicatori animati le attività in corso e i simboli rossi i problemi. |
 | **Importo (CHF)** | Importo della fattura o *–* se non ci sono fatture valide. |
 | **Azioni** | Prossimo passo e menu **Altro**. Per gli utenti con accesso in lettura e i gestori delle comunità disattivate rimangono disponibili **Esamina il conflitto**, **Apri PDF** e **Mostra cronologia e-mail**. |
 
-- Un’icona a forma di edificio identifica le organizzazioni. Per le economie domestiche compare
-  anche l’eventuale seconda riga del nome. La tabella mostra i dati attuali del partecipante,
-  mentre il PDF conserva il destinatario al momento della fatturazione. Le date **Entrata il**
-  e **Uscita il** indicano i cambiamenti avvenuti nel periodo.
+- La tabella mostra i nomi attuali dei partecipanti. Il PDF conserva il destinatario al momento
+  della fatturazione. Le date **Entrata il** e **Uscita il** indicano i cambiamenti nel periodo.
 - Selezioni il numero della fattura per aprirne i dettagli. Quando torna alla tabella, il periodo
   resta selezionato. Per le righe senza fattura vede se la fattura deve ancora essere creata o se
   la creazione è in corso. Le fatture annullate mantengono il link ma non mostrano alcun importo
@@ -895,11 +896,10 @@ openZEV non registra alcun pagamento.
 
 ### Rimborso di una nota di credito
 
-Se il partecipante lascia il RCP o desidera il rimborso, gli versi il saldo della nota di credito
-aperta. Il versamento avviene al di fuori di openZEV. Per registrarlo, apra la scheda **Note di
-credito** della fattura di origine, faccia clic sull’icona di rimborso della nota, indichi la data
-del versamento ed eventualmente una nota, ad esempio il riferimento bancario, e confermi.
-openZEV registra il rimborso dell’intero **saldo residuo**. La nota passa allo stato **Rimborsata**.
+Versi il saldo residuo al di fuori di openZEV. Nella fattura di origine scelga **Note di
+credito → Rimborsa la nota di credito**. Indichi la data del versamento, aggiunga
+un’eventuale nota e confermi. openZEV registra il rimborso dell’intero **saldo residuo**.
+
 Un credito imputato a una bozza risulta utilizzato. Per rimborsarlo deve prima eliminare o
 annullare la bozza. Ogni nota di credito indica lo stato (**Aperta**, **Utilizzata** o
 **Rimborsata**), il saldo residuo e le fatture a cui è stata imputata.

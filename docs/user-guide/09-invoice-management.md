@@ -5,6 +5,9 @@
 The manager **Overview** lists open billing periods oldest first. Each card
 shows the next action and any warnings.
 
+With read-only access, follow the period card’s link to inspect the records
+that need attention. Generating or sending invoices requires write access.
+
 ![Manager Overview](screenshots/02-dashboard.png)
 
 - **Gold** flags corrected readings, data gaps, outdated drafts, charges
@@ -351,13 +354,12 @@ resolve these drafts.
 | Column | Description |
 |---|---|
 | **Participant** | Current participant name, invoice link and relevant participation dates. Meter locations distinguish several participations held by the same party. Problems appear below the name. |
-| **Progress** | Metering data → Invoice → Approved → Sent → Paid. Checks show completed steps, spinners show pending work, and red warning marks show problems. The legend below the table sheet explains the icons. |
+| **Progress** | Metering data → Invoice → Approved → Sent → Paid. Checks show completed steps, spinners show pending work, and red warning marks show problems. |
 | **Amount (CHF)** | The invoice amount; *-* without a live invoice. |
 | **Actions** | The next step and **More**. Viewers and managers of disabled communities retain **Review conflict**, **Open PDF** and **View email history**. |
 
-- Organisations have a building icon; a household's second name line follows
-  the name. Names come from the current participant data; the invoice PDF keeps the
-  recipient as billed. **Joined**/**Left** dates explain participation inside the period.
+- The table shows current participant names. The PDF keeps the recipient as
+  billed. **Joined** and **Left** indicate changes during the period.
 - The invoice number opens details and retains the period for return navigation.
   Rows without an invoice show **Not created** or **Creating invoice…**;
   cancelled invoices retain their link and show no billed amount. When an
@@ -968,13 +970,13 @@ records no payment.
 
 ### Refunding a credit note
 
-When a participant leaves, or simply wants the money, pay out what is left of an
-open credit note: in the **Credit notes** card of the invoice it was issued for,
-click the refund icon on the credit note, enter the date it was paid out and an
-optional note (for example the bank reference), and confirm. openZEV books the
-whole **remaining** amount as refunded; the credit note then reads **Refunded**.
-The transfer itself happens outside openZEV. Credit set against a draft counts
-as used, so it can be refunded only after that draft is deleted or cancelled. A
+Pay out the remaining balance outside openZEV. On the original invoice,
+choose **Credit notes → Refund credit note**. Enter the payout date and an
+optional note, then confirm. openZEV records the full **remaining balance**
+as refunded.
+
+Credit set against a draft counts as used, so it can be refunded only after
+that draft is deleted or cancelled. A
 credit note shows its status (**Open**, **Used** or **Refunded**), what remains,
 and which invoices it was applied to.
 

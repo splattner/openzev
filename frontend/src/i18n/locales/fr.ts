@@ -3062,7 +3062,7 @@ export const fr = {
                 fixedShareOnly: "La part, l’inclusion des suppléments d’injection, le plancher à zéro et le plafond de prix exigent le mode à part fixe.",
                 producerShareRequired: "Saisissez la part du producteur.",
                 fixedShareLocalOverlap: "Chevauchement avec « {{name}} » dès le {{date}}. Terminez le tarif local précédent avant le début du nouveau.",
-                fixedShareFeedInOverlap: "« {{name}} » et « {{other}} » se chevauchent dès le {{date}}. Gardez une seule rémunération de base et indiquez les suppléments admissibles.",
+                fixedShareFeedInOverlap: "« {{name}} » et « {{other}} » se chevauchent dès le {{date}}. Gardez une seule rétribution de base et indiquez les suppléments admissibles.",
                 premiumBaseOverlap: 'Dès le {{date}}, ce tarif chevauche « {{name}} ». Modifiez les dates ou marquez le tarif sans prime comme supplément s’il ne rémunère qu’un complément.',
                 premiumAddOn: 'Un tarif avec prime légale est la rétribution de base et ne peut pas être un supplément.',
                 addOnFeedInOnly: 'Seul un tarif d’injection facturé selon l’énergie peut être un supplément.',

@@ -373,7 +373,7 @@ export const de = {
         periodSelector: {
             currentPeriod: 'Aktueller Zeitraum',
             custom: 'Benutzerdefiniert',
-            notBillingPeriod: 'Kein Abrechnungszeitraum',
+            notBillingPeriod: 'Keine Abrechnungsperiode',
             thisMonth: 'Dieser Monat',
             lastMonth: 'Letzter Monat',
             thisQuarter: 'Dieses Quartal',
@@ -3526,7 +3526,7 @@ export const de = {
                         community: 'Von der Gemeinschaft geteilt',
                     },
                     split: {
-                        equal: 'gleichmässig nach Anzahl Teilnehmer',
+                        equal: 'gleichmässig nach Anzahl der Teilnehmer',
                         weight: 'nach Gewichtung',
                     },
                 },
@@ -3560,7 +3560,7 @@ export const de = {
                 gapRemains: 'Für {{range}} bleibt eine Lücke.',
                 startTaken: 'Am {{date}} beginnt bereits eine Version. Wählen Sie ein anderes Datum.',
                 prices: 'Preise der neuen Version',
-                noPricesToCopy: 'Die aktuelle Version hat keine Preisb\u00e4nder zum Kopieren \u2014 erg\u00e4nzen Sie sie nach dem Erstellen.',
+                noPricesToCopy: 'Die aktuelle Version hat keine Tarifperioden zum Kopieren. Ergänzen Sie sie nach dem Erstellen.',
                 amountChf: 'Betrag (CHF)',
                 duplicate: 'Duplizieren',
                 rename: 'Umbenennen',

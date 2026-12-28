@@ -4954,7 +4954,7 @@ export const it = {
                 setupMeteringPoints: 'Aggiungi punti di misura',
                 setupTariffs: 'Aggiungi una tariffa',
                 setupIncomplete: 'Nessun partecipante attivo ha un punto di misura assegnato.',
-                setupAssignLink: 'Assegna i contatori',
+                setupAssignLink: 'Assegna i punti di misura',
                 setupIban: 'Nessun IBAN configurato per le QR-fatture, quindi le fatture non contengono dati di pagamento.',
                 setupIbanLink: 'Impostazioni di fatturazione (IBAN)',
                 setupIssuer: 'Per la sezione pagamento della QR-fattura manca l’emittente.',
@@ -4963,7 +4963,7 @@ export const it = {
                 setupSettings: 'Inserisci l’IBAN per la fatturazione',
                 stepLabels: {
                     metering: 'Dati di misura',
-                    assignments: 'Assegnazioni dei contatori',
+                    assignments: 'Assegnazioni dei punti di misura',
                     tariffs: "Copertura tariffaria",
                     data_corrections: 'Correzioni dei dati',
                     generated: 'Creazione delle fatture',
@@ -4976,8 +4976,8 @@ export const it = {
                 stepDetails: {
                     meteringWarn_one: '{{count}} punto di misura con lacune',
                     meteringWarn_other: '{{count}} punti di misura con lacune',
-                    assignmentsWarn_one: '{{count}} lettura in un giorno senza assegnazione del contatore',
-                    assignmentsWarn_other: '{{count}} letture in giorni senza assegnazione del contatore',
+                    assignmentsWarn_one: '{{count}} lettura in un giorno senza assegnazione del punto di misura',
+                    assignmentsWarn_other: '{{count}} letture in giorni senza assegnazione del punto di misura',
                     premiumBaseOverlap: 'Le tariffe di immissione «{{tariff}}» e «{{other}}» prevedono entrambe una remunerazione di base dal {{timestamp}}.',
                     tariffsTodo: 'Nessuna tariffa energetica configurata',
                     tariffPricingWarn: 'Prezzi incompleti per {{days}} giorni su {{total}}.',
