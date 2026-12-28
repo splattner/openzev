@@ -402,6 +402,30 @@ class ParticipantDataTests(TestCase):
         self.assertFalse(job.result_file)
         self.assertEqual(job.error_code, "overlap")
 
+    def _final_half_hour(self, minute):
+        point = MeteringPoint.objects.create(zev=self.zev, meter_id="half-hour")
+        MeteringPointAssignment.objects.create(
+            metering_point=point, participant=self.member, valid_from=date(2026, 1, 1), valid_to=date(2026, 1, 5),
+        )
+        MeterReading.objects.create(
+            metering_point=point, timestamp=datetime(2026, 1, 5, 22, minute, tzinfo=tz.utc),
+            energy_kwh=2, resolution="30min",
+        )
+
+    def test_half_hour_ending_at_assignment_boundary_is_exported(self):
+        self._final_half_hour(30)
+        rows = list(csv.DictReader(io.StringIO(self.archive()["readings.csv"].decode())))
+        self.assertEqual([row["resolution"] for row in rows], ["30min"])
+
+    def test_half_hour_straddling_assignment_boundary_is_withheld(self):
+        self._final_half_hour(45)
+        job = self.queue()
+        with self.assertRaises(ExportNotPossibleError):
+            execute_export_job(str(job.pk))
+        job.refresh_from_db()
+        self.assertEqual(job.error_code, "invalid_reading")
+        self.assertFalse(job.result_file)
+
     def test_invalid_daily_timestamp_explains_why_the_job_stopped(self):
         point = MeteringPoint.objects.create(zev=self.zev, meter_id="meter")
         MeteringPointAssignment.objects.create(

@@ -36,6 +36,28 @@ Der Import-Assistent bietet zwei Beispieldateien zum Herunterladen, die zu den D
 Alte `.xls`-Dateien werden abgelehnt — speichern Sie sie zuerst als `.xlsx` oder CSV. Die maximale
 Dateigrösse beträgt 50 MB.
 
+### Einheiten prüfen
+
+- Wählen Sie **kWh pro Intervall**, wenn die Datei die in jedem Intervall bezogene oder
+  eingespeiste Energie enthält. Ein Wert von 4 kWh bleibt 4 kWh. Tagessummen müssen in kWh
+  vorliegen.
+- Wählen Sie **kW (Intervallmittel)** nur, wenn der Datenlieferant bestätigt, dass es sich um
+  Mittelwerte handelt. Wählen Sie das tatsächliche Intervall. Ein Mittelwert von 4 kW ergibt zum
+  Beispiel 1 kWh in 15 Minuten oder 2 kWh in 30 Minuten. Lücken fügen keine Energie hinzu.
+- Prüfen Sie bei Standarddateien, ob die Zeitstempel den **Beginn** jedes Intervalls angeben.
+  Enthält die Datei Momentanleistungen oder Zählerstände, fordern Sie einen Export mit
+  Intervallwerten an. Die Angabe kW allein belegt keinen Mittelwert.
+- Importieren Sie verschiedene Wertespalten und Intervalle getrennt. Jeder Tagesblock muss eine
+  einzige Einheit verwenden. In einer Reihe mit Vorzeichen gilt für positive und negative Werte
+  dieselbe Einheit.
+- Belassen Sie die Einheiten im Export. openZEV prüft benannte Einheitenspalten und in Dateien ohne
+  Kopfzeile alleinstehende Einheiten wie `KWH` neben einem OBIS-Code. Fehlende oder
+  widersprüchliche Angaben in einer Einheitenspalte blockieren die Datei. Prüfen Sie die erkannte
+  Wertespalte. In deutschsprachigen Exporten kann `KW` Kalenderwoche bedeuten. Eine Überschrift wie
+  `kWh/15min` erfordert das passende Intervall.
+- Verwenden Sie Lastgänge wie `1.29.0` und `2.29.0`. Maximalleistung, Momentanleistung und
+  Registercodes wie `1.6.0`, `1.7.0` und `1.8.0` lassen sich nicht als Intervallwerte importieren.
+
 ### Dateiformat
 
 Bereiten Sie Ihre Daten als CSV oder Excel vor. Es werden zwei Zeilenlayouts unterstützt (Auswahl
@@ -43,23 +65,23 @@ unter **Zeilenformat** im Assistenten):
 
 **Standard — ein Messwert pro Zeile**
 
-Belassen Sie **Intervall** unter **Optionen** auf **Automatisch**. Die Vorschau prüft die gesamte
-Datei pro Zähler und Richtung. Vorzeichenbehaftete Messwerte eines bidirektionalen Zählers bilden
-eine Reihe. Zeilen dürfen ausser bei der wiederholten Herbststunde ungeordnet sein.
+Bei kWh pro Intervall können Sie **Intervall** unter **Optionen** auf **Automatisch** belassen. Die
+Vorschau prüft die gesamte Datei pro Zähler und Richtung. Vorzeichenbehaftete Messwerte eines
+bidirektionalen Zählers bilden eine Reihe. Zeilen dürfen ausser bei der wiederholten Herbststunde
+ungeordnet sein.
 
 - Hat eine Reihe Lücken oder nur einen einzelnen Zeitstempel, prüfen Sie die Quelle und wählen **15
-  Minuten** oder **1 Stunde**. Fehlende Messwerte bleiben fehlend. Ihre Wahl muss dem kürzesten
-  Abstand in jeder Reihe mit zwei oder mehr Zeitstempeln entsprechen. Längere Lücken müssen ganze
-  Vielfache dieses Intervalls sein.
-- Importieren Sie unterschiedliche Intervalle getrennt. Bei nicht unterstützten Abständen wie 30
-  Minuten fordern Sie einen neuen Export an. Für Tagessummen nutzen Sie **Tagesprofil** mit einem
-  Wert pro Tag und **1 Tag**.
+  Minuten**, **30 Minuten** oder **1 Stunde**. Fehlende Messwerte bleiben fehlend. Ihre Wahl muss
+  dem kürzesten Abstand in jeder Reihe mit zwei oder mehr Zeitstempeln entsprechen. Längere Lücken
+  müssen ganze Vielfache dieses Intervalls sein.
+- Importieren Sie unterschiedliche Intervalle getrennt. Für Tagessummen nutzen Sie **Tagesprofil**
+  mit einem Wert pro Tag und **1 Tag**.
 
 | Spalte | Erforderlich | Format | Beispiel |
 | --- | --- | --- | --- |
 | `meter_id` | ✓ | Messpunkt-ID als Text | `CH-DEMO-CONS-0001` |
 | `timestamp` | ✓ | ISO 8601 oder **Datums-/Zeitformat** unten | `2026-01-15 14:00:00` |
-| `energy_kwh` | ✓ | Dezimalzahl (kWh; `,` wird auch als Dezimaltrennzeichen akzeptiert) | `1.2500` |
+| `energy_kwh` oder `Average [kW]` | ✓ | Eine Wertespalte. Ihre Überschrift muss zur gewählten Einheit passen. `,` wird auch als Dezimaltrennzeichen akzeptiert. | `1.2500` |
 | `direction` | ✗ | `in`, `out` oder OBIS-Code (bei leerem Feld vom Zählertyp abgeleitet) | `in` |
 
 **Tagesprofil — ein Tag pro Zeile mit N Intervallwerten:**
@@ -71,9 +93,11 @@ eine Reihe. Zeilen dürfen ausser bei der wiederholten Herbststunde ungeordnet s
 | `direction` | ✗ | `in`, `out` oder OBIS-Code — gilt für die gesamte Zeile | `1-1:1.29.0*255` |
 | `00:00` … `23:45` | ✓ | N dezimale Intervallwerte (Standard: 96 × 15 Min.) | `0.2500` |
 
-Verwenden Sie aufeinanderfolgende Start- oder Endzeiten als Uhrzeit-Überschriften. Beschriften Sie
-eine nachgestellte Summe (z. B. `Total` oder `Summe`) oder entfernen Sie sie in Dateien ohne
-Kopfzeile. Zusätzliche Zahlenwerte ausserhalb der gewählten Intervalle führen zu einem Zeilenfehler.
+Verwenden Sie aufeinanderfolgende Startzeiten, Endzeiten oder Zeitspannen als Uhrzeit-Überschriften.
+Zum Beispiel können `00:00 Uhr` und `00:00-00:15` jeweils die erste Viertelstunde bezeichnen. Beginn
+und Ende einer Zeitspanne müssen zum Intervall passen. Beschriften Sie eine nachgestellte Summe
+(z. B. `Total` oder `Summe`) oder entfernen Sie sie in Dateien ohne Kopfzeile. Zusätzliche
+Zahlenwerte ausserhalb der gewählten Intervalle führen zu einem Zeilenfehler.
 
 Leere Intervallzellen werden übersprungen. Eine Tageszeile ganz ohne Werte wird sowohl in der
 Vorschau als auch beim Import mit `Row contains no interval values.` abgelehnt. Als Trennzeichen ist
@@ -117,7 +141,7 @@ erlaubt.
    - Ordnen Sie die Spalten Ihrer Datei den openZEV-Feldern zu:
      - `Messpunkt-ID-Spalte` → welche Spalte?
      - `Zeitstempel-/Datumsspalte` → welche Spalte?
-     - `Energiespalte` oder `Erste Intervallspalte` → welche Spalte?
+     - `Wertespalte` oder `Erste Intervallspalte` → welche Spalte?
      - `Richtungsspalte` (optional) → welche Spalte unterscheidet Verbrauch und Einspeisung?
    - Geben Sie für jede Pflichtzuordnung einen Spaltennamen oder Index ein. Einträge, die nur aus
      Leerzeichen bestehen, gelten in der Vorschau als fehlend.
@@ -128,21 +152,32 @@ erlaubt.
    - Setzen Sie **Zeitstempel ohne Zeitzone sind** auf *Schweizer Zeit (MEZ/MESZ)* (Standard) oder *UTC* —
      siehe [Umgang mit Zeitstempeln](#umgang-mit-zeitstempeln).
    - Setzen Sie bei Tagesprofilen **Intervalle pro Zeile** und **Intervall**. Wählen Sie **15
-     Minuten**, **1 Stunde** oder **1 Tag**. Eine Tagessumme gehört in die erste Intervallspalte.
-     Setzen Sie **Intervalle pro Zeile** auf **1** oder lassen Sie alle anderen Intervallzellen
-     leer. Bei der Schweizer Frühlings-Zeitumstellung benötigt eine Datei mit 23 Stundenwerten ohne
-     Uhrzeit-Überschriften die explizite Wahl **1 Stunde**. Für andere Intervalle wie 30 Minuten
-     fordern Sie einen Quellexport mit unterstütztem Intervall an.
+     Minuten**, **30 Minuten**, **1 Stunde** oder **1 Tag**. Eine Tagessumme gehört in die erste
+     Intervallspalte. Setzen Sie **Intervalle pro Zeile** auf **1** oder lassen Sie alle anderen
+     Intervallzellen leer. Bei der Schweizer Frühlings-Zeitumstellung benötigt eine Datei mit 23
+     Stundenwerten ohne Uhrzeit-Überschriften die explizite Wahl **1 Stunde**.
+   - Prüfen Sie den Export und wählen Sie unter **Einheiten der Quelldaten** die Einheit jeder
+     Datei. Gilt für alle Dateien dieselbe Einheit, wählen Sie sie bei der ersten Datei und klicken
+     Sie auf **Einheit für alle Dateien übernehmen**. Laden Sie eine Vorschau, um unter **Einheiten
+     nach Messpunkt und Richtung** Ausnahmen festzulegen. Diese bleiben erhalten, wenn Sie die
+     Einheit der Datei ändern. Eine geänderte Spaltenzuordnung löscht sie.
 
    Native Excel-Datumszellen ignorieren **Datums-/Zeitformat** — sie werden unverändert in der oben
    gewählten Zeitzone gelesen. Das Format gilt nur für Textzellen.
 
-4. **Vorschau (erforderlich für CSV)**
+4. **Vorschau (erforderlich für CSV und Excel)**
    - Klicken Sie auf **Vorschau laden**. Konfigurationsänderungen, einschliesslich des Umschaltens
      der Überschreiboption, machen die Vorschau ungültig — laden Sie sie vor dem Import erneut. Auch
-     das Auswählen oder Entfernen einer Datei erfordert eine neue Vorschau. Bei mehreren Dateien
+     die Auswahl neuer Dateien erfordert eine neue Vorschau. Entfernen Sie eine Datei, bleiben die
+     Vorschauen der anderen gültig. Bei mehreren Dateien
      erhält jede einen eigenen Vorschauabschnitt; eine Datei mit Fehlern blockiert den gesamten
      Import, und jeder fehlende Zähler wird einmal aufgeführt.
+   - Prüfen Sie bei den Beispielen Quellwert, Intervall und umgerechnete Energie. Die Summen zeigen
+     Bezug und Einspeisung in der Datei. Die Änderung zeigt, wie stark jede Summe in openZEV steigt
+     oder sinkt, nachdem bestehende Messwerte übersprungen oder ersetzt wurden.
+   - Bei Leistungswerten im Tagesprofil ohne Uhrzeit-Überschriften erscheint eine Warnung, wenn die
+     Werte nur einen Teil des Tages abdecken. Prüfen Sie das Intervall und die Anzahl Spalten.
+     Fahren Sie nur fort, wenn das kürzere Profil beabsichtigt ist.
    - Prüfen Sie **Intervall** für jede Datei gegen den Originalexport. Die automatische Erkennung
      warnt, wenn der zuletzt gespeicherte Messwert ein anderes Intervall verwendet. Ein
      Viertelstundenexport, bei dem drei von vier Messwerten fehlen, wirkt wie stündlich. Ist das
@@ -176,6 +211,12 @@ erlaubt.
      blockieren den Import in beiden Modi.
 
 6. **Import bestätigen**
+   - Vorschauen laufen nach 30 Minuten ab. Wird eine Datei abgelehnt oder ändern sich Messwerte,
+     laden Sie die Vorschau neu und prüfen die Summen. Eine abgelehnte Datei ändert keine Messwerte.
+   - Bleibt die Antwort aus, behalten Sie die Einstellungen bei und wählen erneut **Import
+     starten**. War der Upload erfolgreich, erhalten Sie das ursprüngliche Ergebnis. Bei mehreren
+     Dateien bleiben nur die nicht importierten übrig. Sie können die Vorschau abgelehnter Dateien
+     neu laden, ohne die ursprüngliche Bestätigung für einen erneuten Versuch zu verlieren.
    - Klicken Sie auf **Import starten** (blockiert, solange die Vorschau fehlt, veraltet ist, Fehler
      enthält oder fehlende Zähler auflistet)
    - Bei aktiviertem Überschreiben nennt eine Bestätigung die Dateien, die Gemeinschaft und die
@@ -435,17 +476,20 @@ Die **Sommer-/Winterzeit** wird für Schweizer-Zeit-Dateien korrekt behandelt:
   gemeldet.
 - Eine Tagesprofilzeile hat am März-Tag 92 Viertelstunden, an normalen Tagen 96 und am Oktober-Tag 100.
   Am März-Tag darf eine 96-Spalten-Zeile die fehlende Stunde 02:00 leer (oder 0) lassen oder die
-  letzten vier Spalten leer lassen. Ein vollständiger Oktober-Tag benötigt 100 Viertelstunden- oder
+  letzten vier Spalten leer lassen. Bei Halbstundenwerten sind es entsprechend 46, 48 oder 50
+  Intervalle. Ein vollständiger Oktober-Tag benötigt 100 Viertelstunden-, 50 Halbstunden- oder
   25 Stundenspalten in chronologischer Reihenfolge, einschliesslich beider 02:00-Stunden. Lassen Sie
   für jeden fehlenden Messwert eine leere Zelle. Eine Tagessumme wie `Summe` kann kein fehlendes
   Intervall ersetzen.
 - Besitzt die Oktober-Zeile geordnete Uhrzeit-Überschriften wie `02:00 CEST` gefolgt von `02:00 CET`
   in einer Stundendatei, können Sie die normale Einstellung für **Intervalle pro Zeile**
   beibehalten. Bei Dateien ohne Uhrzeit-Überschriften prüfen Sie, ob die Oktober-Zeile alle
-  Intervalle enthält, und importieren Sie sie separat mit **Intervalle pro Zeile** auf 100 oder 25.
-  Behalten Sie eine deklarierte Summenspalte in ihrem eigenen Feld, auch wenn ihr Wert leer ist.
+  Intervalle enthält, und importieren Sie sie separat mit **Intervalle pro Zeile** auf 100, 50
+  oder 25. Behalten Sie eine deklarierte Summenspalte in ihrem eigenen Feld, auch wenn ihr Wert leer ist.
 
-Das Importprotokoll zeigt, welche Zeitzone jeder CSV-Import verwendet hat.
+Das Importprotokoll zeigt, welche Zeitzone jeder CSV-Import verwendet hat. Prüfen Sie unter
+**Messwertänderungen** bei **Einheiten der Quelldaten** die gewählte Messgrösse und das Intervall.
+Bei mehreren Reihen klappen Sie den Eintrag auf.
 
 Das Feld **Datums-/Zeitformat** ist ein Python-`strptime`-Muster für das Einlesen von
 Text-Zeitstempeln; leer bedeutet automatische Erkennung (zuerst ISO, dann europäischer Fallback mit
@@ -496,8 +540,8 @@ CH12346-load,2026-01-15 01:00:00,0.630
 
 1. Datei hochladen
 2. Spalten zuordnen (meter_id, timestamp, energy_kwh)
-3. **1 Stunde** wählen, weil die Solarmesswerte eine Lücke haben. Zeitstempelformat und Vorschau
-   prüfen (2 Zähler, eine Zeile pro Messwert).
+3. **kWh pro Intervall** wählen. **1 Stunde** wählen, weil die Solarmesswerte eine Lücke haben.
+   Zeitstempelformat und Vorschau prüfen (2 Zähler, eine Zeile pro Messwert).
 4. Importieren
 
 ### Szenario 2: SDAT-CH-Export des Netzbetreibers
@@ -547,19 +591,16 @@ Vorschau und Import lehnen die leere Zeile beide ab.
 ### «Date is out of range for a daily profile»
 
 Der Tag der Zeile oder eine ihrer Intervallzeiten liegt ausserhalb des unterstützten
-Zeitstempelbereichs. Korrigieren Sie das Datum in der Quelldatei. Der Upload überspringt die
-betroffene Zeile und kann gültige Zeilen derselben Datei importieren.
+Zeitstempelbereichs. Die ganze Datei wird abgelehnt. Korrigieren Sie das Datum in der Quelldatei und
+laden Sie vor dem erneuten Import eine neue Vorschau.
 
-### «Value parse error»
+### «Invalid numeric value»
 
-Der Messwert ist nicht numerisch (z. B. «N/A»).
-
-Lösungen:
-1. CSV bereinigen: Nicht-numerische Fehlerwerte durch `0.000` ersetzen (oder bei Tagesprofilen die
-   Zelle leer lassen, um den Slot zu überspringen)
-2. Ungültige Zeilen korrigieren und Import erneut ausführen (übersprungene/fehlgeschlagene Zeilen
-   stehen im Importprotokoll)
-3. Import erneut ausführen
+Ein Wert wie `N/A` blockiert die ganze Datei. Prüfen Sie die in der Vorschau angezeigte Zeile und
+korrigieren Sie den Messwert anhand des Quellexports. Geben Sie null nur ein, wenn tatsächlich null
+gemessen wurde. Lassen Sie im Tagesprofil die Zelle eines fehlenden Messwerts leer und behalten Sie
+mindestens einen Messwert in der Zeile. Laden Sie eine neue Vorschau und prüfen Sie die Summen,
+bevor Sie bestätigen.
 
 ## Erneut importieren (Korrekturen & Updates)
 

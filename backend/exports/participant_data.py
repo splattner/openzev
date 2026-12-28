@@ -3,7 +3,7 @@
 import re
 import zipfile
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date
 from tempfile import SpooledTemporaryFile
 
 from django.db import connection, transaction
@@ -19,7 +19,7 @@ from invoices.models import (
     BankPaymentReference, BankTransaction, ContractIssue, Credit, CreditApplication, EmailLog, Invoice, InvoiceAccessToken, InvoiceItem,
     Payment,
 )
-from metering.models import MeterReading, ReadingDirection, ReadingResolution
+from metering.models import READING_DURATIONS, MeterReading, ReadingDirection, ReadingResolution
 from zev.models import AllocationMode, MeteringPointAssignment, PartyKind
 
 from .exporters import ExportNotPossibleError, ExportResult
@@ -100,10 +100,6 @@ def _recipient(out, invoice, reason):
 
 
 def _reading_rows(assignments, participant):
-    durations = {
-        ReadingResolution.FIFTEEN_MIN: timedelta(minutes=15),
-        ReadingResolution.HOURLY: timedelta(hours=1),
-    }
     for assignment in assignments:
         if assignment.allocation_mode != AllocationMode.PERSONAL:
             continue
@@ -128,7 +124,7 @@ def _reading_rows(assignments, participant):
             if resolution == ReadingResolution.DAILY:
                 if ts != period_start_dt(civil_date(ts)):
                     raise ExportNotPossibleError("Check daily reading start times before exporting.", code="invalid_reading")
-            elif resolution not in durations or (until and ts + durations[resolution] > until):
+            elif resolution not in READING_DURATIONS or (until and ts + READING_DURATIONS[resolution] > until):
                 raise ExportNotPossibleError("Check reading intervals before exporting.", code="invalid_reading")
             if row["direction"] not in ReadingDirection.values:
                 raise ExportNotPossibleError("Check reading directions before exporting.", code="invalid_reading")

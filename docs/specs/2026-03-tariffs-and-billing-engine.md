@@ -31,7 +31,7 @@ re-implement the engine from scratch.
 | Area | Details |
 |---|---|
 | Tariff data model | `Tariff`, `TariffPeriod`, categories, billing modes, energy types |
-| Timestamp-level allocation | Local vs. grid energy split per 15-min / hourly reading |
+| Timestamp-level allocation | Local vs. grid energy split per 15-min / 30-min / hourly reading |
 | Consumer pricing | Energy tariffs, percentage-of-energy tariffs |
 | Producer credits | Local-energy revenue credit and feed-in compensation |
 | Fixed-fee billing | Monthly, yearly, per-metering-point monthly/yearly, shared monthly/yearly |
@@ -753,11 +753,11 @@ The time window uses **exclusive upper bound**: readings at midnight on the day 
 Exact-timestamp allocation requires one supported reading resolution across
 the physical ZEV pool for the requested period. The check includes unassigned
 meters and uses the pool-totals filters. An empty pool or a single supported
-resolution (`15min`, `hourly` or `daily`) passes. Mixed or unsupported labels
+resolution (`15min`, `30min`, `hourly` or `daily`) passes. Mixed or unsupported labels
 raise `AllocationError` with the labels found. The check uses stored labels.
 Completeness and timestamp alignment are separate. Static tariffs price a
 daily total at its stored timestamp; dynamic tariffs apply the reading-interval
-rule (§4.4.3). Reject unknown labels first. An hourly or daily reading
+rule (§4.4.3). Reject unknown labels first. A half-hourly, hourly or daily reading
 inside a premium tariff window then takes precedence over a mixed pool.
 
 ### 4.3 Timestamp-level energy allocation (consumers)
@@ -2085,13 +2085,15 @@ These tests use plain readings and a stub rate lookup.
 
 Mixed and unknown intervals block billing, including preview and replacement.
 The pool includes unassigned producers. Readings outside the pool do not block
-billing at any of the three supported intervals. A daily total uses the static
+billing at any of the four supported intervals. A daily total uses the static
 band at the reading start, even when a later band has another rate.
 
 ### Backend (`invoices/test_dynamic_reading_coverage.py`)
 
-Hourly CSV and Excel uploads retain their interval. Single generation and
-batch preflight require one effective rate throughout the hour (§4.4.3).
+CSV and Excel uploads retain their interval. Single generation and batch
+preflight require one effective rate throughout the reading (§4.4.3).
+For a half-hour CSV upload, 4 kW averaged over the interval previews and
+stores 2 kWh. Two quarter-hours at CHF 0.20/kWh give a CHF 0.40 subtotal.
 
 ### Backend (`invoices/test_charges.py`, `invoices/test_charges_api.py`)
 

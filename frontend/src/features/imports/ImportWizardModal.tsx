@@ -16,11 +16,12 @@ import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
 import {
     MAX_UPLOAD_BYTES, READING_INTERVALS, hasMixedIntervals, importErrorText, intervalRejection, intervalsFor,
-    type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview,
+    type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview, type SelectedImportFile,
 } from './importUtils'
 import { SDAT_UPLOAD_ACCEPT } from './sdatOutcome'
 import { formatBytes } from '../../lib/numbers'
-import type { ImportTimestampTimezone } from '../../types/api'
+import { CsvUnits, ConversionPreview } from './CsvUnits'
+import type { CsvFileUnits, ImportTimestampTimezone } from '../../types/api'
 import { Notice } from '../../components/Notice'
 
 /**
@@ -50,6 +51,8 @@ export interface ImportWizardModalProps {
     step: 1 | 2
     source: ImportSource
     files: File[]
+    selection: SelectedImportFile[]
+    onUnitsChange: (index: number | null, units: CsvFileUnits) => void
     /** One entry per file, aligned with `files`; null when the file is fine. */
     fileErrors: Array<string | null>
     hasHeader: boolean
@@ -187,6 +190,10 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                         <CheckBadge label={t('pages.imports.previewMissing', { count: preview.summary.missing_metering_points })} ok={preview.summary.missing_metering_points === 0} />
                     </div>
 
+                    <ConversionPreview preview={preview} />
+                    {preview.check_profile_width && (
+                        <Notice tone="warning">{t('pages.imports.units.partialDay')}</Notice>
+                    )}
                     {preview.interval_warning && (
                         <p className="warning-banner">
                             {t('pages.imports.preview.intervalChanged', {
@@ -323,7 +330,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                             </p>
                         )}
                         {files.map((file, index) => (
-                            <div key={`${file.name}-${file.size}-${file.lastModified}-${index}`} className="card import-file-card">
+                            <div key={props.selection[index].id} className="card import-file-card">
                                 <div className="actions-row actions-row-wrap actions-row-between">
                                     <div>
                                         <div><strong>{file.name}</strong></div>
@@ -369,7 +376,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                 )}
 
                 {step === 2 && (
-                    <div className="page-stack import-wizard-sections">
+                    <fieldset className="page-stack import-wizard-sections" disabled={uploadPending} aria-busy={uploadPending}>
                         {source === 'csv' ? (
                             <>
                                 {!scopedZevId && (
@@ -503,6 +510,10 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                     <small id={directionHint} className="muted import-wizard-hint">{t('pages.imports.wizard.directionColHint')}</small>
                                 </div>
 
+                                <CsvUnits selection={props.selection}
+                                    firstHint={detection.status === 'done' ? detection.unitHint : null}
+                                    onChange={props.onUnitsChange} />
+
                                 <div className="form-section">
                                     <p className="form-section-header">{t('pages.imports.wizard.sections.options')}</p>
                                     <div className="actions-row actions-row-wrap actions-row-gap-lg import-wizard-options">
@@ -582,7 +593,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                         <Notice tone="error">{t('pages.imports.preview.mixedIntervals')}</Notice>
                                     )}
                                     {showPreview && previews.map((entry, index) => (
-                                        <FilePreviewBlock key={`${entry.fileName}-${index}`} entry={entry} heading={previews.length > 1} />
+                                        <FilePreviewBlock key={props.selection[index].id} entry={entry} heading={previews.length > 1} />
                                     ))}
                                 </div>
                             </>
@@ -611,7 +622,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                 {uploadPending ? t('pages.imports.wizard.importing') : t('pages.imports.wizard.startImport')}
                             </button>
                         </div>
-                    </div>
+                    </fieldset>
                 )}
             </div>
         </FormModal>

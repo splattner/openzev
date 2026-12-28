@@ -45,6 +45,8 @@ from .serializers import (
     QuarantinedReadingSerializer,
 )
 from .importers.csv_detect import detect_csv_settings
+from .importers.csv_confirmation import PreviewChanged
+from .importers.csv_units import ERRORS as CSV_UNIT_ERRORS
 from .importers.csv_importer import FORMAT_PROFILES, ImportFileError, import_csv, preview_csv
 from .importers.sdatch_importer import import_sdatch
 from .analytics import (
@@ -626,7 +628,7 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
         user = self.request.user
         base = ImportLog.objects.select_related("zev", "imported_by")
         if getattr(self, "action", None) == "list":
-            base = base.defer("reading_changes")
+            base = base.defer("reading_changes", "csv_decision")
         if user.is_admin:
             return base.all()
         if self.request.method in SAFE_METHODS:
@@ -799,6 +801,26 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
         return Response(result, status=status.HTTP_200_OK)
 
 
+def _csv_options(data):
+    """Preview and upload must agree on every interpretation setting."""
+    return {
+        "column_map": {k[4:]: v for k, v in data.items() if k.startswith("col_")},
+        "has_header": data.get("has_header", "true"), "delimiter": data.get("delimiter", ","),
+        "format_profile": data.get("format_profile", "standard"),
+        "timestamp_format": data.get("timestamp_format") or None,
+        "interval_minutes": data.get("interval_minutes"),
+        "standard_interval_minutes": data.get("standard_interval_minutes"),
+        "values_count": data.get("values_count", 96),
+        "overwrite_existing": data.get("overwrite_existing", False),
+        "timestamp_timezone": data.get("timestamp_timezone") or None,
+        "source_unit": data.get("source_unit"), "series_units": data.get("series_units"),
+    }
+
+
+def _unit_audit(series):
+    return {"series_count": len(series), "source_units": sorted({s["unit"] for s in series if s["unit"]})}
+
+
 class ImportView(viewsets.ViewSet):
     """Handles CSV and SDAT-CH file uploads for metering data."""
     permission_classes = [IsAuthenticated, HasZevAccess]
@@ -857,33 +879,10 @@ class ImportView(viewsets.ViewSet):
             )
             return error_response
 
-        column_map_raw = {k: v for k, v in request.data.items() if k.startswith("col_")}
-        column_map = {k[4:]: v for k, v in column_map_raw.items()} if column_map_raw else None
-        has_header_raw = request.data.get("has_header", "true")
-        has_header = str(has_header_raw).strip().lower() in {"1", "true", "yes", "on"}
-        delimiter = request.data.get("delimiter", ",")
-        format_profile = request.data.get("format_profile", "standard")
-        timestamp_format = request.data.get("timestamp_format") or None
-        interval_minutes = request.data.get("interval_minutes", 15)
-        values_count = request.data.get("values_count", 96)
-        timestamp_timezone = request.data.get("timestamp_timezone") or None
-
+        options = _csv_options(request.data)
+        format_profile = options["format_profile"]
         try:
-            payload = preview_csv(
-                file,
-                request.user,
-                zev=zev,
-                column_map=column_map,
-                timestamp_format=timestamp_format,
-                has_header=has_header,
-                delimiter=delimiter,
-                format_profile=format_profile,
-                interval_minutes=interval_minutes,
-                standard_interval_minutes=request.data.get("standard_interval_minutes"),
-                values_count=values_count,
-                overwrite_existing=request.data.get("overwrite_existing", False),
-                timestamp_timezone=timestamp_timezone,
-            )
+            payload = preview_csv(file, request.user, zev=zev, **options)
         except ImportFileError as exc:
             record_audit_event(
                 request=request,
@@ -918,7 +917,8 @@ class ImportView(viewsets.ViewSet):
                 "zev_id": str(zev.id),
                 "format_profile": format_profile if format_profile in FORMAT_PROFILES else "invalid",
                 "interval_minutes": payload["interval_minutes"],
-                "values_count": int(values_count),
+                "values_count": int(options["values_count"]),
+                **_unit_audit(payload.get("series", [])),
                 "timestamp_timezone": payload["timestamp_timezone"],
             },
         )
@@ -954,34 +954,23 @@ class ImportView(viewsets.ViewSet):
                     target_display=zev.name if zev is not None else raw_zev_id,
                 )
                 return error_response
-            column_map_raw = {k: v for k, v in request.data.items() if k.startswith("col_")}
-            column_map = {k[4:]: v for k, v in column_map_raw.items()} if column_map_raw else None
-            has_header_raw = request.data.get("has_header", "true")
-            has_header = str(has_header_raw).strip().lower() in {"1", "true", "yes", "on"}
-            delimiter = request.data.get("delimiter", ",")
-            format_profile = request.data.get("format_profile", "standard")
-            timestamp_format = request.data.get("timestamp_format") or None
-            interval_minutes = request.data.get("interval_minutes", 15)
-            values_count = request.data.get("values_count", 96)
-            timestamp_timezone = request.data.get("timestamp_timezone") or None
-            overwrite_existing_raw = request.data.get("overwrite_existing", "false")
-            overwrite_existing = str(overwrite_existing_raw).strip().lower() in {"1", "true", "yes", "on"}
-
             try:
-                log = import_csv(
-                    file,
-                    request.user,
-                    zev=zev,
-                    column_map=column_map,
-                    timestamp_format=timestamp_format,
-                    has_header=has_header,
-                    delimiter=delimiter,
-                    format_profile=format_profile,
-                    interval_minutes=interval_minutes,
-                    standard_interval_minutes=request.data.get("standard_interval_minutes"),
-                    values_count=values_count,
-                    overwrite_existing=overwrite_existing,
-                    timestamp_timezone=timestamp_timezone,
+                result = import_csv(
+                    file, request.user, zev=zev, confirmation=request.data.get("confirmation"), **_csv_options(request.data),
+                )
+                log = result.log
+                if result.replayed:
+                    return Response(ImportLogSerializer(log).data)
+            except PreviewChanged:
+                record_audit_event(
+                    request=request, action_category=AuditActionCategory.IMPORT, action_type="import.upload",
+                    target_type="zev.Zev", target=zev, target_id=str(zev.pk), target_display=zev.name,
+                    summary="CSV import requires a new preview.", status=AuditEventStatus.FAILED,
+                    metadata={"filename": file.name, "source": source, "code": "unit_confirmation"},
+                )
+                return Response(
+                    {"code": "unit_confirmation", "detail": CSV_UNIT_ERRORS["unit_confirmation"]},
+                    status=status.HTTP_409_CONFLICT if request.data.get("confirmation") else status.HTTP_400_BAD_REQUEST,
                 )
             except ImportFileError as exc:
                 record_audit_event(
@@ -1026,6 +1015,9 @@ class ImportView(viewsets.ViewSet):
             "rows_skipped": log.rows_skipped,
             "timestamp_timezone": log.timestamp_timezone,
         }
+        if source == "csv":
+            metadata.update(_unit_audit(log.csv_decision.get("series", [])))
+            metadata["interval_minutes"] = log.csv_decision.get("interval_minutes")
         if source == "sdatch":
             metadata.update(
                 {
@@ -1043,7 +1035,8 @@ class ImportView(viewsets.ViewSet):
             target=log,
             target_id=str(log.id),
             target_display=str(log.batch_id),
-            summary=f"Completed {source.upper()} import for {log.rows_imported} rows.",
+            summary="Rejected CSV import." if log.csv_decision.get("rejected") else f"Completed {source.upper()} import for {log.rows_imported} rows.",
+            status=AuditEventStatus.FAILED if log.csv_decision.get("rejected") else AuditEventStatus.SUCCESS,
             metadata=metadata,
         )
 

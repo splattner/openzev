@@ -4,7 +4,7 @@
 
 openZEV condivide l’energia solare disponibile in proporzione al consumo di ciascun partecipante
 nello stesso intervallo di lettura. La rete fornisce il resto. Un intervallo può essere di 15
-minuti, un’ora o un giorno.
+minuti, 30 minuti, un’ora o un giorno.
 
 ![Bilancio energetico con le quote di energia solare e di rete dei partecipanti](../screenshots/02c-energy-balance.png)
 
@@ -286,10 +286,10 @@ Controlli il periodo di fatturazione, poi confronti le letture e le tariffe con 
 ## Perché ripartire l’energia per intervallo?
 
 Due economie domestiche con lo stesso consumo mensile possono pagare importi diversi. Con letture
-orarie o ogni quarto d’ora, l’energia solare prodotta a mezzogiorno copre il consumo degli
-apparecchi in funzione in quel momento. Non può coprire il consumo dopo il tramonto. Con letture
-giornaliere si considerano tutti i consumi della giornata insieme, quindi anche a quelli serali può
-essere attribuita una quota della produzione di mezzogiorno.
+orarie, ogni mezz’ora o ogni quarto d’ora, l’energia solare prodotta a mezzogiorno copre il consumo
+degli apparecchi in funzione in quel momento. Non può coprire il consumo dopo il tramonto. Con
+letture giornaliere si considerano tutti i consumi della giornata insieme, quindi anche a quelli
+serali può essere attribuita una quota della produzione di mezzogiorno.
 
 ## Casi particolari
 

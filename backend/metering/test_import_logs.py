@@ -23,7 +23,8 @@ from metering.importers import csv_importer
 from metering.deletion import collect_deleted_slots
 from metering.models import ImportLog, ImportSource, MeterReading, QuarantinedReading, ReadingDirection, ReadingResolution
 from metering.testing import upload_csv
-from metering.importers.csv_importer import ImportFileError, import_csv, _upsert_reading
+from metering.testing import confirmed_import
+from metering.importers.csv_importer import ImportFileError, _upsert_reading
 from testing.postgres import blocked_call
 from testing.sdat import build_block, build_e66, quarter_block
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
@@ -260,7 +261,7 @@ class ImportLogDeletionTests(TestCase):
 
         with patch("metering.importers.csv_importer._upsert_reading", side_effect=interrupted_write):
             with self.assertRaisesRegex(ImportFileError, "Interrupted import"):
-                import_csv(file, self.owner, zev=self.zev, overwrite_existing=True)
+                confirmed_import(file, self.owner, zev=self.zev, overwrite_existing=True)
         self.assertEqual(ImportLog.objects.count(), 2)
         failed = ImportLog.objects.exclude(pk=original.pk).get()
         self.assertEqual(failed.rows_imported, 0)
@@ -551,6 +552,52 @@ class ImportLogCommitVisibilityTests(TransactionTestCase):
             zev=self.zev, meter_id="CH-VIS-1", meter_type=MeteringPointType.CONSUMPTION
         )
 
+    @skipUnless(connection.vendor == "postgresql", "requires cross-connection transaction locks")
+    def test_concurrent_uploads_share_one_confirmation_receipt(self):
+        def upload():
+            return SimpleUploadedFile("power.csv", b"meter_id,timestamp,kW\nCH-VIS-1,2026-02-10,4\n")
+
+        options = dict(zev=self.zev, column_map={"energy_kwh": "kW"}, source_unit="average_kw",
+                       standard_interval_minutes=15)
+        token = csv_importer.preview_csv(upload(), self.owner, **options)["confirmation"]
+
+        def commit():
+            return csv_importer.import_csv(upload(), self.owner, confirmation=token, **options)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                first = commit()
+                retry = blocked_call(pool, commit, "pg_advisory_xact_lock")
+            replay = retry.result(timeout=10)
+
+        self.assertEqual(first.log.pk, replay.log.pk)
+        self.assertTrue(replay.replayed)
+        self.assertEqual(ImportLog.objects.count(), 1)
+        self.assertEqual(MeterReading.objects.get().energy_kwh, Decimal("1"))
+
+    @skipUnless(connection.vendor == "postgresql", "requires cross-connection transaction locks")
+    def test_independent_overlapping_approvals_cannot_overwrite_each_other(self):
+        def upload(kw):
+            data = f"meter_id,timestamp,kW\nCH-VIS-1,2026-02-10,{kw}\n"
+            return SimpleUploadedFile("power.csv", data.encode())
+
+        options = dict(zev=self.zev, column_map={"energy_kwh": "kW"}, source_unit="average_kw",
+                       standard_interval_minutes=15, overwrite_existing=True)
+        tokens = {kw: csv_importer.preview_csv(upload(kw), self.owner, **options)["confirmation"] for kw in (4, 8)}
+
+        def commit(kw):
+            return csv_importer.import_csv(upload(kw), self.owner, confirmation=tokens[kw], **options)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                first = commit(4)
+                competing = blocked_call(pool, lambda: commit(8), "pg_advisory_xact_lock")
+            with self.assertRaises(csv_importer.PreviewChanged):
+                competing.result(timeout=10)
+        self.assertEqual(commit(4).log.pk, first.log.pk)
+        self.assertEqual(ImportLog.objects.count(), 1)
+        self.assertEqual(MeterReading.objects.get().energy_kwh, Decimal("1"))
+
     def _log_with_reading(self):
         log = ImportLog.objects.create(zev=self.zev, source=ImportSource.CSV, filename="restore.csv")
         MeterReading.objects.create(
@@ -692,7 +739,7 @@ class ImportLogCommitVisibilityTests(TransactionTestCase):
                     "visibility.csv",
                     b"meter_id,timestamp,energy_kwh\nCH-VIS-1,2026-02-10T00:00:00Z,2.5\n",
                 )
-                outcome["log"] = csv_importer.import_csv(file, self.owner, zev=self.zev, standard_interval_minutes=15)
+                outcome["log"] = confirmed_import(file, self.owner, zev=self.zev, standard_interval_minutes=15)
             except Exception as exc:
                 outcome["error"] = exc
             finally:

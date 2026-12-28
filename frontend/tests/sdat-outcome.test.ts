@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
     SDAT_UPLOAD_ACCEPT,
     importLogProtectionCode,
-    isFailedBatchOutcome,
     isImportLogDeletable,
     isSdatLog,
     sdatIssueParams,
     sdatOutcomeKind,
 } from '../src/features/imports/sdatOutcome'
+import { isFailedBatchOutcome } from '../src/features/imports/importUtils'
 import type { ImportLog } from '../src/types/api'
 
 function log(overrides: Partial<ImportLog> = {}): ImportLog {

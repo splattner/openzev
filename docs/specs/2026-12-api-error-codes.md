@@ -85,6 +85,12 @@ Billing endpoints document their codes where they are defined:
 (409). `PLAIN_CODES` and `VALUE_CODES` in `errors.ts` map them to translations. If a named value is missing, the client
 shows `detail`.
 
+A readable, otherwise valid `POST /api/v1/metering/import/csv/` without a
+confirmation returns 400 `unit_confirmation`. A stale or invalid confirmation
+or a late collision returns 409 with the same code. The wizard prompts for a
+fresh preview. See [metering import §5.6](2026-03-metering-import-and-quality.md)
+for rejected logs and replay.
+
 ## Client behavior
 
 `frontend/src/lib/api/errors.ts` translates known codes. Only positive safe integer

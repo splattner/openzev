@@ -52,7 +52,7 @@ class ImportLogListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ImportLog
-        exclude = ["reading_changes"]
+        exclude = ["reading_changes", "csv_decision"]
         read_only_fields = tuple(field.name for field in ImportLog._meta.fields)
 
     def get_imported_by_display(self, obj):

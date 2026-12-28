@@ -33,30 +33,53 @@ Dalla procedura guidata può scaricare due file di esempio che corrispondono ai 
 Il vecchio formato `.xls` non è accettato. Salvi prima il file in formato `.xlsx` o CSV. La
 dimensione massima è di 50 MB.
 
+### Verifica delle unità
+
+- Scelga **kWh per intervallo** se il file riporta l’energia prelevata o immessa in ciascun
+  intervallo. Un valore di 4 kWh resta 4 kWh. I totali giornalieri devono essere in kWh.
+- Scelga **kW (media dell’intervallo)** solo se il fornitore dei dati conferma che si tratta di
+  valori medi. Selezioni l’intervallo effettivo. Una media di 4 kW, ad esempio, corrisponde a
+  1 kWh in 15 minuti o a 2 kWh in 30 minuti. Le lacune non aggiungono energia.
+- Nei file standard verifichi che le marche temporali indichino l’**inizio** di ogni intervallo.
+  Se il file contiene potenze istantanee o letture cumulative del contatore, chieda
+  un’esportazione dei valori per intervallo. La sola indicazione kW non dimostra che si tratti di
+  una media.
+- Importi separatamente le diverse colonne di valori e i diversi intervalli. Ogni blocco
+  giornaliero deve usare una sola unità. In una serie con segno, i valori positivi e negativi
+  hanno la stessa unità.
+- Mantenga le unità nell’esportazione. openZEV controlla le colonne delle unità con intestazione e,
+  nei file senza intestazioni, i simboli isolati come `KWH` accanto a un codice OBIS. Indicazioni
+  mancanti o contraddittorie in una colonna delle unità bloccano il file. Verifichi la colonna dei
+  valori rilevata. Nelle esportazioni in tedesco `KW` può indicare la settimana del calendario.
+  Un’intestazione come `kWh/15min` richiede l’intervallo corrispondente.
+- Usi profili di carico come `1.29.0` e `2.29.0`. La potenza massima, la potenza istantanea e i
+  codici dei registri come `1.6.0`, `1.7.0` e `1.8.0` non possono essere importati come letture per
+  intervallo.
+
 ### Formato del file
 
 Prepari un file CSV o Excel. In **Formato righe** scelga uno dei due formati seguenti.
 
 **Standard — una lettura per riga**
 
-In **Opzioni** lasci **Intervallo** su **Automatico**. Durante l’anteprima openZEV esamina
-l’intero file, per contatore e direzione. Per un contatore bidirezionale i valori con segno
-positivo o negativo costituiscono un’unica serie. Le righe possono essere in ordine sparso, tranne
-quelle dell’ora che si ripete in autunno.
+Per i valori in kWh per intervallo può lasciare **Intervallo** su **Automatico** in **Opzioni**.
+Durante l’anteprima openZEV esamina l’intero file, per contatore e direzione. Per un contatore
+bidirezionale i valori con segno positivo o negativo costituiscono un’unica serie. Le righe possono
+essere in ordine sparso, tranne quelle dell’ora che si ripete in autunno.
 
 - Se una serie presenta lacune o contiene una sola marca temporale, verifichi i dati di origine e
-  selezioni **15 minuti** o **1 ora**. Le letture mancanti non vengono ricostruite. Per ogni serie
-  con almeno due marche temporali, l’intervallo scelto deve coincidere con la distanza minima tra
-  due letture. Le lacune più lunghe devono essere multipli interi di tale intervallo.
-- Importi separatamente le serie con intervalli diversi. Per intervalli non supportati, ad esempio
-  30 minuti, chieda una nuova esportazione. Per i totali giornalieri scelga **Profilo
+  selezioni **15 minuti**, **30 minuti** o **1 ora**. Le letture mancanti non vengono ricostruite.
+  Per ogni serie con almeno due marche temporali, l’intervallo scelto deve coincidere con la
+  distanza minima tra due letture. Le lacune più lunghe devono essere multipli interi di tale
+  intervallo.
+- Importi separatamente le serie con intervalli diversi. Per i totali giornalieri scelga **Profilo
   giornaliero**, un valore al giorno e **1 giorno**.
 
 | Colonna | Obbligatoria | Formato | Esempio |
 | --- | --- | --- | --- |
 | `meter_id` | ✓ | ID del contatore in formato testo | `CH-DEMO-CONS-0001` |
 | `timestamp` | ✓ | ISO 8601 o formato indicato in **Formato data/ora** | `2026-01-15 14:00:00` |
-| `energy_kwh` | ✓ | Numero decimale in kWh, con `.` o `,` come separatore decimale | `1.2500` |
+| `energy_kwh` o `Average [kW]` | ✓ | Una sola colonna di valori. L’intestazione deve corrispondere all’unità scelta. Il separatore decimale può essere `.` o `,`. | `1.2500` |
 | `direction` | ✗ | `in`, `out` o codice OBIS. Se il campo è vuoto, la direzione viene dedotta dal tipo di contatore. | `in` |
 
 **Profilo giornaliero — un giorno per riga, con un valore per ciascuno degli N intervalli**
@@ -68,10 +91,12 @@ quelle dell’ora che si ripete in autunno.
 | `direction` | ✗ | `in`, `out` o codice OBIS valido per l’intera riga | `1-1:1.29.0*255` |
 | `00:00` … `23:45` | ✓ | N valori decimali, uno per intervallo (di norma 96 × 15 minuti) | `0.2500` |
 
-Come intestazioni usi gli orari consecutivi di inizio o di fine degli intervalli. Se l’ultima
-colonna riporta un totale, le dia un nome (ad esempio `Total` o `Summe`). Nei file senza
-intestazioni elimini la colonna del totale. Eventuali valori numerici al di fuori degli intervalli
-selezionati causano un errore sulla riga.
+Come intestazioni usi gli orari consecutivi di inizio o di fine degli intervalli oppure le fasce
+orarie. Ad esempio, sia `00:00 Uhr` sia `00:00-00:15` possono indicare il primo quarto d’ora.
+L’inizio e la fine di una fascia devono corrispondere all’intervallo. Se l’ultima colonna riporta un
+totale, le dia un nome (ad esempio `Total` o `Summe`). Nei file senza intestazioni elimini la
+colonna del totale. Eventuali valori numerici al di fuori degli intervalli selezionati causano un
+errore sulla riga.
 
 openZEV ignora le celle vuote. Se manca il valore di tutti gli intervalli di una giornata, rifiuta
 la riga sia nell’anteprima sia nell’importazione con il messaggio `Row contains no interval
@@ -115,7 +140,7 @@ tabulazione). Per la tabulazione può anche digitare `\t`.
    - Indichi quali colonne del file corrispondono ai campi di openZEV.
      - **Colonna ID contatore** per l’identificatore.
      - **Colonna timestamp** o **Colonna data** per la marca temporale o la data.
-     - **Colonna energia** o **Prima colonna dell’intervallo** per i valori energetici.
+     - **Colonna dei valori** o **Prima colonna dell’intervallo** per i valori.
      - **Colonna direzione** (facoltativa) per distinguere il prelievo dall’immissione.
    - Per ogni campo obbligatorio inserisca il nome o l’indice della colonna. Nell’anteprima i
      campi contenenti solo spazi risultano vuoti.
@@ -125,21 +150,31 @@ tabulazione). Per la tabulazione può anche digitare `\t`.
      il numero progressivo del giorno (`%Y-%j`).
    - In **Marche temporali senza fuso orario in** scelga *Ora svizzera (CET/CEST)* (predefinita) o
      *UTC*. Si veda [Gestione delle marche temporali](#gestione-delle-marche-temporali).
-   - Per i profili giornalieri imposti **Intervalli per riga** e **Intervallo** (**15 minuti**,
-     **1 ora** o **1 giorno**). Inserisca il totale giornaliero nella prima colonna degli
+   - Per i profili giornalieri imposti **Intervalli per riga** e **Intervallo** (**15 minuti**, **30
+     minuti**, **1 ora** o **1 giorno**). Inserisca il totale giornaliero nella prima colonna degli
      intervalli e imposti **Intervalli per riga** su **1** oppure lasci vuote tutte le altre celle
      degli intervalli. Per il giorno del passaggio all’ora legale in Svizzera, se il file contiene
-     23 valori orari senza orari nelle intestazioni, selezioni esplicitamente **1 ora**. Per altri
-     intervalli, ad esempio 30 minuti, richieda un’esportazione con un intervallo supportato.
+     23 valori orari senza orari nelle intestazioni, selezioni esplicitamente **1 ora**.
+   - In **Unità dei dati di origine** scelga l’unità di ogni file dopo aver verificato
+     l’esportazione. Se è uguale per tutti, la scelga per il primo file e faccia clic su **Applica
+     questa unità a tutti i file**. Carichi l’anteprima per impostare eventuali eccezioni in **Unità
+     per punto di misura e direzione**. Le eccezioni restano valide se cambia l’unità del file, ma
+     vengono eliminate se cambia l’assegnazione delle colonne.
 
    **Formato data/ora** si applica solo alle celle di testo. Per le celle Excel di tipo data e
    ora, openZEV legge direttamente il valore nel fuso orario selezionato.
 
-4. **Controlli l’anteprima** (obbligatoria per i file CSV).
+4. **Controlli l’anteprima** (obbligatoria per i file CSV ed Excel).
    - Scelga **Carica anteprima**. Se cambia le impostazioni, compresa la sovrascrittura, o se
-     aggiunge o rimuove un file, ricarichi l’anteprima prima di importare. Ogni file ha una
-     sezione distinta. Un errore in un solo file blocca l’intera importazione. Ogni contatore
-     mancante è elencato una sola volta.
+     seleziona nuovi file, ricarichi l’anteprima prima di importare. Se rimuove un file, le
+     anteprime degli altri restano valide. Ogni file ha una sezione distinta. Un errore in un solo
+     file blocca l’intera importazione. Ogni contatore mancante è elencato una sola volta.
+   - Controlli i valori di origine, l’intervallo e l’energia convertita negli esempi. I totali
+     indicano il prelievo e l’immissione nel file. La variazione indica di quanto aumenterà o
+     diminuirà ciascun totale in openZEV dopo aver saltato o sostituito le letture esistenti.
+   - Per i valori di potenza giornalieri senza orari nelle intestazioni, un avviso segnala se i
+     valori coprono solo parte della giornata. Verifichi l’intervallo e il numero di colonne.
+     Prosegua solo se il profilo più breve è intenzionale.
    - Per ciascun file confronti **Intervallo** con l’esportazione originale. Il rilevamento
      automatico segnala se l’ultima lettura salvata ha un intervallo diverso. Se in
      un’esportazione al quarto d’ora mancano tre letture su quattro, i dati possono sembrare
@@ -174,6 +209,12 @@ tabulazione). Per la tabulazione può anche digitare `\t`.
      sovrascrittura. I valori non validi bloccano l’importazione in entrambe le modalità.
 
 6. **Confermi l’importazione**
+   - Le anteprime scadono dopo 30 minuti. Se un file viene rifiutato o le letture cambiano,
+     ricarichi l’anteprima e controlli i totali. Un file rifiutato non modifica alcuna lettura.
+   - Se non riceve risposta, mantenga le impostazioni e scelga di nuovo **Avvia importazione**. Se
+     il caricamento era riuscito, ottiene il risultato originale. Se ha caricato più file, restano
+     solo quelli non importati. Può aggiornare l’anteprima dei file rifiutati senza perdere la
+     conferma originale necessaria per riprovare.
    - Scelga **Avvia importazione**. Il pulsante è disattivato se l’anteprima manca, non è
      aggiornata, presenta errori o segnala contatori mancanti.
    - Se ha attivato la sovrascrittura, la finestra di conferma indica i file, la comunità e le
@@ -446,18 +487,21 @@ orari in UTC, non elimini le letture delle 02:00 in marzo e non le raddoppi in o
   salta le righe con energia pari a zero e lo segnala nel protocollo. Una riga con energia diversa
   da zero genera un errore.
 - Il profilo giornaliero comprende 92 quarti d’ora il giorno del cambio di marzo, 96 nei giorni
-  normali e 100 il giorno del cambio di ottobre. A marzo, su una riga di 96 colonne, lasci vuote o
-  a zero le quattro celle dell’ora mancante oppure lasci vuote le ultime quattro colonne. A
-  ottobre, per l’intera giornata occorrono 100 colonne al quarto d’ora o 25 colonne orarie in
-  ordine cronologico, comprese entrambe le ore che iniziano alle 02:00. Per ogni lettura mancante
-  lasci una cella vuota. Un totale giornaliero come `Summe` non può sostituire un valore mancante.
+  normali e 100 il giorno del cambio di ottobre. A marzo, su una riga di 96 colonne, lasci vuote o a
+  zero le quattro celle dell’ora mancante oppure lasci vuote le ultime quattro colonne. Con
+  intervalli di mezz’ora le letture sono rispettivamente 46, 48 e 50. A ottobre, per l’intera
+  giornata occorrono 100 colonne al quarto d’ora, 50 ogni mezz’ora o 25 orarie in ordine
+  cronologico, comprese entrambe le ore che iniziano alle 02:00. Per ogni lettura mancante lasci una
+  cella vuota. Un totale giornaliero come `Summe` non può sostituire un valore mancante.
 - Se a ottobre le intestazioni indicano gli orari in sequenza, ad esempio `02:00 CEST` seguito da
   `02:00 CET` in un file orario, può mantenere il valore abituale di **Intervalli per riga**. Se
   mancano le intestazioni orarie, verifichi che la riga contenga tutti gli intervalli e la importi
-  separatamente impostando **Intervalli per riga** su 100 o 25. Mantenga la colonna del totale
+  separatamente impostando **Intervalli per riga** su 100, 50 o 25. Mantenga la colonna del totale
   nella posizione dichiarata anche se la cella è vuota.
 
-Il protocollo indica il fuso orario usato per ogni importazione CSV.
+Il protocollo indica il fuso orario usato per ogni importazione CSV. In **Modifiche delle letture**
+controlli **Unità dei dati di origine** per verificare la grandezza e l’intervallo scelti. Se ci
+sono più serie, espanda la voce per esaminarle.
 
 Il campo **Formato data/ora** usa la sintassi Python `strptime` per interpretare le marche
 temporali in formato testo. Se lo lascia vuoto, openZEV prova prima il formato ISO e poi quello
@@ -513,8 +557,9 @@ CH12346-load,2026-01-15 01:00:00,0.630
 
 1. Carichi il file.
 2. Abbini le colonne `meter_id`, `timestamp` ed `energy_kwh`.
-3. Selezioni **1 ora** perché la serie delle letture solari presenta una lacuna. Controlli il
-   formato della marca temporale e l’anteprima (2 contatori, una riga per lettura).
+3. Scelga **kWh per intervallo**. Selezioni **1 ora** perché la serie delle letture solari presenta
+   una lacuna. Controlli il formato della marca temporale e l’anteprima (2 contatori, una riga per
+   lettura).
 4. Avvii l’importazione.
 
 ### Caso 2. Esportazione SDAT-CH del gestore di rete
@@ -573,17 +618,17 @@ l’importazione rifiutano le righe prive di valori.
 `Date '…' is out of range for a daily profile.`
 
 La data della riga o di uno dei suoi intervalli è fuori dai limiti ammessi per le marche
-temporali. Corregga la data nel file di origine. L’importazione salta la riga interessata e può
-acquisire le righe valide dello stesso file.
+temporali. L’intero file viene rifiutato. Corregga la data nel file di origine e carichi una nuova
+anteprima prima di ripetere l’importazione.
 
-### Errore di lettura del valore
+### Valore numerico non valido
 
-Il valore della lettura non è numerico (ad esempio «N/A»).
+`Invalid numeric value`
 
-1. Recuperi il valore corretto dalla fonte. Inserisca `0.000` solo se la lettura è effettivamente
-   pari a zero. Nei profili giornalieri può lasciare vuota la cella per saltare l’intervallo.
-2. Corregga le righe saltate o non valide indicate nel protocollo.
-3. Ripeta l’importazione.
+Un valore come `N/A` blocca l’intero file. Controlli la riga indicata nell’anteprima e corregga la
+lettura in base all’esportazione originale. Inserisca zero solo se il valore misurato è
+effettivamente zero. Nei profili giornalieri lasci vuota la cella di una lettura mancante e mantenga
+almeno una lettura nella riga. Carichi una nuova anteprima e controlli i totali prima di confermare.
 
 ## Nuova importazione per correzioni e aggiornamenti
 

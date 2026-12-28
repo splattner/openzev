@@ -10,6 +10,10 @@
 }
 
 .import-wizard-sections {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
   gap: 1.1rem;
 }
 
@@ -85,4 +89,13 @@
 
 .import-wizard-offset {
   margin-top: 0.4rem;
+}
+
+.import-units {
+  overflow-wrap: anywhere;
+  gap: var(--space-8);
+}
+
+.import-units select {
+  max-width: 100%;
 }

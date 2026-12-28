@@ -186,6 +186,7 @@ function renderPage(path = '/') {
 
 function cleanPreview(): ImportPreviewResult {
     return {
+        confirmation: 'signed-preview',
         rows_total: 1,
         preview_rows: [
             {
@@ -1030,6 +1031,132 @@ describe('ImportsPage multi-file import', () => {
         expect(container.textContent).not.toContain('pages.imports.wizard.title')
     })
 
+    it('keeps explicit exceptions when the file unit is selected last', () => {
+        goToStep2WithFiles('mixed.csv')
+        loadPreview()
+        succeedPreview({ ...cleanPreview(), series: ['a', 'b'].map(key => ({
+            key, meter_id: key, direction: 'in', unit: null, header_unit: null,
+        })) })
+        const [file, , second] = container.querySelectorAll<HTMLSelectElement>('.import-units select')
+        for (const [select, value] of [[second, 'interval_kwh'], [file, 'average_kw']] as const) {
+            act(() => {
+                select.value = value
+                select.dispatchEvent(new Event('change', { bubbles: true }))
+            })
+        }
+        expect(second.value).toBe('interval_kwh')
+        loadPreview()
+        expect(mutateCalls[1].vars.fileUnits).toEqual([{ sourceUnit: 'average_kw', seriesUnits: { b: 'interval_kwh' } }])
+    })
+
+    it.each([false, true])('retains lost-response confirmations alongside a refusal (partial success %s)', (partial) => {
+        goToStep2WithFiles('lost.csv', 'refused.csv', ...(partial ? ['ok.csv'] : []))
+        loadPreview()
+        succeedPreview(cleanPreview())
+        act(() => startButton().click())
+        const upload = mutateCalls[1].vars
+        act(() => mutationOptions[1].onSuccess([
+            { file: upload.files[0], value: null, error: new Error('lost response') },
+            { file: upload.files[1], value: logRow({ source: 'csv', rows_imported: 0, csv_decision: { rejected: true } }), error: null },
+            ...(partial ? [{ file: upload.files[2], value: logRow({ source: 'csv' }), error: null }] : []),
+        ], upload))
+        expect(startButton().disabled).toBe(true)
+        loadPreview()
+        expect(mutateCalls[2].vars.files).toEqual([upload.files[1]])
+        succeedPreview({ ...cleanPreview(), confirmation: 'refreshed' })
+        act(() => startButton().click())
+        expect(mutateCalls[3].vars.confirmations).toEqual(['signed-preview', 'refreshed'])
+    })
+
+    it.each([400, 403, 409])('allows a fresh preview after a definitive %s response', (status) => {
+        goToStep2WithFiles('denied.csv')
+        loadPreview()
+        succeedPreview(cleanPreview())
+        act(() => startButton().click())
+        const upload = mutateCalls[1].vars
+        const error = { response: { status, data: { code: 'unit_confirmation', detail: 'Reload' } } }
+        act(() => mutationOptions[1].onSuccess([{ file: upload.files[0], value: null, error }], upload))
+        expect(startButton().disabled).toBe(true)
+        loadPreview()
+        expect(mutateCalls[2].vars.files).toEqual(upload.files)
+    })
+
+    it('keeps a lost-response file and its approval when removing a namesake after a mixed upload', () => {
+        goToStep2WithFiles('same.csv', 'same.csv', 'ok.csv')
+        const select = container.querySelector<HTMLSelectElement>('.import-units select')!
+        act(() => {
+            select.value = 'average_kw'
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        act(() => buttons('pages.imports.units.applyAll')[0].click())
+        loadPreview()
+        const { files } = mutateCalls[0].vars as { files: File[] }
+        act(() => mutateCalls[0].opts?.onSuccess?.(files.map((file, index) => ({
+            file, error: null, value: { ...cleanPreview(), confirmation: String(index) },
+        }))))
+        act(() => startButton().click())
+        const upload = mutateCalls[1].vars
+        act(() => mutationOptions[1].onSuccess([
+            { file: files[0], value: null, error: { response: { status: 409 } } },
+            { file: files[1], value: null, error: { response: { status: 503 } } },
+            { file: files[2], value: logRow({ source: 'csv' }), error: null },
+        ], upload))
+        act(() => buttons('pages.imports.wizard.back')[0].click())
+        act(() => buttons('pages.imports.wizard.removeFile')[0].click())
+        act(() => buttons('pages.imports.wizard.nextConfig')[0].click())
+        act(() => startButton().click())
+        expect(mutateCalls[2].vars.files[0]).toBe(files[1])
+        expect(mutateCalls[2].vars.fileUnits).toEqual([{ sourceUnit: 'average_kw' }])
+        expect(mutateCalls[2].vars.confirmations).toEqual(['1'])
+    })
+
+    it('invalidates a lost-response confirmation when the file unit changes', () => {
+        goToStep2WithFiles('lost.csv')
+        loadPreview()
+        succeedPreview(cleanPreview())
+        act(() => startButton().click())
+        const upload = mutateCalls[1].vars
+        act(() => mutationOptions[1].onSuccess([
+            { file: upload.files[0], value: null, error: new Error('lost response') },
+        ], upload))
+        loadPreview()
+        expect(mutateCalls).toHaveLength(2)
+        expect(pushToast).toHaveBeenCalledWith('pages.imports.units.retry', 'info')
+        const unit = container.querySelector<HTMLSelectElement>('.import-units select')!
+        act(() => {
+            unit.value = 'interval_kwh'
+            unit.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        expect(startButton().disabled).toBe(true)
+        loadPreview()
+        expect(mutateCalls[2].vars.files).toEqual(upload.files)
+        succeedPreview({ ...cleanPreview(), confirmation: 'new-unit' })
+        act(() => startButton().click())
+        expect(mutateCalls[3].vars.confirmations).toEqual(['new-unit'])
+    })
+
+    it('retains only the refused file and its units and asks for a fresh confirmation', () => {
+        goToStep2WithFiles('a.csv', 'b.csv')
+        const select = container.querySelectorAll<HTMLSelectElement>('.import-units select')[1]
+        act(() => {
+            select.value = 'average_kw'
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        loadPreview()
+        succeedPreview(cleanPreview())
+        act(() => startButton().click())
+        expect(mutateCalls[1].vars.confirmations).toEqual(['signed-preview', 'signed-preview'])
+        succeedUpload(
+            logRow({ source: 'csv', rows_imported: 1 }),
+            logRow({ source: 'csv', rows_imported: 0, filename: 'b.csv', csv_decision: { rejected: true },
+                errors: [{ row: null, code: 'unit_confirmation', error: 'stale' }] }),
+        )
+        expect(startButton().disabled).toBe(true)
+        loadPreview()
+        expect(mutateCalls[2].vars.fileUnits).toEqual([{ sourceUnit: 'average_kw' }])
+        expect((mutateCalls[2].vars.files as File[]).map(file => file.name)).toEqual(['b.csv'])
+    })
+
     it('blocks a mixed batch before the first upload', () => {
         goToStep2WithFiles('quarters.csv', 'hours.csv')
         selectRowFormat('standard')
@@ -1111,10 +1238,13 @@ describe('ImportsPage multi-file import', () => {
             names: 'b.csv', imported: 2, overwritten: 0, held: 0,
         })
         expect(container.textContent).toContain('pages.imports.wizard.title')
-        // The retry covers only the failed file and its preview is still valid.
-        expect(startButton().disabled).toBe(false)
+        expect(startButton().disabled).toBe(true)
+        loadPreview()
+        expect(mutateCalls[2].vars.files).toEqual([files[1]])
+        succeedPreview({ ...cleanPreview(), confirmation: 'refreshed' })
         act(() => startButton().click())
-        expect((mutateCalls[2].vars.files as File[]).map((file) => file.name)).toEqual(['b.csv'])
+        expect(mutateCalls[3].vars.files).toEqual([files[1]])
+        expect(mutateCalls[3].vars.confirmations).toEqual(['refreshed'])
     })
 })
 
@@ -1175,8 +1305,8 @@ describe('ImportsPage settings detection', () => {
         detectResult = detected({ interval_minutes: null })
         pickAndNext('hourly.csv')
         const intervals = Array.from(container.querySelectorAll<HTMLInputElement>('input[type=radio]'))
-        expect(intervals.map((input) => input.value)).toEqual(['', '15', '60'])
-        const [auto, quarters, hourly] = intervals
+        expect(intervals.map((input) => input.value)).toEqual(['', '15', '30', '60'])
+        const [auto, quarters, , hourly] = intervals
         expect(auto.checked).toBe(true)
         expect(container.querySelector('option[value="60"]')).toBeNull()
         loadPreview()
@@ -1269,11 +1399,11 @@ describe('ImportsPage settings detection', () => {
     it('clears the interval even when a required mapping is also missing', () => {
         detectResult = {
             ...detected({
-                format_profile: 'daily_15min', interval_minutes: null, values_count: 48,
+                format_profile: 'daily_15min', interval_minutes: null, values_count: 72,
                 column_map: { meter_id: null, timestamp: '1', energy_kwh: null, direction: null, energy_start: '2' },
             }, ['interval_minutes', 'meter_id']),
             detected: false,
-            unsupported_interval_minutes: 30,
+            unsupported_interval_minutes: 20,
         }
         pickAndNext('incomplete.csv')
         expect(container.querySelector('option[value="1440"]')!.closest('select')!.value).toBe('')
@@ -1283,20 +1413,20 @@ describe('ImportsPage settings detection', () => {
         expect(container.textContent).not.toContain('pages.imports.wizard.standardIntervalAuto')
     })
 
-    it('requires an explicit supported interval after detecting a half-hour profile', () => {
+    it('requires an explicit supported interval after detecting a 20-minute profile', () => {
         detectResult = {
             ...detected({
-                format_profile: 'daily_15min', interval_minutes: null, values_count: 48,
+                format_profile: 'daily_15min', interval_minutes: null, values_count: 72,
                 column_map: { meter_id: '0', timestamp: '1', energy_kwh: null, direction: null, energy_start: '2' },
             }, ['interval_minutes']),
-            unsupported_interval_minutes: 30,
+            unsupported_interval_minutes: 20,
         }
-        pickAndNext('half-hour.csv')
+        pickAndNext('20-min.csv')
         const select = Array.from(container.querySelectorAll('select')).find((element) =>
             element.closest('label')?.textContent?.includes('pages.imports.wizard.minutesPerInterval'))!
-        expect(Array.from(select.options).map((option) => option.value)).toEqual(['', '15', '60', '1440'])
+        expect(Array.from(select.options).map((option) => option.value)).toEqual(['', '15', '30', '60', '1440'])
         expect(select.value).toBe('')
-        expect(translate).toHaveBeenCalledWith('pages.imports.detection.unsupportedInterval', { minutes: 30 })
+        expect(translate).toHaveBeenCalledWith('pages.imports.detection.unsupportedInterval', { minutes: 20 })
         expect(container.querySelector('.warning-banner')?.textContent).toContain('pages.imports.detection.unsupportedInterval')
         expect(buttons('pages.imports.loadPreview')[0].disabled).toBe(true)
         expect(mutateCalls).toHaveLength(0)

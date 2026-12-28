@@ -280,7 +280,7 @@ period spans seasons with different usage or production.
 Click a date to open that day; several days can be open at once. An open day
 shows an intraday chart and a readings table with one row per hour. For
 15-minute data the table has one column per quarter-hour plus the hour's total
-(Σ); an empty cell means no reading. The table lets you spot an individual
+(Σ). Half-hour readings have columns for :00 and :30. An empty cell means no reading. The table lets you spot an individual
 anomalous reading the aggregated chart may hide. If the meter records both
 consumption and production/feed-in, the day's total for each is shown at the
 top, and two buttons above the table choose which of them it lists. The open
@@ -407,6 +407,7 @@ hide a missing interval.
 | Stored interval | Normal day | Spring clock change | Autumn clock change |
 | --- | ---: | ---: | ---: |
 | 15 minutes | 96 | 92 | 100 |
+| 30 minutes | 48 | 46 | 50 |
 | 1 hour | 24 | 23 | 25 |
 | 1 day | 1 | 1 | 1 |
 

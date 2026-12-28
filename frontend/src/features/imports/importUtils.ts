@@ -1,5 +1,6 @@
+import type { BatchFileOutcome } from '../../lib/api/metering'
 import type { TFunction } from 'i18next'
-import type { CsvDetectResult, ImportError, ImportPreviewResult, ImportTimestampTimezone } from '../../types/api'
+import type { CsvDetectResult, CsvFileUnits, CsvUnitHint, ImportError, ImportLog, ImportPreviewResult, ImportTimestampTimezone } from '../../types/api'
 
 export type CsvColumnMap = {
     meter_id: string
@@ -45,6 +46,7 @@ export type CsvFormatProfile = 'standard' | 'daily_15min'
 
 export const READING_INTERVALS = [
     { minutes: 15, resolution: '15min', label: 'pages.imports.wizard.intervalQuarterHour' },
+    { minutes: 30, resolution: '30min', label: 'pages.imports.wizard.intervalHalfHour' },
     { minutes: 60, resolution: 'hourly', label: 'pages.imports.wizard.intervalHourly' },
     { minutes: 1440, resolution: 'daily', label: 'pages.imports.wizard.intervalDaily' },
 ] as const
@@ -58,6 +60,7 @@ export function intervalRejection(errors?: ImportError[]) {
 }
 
 export function importErrorText(error: ImportError, t: TFunction, { showMeter = true } = {}) {
+    if (error.code?.startsWith('unit_')) return t(`pages.imports.units.${error.code}`, { defaultValue: error.error })
     if (!error.code?.startsWith('standard_interval_')) return error.error
     const direction = error.direction && t(error.direction === 'out' ? 'pages.imports.preview.directionOut' : 'pages.imports.preview.directionIn')
     const message = t(`pages.imports.intervalErrors.${error.code}`, { defaultValue: error.error })
@@ -67,7 +70,7 @@ export function importErrorText(error: ImportError, t: TFunction, { showMeter = 
 export type DetectionState =
     | { status: 'idle' }
     | { status: 'loading'; fileName: string; fileCount: number }
-    | { status: 'done'; fileName: string; fileCount: number; undetected: string[]; unsupportedIntervalMinutes?: number }
+    | { status: 'done'; fileName: string; fileCount: number; undetected: string[]; unsupportedIntervalMinutes?: number; unitHint?: CsvUnitHint }
     | { status: 'failed' }
 
 /**
@@ -127,6 +130,7 @@ type StampFile = { name: string; size: number; lastModified: number }
 
 export type PreviewStamp = {
     files: StampFile[]
+    fileUnits?: CsvFileUnits[]
     source: string
     zevId: string
     hasHeader: boolean
@@ -149,6 +153,27 @@ export type FilePreview = {
     fileName: string
     preview: ImportPreviewResult | null
     error: string | null
+    /** The upload may have committed before its response was lost. */
+    pendingReplay?: boolean
+}
+
+export type SelectedImportFile = {
+    id: number
+    file: File
+    units: CsvFileUnits
+    result?: FilePreview
+}
+
+/** Rejected files return HTTP 201 with a log, but must remain selected for retry. */
+export function isFailedBatchOutcome(outcome: BatchFileOutcome<ImportLog>): boolean {
+    if (outcome.value === null) return true
+    return !!outcome.value.csv_decision?.rejected || outcome.value.result_status === 'rejected' || !!intervalRejection(outcome.value.errors)
+}
+
+/** A gateway can lose the response even after an upstream commit. */
+export function mayHaveCommitted(error: unknown) {
+    const status = (error as { response?: { status?: number } })?.response?.status
+    return !status || status === 408 || status >= 500
 }
 
 export function hasMixedIntervals(previews: FilePreview[]) {

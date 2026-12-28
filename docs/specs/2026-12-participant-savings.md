@@ -112,7 +112,7 @@ A similar imported rate cannot establish which standard product applies.
    outside replay. Missing required prices make the comparison unavailable.
    Explicit zero prices count. Mark a month `incomplete` if any selected
    day lacks an assigned consumption meter or has fewer readings than
-   expected across personal and shared meters. Count daily, hourly or
+   expected across personal and shared meters. Count daily, hourly, half-hour or
    quarter-hour slots using the actual length of each Swiss day.
 2. For `more_local` increase hypothetical production at each interval by
    community demand × extra points / 100. The shared allocation split caps

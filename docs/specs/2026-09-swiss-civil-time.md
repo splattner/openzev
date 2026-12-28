@@ -292,14 +292,16 @@ Rules 3–4 only arise when `timestamp_timezone = Europe/Zurich`.
    error in preview and upload. A daily total occupies slot zero in either
    zone. Extra populated cells in the selected interval block reject the row.
 2. A row with all blank interval values is rejected. `UTC` rows and intervals
-   that do not tile the day skip fitting. For Zurich, `L` is the day's slot
-   count (92, 96 or 100 for 15-minute data), and `n` is the number of interval
+   that do not tile the day skip fitting. A populated slot starting at or after the next midnight rejects the file in either zone. For Zurich, `L` is the day's slot
+   count (92, 96 or 100 for 15-minute data and 46, 48 or 50 for 30-minute data), and `n` is the number of interval
    columns read.
    - Read `values_count` columns from `energy_start`. A mapped metadata
      column or a recognized trailing total heading inside that selection
      reports an error. The selected energy column of a daily-total profile
      can itself have a total heading. Check consecutive start or end
-     headings from midnight in the declared zone and reject unexpected
+     headings from midnight in the declared zone. For a clock range,
+     verify its start and end against consecutive interval boundaries in
+     that zone, including across clock changes. Reject unexpected
      numeric columns in each file (metering import spec §4.3.1). Without clock headings, a 23-, 46- or 92-value
      spring-day row needs an explicit interval.
    - A Swiss fall-back profile configured for at least 24 hours needs `L`
@@ -586,10 +588,11 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 
 ### Backend — `metering/test_import_timezone.py`
 
-**`ImportTimezoneTests`** (31 tests): `test_csv_offsetless_default_is_zurich`,
+**`ImportTimezoneTests`** (33 tests): `test_csv_offsetless_default_is_zurich`,
 `test_csv_utc_option_keeps_legacy_behaviour`,
 `test_csv_offset_ignores_timezone_setting`,
 `test_csv_autumn_hour_imports_both_occurrences`,
+`test_signed_autumn_hour_can_change_direction_between_occurrences`,
 `test_csv_autumn_hour_is_per_direction`,
 `test_preview_csv_autumn_hour_distinguishes_both_occurrences`,
 `test_csv_spring_hour_zero_rows_skipped_with_warning`,
@@ -610,6 +613,7 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 `test_headerless_fall_back_accepts_an_explicit_full_count`,
 `test_fall_back_rejects_invalid_clock_sequences_with_either_count`,
 `test_fall_back_accepts_interval_end_headings`,
+`test_half_hour_ranges_follow_both_swiss_clock_changes`,
 `test_fall_back_rejects_short_full_count_when_total_names_the_next_column`,
 `test_fall_back_requires_declared_total_field_to_keep_its_position`,
 `test_ordinary_day_rejects_configured_block_overlapping_metadata`,

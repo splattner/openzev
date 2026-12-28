@@ -124,7 +124,7 @@ its dates with membership validity. Select interval starts from local
 midnight through, exclusively, midnight after the final day in Europe/Zurich.
 Use UTC timestamps in the CSV, retaining both repeated autumn hours. Fail on
 overlap with any other assignment, invalid direction or resolution, a daily
-start outside local midnight, or a 15-minute or hourly interval crossing the
+start outside local midnight, or a 15-minute, 30-minute or hourly interval crossing the
 upper bound. Exclude gaps and raw community-wide readings.
 
 Exclude party notes, actors, logins, tokens, issuer data, audit payloads,

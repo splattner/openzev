@@ -3,8 +3,8 @@
 ## Grundprinzip: Faire Aufteilung
 
 openZEV teilt den verfügbaren Solarstrom proportional zum Verbrauch jedes Teilnehmers im selben
-Messintervall auf. Das Netz liefert den Rest. Ein Intervall kann 15 Minuten, eine Stunde oder ein
-Tag sein.
+Messintervall auf. Das Netz liefert den Rest. Ein Intervall kann 15 Minuten, 30 Minuten, eine Stunde
+oder ein Tag sein.
 
 ![Energiebilanz: Wie Solar- und Netzstrom zu den Teilnehmern gelangt](../screenshots/02c-energy-balance.png)
 
@@ -276,9 +276,9 @@ Prüfen Sie die Abrechnungsperiode und vergleichen Sie dann Messwerte und Tarife
 ## Warum zeitstempelgenaue Aufteilung?
 
 Zwei Haushalte können im Monat gleich viel verbrauchen und unterschiedlich viel zahlen. Mit
-Viertelstunden- oder Stundenmesswerten versorgt mittags erzeugter Solarstrom Geräte, die dann
-laufen. Nach Sonnenuntergang kann er den Verbrauch nicht decken. Tagesmesswerte fassen den ganzen
-Tag zusammen, sodass selbst Abendverbrauch einen Anteil der Mittagsproduktion erhält.
+Viertelstunden-, Halbstunden- oder Stundenmesswerten versorgt mittags erzeugter Solarstrom Geräte,
+die dann laufen. Nach Sonnenuntergang kann er den Verbrauch nicht decken. Tagesmesswerte fassen den
+ganzen Tag zusammen, sodass selbst Abendverbrauch einen Anteil der Mittagsproduktion erhält.
 
 ## Sonderfälle
 

@@ -15,6 +15,7 @@ from datetime import date, datetime
 from decimal import InvalidOperation
 from itertools import pairwise
 
+from .csv_units import clock_label, header_unit, is_unit_symbol, source_decimal
 from .csv_importer import (
     INTERVAL_RESOLUTIONS,
     DEFAULT_TIMESTAMP_TIMEZONE,
@@ -22,7 +23,6 @@ from .csv_importer import (
     _TIME_LABEL_RE,
     _check_timestamp_format,
     _is_missing,
-    _parse_decimal,
     _read_table,
 )
 
@@ -44,9 +44,12 @@ _ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 # Header labels, matched case-insensitively. Hints only rank candidates that
 # the cell contents already allow, so a misleading label cannot pick a column
 # of the wrong kind.
-_METER_HINT = re.compile(r"meter|z[äa]e?hl|mess?punkt|metering|\bmp\b|\bpod\b|\bean\b")
+_METER_HINT = re.compile(
+    r"(?<![a-z])(?:meter(?:ing(?:[ _-]?point)?)?|z[äa]e?hl(?:er|punkt)|mess?punkt|\bmp\b|\bpod\b|\bean\b)"
+    r"(?:[ _-]?(?:id|nr\.?|nummer|number|code))?(?![a-z])"
+)
 _TIMESTAMP_HINT = re.compile(r"time|date|datum|zeit|stamp|\btag\b|\bday\b")
-_ENERGY_HINT = re.compile(r"kwh|energy|energie|wert|value|verbrauch|menge|consum|reading")
+_ENERGY_HINT = re.compile(r"energy|energie|wert|value|verbrauch|menge|consum|reading")
 
 # Timestamp formats tried against the sampled cells, most specific first.
 # ISO-8601 is not listed: the importer's default parser reads it, so it is
@@ -95,7 +98,7 @@ def _kind(cell):
     if match is not None and text.count(".") >= 2:
         return "direction"
     try:
-        _parse_decimal(cell)
+        source_decimal(cell)
     except (InvalidOperation, ValueError, TypeError, OverflowError):
         return "text"
     return "number"
@@ -220,7 +223,7 @@ def _reference(table_labels, position, has_header):
 
 def _clock_interval_minutes(labels):
     """Use the prevailing clock step so a single DST jump cannot set the interval."""
-    minutes = [int(label[1]) * 60 + int(label[2]) if label else None for label in labels]
+    minutes = [int(label["hour"]) * 60 + int(label["minute"]) if label else None for label in labels]
     steps = Counter(b - a for a, b in pairwise(minutes) if a is not None and b is not None and b > a)
     return steps.most_common(1)[0][0] if steps else None
 
@@ -258,14 +261,22 @@ def detect_csv_settings(file):
         if i != date_position and i != direction_position
         and (k == "text" or (k == "number" and all(_is_integer_text(row[i]) for row in data if not _is_missing(row[i]))))
     ]
-    # Text ids first: an all-digit column is a meter id only when nothing else fits.
-    text_candidates = [i for i in meter_candidates if kinds[i] == "text"]
-    meter_position = _pick(text_candidates or meter_candidates, _METER_HINT, lowered_labels)
+    # An integer reading can look like an ID. Only give numeric columns
+    # priority for an ID heading, never e.g. "Metered energy [kWh]".
+    def meter_rank(i):
+        numeric = kinds[i] == "number"
+        unit = not numeric and any(is_unit_symbol(row[i]) for row in data)
+        match = _METER_HINT.fullmatch if numeric else _METER_HINT.search
+        hinted = bool(labels and match(lowered_labels[i]))
+        generic_id = bool(labels and lowered_labels[i] == "id")
+        return unit, not hinted, not generic_id, numeric
+
+    meter_position = min(meter_candidates, key=meter_rank, default=None)
 
     taken = {date_position, direction_position, meter_position}
     number_positions = [i for i, k in enumerate(kinds) if k == "number" and i not in taken]
     time_labels = [
-        i for i, label in enumerate(labels) if _TIME_LABEL_RE.fullmatch(label) and i not in taken
+        i for i, label in enumerate(labels) if _TIME_LABEL_RE.fullmatch(clock_label(label)) and i not in taken
     ]
 
     profile, energy_position, energy_start_position = "standard", None, None
@@ -292,11 +303,18 @@ def detect_csv_settings(file):
         energy_start_position = daily_block[0]
         values_count = len(daily_block)
         if len(time_labels) >= MIN_DAILY_VALUES:
-            interval_minutes = _clock_interval_minutes([_TIME_LABEL_RE.fullmatch(labels[i]) for i in daily_block])
+            interval_minutes = _clock_interval_minutes([_TIME_LABEL_RE.fullmatch(clock_label(labels[i])) for i in daily_block])
         else:
             interval_minutes = 1440 // values_count if 1440 % values_count == 0 else None
-    else:
-        energy_position = _pick(number_positions, _ENERGY_HINT, lowered_labels)
+    elif number_positions:
+        energy_position = number_positions[0]
+        if labels:
+            # German KW can mean Kalenderwoche. Prefer a named quantity.
+            for i in sorted(number_positions, key=lambda pos: labels[pos].strip() == "KW"):
+                evidence = header_unit([labels[i]])
+                if evidence in ("kw", "kwh") or (not evidence and _ENERGY_HINT.search(lowered_labels[i])):
+                    energy_position = i
+                    break
 
     timestamp_format, format_known = (
         _detect_timestamp_format([row[date_position] for row in data]) if date_position is not None else ("", True)
@@ -334,15 +352,17 @@ def detect_csv_settings(file):
         },
         undetected=undetected,
         unsupported_interval_minutes=unsupported_interval,
+        unit_hint=header_unit([labels[i] for i in (daily_block or [energy_position]) if i is not None and labels]),
         detected=not [key for key in undetected if key not in {"timestamp_format", "interval_minutes"}],
     )
 
 
 def _result(delimiter, *, has_header=True, format_profile="standard", timestamp_format="",
             interval_minutes=None, values_count=96, column_map=None, undetected=(), detected=True,
-            unsupported_interval_minutes=None):
+            unsupported_interval_minutes=None, unit_hint=None):
     return {
         "detected": detected,
+        "unit_hint": unit_hint,
         "undetected": list(undetected),
         **({"unsupported_interval_minutes": unsupported_interval_minutes} if unsupported_interval_minutes is not None else {}),
         "settings": {

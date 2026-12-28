@@ -618,6 +618,10 @@ envelope wraps the finished ZIP, so the manifest inside cannot learn it afterwar
 The manifest is written last so `counts` and `members` are what was actually
 produced.
 
+The import log preserves CSV and Excel unit decisions. The temporary
+`metering.CsvConfirmation` retry receipts stay on the original instance
+and are excluded from archives. Load a new preview after a restore.
+
 **Excluded by design** (`EXCLUDED_MODELS`, each with a reason): the short-lived
 `EmailVerificationToken`, `MagicLinkToken`, `OAuthState`, `OAuthExchangeCode`;
 `tariffs.PriceFeedToken` (a restore must not reactivate a revoked [price feed](2026-12-price-feed.md) credential);

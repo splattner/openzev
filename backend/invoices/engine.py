@@ -68,7 +68,7 @@ from tariffs.pricing import (
     price_at,
     with_input_vat,
 )
-from metering.models import MeterReading, ReadingDirection, ReadingResolution
+from metering.models import READING_DURATIONS, MeterReading, ReadingDirection, ReadingResolution
 from .band_labels import band_description, translations_for as band_translations_for
 from .document_parties import build_issuer, build_recipient
 from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant
@@ -620,12 +620,6 @@ def _dynamic_price_at(tariff, ts, series, rmp_series=None) -> Decimal:
     return price
 
 
-_READING_DURATIONS = {
-    ReadingResolution.FIFTEEN_MIN: timedelta(minutes=15),
-    ReadingResolution.HOURLY: timedelta(hours=1),
-}
-
-
 def _dynamic_price_for_reading(
     tariff: Tariff, ts: datetime, reading_resolution: str, series: DynamicSeries,
     rmp_series: DynamicSeries | None, billing_end: datetime,
@@ -633,7 +627,7 @@ def _dynamic_price_for_reading(
     if tariff.feed_in_pricing_mode == FeedInPricingMode.STATUTORY_PREMIUM:
         return _dynamic_price_at(tariff, ts, series, rmp_series)
 
-    duration = _READING_DURATIONS.get(reading_resolution)
+    duration = READING_DURATIONS.get(reading_resolution)
     if duration is not None:
         end = ts + duration  # UTC instants, including across a DST transition
     elif reading_resolution == ReadingResolution.DAILY:

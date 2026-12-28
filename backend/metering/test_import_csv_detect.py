@@ -194,12 +194,8 @@ class DetectCsvSettingsTests(TestCase):
         with self.subTest("import"):
             self.assertEqual(imported.status_code, 201, imported.data)
             self.assertEqual(imported.data["errors"], expected_errors)
-            self.assertEqual(imported.data["rows_imported"], 24)
-        with self.subTest("stored readings"):
-            readings = list(MeterReading.objects.order_by("timestamp"))
-            self.assertEqual(len(readings), 24)
-            self.assertEqual(sum(r.energy_kwh for r in readings), Decimal("24"))
-            self.assertEqual(readings[-1].timestamp, datetime(2026, 10, 24, 21, tzinfo=timezone.utc))
+            self.assertEqual(imported.data["rows_imported"], 0)
+            self.assertFalse(MeterReading.objects.exists())
 
     def test_hourly_fall_back_day_imports_labelled_intervals_before_the_total(self):
         times = ["00:00", "01:00", "02:00 CEST", "02:00 CET", *(f"{hour:02d}:00" for hour in range(3, 24))]
@@ -231,18 +227,18 @@ class DetectCsvSettingsTests(TestCase):
         self.assertEqual(settings["values_count"], 96)
         self.assertEqual(settings["interval_minutes"], 15)
 
-    def test_half_hour_profile_keeps_column_mapping_without_suggesting_an_interval(self):
+    def test_half_hour_profile_detects_interval(self):
         rows = _daily_rows(slots=48)
         labels = ";".join(f"{minutes // 60:02d}:{minutes % 60:02d}" for minutes in range(0, 1440, 30))
         for content in (rows, f"meter_id;date;{labels}\n{rows}"):
             with self.subTest(has_header=content != rows):
                 result = self.detect(content)
                 self.assertTrue(result["detected"])
-                self.assertEqual(result["undetected"], ["interval_minutes"])
-                self.assertEqual(result["unsupported_interval_minutes"], 30)
+                self.assertEqual(result["undetected"], [])
+                self.assertNotIn("unsupported_interval_minutes", result)
                 self.assertEqual(result["settings"]["format_profile"], "daily_15min")
                 self.assertEqual(result["settings"]["values_count"], 48)
-                self.assertIsNone(result["settings"]["interval_minutes"])
+                self.assertEqual(result["settings"]["interval_minutes"], 30)
 
     def test_spring_day_without_clock_headings_requires_an_interval(self):
         for slots in (23, 46, 92):
@@ -326,6 +322,38 @@ class DetectCsvSettingsTests(TestCase):
         settings = self.detect("meter;date;kwh\n12345;01.02.2026;1.5\n12345;02.02.2026;2.5\n")["settings"]
         self.assertEqual(settings["column_map"]["meter_id"], "meter")
         self.assertEqual(settings["column_map"]["energy_kwh"], "kwh")
+
+    def test_unit_metadata_cannot_displace_long_numeric_meter_ids(self):
+        for headings, expected in (("Zählpunkt;Datum;Wert;Einheit\n", "Zählpunkt"), ("", "0")):
+            with self.subTest(headings=headings):
+                result = self.detect(headings + "756123456789;01.02.2026;4.5;kWh\n")
+                self.assertEqual(result["settings"]["column_map"]["meter_id"], expected)
+        result = self.detect("Ort;Datum;Zählpunkt;Wert\nBern;01.02.2026;756123456789;4\n")
+        self.assertEqual(result["settings"]["column_map"]["meter_id"], "Zählpunkt")
+
+    def test_integer_measurement_cannot_claim_the_meter_heading(self):
+        for label in ("Metered energy [kWh]", "Zählerstand [kWh]", "Meter reading"):
+            with self.subTest(label=label):
+                result = self.detect(f"ID;Datum;{label}\nM1;01.02.2026;4\n")
+                columns = result["settings"]["column_map"]
+                self.assertEqual(columns["meter_id"], "ID")
+                self.assertEqual(columns["energy_kwh"], label)
+
+    def test_calendar_week_is_not_a_power_hint(self):
+        result = self.detect("Zaehlpunkt;Datum;KW;Verbrauch\nM1;01.02.2026;5;4\n")
+        self.assertEqual(result["settings"]["column_map"]["energy_kwh"], "Verbrauch")
+        self.assertIsNone(result["unit_hint"])
+
+    def test_meter_hint_requires_a_complete_word(self):
+        for name in ("Parameter", "Metered energy"):
+            result = self.detect(f"{name};ID;Datum;Verbrauch\nNorth;M1;01.02.2026;4\n")
+            self.assertEqual(result["settings"]["column_map"]["meter_id"], "ID")
+
+    def test_floor_and_price_columns_are_not_energy_hints(self):
+        for label in ("Stockwerk", "Price [CHF/kWh]", "Rate [kW/min]"):
+            with self.subTest(label=label):
+                result = self.detect(f"Zähler;{label};Zeitstempel;Wert\nM1;2;2026-01-01;4\n")
+                self.assertEqual(result["settings"]["column_map"]["energy_kwh"], "Wert")
 
     def test_unrecognised_date_format_is_reported_and_left_to_auto_detect(self):
         result = self.detect("meter_id,timestamp,energy_kwh\nM1,2026.02.01,1.5\nM1,2026.02.02,2.5\n")

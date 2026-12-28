@@ -182,7 +182,7 @@ export interface HourRow {
 
 /**
  * Pivot one direction's readings into hour rows by Swiss hour (see buildHourGrid):
- * four quarter-hour columns when any of the direction's readings is 15-minute
+ * two columns for aligned half-hours, four when any reading is 15-minute
  * or off the full hour, otherwise one (hourly or daily data). A missing
  * quarter-hour is an empty cell, not a missing column.
  */
@@ -194,7 +194,10 @@ export function buildHourTable(
     const quarterHourly =
         readings.some((r) => r.direction === direction && r.resolution === '15min') ||
         grid.slice(1).some((slot) => slot.some((cell) => cell.readings.length > 0))
-    const used = quarterHourly ? [0, 1, 2, 3] : [0]
+    const halfHourly = readings.some((r) => r.direction === direction && r.resolution === '30min') &&
+        !readings.some((r) => r.direction === direction && r.resolution === '15min') &&
+        [1, 3].every((slot) => grid[slot].every((cell) => cell.total === null))
+    const used = halfHourly ? [0, 2] : quarterHourly ? [0, 1, 2, 3] : [0]
     const rows = HOURS.map((hour) => {
         const cells = used.map((slot) => grid[slot][hour])
         const filled = cells.filter((cell) => cell.total !== null)

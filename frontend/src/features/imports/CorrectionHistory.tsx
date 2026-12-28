@@ -8,6 +8,7 @@ import { fetchImportLog } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatMeteringTimestamp } from '../../lib/meteringLabels'
 import type { ImportLog, SdatReadingChange } from '../../types/api'
+import { CsvDecisions } from './CsvUnits'
 import { READING_INTERVALS } from './importUtils'
 
 // Client-side pagination bounds rendering, not storage or transfer.
@@ -18,7 +19,7 @@ function intervalOnly(change: SdatReadingChange) {
         && change.old_energy === change.new_energy
 }
 
-// List responses omit reading_changes; load retained events from detail.
+// List responses omit reading changes and CSV unit decisions. Load both from detail.
 export function CorrectionHistory({ log, focusOnLoad, period }: {
     log: ImportLog
     focusOnLoad?: boolean
@@ -122,6 +123,9 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
                     <p className="muted correction-history-note">
                         {t('pages.imports.protocol.correctionsRetained', { count: changes.length })}
                     </p>
+                    {!!detail?.csv_decision?.series?.length && (
+                        <CsvDecisions series={detail.csv_decision.series} minutes={detail.csv_decision.interval_minutes} />
+                    )}
                     {metadataOnly && <p className="muted">{t('pages.imports.protocol.correctionsMetadataOnly')}</p>}
                     {changes.length === 0 ? (
                         <p className="muted">
