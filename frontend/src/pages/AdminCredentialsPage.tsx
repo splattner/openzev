@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { useTranslation } from 'react-i18next'
+import { IssueText } from '../components/IssueText'
 import { Badge } from '../components/Badge'
 import { fetchUsers } from '../lib/api/auth'
 import { fetchAllCredentials, revokeCredential } from '../lib/api/credentials'
@@ -217,7 +218,10 @@ export function AdminCredentialsPage({ embedded = false }: { embedded?: boolean 
                                     const state = credentialState(credential)
                                     return (
                                         <tr key={`${credential.kind}:${credential.id}`}>
-                                            <td>{credential.name}</td>
+                                            <td>
+                                                {credential.name}
+                                                {credential.requires_mfa_rotation && <div><IssueText tone="warning">{t('account.tokens.rotateMfa')}</IssueText></div>}
+                                            </td>
                                             <td style={{ whiteSpace: 'nowrap' }}>
                                                 {t(`account.tokens.kind.${credential.kind}`)}
                                                 <small className="muted" style={{ display: 'block' }}>

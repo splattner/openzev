@@ -10,10 +10,12 @@ from django.core.management import call_command
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.api_keys import touch_last_used
 from accounts.jwt_utils import make_jwt_for_user
 from accounts.models import FeatureFlag
 from analytics.authentication import AnalyticsTokenThrottle
 from analytics.models import AnalyticsToken
+from analytics.serializers import SeriesQuerySerializer
 from analytics.testing import DAY, Community, enable_tokens
 from audit.models import AuditEvent
 from testing.factories import AdminFactory
@@ -166,6 +168,59 @@ def test_verified_analytics_credentials_are_revoked_by_reset(community, settings
     assert admin.delete(f"/api/v1/auth/users/{community.manager.pk}/mfa/").status_code == 200
     assert series(token, group_by="zev").status_code == 401
     assert AuditEvent.objects.get(action_type="auth.mfa.reset").metadata_json["analytics_tokens_revoked"] == 1
+
+
+def test_reset_while_recording_token_usage_stops_the_read(community, settings):
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
+    manager = bearer(make_jwt_for_user(community.manager, mfa_verified=True)["access"])
+    response = manager.post(TOKENS, {"name": "Metering", "zev": str(community.zev.pk)}, format="json")
+    token = bearer(response.json()["token"])
+    admin = bearer(make_jwt_for_user(AdminFactory(), mfa_verified=True)["access"])
+
+    def reset_then_touch(credential):
+        assert admin.delete(f"/api/v1/auth/users/{community.manager.pk}/mfa/").status_code == 200
+        return touch_last_used(credential)
+
+    with (
+        mock.patch("analytics.authentication.touch_last_used", side_effect=reset_then_touch) as touch,
+        mock.patch("analytics.views.build_series") as build,
+    ):
+        assert series(token, group_by="zev").status_code == 401
+        touch.assert_called_once()
+        build.assert_not_called()
+
+
+def test_reopened_community_requires_proof_at_visibility_check(community, settings):
+    secret = create(community.manager, community).json()["token"]
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
+    community.zev.disabled_at = timezone.now()
+    community.zev.save(update_fields=["disabled_at"])
+    validate = SeriesQuerySerializer.is_valid
+
+    def reopen(serializer, **kwargs):
+        community.zev.disabled_at = None
+        community.zev.save(update_fields=["disabled_at"])
+        return validate(serializer, **kwargs)
+
+    with mock.patch.object(SeriesQuerySerializer, "is_valid", reopen):
+        assert series(bearer(secret), group_by="zev").status_code == 401
+
+
+def test_own_participation_ending_before_visibility_requires_management_proof(community, settings):
+    secret = create(community.alice_user, community, participant=str(community.alice.pk)).json()["token"]
+    ZevAccessGrant.objects.create(
+        zev=community.zev, user=community.alice_user, role=ZevAccessRole.MANAGER, valid_from=DAY.replace(month=1, day=1),
+    )
+    settings.PRIVILEGED_MFA_ENFORCE_AT = None
+    validate = SeriesQuerySerializer.is_valid
+
+    def end_participation(serializer, **kwargs):
+        community.alice.valid_to = DAY.replace(month=3, day=1)
+        community.alice.save(update_fields=["valid_to"])
+        return validate(serializer, **kwargs)
+
+    with mock.patch.object(SeriesQuerySerializer, "is_valid", end_participation):
+        assert series(bearer(secret), group_by="participant").status_code == 401
 
 
 def test_zev_token_reads_the_series_without_naming_the_zev(community):

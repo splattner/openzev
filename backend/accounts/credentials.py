@@ -46,11 +46,16 @@ def _owner(user) -> dict:
 
 def _api_key_rows(users=None):
     from .models import ApiKey
+    from .privileged_mfa import privileged
 
     keys = ApiKey.objects.select_related("user")
     if users is not None:
         keys = keys.filter(user=users)
+    privileged_owners = {}
     for key in keys:
+        unverified = key.is_active and key.user.is_active and not key.issued_with_mfa
+        if unverified and key.user_id not in privileged_owners:
+            privileged_owners[key.user_id] = privileged(key.user)
         yield key.user, {
             "kind": "api_key",
             "id": str(key.pk),
@@ -64,6 +69,7 @@ def _api_key_rows(users=None):
             "last_used_at": key.last_used_at,
             "revoked_at": key.revoked_at,
             "status": _status(key.expires_at, key.revoked_at),
+            "requires_mfa_rotation": unverified and privileged_owners[key.user_id],
             "actions": ["revoke"],
             "manage_url": None,
         }
@@ -72,6 +78,7 @@ def _api_key_rows(users=None):
 def _analytics_rows(users=None):
     from analytics.authentication import tokens_enabled
     from analytics.models import TOKEN_NAMESPACE, AnalyticsToken
+    from analytics.scope import TokenAccess, token_access
 
     if not tokens_enabled():
         return
@@ -80,7 +87,12 @@ def _analytics_rows(users=None):
         tokens = tokens.filter(created_by=users)
     for token in tokens:
         scope = _scope(zev=token.zev, participant=token.participant)
-        yield _read_token_row(token, TOKEN_NAMESPACE, "analytics", scope)
+        owner, row = _read_token_row(token, TOKEN_NAMESPACE, "analytics", scope)
+        row["requires_mfa_rotation"] = (
+            token.is_active and owner.is_active and not token.issued_with_mfa
+            and token_access(token, token.zev) is TokenAccess.PRIVILEGED
+        )
+        yield owner, row
 
 
 def _price_feed_rows(users=None):

@@ -392,15 +392,16 @@ class ApiKeyAuthentication(BaseAuthentication):
         except UnicodeError:
             raise exceptions.AuthenticationFailed("Invalid Api-Key header encoding.")
 
+        return self._authenticate_key(request, raw_key)
+
+    def _authenticate_key(self, request, raw_key):
         api_key = self._resolve_key(raw_key)
-        user = api_key.user
-
-        if not user.is_active:
-            raise exceptions.AuthenticationFailed("User inactive or deleted.")
-
         self._enforce_scope(request, api_key)
-        touch_last_used(api_key)
-        return user, api_key
+        if touch_last_used(api_key):
+            # The write may have waited for a reset or a grant change.
+            api_key = self._resolve_key(raw_key)
+            self._enforce_scope(request, api_key)
+        return api_key.user, api_key
 
     def authenticate_header(self, request):
         # Drives the WWW-Authenticate header, which is what makes DRF answer
@@ -428,15 +429,7 @@ class ApiKeyAuthentication(BaseAuthentication):
 
         if not verify_secret(secret, api_key.hashed_key):
             raise invalid
-        # Shared with MCP, which has its own authenticate() implementation.
-        if not api_key.is_active or api_key.user.must_change_password:
-            raise invalid
-
-        # Shared by REST and MCP. Pre-cutover or single-factor keys cannot
-        # inherit newly effective grants, even after their owner enrols.
-        if privileged_mfa.enforcing() and privileged_mfa.privileged(api_key.user):
-            if not api_key.issued_with_mfa or api_key.user.must_change_password:
-                raise invalid
+        privileged_mfa.check_key_access(api_key, api_key.user)
         privileged_mfa.remember_write_proof(api_key.user, api_key)
         return api_key
 

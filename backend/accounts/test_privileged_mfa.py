@@ -29,6 +29,7 @@ from zev.parties import assign_role
 from zev.services import ensure_participant_account, issue_invitation
 
 from . import mfa, privileged_mfa
+from .api_keys import touch_last_used
 from .cookies import ACCESS_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE, REFRESH_COOKIE
 from .jwt_utils import MFA_SETUP_CLAIM, MFA_VERIFIED_CLAIM, make_jwt_for_user
 from .models import (
@@ -69,6 +70,11 @@ class PrivilegedMfaTests(TestCase):
         self.admin = make_user("secure_admin", UserRole.ADMIN)
         self.client = APIClient()
 
+    def sign_in_verified_admin(self):
+        self.assertEqual(login(self.client, self.admin).status_code, 200)
+        codes = enrol(self.client)
+        self.assertEqual(finish(self.client, login(self.client, self.admin), codes[0]).status_code, 200)
+
     def assert_gated(self, response):
         self.assertEqual(response.status_code, 403, response.content)
         self.assertEqual(response.data["code"], "privileged_mfa_required")
@@ -76,6 +82,7 @@ class PrivilegedMfaTests(TestCase):
     def test_password_bootstrap_and_recovery_require_a_new_session(self):
         login(self.client, self.admin)
         self.assertEqual(self.client.get(ME).data["privileged_mfa"], "enrol")
+        self.assertEqual(self.client.head(ME).status_code, 200)
         self.assert_gated(self.client.get(USERS))
         self.assert_gated(self.client.post(KEYS, {"name": "early"}))
         self.assert_gated(self.client.patch(BASE + "app-settings/", {"mfa_required": False}, format="json"))
@@ -153,7 +160,9 @@ class PrivilegedMfaTests(TestCase):
                     ZevAccessGrant.objects.create(user=user, zev=zev, role="viewer")
                 client = APIClient()
                 self.assertEqual(client.post(BASE + "verify-email/", {"token": token.token}).status_code, 200)
-                self.assertTrue(client.get(ME).data["must_change_password"])
+                profile = client.get(ME).data
+                self.assertTrue(profile["must_change_password"])
+                self.assertEqual(profile["privileged_mfa"], "password")
                 self.assert_gated(client.post(TOTP))
                 changed = client.post(ME + "set-initial-password/", {"new_password": PASSWORD}, format="json")
                 self.assertEqual(changed.status_code, 200, changed.content)
@@ -190,6 +199,18 @@ class PrivilegedMfaTests(TestCase):
                 login(client, user, PASSWORD)
                 self.assertEqual(client.get(ME).data["privileged_mfa"], "enrol")
                 self.assert_gated(client.get(INVOICES))
+
+    def test_a_passwordless_account_must_keep_a_way_to_start_sign_in(self):
+        user = make_user("passwordless")
+        login(self.client, user)
+        key = SoftAuthenticator()
+        self.assertEqual(register_passkey(self.client, key).status_code, 201)
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
+        self.assertEqual(sign_in_with(self.client, key).status_code, 200)
+        url = ME + f"passkeys/{user.webauthn_credentials.get().pk}/"
+        self.assertEqual(self.client.delete(url).data["code"], "passkey_last_sign_in")
+        self.assertTrue(user.webauthn_credentials.exists())
 
     def test_removing_an_optional_final_factor_ends_sessions_and_revokes_verified_keys(self):
         for last in ("totp", "passkey"):
@@ -231,6 +252,25 @@ class PrivilegedMfaTests(TestCase):
         self.assertIs(AccessToken(self.client.cookies[ACCESS_COOKIE].value)[MFA_VERIFIED_CLAIM], True)
         self.assertEqual(self.client.get(USERS).status_code, 200)
         self.assertEqual(self.client.delete(ME + f"passkeys/{self.admin.webauthn_credentials.get().pk}/").status_code, 409)
+
+    def test_revocation_during_last_use_stops_rest_and_mcp_keys(self):
+        FeatureFlag.objects.update_or_create(name=FeatureFlag.MCP_SERVER_ENABLED, defaults={"enabled": True})
+        self.sign_in_verified_admin()
+
+        def revoke_then_touch(key):
+            counts = privileged_mfa.revoke_verified_keys(self.admin)
+            self.assertEqual(counts["verified_keys_revoked"], 1)
+            return touch_last_used(key)
+
+        for scheme in ("Api-Key", "Bearer"):
+            with self.subTest(scheme=scheme):
+                raw = self.client.post(KEYS, {"name": scheme}, format="json").data["key"]
+                script = APIClient()
+                script.credentials(HTTP_AUTHORIZATION=f"{scheme} {raw}")
+                with patch("accounts.authentication.touch_last_used", side_effect=revoke_then_touch) as touch:
+                    response = script.get(ME) if scheme == "Api-Key" else script.post("/api/v1/mcp/", {}, format="json")
+                    touch.assert_called_once()
+                    self.assertEqual(response.status_code, 401)
 
     def test_session_and_key_do_not_inherit_an_activated_grant(self):
         FeatureFlag.objects.update_or_create(name=FeatureFlag.MCP_SERVER_ENABLED, defaults={"enabled": True})
@@ -300,9 +340,9 @@ class PrivilegedMfaTests(TestCase):
         team = Team.objects.create(name="Before")
         reload_actor = access.refresh_write_access
 
-        def after_cutover(actor):
+        def after_cutover(actor, zev=None):
             with self.settings(PRIVILEGED_MFA_ENFORCE_AT=None):
-                reload_actor(actor)
+                reload_actor(actor, zev)
 
         with self.settings(PRIVILEGED_MFA_ENFORCE_AT=timezone.now() + timedelta(hours=1)):
             login(self.client, self.admin)
@@ -315,20 +355,42 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(event.status, AuditEventStatus.DENIED)
         self.assertEqual(event.metadata_json["url_name"], "team-detail")
 
-    def test_reset_during_export_lock_wait_blocks_both_credentials_even_before_cutover(self):
-        login(self.client, self.admin)
-        codes = enrol(self.client)
-        finish(self.client, login(self.client, self.admin), codes[0])
-        raw = self.client.post(KEYS, {"name": "verified"}, format="json").data["key"]
-        script = APIClient()
-        script.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
+    def export_job(self):
         participant = ParticipantFactory()
-        job = ExportJob.objects.create(
+        return ExportJob.objects.create(
             requester=self.admin, zev=participant.zev, participant=participant,
             params={"participant_id": str(participant.pk)}, export_type=ExportType.PARTICIPANT_DATA,
             status=ExportJobStatus.COMPLETED, result_file="exports/example.zip",
             file_expires_at=timezone.now() + timedelta(days=1),
         )
+
+    def test_unverified_key_crossing_cutover_during_download_returns_401(self):
+        job = self.export_job()
+        _, raw = create_api_key(self.admin)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
+        reload_actor = access.refresh_write_access
+
+        def after_cutover(actor, zev=None):
+            with self.settings(PRIVILEGED_MFA_ENFORCE_AT=None):
+                reload_actor(actor, zev)
+
+        with (
+            self.settings(PRIVILEGED_MFA_ENFORCE_AT=timezone.now() + timedelta(hours=1)),
+            patch("zev.access.refresh_write_access", side_effect=after_cutover) as refresh,
+            patch("django.db.models.fields.files.FieldFile.open") as opened,
+        ):
+            response = self.client.get(f"/api/v1/exports/jobs/{job.pk}/download/")
+            refresh.assert_called_once()
+            self.assertEqual(response.status_code, 401)
+            self.assertFalse(AuditEvent.objects.filter(action_type="auth.mfa.privileged_required").exists())
+            opened.assert_not_called()
+
+    def test_reset_during_export_lock_wait_blocks_both_credentials_even_before_cutover(self):
+        self.sign_in_verified_admin()
+        raw = self.client.post(KEYS, {"name": "verified"}, format="json").data["key"]
+        script = APIClient()
+        script.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
+        job = self.export_job()
 
         def reset_during_wait(zev_id, participant_id):
             # The rejected download rolls back this simulated reset, so each
@@ -352,6 +414,12 @@ class PrivilegedMfaTests(TestCase):
                     self.assertFalse(AuditEvent.objects.filter(action_type="auth.mfa.privileged_required").exists())
                     opened.assert_not_called()
                     self.assertFalse(AuditEvent.objects.filter(action_type="participant_data_export.downloaded").exists())
+
+    def test_unavailable_audit_sink_preserves_the_coded_denial(self):
+        login(self.client, self.admin)
+        with patch("audit.services.record_audit_event", side_effect=RuntimeError) as record:
+            self.assert_gated(self.client.get(USERS))
+            record.assert_called_once()
 
     def test_factor_write_refused_under_the_lock_keeps_one_audit_event(self):
         from .session_revocation import lock_current_session
@@ -386,9 +454,7 @@ class PrivilegedMfaTests(TestCase):
             privileged_mfa_cutover("2030-01-01")
 
     def test_emergency_reset_is_audited_and_retires_assurance(self):
-        login(self.client, self.admin)
-        codes = enrol(self.client)
-        finish(self.client, login(self.client, self.admin), codes[0])
+        self.sign_in_verified_admin()
         raw = self.client.post(KEYS, {"name": "verified"}, format="json").data["key"]
         script = APIClient()
         script.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
@@ -454,9 +520,7 @@ class PrivilegedMfaTests(TestCase):
 
     def test_expired_access_then_rejected_impersonation_refresh_clears_the_browser(self):
         target = make_user("target")
-        login(self.client, self.admin)
-        codes = enrol(self.client)
-        finish(self.client, login(self.client, self.admin), codes[0])
+        self.sign_in_verified_admin()
         self.assertEqual(self.client.post(USERS + f"{target.pk}/impersonate/").status_code, 200)
         revoke_sessions(self.admin)
         del self.client.cookies[ACCESS_COOKIE]
@@ -495,9 +559,7 @@ class PrivilegedMfaTests(TestCase):
         team = Team.objects.create(name="Team")
         TeamMembership.objects.create(team=team, user=target, role="admin")
         member = make_user("candidate")
-        login(self.client, self.admin)
-        codes = enrol(self.client)
-        finish(self.client, login(self.client, self.admin), codes[0])
+        self.sign_in_verified_admin()
         self.assertEqual(self.client.post(USERS + f"{target.pk}/impersonate/").status_code, 200)
         url = f"/api/v1/zev/teams/{team.pk}/members/"
         with patch("zev.views_teams._deliver", return_value=True):
@@ -530,9 +592,7 @@ class PrivilegedMfaTests(TestCase):
         self.assert_gated(self.client.get(USERS))
 
     def test_administrator_cannot_reset_own_factors(self):
-        login(self.client, self.admin)
-        codes = enrol(self.client)
-        finish(self.client, login(self.client, self.admin), codes[0])
+        self.sign_in_verified_admin()
         self.assertEqual(self.client.delete(USERS + f"{self.admin.pk}/mfa/").status_code, 400)
         self.assertTrue(mfa.has_any_factor(self.admin))
         self.assertEqual(self.client.get(USERS).status_code, 200)
@@ -542,9 +602,9 @@ class PrivilegedMfaTests(TestCase):
         url = USERS + f"{target.pk}/"
         reload_actor = access.refresh_write_access
 
-        def after_cutover(actor):
+        def after_cutover(actor, zev=None):
             with self.settings(PRIVILEGED_MFA_ENFORCE_AT=None):
-                reload_actor(actor)
+                reload_actor(actor, zev)
 
         with self.settings(PRIVILEGED_MFA_ENFORCE_AT=timezone.now() + timedelta(hours=1)):
             login(self.client, self.admin)
@@ -574,11 +634,9 @@ class PasskeyResetRaceTests(TransactionTestCase):
     @skipUnlessDBFeature("has_select_for_update")
     def test_rename_waiting_for_an_operator_reset_cannot_restore_a_credential(self):
         from concurrent.futures import ThreadPoolExecutor
-        from threading import Event
+        from django.db import transaction
 
-        from django.db import connections, transaction
-
-        from .session_revocation import lock_current_session
+        from testing.postgres import blocked_call
 
         admin = make_user("reset_admin", UserRole.ADMIN)
         client = APIClient()
@@ -587,26 +645,17 @@ class PasskeyResetRaceTests(TransactionTestCase):
         self.assertEqual(register_passkey(client, key).status_code, 201)
         self.assertEqual(sign_in_with(client, key).status_code, 200)
         url = ME + f"passkeys/{admin.webauthn_credentials.get().pk}/"
-        waiting = Event()
-
-        def wait_for_user(request):
-            waiting.set()
-            return lock_current_session(request)
 
         def rename():
-            try:
-                return client.patch(url, {"name": "Changed"}, format="json")
-            finally:
-                connections.close_all()
+            return client.patch(url, {"name": "Changed"}, format="json")
 
-        with ThreadPoolExecutor(1) as pool, patch("accounts.views_passkeys.lock_current_session", wait_for_user):
+        with ThreadPoolExecutor(1) as pool:
             with transaction.atomic():
                 User.objects.locked().get(pk=admin.pk)
-                future = pool.submit(rename)
-                self.assertTrue(waiting.wait(5))
+                future = blocked_call(pool, rename, User._meta.db_table)
                 with patch("accounts.management.commands.recover_password.getpass", return_value=PASSWORD):
                     call_command("recover_password", admin.username, "--reset-mfa", stdout=StringIO())
-            self.assertIn(future.result(timeout=10).status_code, (401, 403))
+            self.assertEqual(future.result(timeout=10).status_code, 401)
         self.assertFalse(admin.webauthn_credentials.exists())
 
 
@@ -637,11 +686,20 @@ class PrivilegedOAuthTests(OAuthTestCase):
         self.assertEqual(finish(self.client, challenge, codes[0]).status_code, 200)
         self.assertEqual(self.client.get(USERS).status_code, 200)
 
+    def test_provider_challenge_binds_password_state_before_spending_recovery(self):
+        self.exchange()
+        codes = enrol(self.client)
+        challenge = self.exchange(amr=["mfa"])
+        User.objects.filter(pk=self.user.pk).update(must_change_password=True)
+        self.assertEqual(finish(self.client, challenge, codes[0]).status_code, 400)
+        self.assertEqual(finish(self.client, self.exchange(amr=["mfa"]), codes[0]).status_code, 200)
+        self.assertEqual(self.client.get(ME).data["privileged_mfa"], "password")
+
     def test_link_callback_rechecks_assurance_after_cutover(self):
         self.start_state(user=self.user)
         with fake_provider_http({"access_token": "at"}, {"sub": "another"}):
             result = self.callback(code="c", state="state-token")
-        self.assertIn("oauth_error=session_revoked", result.url)
+        self.assertIn("oauth_error=privileged_mfa_required", result.url)
         self.assertFalse(SocialAccount.objects.filter(uid="another").exists())
 
     def test_provider_requirement_is_additive_to_local_totp(self):

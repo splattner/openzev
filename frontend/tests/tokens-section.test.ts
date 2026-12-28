@@ -128,6 +128,13 @@ describe('TokensSection list', () => {
         expect(container.textContent).toContain('ozv_aaaa…')
     })
 
+    it('flags only the credential that needs replacement after MFA sign-in', async () => {
+        respond([row({ requires_mfa_rotation: true }), analytics])
+        const { container } = await mount()
+        expect(container.querySelector('[data-testid="credential-api_key"]')!.textContent).toContain('account.tokens.rotateMfa')
+        expect(container.querySelector('[data-testid="credential-analytics"]')!.textContent).not.toContain('account.tokens.rotateMfa')
+    })
+
     it('marks a ZEV-held push token as operated by the community', async () => {
         respond([row({
             kind: 'energy_push', id: 's2', name: 'Common area', prefix: 'ozs_dddd', access: 'write_readings', held_by: 'zev',

@@ -295,10 +295,12 @@ An MFA reset or final factor removal revokes tokens issued with proof. A
 single-community restore revokes any such tokens restored from the archive.
 The preflight does not count inaccessible scopes (including disabled
 communities) for rotation. Their normal access denial remains 403.
-Per request
-`resolve_visibility` additionally requires (`403`): token's ZEV equals the requested one, the ZEV is
-not disabled, and `token_is_still_valid` (the creator could still create this token today), so a
-token never outlives its creator's access, nor a participant their record.
+When the throttled last-use update runs, authentication reloads the token and
+creator after the write in case it waited for revocation. `resolve_visibility`
+rejects another or disabled community with 403. It drops cached grants and
+uses `check_token_access` to decide scope and proof together. No access gives
+403. A privileged grant without valid issuance proof gives 401 after cutover,
+including when a community reopens or self-participation ends during the request.
 
 Reach: the token is listed only on `SeriesView`; every other endpoint answers `401` (its default
 authenticators do not know the scheme). Throttle: `AnalyticsTokenThrottle`, scope `analytics_token`,
@@ -356,7 +358,7 @@ known 10 kWh consumed / 6 kWh produced per interval; `enable_tokens`).
 | `test_series.py` | 49 | ZEV totals split local/grid/feed-in, community meter shared by weight, parity with `dashboard-summary` `participant_stats`, meter + holder grouping, filters, filters split only the meters they need but never hide an inconsistent reading of another meter, unassigned energy kept with `participant = null`, hourly and 15-minute Swiss buckets, explicit zero vs absent direction for manager and participant (2 cases), both autumn occurrences in one series across two groupings and two resolutions (4 cases), 23/25-hour CSV days (2 cases), sparse readings and missing contributors, scoped daily and mixed resolutions on both clock changes, complete and overlapping intervals, `bucket_start` for DST days, month, week, year, autumn hour (10 cases), CSV header/rows, span, reading and row limits, 422 on inconsistent readings, invalid parameters (6 cases), required `from`/`to`, unknown ZEV, empty range |
 | `test_policy.py` | 20 | threshold resolution (default, env, admin value over env, the floor for env and for a row written around the validators); the series follows the setting (default suppresses, lower shows, inclusive at *k*, managers never held back); admin read of value/default/floor, the default shown is the effective one, set and clear, refused values (6 cases), partial updates leave it alone, a participant cannot change it and does not see it, audit diff |
 | `test_scoping.py` | 17 | anonymous 401; manager own ZEV / other ZEV 403; admin any; viewer; stranger 403; participant own rows only; own meter named, shared meter not; foreign `participant` filter 403; shared meter not addressable; other-ZEV participant 403; ZEV totals suppressed below *k*, shown at *k*, never for managers; ended participant; disabled ZEV; manager-and-participant sees all |
-| `test_tokens.py` | 33 | MFA cutover, own participation and reset; create + secret once + hash only; impersonation creation is refused and audited, revocation stays available with attribution; audit without secret; participant/manager/viewer creation rules; foreign ZEV; participant of another ZEV; expiry in the past; tokens/keys cannot mint tokens; flag off hides endpoints; ZEV token reads without naming the ZEV; other ZEV 403; participant token narrowing (own, manager-made); reaches nothing else; garbage/foreign tokens 401; session still works; `last_used_at`; revoke (+audit); expired; flag off stops tokens; creator losing access; participant leaving; inactive creator; disabled ZEV; per-token throttle; list/revoke visibility (manager, participant, admin) |
+| `test_tokens.py` | 36 | MFA cutover, own participation, reset during last use and scope changes during reads; create + secret once + hash only; impersonation creation is refused and audited, revocation stays available with attribution; audit without secret; participant/manager/viewer creation rules; foreign ZEV; participant of another ZEV; expiry in the past; tokens/keys cannot mint tokens; flag off hides endpoints; ZEV token reads without naming the ZEV; other ZEV 403; participant token narrowing (own, manager-made); reaches nothing else; garbage/foreign tokens 401; session still works; `last_used_at`; revoke (+audit); expired; flag off stops tokens; creator losing access; participant leaving; inactive creator; disabled ZEV; per-token throttle; list/revoke visibility (manager, participant, admin) |
 
 Validation: `ruff check .`, `manage.py check`, `makemigrations --check`, full `pytest`.
 

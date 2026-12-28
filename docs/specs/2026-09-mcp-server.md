@@ -586,7 +586,9 @@ error (`denied` for 403, otherwise `failed`), never a successful empty or partia
 `ApiKeyAuthentication`: accepts keyword `Api-Key` or `Bearer` with an `ozv_` key; skips
 `check_api_key_scope` and the `read_only` method check for the MCP endpoint (rule 3 in §3);
 sets `audit_source = "mcp"` instead of `"api_key"`; `authenticate_header` returns
-`'Bearer realm="openzev-mcp"'`. It still records the key's use (`touch_last_used`).
+`'Bearer realm="openzev-mcp"'`. It shares `_authenticate_key` with REST. If
+`touch_last_used` attempts a write, authentication reloads the key and owner
+and rechecks authorization after that potential lock wait.
 
 ## 8. Audit
 

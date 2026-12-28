@@ -11,7 +11,6 @@ from __future__ import annotations
 from rest_framework import exceptions
 from rest_framework.authentication import get_authorization_header
 
-from accounts.api_keys import touch_last_used
 from accounts.authentication import ApiKeyAuthentication
 from audit.models import AuditEventSource
 
@@ -36,20 +35,12 @@ class McpApiKeyAuthentication(ApiKeyAuthentication):
         except UnicodeError:
             raise exceptions.AuthenticationFailed("Invalid Authorization header encoding.")
 
-        api_key = self._resolve_key(raw_key)
-        user = api_key.user
-
-        if not user.is_active:
-            raise exceptions.AuthenticationFailed("User inactive or deleted.")
-
-        self._mark_request(request, api_key)
-        touch_last_used(api_key)
-        return user, api_key
+        return self._authenticate_key(request, raw_key)
 
     def authenticate_header(self, request):
         return 'Bearer realm="openzev-mcp"'
 
-    def _mark_request(self, request, api_key) -> None:
+    def _enforce_scope(self, request, api_key) -> None:
         """Label the request as MCP traffic, skipping the base class's
         ``_enforce_scope`` (accounts allow-list + read-only-by-method check).
         """
