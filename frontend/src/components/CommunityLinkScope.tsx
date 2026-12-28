@@ -44,7 +44,7 @@ function ResolveNotification({ target }: { target: string | null }) {
         await Promise.resolve()
         if (!isActive() || !target) return null
         const user = await refreshUser()
-        if (!isActive() || !user.memberships?.some(m => m.zev === target && m.access === 'manager' && !m.zev_disabled)) return null
+        if (!isActive() || !user?.memberships?.some(m => m.zev === target && m.access === 'manager' && !m.zev_disabled)) return null
         const { data, isError } = await refetch()
         if (isError || !data) throw new Error('Community list unavailable')
         const community = data.find(zev => zev.id === target)

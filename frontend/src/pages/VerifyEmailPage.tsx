@@ -22,8 +22,9 @@ export function VerifyEmailPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const token = useLinkCredential().trim()
-    const { completeLinkSignIn, isLoading, user } = useAuth()
+    const { completeLinkSignIn, isLoading, user, sessionChanged } = useAuth()
     const exchange = useLinkExchange()
+    const [verifiedSession, setVerifiedSession] = useState<string>()
     const started = useRef(false)
 
     const [step, setStep] = useState<Step>('verifying')
@@ -33,18 +34,26 @@ export function VerifyEmailPage() {
     const [challenge, setChallenge] = useState<LinkChallenge | null>(null)
 
     const continueSignIn = useCallback((user: User) => {
-        if (user.must_change_password && user.privileged_mfa !== 'sign_in') setStep('set-password')
+        if (user.must_change_password && user.privileged_mfa !== 'sign_in') {
+            setVerifiedSession(user.session_context)
+            setStep('set-password')
+        }
         else navigate('/', { replace: true })
     }, [navigate])
 
     const loadProfile = useCallback(async (current: () => boolean) => {
         try {
             const profile = await completeLinkSignIn()
-            if (current() && profile) continueSignIn(profile)
+            if (!current()) return
+            if (profile) continueSignIn(profile)
+            else {
+                setErrorMsg(t('account.sessions.ended'))
+                setStep('error')
+            }
         } catch {
             if (current()) setStep('retry')
         }
-    }, [continueSignIn, completeLinkSignIn])
+    }, [continueSignIn, completeLinkSignIn, t])
 
     useEffect(() => {
         // The token is single-use, even when Strict Mode replays this effect.
@@ -117,12 +126,13 @@ export function VerifyEmailPage() {
         )
     }
 
-    if (step === 'error') {
+    const changed = step === 'set-password' && (!verifiedSession || verifiedSession !== user?.session_context)
+    if (step === 'error' || changed) {
         return (
             <main className="center-screen">
                 <div className="card verify-card">
                     <h1 ref={focusOnMount} tabIndex={-1}>{t(errorTitle)}</h1>
-                    <Notice tone="error">{errorMsg}</Notice>
+                    <Notice tone="error">{changed ? t(sessionChanged ? 'account.sessions.changed' : 'account.sessions.ended') : errorMsg}</Notice>
                     <Link to="/login" replace className="button button-outline">
                         {t('auth.submit')}
                     </Link>

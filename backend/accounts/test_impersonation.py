@@ -14,7 +14,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from audit.models import AuditActionCategory, AuditEvent, AuditEventStatus
-from testing.helpers import authenticate as auth, make_user, create_managed_zev
+from testing.helpers import impersonation_tokens, authenticate as auth, make_user, create_managed_zev
 from testing.reauth import sensitive
 from zev.models import Participant
 
@@ -23,6 +23,7 @@ from .cookies import ACCESS_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE, R
 from .jwt_utils import make_jwt_for_user
 from .models import (
     ApiKey,
+    BrowserSession,
     MfaRecoveryCode,
     OAuthProvider,
     OAuthState,
@@ -31,7 +32,7 @@ from .models import (
     UserRole,
     WebAuthnCredential,
 )
-from .session_revocation import revoke_sessions, validate_refresh_token
+from .session_revocation import revoke_sessions, rotate_refresh
 
 TOKEN = "/api/v1/auth/token/"
 STOP = "/api/v1/auth/users/stop-impersonation/"
@@ -309,15 +310,14 @@ class ImpersonationCookieRoundTripTests(TestCase):
                     else:
                         self.admin.delete()
 
-                def validate_then_change(token):
-                    validated = validate_refresh_token(token)
+                def change_then_rotate(token, **kwargs):
                     if during_refresh:
                         make_unavailable()
-                    return validated
+                    return rotate_refresh(token, **kwargs)
 
                 if not during_refresh:
                     make_unavailable()
-                with patch("accounts.views_impersonation.validate_refresh_token", side_effect=validate_then_change):
+                with patch("accounts.views_impersonation.rotate_refresh", side_effect=change_then_rotate):
                     resp = self.client.post(STOP)
 
                 self.assertEqual(resp.status_code, 400)
@@ -372,16 +372,17 @@ class StopImpersonationTests(TestCase):
         admin = make_user("stop_original", UserRole.ADMIN)
         other = make_user("stop_other", UserRole.ADMIN)
         target = make_user("stop_target", UserRole.USER)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_jwt_for_user(target, impersonator=(admin.pk, admin.session_version))['access']}")
-        for tokens in (make_jwt_for_user(other), make_jwt_for_user(admin, impersonator=(other.pk, other.session_version))):
-            with self.subTest(refresh=tokens["refresh"]):
+        for tokens in (make_jwt_for_user(other), impersonation_tokens(admin, other)):
+            unrelated = BrowserSession.objects.get(pk=RefreshToken(tokens["refresh"])["sid"])
+            with self.subTest(impersonation=bool(unrelated.parent_id)):
+                self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {impersonation_tokens(target, admin)['access']}")
                 self.client.cookies[ADMIN_REFRESH_COOKIE] = tokens["refresh"]
-                with patch("accounts.views_impersonation.TokenRefreshSerializer") as serializer:
-                    resp = self.client.post(STOP)
+                resp = self.client.post(STOP)
 
                 self.assertEqual(resp.status_code, 400)
                 self.assertEqual(resp.data["code"], "impersonation_session_expired")
-                serializer.assert_not_called()
+                unrelated.refresh_from_db()
+                self.assertIsNone(unrelated.rotated_at)
                 for name in (ACCESS_COOKIE, REFRESH_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE):
                     self.assertEqual(resp.cookies[name]["max-age"], 0)
 
@@ -465,7 +466,7 @@ class ImpersonationCredentialIssuerTests(TestCase):
 
     def impersonating(self):
         client = APIClient()
-        token = make_jwt_for_user(self.target, impersonator=(self.admin.pk, self.admin.session_version))["access"]
+        token = impersonation_tokens(self.target, self.admin)["access"]
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
         return client
 

@@ -549,7 +549,7 @@ POST `/api/v1/auth/token/mfa/` with `{mfa_token, code}` completes the challenge.
 User-verified passkey authentication signs in directly. The optional provider
 `require_mfa_claim` check remains additional.
 
-Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, participant_link=False, password_recovery=False, setup_until=None, independent_setup=False, mfa_verified=False, mfa_setup_until=None, initial_setup=False) -> dict` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
+Helper `accounts.jwt_utils.make_jwt_for_user` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
 
 | Claim | Value |
 |---|---|
@@ -560,6 +560,8 @@ Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, partici
 | `setup_until` | Absolute Unix deadline for temporary-password sessions only. Checked on access, refresh and locked session rechecks. |
 | `independent_setup` | True only for pending sessions authenticated by verified email, passkey or OAuth. Without it the live temporary password deadline applies even if `setup_until` is absent. |
 | `impersonator_sv` | Session version of the admin starting impersonation. Required on access and refresh (§5.7). |
+| `sid` | UUID of a live login, mandatory on access and refresh (§5.6b) |
+| `mfa_verified` | True for an independent passkey or completed local MFA login, inherited by its child |
 | `sv` | `user.session_version` — the account's session version when the token was issued (§5.6b) |
 | `impersonated_by` | admin ID from the supplied (ID, session version) pair, only on impersonation sessions |
 | `mfa_verified` | true only for verified sign-ins or impersonation by a verified administrator |
@@ -568,7 +570,8 @@ Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, partici
 | `password_recovery_until` | set only with `password_recovery=True`: absolute Unix deadline, 15 minutes after completed participant-link login; preserved without extension by refresh, absent after recovery |
 | `initial_setup_until` | Absolute Unix deadline 15 minutes after eligible email verification or temporary password login with `initial_setup=True`. Refresh preserves the original deadline. Absent during impersonation and after setup. |
 
-**Session version check:** `CookieJWTAuthentication.get_user` refuses an access token whose `sv` (a missing claim reads as `0`) differs from `user.session_version` (`401`, code `session_revoked`) — see §5.6b. That check, and token validation generally, applies to an `Authorization: Bearer` header as before; an invalid, expired or signed-out **access cookie** is instead treated as no credentials (the browser sends it unprompted), so public `AllowAny` endpoints — the login page's `registration-enabled/` and `oauth/providers/` — keep answering `200`, while protected views answer `401` and drive the client's refresh.
+**Session version check:** `CookieJWTAuthentication.get_user` refuses an access token without a live matching session or whose `sv` differs from `user.session_version` (`401`, code `session_revoked`) — see §5.6b. That check, and token validation generally, applies to an `Authorization: Bearer` header as before; an invalid, expired or signed-out **access cookie** is instead treated as no credentials (the browser sends it unprompted), so public `AllowAny` endpoints — the login page's `registration-enabled/` and `oauth/providers/` — keep answering `200`, while protected views answer `401` and drive the client's refresh.
+
 **MFA policy enforcement.** The optional overdue policy limits interactive writes.
 The [privileged requirement](2026-09-two-factor-authentication.md#73b-privileged-access)
 also gates reads and checks live admin, creation, community and team authority.
@@ -617,10 +620,8 @@ leave `last_login` as it was.
 Surfaced only on `AdminUserSerializer` (§6.1); `/auth/me/`, impersonation
 responses, and the detail view do not carry it.
 
-`POST /api/v1/auth/token/refresh/` reads the refresh cookie and checks
-CSRF even when the access token expired. Before rotating, `CookieTokenRefreshView`
-requires a valid refresh token, a matching `sv` and an active account.
-Invalid tokens return 401 and clear the main pair. A missing token returns 401.
+**Token refresh** uses the CSRF-protected refresh cookie and single-use rotation under account and login locks.
+See the [browser session contract](2026-12-browser-sessions.md) for expiry, 401 and 409 handling.
 
 **Cookie transport** uses these root cookie names. All omit Domain, use
 `Path=/` and `SameSite=Lax`, and set Secure outside debug. Only the CSRF
@@ -661,18 +662,18 @@ immediately. `VerifyEmailPage` and `useLinkSignIn` wait for startup identity bef
 exchanging them. If the subsequent profile load fails, `SignInProfile` retries
 only the profile for the current link visit and session.
 Bootstrap times out after ten seconds. Identity, refresh, sign-in and logout
-requests each time out after thirty seconds.
+requests each time out after fifteen seconds.
 `postSession` queues sign-in and logout behind any active refresh or prior session
 change. A request started before or during the change cannot trigger refresh or
 replay, even after completion. Browsers with Web Locks serialize these cookie
 updates and refresh across tabs on the same frontend origin (`openzev-session`).
-Browsers with `AbortSignal.timeout` limit the wait for a lock to 45 seconds.
+Without Web Locks, writers use a 30-second IndexedDB lease. Lock acquisition times out after 15 seconds.
 Only a completed session or logout increments `openzev.sessionVersion` in
 local storage. OAuth and passkey initiation and pending MFA leave it unchanged.
 This counter contains no account data or credentials. A refresh
 or logout waiting for the lock checks it again before sending. A changed
 counter also prevents replay after refresh. With storage disabled the version
-guard is local to the tab. Without Web Locks only in-tab ordering is guaranteed.
+guard is local to the tab. Without Web Locks or IndexedDB only in-tab ordering is guaranteed.
 Other writes to the configured API on the same scheme and hostname use
 Axios's live cookie lookup, preferring `__Host-csrftoken` over `csrftoken`
 even across ports. The client sends the value in `X-CSRFToken`.
@@ -823,6 +824,7 @@ A completed sign-in clears the previous query cache and loads the new identity.
 If that read fails, offer Retry, email recovery
 through `/forgot-password` with the verified address, and Sign in. Retry only
 reloads the profile. It never replays the link or second factor.
+Bind the password form to the verified `session_context` and close it if the login changes.
 Accounts already set up go to `/`. Otherwise the password form supplies the account
 email for username autofill and marks both password fields as `new-password`.
 Signup shows two numbered steps, password and community setup. Each step
@@ -843,7 +845,7 @@ check its ten-minute expiry and validate the initiating browser's binding cookie
 before sending the verifier to the token endpoint
 ([account creation §5.7](2026-10-account-creation-and-sign-in.md#57-oauth)).
 Callback issuance locks/rechecks the active user's
-session version before creating a code. Any session revocation discards pending
+session version before creating a code. Account-wide revocation discards pending
 codes, so an exchange racing recovery either precedes revocation (its JWT is
 then invalid) or fails. Account deactivation refuses redemption.
 
@@ -1081,7 +1083,7 @@ failure cannot reopen the reservation or trigger a resend.
 **Token:** `accounts/password_reset.py`, modelled on `email_change.py`: a `django.core.signing` token (salt
 `accounts.password-reset`, 1 h) carrying `{u: user id, f: fingerprint}`, the fingerprint a keyed MAC of the
 account's *current* address, password hash and session version. Using it changes the hash, so it is single-use without a
-table; a password or address change, session revocation, deactivation, or losing the password also kills it. The link is
+table; a password or address change, account-wide revocation, deactivation, or losing the password also kills it. The link is
 `{FRONTEND_URL}/reset-password#token=…`.
 
 **Confirm:** `POST /api/v1/auth/password-reset/confirm/` `{ token, new_password }` (AllowAny,
@@ -1109,21 +1111,16 @@ Tests: `accounts/test_password_reset.py`; `test_api_keys.py::…::test_a_key_can
 
 ### 5.6b Session revocation ("sign out everywhere")
 
-Tokens are stateless JWTs, so nothing server-side lists "sessions". Instead
-`User.session_version` (`PositiveIntegerField`, default `0`, migration `0019`)
-is stamped into every token as `sv`; bumping it makes all earlier tokens fail
-(§5.1). Decision and trade-offs: ADR 0022. API keys are separate credentials and
-are not affected.
+[ADR 0078](../adr/0078-browser-session-lifetime.md) adds one `BrowserSession` per login to
+the ADR 0022 account counter. Both access and refresh require the signed `sid`, current `sv`
+and a matching unexpired row. [Session policy and API](2026-12-browser-sessions.md)
+cover the 30-minute inactivity and 12-hour absolute limits, activity signals, concurrent
+refresh, proof of identity and individual termination.
 
-`accounts/session_revocation.py`: `validate_refresh_token(refresh_token)`
-returns a validated `RefreshToken` for an active account with a current `sv`,
-or raises `TokenError`. Both ordinary refresh and stop-impersonation use it.
-`revoke_sessions(user)` — in one transaction, an atomic
-`UPDATE … SET session_version = session_version + 1`, deletion of pending
-`OAuthExchangeCode` rows, then a reload so tokens
-minted straight afterwards carry the new value; `keep_current_session(request,
-response, user)` — hand the caller a fresh pair so revoking *other* sessions
-does not sign them out. Plain `User.save()` excludes session/protection and
+`revoke_sessions(user)` atomically increments `User.session_version`, deletes pending
+`OAuthExchangeCode` and login rows and reloads the counter. `keep_current_session`
+replaces the caller’s locked row with fresh tokens under the new version, retaining
+the original start, last activity, expiry, device and public handle. Plain `User.save()` excludes session/protection and
 password/provenance fields. `set_password()` and `set_unusable_password()` record
 intentional password writes, so either followed by plain `save()` persists; later profile saves do not
 replay that intent. Explicit hash writes require `update_fields`.
@@ -1190,7 +1187,7 @@ explicit one:
 | Admin deactivates an account (`PATCH /users/{id}/` `is_active: false`) | sessions end — so reactivating later does not bring back unexpired tokens |
 | `POST /api/v1/auth/me/sessions/revoke/` (IsAuthenticated; `403` while impersonating) | other sessions end; caller keeps theirs; audited `auth.sessions.revoked` (`scope: others`) |
 | `POST /api/v1/auth/users/{id}/revoke-sessions/` (IsAdmin; `400` for the admin's own account) | all of the target's sessions end; audited `auth.sessions.revoked` (`scope: all`, admin as actor) |
-| `POST /api/v1/auth/logout/` (AllowAny; CSRF-enforced, unauthenticated by design so it still clears cookies when the access token is already expired — the user is resolved from the refresh cookie instead) | **all** of the caller's sessions end, on every device; audited `auth.logout` (`scope: all`). Only a token from a currently valid session revokes; stale tokens just clear cookies. During impersonation this revokes the *impersonated* account (the main cookies hold its tokens), never the admin parked in the backup cookies — the event's actor is the impersonated account. |
+| `POST /api/v1/auth/logout/` (AllowAny; CSRF-enforced, unauthenticated by design so it still clears cookies when the access token is already expired — the user is resolved from the refresh cookie instead) | **all** of the caller's sessions end, on every device; audited `auth.logout` (`scope: all`). Only a token from a currently valid session revokes; stale tokens just clear cookies. During impersonation this revokes the *impersonated* account and ends the exact parked admin login. Other admin logins survive. The event names the target as actor and includes `impersonated_by`. |
 
 API keys and price feed tokens remain separate credentials. Independent-access promotion also retires
 them (onboarding spec §4). MFA challenges carry the session version and become
@@ -1199,16 +1196,12 @@ rechecks account activity and code validity, and consumes/mints in one transacti
 Concurrent redemption succeeds at most once; an exchange racing revocation either
 fails or yields a session invalidated by the revocation. Callback code issuance
 locks the current user and rejects activity/session-version changes since identity
-resolution. There is no per-device list: a counter can say
-"everything before now is dead", not "this one device" (ADR 0022).
+resolution. Linking binds `OAuthState.login_id` to the initiating login and rechecks
+its lifetime and version after provider I/O before attaching an identity.
 
-All four new endpoints are absent from `ACCOUNTS_API_KEY_ALLOWLIST`
-(default-deny): a key must not be able to re-point or sign out its own owner.
-
-Frontend: `SessionsCard` on the Security tab ("Sign out other devices"), and
-"Sign out everywhere" in the admin accounts row menu (not on the admin's own row).
-Explicit logout ("Logout" in the user menu) signs out everywhere by design —
-the 7-day refresh token would otherwise survive it.
+`SessionsCard` on the Security tab allows confirmed termination of any login or all
+others. These endpoints are absent from `ACCOUNTS_API_KEY_ALLOWLIST`. The admin accounts
+menu can sign out another account everywhere. Explicit logout signs out everywhere.
 
 ### 5.6c Security notification emails
 
@@ -1277,7 +1270,7 @@ participant row). Impersonating an admin or an inactive account returns 400
 metadata `is_admin` / `is_active`).
 
 **Flow:**
-1. Issue the target's JWT pair with `impersonated_by = request.user.id` and `impersonator_sv = request.user.session_version`, carry over verified MFA proof, request the CSRF cookie via `get_token`, and park the caller's tokens in the admin pair using the cookie names in §5.
+1. Issue the target's child JWT pair via `make_jwt_for_user(target, parent=…)` with `impersonated_by = request.user.id` and `impersonator_sv = request.user.session_version`, request the CSRF cookie via `get_token`, and park the caller's tokens in the admin pair using the cookie names in §5.
 2. Return `{ impersonated_user, impersonator }` (tokens are cookies, not body).
 
 **Frontend flow (`AuthContext.startImpersonation`):**
@@ -1301,18 +1294,16 @@ remain available. Full contract: [account creation §5.10](2026-10-account-creat
 `validate_refresh_token()` checks `ADMIN_REFRESH_COOKIE` for signature, expiry,
 an active account, and a current `sv`. Before rotation, the token's `user_id`
 must match the claim, and the parked token must not itself carry impersonation.
-Only the stop endpoint accepts an otherwise valid target access token with
-a stale administrator for cookie cleanup. Restoration requires the same
-`impersonator_sv` and a current administrator, plus verified proof on both
-tokens once enforcement begins. `TokenRefreshSerializer` issues the restored
-credentials. The endpoint sets the main cookies, clears the backup pair, and returns 200
+`rotate_refresh` checks the exact parent session under lock and consumes its refresh once.
+It issues the restored credentials and retires the child login. Then the endpoint sets the
+main cookies, clears the backup pair, and returns 200
 `{"detail": "Impersonation ended."}`. The backup access cookie is not required.
 
 If the parked refresh is missing, invalid, expired, revoked, or belongs to an
 unavailable account, clear all four auth cookies and return 400
 `{"detail": "Your admin session expired. Sign in again.", "code": "impersonation_session_expired"}`.
 Account deletion or deactivation during refresh takes the same fallback.
-Neither account's sessions are revoked. Both outcomes audit `impersonation.end`
+Other sessions stay active. A stale issuer may reach only the cleanup path. Both outcomes audit `impersonation.end`
 against the impersonated account with `impersonated_by` metadata.
 Without the claim, return 400 `{"detail": "No active impersonation session."}`
 without cookie changes or auditing; anonymous callers receive 401.
@@ -1361,9 +1352,10 @@ loading a newly exchanged one. A cancelled passkey prompt precedes this step,
 so the current account can still save edits.
 `login` and the impersonation transitions await the cache reset before issuing their
 network request, so the cache is empty before the new identity's data can
-start loading. `logout` clears synchronously alongside `setUser(null)` and
-fires the reset without awaiting it, matching its existing fire-and-forget
-`logoutRequest()` call.
+start loading. `logout` hides private content and starts the reset immediately.
+It waits for a pending impersonation switch, then signs out the resulting login
+before showing the login page. A failed request offers a retry pinned to the
+same handle. A change of session removes that action.
 
 `loadCurrentUser()` captures `sessionVersion`; session transitions increment it
 in `invalidateSessionRequests()`, so late identity responses cannot overwrite
@@ -1374,7 +1366,8 @@ before exchanging a credential. This includes any automatic cookie refresh
 triggered by an initial 401 in that document. After a session is established,
 `completeLinkSignIn()` clears the query cache and retires earlier identity reads
 so a late result cannot replace the account in React state.
-`refreshUser()` updates the same-account user snapshot without clearing the
+Provider sign-ins use `refreshUser('signed-in')` to reset the cache.
+Only the current session's `refreshUser()` updates the same-account user snapshot without clearing the
 query cache. Account link/unlink changes in another session are picked up
 on page reload or an explicit `refreshUser()` call; the client has no polling
 or push for these changes. Link/unlink actions leave JWT sessions valid, while API
@@ -2595,6 +2588,9 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/token/refresh/` | AllowAny | Refresh JWTs using the refresh cookie and an explicit CSRF check |
 | POST | `/register/` | AllowAny | Request a signup link for an account that may set up a ZEV (`may_create_zev`) |
 | POST | `/password-reset/` | AllowAny | Request a one-hour recovery link (§5.6d) |
+| GET / POST | `/me/sessions/activity/` | IsAuthenticated | Read remaining seconds or signal activity |
+| POST | `/me/sessions/inspect/` | IsAuthenticated | Confirm password or passkey, return login list and one approval |
+| POST | `/me/sessions/{handle}/revoke/` | IsAuthenticated | End a selected login with that approval |
 | POST | `/verify-email/` | SignInCsrf | Consume verification token, activate user and start sign-in |
 | GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. Restricted sessions can only read their identity with empty memberships, null preferred ZEV and `privileged_mfa: "enrol" \| "password" \| "sign_in"` |
 | POST | `/me/change-password/` | IsAuthenticated | Change password (requires old password) |
@@ -2855,10 +2851,10 @@ interface User {
     preferred_zev: string | null;
     has_usable_password?: boolean; can_change_email?: boolean;
     password_recovery_expires_at?: string | null;
+    session_context?: string; session_remaining_seconds?: number;
     impersonated_by?: User; memberships?: Membership[]; may_create_zev?: boolean;
 }
 
-interface ImpersonationResult { impersonated_user: User; impersonator: User }
 interface RegisterInput { email: string }
 interface SelfSetupZevInput {
     name: string; start_date: string; zev_type: 'zev' | 'vzev';
@@ -2950,6 +2946,7 @@ functions and count each parametrized case separately.
 | `test_privileged_mfa.py` | 3 | 34 | Optional enrolment before cutover, live grants and locked writes, invitations, setup and expiry, password state, keys, passkey reset race, export revocation, OAuth assurance and first passkey for an OAuth-only admin, impersonation and emergency recovery |
 | `test_jwt_signing.py` | 1 | 2 | Login signatures and refresh rotation, issuer and audience, cookie and Bearer validation, rejection of old sessions |
 | `test_csrf.py` | 2 | 22 | Anonymous bootstrap, JSON and origin policy, session creation and rotation, delayed responses, issuer guard, OAuth exchange binding, link and MFA state, authenticated cookie writes, bearer and API-key access |
+| `test_browser_sessions.py` | 2 | 25 | Timeout boundaries, retirement, device controls, renewed proof, concurrent refresh, impersonation and setup limits |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
 | `test_browser_cookies.py` | 1 | 6 | Production cookie names, malformed and duplicate name rejection, refusal and retirement of legacy cookies, CSRF, impersonation, refresh and logout |
 | `test_reauth.py` | 1 | 27 | Session and action binding, existing factors, setup and provider boundaries, expiry across lock waits, admin and owner creation checks, denial, overlapping sends and notification |

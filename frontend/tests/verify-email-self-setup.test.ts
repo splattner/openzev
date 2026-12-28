@@ -26,7 +26,7 @@ vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: {}
 
 vi.mock('../src/lib/api/auth', () => ({
     confirmPasswordReset: vi.fn().mockResolvedValue({ detail: 'ok' }),
-    fetchMe: vi.fn().mockResolvedValue({ id: 1, email: 'test@example.test', must_change_password: true }),
+    fetchMe: vi.fn().mockResolvedValue({ id: 1, email: 'test@example.test', must_change_password: true, session_context: 'verified' }),
     fetchMfaStatus: vi.fn().mockResolvedValue({ required: false, passkeys: [] }),
     verifyEmail: vi.fn().mockResolvedValue({ purpose: 'signup', mfaRequired: false }),
     submitMfaChallenge: vi.fn().mockResolvedValue(undefined),
@@ -342,6 +342,7 @@ describe('VerifyEmailPage', () => {
         act(() => setInputValue(container.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!, '123456'))
         await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
         expect(submitMfaChallenge).toHaveBeenCalledWith('challenge', '123456')
+        expect(fetchMe).toHaveBeenCalledOnce()
         await submitPassword(container)
         expect(container.querySelector('main')?.textContent).toBe('Home')
     })
@@ -351,6 +352,7 @@ describe('VerifyEmailPage', () => {
         const container = await renderVerification(undefined, false)
         expect(container.querySelector('main h1')?.textContent).toBe('auth.verify.passwordTitle')
         expect(container.textContent).not.toContain('Step 1 of 2')
+        expect(fetchMe).toHaveBeenCalledOnce()
         await submitPassword(container)
         expect(container.querySelector('main')?.textContent).toBe('Home')
         expect(createSelfSetupZevMock).not.toHaveBeenCalled()

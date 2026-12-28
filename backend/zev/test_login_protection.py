@@ -14,6 +14,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.magic_links import consume, issue
 from accounts import mfa
@@ -98,15 +99,21 @@ class LoginProtectionUpgradeTests(MigrationTestCase):
         admin = self.old_user.objects.create(
             username="legacy_key_admin", role="admin", password=make_password("pass1234"), session_version=7,
         )
+        # This historical user predates the login registry. Mint the old format
+        # without calling methods or accessing tables added in later migrations.
+        legacy = RefreshToken.for_user(admin)
+        legacy["sv"] = admin.session_version
         client = APIClient()
-        authenticate(client, admin)
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {legacy.access_token}")
         full_key, prefix, hashed = generate_key()
         key = self.apps.get_model("accounts", "ApiKey").objects.create(
             user=admin, name="Legacy automation", prefix=prefix, hashed_key=hashed,
         )
 
         self.migrate_to_latest()
+        self.assertEqual(client.get("/api/v1/auth/me/").status_code, 401)
         user = User.objects.get(pk=admin.pk)
+        authenticate(client, user)
         user.first_name = "Edited"
         user.save()
 

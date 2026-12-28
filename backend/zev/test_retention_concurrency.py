@@ -11,8 +11,9 @@ from unittest.mock import patch
 from django.db import connection, connections, transaction
 from django.test import TransactionTestCase
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
 
-from accounts.jwt_utils import SESSION_CLAIM
+from accounts.jwt_utils import make_jwt_for_user
 from accounts.models import UserRole
 from audit.models import AuditEvent
 from exports.models import ExportJob, ExportType
@@ -37,6 +38,7 @@ START, END = date(2025, 1, 1), date(2025, 1, 31)
 class RetentionLockTests(TransactionTestCase):
     def setUp(self):
         self.admin = make_user("retention_lock_admin", UserRole.ADMIN)
+        self.access = AccessToken(make_jwt_for_user(self.admin)["access"])
         self.zev = create_managed_zev(name="Locks", owner=make_user("locks_owner"), start_date=START)
         self.member = Participant.objects.create(zev=self.zev, last_name="Held", valid_from=START, valid_to=END)
         self.pool = ThreadPoolExecutor(max_workers=1)
@@ -44,9 +46,9 @@ class RetentionLockTests(TransactionTestCase):
 
     def request(self, verb, url, **data):
         client = APIClient()
-        # Supply the session version for credential writes without running
+        # Supply the live login for credential writes without running
         # authentication queries inside the transaction being observed.
-        client.force_authenticate(self.admin, token={SESSION_CLAIM: self.admin.session_version})
+        client.force_authenticate(self.admin, token=self.access)
         return getattr(client, verb)(url, data, format="json")
 
     def anonymize(self):

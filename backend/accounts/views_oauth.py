@@ -14,12 +14,14 @@ import secrets
 import urllib.error
 import urllib.request
 from urllib.parse import parse_qsl, urlencode, urlsplit
+from uuid import UUID
 
 from django.conf import settings
 from django.core.validators import validate_email
 from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.http import urlsafe_base64_encode
 from django.utils.text import slugify
@@ -50,6 +52,7 @@ from .session_revocation import lock_current_session
 from .sign_in import SignInMethod, complete_sign_in, sign_in_payload
 from .throttling import AuthOAuthExchangeThrottle, AuthOAuthInitiateThrottle
 from .models import (
+    BrowserSession,
     OAuthExchangeCode,
     OAuthProvider,
     OAuthState,
@@ -381,7 +384,7 @@ def _authorization_url(provider: OAuthProvider, state_token: str, challenge: str
 def _start_authorization(
     provider: OAuthProvider, *, user: User | None = None, from_participant_link: bool = False,
     linked_with_mfa: bool = False,
-    approval: reauth.Approval | None = None,
+    login_id: UUID | None = None, approval: reauth.Approval | None = None,
 ) -> Response:
     state_token = secrets.token_urlsafe(32)
     cookie = secrets.token_urlsafe(32)
@@ -389,7 +392,7 @@ def _start_authorization(
     challenge = _pkce_challenge(_pkce_verifier(binding))
     state = OAuthState.objects.create(
         state=state_token, provider=provider, binding=binding, user=user,
-        session_version=user.session_version if user else None,
+        session_version=user.session_version if user else None, login_id=login_id,
         from_participant_link=from_participant_link, linked_with_mfa=linked_with_mfa,
     )
     if approval is not None:
@@ -422,7 +425,7 @@ def oauth_link_initiate(request, provider_slug: str):
     return _start_authorization(
         provider, user=user, from_participant_link=is_participant_link_session(request.auth),
         linked_with_mfa=privileged_mfa.verified(request.auth),
-        approval=reauth.require(request, user),
+        login_id=request.browser_session.pk, approval=reauth.require(request, user),
     )
 
 
@@ -499,8 +502,12 @@ def _finish_link(request, state, provider_uid, user_info, frontend_url):
             metadata={"provider": provider_slug, "reason": "privileged_mfa_required"},
         )
         return HttpResponseRedirect(f"{frontend_url}/account?oauth_error=privileged_mfa_required")
+    login = BrowserSession.objects.select_for_update().filter(
+        pk=state.login_id, user=linking_user, version=linking_user.session_version, parent=None,
+    ).first()
     if (linking_user.must_change_password or state.session_version is None
-            or state.session_version != linking_user.session_version):
+            or state.session_version != linking_user.session_version or not login
+            or login.deadline <= timezone.now()):
         _record_auth_event(
             request, action_type="oauth.link_refused", user=linking_user,
             summary="Refused OAuth linking: authorizing session revoked.",

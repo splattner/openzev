@@ -152,7 +152,8 @@ class ExemptSelfServiceRoutesTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
 
     def test_signing_out_other_devices_still_works(self):
-        self.assertEqual(self.client.post("/api/v1/auth/me/sessions/revoke/").status_code, 200)
+        proof = self.client.post("/api/v1/auth/me/sessions/inspect/", {"password": "pass1234"}).data["proof"]
+        self.assertEqual(self.client.post("/api/v1/auth/me/sessions/revoke/", {"proof": proof}).status_code, 200)
 
     def test_revoking_your_own_api_key_still_works(self):
         _, _ = create_api_key(self.user)

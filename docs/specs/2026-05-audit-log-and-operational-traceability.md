@@ -562,6 +562,14 @@ pending-change state. Django staff changing their own password through the
 admin site also record `password.change` atomically with revocation, with
 the staff account as actor and target and `system` source. Initial setup
 records the actual prior pending-change flag.
+Suspected reuse after the refresh collision window records best-effort
+`auth.refresh.reuse` with denied status. A failure to log cannot restore the login.
+The maintenance command records `auth.sessions.retired` atomically with retirement
+of all browser sessions and pending OAuth flows. Impersonation logout records
+`impersonated_by` and ends the issuing login alongside all target sessions.
+Session verification failures record `auth.sessions.inspect_denied` with denied status.
+`auth.sessions.revoked` carries only the selection scope (`single`, `current`, `others`
+or administrator `all`) in its action metadata. Never include session IDs, factors or proofs.
 MFA login events follow the [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
 A [private password delay](2026-03-community-and-access.md#password-sign-in-limits)
 adds `metadata_json.reason = password_throttled` to the instance-wide

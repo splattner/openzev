@@ -227,6 +227,23 @@ class PasskeyAuthenticateBeginView(APIView):
         return Response(passkeys.begin_authentication(email))
 
 
+def record_passkey_use(request, key, new_sign_count):
+    """Validate and advance a locked credential for sign-in or renewed authentication."""
+    if passkeys.is_sign_count_regression(key.sign_count, new_sign_count):
+        _audit(
+            request, "auth.passkey.sign_count_regression", key.user,
+            f"Passkey '{key.name}' reported a signature counter that went backwards for "
+            f"{key.user.email or key.user.username}; possible cloned authenticator.",
+            status_=AuditEventStatus.DENIED,
+            metadata={"passkey": str(key.pk), "stored": key.sign_count, "reported": new_sign_count},
+        )
+        return False
+    key.sign_count = new_sign_count
+    key.last_used_at = timezone.now()
+    key.save(update_fields=["sign_count", "last_used_at"])
+    return True
+
+
 class PasskeyAuthenticateCompleteView(APIView):
     """Verify the passkey assertion and start a session (ADR 0020)."""
 
@@ -256,22 +273,8 @@ class PasskeyAuthenticateCompleteView(APIView):
             if locked is None:
                 self._failed(request, "credential_removed", user)
                 return Response(GENERIC_FAILURE, status=status.HTTP_400_BAD_REQUEST)
-            if passkeys.is_sign_count_regression(locked.sign_count, verified.new_sign_count):
-                regression = True
-            else:
-                regression = False
-                locked.sign_count = verified.new_sign_count
-                locked.last_used_at = timezone.now()
-                locked.save(update_fields=["sign_count", "last_used_at"])
-        if regression:
-            _audit(
-                request, "auth.passkey.sign_count_regression", user,
-                f"Passkey '{stored.name}' reported a signature counter that went backwards for "
-                f"{user.email or user.username}; possible cloned authenticator.",
-                status_=AuditEventStatus.DENIED,
-                metadata={"passkey": str(stored.pk), "stored": locked.sign_count, "reported": verified.new_sign_count},
-            )
-            return Response(GENERIC_FAILURE, status=status.HTTP_400_BAD_REQUEST)
+            if not record_passkey_use(request, locked, verified.new_sign_count):
+                return Response(GENERIC_FAILURE, status=status.HTTP_400_BAD_REQUEST)
 
         return complete_sign_in(
             request, user, method=SignInMethod.PASSKEY, local_mfa=mfa.LocalMfa.NOT_REQUIRED,

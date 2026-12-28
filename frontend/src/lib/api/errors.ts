@@ -48,6 +48,11 @@ const PLAIN_CODES: Record<string, string> = {
   backup_restore_active: 'pages.backups.restore.conflict.restore_in_progress',
   backup_restore_preview_stale: 'apiErrors.backupRestorePreviewStale',
   csrf_failed: 'apiErrors.csrfFailed',
+  session_verification_failed: 'account.sessions.verificationFailed',
+  session_proof_expired: 'account.sessions.proofExpired',
+  session_not_found: 'account.sessions.notFound',
+  session_ended: 'account.sessions.ended',
+  session_changed: 'account.sessions.changed',
   reauth_required: 'reauth.expired',
   reauth_expired: 'reauth.expired',
   reauth_failed: 'reauth.failed',
@@ -179,6 +184,7 @@ export function throttleMessage(seconds: unknown, t: Translate): string {
 
 /** Translate coded and transient failures. Callers supply their own validation messages. */
 export function requestFailureMessage(error: unknown, t: Translate): string | undefined {
+  if (error instanceof DOMException && error.name === 'AbortError') return t('apiErrors.requestFailed')
   if (!axios.isAxiosError(error)) return
   const { response } = error
   const translated = translateApiError(response?.data, t)

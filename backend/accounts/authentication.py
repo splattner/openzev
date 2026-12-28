@@ -12,7 +12,7 @@ from config.logging import Event
 from .api_keys import split_key, touch_last_used, verify_secret
 from .cookies import ACCESS_COOKIE, read_cookie
 from .jwt_utils import IMPERSONATOR_CLAIM, impersonator_of
-from .session_revocation import is_session_current, lock_current_session
+from .session_revocation import live_session, lock_current_session, matches_page
 from . import privileged_mfa
 
 
@@ -39,12 +39,11 @@ class CookieJWTAuthentication(JWTAuthentication):
 
     def get_user(self, validated_token):
         user = super().get_user(validated_token)
-        # A token issued before the account was last signed out everywhere.
-        # Tokens minted before the claim existed carry none, which reads as 0 —
-        # the value every account starts at, so they stay valid until the first
-        # revocation and never after it.
-        if not is_session_current(validated_token, user, ending_impersonation=self.ending_impersonation):
+        session = live_session(validated_token, user)
+        if not session and not (self.ending_impersonation and impersonator_of(validated_token)
+                                and validated_token.get("sv") == user.session_version):
             raise exceptions.AuthenticationFailed("This session has been signed out.", code="session_revoked")
+        validated_token.browser_session = session
         return user
 
     def authenticate(self, request):
@@ -79,10 +78,16 @@ class CookieJWTAuthentication(JWTAuthentication):
             if request.method not in SAFE_METHODS:
                 enforce_csrf(request)
 
+            session = validated_token.browser_session
+            if session is not None and not matches_page(request, session):
+                raise exceptions.AuthenticationFailed({
+                    "detail": "This page belongs to another session.", "code": "session_changed",
+                })
             result = (user, validated_token)
 
         if result is not None:
             # Audit events inside authentication cannot read request.auth without recursing.
+            request.browser_session = result[1].browser_session
             request.impersonator_id = impersonator_of(result[1])
             enforce_impersonation_limits(request, *result)
             privileged_mfa.enforce(request, *result)
@@ -151,6 +156,7 @@ def lock_credential_issuer(request):
 # Authentication enforces this even when a view replaces its permission classes.
 # URL name -> methods allowed even during impersonation, or ``None`` for all.
 IMPERSONATION_ALLOWED_URL_NAMES: dict[str, frozenset[str] | None] = {
+    "session-activity": None,
     "token_refresh": None,
     "token-mfa": None,
     "stop-impersonation": None,
@@ -211,6 +217,7 @@ def audit_impersonation_refusal(request, user) -> None:
 MFA_ENROLMENT_EXEMPT_URL_NAMES: dict[str, frozenset[str] | None] = {
     # Refreshing a still-live session must never depend on the very policy
     # that session might be blocked by.
+    "session-activity": None,
     "token_refresh": None,
     "token-mfa": None,
     "oauth-login-initiate": None,
@@ -229,6 +236,8 @@ MFA_ENROLMENT_EXEMPT_URL_NAMES: dict[str, frozenset[str] | None] = {
     "password-reset-request": None,
     "password-reset-confirm": None,
     "sessions-revoke-own": None,
+    "session-revoke": None,
+    "sessions-inspect": None,
     "mfa-totp-device": None,
     "mfa-totp-confirm": None,
     "mfa-recovery-codes": None,

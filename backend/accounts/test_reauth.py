@@ -14,7 +14,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
-from testing.helpers import authenticate, make_user
+from testing.helpers import authenticate, impersonation_tokens, make_user
 from testing.passkeys import (
     ORIGIN, REGISTER_BEGIN_URL, REGISTER_COMPLETE_URL, RP_ID, SoftAuthenticator, register_passkey, sign_in_with,
 )
@@ -118,7 +118,7 @@ class ReauthenticationTests(TestCase):
         challenge = self.challenge()
         admin = make_user("operator", UserRole.ADMIN)
         client = APIClient()
-        client.cookies["openzev_access"] = make_jwt_for_user(self.user, impersonator=(admin.pk, admin.session_version))["access"]
+        client.cookies["openzev_access"] = impersonation_tokens(self.user, admin)["access"]
         self.assertEqual(verify(client, challenge).status_code, 403)
         _, key = create_api_key(self.user)
         client.credentials(HTTP_AUTHORIZATION=f"Api-Key {key}")

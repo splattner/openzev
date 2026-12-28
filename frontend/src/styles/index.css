@@ -42,6 +42,7 @@
 @import './components/row-actions.css' layer(components);
 @import './components/list-filters.css' layer(components);
 @import './components/account-memberships.css' layer(components);
+@import './components/browser-sessions.css' layer(components);
 @import './components/deep-link-focus.css' layer(components);
 @import './components/toast.css' layer(components);
 @import './components/notice.css' layer(components);

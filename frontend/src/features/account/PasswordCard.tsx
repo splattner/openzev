@@ -11,7 +11,7 @@ import { Notice } from '../../components/Notice'
 import { queryKeys } from '../../lib/api/queryKeys'
 
 /** Set, change, or explicitly recover the account password. */
-export function PasswordCard() {
+export function PasswordCard({ onChanged }: { onChanged?: () => void }) {
     const { t } = useTranslation()
     const { user, refreshUser, isCurrentSession } = useAuth()
     const { pushToast } = useToast()
@@ -54,6 +54,7 @@ export function PasswordCard() {
             else if (mode === 'recovery') await resetPassword(credentials.password)
             else await changePassword(credentials.current, credentials.password)
             if (!isCurrentSession()) return
+            onChanged?.()
             form.current?.reset()
             setRecoveryDeadline(null)
             pushToast(t('account.passwordChangedSuccess'), 'success')

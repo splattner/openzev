@@ -132,8 +132,9 @@ class PrivilegedMfaTests(TestCase):
         self.admin.refresh_from_db()
         expired = make_jwt_for_user(self.admin, mfa_setup_until=int(timezone.now().timestamp()))
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + expired["access"])
-        self.assert_gated(self.client.post(TOTP))
-        self.assertEqual(self.client.get(ME).data["privileged_mfa"], "sign_in")
+        # The browser session and its JWTs now expire at the setup deadline.
+        self.assertEqual(self.client.post(TOTP).status_code, 401)
+        self.assertEqual(self.client.get(ME).status_code, 401)
 
     def test_signup_can_set_a_password_before_community_setup(self):
         user = User.objects.create_user(

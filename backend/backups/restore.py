@@ -71,6 +71,8 @@ _TIMESTAMP_MIGRATION = "0016_importlog_timestamp_position"
 # Only adds tables. Older archives contain no grid rows, but restore still clears and counts them.
 _GRID_MIGRATION = "0017_grid_boundary"
 _RECOVERY_MIGRATIONS = {"0035_recovery_code_slots", "0036_wrap_recovery_codes"}
+# Only excluded auth state changes, but deleting users follows the session FK.
+_SESSION_MIGRATION = "0033_browser_session"
 
 _CREDENTIAL_MIGRATIONS = {
     "accounts": "0037_protect_login_credentials",
@@ -116,7 +118,7 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
     Backups are logical dumps of one schema state; only that state restores
     them. Only the apps that own backed-up tables are compared, so an unrelated
     library upgrading its own migrations does not block a restore. The SDAT
-    inbox and grid tables must exist even for archives predating them.
+    inbox, browser session and grid tables must exist even for archives predating them.
     """
     apps = _relevant_apps()
     archived = {app: set(names) for app, names in manifest["migrations"].items() if app in apps}
@@ -136,6 +138,7 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
     required = {
         **archived,
         "metering": archived.get("metering", set()) | {_SDAT_MIGRATION, _CSV_MIGRATION, _TIMESTAMP_MIGRATION, _GRID_MIGRATION},
+        "accounts": archived.get("accounts", set()) | {_SESSION_MIGRATION},
     }
     # Wider subjects and additional error codes accept all older email logs.
     if _EMAIL_LOG_MIGRATION in current.get("invoices", ()):
@@ -187,6 +190,13 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
             "This backup lacks migrations required by stored credential protection. Restore it in a separate installation of "
             "the original version with matching accounts and price sources, configure CREDENTIAL_ENCRYPTION_KEYS, "
             "then upgrade and back up again. Do not downgrade this database."
+        )
+
+    prerequisites = graph.forwards_plan(("accounts", _SESSION_MIGRATION))
+    if any(app in apps and name not in required.get(app, set()) for app, name in prerequisites):
+        raise RestoreError(
+            "This backup predates migrations required by browser sessions. Restore it in a separate "
+            "installation running the openZEV version that created it, then upgrade that installation."
         )
 
     ahead = {app: sorted(names - required.get(app, set())) for app, names in current.items()}

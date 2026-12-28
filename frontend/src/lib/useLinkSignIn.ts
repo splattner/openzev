@@ -32,7 +32,11 @@ export function useLinkSignIn<T extends object>(
                 return
             }
             try {
-                await completeLinkSignIn()
+                const account = await completeLinkSignIn()
+                if (!account) {
+                    if (current()) setState({ step: 'error', error: t('account.sessions.ended') })
+                    return
+                }
             } catch {
                 if (current()) setState({ step: 'retry', resume: () => onSuccess(result) })
                 return

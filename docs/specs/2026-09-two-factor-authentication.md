@@ -386,11 +386,13 @@ does not name the cause. The attempt counts towards `auth_mfa` like any other, a
 still takes a recovery code.
 
 `TimestampSigner` signs the account ID, session version, sign-in method, participant
-origin and password-recovery proof using salt `accounts.mfa.challenge`. The challenge
+origin, pending password flag and password-recovery proof using salt `accounts.mfa.challenge`. The challenge
 can be reused with a fresh proof during its five-minute lifetime. TOTP rejects a
 previously accepted step via `last_used_step`, and each recovery code can be used once.
 JWT authentication does not accept this token format.
 
+For password challenges, the pending flag must still match. A legacy missing flag
+is refused for admins or pending passwords. Link recovery retains its own authority.
 MFA completion rechecks expiry, activity, session version and any participant-link
 restrictions under the user lock. Older signed objects default missing provenance and
 recovery flags to false. A missing method uses the audit fallback in the sign-in spec.
@@ -410,7 +412,7 @@ All five POSTs can return [429 `throttled` with a retry delay](2026-12-api-error
 
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
-| `me/mfa/` | GET | `IsAuthenticated` | `{totp: {...}\|null, passkeys: [...], recovery_codes_remaining: int, has_legacy_recovery_codes: bool, required: bool, grace_until: ISO datetime\|null}`. Read the count and presence of any unused slot-zero codes together. Without an active factor return zero and false |
+| `me/mfa/` | GET | `IsAuthenticated` | `{totp: {...}\|null, passkeys: [...], session_verification: {password: bool, passkey: bool}, recovery_codes_remaining: int, has_legacy_recovery_codes: bool, required: bool, grace_until: ISO datetime\|null}`. Read the count and presence of any unused slot-zero codes together. Without an active factor return zero and false |
 | `me/mfa/totp/` | POST | `IsAuthenticated` | Begin enrolment. Creates an **unconfirmed** device, returns `{provisioning_uri, secret, qr_svg}`. Replaces any existing unconfirmed device |
 | `me/mfa/totp/confirm/` | POST | `IsAuthenticated` | `{code}` → sets `confirmed_at`, returns ten recovery codes **once** if this is the first factor |
 | `me/mfa/totp/` | DELETE | `IsAuthenticated` | Removes the device and, if no factor remains, the recovery codes. Audited as `auth.mfa.removed`. Refused with `409` if the policy requires a factor from this user and no other factor (a passkey) would remain |
@@ -594,6 +596,8 @@ single-use by construction and must not outlive the ceremony.
   after the session loads. The other two pages continue to `/`. Once MFA succeeds,
   the form clears the code. For link and password MFA, `SignInProfile` offers
   Retry if the profile fails to load. Retry never resubmits the code or link.
+  If the login changes during the identity read, show the session-ended message and
+  stay on the public page. Verification resumes setup only for the verified login.
   It accepts an authenticator or recovery code, or only a recovery code for a passkey-only account.
   **Back to sign-in** (`auth.oauth.backToLogin`) links to `/login` for passkey sign-in and replaces
   the current history entry so Back does not reopen the emailed link.
@@ -681,8 +685,8 @@ the caller *is* authenticated, just not allowed to do this yet — and records
    `passkey-authenticate-{begin,complete}`, `oauth-link-initiate`, `social-account-delete`), and
    self-protective account actions with no capability to grant (`me`, `change-password`,
    `set-initial-password`, `reset-password`, `email-change-request`, `email-change-confirm`, `sessions-revoke-own`,
-   `token_refresh`, `token-mfa`, `verify-email`, `oauth-login-initiate`, `oauth-token-exchange`,
-   `logout`, and `api-key-detail` for `DELETE` only — revoking a key removes
+   `session-activity`, `sessions-inspect`, `session-revoke`,
+   `token_refresh`, `token-mfa`, and `api-key-detail` for `DELETE` only — revoking a key removes
    capability, renaming or minting one does not).
 4. Otherwise: `not AppSettings.load().mfa_required`, or
    `mfa.compliance_status(...)` is not `"overdue"` (grace period still running, or the account
@@ -935,6 +939,7 @@ export interface Passkey {
 }
 
 export interface MfaStatus {
+    session_verification: { password: boolean; passkey: boolean }
     totp: TotpDevice | null
     passkeys: Passkey[]
     recovery_codes_remaining: number

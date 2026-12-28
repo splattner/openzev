@@ -24,7 +24,7 @@ export function LoginPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const destination = signInDestination(useLocation().state?.destination)
-    const { login, completeMfaChallenge, loginWithPasskey, logoutStatus, checkLogout } = useAuth()
+    const { user, login, completeMfaChallenge, loginWithPasskey, logoutStatus, checkLogout, logout, logoutFailed, sessionChanged, sessionEnded } = useAuth()
     const { pushToast } = useToast()
     const featureFlagsQuery = useQuery({
         queryKey: queryKeys.auth.registrationEnabled(),
@@ -314,18 +314,24 @@ export function LoginPage() {
                         <header>
                             <h1>{t('auth.welcome')}</h1>
                             <p className="muted">{t('auth.signIn')}</p>
+                            {user && <Link to={destination} className="button button-secondary">
+                                {t('account.sessions.continueAs', { account: user.email || user.username })}
+                            </Link>}
+                            {sessionEnded && <Notice tone="warning">{t(sessionChanged ? 'account.sessions.changed' : 'account.sessions.ended')}</Notice>}
                         </header>
                         {logoutStatus === 'pending' && <p role="status">{t('nav.signingOut')}</p>}
                         {logoutStatus === 'confirmed' && <p role="status">{t('nav.signedOut')}</p>}
                         {(logoutStatus === 'failed' || logoutStatus === 'checking') && (
-                            <Notice tone="error" actions={
+                            <Notice tone="error" actions={<>
                                 <button type="button" className="button button-secondary button-compact"
                                     disabled={busy} onClick={async () => {
                                         if (await checkLogout()) navigate('/', { replace: true })
                                     }}>
                                     {t(logoutStatus === 'checking' ? 'common.loading' : 'nav.checkLogout')}
                                 </button>
-                            }>
+                                {logoutFailed && <button type="button" className="button button-secondary button-compact"
+                                    disabled={busy} onClick={logout}>{t('common.retry')}</button>}
+                            </>}>
                                 {t('apiErrors.logoutUnconfirmed')}
                             </Notice>
                         )}

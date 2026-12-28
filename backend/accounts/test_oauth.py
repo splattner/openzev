@@ -243,6 +243,15 @@ class OAuthEndpointSafetyTests(SimpleTestCase):
                 read.assert_called_once_with(MAX_OAUTH_RESPONSE_BYTES + 1)
 
 
+def _link_login(user):
+    if user is None:
+        return None
+    from .jwt_utils import make_jwt_for_user
+
+    make_jwt_for_user(user)
+    return user.browser_sessions.latest("started_at").pk
+
+
 class OAuthTestCase(TestCase):
     def setUp(self):
         self.client = APIClient()
@@ -267,6 +276,7 @@ class OAuthTestCase(TestCase):
             state=state, provider=self.provider, user=user,
             session_version=user.session_version if user else None,
             binding=_browser_binding(self.provider, state, binding),
+            login_id=_link_login(user),
         )
         self.client.cookies[OAUTH_BINDING_COOKIE] = binding
         return row
@@ -1391,6 +1401,19 @@ class CallbackLinkFlowTests(OAuthTestCase):
                 if verified:
                     self.assertEqual(initial.data["params"]["methods"], ["email"])
                 self.assertEqual(self.client.post("/api/v1/auth/me/api-keys/", {"name": "No"}).status_code, 403)
+
+    def test_single_session_revocation_during_provider_io_ends_linking(self):
+        user = make_user("retired_link")
+        state = self.start_state("link", user=user)
+
+        def finish(*args):
+            user.browser_sessions.filter(pk=state.login_id).delete()
+            return {"sub": "retired", "email": user.email}
+
+        with fake_provider_http({"access_token": "at"}), patch("accounts.views_oauth._fetch_user_info", finish):
+            response = self.callback(code="c", state="link")
+        self.assertIn("oauth_error=session_revoked", response.url)
+        self.assertFalse(SocialAccount.objects.filter(user=user).exists())
 
     def test_linking_attaches_the_identity_to_the_state_owner(self):
         user = make_user("owner_link", UserRole.USER)

@@ -83,7 +83,8 @@ the previous policy.
 | MCP | `Authorization: Api-Key ozv_…` or `Bearer ozv_…` on `/api/v1/mcp/` | Same keys, `McpApiKeyAuthentication`. Gated by the `mcp_server_enabled` feature flag. |
 | Impersonation | `POST /auth/users/<id>/impersonate/` (admin) | Not a credential: an admin session acting as an active non-admin account. |
 
-Sessions are JWTs in httpOnly cookies (access 60 minutes, refresh 7 days, rotated) or a
+[Server-managed logins](2026-12-browser-sessions.md) expire after 30 minutes idle or 12 hours total.
+They use JWTs in httpOnly cookies (access up to 60 minutes, single-use refresh up to 12 hours) or a
 `Bearer` header. `CookieJWTAuthentication` enforces CSRF for cookie-borne unsafe requests.
 Access and refresh tokens require the [session signing key, issuer and audience](2026-03-community-and-access.md#51-jwt-authentication).
 Production uses `__Host-` names for both tokens, the parked admin pair and
@@ -194,6 +195,9 @@ matches is refused. It is bumped (`revoke_sessions`) on: logout (which signs out
 password set, email change, "sign out everywhere" (own or by an admin), deactivation by an
 admin, admin MFA reset, and promotion. Reactivating an account does not revive older tokens.
 `User.save` never writes the column, so a stale instance cannot undo a revocation.
+
+Session inspection and individual revocation require renewed authentication. Each login
+uses a separate row and refresh digest. See the [session contract](2026-12-browser-sessions.md).
 
 ### 5.6 Email
 
@@ -349,7 +353,7 @@ into the attacker's account.
 ### 5.10 Impersonation
 
 Admin, inactive and pending password setup targets are refused. The admin's own tokens are parked in backup cookies
-and restored by `POST /auth/users/stop-impersonation/`. Both ends are audited
+and restored by `POST /auth/users/stop-impersonation/` only while both accounts and the exact parent and child sessions are valid. Both ends are audited
 (`impersonation.issue_token`, `impersonation.end`).
 
 The issuing administrator must remain active, retain the role and have no
@@ -365,7 +369,7 @@ fails. A rejected impersonation refresh also clears both pairs and returns
 Impersonation must not issue credentials that remain usable after the session ends.
 `CookieJWTAuthentication.authenticate` calls `enforce_impersonation_limits` for cookie and bearer
 sessions. Safe methods pass; unsafe `accounts` requests are default-denied except
-`token_refresh`, `token-mfa`, `stop-impersonation`, `logout`, `PATCH /auth/me/` and
+`session-activity`, `token_refresh`, `token-mfa`, `stop-impersonation`, `logout`, `PATCH /auth/me/` and
 `DELETE /auth/me/api-keys/<id>/`. `SelfUserSerializer` makes security fields read-only.
 
 External issuers use `NotWhileImpersonating`: analytics and price feed token creation and supplementary-source

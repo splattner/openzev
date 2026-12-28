@@ -11,13 +11,11 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
-from rest_framework_simplejwt.serializers import TokenRefreshSerializer
-from rest_framework_simplejwt.settings import api_settings as jwt_settings
 
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
 
-from .authentication import CookieJWTAuthentication
+from .authentication import ApiKeyAuthentication, CookieJWTAuthentication
 from .cookies import (
     ACCESS_COOKIE,
     ADMIN_ACCESS_COOKIE,
@@ -27,12 +25,12 @@ from .cookies import (
     read_cookie,
     set_auth_cookies,
 )
-from .jwt_utils import IMPERSONATOR_SESSION_CLAIM, SESSION_CLAIM, impersonator_of, make_jwt_for_user
-from .privileged_mfa import enforcing, verified
+from .jwt_utils import MFA_VERIFIED_CLAIM, impersonator_of, make_jwt_for_user
+from . import privileged_mfa
 from .models import User
 from .permissions import IsAdmin
 from .serializers import SessionRejectionSerializer, UserSerializer
-from .session_revocation import is_session_current, lock_current_session, validate_refresh_token
+from .session_revocation import live_session, locked_users, rotate_refresh
 
 # Impersonation covers the account's full access.
 # Admin and inactive accounts are excluded.
@@ -83,21 +81,14 @@ class ImpersonateParticipantView(APIView):
     @extend_schema(request=None, responses={200: dict, 403: SessionRejectionSerializer})
     @transaction.atomic
     def post(self, request, user_id: int, *args, **kwargs):
-        # A pending issuer cannot use the resulting session, even before cutover.
-        issuer = lock_current_session(request)
-        if not issuer.is_admin or issuer.must_change_password:
-            _record(
-                request, summary="Denied impersonation because the administrator is no longer eligible.",
-                event_status=AuditEventStatus.DENIED, target_id=str(user_id),
-            )
-            if issuer.must_change_password:
-                return Response({
-                    "code": "initial_password_required", "detail": "Set your password before continuing.",
-                }, status=status.HTTP_403_FORBIDDEN)
-            return Response({"detail": "Administrator access required."}, status=status.HTTP_403_FORBIDDEN)
-        try:
-            target_user = User.objects.get(pk=user_id)
-        except User.DoesNotExist:
+        accounts = locked_users(request.auth, user_id)
+        admin = accounts.get(str(request.user.pk))
+        parent = live_session(request.auth, admin, lock=True)
+        if not parent or parent.parent_id or not admin.is_admin or admin.must_change_password:
+            raise AuthenticationFailed("This session cannot impersonate another account.")
+        privileged_mfa.enforce(request, admin, request.auth)
+        target_user = accounts.get(str(user_id))
+        if target_user is None:
             _record(
                 request,
                 summary=f"Impersonation target user {user_id} not found.",
@@ -136,7 +127,8 @@ class ImpersonateParticipantView(APIView):
             )
 
         tokens = make_jwt_for_user(
-            target_user, impersonator=(issuer.pk, issuer.session_version), mfa_verified=verified(request.auth),
+            target_user, request=request, parent=parent,
+            mfa_verified=request.auth.get(MFA_VERIFIED_CLAIM) is True,
         )
 
         _record(
@@ -155,11 +147,12 @@ class ImpersonateParticipantView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+        response["X-OpenZEV-Session"] = str(request.browser_session.handle)
         # Park the caller's current tokens in the backup cookies so
         # stop-impersonation can restore them, then overwrite the main pair.
         current_access = read_cookie(request, ACCESS_COOKIE)
         current_refresh = read_cookie(request, REFRESH_COOKIE)
-        if current_access and current_refresh:
+        if current_access and current_refresh and not request.headers.get("Authorization"):
             set_auth_cookies(
                 request,
                 response,
@@ -172,8 +165,9 @@ class ImpersonateParticipantView(APIView):
         return response
 
 
-class StopImpersonationAuthentication(CookieJWTAuthentication):
-    # Allow only this endpoint to clean up a stale impersonation.
+class StopAuthentication(CookieJWTAuthentication):
+    # A stale issuer may reach only this cleanup handler. Restoration always
+    # rechecks both accounts, both login records and the exact parked refresh.
     ending_impersonation = True
 
 
@@ -182,13 +176,14 @@ class StopImpersonationView(APIView):
 
     Requires the impersonated user's authentication, not admin permissions.
     The parked refresh must belong to the impersonator's ordinary session.
-    If restoration fails, clear browser auth cookies without revoking sessions.
+    A failed restore clears cookies. Late reuse also retires the exact parked login.
     """
 
-    authentication_classes = [StopImpersonationAuthentication]
     permission_classes = [IsAuthenticated]
+    authentication_classes = [StopAuthentication, ApiKeyAuthentication]
 
     @extend_schema(request=None, responses={200: dict, 400: SessionRejectionSerializer})
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         impersonator_id = impersonator_of(request.auth)
         if not impersonator_id:
@@ -197,28 +192,23 @@ class StopImpersonationView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        accounts = locked_users(request.auth)
+        child = live_session(request.auth, accounts.get(str(request.user.pk)), lock=True)
         admin_refresh = read_cookie(request, ADMIN_REFRESH_COOKIE) or ""
         try:
-            token = validate_refresh_token(admin_refresh)
-            if (str(token[jwt_settings.USER_ID_CLAIM]) != str(impersonator_id) or impersonator_of(token)
-                    or token.get(SESSION_CLAIM, 0) != request.auth.get(IMPERSONATOR_SESSION_CLAIM)
-                    or not is_session_current(request.auth, request.user)
-                    or (enforcing() and not verified(token))):
-                raise TokenError("The parked session does not belong to this impersonation.")
-            serializer = TokenRefreshSerializer(data={"refresh": admin_refresh})
-            serializer.is_valid(raise_exception=True)
+            if not child or not child.parent_id:
+                raise TokenError("The impersonation ended.")
+            tokens = rotate_refresh(admin_refresh, expected_parent=child.parent)
         except (TokenError, ValidationError, AuthenticationFailed, User.DoesNotExist):
             response = Response(EXPIRED_IMPERSONATION, status=status.HTTP_400_BAD_REQUEST)
             clear_auth_cookies(response)
         else:
             response = Response({"detail": "Impersonation ended."})
-            set_auth_cookies(
-                request,
-                response,
-                access=serializer.validated_data["access"],
-                refresh=serializer.validated_data.get("refresh", admin_refresh),
-            )
+            response["X-OpenZEV-Session"] = str(child.parent.handle)
+            set_auth_cookies(request, response, **tokens)
 
+        if child:
+            child.delete()
         impersonated = request.user
         display = impersonated.email or impersonated.username
 

@@ -686,6 +686,10 @@ nach `invoice_link.legacy_retired`, um zu prüfen, wer ein [Ersatz-PDF](09-invoi
 > Behalten Sie die PostgreSQL-Hauptversion bei. Der Wechsel von 18 auf 19 erfordert ein separates
 > [Datenbank-Upgrade](https://www.postgresql.org/docs/current/upgrading.html).
 
+> **Browsersitzungen.** Bei `accounts.0033_browser_session` [alle alten Prozesse vor
+> dem Upgrade stoppen und vor einem Rollback die Sitzungen widerrufen](../../browser-session-upgrade.md).
+> Alle Benutzer müssen sich erneut anmelden.
+
 - Richten Sie Sicherungen der Datenbank **und** des Volumes `backend_media` (Rechnungs-PDFs) ein,
   bevor Sie echte Teilnehmer abrechnen — siehe [Sicherungen](18-backups.md).
 - Lesen Sie vor späteren Updates die Release Notes und erstellen Sie eine Sicherung.
@@ -912,6 +916,9 @@ Upgrade können sie auf umbenannte Spalten zugreifen. Folgen Sie für
 Setzen Sie für `accounts.0037_protect_login_credentials` dasselbe Secret für
 Migration, Backend und Worker und folgen Sie der
 [Anleitung für OAuth und Links](18-backups.md#oauth-und-wiederverwendbare-links-schützen).
+
+Auch mit Helm erfordert `accounts.0033_browser_session` das
+[Wartungsverfahren für Browsersitzungen](../../browser-session-upgrade.md).
 
 Der Ingress benötigt aus demselben Grund wie oben TLS (`Secure`-Cookies), und das Backend führt beim
 Start dieselbe Konfigurationsprüfung aus. Alle Chart-Werte, einschliesslich TLS, bestehender Secrets

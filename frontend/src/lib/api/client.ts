@@ -1,11 +1,14 @@
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import i18next from 'i18next'
 import type { CsrfToken } from '../../types/api'
+import { withSessionLock, writerTimeout } from './sessionLock'
 
 declare module 'axios' {
   interface AxiosRequestConfig {
     skipAuthReplay?: boolean
     sessionPost?: boolean
+    /** Serialize the cookie write. A switch also binds subsequent reads to the new login. */
+    sessionWrite?: 'switch' | 'replace'
   }
 }
 
@@ -20,25 +23,62 @@ export const api = axios.create({
   xsrfHeaderName: 'X-CSRFToken',
 })
 
+// This opaque display handle only restricts a request. It cannot authenticate one.
+let pageSession: string | undefined
+let sessionEpoch = 0
+
+export function bindPageSession(context?: string) {
+  if (context && context === pageSession) return
+  pageSession = context
+  sessionEpoch += 1
+  refreshPromise = null
+}
+
+export function currentPageSession() {
+  return pageSession
+}
+
+export function endLocalSession(reason?: 'changed') {
+  bindPageSession()
+  window.dispatchEvent(new CustomEvent('openzev:session-ended', { detail: reason }))
+}
+
+const refreshPath = '/auth/token/refresh/'
+
 // Request-localized messages, including invitations, follow the selected app language.
-api.interceptors.request.use((config) => {
+api.interceptors.request.use((config: AuthRequest) => {
   if (i18next.language && !config.headers.has('Accept-Language')) {
     config.headers.set('Accept-Language', i18next.language)
+  }
+  const url = config.url ?? ''
+  config._epoch = sessionEpoch
+  if (pageSession && url.startsWith('/') && !url.startsWith('//') && !config.headers.has('X-OpenZEV-Session')) {
+    config.headers.set('X-OpenZEV-Session', pageSession)
+  }
+
+  // Serialize cookie writers across tabs. Hold the lock only during transport,
+  // never across a 401 interceptor (which needs the same lock for refresh).
+  if (config.sessionWrite) {
+    const adapter = axios.getAdapter(config.adapter)
+    config.adapter = request => withSessionLock(() => {
+      if (url === refreshPath && config._epoch !== sessionEpoch) throw new axios.CanceledError()
+      request.timeout = Math.min(request.timeout || writerTimeout, writerTimeout)
+      request.adapter = adapter
+      return adapter(request)
+    })
   }
   return config
 })
 
 export const csrfPath = '/auth/csrf/'
 const bootstrapTimeout = 10_000
-export const sessionTimeout = 30_000
-// A lock holder may still need both the bootstrap and a credential exchange.
-const lockTimeout = bootstrapTimeout + sessionTimeout + 5_000
+export const sessionTimeout = writerTimeout
 let csrfPromise: Promise<string> | null = null
 let refreshPromise: Promise<void> | null = null
 let sessionChange: Promise<unknown> | null = null
 let requestVersion = 0
 let signedInVersion: number | undefined
-type AuthRequest = InternalAxiosRequestConfig & { _retry?: boolean; _sessionVersion?: string }
+type AuthRequest = InternalAxiosRequestConfig & { _retry?: boolean; _sessionVersion?: string; _epoch?: number }
 
 // A counter shared by tabs on this origin. Never store an account identifier,
 // token or credential. Re-read it inside the lock, before using shared cookies.
@@ -77,32 +117,22 @@ function bootstrapCsrf(): Promise<string> {
   return csrfPromise
 }
 
-// A second tab shares cookies, but not this client's promises. Serialize
-// responses that set or clear them across tabs when Web Locks is available.
-async function writeSession<T>(send: () => Promise<T>): Promise<T> {
-  const locks = globalThis.navigator?.locks
-  if (!locks) return send()
-  const signal = AbortSignal.timeout?.(lockTimeout)
-  try {
-    return await locks.request('openzev-session', { signal }, send)
-  } catch (error) {
-    if (signal?.aborted && !axios.isAxiosError(error)) throw new AxiosError('Session lock timed out')
-    throw error
-  }
-}
-
-export async function postSession<T = unknown>(url: string, data?: object, phase: 'begin' | 'complete' = 'complete') {
+export async function postSession<T = unknown>(url: string, data?: object, phase: 'begin' | 'complete' = 'complete', context?: string) {
   const previous = sessionChange ?? refreshPromise
   const logout = url === '/auth/logout/'
   const version = sharedVersion()
   requestVersion++
   const change = (async () => {
     if (previous) await previous.catch(() => undefined)
-    return writeSession(async () => {
+    return withSessionLock(async () => {
       if (logout && version !== sharedVersion()) throw new AxiosError('Session changed before logout')
-      const response = await api.post<T>(url, data, { sessionPost: true, timeout: sessionTimeout })
+      const response = await api.post<T>(url, data, {
+        sessionPost: true, timeout: sessionTimeout,
+        headers: context ? { 'X-OpenZEV-Session': context } : undefined,
+      })
       const challenge = (response.data as { mfa_required?: boolean } | undefined)?.mfa_required
       if (phase === 'complete' && !challenge) {
+        bindPageSession(response.headers?.['x-openzev-session'])
         const nextVersion = sharedVersion(true)
         signedInVersion = logout ? undefined : nextVersion
       }
@@ -145,41 +175,67 @@ export function sessionEnded(response: AxiosResponse): boolean {
 }
 
 async function refreshAccessToken(version: string): Promise<void> {
-  await writeSession(async () => {
-    if (version !== currentVersion()) throw new AxiosError('Session changed before refresh')
-    await api.post('/auth/token/refresh/', null, { timeout: sessionTimeout })
-  })
+  const epoch = sessionEpoch
+  try {
+    await withSessionLock(async () => {
+      if (version !== currentVersion() || epoch !== sessionEpoch) throw new AxiosError('Session changed before refresh')
+      await api.post(refreshPath, null, { timeout: sessionTimeout })
+    })
+  } catch (error) {
+    // Fallback for browsers without Web Locks. A losing response never sets
+    // cookies. Wait for the winning response before replaying any operation.
+    if (!axios.isAxiosError(error) || error.response?.data?.code !== 'refresh_conflict') throw error
+    for (const delay of [100, 300, 900]) {
+      await new Promise(resolve => setTimeout(resolve, delay))
+      if (epoch !== sessionEpoch) throw error
+      // Do not recurse into this same refresh on a 401 from the check.
+      const response = await api.get('/auth/me/sessions/activity/', {
+        validateStatus: () => true, timeout: 5000,
+      }).catch(() => null)
+      if (epoch !== sessionEpoch) throw error
+      if (response?.status === 200) return
+      if (response?.status === 401 && response.data?.code === 'session_changed') {
+        if (pageSession) endLocalSession('changed')
+        throw error
+      }
+    }
+    throw error
+  }
 }
 
 api.interceptors.response.use(
-  (response) => response,
-  async (error: AxiosError) => {
+  (response) => {
+    if (response.config.sessionWrite === 'switch' && !response.data?.mfa_required) {
+      // The following identity read must match the login we just completed,
+      // including if another tab replaces the cookies before it reaches us.
+      bindPageSession(response.headers['x-openzev-session'])
+    }
+    return response
+  },
+  async (error: AxiosError<{ code?: string }>) => {
     const status = error.response?.status
     const originalRequest = error.config as AuthRequest | undefined
-
-    if (
-      status !== 401 ||
-      !originalRequest ||
-      originalRequest._retry ||
-      originalRequest._sessionVersion !== currentVersion() ||
-      originalRequest.sessionPost ||
-      originalRequest.url === csrfPath ||
-      originalRequest.url?.includes('/auth/token/')
-    ) {
+    if (status !== 401 || !originalRequest || originalRequest._epoch !== sessionEpoch) throw error
+    if (error.response?.data?.code === 'session_changed') {
+      if (pageSession) endLocalSession('changed')
       throw error
     }
+    if (originalRequest._sessionVersion !== currentVersion() || originalRequest.sessionPost ||
+        originalRequest.url === csrfPath || originalRequest._retry || originalRequest.url?.includes('/auth/token/') ||
+        originalRequest.url === '/auth/logout/') throw error
 
     originalRequest._retry = true
-
     if (!refreshPromise) {
       refreshPromise = refreshAccessToken(originalRequest._sessionVersion).finally(() => {
-        refreshPromise = null
+        if (originalRequest._epoch === sessionEpoch) refreshPromise = null
       })
     }
 
     try {
       await refreshPromise
     } catch (refreshError) {
+      if (pageSession && sessionEpoch === originalRequest._epoch &&
+          axios.isAxiosError(refreshError) && refreshError.response?.status === 401) endLocalSession()
       // Preserve the terminal impersonation signal for the caller, including
       // stop when the access cookie expired before it reached the view.
       if (axios.isAxiosError<{ code?: string }>(refreshError)
@@ -192,7 +248,7 @@ api.interceptors.response.use(
     }
 
     // Single-attempt requests only refresh credentials for subsequent calls.
-    if (originalRequest.skipAuthReplay || originalRequest._sessionVersion !== currentVersion()) throw error
+    if (originalRequest.skipAuthReplay || originalRequest._epoch !== sessionEpoch || originalRequest._sessionVersion !== currentVersion()) throw error
     return api.request(originalRequest)
   },
 )

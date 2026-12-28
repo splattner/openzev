@@ -18,7 +18,7 @@ export function ProtectedRoute({
     allowUnlinked?: boolean
 }) {
     const { t } = useTranslation()
-    const { isAuthenticated, isLoading, user, isImpersonating } = useAuth()
+    const { isAuthenticated, isLoading, logoutStatus, user, isImpersonating } = useAuth()
     const { shellRole } = useCommunityAccess()
     const location = useLocation()
     // Only a signed-out arrival is an email link. Never pass an outgoing
@@ -27,6 +27,7 @@ export function ProtectedRoute({
     useEffect(() => { if (isAuthenticated) setHadSession(true) }, [isAuthenticated])
 
     if (isLoading) {
+        if (logoutStatus === 'pending') return <div className="center-screen" role="status">{t('nav.signingOut')}</div>
         return <div className="center-screen">{t('common.loading')}</div>
     }
 

@@ -180,7 +180,7 @@ it('explains an unreadable authenticator and takes a recovery code on the same c
 it.each(['active', 'expired', 'switch'])('checks an unconfirmed logout on the sign-in route (%s)', async outcome => {
     const mock = new MockAdapter(api, { onNoMatch: 'throwException' })
     cleanups.push(() => mock.restore())
-    mock.onGet('/auth/me/').reply(200, { id: 1 })
+    mock.onGet('/auth/me/').reply(200, { id: 1, session_context: 'original' })
     mock.onGet('/auth/registration-enabled/').reply(200, { enabled: false })
     mock.onGet('/auth/oauth/providers/').reply(200, [])
     mock.onGet('/auth/csrf/').reply(200, { csrfToken: 'fresh' })

@@ -121,6 +121,10 @@ def before_grid(members, manifest):
     manifest["migrations"]["metering"].remove(restore._GRID_MIGRATION)
 
 
+def before_browser_sessions(members, manifest):
+    manifest["migrations"]["accounts"].remove(restore._SESSION_MIGRATION)
+
+
 def before_sdat_reception(members, manifest):
     before_grid(members, manifest)
     for name in (restore._SDAT_MIGRATION, restore._CSV_MIGRATION, restore._TIMESTAMP_MIGRATION):
@@ -253,6 +257,18 @@ class RoundTripTests(RestoreTestCase):
         restore_from(raw)
         self.assertTrue(access.can_manage(User.objects.get(pk=user.pk), self.world.alpha))
         self.assertTrue(TeamAccessOffer.objects.filter(pk=offer.pk, requested_by=user).exists())
+
+    def test_before_session_registry_restores_and_clears_current_logins(self):
+        from accounts.jwt_utils import make_jwt_for_user
+        from accounts.models import BrowserSession
+
+        raw = tamper(self.raw, before_browser_sessions)
+        make_jwt_for_user(User.objects.first())
+        restore_from(raw, dry_run=True, force=True)
+        self.assertTrue(BrowserSession.objects.exists())
+        restore_from(raw, force=True)
+        self.assertFalse(BrowserSession.objects.exists())
+        self.assertEqual(snapshot(), self.original)
 
     def test_backup_from_before_sdat_restores_and_clears_live_routes(self):
         raw = tamper(self.raw, before_sdat_reception)
@@ -477,6 +493,23 @@ class RefusalTests(RestoreTestCase):
             self.assertRaisesMessage(restore.RestoreError, "separate installation"),
         ):
             restore_from(raw, dry_run=True)
+
+    def test_session_table_required_even_when_absent_from_backup(self):
+        applied = restore.MigrationRecorder(connection).applied_migrations()
+        without = {key: value for key, value in applied.items() if key[1] != restore._SESSION_MIGRATION}
+        with (
+            mock.patch.object(restore.MigrationRecorder, "applied_migrations", return_value=without),
+            self.assertRaisesMessage(restore.RestoreError, "python manage.py migrate"),
+        ):
+            restore_from(tamper(self.raw, before_browser_sessions), dry_run=True, force=True)
+
+        def older(members, manifest):
+            before_browser_sessions(members, manifest)
+            manifest["migrations"]["accounts"].remove("0037_protect_login_credentials")
+
+        with self.assertRaisesMessage(restore.RestoreError, "separate installation"):
+            restore_from(tamper(self.raw, older), force=True)
+        self.assertEqual(snapshot(), self.original)
 
     def test_dry_run_requires_sdat_tables_even_for_an_old_backup(self):
         applied = restore.MigrationRecorder(connection).applied_migrations()

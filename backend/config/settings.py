@@ -284,6 +284,8 @@ REST_FRAMEWORK = {
         "price_feed": env("PRICE_FEED_THROTTLE_RATE", default="240/hour"),
         # Per analytics token; a Grafana dashboard refreshing a handful of panels every 30 s needs ~600/hour.
         "analytics_token": env("ANALYTICS_TOKEN_THROTTLE_RATE", default="1200/hour"),
+        "session_inspect": "20/hour",
+        "session_revoke": "20/hour",
         "auth_login": env("AUTH_LOGIN_THROTTLE_RATE", default="40/hour"),
         "auth_refresh": env("AUTH_REFRESH_THROTTLE_RATE", default="60/hour"),
         "auth_register": env("AUTH_REGISTER_THROTTLE_RATE", default="10/hour"),
@@ -339,13 +341,16 @@ _jwt_issuer = FRONTEND_URL.strip().rstrip("/")
 if not DEBUG and not _jwt_issuer:
     raise ImproperlyConfigured("Set FRONTEND_URL to the public HTTPS origin for the JWT issuer.")
 
+BROWSER_SESSION_IDLE = timedelta(minutes=30)
+BROWSER_SESSION_ABSOLUTE = timedelta(hours=12)
+
 SIMPLE_JWT = {
     "ALGORITHM": "HS256",
     "SIGNING_KEY": JWT_SIGNING_KEY,
     "ISSUER": _jwt_issuer,
     "AUDIENCE": "openzev-api",
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "REFRESH_TOKEN_LIFETIME": timedelta(hours=12),
     "ROTATE_REFRESH_TOKENS": True,
 }
 
@@ -476,8 +481,8 @@ CORS_ALLOWED_ORIGINS = env.list(
     default=["http://localhost:5173", "http://localhost:3000"],
 )
 CORS_ALLOW_CREDENTIALS = True
-CORS_EXPOSE_HEADERS = ["X-OpenZEV-Session-Ended"]
-CORS_ALLOW_HEADERS = (*default_headers, "content-range", "x-chunk-sha256", "x-reauth-token")
+CORS_ALLOW_HEADERS = (*default_headers, "content-range", "x-chunk-sha256", "x-openzev-session", "x-reauth-token")
+CORS_EXPOSE_HEADERS = ("x-openzev-session", "x-openzev-session-ended")
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=CORS_ALLOWED_ORIGINS)
 
 # ── DRF Spectacular (OpenAPI) ─────────────────────────────────────────────────

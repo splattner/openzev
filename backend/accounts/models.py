@@ -28,6 +28,29 @@ from .initial_password import TEMPORARY_PASSWORD_LIFETIME
 logger = logging.getLogger(__name__)
 
 
+class BrowserSession(models.Model):
+    """One login, regardless of token rotations. Only the separate handle leaves the server in JSON."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    handle = models.UUIDField(unique=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey("User", on_delete=models.CASCADE, related_name="browser_sessions")
+    version = models.PositiveIntegerField()
+    parent = models.ForeignKey("self", on_delete=models.CASCADE, null=True, related_name="impersonations")
+    started_at = models.DateTimeField()
+    last_active_at = models.DateTimeField(db_index=True)
+    expires_at = models.DateTimeField(db_index=True)
+    device = models.CharField(max_length=32)
+    refresh_digest = models.CharField(max_length=64)
+    previous_digest = models.CharField(max_length=64, blank=True)
+    rotated_at = models.DateTimeField(null=True)
+
+    @property
+    def deadline(self):
+        from django.conf import settings
+
+        return min(self.expires_at, self.last_active_at + settings.BROWSER_SESSION_IDLE)
+
+
 class UserRole(models.TextChoices):
     """Platform role: an administrator, or not (#761, ADR 0027).
 
@@ -860,6 +883,7 @@ class OAuthState(models.Model):
     # social account to this user instead of creating a new session.
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
     session_version = models.PositiveIntegerField(null=True, editable=False)
+    login_id = models.UUIDField(null=True, editable=False)
     from_participant_link = models.BooleanField(default=False, editable=False)
     linked_with_mfa = models.BooleanField(default=False, db_default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
