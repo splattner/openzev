@@ -22,6 +22,8 @@ from .test_percentage_bands_engine import _percentage_tariff
 
 @pytest.fixture(params=[VatMode.REGISTERED, VatMode.INCLUSIVE])
 def mixed_billing_case(request):
+    clear_vat_rates()
+    VatRate.objects.create(valid_from=JAN, rate=D("0.081"))
     vat_mode = request.param
     zev = factories.ZevFactory(
         start_date=JAN, vat_mode=vat_mode,
@@ -116,8 +118,6 @@ def test_persisted_mixed_meter_invoice(mixed_billing_case):
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="Requires a concurrent charge update")
 def test_charge_vat_edit_during_reading_pricing_reaches_the_draft(monkeypatch):
-    clear_vat_rates()
-    VatRate.objects.create(valid_from=JAN, rate=D("0.081"))
     zev = registered_zev()
     participant = factories.ParticipantFactory(zev=zev, valid_from=JAN)
     postage = charge(zev, amount="100.00")

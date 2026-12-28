@@ -5,8 +5,10 @@ from decimal import Decimal
 
 import pytest
 
+from accounts.models import VatRate
 from tariffs.models import SplitKey, TariffCategory
 from testing import factories
+from testing.helpers import clear_vat_rates
 from zev.models import VatMode
 
 from .charges import charge_bearers, split_charge
@@ -176,8 +178,9 @@ def test_a_participant_with_nothing_else_to_bill_gets_an_invoice_of_the_charge_a
 
 # ── VAT ──────────────────────────────────────────────────────────────────────
 
-# The migration seeds the 8.1 % rate valid from 2024.
 def registered_zev():
+    clear_vat_rates()
+    VatRate.objects.create(valid_from=JAN, rate=Decimal("0.081"))
     zev = factories.ZevFactory(vat_mode=VatMode.REGISTERED, vat_number="CHE-123.456.789")
     return zev
 
