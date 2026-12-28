@@ -869,8 +869,8 @@ are covered with the OAuth callback tests.
 | `test_missing_key_raises_mfa_not_configured` | Explicit exception, not a silent plaintext path |
 | `test_malformed_key_raises_mfa_key_invalid_without_the_key` | Still a `ValueError`, even next to a good key, and the key is not in the message |
 
-**`MfaThrottleTests`** (2 tests): per-account budget on `token/mfa/`; the passkey scope is
-per-IP.
+**`MfaThrottleTests`** (3 tests) covers the shared account limit for JSON tokens and upload
+filenames on `token/mfa/` and the per-IP fallback for invalid tokens.
 
 Expected new backend tests: **39**. Existing `accounts` and `audit` suites must pass unchanged —
 an account with no factor must behave exactly as it does today.

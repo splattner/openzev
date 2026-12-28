@@ -14,6 +14,7 @@ from unittest.mock import patch
 import pyotp
 from cryptography.fernet import Fernet
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase
 from django.test.utils import override_settings
 from rest_framework.request import Request
@@ -561,6 +562,24 @@ class MfaThrottleTests(TestCase):
         with totp_step(other_secret, 1) as code:
             resp = other_client.post(MFA_URL, {"mfa_token": other_challenge.data["mfa_token"], "code": code})
         self.assertEqual(resp.status_code, 200)
+
+    @mock.patch.object(AuthMfaThrottle, "THROTTLE_RATES", {"auth_mfa": "1/hour"})
+    def test_file_and_json_tokens_share_the_account_limit(self):
+        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+        token = challenge.data["mfa_token"]
+
+        upload = self.client.post(
+            MFA_URL,
+            {"mfa_token": SimpleUploadedFile(token, b""), "code": "invalid"},
+            format="multipart",
+            REMOTE_ADDR="203.0.113.1",
+        )
+        self.assertEqual(upload.status_code, 400)
+
+        retry = self.client.post(
+            MFA_URL, {"mfa_token": token, "code": "invalid"}, format="json", REMOTE_ADDR="203.0.113.2",
+        )
+        self.assertEqual(retry.status_code, 429)
 
     def test_malformed_token_falls_back_to_per_ip_throttling(self):
         throttle = AuthMfaThrottle()
