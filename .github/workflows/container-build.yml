@@ -20,19 +20,16 @@ on:
             - "**/*.md"
             - ".claude/**"
 
-permissions:
-    contents: read
-    packages: write
-    id-token: write
-
-env:
-    REGISTRY: ghcr.io
-    IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/openzev
+permissions: {}
 
 jobs:
+    # Step conditions cannot restrict the token available to a PR build.
     build:
+        if: github.event_name == 'pull_request'
+        permissions:
+            contents: read
         runs-on: ubuntu-latest
-        strategy:
+        strategy: &images
             fail-fast: false
             matrix:
                 include:
@@ -50,21 +47,54 @@ jobs:
                       build_args: VITE_API_BASE_URL=/api/v1
 
         steps:
-            - name: Checkout
+            - &checkout
+              name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
-            - name: Set up QEMU
-              uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-
-            - name: Set up Docker Buildx
+            - &buildx
+              name: Set up Docker Buildx
               uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-            - name: Compute build timestamp
+            - &timestamp
+              name: Compute build timestamp
               id: ts
               run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
+            - name: Build ${{ matrix.image }} image
+              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+              with:
+                  context: ${{ matrix.context }}
+                  file: ${{ matrix.dockerfile }}
+                  push: false
+                  build-args: &build-args |
+                      ${{ matrix.build_args }}
+                      OCI_VERSION=main
+                      OCI_REVISION=${{ github.sha }}
+                      OCI_CREATED=${{ steps.ts.outputs.created }}
+                  sbom: false
+                  provenance: false
+                  cache-from: type=gha
+                  cache-to: type=gha,mode=max
+
+    publish:
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        permissions:
+            contents: read
+            packages: write
+            id-token: write
+        runs-on: ubuntu-latest
+        strategy: *images
+        env:
+            REGISTRY: ghcr.io
+            IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/openzev
+        steps:
+            - *checkout
+            - *buildx
+            - *timestamp
+
             - name: Login to GHCR
-              if: github.event_name == 'push'
               uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   registry: ${{ env.REGISTRY }}
@@ -73,7 +103,6 @@ jobs:
 
             - name: Docker metadata
               id: meta
-              if: github.event_name == 'push'
               uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
               with:
                   images: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}
@@ -87,26 +116,20 @@ jobs:
               with:
                   context: ${{ matrix.context }}
                   file: ${{ matrix.dockerfile }}
-                  push: ${{ github.event_name == 'push' }}
+                  push: true
                   tags: ${{ steps.meta.outputs.tags }}
                   labels: ${{ steps.meta.outputs.labels }}
-                  build-args: |
-                      ${{ matrix.build_args }}
-                      OCI_VERSION=main
-                      OCI_REVISION=${{ github.sha }}
-                      OCI_CREATED=${{ steps.ts.outputs.created }}
-                  sbom: ${{ github.event_name == 'push' }}
-                  provenance: ${{ github.event_name == 'push' }}
+                  build-args: *build-args
+                  sbom: true
+                  provenance: true
                   cache-from: type=gha
                   cache-to: type=gha,mode=max
 
             - name: Install cosign
-              if: github.event_name == 'push'
               uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
             - name: Prepare SBOM metadata
               id: sbom
-              if: github.event_name == 'push'
               run: |
                   SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
                   IMAGE_REF="${{ env.IMAGE_PREFIX }}-${{ matrix.image }}@${{ steps.build.outputs.digest }}"
@@ -115,7 +138,6 @@ jobs:
                   echo "sbom_file=$SBOM_FILE" >> "$GITHUB_OUTPUT"
 
             - name: Generate SBOM file (Trivy)
-              if: github.event_name == 'push'
               uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
               with:
                   scan-type: image
@@ -124,19 +146,18 @@ jobs:
                   output: ${{ steps.sbom.outputs.sbom_file }}
 
             - name: Sign image (keyless)
-              if: github.event_name == 'push'
               run: cosign sign --yes "${{ steps.sbom.outputs.image_ref }}"
 
             - name: Attest SBOM (keyless)
-              if: github.event_name == 'push'
+              env:
+                  SBOM_FILE: ${{ steps.sbom.outputs.sbom_file }}
               run: |
                   cosign attest --yes \
                     --type spdxjson \
-                    --predicate "${{ steps.sbom.outputs.sbom_file }}" \
+                    --predicate "$SBOM_FILE" \
                     "${{ steps.sbom.outputs.image_ref }}"
 
             - name: Upload SBOM artifact
-              if: github.event_name == 'push'
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: sbom-${{ matrix.image }}-main

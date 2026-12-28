@@ -128,6 +128,7 @@ when the capability changes; do not treat them as baselines.
 | Two-factor authentication (TOTP + passkeys) | `2026-09-two-factor-authentication.md` |
 | Backup and restore | `2026-09-backup-and-restore.md` |
 | Production hardening (HTTPS, proxy trust, non-root images, Helm guards) | `2026-09-production-hardening.md` |
+| Container and release workflow permissions | [2026-12-workflow-permissions.md](2026-12-workflow-permissions.md) |
 | Swiss civil time for billing, analytics and import | `2026-09-swiss-civil-time.md` |
 | Metering points with generation behind the meter | `2026-09-behind-the-meter-generation.md` |
 | Per-ZEV access grants | `2026-10-zev-access-grants.md` |
