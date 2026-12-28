@@ -1,20 +1,11 @@
 const viewer = document.querySelector('dialog')
-const shots = document.querySelectorAll('.shot')
-for (const link of shots) {
-  link.addEventListener('blur', () => link.classList.remove('dismissed'))
-  link.addEventListener('mouseleave', () => link.classList.remove('dismissed'))
-}
-document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || viewer.open) return
-  for (const link of shots) {
-    if (link.matches(':hover, :focus')) link.classList.add('dismissed')
-  }
-})
+const shots = document.querySelectorAll('.shot[data-caption]')
 
 // Keep the original links for browsers without modal dialogs and for new tabs.
 if (viewer.showModal) {
   const viewport = viewer.querySelector('.viewport')
   const caption = viewer.querySelector('#viewer-caption')
+  const explanation = viewer.querySelector('#viewer-explanation')
   const zoom = viewer.querySelector('.zoom')
   const close = viewer.querySelector('.close')
   const status = viewer.querySelector('[role="status"]')
@@ -74,6 +65,7 @@ if (viewer.showModal) {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
       event.preventDefault()
       caption.textContent = link.dataset.caption
+      explanation.textContent = link.closest('figure').querySelector('.explanation').textContent
       image.alt = link.querySelector('img').alt
       loadImage(link.href)
       setZoom(false)

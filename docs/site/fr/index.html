@@ -65,12 +65,6 @@
 </head>
 <body>
 <a class="skip" href="#main">Aller au contenu</a>
-<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <symbol id="expand" viewBox="0 0 24 24">
-    <path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/>
-  </symbol>
-</svg>
-
 <header class="bar">
   <span class="brand"><img src="../assets/favicon.svg" width="40" height="40" alt="">openZEV</span>
   <nav class="languages" aria-label="Langue">
@@ -114,11 +108,12 @@
         <source media="(max-width: 52rem)" srcset="../assets/screens/fr-sent.png" width="898" height="1164">
         <img id="bills-detail" src="../assets/screens/fr-bills.png" width="2210" height="1942" alt="Facturation de juillet à septembre 2026, avec trois brouillons, une facture approuvée et deux envoyées" fetchpriority="high">
       </picture>
-      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="bills-open">Agrandir la liste des factures</span></span>
+      <span class="detail-label" id="bills-open">Voir le détail des soldes dus</span>
     </a>
     <figcaption>
       <strong>Quelles factures restent à payer ?</strong>
       <p>Dans cet exemple, le RCP Sonnenhof a envoyé deux factures. Celle de l’appartement reste à payer en totalité, celle de la borne de recharge en partie.</p>
+      <p class="explanation">Sur les 255.89 CHF facturés pour la borne de recharge, le ménage a versé 127.94 CHF. Il reste 127.95 CHF pour la borne et 233.82 CHF pour l’appartement, soit 361.77 CHF au total.</p>
       <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Enregistrer un paiement</a>
     </figcaption>
   </figure>
@@ -176,9 +171,12 @@
               <source media="(width <= 43rem), (52rem < width <= 75rem)" srcset="../assets/screens/fr-balance.png" width="706" height="712">
               <img id="flow-detail" src="../assets/screens/fr-flow.png" width="1650" height="816" alt="Sur les 4 954,9 kWh d’électricité solaire produits, le RCP Sonnenhof a consommé 1 929,3 kWh sur place et injecté 3 025,6 kWh dans le réseau. Il a aussi prélevé 2 188,9 kWh sur le réseau." loading="lazy">
             </picture>
-            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">Voir le diagramme des flux d’énergie en taille réelle</span></span>
+            <span class="detail-label" id="flow-open">Comparer autoconsommation et autonomie</span>
           </a>
-          <figcaption>De juillet à septembre 2026, les participants du RCP fictif Sonnenhof ont consommé 38,9 % de leur production solaire. Le reste a été injecté dans le réseau.</figcaption>
+          <figcaption>
+            De juillet à septembre 2026, les participants du RCP fictif Sonnenhof ont consommé 38,9 % de leur production solaire. Le reste a été injecté dans le réseau.
+            <p class="explanation">Le RCP a consommé sur place 1 929,3 kWh d’électricité solaire, soit 38,9 % de sa production (taux d’autoconsommation). Ces mêmes 1 929,3 kWh ont couvert 46,8 % de sa consommation totale de 4 118,3 kWh (taux d’autonomie).</p>
+          </figcaption>
         </figure>
       </li>
       <li class="illustrated">
@@ -194,11 +192,11 @@
           </div>
         </div>
         <figure class="invoice">
-          <a class="shot" href="../assets/screens/fr-invoice.png" aria-labelledby="invoice-open" aria-describedby="invoice-detail" data-caption="Exemple de facture pour la borne de recharge · page 1">
+          <a class="shot" href="../assets/examples/fr-invoice.pdf" type="application/pdf" aria-labelledby="invoice-open" aria-describedby="invoice-detail">
             <img id="invoice-detail" src="../assets/screens/fr-invoice.png" width="1588" height="2246" alt="Première page de la facture OZV-00028. Les 59,62 kWh d’électricité solaire coûtent 10.73 CHF." loading="lazy">
-            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="invoice-open">Agrandir la première page de la facture</span></span>
+            <span class="detail-label" id="invoice-open">Ouvrir l’exemple de facture (PDF, 3 pages)</span>
           </a>
-          <figcaption>La facture de la borne de recharge distingue l’électricité solaire de celle du réseau. Le total de 255.89 CHF comprend les taxes, la mesure et les autres frais.</figcaption>
+          <figcaption>La facture de la borne de recharge s’élève à 255.89 CHF. Après le détail des coûts viennent la section de paiement fictive en page 2, puis le profil journalier et la comparaison avec l’année précédente en page 3.</figcaption>
         </figure>
       </li>
     </ol>
@@ -287,7 +285,7 @@
   </div>
 </footer>
 
-<dialog aria-labelledby="viewer-caption">
+<dialog aria-labelledby="viewer-caption" aria-describedby="viewer-explanation">
   <div class="toolbar">
     <span id="viewer-caption" tabindex="-1" autofocus></span>
     <button type="button" class="zoom" aria-label="Agrandir" data-zoom="Agrandir" data-fit="Ajuster à la fenêtre">
@@ -297,6 +295,7 @@
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
     </button>
   </div>
+  <p id="viewer-explanation"></p>
   <div class="viewport" role="region" aria-labelledby="viewer-caption">
     <p role="status" data-loading="Chargement de l’image…" data-error="Impossible de charger l’image."></p>
     <button type="button" class="retry" hidden>Réessayer</button>

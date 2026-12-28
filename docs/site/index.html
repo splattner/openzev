@@ -65,12 +65,6 @@
 </head>
 <body>
 <a class="skip" href="#main">Zum Inhalt</a>
-<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <symbol id="expand" viewBox="0 0 24 24">
-    <path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/>
-  </symbol>
-</svg>
-
 <header class="bar">
   <span class="brand"><img src="assets/favicon.svg" width="40" height="40" alt="">openZEV</span>
   <nav class="languages" aria-label="Sprache">
@@ -114,11 +108,12 @@
         <source media="(max-width: 52rem)" srcset="assets/screens/de-sent.png" width="898" height="1112">
         <img id="bills-detail" src="assets/screens/de-bills.png" width="2210" height="1898" alt="Abrechnung Juli bis September 2026 mit drei Entwürfen, einer freigegebenen und zwei versandten Rechnungen" fetchpriority="high">
       </picture>
-      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="bills-open">Rechnungsübersicht vergrössern</span></span>
+      <span class="detail-label" id="bills-open">Offene Beträge aufschlüsseln</span>
     </a>
     <figcaption>
       <strong>Welche Rechnungen sind noch offen?</strong>
       <p>Im Beispiel hat der ZEV Sonnenhof zwei Rechnungen verschickt. Für die Wohnung steht der ganze Betrag aus, für die Ladestation nur noch ein Teil.</p>
+      <p class="explanation">Für die Ladestation wurden von CHF 255.89 bereits CHF 127.94 bezahlt. Offen bleiben CHF 127.95. Zusammen mit CHF 233.82 für die Wohnung sind noch CHF 361.77 fällig.</p>
       <a href="docs/de/09-invoice-management/#zahlungen-erfassen" hreflang="de">Zahlungen verbuchen</a>
     </figcaption>
   </figure>
@@ -176,9 +171,12 @@
               <source media="(width <= 43rem), (52rem < width <= 75rem)" srcset="assets/screens/de-balance.png" width="706" height="646">
               <img id="flow-detail" src="assets/screens/de-flow.png" width="1650" height="816" alt="Von 4954,9 kWh Solarstrom verbrauchte der ZEV Sonnenhof 1929,3 kWh selbst und speiste 3025,6 kWh ins Netz ein. Weitere 2188,9 kWh bezog er aus dem Netz." loading="lazy">
             </picture>
-            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">Energiefluss in Originalgrösse anzeigen</span></span>
+            <span class="detail-label" id="flow-open">Eigenverbrauch und Autarkie vergleichen</span>
           </a>
-          <figcaption>Von Juli bis September 2026 verbrauchte der Beispiel-ZEV Sonnenhof 38,9 % seines Solarstroms selbst. Den Rest speiste er ins Netz ein.</figcaption>
+          <figcaption>
+            Von Juli bis September 2026 verbrauchte der Beispiel-ZEV Sonnenhof 38,9 % seines Solarstroms selbst. Den Rest speiste er ins Netz ein.
+            <p class="explanation">Der ZEV verbrauchte 1929,3 kWh Solarstrom vor Ort. Das sind 38,9 % der eigenen Produktion (Eigenverbrauchsquote). Bezogen auf den Gesamtverbrauch von 4118,3 kWh deckte der Solarstrom 46,8 % des Bedarfs (Autarkiegrad).</p>
+          </figcaption>
         </figure>
       </li>
       <li class="illustrated">
@@ -194,11 +192,11 @@
           </div>
         </div>
         <figure class="invoice">
-          <a class="shot" href="assets/screens/de-invoice.png" aria-labelledby="invoice-open" aria-describedby="invoice-detail" data-caption="Beispielrechnung für die Ladestation · Seite 1">
+          <a class="shot" href="assets/examples/de-invoice.pdf" type="application/pdf" aria-labelledby="invoice-open" aria-describedby="invoice-detail">
             <img id="invoice-detail" src="assets/screens/de-invoice.png" width="1588" height="2246" alt="Erste Seite der Rechnung OZV-00028. 59,62 kWh Solarstrom kosten CHF 10.73." loading="lazy">
-            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="invoice-open">Erste Rechnungsseite vergrössern</span></span>
+            <span class="detail-label" id="invoice-open">Musterrechnung öffnen (PDF, 3 Seiten)</span>
           </a>
-          <figcaption>Die Rechnung für die Ladestation weist Solarstrom und Netzstrom getrennt aus. Mit Abgaben, Messkosten und weiteren Kosten ergibt das CHF 255.89.</figcaption>
+          <figcaption>Die Rechnung für die Ladestation beträgt CHF 255.89. Seite 2 zeigt den QR-Zahlteil als Muster. Auf Seite 3 sehen Sie das Tagesprofil und den Verbrauch im Vorjahresvergleich.</figcaption>
         </figure>
       </li>
     </ol>
@@ -287,7 +285,7 @@
   </div>
 </footer>
 
-<dialog aria-labelledby="viewer-caption">
+<dialog aria-labelledby="viewer-caption" aria-describedby="viewer-explanation">
   <div class="toolbar">
     <span id="viewer-caption" tabindex="-1" autofocus></span>
     <button type="button" class="zoom" aria-label="Vergrössern" data-zoom="Vergrössern" data-fit="An Fenster anpassen">
@@ -297,6 +295,7 @@
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
     </button>
   </div>
+  <p id="viewer-explanation"></p>
   <div class="viewport" role="region" aria-labelledby="viewer-caption">
     <p role="status" data-loading="Bild wird geladen …" data-error="Das Bild konnte nicht geladen werden."></p>
     <button type="button" class="retry" hidden>Erneut versuchen</button>

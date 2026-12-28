@@ -65,12 +65,6 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <symbol id="expand" viewBox="0 0 24 24">
-    <path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/>
-  </symbol>
-</svg>
-
 <header class="bar">
   <span class="brand"><img src="../assets/favicon.svg" width="40" height="40" alt="">openZEV</span>
   <nav class="languages" aria-label="Language">
@@ -114,11 +108,12 @@
         <source media="(max-width: 52rem)" srcset="../assets/screens/en-sent.png" width="898" height="1038">
         <img id="bills-detail" src="../assets/screens/en-bills.png" width="2210" height="1898" alt="July to September 2026 billing overview with three drafts, one approved invoice and two sent invoices" fetchpriority="high">
       </picture>
-      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="bills-open">Enlarge the invoice list</span></span>
+      <span class="detail-label" id="bills-open">See what’s still owed</span>
     </a>
     <figcaption>
       <strong>Which invoices are still open?</strong>
       <p>In this example, Sonnenhof has sent two invoices. The resident still owes the full amount for the apartment and part of the bill for the charging station.</p>
+      <p class="explanation">The resident paid CHF 127.94 towards the CHF 255.89 charging bill. That leaves CHF 127.95 for charging and CHF 233.82 for the apartment, a total of CHF 361.77.</p>
       <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Record a payment</a>
     </figcaption>
   </figure>
@@ -176,9 +171,12 @@
               <source media="(width <= 43rem), (52rem < width <= 75rem)" srcset="../assets/screens/en-balance.png" width="706" height="616">
               <img id="flow-detail" src="../assets/screens/en-flow.png" width="1650" height="816" alt="Sonnenhof generated 4,954.9 kWh of solar electricity, used 1,929.3 kWh on site and exported 3,025.6 kWh. It drew another 2,188.9 kWh from the grid." loading="lazy">
             </picture>
-            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">View the full-size energy flow diagram</span></span>
+            <span class="detail-label" id="flow-open">Compare self-consumption and self-sufficiency</span>
           </a>
-          <figcaption>From July to September 2026, the Sonnenhof demo community used 38.9% of the solar electricity it generated. The rest went to the grid.</figcaption>
+          <figcaption>
+            From July to September 2026, the Sonnenhof demo community used 38.9% of the solar electricity it generated. The rest went to the grid.
+            <p class="explanation">Sonnenhof used 1,929.3 kWh of solar electricity on site. That’s 38.9% of its solar production (self-consumption). Those same kilowatt-hours covered 46.8% of its total electricity use of 4,118.3 kWh (self-sufficiency).</p>
+          </figcaption>
         </figure>
       </li>
       <li class="illustrated">
@@ -194,11 +192,11 @@
           </div>
         </div>
         <figure class="invoice">
-          <a class="shot" href="../assets/screens/en-invoice.png" aria-labelledby="invoice-open" aria-describedby="invoice-detail" data-caption="Sample charging station invoice · page 1">
+          <a class="shot" href="../assets/examples/en-invoice.pdf" type="application/pdf" aria-labelledby="invoice-open" aria-describedby="invoice-detail">
             <img id="invoice-detail" src="../assets/screens/en-invoice.png" width="1588" height="2246" alt="First page of invoice OZV-00028 showing CHF 10.73 for 59.62 kWh of solar electricity." loading="lazy">
-            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="invoice-open">Enlarge the first page of the invoice</span></span>
+            <span class="detail-label" id="invoice-open">Open the sample invoice (PDF, 3 pages)</span>
           </a>
-          <figcaption>The charging station bill lists solar and grid electricity separately. The CHF 255.89 total includes levies, metering and other charges.</figcaption>
+          <figcaption>The CHF 255.89 charging bill shows each charge on page 1, a sample payment slip on page 2 and a daily usage profile with a year-on-year comparison on page 3.</figcaption>
         </figure>
       </li>
     </ol>
@@ -287,7 +285,7 @@
   </div>
 </footer>
 
-<dialog aria-labelledby="viewer-caption">
+<dialog aria-labelledby="viewer-caption" aria-describedby="viewer-explanation">
   <div class="toolbar">
     <span id="viewer-caption" tabindex="-1" autofocus></span>
     <button type="button" class="zoom" aria-label="Zoom in" data-zoom="Zoom in" data-fit="Fit to window">
@@ -297,6 +295,7 @@
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
     </button>
   </div>
+  <p id="viewer-explanation"></p>
   <div class="viewport" role="region" aria-labelledby="viewer-caption">
     <p role="status" data-loading="Loading image…" data-error="The image couldn’t be loaded."></p>
     <button type="button" class="retry" hidden>Try again</button>

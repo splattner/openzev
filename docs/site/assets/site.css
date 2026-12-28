@@ -10,7 +10,7 @@
 * { box-sizing: border-box; }
 body, h1, h2, h3, figure, p, dl, dd, ol, ul { margin: 0; }
 ol, ul { padding: 0; }
-:empty:is(p, small), .symbols { display: none; }
+:empty:is(p, small) { display: none; }
 section, figure { scroll-margin-top: 1rem; }
 .wrap { width: min(89%, 78rem); margin-inline: auto; }
 p { max-width: 63ch; text-wrap: pretty; }
@@ -81,7 +81,7 @@ h3, dt {
 }
 .guide { min-width: 0; }
 @media (scripting: none) {
-  .guide form[role="search"] { display: none; }
+  .guide form[role="search"], .shot[data-caption] .detail-label { display: none; }
 }
 .guide form {
   display: flex;
@@ -144,16 +144,18 @@ h3, dt {
   color: var(--ink);
 }
 .overview p { margin-block: .85rem; }
-.shot {
-  display: block;
-  position: relative;
+.shot { display: block; font-size: .9375rem; }
+picture, .shot img { display: block; width: 100%; height: auto; }
+.shot img {
   border: 1px solid var(--line);
-  border-radius: .7rem;
-  background: #fff;
-  cursor: zoom-in;
+  border-radius: .55rem;
+  background: white;
 }
-picture, .shot img { display: block; width: 100%; height: auto; border-radius: inherit; }
-.expand, .toolbar button {
+.shot:hover img, .shot:focus-visible img { border-color: var(--link); }
+.detail-label { display: block; margin-top: .65rem; font-weight: 600; }
+.detail-label::after { content: " →" / ""; }
+.shot[aria-haspopup] ~ figcaption .explanation { display: none; }
+.toolbar button {
   display: grid;
   place-items: center;
   width: 2.75rem;
@@ -163,12 +165,7 @@ picture, .shot img { display: block; width: 100%; height: auto; border-radius: i
   color: var(--ink);
   border-radius: 50%;
 }
-.expand {
-  position: absolute;
-  top: -1.15rem;
-  right: -1.15rem;
-}
-.shot:hover .expand, .shot:focus-visible .expand, .toolbar button:hover {
+.toolbar button:hover {
   background: var(--sun);
   color: #0d3022;
 }
@@ -181,7 +178,7 @@ svg {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.expand span, .toolbar button::after {
+.toolbar button::after {
   display: none;
   position: absolute;
   z-index: 1;
@@ -194,8 +191,6 @@ svg {
   width: max-content;
   max-width: min(72vw, 16rem);
 }
-.shot:not(.dismissed):focus-visible .expand span,
-.shot:not(.dismissed) .expand:hover span,
 .toolbar button:hover::after, .toolbar button:focus-visible::after { display: block; }
 
 .section-intro, .install {
@@ -286,9 +281,18 @@ dialog.magnified { width: 95vw; }
 dialog::backdrop { background: rgb(5 24 14 / .82); }
 dialog[open] {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
 }
+#viewer-explanation {
+  max-width: 78ch;
+  margin: 0 .85rem 1rem;
+  font-size: .9375rem;
+  max-height: 32dvh;
+  overflow: auto;
+}
+.magnified #viewer-explanation { display: none; }
+dialog.magnified[open] { grid-template-rows: auto minmax(0, 1fr); }
 .toolbar {
   display: flex;
   align-items: center;
@@ -296,7 +300,7 @@ dialog[open] {
   padding: .85rem;
   font-size: .9375rem;
 }
-.toolbar span { flex: 1; overflow-wrap: anywhere; }
+.toolbar span { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
 .toolbar button { position: relative; flex: none; cursor: pointer; }
 .toolbar button::after {
   content: attr(aria-label);
@@ -323,6 +327,7 @@ dialog:not(.magnified) img {
 }
 @media (max-height: 22rem) {
   .toolbar { padding: .5rem; }
+  #viewer-explanation { margin-bottom: .4rem; }
 }
 
 /* Keep these ranges paired with the picture sources in the template. */
@@ -351,7 +356,6 @@ dialog:not(.magnified) img {
   .install { padding-bottom: 3rem; gap: 2rem; }
   .steps li { padding-block: 1.65rem 2.35rem; }
   .steps .links { gap: .4rem 1.1rem; }
-  .expand { top: -1.2rem; right: -.75rem; }
 }
 @media (width <= 43rem), (52rem < width <= 75rem) {
   .flow { max-width: 22rem; }

@@ -65,12 +65,6 @@
 </head>
 <body>
 <a class="skip" href="#main">Vai al contenuto</a>
-<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <symbol id="expand" viewBox="0 0 24 24">
-    <path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/>
-  </symbol>
-</svg>
-
 <header class="bar">
   <span class="brand"><img src="../assets/favicon.svg" width="40" height="40" alt="">openZEV</span>
   <nav class="languages" aria-label="Lingua">
@@ -114,11 +108,12 @@
         <source media="(max-width: 52rem)" srcset="../assets/screens/it-sent.png" width="898" height="1110">
         <img id="bills-detail" src="../assets/screens/it-bills.png" width="2210" height="1898" alt="Fatturazione da luglio a settembre 2026 con tre bozze, una fattura approvata e due inviate" fetchpriority="high">
       </picture>
-      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="bills-open">Ingrandire l’elenco delle fatture</span></span>
+      <span class="detail-label" id="bills-open">Vedere il dettaglio degli importi dovuti</span>
     </a>
     <figcaption>
       <strong>Quali fatture restano da saldare?</strong>
       <p>In questo esempio il RCP Sonnenhof ha inviato due fatture. Quella dell’appartamento è ancora da pagare per intero, quella della stazione di ricarica solo in parte.</p>
+      <p class="explanation">Per la stazione di ricarica sono già stati versati CHF 127.94 su CHF 255.89. Restano da pagare CHF 127.95 per la ricarica e CHF 233.82 per l’appartamento, in tutto CHF 361.77.</p>
       <a href="../docs/it/09-invoice-management/#registrazione-dei-pagamenti" hreflang="it">Registrare un pagamento</a>
     </figcaption>
   </figure>
@@ -176,9 +171,12 @@
               <source media="(width <= 43rem), (52rem < width <= 75rem)" srcset="../assets/screens/it-balance.png" width="706" height="682">
               <img id="flow-detail" src="../assets/screens/it-flow.png" width="1650" height="816" alt="Dei 4954,9 kWh di energia solare prodotti, il RCP Sonnenhof ne ha consumati 1929,3 sul posto e ne ha immessi 3025,6 in rete. Ha inoltre prelevato 2188,9 kWh dalla rete." loading="lazy">
             </picture>
-            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">Apri il diagramma dei flussi di energia a grandezza naturale</span></span>
+            <span class="detail-label" id="flow-open">Confrontare autoconsumo e autonomia</span>
           </a>
-          <figcaption>Nell’esempio di Sonnenhof, da luglio a settembre 2026 i partecipanti hanno consumato sul posto il 38,9 % dell’energia solare prodotta. Il resto è stato immesso in rete.</figcaption>
+          <figcaption>
+            Nell’esempio di Sonnenhof, da luglio a settembre 2026 i partecipanti hanno consumato sul posto il 38,9 % dell’energia solare prodotta. Il resto è stato immesso in rete.
+            <p class="explanation">Il RCP ha consumato sul posto 1929,3 kWh di energia solare, pari al 38,9 % della produzione (grado di autoconsumo). La stessa quantità ha coperto il 46,8 % del consumo totale di 4118,3 kWh (grado di autonomia).</p>
+          </figcaption>
         </figure>
       </li>
       <li class="illustrated">
@@ -194,11 +192,11 @@
           </div>
         </div>
         <figure class="invoice">
-          <a class="shot" href="../assets/screens/it-invoice.png" aria-labelledby="invoice-open" aria-describedby="invoice-detail" data-caption="Esempio di fattura per la stazione di ricarica · pagina 1">
+          <a class="shot" href="../assets/examples/it-invoice.pdf" type="application/pdf" aria-labelledby="invoice-open" aria-describedby="invoice-detail">
             <img id="invoice-detail" src="../assets/screens/it-invoice.png" width="1588" height="2246" alt="Prima pagina della fattura OZV-00028. Il costo di 59,62 kWh di energia solare è di CHF 10.73." loading="lazy">
-            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="invoice-open">Ingrandire la prima pagina della fattura</span></span>
+            <span class="detail-label" id="invoice-open">Aprire la fattura di esempio (PDF, 3 pagine)</span>
           </a>
-          <figcaption>La fattura della stazione di ricarica distingue l’energia solare da quella prelevata dalla rete. Il totale di CHF 255.89 comprende tributi, misurazione e altre spese.</figcaption>
+          <figcaption>La fattura della stazione di ricarica ammonta a CHF 255.89. Dopo il dettaglio dei costi, a pagina 2 trova il facsimile della sezione di pagamento e a pagina 3 il profilo giornaliero e il confronto con l’anno precedente.</figcaption>
         </figure>
       </li>
     </ol>
@@ -287,7 +285,7 @@
   </div>
 </footer>
 
-<dialog aria-labelledby="viewer-caption">
+<dialog aria-labelledby="viewer-caption" aria-describedby="viewer-explanation">
   <div class="toolbar">
     <span id="viewer-caption" tabindex="-1" autofocus></span>
     <button type="button" class="zoom" aria-label="Ingrandisci" data-zoom="Ingrandisci" data-fit="Adatta alla finestra">
@@ -297,6 +295,7 @@
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
     </button>
   </div>
+  <p id="viewer-explanation"></p>
   <div class="viewport" role="region" aria-labelledby="viewer-caption">
     <p role="status" data-loading="Caricamento dell’immagine…" data-error="Impossibile caricare l’immagine."></p>
     <button type="button" class="retry" hidden>Riprova</button>

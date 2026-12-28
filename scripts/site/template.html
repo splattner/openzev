@@ -36,12 +36,6 @@
 </head>
 <body>
 <a class="skip" href="#main">{{skip}}</a>
-<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <symbol id="expand" viewBox="0 0 24 24">
-    <path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/>
-  </symbol>
-</svg>
-
 {{site_header}}
 
 <main id="main" class="wrap">
@@ -76,11 +70,12 @@
         <source media="(max-width: 52rem)" srcset="{{sent_src}}" {{sent_size}}>
         <img id="bills-detail" src="{{bills_src}}" {{bills_size}} alt="{{bills_alt}}" fetchpriority="high">
       </picture>
-      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="bills-open">{{bills_open}}</span></span>
+      <span class="detail-label" id="bills-open">{{bills_open}}</span>
     </a>
     <figcaption>
       <strong>{{bills_title}}</strong>
       <p>{{bills_caption}}</p>
+      <p class="explanation">{{bills_explanation}}</p>
       <a href="{{guide}}09-invoice-management/#{{guide_payment}}" hreflang="{{guide_lang}}">{{payment_link}}</a>
     </figcaption>
   </figure>
@@ -138,9 +133,12 @@
               <source media="(width <= 43rem), (52rem < width <= 75rem)" srcset="{{balance_src}}" {{balance_size}}>
               <img id="flow-detail" src="{{flow_src}}" {{flow_size}} alt="{{flow_alt}}" loading="lazy">
             </picture>
-            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">{{flow_open}}</span></span>
+            <span class="detail-label" id="flow-open">{{flow_open}}</span>
           </a>
-          <figcaption>{{flow_caption}}</figcaption>
+          <figcaption>
+            {{flow_caption}}
+            <p class="explanation">{{flow_explanation}}</p>
+          </figcaption>
         </figure>
       </li>
       <li class="illustrated">
@@ -156,9 +154,9 @@
           </div>
         </div>
         <figure class="invoice">
-          <a class="shot" href="{{invoice_src}}" aria-labelledby="invoice-open" aria-describedby="invoice-detail" data-caption="{{invoice_title}}">
+          <a class="shot" href="{{invoice_pdf}}" type="application/pdf" aria-labelledby="invoice-open" aria-describedby="invoice-detail">
             <img id="invoice-detail" src="{{invoice_src}}" {{invoice_size}} alt="{{invoice_alt}}" loading="lazy">
-            <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="invoice-open">{{invoice_open}}</span></span>
+            <span class="detail-label" id="invoice-open">{{invoice_open}}</span>
           </a>
           <figcaption>{{invoice_caption}}</figcaption>
         </figure>
@@ -249,7 +247,7 @@
   </div>
 </footer>
 
-<dialog aria-labelledby="viewer-caption">
+<dialog aria-labelledby="viewer-caption" aria-describedby="viewer-explanation">
   <div class="toolbar">
     <span id="viewer-caption" tabindex="-1" autofocus></span>
     <button type="button" class="zoom" aria-label="{{zoom}}" data-zoom="{{zoom}}" data-fit="{{fit}}">
@@ -259,6 +257,7 @@
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
     </button>
   </div>
+  <p id="viewer-explanation"></p>
   <div class="viewport" role="region" aria-labelledby="viewer-caption">
     <p role="status" data-loading="{{loading}}" data-error="{{load_error}}"></p>
     <button type="button" class="retry" hidden>{{retry}}</button>

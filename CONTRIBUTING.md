@@ -230,10 +230,17 @@ The product screenshots in `docs/site/assets/screens/` show the Sonnenhof
 demo community with localised meter and tariff names. Use a billing period
 without pending corrections. Pair the invoice list with the phone view
 filtered to sent invoices, and the energy flow chart with the phone balance.
-Render the first page of the corresponding demo invoice from the app’s PDF
-at 1588 pixels wide. Capture the app at double pixel density so the viewer
-can open at the original layout size. Check the dates, figures and captions
-in each language when refreshing the images.
+Capture the app at double pixel density so the viewer can open at the
+original layout size. Check the dates, figures and captions in each language.
+
+The invoice previews link to three-page examples in `docs/site/assets/examples/`.
+Generate them from the same seeded charging station invoice using the app’s
+PDF renderer in an isolated demo. Use localised line items and a sample label,
+mask the IBAN on both parts of the slip and replace the QR payload with a
+plain-text warning in the invoice language before rendering. Keep participant
+access links off. Check the page count, totals and charts, and scan each QR
+code to confirm it contains only the warning. Render page one of each final
+PDF at 1588 pixels wide for the matching preview.
 
 ### User-guide screenshots
 

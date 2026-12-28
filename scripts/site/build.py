@@ -192,6 +192,9 @@ def render(code: str, template: str, text: dict) -> str:
         width, height = png_size(path)
         values[f"{name}_src"] = root + path
         values[f"{name}_size"] = f'width="{width}" height="{height}"'
+    invoice_pdf = f"assets/examples/{code}-invoice.pdf"
+    if not (OUT / invoice_pdf).is_file():
+        raise SystemExit(f"Missing sample invoice: {invoice_pdf}")
     edition = guide_edition(code)
     # The Italian handbook covers manual payments only. Link to the bank
     # import instructions in English until that section is translated.
@@ -201,6 +204,7 @@ def render(code: str, template: str, text: dict) -> str:
     values.update(
         guide=root + GUIDES[edition],
         guide_lang=edition,
+        invoice_pdf=root + invoice_pdf,
         bank_lang=bank_lang,
         bank_guide=root + GUIDES[bank_lang],
         lang=code,
