@@ -173,6 +173,12 @@ class ImportThrottle(AccountRateThrottle):
     scope = "import"
 
 
+class InboxUploadThrottle(AccountRateThrottle):
+    """Share the operator's PDF check budget across API keys and the browser."""
+
+    scope = "inbox_upload"
+
+
 class AuditListThrottle(AccountRateThrottle):
     """Per-account budget shared by audit lists, searches and exports."""
 

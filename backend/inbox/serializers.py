@@ -167,7 +167,8 @@ class UploadDocumentSerializer(serializers.Serializer):
     zev = serializers.UUIDField()
     title = serializers.CharField(max_length=200)
     file = serializers.FileField(
-        allow_empty_file=True, help_text="Static .pdf within the upload limit, without encryption, forms or attachments.",
+        allow_empty_file=True,
+        help_text="Static, unsigned .pdf (up to 500 pages) within the upload limit, without encryption, forms or attachments.",
     )
     audience = serializers.ChoiceField(choices=UPLOAD_AUDIENCES, default="all")
     participant_ids = serializers.ListField(

@@ -2,23 +2,32 @@
 
 from datetime import date, timedelta
 import hashlib
+from io import BytesIO
+import signal
 import socket
 import subprocess
 from unittest import mock
 
 from django.core import mail
+from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
-from pypdf.generic import DictionaryObject, NameObject
+from pypdf.annotations import Link
+from pypdf.errors import LimitReachedError
+from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 from weasyprint import HTML
 
 from accounts.models import UserRole
+from accounts.test_api_keys import create_api_key
+from accounts.throttling import ApiKeyRateThrottle, InboxUploadThrottle
 from audit.models import AuditEvent
+from config.logging import Event
+from inbox import pdf_check
 from inbox.models import DeliveredDocument, DocumentKind
 from inbox.test_helpers import PDF, blank_pdf, deliver_operator_document, pdf_bytes
 from inbox.uploads import validated_upload
@@ -26,7 +35,7 @@ from invoices.test_helpers import make_participant, make_zev
 from notifications.models import Notification
 from testing.helpers import authenticate, make_user
 from testing.openapi import validate_json_response
-from zev.models import Participant
+from zev.models import Participant, ZevAccessGrant, ZevAccessRole
 
 DOCS = "/api/v1/inbox/documents/"
 
@@ -155,10 +164,37 @@ class UploadTests(TestCase):
     def test_rejects_invalid_structure_and_unsupported_version(self):
         for body in (
             b"Notice", b"%PDF-1.7\n%%EOF", PDF[:-10], PDF + b"extra", PDF.replace(b"%PDF-1.", b"%PDF-9."),
-            pdf_bytes(blank_pdf(0)), pdf_bytes(blank_pdf(501)),
+            pdf_bytes(blank_pdf(0)),
         ):
             with self.subTest(length=len(body)):
                 self.assert_rejected(upload(body))
+
+    def test_page_limit(self):
+        self.assert_rejected(upload(pdf_bytes(blank_pdf(501))), "inbox_pdf_limits")
+        self.assertEqual(self.post(file=upload(pdf_bytes(blank_pdf(500)))).status_code, 201)
+
+    def test_small_object_and_graph_budgets_stop_a_normal_document(self):
+        for limit in ("MAX_OBJECTS", "MAX_VALUES"):
+            with self.subTest(limit=limit), mock.patch.object(pdf_check, limit, 2), self.assertRaises(LimitReachedError):
+                pdf_check._valid_pdf(PDF)
+
+    def test_accepts_a_static_document_at_the_default_size_limit(self):
+        writer = blank_pdf()
+        stream = DecodedStreamObject()
+        writer.pages[0][NameObject("/Contents")] = writer._add_object(stream)
+        stream.set_data(b" " * (10 * 1024**2 - 1000))
+        body = pdf_bytes(writer)
+        body += b"\n" * (10 * 1024**2 - len(body))
+        self.assertEqual(len(body), 10 * 1024**2)
+        self.assertEqual(self.post(file=upload(body)).status_code, 201)
+
+    def test_link_policy(self):
+        relative = blank_pdf()
+        relative.add_annotation(0, Link(rect=(0, 0, 50, 10), url="terms.pdf"))
+        self.assert_rejected(upload(pdf_bytes(relative)))
+        writer = blank_pdf()
+        writer.add_annotation(0, Link(rect=(0, 0, 50, 10), url="mailto:info@example.org"))
+        self.assertEqual(self.post(file=upload(pdf_bytes(writer))).status_code, 201)
 
     def test_rejects_encryption_even_with_an_empty_user_password(self):
         for password in ("", "sample"):
@@ -178,6 +214,25 @@ class UploadTests(TestCase):
         for writer in (form, attached, events, action):
             self.assert_rejected(upload(pdf_bytes(writer)))
 
+    def test_accepts_a_named_destination_called_s(self):
+        writer = blank_pdf()
+        destination = ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")])
+        writer.root_object[NameObject("/Dests")] = DictionaryObject({NameObject("/S"): destination})
+        writer.root_object[NameObject("/OpenAction")] = destination
+        self.assertEqual(self.post(file=upload(pdf_bytes(writer))).status_code, 201)
+
+    def test_accepts_a_type_three_font_with_a_glyph_called_s(self):
+        writer = blank_pdf()
+        font = DictionaryObject.read_from_stream(BytesIO(
+            b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 500 500] /FontMatrix [.001 0 0 .001 0 0] "
+            b"/Encoding << /Type /Encoding /Differences [83 /S] >> /FirstChar 83 /LastChar 83 /Widths [500] >>"
+        ), None)
+        glyph = DecodedStreamObject()
+        glyph.set_data(b"500 0 d0\n")
+        font[NameObject("/CharProcs")] = DictionaryObject({NameObject("/S"): writer._add_object(glyph)})
+        writer.pages[0]["/Resources"][NameObject("/Font")] = DictionaryObject({NameObject("/F1"): font})
+        self.assertEqual(self.post(file=upload(pdf_bytes(writer))).status_code, 201)
+
     @override_settings(FILE_UPLOAD_MAX_MEMORY_SIZE=1)
     def test_accepts_a_compressed_multi_page_print_with_links_and_preserves_bytes(self):
         body = HTML(string=(
@@ -196,9 +251,9 @@ class UploadTests(TestCase):
     def test_actual_read_is_bounded_even_if_size_is_wrong(self):
         file = upload()
         file.size = 64
-        with mock.patch.object(file, "read", wraps=file.read) as read, self.assertRaises(ValidationError):
-            validated_upload(file)
-        read.assert_called_once_with(65)
+        with self.assertRaises(ValidationError):
+            validated_upload(file, zev_id=self.zev.pk)
+        self.assertEqual(file.tell(), 65)
 
     @override_settings(INBOX_MAX_UPLOAD_BYTES=64)
     def test_upload_rejects_oversize(self):
@@ -208,17 +263,23 @@ class UploadTests(TestCase):
         self.assert_rejected(upload(b""))
 
     def test_checker_failures_block_storage(self):
-        with mock.patch("inbox.uploads.subprocess.run", side_effect=subprocess.TimeoutExpired("pdf", 6)):
-            self.assert_rejected(upload())
+        with self.assertLogs("inbox.uploads", level="ERROR") as logs, mock.patch(
+            "inbox.uploads.subprocess.run", side_effect=subprocess.TimeoutExpired("pdf", 6),
+        ):
+            self.assert_rejected(upload(), "inbox_check_unavailable", 503)
+        self.assertEqual(logs.records[0].error_code, "pdf_checker_timeout")
+        self.assertEqual(logs.records[0].exception_class, subprocess.TimeoutExpired)
         with mock.patch("inbox.uploads.subprocess.run", side_effect=OSError("unavailable")):
             self.assert_rejected(upload(), "inbox_check_unavailable", 503)
         with mock.patch("inbox.uploads.subprocess.run") as run:
-            run.return_value.returncode = -9
-            self.assert_rejected(upload())
+            run.return_value.returncode = -signal.SIGXCPU
+            self.assert_rejected(upload(), "inbox_pdf_limits")
             self.assertEqual(run.call_args.kwargs["input"], PDF)
             self.assertEqual(run.call_args.kwargs["env"], {})
             self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
             self.assertEqual(run.call_args.kwargs["timeout"], 6)
+            run.return_value.returncode = -signal.SIGKILL
+            self.assert_rejected(upload(), "inbox_check_unavailable", 503)
             run.return_value.returncode = 1
             self.assert_rejected(upload(), "inbox_check_unavailable", 503)
 
@@ -236,15 +297,25 @@ class UploadTests(TestCase):
 
     @override_settings(INBOX_CLAMD_SOCKET="/run/clamd.sock")
     def test_scanner_rejections_and_failures_are_private_and_fail_closed(self):
-        with mock.patch("inbox.uploads.socket.socket") as connect:
+        with self.assertLogs("inbox.uploads", level="WARNING") as logs, mock.patch("inbox.uploads.socket.socket") as connect:
             scanner = connect.return_value.__enter__.return_value
             scanner.recv.side_effect = [b"stream: rules.pdf FOUND\0", b""]
             self.assert_rejected(upload(), "inbox_pdf_blocked")
             for reply in ([b"stream: OK", b""], [b"stream: rules.pdf ERROR\0", b""], TimeoutError()):
                 scanner.recv.side_effect = reply
                 self.assert_rejected(upload(), "inbox_check_unavailable", 503)
-            scanner.connect.side_effect = OSError()
+            scanner.connect.side_effect = PermissionError("rules.pdf")
             self.assert_rejected(upload(), "inbox_check_unavailable", 503)
+        blocked, *failed = logs.records
+        self.assertEqual(blocked.msg, Event.INBOX_SCAN_BLOCKED)
+        self.assertEqual([record.error_code for record in failed], [
+            "pdf_scan_reply", "pdf_scan_reply", "pdf_scan_timeout", "pdf_scan_failed",
+        ])
+        self.assertEqual(failed[-1].exception_class, PermissionError)
+        for record in logs.records:
+            self.assertEqual(record.zev_id, self.zev.pk)
+            self.assertIsNone(record.exc_info)
+            self.assertNotIn("rules.pdf", str(vars(record)))
 
     def test_upload_ignores_client_content_type(self):
         response = self.post(file=upload(PDF, "../../notice.PdF", content_type="text/html"))
@@ -258,13 +329,52 @@ class UploadTests(TestCase):
         self.assertNotIn("notice", row.file.name)
 
     def test_zev_disabled_during_check_prevents_storage(self):
-        def disable(_file):
+        def disable(_file, *, zev_id):
             type(self.zev).objects.filter(pk=self.zev.pk).update(disabled_at=timezone.now())
             return PDF
 
         with mock.patch("inbox.views.validated_upload", side_effect=disable), mock.patch("inbox.views.store_file") as store:
             self.assertEqual(self.post().status_code, 400)
         store.assert_not_called()
+
+    def test_manager_grant_revoked_during_check_prevents_storage(self):
+        manager = make_user("inbox_grant", UserRole.USER)
+        grant = ZevAccessGrant.objects.create(zev=self.zev, user=manager, role=ZevAccessRole.MANAGER)
+
+        def revoke(_file, *, zev_id):
+            ZevAccessGrant.objects.filter(pk=grant.pk).update(role=ZevAccessRole.VIEWER)
+            return PDF
+
+        with mock.patch("inbox.views.validated_upload", side_effect=revoke) as check, mock.patch("inbox.views.store_file") as store:
+            self.assertEqual(self.post(user=manager).status_code, 404)
+        check.assert_called_once()
+        store.assert_not_called()
+        self.assertFalse(DeliveredDocument.objects.exists())
+
+    @mock.patch.object(InboxUploadThrottle, "THROTTLE_RATES", {"inbox_upload": "1/minute"})
+    def test_upload_budget_is_shared_by_key_and_browser_and_does_not_affect_reads(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Api-Key {create_api_key(self.owner)[1]}")
+        self.assertEqual(client.post(DOCS, {}, format="multipart").status_code, 400)
+        with mock.patch("inbox.views.validated_upload") as check:
+            response = self.post()
+        self.assertEqual(response.status_code, 429)
+        validate_json_response(response)
+        self.assertEqual(response.json()["code"], "throttled")
+        self.assertGreater(response.json()["params"]["wait_seconds"], 0)
+        check.assert_not_called()
+        self.assertEqual(self.client.get(DOCS).status_code, 200)
+
+    @mock.patch.object(ApiKeyRateThrottle, "THROTTLE_RATES", {"api_key": "1/minute"})
+    def test_upload_still_uses_the_api_key_budget(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Api-Key {create_api_key(self.owner)[1]}")
+        self.assertEqual(client.get(DOCS).status_code, 200)
+        self.assertEqual(client.post(DOCS, {}, format="multipart").status_code, 429)
 
     def test_upload_refused_for_disabled_zev(self):
         self.zev.disabled_at = timezone.now()
@@ -382,8 +492,6 @@ class WithdrawTests(TestCase):
         self.assertIsNone(report.withdrawn_at)
 
     def test_participant_viewer_and_stranger_cannot_withdraw(self):
-        from zev.models import ZevAccessGrant, ZevAccessRole
-
         viewer = make_user("inbox_wd_viewer", UserRole.USER)
         ZevAccessGrant.objects.create(zev=self.zev, user=viewer, role=ZevAccessRole.VIEWER)
         stranger = make_user("inbox_wd_stranger", UserRole.USER)

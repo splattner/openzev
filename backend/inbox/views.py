@@ -16,6 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.throttling import InboxUploadThrottle
 from config.api_errors import ApiErrorSerializer
 from config.http import sanitize_filename
 from config.pagination import ContractPageNumberPagination
@@ -130,6 +131,12 @@ class DocumentViewSet(
     # A participant never sees a withdrawn document; grants and admins do.
     participant_visible = Q(withdrawn_at__isnull=True)
 
+    def get_throttles(self):
+        throttles = super().get_throttles()
+        if self.action == "create":
+            throttles.append(InboxUploadThrottle())
+        return throttles
+
     def get_queryset(self):
         queryset = DeliveredDocument.objects.select_related(
             "zev", "participant__party", "invoice", "delivered_by"
@@ -172,7 +179,7 @@ class DocumentViewSet(
 
     @extend_schema(
         request={"multipart/form-data": UploadDocumentSerializer},
-        responses={201: CREATED_DELIVERY, 400: UploadErrorSerializer, 503: ApiErrorSerializer},
+        responses={201: CREATED_DELIVERY, 400: UploadErrorSerializer, 429: ApiErrorSerializer, 503: ApiErrorSerializer},
     )
     def create(self, request, *args, **kwargs):
         """Deliver one operator document to the whole ZEV or to chosen participants.
@@ -184,7 +191,7 @@ class DocumentViewSet(
         data = serializer.validated_data
         manageable_zev(request, data["zev"])
         upload = data["file"]
-        body = validated_upload(upload)
+        body = validated_upload(upload, zev_id=data["zev"])
         # Validation can take several seconds. Recheck grants and resolve the
         # audience afterwards, without holding database locks while parsing.
         refresh_write_access(request.user)

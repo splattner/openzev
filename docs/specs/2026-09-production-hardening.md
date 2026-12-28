@@ -458,7 +458,8 @@ Regression coverage:
   `rotate_credential_key --check-only` in one-off app and worker containers.
   Other coverage includes
   debug fullstack and Celery on SQLite, three images as UID/GID 10001,
-  immutable code/config, fresh and migrated media/PDF writes, buffered uploads,
+  immutable code/config, fresh and migrated media/PDF writes, local inbox PDF
+  validation in both Python images, buffered uploads with space for multipart fields,
   redirects/HSTS, and token-safe success/failure logs for canonical and mixed-case
   token routes. Each nginx variant checks compressed JS and CSS against their
   original bytes, entry and asset cache headers, and 404s for missing assets

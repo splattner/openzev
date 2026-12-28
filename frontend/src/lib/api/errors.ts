@@ -108,6 +108,8 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
     }
     case 'inbox_pdf_invalid':
       return t('inbox.upload.problem.invalid')
+    case 'inbox_pdf_limits':
+      return t('inbox.upload.problem.limits')
     case 'inbox_pdf_blocked':
       return t('inbox.upload.problem.blocked')
     case 'inbox_pdf_too_large':

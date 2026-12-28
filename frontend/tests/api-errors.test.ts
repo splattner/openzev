@@ -145,6 +145,7 @@ it.each([
     await i18n.changeLanguage(language)
     for (const [code, expected] of [
         ['inbox_pdf_invalid', invalid], ['inbox_pdf_blocked', blocked],
+        ['inbox_pdf_limits', '500'],
         ['inbox_pdf_too_large', limit], ['inbox_check_unavailable', unavailable],
     ]) {
         expect(formatApiError(failed({ code, detail: 'Fallback.' }))).toContain(expected)

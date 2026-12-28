@@ -831,7 +831,7 @@ export type UploadDocumentRequest = {
     zev: string;
     title: string;
     /**
-     * Static .pdf within the upload limit, without encryption, forms or attachments.
+     * Static, unsigned .pdf (up to 500 pages) within the upload limit, without encryption, forms or attachments.
      */
     file: Blob | File;
     audience?: UploadAudience;
@@ -1024,6 +1024,7 @@ export type InboxDocumentsCreateData = {
 
 export type InboxDocumentsCreateErrors = {
     400: UploadError;
+    429: ApiError;
     503: ApiError;
 };
 

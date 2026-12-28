@@ -43,6 +43,20 @@ interactive invoice regeneration in the backend.
 
 See the [hardening spec](../../docs/specs/2026-09-production-hardening.md) for logging boundaries and upgrade requirements.
 
+## Participant inbox uploads
+
+Allow an 11 MiB request at the ingress for a 10 MiB file plus multipart
+fields. Each concurrent upload can add a short-lived reader with a 160 MiB
+address space to a backend worker. Size `backend.resources` for the worker
+count and other PDF workloads. The default upload throttle is six requests
+per minute per account (`backend.extraEnv.INBOX_UPLOAD_THROTTLE_RATE`).
+
+Optional ClamAV scanning requires a trusted local Unix socket accessible to
+UID 10001 in every backend pod. This chart has no generic backend volume
+mount setting. Supply the mount separately before setting
+`backend.extraEnv.INBOX_CLAMD_SOCKET`, or leave scanning disabled.
+An unreachable configured scanner blocks delivery.
+
 ## Application logs
 
 Set `LOG_LEVEL` and `LOG_FORMAT` in each component’s `extraEnv` (backend,
