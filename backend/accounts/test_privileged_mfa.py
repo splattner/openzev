@@ -7,11 +7,12 @@ from unittest.mock import patch
 import pyotp
 from cryptography.fernet import Fernet
 from django.core import signing
-from django.core.exceptions import ImproperlyConfigured, PermissionDenied
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
@@ -23,6 +24,7 @@ from testing.passkeys import ORIGIN, RP_ID, SoftAuthenticator, register_passkey,
 from zev import access
 from zev.models import Party, PartyRole, Team, TeamMembership, ZevAccessGrant
 from zev.parties import assign_role
+from zev.services import ensure_participant_account, issue_invitation
 
 from . import mfa, privileged_mfa
 from .cookies import ACCESS_COOKIE, REFRESH_COOKIE
@@ -127,6 +129,64 @@ class PrivilegedMfaTests(TestCase):
         self.assert_gated(self.client.get(INVOICES))
         self.assertEqual(self.client.post(TOTP).status_code, 200)
 
+    def test_privileged_invitations_set_password_then_enrol_before_community_access(self):
+        zev = ZevFactory()
+        team = Team.objects.create(name="Managers")
+        ZevAccessGrant.objects.create(team=team, zev=zev, role="manager")
+        for kind in ("direct", "team", "participant"):
+            with self.subTest(kind=kind):
+                email = f"{kind}@example.com"
+                if kind == "participant":
+                    user = ensure_participant_account(ParticipantFactory(zev=zev, user=None, email=email))
+                    user.is_active = False
+                    user.save(update_fields=["is_active"])
+                else:
+                    user = User.objects.create_user(username=kind, email=email, is_active=False)
+                token = issue_invitation(user)
+                if kind == "team":
+                    TeamMembership.objects.create(user=user, team=team)
+                else:
+                    ZevAccessGrant.objects.create(user=user, zev=zev, role="viewer")
+                client = APIClient()
+                self.assertEqual(client.post(BASE + "verify-email/", {"token": token.token}).status_code, 200)
+                self.assertTrue(client.get(ME).data["must_change_password"])
+                self.assert_gated(client.post(TOTP))
+                changed = client.post(ME + "set-initial-password/", {"new_password": PASSWORD}, format="json")
+                self.assertEqual(changed.status_code, 200, changed.content)
+                codes = enrol(client)
+                self.assert_gated(client.get(INVOICES))
+                self.assertEqual(finish(client, login(client, user, PASSWORD), codes[0]).status_code, 200)
+                self.assertTrue(client.get(ME).data["memberships"])
+
+    def test_removing_an_optional_final_factor_ends_sessions_and_revokes_verified_keys(self):
+        for last in ("totp", "passkey"):
+            with self.subTest(last=last):
+                user = make_user(f"ordinary_{last}")
+                client = APIClient()
+                login(client, user)
+                codes = enrol(client)
+                self.assertEqual(finish(client, login(client, user), codes[0]).status_code, 200)
+                self.assertEqual(register_passkey(client, SoftAuthenticator()).status_code, 201)
+                client.post(KEYS, {"name": "issued"}, format="json")
+                key = user.api_keys.get()
+                self.assertTrue(key.issued_with_mfa)
+                passkey = ME + f"passkeys/{user.webauthn_credentials.get().pk}/"
+                first_url, last_url = (TOTP, passkey) if last == "passkey" else (passkey, TOTP)
+                first = client.delete(first_url)
+                self.assertEqual(first.status_code, 204)
+                self.assertNotIn("X-OpenZEV-Session-Ended", first)
+                self.assertEqual(client.get(ME).status_code, 200)
+                key.refresh_from_db()
+                self.assertTrue(key.is_active)
+                final = client.delete(last_url)
+                self.assertEqual(final.status_code, 204)
+                self.assertEqual(final["X-OpenZEV-Session-Ended"], "true")
+                self.assertEqual(final.cookies[ACCESS_COOKIE].value, "")
+                self.assertEqual(final.cookies[REFRESH_COOKIE].value, "")
+                self.assertEqual(client.get(ME).status_code, 401)
+                key.refresh_from_db()
+                self.assertFalse(key.is_active)
+
     @override_settings(MFA_ENCRYPTION_KEYS=[])
     def test_verified_passkey_works_without_a_totp_key(self):
         login(self.client, self.admin)
@@ -201,6 +261,22 @@ class PrivilegedMfaTests(TestCase):
         self.assertEqual(self.client.get(USERS).status_code, 403)
         ZevAccessGrant.objects.create(user=participant_only, zev=zev, role="viewer")
         self.assertEqual(self.client.get(ME).status_code, 401)
+
+    def test_cutover_during_a_locked_team_write_returns_the_same_coded_denial(self):
+        team = Team.objects.create(name="Before")
+        reload_actor = access.refresh_write_access
+
+        def after_cutover(actor):
+            with self.settings(PRIVILEGED_MFA_ENFORCE_AT=None):
+                reload_actor(actor)
+
+        with self.settings(PRIVILEGED_MFA_ENFORCE_AT=timezone.now() + timedelta(hours=1)):
+            login(self.client, self.admin)
+            with patch("zev.access.refresh_write_access", side_effect=after_cutover):
+                response = self.client.patch(f"/api/v1/zev/teams/{team.pk}/", {"name": "After"}, format="json")
+        self.assert_gated(response)
+        team.refresh_from_db()
+        self.assertEqual(team.name, "Before")
 
     def test_cutover_restricts_legacy_sessions_and_keys_without_restarting(self):
         legacy, raw = create_api_key(self.admin)
@@ -285,6 +361,47 @@ class PrivilegedMfaTests(TestCase):
             call_command("privileged_mfa_status", stdout=result)
         self.assertNotIn(self.admin.username, result.getvalue())
         self.assertIn("Unreadable TOTP devices: 1. Active API keys requiring rotation: 1.", result.getvalue())
+
+
+@override_settings(PRIVILEGED_MFA_ENFORCE_AT=None, WEBAUTHN_RP_ID=RP_ID, WEBAUTHN_ORIGIN=ORIGIN)
+class PasskeyResetRaceTests(TransactionTestCase):
+    @skipUnlessDBFeature("has_select_for_update")
+    def test_rename_waiting_for_an_operator_reset_cannot_restore_a_credential(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        from django.db import connections, transaction
+
+        from .session_revocation import lock_current_session
+
+        admin = make_user("reset_admin", UserRole.ADMIN)
+        client = APIClient()
+        login(client, admin)
+        key = SoftAuthenticator()
+        self.assertEqual(register_passkey(client, key).status_code, 201)
+        self.assertEqual(sign_in_with(client, key).status_code, 200)
+        url = ME + f"passkeys/{admin.webauthn_credentials.get().pk}/"
+        waiting = Event()
+
+        def wait_for_user(request):
+            waiting.set()
+            return lock_current_session(request)
+
+        def rename():
+            try:
+                return client.patch(url, {"name": "Changed"}, format="json")
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(1) as pool, patch("accounts.views_passkeys.lock_current_session", wait_for_user):
+            with transaction.atomic():
+                User.objects.locked().get(pk=admin.pk)
+                future = pool.submit(rename)
+                self.assertTrue(waiting.wait(5))
+                with patch("accounts.management.commands.recover_password.getpass", return_value=PASSWORD):
+                    call_command("recover_password", admin.username, "--reset-mfa", stdout=StringIO())
+            self.assertIn(future.result(timeout=10).status_code, (401, 403))
+        self.assertFalse(admin.webauthn_credentials.exists())
 
 
 @override_settings(PRIVILEGED_MFA_ENFORCE_AT=None, MFA_ENCRYPTION_KEYS=[TEST_KEY])

@@ -15,7 +15,7 @@ import {
 import type { User } from '../types/api'
 import { captureSignIn } from './api/client'
 import { apiErrorPayload } from './api/errors'
-import { api } from './api/client'
+import { api, sessionEnded } from './api/client'
 import { getPasskey } from './webauthn'
 
 /** Either the session is live (cookies set, `user` is the signed-in
@@ -120,7 +120,14 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
     useEffect(() => {
         if (!user || user.privileged_mfa) return
         const version = sessionVersion.current
-        const id = api.interceptors.response.use(undefined, error => {
+        const id = api.interceptors.response.use(response => {
+            if (sessionVersion.current === version && sessionEnded(response)) {
+                invalidateSessionRequests()
+                setUser(null)
+                void resetQueryCache()
+            }
+            return response
+        }, error => {
             if (sessionVersion.current === version && apiErrorPayload(error)?.code === 'privileged_mfa_required') {
                 invalidateSessionRequests()
                 setUser({ ...user, memberships: [], preferred_zev: null, privileged_mfa: 'sign_in' })

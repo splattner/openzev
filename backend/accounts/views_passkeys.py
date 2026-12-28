@@ -163,7 +163,9 @@ class PasskeyDetailView(APIView):
         serializer = WebAuthnCredentialSerializer(stored, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         reauth.require(request, request.user)
-        serializer.save()
+        if "name" in serializer.validated_data:
+            stored.name = serializer.validated_data["name"]
+            stored.save(update_fields=["name"])
         return Response(serializer.data)
 
     @transaction.atomic
@@ -179,19 +181,35 @@ class PasskeyDetailView(APIView):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        # Recovery codes and TOTP cannot start a sign-in on their own.
+        if not user.has_usable_password() and not user.webauthn_credentials.exclude(pk=pk).exists():
+            from zev.access import live_participant_q
+            from zev.models import Participant
+            from zev.services import requires_independent_login
+
+            if not user.social_accounts.filter(provider__enabled=True, from_participant_link=False).exists() and (
+                requires_independent_login(user)
+                or not Participant.objects.filter(live_participant_q(), user=user, zev__disabled_at=None).exists()
+            ):
+                return Response(
+                    {"code": "passkey_last_sign_in", "detail": "Set a password before removing your only passkey."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
         if not reauth.has_other_login(user, passkey=stored.pk):
             return Response({"code": "last_login_method", "detail": "Add another sign-in method first."}, status=409)
         reauth.require(request, user)
         name = stored.name
         stored.delete()
-        mfa.drop_recovery_codes_if_unprotected(user)
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        mfa.finish_factor_removal(user, response)
         _audit(
             request, "auth.passkey.removed", user,
             f"Removed passkey '{name}' for {user.email or user.username}.",
             actor=user, metadata={"name": name},
         )
         notifications.notify(user, "passkey_removed", request=request, detail=name)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return response
 
 
 class PasskeyAuthenticateBeginView(APIView):

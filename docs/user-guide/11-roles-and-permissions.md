@@ -430,8 +430,13 @@ that support passkeys.
 
 Afterwards, signing in with your password asks for the 6-digit code as a second step. Use
 **Use a recovery code instead** if you don't have your phone. The same code is asked when you sign in
-through an emailed invoice link or onboarding link. Signing in through an external identity provider
-is unaffected unless the administrator requires the provider to assert a second factor.
+through an emailed invoice link or onboarding link. If you have privileged access
+and have enrolled a factor, signing in through a provider also requires your
+openZEV code, even during a staged upgrade. An administrator can require an
+additional check at the provider.
+
+If you can remove your last factor, doing so deletes the recovery codes,
+signs you out everywhere and revokes API keys created after two-factor sign-in.
 
 **Regenerate codes** under **Recovery codes** asks you to confirm first: your current codes stop
 working immediately, and the new ones are shown only once.

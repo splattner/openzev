@@ -1,4 +1,4 @@
-import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import axios, { type AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import i18next from 'i18next'
 import type { CsrfToken } from '../../types/api'
 
@@ -140,11 +140,15 @@ api.interceptors.request.use(async (config: AuthRequest) => {
   return config
 })
 
-async function refreshAccessToken(version: string): Promise<void> {
-  await writeSession(async () => {
-    if (version !== currentVersion()) throw new AxiosError('Session changed before refresh')
-    await api.post('/auth/token/refresh/', null, { timeout: sessionTimeout })
-  })
+let refreshPromise: Promise<void> | null = null
+type AuthRequest = InternalAxiosRequestConfig & { _retry?: boolean }
+
+export function sessionEnded(response: AxiosResponse): boolean {
+  return response.headers?.['x-openzev-session-ended'] === 'true'
+}
+
+async function refreshAccessToken(): Promise<void> {
+  await api.post('/auth/token/refresh/', null)
 }
 
 api.interceptors.response.use(

@@ -446,9 +446,14 @@ mit Passkey-Unterstützung).
 
 Danach fragt die Passwortanmeldung nach dem 6-stelligen Code als zweitem Schritt. Nutzen Sie **Stattdessen
 einen Wiederherstellungscode verwenden**, falls Ihr Telefon nicht griffbereit ist. Derselbe Code
-wird bei Anmeldung über einen gemailten Rechnungs- oder Einladungslink abgefragt. Die Anmeldung über
-einen externen Identitätsanbieter bleibt unberührt, sofern der Administrator keinen zweiten Faktor
-vom Anbieter verlangt.
+wird bei Anmeldung über einen gemailten Rechnungs- oder Einladungslink abgefragt.
+Bei erweiterten Rechten und eingerichtetem Faktor verlangt openZEV den Code
+auch nach der Anmeldung über einen externen Anbieter, selbst während der
+Umstellung. Ein Administrator kann zusätzlich eine Prüfung beim Anbieter verlangen.
+
+Falls Sie den letzten Faktor entfernen dürfen, werden dadurch die
+Wiederherstellungscodes gelöscht, alle Sitzungen beendet und die nach einer
+Zwei-Faktor-Anmeldung erstellten API-Schlüssel widerrufen.
 
 **Codes neu generieren** unter **Wiederherstellungscodes** bittet zuerst um Bestätigung: Ihre
 bisherigen Codes werden sofort ungültig, und die neuen werden nur einmal angezeigt.

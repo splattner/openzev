@@ -460,6 +460,7 @@ CORS_ALLOWED_ORIGINS = env.list(
     default=["http://localhost:5173", "http://localhost:3000"],
 )
 CORS_ALLOW_CREDENTIALS = True
+CORS_EXPOSE_HEADERS = ["X-OpenZEV-Session-Ended"]
 CORS_ALLOW_HEADERS = (*default_headers, "content-range", "x-chunk-sha256", "x-reauth-token")
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=CORS_ALLOWED_ORIGINS)
 

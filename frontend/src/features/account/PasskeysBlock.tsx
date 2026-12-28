@@ -63,7 +63,10 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
             }
         },
         onError: (error, { passkey }) => {
-            if (error instanceof PasskeyCancelledError || apiErrorPayload(error)?.code === 'reauth_cancelled') return
+            if (
+                error instanceof PasskeyCancelledError
+                || ['privileged_mfa_required', 'reauth_cancelled'].includes(String(apiErrorPayload(error)?.code))
+            ) return
             errors.showApiError(error, t(passkey ? 'common.error' : 'account.passkeys.addFailed'), ['name'])
         },
     })
@@ -78,7 +81,8 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
 
     const removeMutation = useMutation({
         mutationFn: removePasskey,
-        onSuccess: () => {
+        onSuccess: sessionEnded => {
+            if (sessionEnded) return
             refresh()
             pushToast(t('account.passkeys.removedSuccess'), 'success')
         },

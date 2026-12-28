@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { canResumeSignup } from '../lib/communityAccess'
 import { useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { canResumeCommunitySetup } from '../lib/communityAccess'
 import { usePageNavigation } from '../lib/usePageNavigation'
 import { AppTabs } from '../components/AppTabs'
 import { useTranslation } from 'react-i18next'
@@ -55,6 +57,7 @@ export function AccountProfilePage() {
         } else if (oauthError) {
             const messages = new Map([
                 ['email_not_verified', 'account.linkEmailNotVerified'],
+                ['privileged_mfa_required', 'mfaGate.signInAgain'],
                 ['session_revoked', 'reauth.expired'],
                 ['invalid_state', 'reauth.expired'],
                 ['mfa_claim_missing', 'auth.oauth.errors.mfa_claim_missing'],
@@ -74,11 +77,10 @@ export function AccountProfilePage() {
 
     return (
         <div className="page-stack">
-            <PageHeader title={t('account.title')} description={t('account.titleDescription')}
-                actions={canResumeSignup(user) && (
-                    <Link to="/?setup=zev" className="button button-primary">{t('auth.verify.zevTitle')}</Link>
-                )}
-            />
+            <PageHeader title={t('account.title')} description={t('account.titleDescription')} />
+            {canResumeCommunitySetup(user) && (
+                <div><Link className="button button-outline" to="/?setup=community">{t('auth.verify.zevTitle')}</Link></div>
+            )}
             {isImpersonating && <Notice tone="warning">{t('account.impersonationRestrictions')}</Notice>}
 
             <AppTabs
@@ -139,20 +141,19 @@ export function AccountProfilePage() {
                             </fieldset>
                         </div>
                         <TwoFactorSection
-                            readOnly={isImpersonating}
-                            onRemoveTotp={(onConfirm) =>
+                            onRemoveTotp={(onConfirm, last) =>
                                 confirm({
                                     title: t('account.mfa.removeConfirmTitle'),
-                                    message: t('account.mfa.removeConfirmMessage'),
+                                    message: `${t('account.mfa.removeConfirmMessage')}${last ? ` ${t('account.mfa.lastFactorWarning')}` : ''}`,
                                     confirmText: t('account.mfa.remove'),
                                     isDangerous: true,
                                     onConfirm,
                                 })
                             }
-                            onRemovePasskey={(passkey, onConfirm) =>
+                            onRemovePasskey={(passkey, onConfirm, last) =>
                                 confirm({
                                     title: t('account.passkeys.removeConfirmTitle'),
-                                    message: t('account.passkeys.removeConfirmMessage', { name: passkey.name }),
+                                    message: `${t('account.passkeys.removeConfirmMessage', { name: passkey.name })}${last ? ` ${t('account.mfa.lastFactorWarning')}` : ''}`,
                                     confirmText: t('account.mfa.remove'),
                                     isDangerous: true,
                                     onConfirm,

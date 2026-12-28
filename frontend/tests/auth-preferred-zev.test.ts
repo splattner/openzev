@@ -1,4 +1,6 @@
 import { createRoot } from 'react-dom/client'
+import MockAdapter from 'axios-mock-adapter'
+import { api } from '../src/lib/api/client'
 import { act, createElement, useEffect } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -120,6 +122,26 @@ describe('AuthProvider.updatePreferredZev serialization', () => {
             await new Promise((resolve) => setTimeout(resolve, 0))
         })
     }
+
+    it('keeps the session while a factor remains and clears private queries on final removal', async () => {
+        const client = new QueryClient()
+        const latest = renderProvider(client)
+        await flush()
+        const mock = new MockAdapter(api, { onNoMatch: 'throwException' })
+        try {
+            client.setQueryData(['private'], 'old')
+            mock.onDelete('/auth/me/mfa/totp/').reply(204)
+            await act(async () => { await api.delete('/auth/me/mfa/totp/') })
+            expect(latest.current?.isAuthenticated).toBe(true)
+            expect(client.getQueryData(['private'])).toBe('old')
+            mock.onDelete('/auth/me/passkeys/last/').reply(204, undefined, { 'x-openzev-session-ended': 'true' })
+            await act(async () => { await api.delete('/auth/me/passkeys/last/') })
+            expect(latest.current?.isAuthenticated).toBe(false)
+            expect(client.getQueryData(['private'])).toBeUndefined()
+        } finally {
+            mock.restore()
+        }
+    })
 
     it('persists rapid selections in order so the latest choice wins', async () => {
         const latest = renderProvider()

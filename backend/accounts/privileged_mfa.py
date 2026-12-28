@@ -108,6 +108,10 @@ def enforce(request, user, token):
         summary="Privileged request requires two-factor authentication.",
         metadata={"method": method, "url_name": name, "step": state},
     )
+    deny_access()
+
+
+def deny_access():
     raise PermissionDenied({
         "code": "privileged_mfa_required",
         "detail": "Sign in with two-factor authentication to continue.",

@@ -1116,11 +1116,9 @@ def verify_email(request):
             revoke_sessions(user)
             user.independent_login_required = True
             update_fields.append("independent_login_required")
-            # A first-use invitation has only the link. Do not impose a local
-            # password on accounts with an independent passkey or IdP.
-            from zev.services import has_independent_login_credentials
-
-            if not has_independent_login_credentials(user):
+            # Community and team invitations create passwordless accounts.
+            # Mark the first password step before issuing the setup session.
+            if not user.has_usable_password():
                 user.must_change_password = True
                 update_fields.append("must_change_password")
         user.save(update_fields=update_fields)
@@ -1307,8 +1305,9 @@ class TotpDeviceView(APIView):
         reauth.require(request, request.user)
         was_active = device.is_active
         device.delete()
+        response = Response(status=status.HTTP_204_NO_CONTENT)
         if was_active:
-            mfa.drop_recovery_codes_if_unprotected(request.user)
+            mfa.finish_factor_removal(request.user, response)
 
         record_audit_event(
             request=request,
@@ -1325,7 +1324,7 @@ class TotpDeviceView(APIView):
         # how the account is secured, so it is not worth a notice.
         if was_active:
             notifications.notify(request.user, "totp_removed", request=request)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return response
 
 
 class TotpEnrolConfirmView(APIView):

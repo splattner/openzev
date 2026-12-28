@@ -29,7 +29,7 @@ import type {
   VatRate,
   VatRateInput,
 } from '../../types/api'
-import { api, postSession, sessionTimeout } from './client'
+import { api, sessionEnded } from './client'
 import type { CreationOptionsJSON, RequestOptionsJSON } from '../webauthn'
 import { fetchAllPages } from './pagination'
 
@@ -37,17 +37,13 @@ import { fetchAllPages } from './pagination'
  * second-factor challenge to complete with submitMfaChallenge(). */
 export type LoginResult = { mfaRequired: false } | ReturnType<typeof mfaChallenge>
 
-export function mfaChallenge(data: MfaChallenge) {
-  return { mfaRequired: true as const, mfaToken: data.mfa_token, methods: data.methods }
+function toChallenge(data: MfaChallenge): Extract<LoginResult, { mfaRequired: true }> {
+  return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
 }
 
-export async function requestLogin(url: string, payload: object): Promise<LoginResult> {
-  const { data } = await postSession<MfaChallenge | { mfa_required?: false }>(url, payload)
-  return data?.mfa_required ? mfaChallenge(data) : { mfaRequired: false }
-}
-
-export function login(email: string, password: string): Promise<LoginResult> {
-  return requestLogin('/auth/token/', { email, password })
+export async function login(email: string, password: string): Promise<LoginResult> {
+  const { data } = await api.post('/auth/token/', { email, password })
+  return data?.mfa_required ? toChallenge(data) : { mfaRequired: false }
 }
 
 /** Second step of a two-factor login: exchanges the challenge token from
@@ -106,8 +102,8 @@ export async function confirmTotpEnrolment(code: string): Promise<{ recovery_cod
   return data
 }
 
-export async function removeTotp(): Promise<void> {
-  await api.delete('/auth/me/mfa/totp/')
+export async function removeTotp(): Promise<boolean> {
+  return sessionEnded(await api.delete('/auth/me/mfa/totp/'))
 }
 
 /** Regenerates all ten recovery codes, returned once. Invalidates the old set. */
@@ -136,8 +132,8 @@ export async function renamePasskey(id: string, name: string): Promise<Passkey> 
   return data
 }
 
-export async function removePasskey(id: string): Promise<void> {
-  await api.delete(`/auth/me/passkeys/${id}/`)
+export async function removePasskey(id: string): Promise<boolean> {
+  return sessionEnded(await api.delete(`/auth/me/passkeys/${id}/`))
 }
 
 /** Options for navigator.credentials.get(). `email` only narrows the allowed
@@ -312,7 +308,7 @@ export type VerificationPurpose = 'signup' | 'invitation'
 
 export async function verifyEmail(token: string): Promise<VerificationPurpose | Extract<LoginResult, { mfaRequired: true }>> {
   const { data } = await api.post<{ purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })>('/auth/verify-email/', { token })
-  if (data.mfa_required) return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
+  if (data.mfa_required) return toChallenge(data)
   return data.purpose ?? 'signup'
 }
 
@@ -337,8 +333,7 @@ export async function oauthLinkInitiate(providerSlug: string): Promise<OAuthLogi
 
 export async function oauthTokenExchange(code: string): Promise<LoginResult> {
   const { data } = await api.post('/auth/oauth/token-exchange/', { code })
-  if (data?.mfa_required) return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
-  return { mfaRequired: false }
+  return data?.mfa_required ? toChallenge(data) : { mfaRequired: false }
 }
 
 export async function fetchSocialAccounts(): Promise<SocialAccount[]> {

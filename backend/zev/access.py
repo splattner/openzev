@@ -276,7 +276,7 @@ def refresh_write_access(user, zev=None) -> None:
 
         if (privileged_mfa.enforcing() and (user._requires_privileged_mfa or user.must_change_password)
                 and privileged_mfa.privileged(user)):
-            raise PermissionDenied("Sign in with two-factor authentication to continue.")
+            privileged_mfa.deny_access()
     if zev is not None:
         try:
             zev.refresh_from_db(fields=["disabled_at"])

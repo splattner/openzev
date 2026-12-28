@@ -215,16 +215,18 @@ def factor_count(user: User) -> int:
     return int(has_totp(user)) + user.webauthn_credentials.count()
 
 
-def drop_recovery_codes_if_unprotected(user: User) -> None:
-    """Recovery codes recover into a factor; with none left they are dead
-    weight (and re-enrolling issues a fresh set anyway)."""
+def finish_factor_removal(user: User, response) -> None:
+    """Retire proof when the final factor goes, under the same account lock."""
     if not has_any_factor(user):
+        from .cookies import clear_auth_cookies
         from .privileged_mfa import revoke_verified_keys
         from .session_revocation import revoke_sessions
 
         MfaRecoveryCode.objects.filter(user=user).delete()
         revoke_verified_keys(user)
         revoke_sessions(user)
+        clear_auth_cookies(response)
+        response["X-OpenZEV-Session-Ended"] = "true"
 
 
 def consume_recovery_code(user: User, code: str) -> bool:

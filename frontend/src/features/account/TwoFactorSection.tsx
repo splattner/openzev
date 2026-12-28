@@ -14,9 +14,8 @@ import { RecoveryCodesNotice } from './RecoveryCodesNotice'
 import { TotpBlock } from './TotpBlock'
 
 interface Props {
-    readOnly: boolean
-    onRemoveTotp: (onConfirm: () => void) => void
-    onRemovePasskey: (passkey: Passkey, onConfirm: () => void) => void
+    onRemoveTotp: (onConfirm: () => void, last: boolean) => void
+    onRemovePasskey: (passkey: Passkey, onConfirm: () => void, last: boolean) => void
     onRegenerateCodes: (onConfirm: () => void) => void
 }
 
@@ -60,7 +59,9 @@ export function TwoFactorSection({ readOnly, onRemoveTotp, onRemovePasskey, onRe
     }
 
     const status = statusQuery.data
-    const protectedAccount = Boolean(status.totp?.confirmed_at) || status.passkeys.length > 0
+    const factors = Number(Boolean(status.totp?.confirmed_at)) + status.passkeys.length
+    const protectedAccount = factors > 0
+    const keepLast = status.required && factors === 1
 
     return (
         <fieldset className="dialog-fieldset" disabled={readOnly}>
@@ -77,8 +78,17 @@ export function TwoFactorSection({ readOnly, onRemoveTotp, onRemovePasskey, onRe
 
                 {freshCodes && <RecoveryCodesNotice codes={freshCodes} onDismiss={() => setFreshCodes(null)} />}
 
-                <PasskeysBlock passkeys={status.passkeys} onRecoveryCodes={setFreshCodes} onRemove={onRemovePasskey} />
-                <TotpBlock device={status.totp} onRecoveryCodes={setFreshCodes} onRemove={onRemoveTotp} />
+            {keepLast && <p className="muted">{t('account.mfa.keepLast')}</p>}
+            <PasskeysBlock
+                passkeys={status.passkeys}
+                onRecoveryCodes={setFreshCodes}
+                onRemove={keepLast ? undefined : (key, remove) => onRemovePasskey(key, remove, factors === 1)}
+            />
+            <TotpBlock
+                device={status.totp}
+                onRecoveryCodes={setFreshCodes}
+                onRemove={keepLast ? undefined : remove => onRemoveTotp(remove, factors === 1)}
+            />
 
                 {protectedAccount && (
                     <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>

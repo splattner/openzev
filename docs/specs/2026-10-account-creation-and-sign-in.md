@@ -336,7 +336,9 @@ into the attacker's account.
   See [community and access §5.6d](2026-03-community-and-access.md#56d-password-reset).
 - Admins can reset a user's second factor (`DELETE /auth/users/<id>/mfa/`), which
   ends the user's sessions and revokes MFA-issued keys. Single-use recovery
-  codes are issued with the first factor.
+  codes are issued with the first factor. Removing the last optional factor
+  also ends sessions and revokes those keys. The 204 response clears auth
+  cookies and signals `X-OpenZEV-Session-Ended: true` to the browser.
 
 ### 5.10 Impersonation
 
