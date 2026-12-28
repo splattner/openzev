@@ -15,10 +15,12 @@ import { SignInProfile } from '../components/SignInProfile'
 import { formatApiError, requestFailureMessage } from '../lib/api/errors'
 import type { User } from '../types/api'
 import { Notice } from '../components/Notice'
+import { MfaChallengeForm } from '../components/MfaChallengeForm'
+import type { LinkChallenge } from '../lib/api/public'
 
 type Step = 'verifying' | 'mfa' | 'error' | 'retry' | 'set-password'
 
-export function VerifyEmailPage() {
+export function VerifyEmailPage({ resume = false }: { resume?: boolean } = {}) {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const token = useLinkCredential().trim()
@@ -26,7 +28,8 @@ export function VerifyEmailPage() {
     const exchange = useLinkExchange()
     const started = useRef(false)
 
-    const [step, setStep] = useState<Step>('verifying')
+    const [step, setStep] = useState<Step>(resume ? 'create-zev' : 'verifying')
+    const [challenge, setChallenge] = useState<LinkChallenge>()
     const [purpose, setPurpose] = useState<VerificationPurpose>('signup')
     const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
@@ -48,7 +51,7 @@ export function VerifyEmailPage() {
 
     useEffect(() => {
         // The token is single-use, even when Strict Mode replays this effect.
-        if (started.current || isLoading) return
+        if (resume || started.current) return
         started.current = true
         if (!token) {
             setErrorMsg(t('auth.verify.missingToken'))
@@ -56,31 +59,99 @@ export function VerifyEmailPage() {
             return
         }
 
-        void exchange(async current => {
-            const result = await verifyEmail(token)
-            if (current()) setPurpose(result.purpose)
-            if (result.mfaRequired) {
-                if (!current()) return
-                setChallenge(result)
-                setStep('mfa')
+        verifyEmail(token)
+            .then(async verifiedPurpose => {
+                if (typeof verifiedPurpose !== 'string') {
+                    setChallenge(verifiedPurpose)
+                    return
+                }
+                setPurpose(verifiedPurpose)
+                await refreshUser()
+                setStep('set-password')
+            })
+            .catch((err) => {
+                setErrorMsg(formatApiError(err))
+                setStep('error')
+            })
+    }, [searchParams, refreshUser, resume, t])
+
+    async function handleSetPassword(e: FormEvent) {
+        e.preventDefault()
+        if (password !== confirmPassword) {
+            setPwError(t('auth.verify.passwordMismatch'))
+            return
+        }
+        setPwLoading(true)
+        setPwError(null)
+        try {
+            await setInitialPassword(password)
+            const me = await refreshUser()
+            // Someone invited to an existing ZEV has nothing to set up (#761).
+            if (purpose === 'invitation' || me.privileged_mfa) {
+                navigate('/', { replace: true })
                 return
             }
-            await loadProfile(current)
-        }).catch(err => {
-            setErrorMsg(requestFailureMessage(err, t) ?? formatApiError(err))
-            setStep('error')
-        })
-    }, [token, exchange, isLoading, loadProfile, t])
+            setStep('create-zev')
+        } catch (err) {
+            setPwError(formatApiError(err))
+        } finally {
+            setPwLoading(false)
+        }
+    }
 
-    const resumePassword = !token && (user?.must_change_password || user?.has_usable_password === false)
-    const errorTitle = resumePassword ? 'auth.verify.passwordTitle' : 'auth.verify.errorTitle'
-    useDocumentTitle(t({
+    async function handleCreateZev(e: FormEvent) {
+        e.preventDefault()
+        setZevLoading(true)
+        setZevError(null)
+        if (zevForm.bank_iban?.trim() && !isValidIban(zevForm.bank_iban)) {
+            setZevError(t('auth.verify.invalidIban'))
+            setZevLoading(false)
+            return
+        }
+        if (zevForm.bank_iban?.trim() && (
+            !zevForm.owner_address_line1?.trim()
+            || !zevForm.owner_postal_code?.trim()
+            || !zevForm.owner_city?.trim()
+        )) {
+            setZevError(t('auth.verify.ownerAddressRequiredForIban'))
+            setZevLoading(false)
+            return
+        }
+        try {
+            await createSelfSetupZev({
+                ...zevForm,
+                bank_iban: normalizeIban(zevForm.bank_iban ?? ''),
+                grid_operator: zevForm.grid_operator || undefined,
+            })
+            // Refresh user in context so ProtectedRoute sees isAuthenticated
+            // before the route change is committed.
+            await refreshUser()
+            navigate('/', { replace: true })
+        } catch (err) {
+            setZevError(formatApiError(err))
+        } finally {
+            setZevLoading(false)
+        }
+    }
+
+    // `done` hands over to the app, which titles itself.
+    useDocumentTitle(challenge ? t('auth.mfa.title') : step === 'done' ? undefined : t({
         verifying: 'auth.verify.verifying',
         mfa: 'auth.mfa.title',
         error: errorTitle,
         retry: 'auth.verify.profileFailed',
         'set-password': 'auth.verify.passwordTitle',
     }[step]))
+
+    if (challenge) {
+        return (
+            <main className="center-screen">
+                <MfaChallengeForm className="card verify-card" challenge={challenge} prompt={t('pages.magicSignIn.mfaPrompt')}>
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t('auth.mfa.title')}</h1>
+                </MfaChallengeForm>
+            </main>
+        )
+    }
 
     if (step === 'verifying') {
         return (

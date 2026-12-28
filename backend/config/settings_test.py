@@ -1,12 +1,16 @@
 """Test-only settings.
 
-Imports the full production configuration and overrides only what makes the
-suite faster without changing behaviour under test. Kept separate so production
-password security is never weakened.
+Imports the production configuration with faster password hashing, isolated
+caches and pre-cutover defaults for legacy authentication fixtures. Tests for
+enforced privileged access override the deadline explicitly.
 """
 from cryptography.fernet import Fernet
 
 from .settings import *  # noqa: F401,F403
+
+# Existing endpoint fixtures sign in with only a password. Exercise those
+# contracts before cutover. The enforcement suite overrides this with None.
+PRIVILEGED_MFA_ENFORCE_AT = privileged_mfa_cutover("9999-01-01T00:00:00+00:00")  # noqa: F405
 
 # The default PBKDF2 hasher runs ~600k iterations per password; the suite creates
 # well over a hundred users, so hashing dominates the run time. Tests don't need

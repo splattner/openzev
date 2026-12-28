@@ -365,6 +365,38 @@ Einzurichten unter **Mein Konto → Sicherheit → Zwei-Faktor-Authentifizierung
 
 ![Tab Sicherheit im Konto](../screenshots/16b-account-security.png)
 
+### Erweiterte Rechte
+
+Zwei Faktoren sind Pflicht für Administratoren, Personen mit dem Recht,
+Gemeinschaften anzulegen, Teamadministratoren und alle, die eine ganze
+Gemeinschaft verwalten oder einsehen dürfen. Dazu zählen auch Rechte über
+Teams und aktive Rollen als Rechnungssteller oder Vertretung. Die Pflicht gilt
+für das gesamte Konto, auch beim Lesen von Rechnungen. Für reine
+Teilnehmerkonten ändert sich nichts.
+
+1. Melden Sie sich bei geänderten Rechten erneut an. Legen Sie auf Aufforderung
+   zuerst ein neues Passwort fest. Ab Anmeldung haben Sie 15 Minuten Zeit.
+2. Fügen Sie einen Passkey oder eine Authenticator-App hinzu und sichern Sie die
+   Wiederherstellungscodes offline. Nach Ablauf der Frist melden Sie sich erneut
+   an. Mindestens ein Faktor muss eingerichtet bleiben.
+3. Melden Sie sich ab und mit Passkey wieder an. Alternativ verwenden Sie Ihr
+   Passwort oder einen externen Anbieter und danach einen App- oder
+   Wiederherstellungscode. Auch der Anbieter kann einen zweiten Faktor verlangen.
+
+**Vor dem Upgrade** testen Sie Passkeys unter der genauen HTTPS-Adresse oder
+richten `MFA_ENCRYPTION_KEYS` für Authenticator-Apps ein. Prüfen Sie Anmeldung
+und Wiederherstellung für ein zweites Administratorkonto. Ohne funktionierendes
+Verfahren können Sie sich aussperren. Die Pflicht gilt standardmässig sofort.
+Für eine Übergangszeit setzen Sie `PRIVILEGED_MFA_ENFORCE_AT` auf allen Servern
+auf denselben Zeitpunkt mit Zeitzone, etwa `2027-01-15T09:00:00+01:00`.
+Bis dahin bleibt die Anmeldung mit einem Faktor möglich. Prüfen Sie nach der
+Migration den Stand mit `python manage.py privileged_mfa_status`. Richten Sie
+unter **Konto → Sicherheit** zwei Faktoren ein, melden Sie sich damit erneut an
+und ersetzen Sie bisherige API-Schlüssel, auch für Lesezugriff und MCP.
+Ab dem Stichtag benötigen Konten mit erweiterten Rechten Schlüssel aus einer
+Anmeldung mit zwei Faktoren. Die separate Django-Administration wird gesperrt.
+Nutzen Sie **Plattform** in openZEV.
+
 ### Identität bestätigen
 
 Bevor Sie Anmeldemethoden oder die Zwei-Faktor-Authentifizierung ändern,
@@ -442,9 +474,10 @@ einen zweiten Faktor einrichten müssen. In der Spalte **Sicherheit** steht wäh
 «2FA erforderlich · fällig am `<Datum>`», danach «2FA überfällig». Die Kennzahl
 **Benötigt Zwei-Faktor** oben auf der Seite zählt diese Konten.
 
-Nach Ablauf der Frist können Sie ohne zweiten Faktor weder in der Web-App noch über die API
-Daten ändern. Lesen können Sie weiterhin. API-Schlüssel sind von der Zwei-Faktor-Pflicht
-ausgenommen.
+Nach Ablauf der Frist sperrt diese Einstellung die meisten Änderungen auch
+über die API. Lesen und vorhandene API-Schlüssel bleiben für gewöhnliche Konten
+verfügbar. Die strengeren Regeln für erweiterte Rechte gelten unabhängig von
+dieser Einstellung und ihrer Frist.
 
 ### Ausgesperrt?
 
@@ -453,6 +486,16 @@ Sie Geräte und Codes verloren, bitten Sie einen Administrator: **Plattform → 
 Mehr → Zwei-Faktor zurücksetzen** entfernt alle Passkeys, die Authenticator-App und alle
 Wiederherstellungscodes und protokolliert dies im Audit-Log. Ein Administrator kann Ihre Geheimnisse
 nie sehen oder wiederherstellen und keinen Faktor in Ihrem Namen einrichten.
+
+Das Zurücksetzen beendet Sitzungen und widerruft API-Schlüssel, die nach
+Zwei-Faktor-Anmeldung erstellt wurden. Sind alle Administratoren ausgesperrt,
+kann der autorisierte Serverbetreiber die Identität separat prüfen, die Freigabe
+dokumentieren und für ein aktives Administratorkonto
+`python manage.py recover_password USER --reset-mfa` ausführen. Geben Sie das
+neue Passwort auf Aufforderung ein und übermitteln Sie es sicher. Der Vorgang
+wird protokolliert und löst eine Sicherheitsmeldung aus. Richten Sie sofort
+zwei Faktoren ein und prüfen Sie das Audit-Log. Ohne `--reset-mfa` bleiben
+die Faktoren erhalten.
 
 Wenn openZEV meldet «Codes aus Ihrer Authenticator-App können zurzeit nicht geprüft werden»,
 liegt es nicht an Ihrem Code. Der Server kann die Konfiguration Ihrer Authenticator-App nicht
@@ -471,7 +514,7 @@ Verfügung, wenden Sie sich an die Administration.
 > der Server die Konfiguration der Authenticator-App weiterhin nicht lesen kann.
 
 Der Server benötigt einen Verschlüsselungsschlüssel (`MFA_ENCRYPTION_KEYS`), bevor
-Authenticator-Apps eingerichtet oder eine Pflicht aktiviert werden können, und die
+Authenticator-Apps eingerichtet oder die optionale Pflicht für alle aktiviert werden können. Die
 Passkey-Domaineinstellungen (`WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`) müssen zur genutzten
 openZEV-Adresse passen. Fehlt der MFA-Schlüssel, erklären die Sicherheitseinstellungen dies über den
 deaktivierten Steuerungen. Siehe `backend/.env.example` und die Helm-Chart-README.

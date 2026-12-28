@@ -541,7 +541,13 @@ is unchanged.
 
 Password fields preserve surrounding whitespace on creation, sign-in, setup, change and recovery. Rejected credentials return the same [401 response](2026-12-api-error-codes.md) for email and username sign-in. Missing or malformed input returns 400. See §5.9 for retry delays and temporary unavailability.
 
-**Two-factor challenge:** if the account has a second factor (a confirmed `TotpDevice` or a registered passkey), the password step returns `200 {"mfa_required": true, "mfa_token": "<signed>", "methods": ["totp", "recovery_code"]}` and sets **no** cookies. `POST /api/v1/auth/token/mfa/` `{mfa_token, code}` then completes the login (TOTP code or one-time recovery code). Magic-link consume and onboarding-link consume return the same challenge shape; the OAuth door honours an IdP `amr` claim instead (`OAuthProvider.require_mfa_claim`, default `False`). `methods` is `["recovery_code"]` for an account whose only factor is a passkey. A passkey (WebAuthn) itself signs in on its own via `POST /auth/passkeys/authenticate/{begin,complete}/` with no password and is never challenged. Accounts without a factor see the pre-2FA behaviour unchanged. Full contract: `2026-09-two-factor-authentication.md` §5.
+**Two-factor challenge.** With a confirmed TOTP device or passkey, password,
+magic-link, onboarding, email verification and privileged OAuth sign-ins
+return `200 {"mfa_required": true, "mfa_token": "<signed>", "methods": ["totp", "recovery_code"]}`
+without auth cookies. Only `recovery_code` is offered for passkey-only accounts.
+POST `/api/v1/auth/token/mfa/` with `{mfa_token, code}` completes the challenge.
+User-verified passkey authentication signs in directly. The optional provider
+`require_mfa_claim` check remains additional.
 
 Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, participant_link=False, password_recovery=False, setup_until=None, independent_setup=False, initial_setup=False) -> dict` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
 
@@ -555,13 +561,21 @@ Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, partici
 | `independent_setup` | True only for pending sessions authenticated by verified email, passkey or OAuth. Without it the live temporary password deadline applies even if `setup_until` is absent. |
 | `impersonator_sv` | Session version of the admin starting impersonation. Required on access and refresh (§5.7). |
 | `sv` | `user.session_version` — the account's session version when the token was issued (§5.6b) |
-| `impersonated_by` | admin ID from the supplied (ID, session version) pair, only on impersonation sessions |
+| `impersonated_by` | admin id; only on impersonation sessions |
+| `impersonator_sv` | originating administrator's session version during impersonation |
+| `mfa_verified` | true only for verified sign-ins or impersonation by a verified administrator |
+| `mfa_setup_until` | absolute Unix deadline for privileged setup, preserved across renewal |
 | `src` | `"participant_link"` when `participant_link=True`; retains participant origin through credential login and session renewal, independently of recovery authority |
 | `password_recovery_until` | set only with `password_recovery=True`: absolute Unix deadline, 15 minutes after completed participant-link login; preserved without extension by refresh, absent after recovery |
 | `initial_setup_until` | Absolute Unix deadline 15 minutes after eligible email verification or temporary password login with `initial_setup=True`. Refresh preserves the original deadline. Absent during impersonation and after setup. |
 
-**Session version check:** `CookieJWTAuthentication.get_user` refuses an access token whose `sv` (a missing claim reads as `0`) differs from `user.session_version` (`401`, code `session_revoked`) — see §5.6b. That check, and token validation generally, applies to an `Authorization: Bearer` header as before; an invalid, expired or signed-out **access cookie** is instead treated as no credentials (the browser sends it unprompted), so public `AllowAny` endpoints — the login page's `registration-enabled/` and `oauth/providers/` — keep answering `200`, while protected views answer `401` and drive the client's refresh.
-**MFA policy enforcement:** `CookieJWTAuthentication.authenticate` also refuses (`403`) an unsafe request from an account whose role requires two-factor authentication and is past its grace period with no factor enrolled, with a short exemption list for self-service security actions and every admin action on another account excluded — see `2026-09-two-factor-authentication.md` §7.3a. Not reached by `ApiKeyAuthentication` at all.
+**Session version check:** `CookieJWTAuthentication.get_user` refuses an access token whose `sv` (a missing claim reads as `0`) differs from `user.session_version` (`401`, code `session_revoked`) — see §5.6b. That check, and token validation generally, applies to an `Authorization: Bearer` header as before; an invalid, expired or signed-out **`openzev_access` cookie** is instead treated as no credentials (the browser sends it unprompted), so public `AllowAny` endpoints — the login page's `registration-enabled/` and `oauth/providers/` — keep answering `200`, while protected views answer `401` and drive the client's refresh.
+**MFA policy enforcement.** The optional overdue policy limits interactive writes.
+The [privileged requirement](2026-09-two-factor-authentication.md#73b-privileged-access)
+also gates reads and checks live admin, creation, community and team authority.
+Unverified sessions get a restricted profile or 403 `privileged_mfa_required`.
+API keys for privileged accounts require `issued_with_mfa=True` and no pending
+password change on both REST and MCP.
 
 ### 5.1b API key authentication
 
@@ -1130,7 +1144,7 @@ explicit one:
 | Password change / initial password set | other sessions end; caller keeps theirs |
 | Password reset confirmed (§5.6d) | all sessions end |
 | Email change confirmed | all sessions end |
-| Admin two-factor reset (`DELETE /users/{id}/mfa/`) | target's sessions end |
+| Admin two-factor reset (`DELETE /users/{id}/mfa/`) | target's sessions end and MFA-issued API keys are revoked |
 | Admin deactivates an account (`PATCH /users/{id}/` `is_active: false`) | sessions end — so reactivating later does not bring back unexpired tokens |
 | `POST /api/v1/auth/me/sessions/revoke/` (IsAuthenticated; `403` while impersonating) | other sessions end; caller keeps theirs; audited `auth.sessions.revoked` (`scope: others`) |
 | `POST /api/v1/auth/users/{id}/revoke-sessions/` (IsAdmin; `400` for the admin's own account) | all of the target's sessions end; audited `auth.sessions.revoked` (`scope: all`, admin as actor) |
@@ -2503,8 +2517,8 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/oauth/login/<provider_slug>/`, `/oauth/token-exchange/` | SignInCsrf | Start provider sign-in and redeem the browser-bound code |
 | POST | `/token/refresh/` | AllowAny | Refresh JWTs using the refresh cookie and an explicit CSRF check |
 | POST | `/register/` | AllowAny | Self-register an account that may set up a ZEV (`may_create_zev`) |
-| POST | `/verify-email/` | SignInCsrf | Consume verification token, activate user and start sign-in |
-| GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. During setup only a limited profile read is available (§5.6) |
+| POST | `/verify-email/` | AllowAny | Consume verification token, activate user |
+| GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. Restricted sessions can only read their identity with empty memberships, null preferred ZEV and `privileged_mfa: "enrol" \| "password" \| "sign_in"` |
 | POST | `/me/change-password/` | IsAuthenticated | Change password (requires old password) |
 | POST | `/me/set-initial-password/` | IsAuthenticated | Set a first password or replace a required initial password (§5.4) |
 | POST | `/me/reauth/` | IsAuthenticated | Verify one credential operation (§5.3a) |
@@ -2522,7 +2536,7 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | GET | `/me/passkeys/` | IsAuthenticated | Own passkeys (`id, name, aaguid, transports, created_at, last_used_at`) |
 | POST | `/me/passkeys/register/begin/`, `/me/passkeys/register/complete/` | IsAuthenticated | Register a passkey (`{credential, name}`); the first factor also returns recovery codes once |
 | PATCH / DELETE | `/me/passkeys/{id}/` | IsAuthenticated | Rename / remove own passkey (`409` if the role's policy would be left unmet) |
-| DELETE | `/users/{id}/mfa/` | IsAdmin | Remove all of a user's second factors and recovery codes; audited as `auth.mfa.reset` |
+| DELETE | `/users/{id}/mfa/` | IsAdmin | Remove factors and recovery codes, retire sessions and MFA-issued keys, audit `auth.mfa.reset` |
 | POST | `/users/{user_id}/impersonate/` | IsAuthenticated (admin only) | Impersonate participant/owner |
 | GET / PATCH | `/app-settings/` | IsAuthenticated (update: admin only) | Date formats and update time for all accounts. Admins also get the two-factor policy, analytics threshold, tile settings and public notice translations ([admin settings §4.1](2026-03-admin-governance-and-settings.md#41-appsettings-global-singleton)). |
 | GET | `/privacy-notice/` | AllowAny, no authentication | Only the four public texts keyed by `en`, `de`, `fr`, `it`. |
@@ -2855,8 +2869,7 @@ functions and count each parametrized case separately.
 
 | Module | Classes | Tests | Coverage |
 |---|---|---|---|
-| `test_jwt_signing.py` | 1 | 2 | Login signatures and refresh rotation, issuer and audience, cookie and Bearer validation, rejection of old sessions |
-| `test_csrf.py` | 2 | 22 | Anonymous bootstrap, JSON and origin policy, session creation and rotation, delayed responses, issuer guard, OAuth exchange binding, link and MFA state, authenticated cookie writes, bearer and API-key access |
+| `test_privileged_mfa.py` | 2 | 14 | Live grant changes, setup and expiry, password state, API keys, passkeys, OAuth assurance, impersonation and emergency recovery |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
 | `test_browser_cookies.py` | 1 | 5 | Production cookie names, malformed and duplicate name rejection, refusal and retirement of legacy cookies, CSRF, impersonation, refresh and logout |
 | `test_reauth.py` | 1 | 27 | Session and action binding, existing factors, setup and provider boundaries, expiry across lock waits, admin and owner creation checks, denial, overlapping sends and notification |

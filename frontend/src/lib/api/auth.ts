@@ -310,13 +310,10 @@ export async function register(payload: RegisterInput): Promise<{ detail: string
 /** Which kind of link was used: a self-registration or a ZEV-access invitation (#761). */
 export type VerificationPurpose = 'signup' | 'invitation'
 
-type VerificationResult = { purpose: VerificationPurpose } & LoginResult
-
-export async function verifyEmail(token: string): Promise<VerificationResult> {
-  type VerificationResponse = { purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })
-  const { data } = await postSession<VerificationResponse>('/auth/verify-email/', { token })
-  const purpose = data.purpose ?? 'signup'
-  return data.mfa_required ? { purpose, ...mfaChallenge(data) } : { purpose, mfaRequired: false }
+export async function verifyEmail(token: string): Promise<VerificationPurpose | Extract<LoginResult, { mfaRequired: true }>> {
+  const { data } = await api.post<{ purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })>('/auth/verify-email/', { token })
+  if (data.mfa_required) return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
+  return data.purpose ?? 'signup'
 }
 
 export async function setInitialPassword(newPassword: string): Promise<void> {
@@ -338,8 +335,10 @@ export async function oauthLinkInitiate(providerSlug: string): Promise<OAuthLogi
   return data
 }
 
-export async function oauthTokenExchange(code: string): Promise<void> {
-  await postSession('/auth/oauth/token-exchange/', { code })
+export async function oauthTokenExchange(code: string): Promise<LoginResult> {
+  const { data } = await api.post('/auth/oauth/token-exchange/', { code })
+  if (data?.mfa_required) return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
+  return { mfaRequired: false }
 }
 
 export async function fetchSocialAccounts(): Promise<SocialAccount[]> {

@@ -534,6 +534,12 @@ stale credential with 401 and roll back the write without a gate event.
 An expired temporary password uses the ordinary
 `auth.login_failed` event.
 
+**Privileged access.** A restricted sign-in adds `privileged_setup` to `auth.login`.
+The authentication gate records `auth.mfa.privileged_required` (`DENIED`) with
+method, route name and next step. `auth.mfa.reset` reports counts of removed
+factors and revoked MFA-issued keys. Emergency operator recovery records that
+event and `auth.password.recovered` with source `management_command`.
+
 Mixin-driven events (`AuditedUpdateMixin`, `AuditedCreateDestroyMixin` in
 `backend/audit/mixins.py`) run the model write and the audit insert inside
 one `transaction.atomic()` block, so a failing audit insert rolls back the

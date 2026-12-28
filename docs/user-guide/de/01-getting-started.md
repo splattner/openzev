@@ -136,6 +136,7 @@ Füllen Sie jeden Wert aus. Die Beispiele unten gehen davon aus, dass die Instan
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Vollständige Origin für Passkeys |
 | `CREDENTIAL_ENCRYPTION_KEYS` | *(separat generieren, siehe unten)* | Vor dem Upgrade für OAuth, Einstiegslinks und Rechnungs-QR-Codes einrichten |
 | `MFA_ENCRYPTION_KEYS` | *(generiert, siehe unten)* | Verschlüsselt Zwei-Faktor-Geheimnisse; ohne diesen Schlüssel kann niemand eine Authenticator-App einrichten |
+| `PRIVILEGED_MFA_ENFORCE_AT` | *(leer für sofortige Aktivierung)* | Optionaler Stichtag bei einem Upgrade. Lesen Sie vorher den Abschnitt [Erweiterte Rechte](11-roles-and-permissions.md#erweiterte-rechte) |
 | `BACKUP_ENCRYPTION_KEYS` | *(generiert, siehe unten)* | Verschlüsselt Sicherungsarchive. Im Produktivbetrieb verweigert openZEV Sicherungen ohne Schlüssel, ausser Sie setzen explizit `BACKUP_REQUIRE_ENCRYPTION=False`, um unverschlüsselte Sicherungen zu erlauben. Siehe [Sicherungen](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(optional, ein Fernet-Schlüssel wie bei `MFA_ENCRYPTION_KEYS`)* | Verschlüsselt die API-Schlüssel, die Teilnehmer für die Verbindung mit Solar Manager eingeben. Das Setzen schaltet auch die Funktion [Eigene Energiedaten](20-energy-data.md) ein (ein Admin kann sie weiterhin ausschalten); ohne Schlüssel funktionieren nur Push- und Dateiquellen |
 
@@ -932,8 +933,9 @@ Danach:
 
 1. Öffnen Sie die Instanz im Browser und melden Sie sich mit dieser E-Mail-Adresse und diesem
    Passwort an.
-2. Aktivieren Sie unter **Konto → Sicherheit** die Zwei-Faktor-Authentifizierung oder fügen Sie
-   einen Passkey für das Admin-Konto hinzu.
+2. Richten Sie nach Aufforderung einen Passkey oder eine Authenticator-App ein.
+   Bewahren Sie die Wiederherstellungscodes sicher auf. Melden Sie sich ab und
+   mit zwei Faktoren wieder an. Während der Umstellung starten Sie unter **Konto → Sicherheit**.
 3. Legen Sie die Konten der anderen Personen unter **Plattform → Konten → Benutzer** an, oder
    erstellen Sie eine Gemeinschaft samt erster Verwaltungsperson über den Assistenten unter **Plattform
    → ZEVs** — siehe [Plattformverwaltung](14-admin-console.md).
@@ -943,8 +945,9 @@ Danach:
    unter **Plattform → Einstellungen → Funktionen** aus, oder setzen Sie
    `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` in `.env`.
 
-Verwenden Sie `createsuperuser` erneut, wann immer Sie einen weiteren Admin benötigen und sich nicht
-anmelden können — zum Beispiel, wenn das einzige Admin-Konto gesperrt wurde.
+Prüfen Sie vor der Freigabe auch die Anmeldung eines zweiten Administrators.
+Bei Verlust der Zugangsdaten hilft die [Anleitung zur Wiederherstellung](11-roles-and-permissions.md#ausgesperrt).
+Die Einrichtung gilt auch für Demo-Konten mit erweiterten Rechten.
 
 ## Demo-Konten
 

@@ -121,6 +121,8 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       return t('account.initialPasswordReused')
     case 'invalid_credentials':
       return t('auth.invalid')
+    case 'privileged_mfa_required':
+      return t('mfaGate.signInAgain')
     case 'totp_unavailable':
       return t('auth.mfa.totpUnavailable')
     case 'totp_setup_unavailable':

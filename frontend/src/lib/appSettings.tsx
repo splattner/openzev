@@ -165,12 +165,11 @@ export function toDayJsDateFormat(pattern: ShortDateFormat): string {
 
 export function AppSettingsProvider({ children }: { children: ReactNode }) {
     const { isAuthenticated, isCurrentSession, user } = useAuth()
-    const enabled = isAuthenticated && !user?.must_change_password
     const queryClient = useQueryClient()
     const settingsQuery = useQuery({
         queryKey: queryKeys.auth.appSettings(),
         queryFn: fetchAppSettings,
-        enabled,
+        enabled: isAuthenticated && !user?.privileged_mfa,
     })
 
     const value = useMemo<AppSettingsContextValue>(

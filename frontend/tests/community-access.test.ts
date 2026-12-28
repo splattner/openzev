@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { accessFor, canWriteInSelectedCommunity, relationToZev, scopeNoteKey, shellRoleFor, shellRoleForZev } from '../src/lib/communityAccess'
+import { accessFor, canResumeCommunitySetup, canWriteInSelectedCommunity, relationToZev, scopeNoteKey, shellRoleFor, shellRoleForZev } from '../src/lib/communityAccess'
 import { communityEntries, resolveCommunitySelection } from '../src/lib/managedZev'
 import { relationOf, ownParticipantIds, selectedCommunityName } from '../src/lib/membership'
 import type { Membership, User, Zev } from '../src/types/api'
 
 // What the shell shows for the selected community (#761, SPEC-2026-10-zev-access-grants §9).
+
+it('offers setup to a creator with a participant inbox until a community is managed', () => {
+    const creator = user({ may_create_zev: true, memberships: [membership('a', { participants: [row(true)] })] })
+    expect(canResumeCommunitySetup(creator)).toBe(true)
+    expect(canResumeCommunitySetup({ ...creator, may_create_zev: false })).toBe(false)
+    expect(canResumeCommunitySetup({ ...creator, impersonated_by: user() })).toBe(false)
+    expect(canResumeCommunitySetup({ ...creator, privileged_mfa: 'enrol' })).toBe(false)
+    expect(canResumeCommunitySetup({ ...creator, memberships: [membership('a', { access: 'manager' })] })).toBe(false)
+})
 
 const row = (live: boolean) => ({ id: `p-${live}`, valid_from: '2026-01-01', valid_to: live ? null : '2026-03-31', live })
 const membership = (zev: string, over: Partial<Membership> = {}): Membership => ({

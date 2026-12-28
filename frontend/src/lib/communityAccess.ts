@@ -91,6 +91,13 @@ export function hasCommunityWideAccess(user: User | null | undefined): boolean {
         || (user.memberships ?? []).some((membership) => !!membership.access || (membership.roles?.length ?? 0) > 0)
 }
 
+/** Let creators with an existing participant inbox resume setup from Account. */
+export function canResumeCommunitySetup(user: User | null | undefined): boolean {
+    return user?.role === 'user' && !!user.may_create_zev && !user.impersonated_by
+        && !user.must_change_password && !user.privileged_mfa
+        && !user.memberships?.some(m => !m.zev_disabled && (m.access === 'manager' || m.roles?.length))
+}
+
 export function shellRoleForZev(user: User | null | undefined, zevId: string | null | undefined): ShellRole {
     return shellRoleFor(user, relationToZev(user, zevId))
 }

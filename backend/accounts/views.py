@@ -29,7 +29,7 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.views import TokenViewBase
-from . import email_change, emails, magic_links, mfa, mfa_crypto, notifications, reauth
+from . import email_change, emails, magic_links, mfa, mfa_crypto, notifications, privileged_mfa, reauth
 from config.api_errors import ApiErrorSerializer
 from config.logging import Event
 from config.safe_format import render_with_fallback
@@ -40,7 +40,6 @@ from .models import (
     AppSettings,
     EmailVerificationToken,
     FeatureFlag,
-    MfaRecoveryCode,
     TotpDevice,
     User,
     UserRole,
@@ -627,7 +626,15 @@ def me(request):
     includes a nested ``impersonated_by`` object so the frontend can render
     the impersonation banner without reading any token from storage.
     """
-    if request.method == "GET":
+    if request.method in {"GET", "HEAD"}:
+        step = None if isinstance(request.auth, ApiKey) else privileged_mfa.restriction(request.user, request.auth)
+        if step:
+            # No community names, preferences or participant relationships.
+            return Response({
+                **UserSerializer(request.user).data, "preferred_zev": None,
+                "memberships": [], "has_usable_password": request.user.has_usable_password(),
+                "privileged_mfa": step,
+            })
         data = _serialize_me(request.user, request.auth)
         token = request.auth
         # An API key authenticates as exactly one user and carries no
@@ -1225,7 +1232,9 @@ class MfaStatusView(APIView):
             ),
             # Whether the policy applies to this account; the enrolment gate
             # acts on it.
-            "required": deadline is not None,
+            "required": deadline is not None or (
+                privileged_mfa.enforcing() and privileged_mfa.privileged(user)
+            ),
             # An ISO datetime rather than a bare date: the deadline is a
             # moment, and the gate compares it with now. Null once enrolled —
             # there is nothing left to enforce.
@@ -1264,10 +1273,8 @@ class TotpDeviceView(APIView):
         except mfa_crypto.MfaCryptoError as exc:
             logger.error(Event.TOTP_SETUP_FAILED, extra={"error_code": exc.reason})
             return Response(
-                {
-                    "code": "totp_not_configured",
-                    "detail": "Two-factor authentication is not available on this instance: MFA_ENCRYPTION_KEYS is missing or invalid.",
-                },
+                {"code": "totp_not_configured",
+                 "detail": "MFA_ENCRYPTION_KEYS is missing or invalid. Try a passkey."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         device.save()
@@ -1300,7 +1307,8 @@ class TotpDeviceView(APIView):
         reauth.require(request, request.user)
         was_active = device.is_active
         device.delete()
-        mfa.drop_recovery_codes_if_unprotected(request.user)
+        if was_active:
+            mfa.drop_recovery_codes_if_unprotected(request.user)
 
         record_audit_event(
             request=request,
@@ -1429,11 +1437,8 @@ class AdminMfaResetView(APIView):
         if target is None:
             return Response(status=status.HTTP_404_NOT_FOUND)
         reauth.require_admin(request)
-        totp_removed = TotpDevice.objects.filter(user=target).delete()[0]
-        passkeys_removed = target.webauthn_credentials.all().delete()[0]
-        codes_removed = MfaRecoveryCode.objects.filter(user=target).delete()[0]
+        removed, revoked = privileged_mfa.reset_factors(target)
         revoke_sessions(target)
-        removed = {"totp": totp_removed, "passkeys": passkeys_removed, "recovery_codes": codes_removed}
         record_audit_event(
             request=request,
             action_category=AuditActionCategory.AUTH,
@@ -1444,7 +1449,7 @@ class AdminMfaResetView(APIView):
             target_display=target.email or target.username,
             summary=f"Reset two-factor authentication for {target.email or target.username}.",
             user=request.user,
-            metadata={"removed": removed},
+            metadata={"removed": removed, "verified_keys_revoked": revoked},
         )
         # Only when there was something to remove: resetting an account with no
         # factors changes nothing the person could act on.
@@ -1484,6 +1489,7 @@ class ApiKeyListCreateView(generics.ListCreateAPIView):
             reauth.require(request, user)
             api_key = ApiKey.objects.create(
                 user=user,
+                issued_with_mfa=privileged_mfa.verified(request.auth),
                 name=serializer.validated_data["name"],
                 read_only=serializer.validated_data.get("read_only", False),
                 prefix=prefix,
@@ -1503,6 +1509,7 @@ class ApiKeyListCreateView(generics.ListCreateAPIView):
             metadata={
                 "prefix": api_key.prefix,
                 "read_only": api_key.read_only,
+                "issued_with_mfa": api_key.issued_with_mfa,
                 "expires_at": api_key.expires_at,
             },
         )

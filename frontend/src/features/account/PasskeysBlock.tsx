@@ -19,7 +19,7 @@ interface Props {
     passkeys: Passkey[]
     /** Called with the recovery codes when this passkey was the first factor. */
     onRecoveryCodes: (codes: string[]) => void
-    onRemove: (passkey: Passkey, onConfirm: () => void) => void
+    onRemove?: (passkey: Passkey, onConfirm: () => void) => void
 }
 
 /**
@@ -117,8 +117,8 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
                             <button
                                 type="button"
                                 className="button button-danger button-compact"
-                                disabled={removeMutation.isPending}
-                                onClick={() => onRemove(passkey, () => removeMutation.mutate(passkey.id))}
+                                disabled={!onRemove || removeMutation.isPending}
+                                onClick={() => onRemove?.(passkey, () => removeMutation.mutate(passkey.id))}
                             >
                                 {t('account.mfa.remove')}
                             </button>

@@ -361,6 +361,34 @@ up under **My Account → Security → Two-Factor Authentication**.
 
 ![Account security tab](screenshots/16b-account-security.png)
 
+### Privileged access
+
+Two-factor sign-in is required for administrators, people who can create
+communities, team administrators and anyone who can manage or view a whole
+community. This includes access through teams and active issuer or representative
+roles. The rule covers the entire account, including viewing invoices. Ordinary
+participant access is unchanged.
+
+1. Sign in again if your access has changed. Set or change your password first
+   if prompted. You have 15 minutes from sign-in to finish setup.
+2. Add a passkey or authenticator app and save your recovery codes offline.
+   If time runs out, sign in again. You must keep at least one factor.
+3. Sign out and sign in with a passkey, or use your password or external
+   provider followed by an authenticator or recovery code. Your provider's
+   own two-factor prompt can appear as well.
+
+**Before upgrading**, test passkeys at the exact HTTPS address or configure
+`MFA_ENCRYPTION_KEYS` for authenticator apps. Check a second administrator
+can sign in and recover access. Without a working method you can be locked
+out. Enforcement starts immediately by default. To allow time for preparation,
+set `PRIVILEGED_MFA_ENFORCE_AT` on every server to the same fixed timestamp
+with time zone, for example `2027-01-15T09:00:00+01:00`. Until then single-factor
+access remains possible. Run `python manage.py privileged_mfa_status` after
+migration to check readiness. Enrol under **Account → Security**, sign in again
+with two factors and replace existing API keys, including read-only and MCP
+keys. At cutover, privileged accounts need keys created after two-factor
+sign-in. The separate Django admin site closes. Use **Platform** in openZEV.
+
 ### Confirming your identity
 
 Before you change sign-in methods, manage two-factor authentication, replace
@@ -427,12 +455,9 @@ gets a badge in the Security column — "2FA required · due `<date>`" during th
 overdue" once it has passed — and the **Two-factor** filter narrows the list to exactly those
 accounts. The "Needs two-factor" stat at the top of the page counts them.
 
-Once the grace period ends, an account with no factor is also refused any change it tries to make
-through the API, not only in the web app — so this is enforced, not just suggested. Reading data is
-never affected, and neither is an API key: a key cannot complete the enrolment ceremony this policy
-pushes someone toward, so it is a separate credential this policy does not reach. An account whose
-day-to-day access is entirely through an API key it minted before the policy applied to it is
-therefore not forced to enrol by this alone.
+After the grace period this setting also blocks most changes through the API.
+It leaves ordinary reads and existing API keys available. The stronger rules
+for privileged access apply independently of this setting and its grace period.
 
 ### Locked out?
 
@@ -440,6 +465,14 @@ On the second step of a password sign-in, enter one of your recovery codes. If y
 administrator: **Platform → Accounts → Users → More → Reset two-factor** removes every passkey, the authenticator app
 and all recovery codes for that user, and is recorded in the audit log. An administrator can never see
 or recover your secrets, and cannot set up a factor on your behalf.
+
+Resetting factors ends sessions and revokes API keys issued after two-factor
+sign-in. If every administrator is locked out, an authorised server operator
+can verify the administrator's identity separately, record the approval and
+run `python manage.py recover_password USER --reset-mfa` for that active admin.
+Enter a new password at the prompt and deliver it securely. The reset is
+audited and triggers a security notification. Enrol again immediately and
+review the audit log. Leaving out `--reset-mfa` preserves the factors.
 
 If openZEV says that **codes from your authenticator app can't be checked right now**, your code is not
 the problem: the server cannot read your authenticator setup. Stay on that screen and use a recovery
@@ -453,7 +486,7 @@ passkey. Without either, contact an administrator.
 > restart the backend. Reset an account only if its authenticator still can't be read.
 
 The server needs an encryption key (`MFA_ENCRYPTION_KEYS`) before authenticator apps can be enrolled
-or a requirement can be set, and the passkey domain settings (`WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`)
+or the optional policy for everyone can be enabled. The passkey domain settings (`WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`)
 must match the address users open openZEV on. When the MFA key is missing or malformed, the
 Security settings explain this above the disabled policy controls. See `backend/.env.example` and the Helm chart README.
 

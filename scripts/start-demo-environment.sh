@@ -37,12 +37,27 @@ echo "Using compose command: $COMPOSE_CMD_RESOLVED"
 # The demo needs dev defaults: refuse a production .env rather than seeding it.
 if [ ! -f "$ROOT_DIR/backend/.env" ]; then
     echo "Creating backend/.env from backend/.env.example (development defaults)..."
-    cp "$ROOT_DIR/backend/.env.example" "$ROOT_DIR/backend/.env"
+    # Keep the demo authenticator working across restarts. Never rotate an
+    # existing installation's key, or print it alongside the demo password.
+    (
+        umask 077
+        set -C
+        key=$(dd if=/dev/urandom bs=32 count=1 2>/dev/null | base64 | tr '/+' '_-')
+        [ "${#key}" -eq 44 ] || exit 1
+        {
+            cat "$ROOT_DIR/backend/.env.example"
+            printf '\nMFA_ENCRYPTION_KEYS=%s\n' "$key"
+        } > "$ROOT_DIR/backend/.env"
+    )
 elif grep -Eqi '^[[:space:]]*(export[[:space:]]+)?DEBUG[[:space:]]*=[[:space:]]*["'"'"']?(false|0|no|off)["'"'"']?[[:space:]]*(#.*)?$' "$ROOT_DIR/backend/.env"; then
     echo "Refusing: backend/.env has DEBUG=False (production). The demo stack needs" >&2
     echo "development defaults — back up and remove backend/.env, or set DEBUG=True." >&2
     exit 1
 fi
+# The demo uses nginx. Leave the separate Vite stack's origin unchanged.
+COMPOSE_CMD_RESOLVED="$COMPOSE_CMD_RESOLVED -f docker-compose.yml -f scripts/demo-origin.yml"
+echo "Starting openZEV demo stack..."
+(cd "$ROOT_DIR" && sh -lc "$COMPOSE_CMD_RESOLVED up -d --build")
 
 # Keep the project and credentials together across runs, separate from
 # production and from demo volumes created by other checkouts on this host.

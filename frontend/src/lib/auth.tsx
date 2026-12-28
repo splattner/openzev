@@ -15,7 +15,7 @@ import {
 import type { User } from '../types/api'
 import { captureSignIn } from './api/client'
 import { apiErrorPayload } from './api/errors'
-import { runSessionExchange } from './linkVisit'
+import { api } from './api/client'
 import { getPasskey } from './webauthn'
 
 /** Either the session is live (cookies set, `user` is the signed-in
@@ -114,6 +114,22 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             })
             .finally(() => setIsLoading(false))
     }, [bootUser])
+
+    // A dated grant or the enforcement deadline can take effect while a tab
+    // is open. Retire its cache and show setup without replaying the request.
+    useEffect(() => {
+        if (!user || user.privileged_mfa) return
+        const version = sessionVersion.current
+        const id = api.interceptors.response.use(undefined, error => {
+            if (sessionVersion.current === version && apiErrorPayload(error)?.code === 'privileged_mfa_required') {
+                invalidateSessionRequests()
+                setUser({ ...user, memberships: [], preferred_zev: null, privileged_mfa: 'sign_in' })
+                void resetQueryCache()
+            }
+            throw error
+        })
+        return () => api.interceptors.response.eject(id)
+    }, [user, resetQueryCache])
 
     const value = useMemo<AuthContextValue>(
         () => ({

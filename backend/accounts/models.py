@@ -225,6 +225,7 @@ class ApiKey(models.Model):
     # request costs one indexed lookup rather than hashing every row.
     prefix = models.CharField(max_length=16, unique=True, db_index=True)
     hashed_key = models.CharField(max_length=64)
+    issued_with_mfa = models.BooleanField(default=False, editable=False)
     read_only = models.BooleanField(
         default=False,
         help_text="Restrict this key to GET/HEAD/OPTIONS requests.",
@@ -861,6 +862,7 @@ class OAuthState(models.Model):
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
     session_version = models.PositiveIntegerField(null=True, editable=False)
     from_participant_link = models.BooleanField(default=False, editable=False)
+    linked_with_mfa = models.BooleanField(default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def is_valid(self) -> bool:

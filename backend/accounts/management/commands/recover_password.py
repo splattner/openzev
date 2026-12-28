@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from accounts import notifications, privileged_mfa
 from accounts.models import User
 from accounts.passwords import recover_password, validate_recovery_target
 from audit.models import AuditActionCategory, AuditEventSource
@@ -18,6 +19,10 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("username")
+        parser.add_argument(
+            "--reset-mfa", action="store_true",
+            help="Emergency recovery of a verified active administrator. Retire factors and MFA-issued API keys.",
+        )
 
     def handle(self, *args, **options):
         try:
@@ -33,10 +38,19 @@ class Command(BaseCommand):
         if not password or password != getpass("New password (again): "):
             raise CommandError("Passwords must be nonempty and match.")
         with transaction.atomic():
-            try:
-                user = recover_password(user, password, independent=self.independent)
-            except ValidationError as exc:
-                raise CommandError(" ".join(exc.messages)) from exc
+            user = recover_password(user, password)
+            if options["reset_mfa"]:
+                if not user.is_active or not user.is_admin:
+                    raise CommandError("Emergency MFA reset requires an active administrator.")
+                removed, revoked = privileged_mfa.reset_factors(user)
+                record_audit_event(
+                    action_category=AuditActionCategory.AUTH, action_type="auth.mfa.reset",
+                    target_type="accounts.User", target=user, target_id=str(user.pk),
+                    summary="Operator reset administrator MFA during emergency password recovery.",
+                    source=AuditEventSource.MANAGEMENT_COMMAND,
+                    metadata={"removed": removed, "verified_keys_revoked": revoked},
+                )
+                transaction.on_commit(lambda: notifications.notify(user, "mfa_reset_by_admin"))
             record_audit_event(
                 action_category=AuditActionCategory.AUTH,
                 action_type="auth.password.recovered" if self.independent else "password.change",

@@ -14,6 +14,8 @@ INDEPENDENT_SETUP_CLAIM = "independent_setup"
 
 IMPERSONATOR_CLAIM = "impersonated_by"
 IMPERSONATOR_SESSION_CLAIM = "impersonator_sv"
+MFA_VERIFIED_CLAIM = "mfa_verified"
+MFA_SETUP_CLAIM = "mfa_setup_until"
 SOURCE_CLAIM = "src"
 PARTICIPANT_LINK_SOURCE = "participant_link"
 INITIAL_SETUP_CLAIM = "initial_setup_until"
@@ -22,8 +24,9 @@ PASSWORD_RECOVERY_WINDOW = timedelta(minutes=15)
 
 
 def make_jwt_for_user(
-    user, *, impersonator: tuple[int, int] | None = None, participant_link: bool = False, password_recovery: bool = False,
-    setup_until: float | None = None, independent_setup: bool = False, initial_setup: bool = False,
+    user, *, impersonated_by=None, participant_link: bool = False, password_recovery: bool = False,
+    mfa_verified: bool = False, mfa_setup_until: int | None = None,
+    initial_setup: bool = False,
 ) -> dict:
     refresh = RefreshToken.for_user(user)
     add_custom_claims(refresh, user)
@@ -35,6 +38,10 @@ def make_jwt_for_user(
         refresh[INITIAL_SETUP_CLAIM] = int((timezone.now() + PASSWORD_RECOVERY_WINDOW).timestamp())
     if participant_link:
         refresh[SOURCE_CLAIM] = PARTICIPANT_LINK_SOURCE
+    elif mfa_verified:
+        refresh[MFA_VERIFIED_CLAIM] = True
+    if mfa_setup_until is not None and not impersonated_by and not participant_link:
+        refresh[MFA_SETUP_CLAIM] = mfa_setup_until
     # Impersonation cannot authorize password recovery.
     if impersonator is not None:
         refresh[IMPERSONATOR_CLAIM], refresh[IMPERSONATOR_SESSION_CLAIM] = impersonator

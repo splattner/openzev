@@ -78,6 +78,7 @@ def issue_challenge(
     return signer.sign_object({
         "user": user.pk, "sv": user.session_version, "participant_link": participant_link,
         "password_recovery": password_recovery, "method": method,
+        "must_change_password": user.must_change_password,
     })
 
 
@@ -102,11 +103,9 @@ def resolve_challenge(token: object, *, lock: bool = False) -> MfaChallenge:
         if lock:
             # Recheck expiry after waiting for the user lock.
             payload = _challenge_payload(token)
-        # Check before spending a recovery code. A link challenge has its
-        # own proof and can still retire an expired temporary password.
         if (payload.get("method") in (None, "password") and not payload.get("password_recovery")
-                and user.temporary_password_expired):
-            raise MfaChallengeError("expired_challenge")
+                and payload.get("must_change_password") is not user.must_change_password):
+            raise MfaChallengeError("invalid_challenge")
         if payload["sv"] != user.session_version:
             raise MfaChallengeError("invalid_challenge")
         return MfaChallenge(
@@ -196,7 +195,11 @@ def removal_blocked(user: User, *, leaving: int) -> bool:
     Refused regardless of the grace period — the grace period is for people
     who have not enrolled yet, not a way back out once they have.
     """
-    return leaving == 0 and AppSettings.load().mfa_required
+    from . import privileged_mfa
+
+    return leaving == 0 and (
+        AppSettings.load().mfa_required or (privileged_mfa.enforcing() and privileged_mfa.privileged(user))
+    )
 
 
 def factor_count(user: User) -> int:
@@ -209,7 +212,12 @@ def drop_recovery_codes_if_unprotected(user: User) -> None:
     """Recovery codes recover into a factor; with none left they are dead
     weight (and re-enrolling issues a fresh set anyway)."""
     if not has_any_factor(user):
+        from .privileged_mfa import revoke_verified_keys
+        from .session_revocation import revoke_sessions
+
         MfaRecoveryCode.objects.filter(user=user).delete()
+        revoke_verified_keys(user)
+        revoke_sessions(user)
 
 
 def consume_recovery_code(user: User, code: str) -> bool:

@@ -12,7 +12,7 @@ interface Props {
     device: TotpDevice | null
     /** Called with the recovery codes when this was the account's first factor. */
     onRecoveryCodes: (codes: string[]) => void
-    onRemove: (onConfirm: () => void) => void
+    onRemove?: (onConfirm: () => void) => void
 }
 
 /** Authenticator-app (TOTP) enrolment and removal. Spec
@@ -79,8 +79,8 @@ export function TotpBlock({ device, onRecoveryCodes, onRemove }: Props) {
                     <button
                         type="button"
                         className="button button-danger button-compact"
-                        disabled={removeMutation.isPending}
-                        onClick={() => onRemove(() => removeMutation.mutate())}
+                        disabled={!onRemove || removeMutation.isPending}
+                        onClick={() => onRemove?.(() => removeMutation.mutate())}
                     >
                         {t('account.mfa.remove')}
                     </button>

@@ -18,6 +18,8 @@ export interface User {
     last_name: string
     role: UserRole
     must_change_password: boolean
+    /** A restricted /auth/me response omits community data until sign-in is complete. */
+    privileged_mfa?: 'enrol' | 'password' | 'sign_in'
     /** A null preference falls back to the first selectable community by name. */
     preferred_zev: string | null
     /** From /auth/me: whether this account has a usable password. */

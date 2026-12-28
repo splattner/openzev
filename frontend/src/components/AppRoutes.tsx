@@ -1,5 +1,6 @@
 import { Children, Suspense, isValidElement, lazy as reactLazy, type ComponentType, type ReactNode } from 'react'
-import { Outlet, Route, Routes, createRoutesFromChildren, matchRoutes, useLocation } from 'react-router-dom'
+import { Route, Routes, createRoutesFromChildren, matchRoutes, useLocation } from 'react-router-dom'
+import { useAuth } from '../lib/auth'
 import { useTranslation } from 'react-i18next'
 import { LinkEntry } from './LinkEntry'
 import { Layout } from './Layout'
@@ -10,7 +11,7 @@ import { AliasNavigate, InvoiceDetailAlias, MeteringDataAlias } from './RouteAli
 import { PageSkeleton } from './PageSkeleton'
 import { useAuth } from '../lib/auth'
 import { ManagedZevProvider } from '../lib/managedZev'
-import { canResumeSignup, type ShellRole } from '../lib/communityAccess'
+import { canResumeCommunitySetup, type ShellRole } from '../lib/communityAccess'
 
 /** Management views of the selected community: readable by admins, managers and viewers (#761). */
 const ZEV_SCOPE: ShellRole[] = ['admin', 'manager', 'viewer']
@@ -60,17 +61,15 @@ function AuthRouteFallback() {
   return <div className="app-route-loading">{t('common.loading')}</div>
 }
 
-/** A verified signup can return to / after MFA without replaying its email link. */
+/** A verified signup can resume community setup after a new MFA sign-in. */
 function CommunityRoot({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   const { pathname, search } = useLocation()
-  const setup = pathname === '/' && canResumeSignup(user)
-    && (user?.memberships?.length === 0 || new URLSearchParams(search).get('setup') === 'zev')
-  return (
-    <MfaEnrolmentGate waitForStatus={setup}>
-      {setup ? <InitialCommunityPage /> : <ManagedZevProvider>{children}</ManagedZevProvider>}
-    </MfaEnrolmentGate>
-  )
+  if (pathname === '/' && canResumeCommunitySetup(user)
+      && (user?.memberships?.length === 0 || new URLSearchParams(search).get('setup') === 'community')) {
+    return <VerifyEmailPage resume />
+  }
+  return <ManagedZevProvider>{children}</ManagedZevProvider>
 }
 
 function SignInRoute() {
@@ -100,15 +99,17 @@ const appRoutes = (
           path="/"
           element={
             <ProtectedRoute allowUnlinked>
-              <CommunityRoot>
-                <Suspense fallback={<PageSkeleton variant="page" />}>
-                  <MeteringAlertScope>
-                    <ProtectedRoute>
-                      <Layout />
-                    </ProtectedRoute>
-                  </MeteringAlertScope>
-                </Suspense>
-              </CommunityRoot>
+              <MfaEnrolmentGate>
+                <CommunityRoot>
+                  <Suspense fallback={<PageSkeleton variant="page" />}>
+                    <MeteringAlertScope>
+                      <ProtectedRoute>
+                        <Layout />
+                      </ProtectedRoute>
+                    </MeteringAlertScope>
+                  </Suspense>
+                </CommunityRoot>
+              </MfaEnrolmentGate>
             </ProtectedRoute>
           }
         >

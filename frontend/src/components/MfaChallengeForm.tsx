@@ -1,7 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { submitMfaChallenge } from '../lib/api/auth'
 import { requestFailureMessage } from '../lib/api/errors'
 import type { LinkChallenge } from '../lib/api/public'
 import { useLinkExchange } from '../lib/linkVisit'
@@ -11,19 +10,17 @@ import { SignInProfile } from './SignInProfile'
 import { Notice } from './Notice'
 
 /** The second factor a sign-in link or an invitation asks for before it opens the account. */
-export function MfaChallengeForm({ challenge, prompt, className, children, onVerified }: {
-    /** Email verification owns the profile read, including retry and recovery. */
-    onVerified?: (current: () => boolean) => Promise<void>
+export function MfaChallengeForm({ challenge, prompt, className, children, destination }: {
     challenge: LinkChallenge
     prompt: string
     className?: string
+    destination?: () => string
     /** The page's heading. */
     children: ReactNode
 }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const { completeLinkSignIn } = useAuth()
-    const exchange = useLinkExchange()
+    const { completeMfaChallenge } = useAuth()
     const [code, setCode] = useState('')
     const [error, setError] = useState<string | null>(null)
     const [loading, setLoading] = useState(false)
@@ -37,22 +34,10 @@ export function MfaChallengeForm({ challenge, prompt, className, children, onVer
         setLoading(true)
         setError(null)
         try {
-            await exchange(async current => {
-                try {
-                    await submitMfaChallenge(challenge.mfaToken, code)
-                    setCode('')
-                } catch (err) {
-                    setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
-                    return
-                }
-                if (onVerified) await onVerified(current)
-                else {
-                    await completeLinkSignIn()
-                    if (current()) navigate('/', { replace: true })
-                }
-            })
-        } catch {
-            setVerified(true)
+            await completeMfaChallenge(challenge.mfaToken, code)
+            navigate(destination?.() ?? '/', { replace: true })
+        } catch (err) {
+            setError(requestFailureMessage(err, t) ?? t('auth.verify.profileFailed'))
         } finally {
             setLoading(false)
         }

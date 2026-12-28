@@ -12,7 +12,8 @@ from config.logging import Event
 from .api_keys import split_key, touch_last_used, verify_secret
 from .cookies import ACCESS_COOKIE, read_cookie
 from .jwt_utils import IMPERSONATOR_CLAIM, impersonator_of
-from .session_revocation import is_session_current, lock_current_session
+from .session_revocation import is_session_current
+from . import privileged_mfa
 
 
 def enforce_csrf(request) -> None:
@@ -84,7 +85,8 @@ class CookieJWTAuthentication(JWTAuthentication):
             # Audit events inside authentication cannot read request.auth without recursing.
             request.impersonator_id = impersonator_of(result[1])
             enforce_impersonation_limits(request, *result)
-            enforce_initial_password(request, result[0])
+            privileged_mfa.enforce(request, *result)
+            result[0]._requires_privileged_mfa = not privileged_mfa.verified(result[1])
             enforce_mfa_enrolment(request, *result)
         return result
 
@@ -210,6 +212,10 @@ MFA_ENROLMENT_EXEMPT_URL_NAMES: dict[str, frozenset[str] | None] = {
     # that session might be blocked by.
     "token_refresh": None,
     "token-mfa": None,
+    "oauth-login-initiate": None,
+    "oauth-token-exchange": None,
+    "verify-email": None,
+    "logout": None,
     # SelfUserSerializer keeps email, role and account status read-only.
     "me": None,
     "reauth": None,
@@ -425,6 +431,12 @@ class ApiKeyAuthentication(BaseAuthentication):
         if not api_key.is_active or api_key.user.must_change_password:
             raise invalid
 
+        # Shared by REST and MCP. Pre-cutover or single-factor keys cannot
+        # inherit newly effective grants, even after their owner enrols.
+        if privileged_mfa.enforcing() and privileged_mfa.privileged(api_key.user):
+            if not api_key.issued_with_mfa or api_key.user.must_change_password:
+                raise invalid
+        api_key.user._requires_privileged_mfa = not api_key.issued_with_mfa
         return api_key
 
     def _enforce_scope(self, request, api_key) -> None:
