@@ -8,7 +8,7 @@ from rest_framework.exceptions import APIException, AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from urllib.parse import urlparse
 from . import email_change, mfa, stored_credentials
-from .initial_password import generate_temporary_password, validate_replacement
+from .initial_password import generate_temporary_password
 from .jwt_utils import is_participant_link_session
 from .login_limits import password_attempt
 from .models import (
@@ -268,6 +268,10 @@ class ChangePasswordSerializer(serializers.Serializer):
     old_password = PasswordField()
     new_password = PasswordField()
 
+    def validate_new_password(self, value):
+        validate_password(value, user=self.context["request"].user)
+        return value
+
     def validate_old_password(self, value):
         user = self.context["request"].user
         # The caller holds the user lock. Do not upgrade the hash (and
@@ -279,12 +283,6 @@ class ChangePasswordSerializer(serializers.Serializer):
     def save(self, **kwargs):
         user = self.context["request"].user
         password = self.validated_data["new_password"]
-        # Report reuse first, including for older passwords that fail today's policy.
-        validate_replacement(password, user, initial_only=True)
-        try:
-            validate_password(password, user=user)
-        except DjangoValidationError as exc:
-            raise serializers.ValidationError({"new_password": exc.messages}) from exc
         user.set_password(password)
         user.password_from_participant_link = is_participant_link_session(self.context["request"].auth)
         user.must_change_password = False

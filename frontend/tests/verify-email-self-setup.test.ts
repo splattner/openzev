@@ -8,7 +8,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MfaEnrolmentGate } from '../src/components/MfaEnrolmentGate'
 import { InitialCommunityPage } from '../src/pages/InitialCommunityPage'
 import { VerifyEmailPage } from '../src/pages/VerifyEmailPage'
-import { fetchMfaStatus, setInitialPassword, submitMfaChallenge, verifyEmail } from '../src/lib/api/auth'
+import { ResetPasswordPage } from '../src/pages/ResetPasswordPage'
+import { confirmPasswordReset, fetchMfaStatus, setInitialPassword, submitMfaChallenge, verifyEmail } from '../src/lib/api/auth'
 import { setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
@@ -28,6 +29,7 @@ vi.mock('../src/lib/auth', () => ({
 vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: {} }) }))
 
 vi.mock('../src/lib/api/auth', () => ({
+    confirmPasswordReset: vi.fn().mockResolvedValue({ detail: 'ok' }),
     fetchMfaStatus: vi.fn().mockResolvedValue({ required: false, passkeys: [] }),
     verifyEmail: vi.fn().mockResolvedValue({ purpose: 'signup' }),
     submitMfaChallenge: vi.fn().mockResolvedValue(undefined),
@@ -60,6 +62,7 @@ async function renderVerification(url = '/verify-email#token=tok', signup = true
     })
     const routes = createElement(Routes, null,
         createElement(Route, { path: '/verify-email', element: linkPage(VerifyEmailPage, 'token') }),
+        createElement(Route, { path: '/reset-password', element: linkPage(ResetPasswordPage, 'token') }),
         createElement(Route, { path: '/account', element: createElement(Link, {
             to: '/', onClick: () => client.clear(),
         }, 'Finish enrolment') }),
@@ -86,6 +89,60 @@ async function submitPassword(container: HTMLElement) {
 }
 
 describe('VerifyEmailPage', () => {
+    it('rejects line breaks before password controls would silently strip them', async () => {
+        const container = await renderVerification()
+        const input = container.querySelector<HTMLInputElement>('input[name="newPassword"]')!
+        input.value = 'existing passphrase'
+        for (const value of ['two lines\r\nin this paste', ' one whole line ']) {
+            const event = new Event('paste', { bubbles: true, cancelable: true })
+            Object.defineProperty(event, 'clipboardData', { value: { getData: () => value } })
+            act(() => { input.dispatchEvent(event) })
+            expect(event.defaultPrevented).toBe(value.includes('\n'))
+            expect(input.value).toBe('existing passphrase')
+        }
+        expect(container.querySelector('.field-error')?.textContent).toBe('account.passwordInvalid')
+    })
+
+    it('ignores a drop while the password is being saved', async () => {
+        const pending = Promise.withResolvers<void>()
+        vi.mocked(setInitialPassword).mockReturnValueOnce(pending.promise)
+        const container = await renderVerification()
+        await submitPassword(container)
+        const input = container.querySelector<HTMLInputElement>('[name="confirmPassword"]')!
+        expect(input.readOnly).toBe(true)
+        const drop = new Event('drop', { bubbles: true, cancelable: true })
+        Object.defineProperty(drop, 'dataTransfer', { value: { getData: () => 'unexpected\n' } })
+        act(() => { input.dispatchEvent(drop) })
+        expect(drop.defaultPrevented).toBe(true)
+        expect(input.value).toBe('Str0ngPassphrase!')
+        expect(container.querySelector('.field-error')).toBeNull()
+        await act(async () => pending.resolve())
+    })
+
+    it.each(['/verify-email', '/reset-password'])('checks Unicode length and exact confirmation on %s', async path => {
+        const container = await renderVerification(path + '#token=tok')
+        const inputs = container.querySelectorAll<HTMLInputElement>('input[type="password"]')
+        expect([...inputs].map(field => field.autocomplete)).toEqual(['new-password', 'new-password'])
+        const submit = async (value: string, confirmation = value) => {
+            inputs[0].value = value
+            inputs[1].value = confirmation
+            await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+        }
+        for (const invalid of ['💧'.repeat(14), 'a'.repeat(1025)]) {
+            await submit(invalid)
+            expect(container.querySelector('.field-error')?.textContent).toBe('account.passwordLength')
+            expect(document.activeElement).toBe(inputs[0])
+        }
+        const phrase = ' ' + '💧'.repeat(13) + ' '
+        await submit(phrase, phrase.trim())
+        expect(document.activeElement).toBe(inputs[1])
+        expect(confirmPasswordReset).not.toHaveBeenCalled()
+        expect(setInitialPassword).not.toHaveBeenCalled()
+        await submit(phrase)
+        if (path === '/verify-email') expect(setInitialPassword).toHaveBeenCalledWith(phrase)
+        else expect(confirmPasswordReset).toHaveBeenCalledWith('tok', phrase)
+    })
+
     it.each(['/verify-email', '/verify-email?token='])('explains incomplete links without verifying %s', async url => {
         const container = await renderVerification(url)
         expect(verifyEmail).not.toHaveBeenCalled()

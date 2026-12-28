@@ -569,8 +569,10 @@ accede.
    ```
 
    Il nome utente figura nella colonna **Account** dell’elenco degli account. L’operazione imposta
-   una password indipendente e chiude le sessioni esistenti. La reimpostazione della password dall’elenco utenti
-   dell’amministrazione Django ha lo stesso effetto. Se cambia la propria password dal menu di
+   una password indipendente e chiude le sessioni esistenti. Per una registrazione o un invito in sospeso,
+   occorre prima attivare l’account. La reimpostazione della password di un altro utente
+   dall’elenco utenti dell’amministrazione Django ha lo stesso effetto del comando.
+   Per il proprio account si apre il modulo che richiede la password attuale. Se cambia la propria password dal menu di
    amministrazione Django, la sessione di amministrazione corrente resta aperta. Sia questa azione
    sia `changepassword` chiudono le sessioni di openZEV e revocano i link di accesso dei partecipanti.
    Le restrizioni di accesso e gli eventuali obblighi di modifica della password restano in vigore.

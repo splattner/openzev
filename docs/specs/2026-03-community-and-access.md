@@ -708,6 +708,8 @@ focuses its heading, with the translated step count as its description. The
 second badge only appears when coming from the signup password form
 (`state.signup`), so returning through Account shows the form without a step count.
 Invitees see no step count and go directly to `/` after setting their password.
+After a successful password write, retrying a failed profile refresh only reloads the profile.
+Accounts eligible for community setup resume on the initial community page (§5.8).
 
 OAuth exchange codes are consumed under a user lock followed by the code lock.
 Redemption requires an active account and a valid 60-second code; concurrent
@@ -750,7 +752,8 @@ Low-level ORM writes and the development-only demo seed remain trusted code.
   data. Account password hashing continues to use Django's configured hashers.
 - Reject when all case-folded letters, in order, consist of one or more of
   the following words, allowing repeats. Use the letters of username, email,
-  email local part, first name and last name, plus `openzev`, `zev`, `openzevch`,
+  email local part, first name and last name. Include their individual words
+  (split on non-letters, except for the full email), plus `openzev`, `zev`, `openzevch`,
   `openzevlocal`, `admin`, `administrator`, `login`, `anmeldung`, `connexion`,
   `accesso`, `password`, `passwort` and `motdepasse`. Ignore empty words. This
   catches punctuation and year variants while allowing unrelated passphrases.
@@ -775,9 +778,9 @@ Low-level ORM writes and the development-only demo seed remain trusted code.
   `new-password` for both copies and `current-password` for the old value.
   The account form resets on account change and invalidates `queryKeys.auth.mfa()`
   on success. Verification waits for boot and checks the refreshed account
-  before submitting. On success invalidate MFA methods and retry a failed
-  account refresh without resubmitting the initial password. Email changes
-  also read the current password from the submitted form.
+  before submitting. If the first profile read fails after activation, offer
+  email recovery through the verified address. On success invalidate MFA
+  methods. Email changes read the current password from the submitted form.
   [Password errors](2026-12-api-error-codes.md#password-validation) are localized.
 
 **Deployment and rollback.** No schema, data, worker or network migration.
@@ -978,8 +981,14 @@ replay that intent. Explicit hash writes require `update_fields`.
 Profile serializers save only submitted writable fields. Admin/self-setup promotion
 preserves independent password/requirement changes and synchronizes retired credential
 state; combining a marked password write with promotion raises `ValidationError`.
-The `recover_password <username>` command prompts twice, then
-`accounts.passwords.recover_password` locks the user and validates the password. It writes the password, clears `password_from_participant_link` and
+The `recover_password <username>` command checks activation before prompting twice, then
+`accounts.passwords.recover_password` locks the user and validates the password.
+Operator changes, including admin resets, reject inactive accounts with unconsumed
+signup or invitation records. The account holder must finish activation,
+even after a link is reissued. The admin form attaches this message to the
+usable-password option when present or the first password field. Successful
+operator writes retire any unused verification links in the same transaction.
+Independent recovery writes the password, clears `password_from_participant_link` and
 `must_change_password`, and revokes sessions, onboarding links and outstanding magic tokens. Invalid input leaves the account
 unchanged. Password-hash upgrades use a conditional update against the verified
 hash, preserve provenance, and refuse authentication if a concurrent credential
@@ -994,7 +1003,8 @@ Django admin's `IndependentPasswordChangeForm` uses the same recovery service, i
 password disabling; Django admin records its normal change log. `commit=False` only
 stages the hash: deferred callers must use the recovery service to establish independent
 ownership and revoke sessions/links. The optional Django staff console also uses
-`StaffSelfPasswordChangeForm` for its own-password page. Verify the old value,
+`StaffSelfPasswordChangeForm` for its own-password page. Selecting your own
+account for a privileged reset redirects there. Verify the old value,
 then under lock require an unchanged password hash and active staff status.
 Revalidate the policy there and revoke openZEV sessions and sign-in links,
 preserving origin and pending flags. Django keeps its current staff session.
@@ -2166,7 +2176,7 @@ The sidebar (`Layout.tsx`) shows sections conditionally:
 |---|---|
 | Overview (`/`), Energy balance (`/dashboard`), Metering (`/metering/chart`, active on `/metering/chart` + `/metering/quality` + `/metering/imports`), Billing (`/billing/invoices`, active on `/billing/*`), Documents (`/documents`, right after Billing; `nav.documents`), Reports | `isZevScope` (shell role `admin`, `manager` or `viewer`; the `/reports` route itself also allows participants) |
 | Live energy (`/my-energy`, right after Energy balance) | `isZevScope` + `live_energy_data_enabled` effective (`GET /metering/live/enabled/`) |
-| Account (`/account`) | shell role `none` (only nav entry; landing page explains the unlinked state) |
+| Account (`/account`) | shell role `none` (only nav entry; landing page offers setup to eligible accounts or explains linking) |
 | Dashboard (`/`, also active on `/dashboard`) | shell role `participant` |
 | My energy system (`/my-energy`, right after Dashboard) | shell role `participant` (not `former`) + (live flag effective, or the energy data feature on and a held meter an own system can be connected to) |
 | My documents (`/me/documents`) | Shell role `participant` or `former`. Former participants retain access to delivered documents. In a management shell the *Personal* block (below) shows this link when the account holds a participation in any community (`ownParticipantIds`). |
@@ -2735,7 +2745,7 @@ functions and count each parametrized case separately.
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
 | `test_last_login.py` | 4 | 8 | `last_login` tracking for successful, failed and pending sign-ins. Refresh, password writes and impersonation preserve the stamp and add no `auth.login` event |
 | `test_initial_password.py` | 2 | 17 | Staff creation, password whitespace, legacy reuse, pending session and key restrictions, self-state, migration, deadline, reuse, MFA, independent sign-in, participant retirement, invitations and revocation |
-| `test_password_policy.py` | 2 | 19 | Length, composition, local screening, snapshot checks, temporary reuse, exact input, registration, admin routes, scripted and interactive bootstrap, change, email confirmation and reset, locked recovery, concurrent staff password changes, operator commands and generator retry |
+| `test_password_policy.py` | 2 | 21 | Length, composition, local screening, snapshot checks, temporary reuse, exact input, registration, pending activation, admin routes, scripted and interactive bootstrap, change, email confirmation and reset, locked recovery, concurrent staff password changes, operator commands and generator retry |
 | `test_password_writes.py` | 1 | 4 | Stale profile saves, intentional usable/unusable writes, synchronous/asynchronous hash upgrades and concurrent password replacement |
 | `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
 | `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password meets the prospective account policy and cannot be reused after issuance, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
@@ -2893,7 +2903,7 @@ prior readings for that community, including rows outside the new seed window.
   wizard actions fit the second step at 360 px without horizontal scrolling.
   At 400 px it checks for overflow from the second step through review.
 - `frontend/tests/email-change-capability.test.ts` covers silent password-manager fills.
-- `frontend/tests/password-card.test.ts` covers exact autofill, policy error focus,
+- `frontend/tests/password-card.test.ts` covers exact autofill, simultaneous field errors, policy error focus,
   change, setup, link recovery and expiry.
 - `frontend/tests/verify-email-self-setup.test.ts` covers Unicode length and exact
   confirmation on verification and emailed reset, incomplete links, one

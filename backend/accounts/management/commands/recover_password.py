@@ -7,7 +7,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from accounts.models import User
-from accounts.passwords import recover_password
+from accounts.passwords import recover_password, validate_recovery_target
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 
@@ -24,6 +24,11 @@ class Command(BaseCommand):
             user = User.objects.get(username=options["username"])
         except User.DoesNotExist:
             raise CommandError("Unknown username.") from None
+        # Avoid prompting for an unusable replacement. Recheck under lock on save.
+        try:
+            validate_recovery_target(user)
+        except ValidationError as exc:
+            raise CommandError(" ".join(exc.messages)) from exc
         password = getpass(f"New password for {user.username}: ")
         if not password or password != getpass("New password (again): "):
             raise CommandError("Passwords must be nonempty and match.")

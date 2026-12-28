@@ -523,7 +523,9 @@ method based on how they sign in.
 
    The username is shown in the **Account** column of the accounts list. This
    operation establishes an independent password and signs out existing sessions.
-   Resetting an account's password from the Django admin user list performs the same recovery.
+   Accounts awaiting signup or invitation confirmation must first complete activation.
+   Resetting someone else’s password from the Django admin user list performs the same recovery.
+   Selecting your own account takes you to the form that requires your current password.
    Changing your own password from the Django admin menu keeps that admin session open.
    Both the menu action and `changepassword` end openZEV sessions and retire participant
    sign-in links. They keep the original login restrictions and any required password change.

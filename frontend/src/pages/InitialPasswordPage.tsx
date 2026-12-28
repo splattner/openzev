@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { useLinkExchange } from '../lib/linkVisit'
 import { useAuth } from '../lib/auth'
 import { setInitialPassword } from '../lib/api/auth'
-import { formatApiError } from '../lib/api/errors'
+import { NewPasswordFields, usePasswordForm } from '../components/NewPasswordFields'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { focusOnMount } from '../lib/useRouteFocus'
 import { Notice } from '../components/Notice'
@@ -14,29 +14,25 @@ export function InitialPasswordPage({ signup = false, exchange }: { signup?: boo
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { user, refreshUser, logout } = useAuth()
-    const [password, setPassword] = useState('')
-    const [confirmation, setConfirmation] = useState('')
+    const { errors, read, showFailure } = usePasswordForm()
     const [saving, setSaving] = useState(false)
     const [saved, setSaved] = useState(false)
-    const [error, setError] = useState<string | null>(null)
     useDocumentTitle(t('auth.verify.passwordTitle'))
 
-    async function submit(event: FormEvent) {
+    async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (saving) return
-        if (!saved && password !== confirmation) {
-            setError(t('auth.verify.passwordMismatch'))
-            return
-        }
+        const form = event.currentTarget
+        const credentials = saved ? undefined : read(form)
+        if (!saved && !credentials) return
         setSaving(true)
-        setError(null)
+        errors.reset()
         try {
             const save = async (isCurrent: () => boolean) => {
-                if (!saved) {
-                    await setInitialPassword(password)
+                if (credentials) {
+                    await setInitialPassword(credentials.password)
                     setSaved(true)
-                    setPassword('')
-                    setConfirmation('')
+                    form.reset()
                 }
                 if (!isCurrent()) return
                 await refreshUser({ isCurrent })
@@ -46,7 +42,7 @@ export function InitialPasswordPage({ signup = false, exchange }: { signup?: boo
             if (exchange) await exchange(save)
             else await save(() => true)
         } catch (err) {
-            setError(formatApiError(err))
+            showFailure(err)
         } finally {
             setSaving(false)
         }
@@ -54,7 +50,7 @@ export function InitialPasswordPage({ signup = false, exchange }: { signup?: boo
 
     return (
         <main className="center-screen">
-            <form className="card verify-card" onSubmit={submit} aria-busy={saving}>
+            <form id={errors.formId} className="card verify-card" onSubmit={submit} aria-busy={saving}>
                 {signup && <div id="verify-step" className="verify-step-badge">{t('auth.verify.step', { step: 1 })}</div>}
                 <h1 ref={focusOnMount} tabIndex={-1} aria-describedby={signup ? 'verify-step' : undefined}>
                     {t('auth.verify.passwordTitle')}
@@ -63,18 +59,9 @@ export function InitialPasswordPage({ signup = false, exchange }: { signup?: boo
                     <p className="muted">{t(user?.has_usable_password
                         ? 'account.passwordChangeRequiredDescription' : 'auth.verify.passwordDescription')}</p>
                     {user?.email && <input hidden readOnly autoComplete="username" name="username" value={user.email} />}
-                    <label>
-                        <span>{t('auth.verify.passwordLabel')}</span>
-                        <input type="password" autoComplete="new-password" value={password} readOnly={saving}
-                            onChange={(event) => setPassword(event.target.value)} minLength={8} required />
-                    </label>
-                    <label>
-                        <span>{t('auth.verify.passwordConfirm')}</span>
-                        <input type="password" autoComplete="new-password" value={confirmation} readOnly={saving}
-                            onChange={(event) => setConfirmation(event.target.value)} minLength={8} required />
-                    </label>
+                    <NewPasswordFields errors={errors} pending={saving} />
                 </>}
-                {error && <Notice tone="error">{error}</Notice>}
+                {errors.message && <Notice tone="error">{errors.message}</Notice>}
                 <button className="button button-primary" type="submit" disabled={saving}>
                     {saving ? t('common.saving') : t(saved ? 'common.retry' : 'auth.verify.passwordSubmit')}
                 </button>

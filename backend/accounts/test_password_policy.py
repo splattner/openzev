@@ -22,7 +22,7 @@ from . import password_reset
 from .admin import IndependentPasswordChangeForm
 from .checks import password_blocklist_available
 from .initial_password import generate_temporary_password
-from .models import User, UserRole
+from .models import EmailVerificationToken, User, UserRole
 from .password_policy import PasswordPolicyValidator
 from .passwords import recover_password
 
@@ -116,6 +116,10 @@ class PasswordPolicyTests(TestCase):
                 validate_password(value, user)
         validate_password("cedar planet shimmer", User(username="andrea.steiner", email="andrea.steiner@example.ch"))
         validate_password("openZEV by the lakeshore", user)
+        with self.assertRaises(ValidationError):
+            validate_password("Meier Hans 2026!", User(username="hans.meier"))
+        with self.assertRaises(ValidationError):
+            validate_password("Peter Meier 2026!", User(first_name="Hans Peter", last_name="Meier"))
 
     def test_registration_defers_the_password_until_verification_and_allows_retry(self):
         email = "skyline.meadows@example.test"
@@ -231,6 +235,24 @@ class PasswordPolicyTests(TestCase):
         self.assertTrue(user.check_password(PASSPHRASE))
         self.assertEqual(user.session_version, 1)
 
+    def test_pending_signup_and_invitation_must_activate_before_operator_recovery(self):
+        for purpose in EmailVerificationToken.Purpose.values:
+            user = User.objects.create_user(username=f"pending_{purpose}", is_active=False)
+            token = EmailVerificationToken.objects.create(user=user, token=f"synthetic-{purpose}", purpose=purpose)
+            form = IndependentPasswordChangeForm(user, data={"password1": PASSPHRASE, "password2": PASSPHRASE})
+            self.assertFalse(form.is_valid())
+            for command in ("recover_password", "changepassword"):
+                with patch("accounts.management.commands.recover_password.getpass") as prompt, \
+                        self.assertRaisesMessage(CommandError, "must activate the account"):
+                    call_command(command, user.username, stdout=io.StringIO())
+                prompt.assert_not_called()
+            user.refresh_from_db()
+            token.refresh_from_db()
+            self.assertFalse(user.has_usable_password())
+            self.assertFalse(user.is_active)
+            self.assertEqual(user.session_version, 0)
+            self.assertTrue(token.is_valid())
+
     def test_noninteractive_bootstrap_cannot_skip_validation(self):
         options = dict(interactive=False, username="policy_root", email="root@example.test", stdout=io.StringIO())
         with patch.dict(os.environ, DJANGO_SUPERUSER_PASSWORD=CONTEXT), self.assertRaises(CommandError):
@@ -309,16 +331,37 @@ class PasswordPolicyTests(TestCase):
 class AdminPasswordRouteTests(TransactionTestCase):
     """Exercise the real admin transactions without a TestCase outer lock."""
 
+    def test_pending_activation_explained_on_reset_and_disable(self):
+        self.client.force_login(User.objects.create_superuser("staff", password=PASSPHRASE))
+        for purpose in EmailVerificationToken.Purpose.values:
+            user = User.objects.create_user(username=f"pending_{purpose}", is_active=False)
+            token = EmailVerificationToken.objects.create(user=user, token=f"pending-{purpose}", purpose=purpose)
+            url = f"/admin/accounts/user/{user.pk}/password/"
+            response = self.client.post(url, {"password1": PASSPHRASE, "password2": PASSPHRASE})
+            self.assertContains(response, "must activate the account")
+            user.refresh_from_db()
+            self.assertFalse(user.has_usable_password())
+            user.set_password(PASSPHRASE)
+            user.save(update_fields=["password"])
+            response = self.client.post(url, {"usable_password": "false", "unset-password": "1"})
+            self.assertContains(response, "must activate the account")
+            user.refresh_from_db()
+            token.refresh_from_db()
+            self.assertTrue(user.check_password(PASSPHRASE))
+            self.assertTrue(token.is_valid())
+            self.assertEqual(user.session_version, 0)
+
     def test_add_recover_and_change_own_password(self):
         operator = User.objects.create_superuser("robin", email="robin@example.test", password=PASSPHRASE)
         self.client.force_login(operator)
-        data = {"username": "hillside.meadows", "role": UserRole.USER, "usable_password": "true"}
+        data = {"username": "hillside.meadows", "email": "hillside@example.test", "role": UserRole.USER, "usable_password": "true"}
         create = "/admin/accounts/user/add/"
         self.client.post(create, {**data, "password1": data["username"], "password2": data["username"]})
         self.assertFalse(User.objects.filter(username=data["username"]).exists())
         self.assertEqual(self.client.post(create, {**data, "password1": PASSPHRASE, "password2": PASSPHRASE}).status_code, 302)
         user = User.objects.get(username=data["username"])
         self.assertTrue(user.check_password(PASSPHRASE))
+        unused = EmailVerificationToken.objects.create(user=user, token="unused-verification")
         update = f"/admin/accounts/user/{user.pk}/password/"
         new = "  maple ridge and lake  "
         for value, expected in ((SHORT, 200), (new, 302)):
@@ -327,6 +370,12 @@ class AdminPasswordRouteTests(TransactionTestCase):
         user.refresh_from_db()
         self.assertTrue(user.check_password(new))
         self.assertEqual(user.session_version, 1)
+        unused.refresh_from_db()
+        self.assertFalse(unused.is_valid())
+        own = self.client.post(f"/admin/accounts/user/{operator.pk}/password/", {
+            "password1": new, "password2": new, "usable_password": "true",
+        })
+        self.assertRedirects(own, "/admin/password_change/", fetch_redirect_response=False)
         response = self.client.post("/admin/password_change/", {
             "old_password": PASSPHRASE, "new_password1": new, "new_password2": new,
         })

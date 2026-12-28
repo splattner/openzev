@@ -39,7 +39,7 @@ renews an existing session rather than creating one.
 | # | Call site | Endpoint | Credential presented | §2 treatment |
 |---|---|---|---|---|
 | 1 | [views.py:75](../../backend/accounts/views.py#L75) | `POST /token/` | password | challenged |
-| 2 | [views.py:610](../../backend/accounts/views.py#L610) | `POST /verify-email/` | emailed token | unaffected |
+| 2 | [views.py:610](../../backend/accounts/views.py#L610) | `POST /verify-email/` | emailed token | challenged if enrolled |
 | 3 | [views.py:664](../../backend/accounts/views.py#L664) | `POST /me/set-initial-password/` | emailed token | unaffected |
 | 4 | [views_oauth.py:508](../../backend/accounts/views_oauth.py#L508) | `POST /oauth/token-exchange/` | IdP assertion | IdP owns it |
 | 5 | [invoices/views_public.py:273](../../backend/invoices/views_public.py#L273) | magic-link consume | emailed magic link | challenged |
@@ -428,7 +428,7 @@ behalf (`2026-03-community-and-access.md`).
 | OAuth token-exchange (4) | The IdP owns authentication. If the assertion carries `amr` naming an MFA method, honour it and do **not** double-challenge. A new per-provider `OAuthProvider.require_mfa_claim` (default `False`, migration `0017`, editable in the admin provider form) makes requiring that assertion opt-in. Provisioning, linking and URL restrictions follow the OAuth provider policy in `2026-03-admin-governance-and-settings.md`. The MFA `amr` claim is read from the **userinfo** response — the codebase does not parse ID tokens — and accepted as a list or a space-separated string against the RFC 8176 method values | Double-challenging a user who already did WebAuthn at their IdP is friction with no security gain |
 | Magic link (5) | If the account has any factor (TOTP or a passkey), the consume endpoint returns an MFA challenge instead of a session | MFA must not be bypassable by requesting an email |
 | Onboarding link (6) | Same as (5) | Same |
-| Email verification (2) | Unaffected in practice — reached before a factor can exist — but the code must not *assume* it, so it runs the same check | Defensive; a re-verification flow later would otherwise open a hole |
+| Email verification (2) | The verification page handles a challenge with `MfaChallengeForm` before loading the account or showing password setup | Normally reached before enrolment. A challenge response sets no session cookies. |
 | Initial password (3) | `set_initial_password` is `IsAuthenticated`, so it never mints a session from an unauthenticated request; there is no moment to challenge. Documented in the view rather than enforced | The door exists for a session the user already holds |
 | Impersonation (7) | The target is **not** challenged; the admin already authenticated | The right control here is step-up on the admin's side, which is out of scope (§2) |
 

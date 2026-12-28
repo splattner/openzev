@@ -224,8 +224,8 @@ AUTH_USER_MODEL = "accounts.User"
 
 # ── Password validation ───────────────────────────────────────────────────────
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "accounts.password_policy.PasswordPolicyValidator"},
     {"NAME": "accounts.initial_password.InitialPasswordValidator"},
+    {"NAME": "accounts.password_policy.PasswordPolicyValidator"},
 ]
 
 # ── Internationalisation ──────────────────────────────────────────────────────

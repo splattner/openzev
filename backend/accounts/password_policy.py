@@ -3,7 +3,6 @@
 import hashlib
 from pathlib import Path
 
-from django.contrib.auth.hashers import check_password
 from django.contrib.auth.password_validation import CommonPasswordValidator
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 
@@ -28,9 +27,11 @@ def _context_only(value, user):
     words = _SERVICE_WORDS.copy()
     if user is not None:
         email = user.email or ""
-        for name in (user.username, email, email.partition("@")[0], user.first_name, user.last_name):
-            if word := _letters(name or ""):
-                words.add(word)
+        if address := _letters(email):
+            words.add(address)
+        for name in (user.username, email.partition("@")[0], user.first_name, user.last_name):
+            parts = "".join(c if c.isalpha() else " " for c in (name or "").casefold()).split()
+            words.update(parts)
 
     # Track reachable word boundaries. This handles overlapping names,
     # repetitions and punctuation/year suffixes without regex backtracking.
@@ -75,10 +76,6 @@ class PasswordPolicyValidator:
             self.common.validate(comparison, user)
         if _context_only(comparison, user):
             raise ValidationError("Avoid login terms, openZEV and your account details.", code="password_too_similar")
-        # Do not turn an issued temporary password into a permanent one.
-        # Checking the encoded value directly avoids a hash upgrade on failure.
-        if user is not None and user.must_change_password and user.has_usable_password() and check_password(password, user.password):
-            raise ValidationError("Choose a password different from your initial password.", code="initial_password_reused")
 
     def get_help_text(self):
         return (

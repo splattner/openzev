@@ -1,16 +1,18 @@
 from django.contrib import admin
 from django.contrib.admin.forms import AdminPasswordChangeForm as StaffPasswordChangeForm
+from django.contrib.admin.utils import unquote
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm
 from django.contrib.auth.hashers import check_password
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.shortcuts import redirect
 
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 
 from .models import AppSettings, User, VatRate
-from .passwords import recover_password
+from .passwords import recover_password, validate_recovery_target
 
 
 class AccountCreationForm(AdminUserCreationForm):
@@ -63,6 +65,12 @@ class IndependentPasswordChangeForm(AdminPasswordChangeForm):
     def clean(self):
         # Validate against the same account snapshot recover_password saves.
         self.user = User.objects.locked().get(pk=self.user.pk)
+        try:
+            validate_recovery_target(self.user)
+        except ValidationError as exc:
+            # Django's change-password template only renders individual field errors.
+            self.add_error("usable_password" if "usable_password" in self.fields else "password1", exc)
+            return self.cleaned_data
         return super().clean()
 
     def save(self, commit=True):
@@ -88,6 +96,10 @@ class CustomUserAdmin(UserAdmin):
 
     @transaction.atomic
     def user_change_password(self, request, id, form_url=""):
+        if self.get_object(request, unquote(id)) == request.user:
+            # Self-service always requires the current password. Django would
+            # otherwise refresh this admin session after a privileged reset.
+            return redirect("admin:password_change")
         return super().user_change_password(request, id, form_url)
 
     list_display = ("username", "email", "first_name", "last_name", "role", "is_active")

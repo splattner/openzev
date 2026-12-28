@@ -532,8 +532,10 @@ früher schon angemeldet hat. Wählen Sie bei aktiven Konten die passende Wieder
    ```
 
    Der Benutzername steht in der Spalte **Konto** der Kontenliste. Diese Aktion setzt ein
-   eigenständiges Passwort und meldet bestehende Sitzungen ab. Das Zurücksetzen des Passworts über die
-   Benutzerliste im Django-Admin hat dieselbe Wirkung. Wenn Sie Ihr eigenes Passwort über das
+   eigenständiges Passwort und meldet bestehende Sitzungen ab. Bei einer offenen Registrierung oder
+   Einladung muss das Konto zuerst aktiviert werden. Das Zurücksetzen des Passworts einer anderen
+   Person über die Benutzerliste im Django-Admin hat dieselbe Wirkung wie der Befehl.
+   Für Ihr eigenes Konto gelangen Sie zum Formular, das Ihr aktuelles Passwort verlangt. Wenn Sie Ihr eigenes Passwort über das
    Django-Admin-Menü ändern, bleibt die aktuelle Admin-Sitzung offen. Diese Aktion und
    `changepassword` beenden die openZEV-Sitzungen und widerrufen Anmeldelinks für Teilnehmer.
    Die bisherigen Anmeldebeschränkungen und eine allfällige Pflicht zur Passwortänderung bleiben bestehen.
