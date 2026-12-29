@@ -108,8 +108,8 @@ urlpatterns = [
     path("oauth/providers/config/<int:pk>/", OAuthProviderDetailView.as_view(), name="oauth-provider-detail"),
     # OAuth flow (public)
     path("oauth/providers/", oauth_providers_public, name="oauth-providers-public"),
-    path("oauth/login/<str:provider_slug>/", oauth_login_initiate, name="oauth-login-initiate"),
-    path("oauth/link/<str:provider_slug>/", oauth_link_initiate, name="oauth-link-initiate"),
-    path("oauth/callback/<str:provider_slug>/", oauth_callback, name="oauth-callback"),
+    path("oauth/login/<slug:provider_slug>/", oauth_login_initiate, name="oauth-login-initiate"),
+    path("oauth/link/<slug:provider_slug>/", oauth_link_initiate, name="oauth-link-initiate"),
+    path("oauth/callback/<slug:provider_slug>/", oauth_callback, name="oauth-callback"),
     path("oauth/token-exchange/", oauth_token_exchange, name="oauth-token-exchange"),
 ]

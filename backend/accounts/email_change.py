@@ -68,7 +68,7 @@ def resolve_token(token: str, *, user: User | None = None) -> tuple[User, str]:
     try:
         data = signing.loads(token, salt=SALT, max_age=LIFETIME_SECONDS)
         user_id, new, fingerprint = data["u"], data["n"], data["f"]
-    except (signing.BadSignature, KeyError, TypeError):
+    except (signing.BadSignature, KeyError, TypeError, UnicodeError):
         raise EmailChangeError from None
 
     if user is None:

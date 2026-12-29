@@ -4,6 +4,7 @@ email change.
 Spec: docs/specs/2026-03-community-and-access.md §5.6–§5.6b; ADR 0022.
 """
 
+import json
 import re
 from contextlib import ExitStack
 from unittest import mock
@@ -659,8 +660,9 @@ class EmailChangeTests(TestCase):
     def test_garbage_and_tampered_tokens_are_refused_alike(self):
         self._request()
         token = _confirmation_link()
-        for bad in ("", "nonsense", token[:-2] + "xx", token + "a"):
-            response = APIClient().post(EMAIL_CONFIRM, {"token": bad}, format="json")
+        bodies = [{"token": bad} for bad in ("", "nonsense", token[:-2] + "xx", token + "a", "\ud800:a:b")]
+        for body in ([1], *bodies):
+            response = APIClient().post(EMAIL_CONFIRM, json.dumps(body), content_type="application/json")
             self.assertEqual(response.status_code, 400)
             self.assertEqual(response.json(), {"detail": "This link is invalid or has expired."})
 

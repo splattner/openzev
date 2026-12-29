@@ -278,6 +278,16 @@ class TotpLoginTests(TestCase):
         second = self.client.post(MFA_URL, {"mfa_token": challenge2.data["mfa_token"], "code": recovery_code})
         self.assertEqual(second.status_code, 400)
 
+    def test_a_code_with_a_lone_surrogate_is_refused_and_audited(self):
+        challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+        body = json.dumps({"mfa_token": challenge.data["mfa_token"], "code": "\ud800"})
+
+        resp = self.client.post(MFA_URL, body, content_type="application/json")
+
+        self.assertEqual(resp.status_code, 400)
+        event = AuditEvent.objects.get(action_type="auth.mfa.challenge_failed")
+        self.assertEqual(event.metadata_json["reason"], "invalid_code")
+
     def test_account_without_a_factor_is_unaffected(self):
         plain_user = make_user("totp_login_plain", UserRole.USER)
 
@@ -591,6 +601,20 @@ class MfaThrottleTests(TestCase):
 
         key = throttle.get_cache_key(_FakeRequest(), None)
         self.assertIn("203.0.113.5", key)
+
+    # Rates are off in test settings, which would skip the throttle's own token lookup.
+    @mock.patch.object(AuthMfaThrottle, "THROTTLE_RATES", {"auth_mfa": "2/hour"})
+    def test_malformed_requests_are_rejected_and_count_per_ip(self):
+        for body, detail in (
+            ([1], "Expected an object."),
+            ({"mfa_token": [":"], "code": "123456"}, "Invalid or expired code."),
+        ):
+            with self.subTest(body=body):
+                resp = self.client.post(MFA_URL, body, format="json")
+                self.assertEqual(resp.status_code, 400)
+                self.assertEqual(resp.data, {"detail": detail})
+
+        self.assertEqual(self.client.post(MFA_URL, [1], format="json").status_code, 429)
 
 
 class MfaImpersonationTests(TestCase):

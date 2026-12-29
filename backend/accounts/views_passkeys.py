@@ -7,7 +7,7 @@ ADR 0020 for why a user-verified passkey replaces the password.
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -183,7 +183,13 @@ class PasskeyAuthenticateBeginView(APIView):
     throttle_classes = [AuthPasskeyThrottle]
 
     def post(self, request, *args, **kwargs):
-        return Response(passkeys.begin_authentication(str(request.data.get("email") or "")))
+        if not isinstance(request.data, dict):
+            return Response({"detail": "Expected an object."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            email = serializers.EmailField().run_validation(request.data.get("email"))
+        except serializers.ValidationError:
+            email = ""  # Only a hint; ignore a malformed address.
+        return Response(passkeys.begin_authentication(email))
 
 
 class PasskeyAuthenticateCompleteView(APIView):
@@ -198,7 +204,7 @@ class PasskeyAuthenticateCompleteView(APIView):
     throttle_classes = [AuthPasskeyThrottle]
 
     def post(self, request, *args, **kwargs):
-        credential = request.data.get("credential")
+        credential = request.data.get("credential") if isinstance(request.data, dict) else None
         if not isinstance(credential, dict):
             return Response(GENERIC_FAILURE, status=status.HTTP_400_BAD_REQUEST)
 

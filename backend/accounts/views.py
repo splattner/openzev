@@ -110,7 +110,10 @@ class CustomTokenObtainPairView(TokenViewBase):
 
     def _record_login_failed(self, request):
         # Keep the attempted identifier for audit.
-        identifier = str((request.data or {}).get("email") or (request.data or {}).get("username") or "").strip()
+        data = request.data if isinstance(request.data, dict) else {}
+        identifier = str(data.get("email") or data.get("username") or "").strip()
+        # PostgreSQL cannot store null bytes or lone surrogates.
+        identifier = identifier.encode("utf-8", "replace").decode().replace("\x00", "?")
         record_audit_event(
             request=request,
             action_category=AuditActionCategory.AUTH,
@@ -136,6 +139,8 @@ class TokenMfaView(APIView):
     )
     @transaction.atomic
     def post(self, request, *args, **kwargs):
+        if not isinstance(request.data, dict):
+            return Response({"detail": "Expected an object."}, status=status.HTTP_400_BAD_REQUEST)
         mfa_token = str(request.data.get("mfa_token") or "")
         code = str(request.data.get("code") or "")
 
@@ -978,7 +983,8 @@ def verify_email(request):
     token_value = token_value.strip()
     if not token_value:
         return Response({"detail": "Token is required."}, status=status.HTTP_400_BAD_REQUEST)
-    if len(token_value) > EmailVerificationToken._meta.get_field("token").max_length:
+    max_length = EmailVerificationToken._meta.get_field("token").max_length
+    if len(token_value) > max_length or not token_value.isprintable():
         return Response({"detail": "Invalid or expired verification link."}, status=status.HTTP_400_BAD_REQUEST)
 
     user_id = EmailVerificationToken.objects.filter(token=token_value).values_list("user_id", flat=True).first()
