@@ -568,7 +568,13 @@ Three steps in one `FormModal` (`size="xl"`):
    tables to the candidates `isValidInYear`. Choosing a year resets the ticks
    to `recommendedKeys` of the visible rows, and "Select standard tariffs" and
    the selectable total also count only visible rows, so nothing hidden is ever
-   imported. The filter resets to "All years" on every new preview. Column sorting
+   imported. The filter, year choices, displayed dates and comparison share
+   `candidateEnd` (`effective_valid_to ?? valid_to`). A later version can
+   shorten the import window. Disabled rows without a planned end remain
+   visible in their published years. A genuinely open-ended row contributes
+   only its first year to the menu but also matches any later year offered.
+   Apply sends only selected, visible, importable rows.
+   The filter resets to "All years" on every new preview. Column sorting
    stays within categories and retains candidate keys, ticks and edited billing modes.
    Price uses the lowest raw numeric band/fixed rate; unavailable prices stay last.
    Bands follow the [tariff page's order](2026-03-tariffs-and-billing-engine.md#32-tariffperiod-price-bands-within-a-tariff).
@@ -698,13 +704,12 @@ pre-selectable as "free" (`is_free`); a wrong energy unit, a wrong base unit
 and a negative price each blocked with a reason; excess precision rounded
 with a warning.
 
-**`PlanningTests`** (32): new, duplicate, version, overlap and conflict
-planning; provenance-based series matching and renames; selected, blocked and
-stale candidates; per-candidate transaction isolation; dynamic-source probing,
-reuse (including unhealthy-source warnings) and failure; atomic source/tariff
-creation with probe-point initialization; and post-commit initial-backfill
-enqueueing for a new source without duplicating it for reuse or a failed tariff
-write.
+**`PlanningTests`** checks that preview and apply use the same end date when
+a later version caps the import. It covers new tariffs, duplicates, versions,
+overlaps, conflicts, series matching after renames, selection of blocked or
+stale candidates and transaction isolation per candidate. Dynamic-source
+cases cover probing, reuse, warnings, failure and atomic creation with probe
+points. Only a newly committed source queues an initial backfill.
 
 **`BillingModeChoiceTests`** (7): a fee offers exactly the three monthly modes
 and defaults to the shared one; no yearly mode is ever offered (it would bill a
@@ -747,7 +752,8 @@ year and operator mismatches, fixture integrity and unchanged apply prices.
 
 Selection rules (`isSelectable` for all five statuses, `recommendedKeys`
 skipping a recommended-but-inapplicable candidate, `toggleKey`), the year
-filter (`candidateYears`, `isValidInYear` incl. open-ended and `null`), billing-mode
+filter (`candidateYears`, `isValidInYear` including caps, open-ended and
+disabled rows and the all-years filter), billing-mode
 state (`defaultBillingModes`; `selectionFor` omitting the mode when the row was
 left alone and sending it when it was changed), price trimming, and the two API
 call shapes — including that apply sends only selections and a digest.

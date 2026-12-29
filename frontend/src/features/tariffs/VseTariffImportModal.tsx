@@ -18,6 +18,7 @@ import { VseComparison } from './VseComparison'
 import { bandName } from './bands'
 import { MONTH_KEYS, bandsForDisplay, formatSeason } from './recurrence'
 import {
+    candidateEnd,
     candidateYears,
     defaultBillingModes,
     canChooseBillingMode,
@@ -154,7 +155,7 @@ export function VseTariffImportModal({ isOpen, onClose, zevId, initialUrl, refre
         applyMutation.mutate({
             zev: zevId,
             url: preview.source_url,
-            selections: preview.candidates
+            selections: selectable
                 .filter((candidate) => selected.has(candidate.key))
                 .map((candidate) => ({
                     ...selectionFor(candidate, modeByKey[candidate.key]),
@@ -496,7 +497,7 @@ function CandidateRow({
                 )}
             </td>
             <td>
-                {candidate.valid_from} … {(candidate.effective_valid_to ?? candidate.valid_to) ?? t('pages.tariffs.openEnded')}
+                {candidate.valid_from} … {candidateEnd(candidate) ?? t('pages.tariffs.openEnded')}
             </td>
             <td>
                 <Badge status={candidate.status} domain="tariffImport">
