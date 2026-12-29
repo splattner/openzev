@@ -129,7 +129,7 @@ const row: InvoicePeriodParticipantRow = {
 }
 const issuedRow = { ...row, generation_eligibility: null }
 const rows: InvoicePeriodParticipantRow[] = [
-  row,
+  { ...row, invoice: { ...invoice, allowed_actions: ['approve', 'delete'] } },
   { ...issuedRow, participant_id: 'p2', participant_name: 'Participant B', invoice: {
     ...invoice, id: '2', invoice_number: 'R-2', status: 'approved', pdf_url: null, pdf_status: 'pending', last_email_status: 'pending',
   } },
@@ -137,6 +137,73 @@ const rows: InvoicePeriodParticipantRow[] = [
     ...invoice, id: '3', invoice_number: 'R-3', status: 'sent', pdf_url: null, pdf_status: 'failed', last_email_status: 'failed',
   } },
 ]
+
+test('BFE warnings preserve the invoice review link and only eligible drafts offer approval', async ({ page }, testInfo) => {
+  const january = { period_start: '2027-01-01', period_end: '2027-01-31' }
+  const invoices = '/billing/invoices?' + new URLSearchParams(january)
+  await mockApi(page, {
+    period: ['2027-03-01', '2027-03-31'], qualityPeriod: ['2027-03-01', '2027-03-31'], year: 2026,
+    invoicePeriod: [january.period_start, january.period_end],
+    periodRows: [
+      { ...row, invoice: {
+        ...invoice, ...january, allowed_actions: ['delete'], total_chf: '-6.00',
+        items: [{ id: '1', item_type: 'feed_in', tariff_category: 'energy', description: 'Feed-in credit',
+          quantity_kwh: '100', unit: 'kWh', unit_price_chf: '-0.06000', total_chf: '-6.00', sort_order: 1 }],
+      } },
+      { ...row, participant_id: 'p2', participant_name: 'Participant B', invoice: {
+        ...invoice, ...january, id: '2', invoice_number: 'R-2', participant: 'p2', participant_name: 'Participant B',
+        allowed_actions: ['approve', 'delete'],
+        items: [{ id: '2', item_type: 'grid_energy', tariff_category: 'energy', description: 'Grid energy',
+          quantity_kwh: '500', unit: 'kWh', unit_price_chf: '0.24690', total_chf: '123.45', sort_order: 1 }],
+      } },
+    ],
+  })
+  await page.clock.setFixedTime(new Date('2027-03-02T12:00:00Z'))
+  const periods: ReadinessPeriod[] = [{
+    period: { start: january.period_start, end: january.period_end, interval: 'monthly', source: 'calendar', ended: true },
+    next_action: 'approve',
+    steps: [{ key: 'approved', status: 'todo', count: 2, link: invoices,
+      detail_data: { price_issues: ['bfe_market_billing_unavailable'] } }],
+  }, {
+    period: { start: '2027-02-01', end: '2027-02-28', interval: 'monthly', source: 'calendar', ended: true },
+    next_action: 'fix_tariffs',
+    steps: [{ key: 'tariffs', status: 'warn', count: 28, total: 28, link: '/tariffs',
+      detail_data: { price_issues: ['bfe_market_billing_unavailable', 'bfe_market_import_failed', 'bfe_publication_pending'] } }],
+  }]
+  await page.route('**/api/v1/invoices/invoices/readiness/**', route => route.fulfill({
+    json: { zev_id: '42', ...periods[0], periods },
+  }))
+  await page.goto('/')
+  const prices = page.getByRole('article', { name: 'February 2027' })
+  const drafts = page.getByRole('article', { name: 'January 2027' })
+  await expect(prices).toContainText('The last BFE market price import failed.')
+  await expect(prices).toContainText('Both BFE prices are missing.')
+  await expect(drafts).toContainText('Billing with BFE quarter-hour market prices is still disabled.')
+  const review = drafts.getByRole('link', { name: 'Review invoices' })
+  await expect(review).toHaveAttribute('href', invoices)
+  async function capture(view: string) {
+    for (const width of [1440, 400]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.mouse.move(0, 0)
+      await page.evaluate(() => document.fonts.ready)
+      if (width === 400) {
+        await expect.poll(() => page.locator('aside').evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(0)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
+      await page.screenshot({ path: testInfo.outputPath(`bfe-${view}-${width}.png`), fullPage: true, animations: 'disabled' })
+    }
+  }
+  await capture('overview')
+  await review.click()
+  await expect(page.getByRole('button', { name: 'Approve 1 invoice', exact: true })).toBeVisible()
+  const entries = page.locator('.invoice-rows tbody tr')
+  await expect(entries).toHaveCount(2)
+  await expect(page.getByText(/CSV unavailable/)).toHaveCount(0)
+  const approve = { name: 'Approve', exact: true }
+  await expect(entries.filter({ hasText: 'R-1' }).getByRole('button', approve)).toHaveCount(0)
+  await expect(entries.filter({ hasText: 'R-2' }).getByRole('button', approve)).toBeVisible()
+  await capture('invoices')
+})
 
 test('settling an invoice keeps focus on its row when the menu becomes a button', async ({ page }) => {
   const sent: Invoice = {

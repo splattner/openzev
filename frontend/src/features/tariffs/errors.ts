@@ -36,6 +36,8 @@ export const tariffErrorKeys: Record<string, string> = {
   premium_add_on: 'premiumAddOn',
   add_on_feed_in_only: 'addOnFeedInOnly',
   bfe_market_price_unavailable: 'bfeMarketPriceUnavailable',
+  bfe_market_coverage: 'bfeMarketCoverage',
+  bfe_market_price_invalid: 'bfeMarketPriceInvalid',
   source_missing: 'sourceMissing',
   storage_refund: 'storageRefund',
   bands_energy_only: 'bandsEnergyOnly',
@@ -149,6 +151,7 @@ const parameterKeys: Record<string, string[]> = {
 export const fetchErrorCodes = [
   'host_unresolved', 'http_status', 'download_failed', 'invalid_url', 'public_url',
   'import_url', 'import_json', 'document_size', 'invalid_dynamic_response',
+  'bfe_market_price_unavailable', 'bfe_market_coverage', 'bfe_market_price_invalid',
   'billed_price_changed', 'price_series_conflict', 'product_required',
   'timestamp_missing', 'timestamp_invalid', 'timestamp_offset_missing',
   'component_value_invalid', 'price_interval_invalid', 'price_intervals_overlap',

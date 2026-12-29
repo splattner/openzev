@@ -325,6 +325,14 @@ for the schema and concurrency guarantees.
 German product copy calls the transition from draft to approved **Freigabe**.
 The action is **freigeben**, and the resulting status is **freigegeben**.
 
+While [BFE market billing](2026-11-feed-in-spot-premium.md#53-release-gate)
+is gated, a draft with frozen `bfe_market_price` evidence omits `approve`
+from `allowed_actions`. The batch action counts only drafts offering approval.
+`approve_invoice` checks the evidence on the locked draft regardless of the
+current tariff or refresh status. Single approval returns HTTP 400 with
+`bfe_market_billing_unavailable`. Batch approval reports that code in
+`blocked` and continues with other drafts.
+
 Invoice numbers follow the per-ZEV [numbering contract](2026-03-admin-governance-and-settings.md#43-zev-governance-fields);
 failed invoice transactions return their allocation.
 
@@ -340,7 +348,7 @@ draft ──────→ approved ──────→ sent ─────�
 
 | From | To | API endpoint | Guard |
 |---|---|---|---|
-| `draft` | `approved` | `POST /invoices/{id}/approve/` | Draft with valid payment data (§8.4) |
+| `draft` | `approved` | `POST /invoices/{id}/approve/` | Draft with valid payment data (§8.4) and no unreleased BFE market-price evidence |
 | `approved` | `sent` | `POST /invoices/{id}/mark-sent/` | Status must be `approved`; sets `sent_at` |
 | `sent` | `paid` | `POST /invoices/{id}/mark-paid/` | Status must be `sent`; books the outstanding amount as one payment |
 | `sent` | `paid` | `POST /invoices/{id}/payments/` | Status must be `sent`; the payment brings the received sum up to the total |
@@ -653,7 +661,7 @@ Validation: `period_start` must be before `period_end`. On creation the engine a
 
 | Method | URL | Permission | Pre-condition | Side effects |
 |---|---|---|---|---|
-| `POST` | `/invoices/{id}/approve/` | `HasZevAccess` | Draft with valid payment data (§8.4) | → `approved` with the final `invoice_date` and `due_date` (§3.1), or `400` with `error` and the draft unchanged |
+| `POST` | `/invoices/{id}/approve/` | `HasZevAccess` | Draft with valid payment data (§8.4) and no unreleased BFE market-price evidence | → `approved` with the final `invoice_date` and `due_date` (§3.1), or `400` with `error`, a `code` for payment or market-price refusals and the draft unchanged |
 | `POST` | `/invoices/{id}/mark-sent/` | `HasZevAccess` | `status == approved` | → `sent`, `sent_at = now()`; delivers the invoice into the participant inbox (`inbox.producers.deliver_sent_invoice`, rendering the PDF for the inbox when there is none, without storing it on the invoice; a failure is audited and never undoes the transition) |
 | `POST` | `/invoices/{id}/mark-paid/` | `HasZevAccess` | `status == sent` | Optional body `{paid_on}` (default today); books the outstanding amount as one `mark_paid` payment (none for a zero outstanding amount) → `paid`. Audit metadata `{payment_id, amount_chf, paid_on}` |
 | `POST` | `/invoices/{id}/cancel/` | `HasZevAccess` | `status ∉ {paid, cancelled}`, no payments | → `cancelled` |
@@ -703,7 +711,7 @@ coverage runs against PostgreSQL only (§13, `test_workflow.py`).
 | `POST` | `/invoices/{id}/generate-pdf/` | `HasZevAccess` | Returns `{pdf_url}` on success, `400` for a payment slip error, `409` if superseded twice, `404` if deleted mid-render, `500` for other rendering or storage failures (§8.1) |
 | `POST` | `/invoices/{id}/send-email/` | `HasZevAccess` | Queue email to participant (optional `email` override); returns `{detail}`; `409` `{code: "email_in_progress", detail}` while an earlier attempt is at the mail server (§7.2); `400` (audited `DENIED` `invoice.send_email`) unless the invoice is `approved` or `sent` |
 | `POST` | `/invoices/{id}/retry-email/{email_log_id}/` | `HasZevAccess` | Queue the latest attempt again at its original address if it failed (§7.3). Returns `409` for `email_in_progress` or `email_attempt_outdated` |
-| `POST` | `/invoices/approve-all/` | `HasZevAccess` | Approves eligible drafts for `zev_id`, `period_start`, `period_end`. Returns `approved` (count) and, only for payment failures, `blocked: [{invoice_number, reason, code, …}]` (§8.4). Concurrent changes or deletions are skipped. The period page shows the approved count and localized reasons for blocked drafts together. Audit event `invoice.approve_all` records both counts. |
+| `POST` | `/invoices/approve-all/` | `HasZevAccess` | Approves eligible drafts for `zev_id`, `period_start`, `period_end`. Returns `approved` (count) and, for payment failures or blocked market-price evidence, `blocked: [{invoice_number, reason, code, …}]` (§8.4). Concurrent changes or deletions are skipped. The period page shows the approved count and localized reasons for blocked drafts together. Audit event `invoice.approve_all` records both counts. |
 | `POST` | `/invoices/send-all/` | `HasZevAccess` | Queue emails for all approved invoices in a ZEV period; returns `{queued, skipped, unconfirmed, invoice_ids}`: `skipped` have no recipient, `invoice_ids` are the queued ones. `unconfirmed` are left out because the invoice may have arrived: it is no longer `approved`, or its newest attempt is `unknown`, at the mail server, or `sent` since the approval. Each invoice is checked under its lock just before it is queued; audit-logged (`invoice.send_all`, status `queued`) |
 | `POST` | `/invoices/download-pdfs/` | `HasZevAccess` | Download period invoice PDFs as a ZIP (`{invoice_number}.pdf` entries). Skip and log storage I/O failures. Return `404` when no invoice references a PDF, or `200` with an empty ZIP when all referenced files fail to read. |
 
@@ -997,6 +1005,8 @@ exact-period invoice and exclude cancellations. Approval checks payable drafts a
 recipient and the period-end issuer in one bulk lookup. The following fields appear in `approved.detail_data`.
 
 - `drafts_to_regenerate` — count requiring new payment details (§3.1a).
+- `price_issues` includes `bfe_market_billing_unavailable` when frozen BFE
+  market evidence blocks a draft, even if the live tariff has changed.
 - `missing_payment_addresses` — structured drafts with an invalid name or
   address, counted once. `missing_issuer_address` gives the issuer name,
   null when unassigned, and is omitted for a complete issuer.
@@ -1012,8 +1022,10 @@ additional runs. Dynamic pricing warnings also return a sorted
 `price_issues` array. A premium tariff needs
 a confirmed settlement, quarter-hourly community readings, gap-free market
 prices and the exact reference point for the Zurich quarter. Readiness
-distinguishes an open quarter missing both prices from a gap in either
-series. It checks stored data only. See the [dynamic tariff spec](2026-09-dynamic-tariffs.md) §9.3.
+checks stored coverage and flags unreleased market-price billing. A failed
+source refresh can relate to a different quarter, so it appears alongside
+publication timing. Without an announced target, show each gap or failure
+from Zurich quarter close. See [dynamic tariffs §9.3](2026-09-dynamic-tariffs.md#93-readiness-coverage).
 Percentage tariffs need applicable bands and a priced grid tariff.
 `price_issues` also carries the [fixed-share codes](2026-12-fixed-share-local.md#errors),
 checked for every day even without shared energy.
@@ -1228,7 +1240,7 @@ keep the actions the invoice's state allows. Otherwise:
 
 | Action | Offered when |
 |---|---|
-| `approve` | `draft` |
+| `approve` | `draft` without unreleased BFE market-price evidence |
 | `mark_sent` | `approved` |
 | `send_email` | `approved` or `sent` (send, resend) |
 | `mark_paid` | `sent` |
@@ -1810,8 +1822,8 @@ The card shows the next step, overdue and delivery-failure counts, the primary
 action and collapsed details. The backend `next_action` selects the matching
 warn/todo step, whose link the card uses unchanged. Without it, the card opens
 the first alert's link or the exact-date invoice overview. Approval and stale
-charges link to **Review invoices** in Billing. Other readiness warnings
-remain visible with their resolution links.
+charges link to **Review invoices** in Billing, even when frozen BFE prices
+block approval. Other readiness warnings remain visible with their resolution links.
 
 Delivery failures appear once in the summary, using the larger of the readiness
 and attention counts. When sending is the next action but only failed deliveries
@@ -1869,7 +1881,8 @@ See [UI design §15.4](2026-08-ui-redesign-pdf-style.md#154-pages) for layout.
 counts and both disclosures. `billing-hubs.test.ts` covers setup, errors,
 notices, date references and community switches. `date-language-switch.test.ts`
 checks in-place relabelling. `billing-presentation.spec.ts` checks layout,
-accessible names and descriptions, warning colours and underlines.
+accessible names and descriptions, warning colours and underlines. It also
+follows the BFE warning to invoice review and checks which drafts offer approval.
 
 The former `/billing/periods` route still redirects to Overview.
 
@@ -2046,7 +2059,7 @@ visibility, restored access, and strict selection with a second membership.
 | `test_period_overview.py` | `GenerationEligibilityTests` | §5.5 generation eligibility: `eligible` without an invoice, an exact-period draft `eligible`, `blocked` by an overlapping paid invoice (while readiness counts it as generated, no conflict) or `covered` by sent/paid invoices of other periods, none for an issued exact-period invoice, `blocked` naming its destination (an issued blocker before a partial draft), `covered` naming the first covering invoice, draft overlaps the period covers stay eligible, a draft reaching past the period blocks, blocked rows protected past the cockpit truncation |
 | `test_invoice_replacement.py` | `InvoiceReplacementTests` | `replaces` newest first and `replaced_by` pointing to the newest invoice, no `replaced_by` before a replacement exists, other periods and participants unrelated, the period-overview row invoice carrying `replaces`, and no extra query per replaced invoice in the overview (6 tests) |
 | `test_period_overview_unit.py` | `ComputePeriodOverviewTests` (11 tests) | §5.5 unit level: complete/incomplete participants, single missing day, membership after an assignment ends, partial-assignment required-day windows and gaps, invoice period matching, historical drafts with reversed membership dates, row ordering, multiple-metering-point counts |
-| `test_readiness.py` | 23 test classes (136 tests) | §5.6a: inclusive membership boundaries and reversed dates, zero-amount approval through payment, setup-only delivery and overdue links, cockpit period resolution, bulk parity and stable query count, exact historical periods, single-day settlement gaps and conflict invoice order, running-versus-ended lifecycle metadata, first-run/awaiting/caught-up states, a zero-charge batch in a ZEV without meters, structured step details including static, dynamic, percentage-of-grid feed-in and statutory premium tariff coverage, settlement confirmation, open-quarter price gaps, coarse readings, attention and RBAC |
+| `test_readiness.py` | 23 test classes (139 tests) | §5.6a inclusive membership boundaries and reversed dates, zero-amount approval through payment, setup-only delivery and overdue links, cockpit period resolution, bulk parity and stable query count, exact historical periods, single-day settlement gaps and conflict invoice order, running-versus-ended lifecycle metadata, first-run/awaiting/caught-up states, a zero-charge batch in a ZEV without meters, structured step details including static, dynamic, percentage-of-grid feed-in and statutory premium tariff coverage, settlement confirmation, publication timing, failed imports, single-source gaps, coarse readings, attention and RBAC |
 | `test_readiness_perf.py` | `ReadingDaysTests` (7) | §5.5/§5.6a cover partial-day warnings, generation eligibility, Swiss day boundaries, assignment windows, query count and bulk parity |
 | `test_reading_impact.py` | `AttributionTests` (9), `CorrectionImportTests` (7), `DraftRegenerationTests` (5), `FinalInvoiceResolutionTests` (3), `VisibilityTests` (6), `ReadinessImpactTests` (1), `BackupRoundTripTests` (1), `DeletionImpactTests` (4), `GenerationCorrectionRaceTests` (9) | §4.6/§5.6a: physical-consumption and production shared-pool attribution, historical (not current) holder flagged, Swiss civil-day period routing, unrelated periods/ZEVs and cancelled invoices unflagged, metadata-only/empty changes flag nothing, per-import idempotency, end-to-end SDAT-CH correction flagging with snapshots/items/PDF/delivery records untouched, rollback of billable/held/invoice/impact history after promotion deletion and impact creation, held/duplicate/stale/rejected files flag nothing, repeated header-only cancellations preserve invoice rows/items, review flags and period readiness (`test_rejected_cancellation_preserves_invoice_and_readiness`), regeneration resolving incorporated revisions under the billing lock (failed run keeps the flag), paid keeping the flag with cancel refused, cancel/full-reversal API responses immediately clearing resolved flags, separate deletions from shared or absent batches retaining their evidence, completed deletion retries adding no impact, cancel resolving as `cancelled`, participant flag/count without evidence, manager/viewer/admin evidence access, missing-request redaction and other-ZEV isolation, readiness `data_corrections` warn step, backup/restore round trip, complete import/deletion attribution past evidence caps, and PostgreSQL locking for generation, calculation preview, correction and cancellation |
 | `metering/test_import_csv.py` | `CsvOverwriteImpactTests` (14) | CSV corrections and invoice attribution (metering import spec §4.1 and test plan) |

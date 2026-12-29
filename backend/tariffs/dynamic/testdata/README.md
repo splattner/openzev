@@ -20,8 +20,21 @@ Use generated feed-in prices. [BKW's API terms](https://api.bkw.ch/api/dyntariff
 require authorisation for reproduction or disclosure. Historical API observations are
 documented in the [feed-in premium spec](../../../../docs/specs/2026-11-feed-in-spot-premium.md) §5.2.
 
+Run the synthetic 2027 rehearsal from the backend directory with Python 3.11+
+and the Europe/Zurich time zone database. No application setup is needed.
+
+```sh
+python -m tariffs.dynamic.testdata.market_prices
+```
+
+The rehearsal checks coverage and exact CHF/MWh conversion in memory.
+It accepts no files, makes no requests and stores nothing. Expect 8,636,
+8,736, 8,832 and 8,836 intervals, including 92 on 28 March and 100 on
+31 October. Official units and precision still need confirmation.
+
 | File | Shape |
 |---|---|
+| `market_prices.py` | `synthetic_quarter` produces decoded 15-minute intervals with invented signed and zero prices for each Zurich quarter of 2027. |
 | `feed_in.py` | `feed_in_day` generates 96 quarter-hours in UTC for one Zurich day. The hourly variant repeats each price four times. The quarter-hourly variant changes every interval and crosses zero. |
 | `vse_v1_multi_unit.json` | One component carrying `CHF_kWh` *and* `CHF_m` in the same interval — the reason the component is an array at all, and the case that makes reading `[0]` wrong |
 | `vse_v1_gap.json` | A day with intervals missing in the middle |

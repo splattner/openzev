@@ -146,8 +146,10 @@ database, no network, no Django.
 
 ## 6. Fetching
 
-`fetch_window` branches on the protocol: `bfe_rmp` downloads text
-(`fetch_tariff_text`), everything else JSON (`fetch_tariff_document`). Both
+`fetch_window` downloads text for `bfe_rmp` (`fetch_tariff_text`) and JSON
+for VSE (`fetch_tariff_document`). The reserved
+[`bfe_market_price` protocol](2026-11-feed-in-spot-premium.md#73-phase-c-quarter-import)
+refuses downloads. The two RMP files supply only reference averages. Both downloaders
 sit on one shared `_download` in `importers/remote.py` so the SSRF guard,
 redirect validation and size cap stay in exactly one place.
 
@@ -156,14 +158,12 @@ issues a single unparameterised request per run, and a backfill is the same
 request as a refresh. Every fetch therefore re-reads the whole published
 history and `store_points` no-ops on unchanged rows.
 
-**Known consequence:** if BFE revises a *past* period that a non-cancelled
-invoice already used, `store_points` raises `BilledPriceChanged` and the
-whole fetch fails — so newly published periods stop being ingested too, until
-an administrator clears the source's points or cancels the affected invoice.
-A VSE source never hits this, because its windows only reach back a fortnight.
-This is the evidence protection working as designed (ADR 0018/0019), but it
-is a support case worth recognising: the source sits in `failed` with the
-conflict in `last_fetch_error`.
+If BFE revises a period that a non-cancelled invoice already used,
+`store_points` preserves the billed price and raises `BilledPriceChanged`.
+Independent reference periods can still commit. The refresh reports
+`failed` with the conflict in `last_fetch_error` (ADR 0019). For the
+separate quarter-hour market series, a conflict rejects the entire
+affected quarter.
 
 ## 7. Creation
 
@@ -283,7 +283,7 @@ change, and the importing instance re-fetches the series itself.
 
 | Risk | Mitigation |
 |---|---|
-| A revised historical period blocks all further ingestion (§6) | Surfaced as a `failed` source with the conflict text; recovered by clearing points, which is already guarded by billing evidence |
+| A historical revision conflicts with billed reference prices (§6) | The source reports `failed` and preserves billed prices. Review the correction and the affected invoices. |
 | The reference price for a period is published weeks after it ends | Billing refuses rather than guessing (§8); readiness names the uncovered days; display anchors on coverage (§9) |
 | A source filed under the wrong component prices the wrong energy | `tariff_type` is constrained to `feed_in` for this protocol (§4.2) |
 | Attribution obligation under `terms_by` | The protocol is named in the UI wherever the source appears; ZEVs republishing the figures are told of the obligation in the user guide |

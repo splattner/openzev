@@ -399,8 +399,11 @@ cronologia dei prezzi. La panoramica delle tariffe in PDF riporta il prezzo e il
 
 ### Immissione con premio legale
 
-> **Anteprima.** I prezzi con premio saranno disponibili quando openZEV potrà importare i prezzi di
-> mercato dell’UFE ogni 15 minuti e il conteggio sarà stato verificato.
+> **Anteprima.** La fatturazione con i prezzi di mercato dell’UFE al quarto d’ora resta
+> disattivata finché openZEV non potrà importare i dati ufficiali e il conteggio non sarà
+> stato verificato. Il ripristino dei prezzi da un backup non abilita la
+> fatturazione né l’approvazione delle bozze. I prezzi medi di riferimento e le previsioni
+> non possono sostituire i prezzi al quarto d’ora.
 
 Se il gestore di rete e il produttore hanno concordato un prezzo, usi la tariffa convenuta. In
 assenza di accordo, dal 2027 si applica il prezzo di mercato al momento dell’immissione. Per gli
@@ -537,11 +540,10 @@ messaggio originale resta disponibile in **Dettagli tecnici**.
 - **BilledPriceChanged** indica che il gestore ha modificato un prezzo o un intervallo già usato
   per una fattura. openZEV conserva il dato originale. Verifichi la pubblicazione del gestore e
   le fatture interessate prima di correggerle o annullarle. Ripetere il recupero non risolve
-  l’incongruenza tra i giustificativi. Per una fonte **Prezzo di mercato di riferimento UFE** il
-  conflitto impedisce anche di acquisire i prezzi dei trimestri *appena pubblicati*. A ogni
-  recupero openZEV rilegge l’intera serie storica della Confederazione e, se rileva un conflitto,
-  interrompe tutta l’operazione. Per il trimestre rettificato annulli o corregga la fattura e
-  poi elimini i prezzi della fonte, senza attendere il prossimo aggiornamento automatico.
+  l’incongruenza tra i giustificativi. Anche se l’aggiornamento della fonte **Prezzo di mercato
+  di riferimento UFE** non riesce, openZEV può memorizzare i prezzi degli altri trimestri.
+  Verifichi la copertura e confronti il prezzo contestato con le fatture interessate.
+  openZEV protegge i prezzi originali finché sono associati a una fattura.
 - **PriceIntervalConflict** segnala che i dati sostitutivi si sovrappongono o sono incompleti.
   Recuperi l’intero periodo non ancora fatturato. Una sostituzione completa può cambiare la durata
   degli intervalli in un’unica operazione, preservando gli intervalli già fatturati. Se una

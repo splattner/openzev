@@ -9,20 +9,22 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
 from django.db.models import Exists, F, OuterRef, Q, Subquery, Window
 from django.db.models.functions import RowNumber, TruncDate
-from django.utils.timezone import localdate
+from django.utils.timezone import is_aware, now
 
 from allocation.read_model import community_allocation_readings
 from allocation.validity import business_tz, civil_date, is_active_during, period_start_dt, period_window
 from metering.coverage import ReadingDays, reading_days
 from metering.models import ReadingResolution
+from tariffs.dynamic import protocol
+from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.fetch import coverage_gaps
-from tariffs.dynamic.models import DynamicTariffSource
+from tariffs.dynamic.models import DynamicTariffSource, FetchStatus
 from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, Tariff, TariffCategory
 from tariffs.pricing import DynamicSeries, fixed_share_inputs, is_active, is_statutory_premium, quarter_bounds, quarterly_reference_price
 from zev.models import PARTY_NAME_FIELDS, MeteringPoint, MeteringPointAssignment, Participant
@@ -34,6 +36,11 @@ from .document_parties import draft_needs_regeneration
 from .payment_reference import payment_address_error
 from .models import Charge, EmailLog, Invoice, InvoiceItem, InvoiceReadingImpact, InvoiceStatus
 from .overlap import InvoiceOverlap, covering_invoice, load_overlaps, replacement_blockers, spans_cover
+from .workflow import market_approval_blocked, market_evidence
+
+# Zurich quarter start -> confirmed joint publication instant.
+# Only use dates announced at https://www.bfe.admin.ch/de/referenz-marktpreise.
+PUBLICATION_TARGETS: dict[date, datetime] = {}
 
 
 # Billing-period alignment
@@ -194,6 +201,10 @@ def _load_energy_tariffs(zev) -> list[Tariff]:
         Tariff.objects.filter(
             zev=zev,
             billing_mode__in=ENERGY_BILLING_MODES,
+        ).annotate(
+            primary_api_version=F("dynamic_source__api_version"),
+            primary_fetch_status=F("dynamic_source__last_fetch_status"),
+            reference_fetch_status=F("rmp_source__last_fetch_status"),
         ).prefetch_related("periods")
     )
 
@@ -252,26 +263,42 @@ def _quarterly_reference_missing_days(source_ids: set, start: date, end: date) -
 
 def _dynamic_price_issues(
     tariff: Tariff, day: date, dynamic_uncovered: dict, reference_missing: dict,
-    coarse_days: set[date], today: date,
+    coarse_days: set[date], as_of: datetime,
 ) -> set[str]:
     """Describe actionable gaps without assuming a failed fetch means BFE has not published."""
     missing_price = day in dynamic_uncovered.get(tariff.dynamic_source_id, ())
-    if not tariff.rmp_source_id:
+    if tariff.primary_api_version != DynamicApiVersion.BFE_MARKET_PRICE:
         return {"dynamic_price_gap"} if missing_price else set()
 
     issues = set()
-    if not tariff.feed_in_settlement_confirmed:
-        issues.add("premium_settlement_required")
-    if day in coarse_days:
-        issues.add("premium_reading_resolution")
+    if not protocol.BFE_MARKET_BILLING_RELEASED:
+        issues.add(protocol.BFE_BILLING_CODE)
+    if tariff.rmp_source_id:
+        if not tariff.feed_in_settlement_confirmed:
+            issues.add("premium_settlement_required")
+        if day in coarse_days:
+            issues.add("premium_reading_resolution")
     missing_reference = day in reference_missing.get(tariff.rmp_source_id, ())
-    if missing_price and missing_reference and today < quarter_bounds(day)[1]:
-        issues.add("bfe_publication_pending")
-    else:
-        if missing_price:
-            issues.add("dynamic_price_gap")
-        if missing_reference:
-            issues.add("quarterly_rmp_missing")
+
+    # Refresh status covers the entire source, possibly an older quarter.
+    price_failed = tariff.primary_fetch_status == FetchStatus.FAILED
+    reference_failed = tariff.reference_fetch_status == FetchStatus.FAILED
+    if missing_price and price_failed:
+        issues.add("bfe_market_import_failed")
+    if missing_reference and reference_failed:
+        issues.add("bfe_reference_import_failed")
+    if missing_price and missing_reference:
+        first, after = quarter_bounds(day)
+        target = PUBLICATION_TARGETS.get(first)
+        close = period_start_dt(after)
+        if as_of < close:
+            return issues | {"bfe_publication_pending"}
+        if target is not None and is_aware(target) and target >= close:
+            return issues | {"bfe_publication_pending" if as_of < target else "bfe_publication_overdue"}
+    if missing_price and not price_failed:
+        issues.add("dynamic_price_gap")
+    if missing_reference and not reference_failed:
+        issues.add("quarterly_rmp_missing")
     return issues
 
 
@@ -307,7 +334,7 @@ def _uncovered_tariff_days(
     issues: set[str] = set()
     missing_tariff = False
     coarse_days = coarse_days or set()
-    today = localdate(timezone=business_tz())
+    as_of = now()
     # Once per call, not per day: ``periods.all()`` clones a queryset each time.
     banded = {t.pk for t in tariffs if len(t.periods.all()) > 0}
     bases = [t for t in tariffs if t.is_feed_in_base()]
@@ -335,7 +362,7 @@ def _uncovered_tariff_days(
                     })
                     invalid = True
             if t.dynamic_source_id:
-                gaps = _dynamic_price_issues(t, day, dynamic_uncovered, reference_missing, coarse_days, today)
+                gaps = _dynamic_price_issues(t, day, dynamic_uncovered, reference_missing, coarse_days, as_of)
                 if gaps:
                     issues.update(gaps)
                     unpriced_dynamic.add(t.energy_type)
@@ -505,6 +532,7 @@ class BulkData:
     draft_charge_lines: dict = field(default_factory=dict)
     draft_payment_address_issues: dict[UUID, dict] = field(default_factory=dict)
     drafts_to_regenerate: set[UUID] = field(default_factory=set)
+    blocked_market_drafts: set[UUID] = field(default_factory=set)
 
 
 def newest_email_attempts(logs):
@@ -605,7 +633,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         Invoice.objects.filter(
             zev=zev, status=InvoiceStatus.DRAFT,
             period_start__lte=span_end, period_end__gte=span_start,
-        ).select_related("participant__party").defer("recipient", "notes")
+        ).annotate(has_market_evidence=market_evidence()).select_related("participant__party").defer("recipient", "notes")
     )
     # A draft carries the charges dated in its own period, which may reach past
     # the span, so the charges are read over the drafts' reach too.
@@ -663,6 +691,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         draft_charge_lines=draft_charge_lines,
         draft_payment_address_issues=address_issues,
         drafts_to_regenerate=regenerate,
+        blocked_market_drafts={draft.pk for draft in drafts if market_approval_blocked(draft)},
         impacts=impacts,
     )
 
@@ -841,6 +870,9 @@ def _bulk_invoice_steps(data: BulkData, period_start: date, period_end: date) ->
                   if row.id in data.draft_payment_address_issues]
         detail_data = {}
         detail = f"{draft} draft invoice(s) awaiting approval"
+        if any(row.id in data.blocked_market_drafts for row in invoice_map.values()):
+            detail_data["price_issues"] = [protocol.BFE_BILLING_CODE]
+            detail += f". {protocol.BFE_BILLING_MESSAGE}"
         if issues:
             detail_data["missing_payment_addresses"] = len(issues)
             # All invoices in this step have the same period-end issuer.

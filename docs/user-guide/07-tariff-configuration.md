@@ -415,8 +415,10 @@ guaranteed minimum.
 
 ### Feed-in with a statutory premium
 
-> **Preview.** Premium pricing will be available once openZEV can import
-> BFE’s 15-minute market prices and the settlement has been verified.
+> **Preview.** Billing with BFE quarter-hour prices remains disabled pending
+> the official import and settlement checks. Restored prices cannot unlock
+> billing or draft approval. Reference averages and forecasts cannot replace
+> the quarter-hour prices.
 
 Use the agreed tariff if the grid operator and producer have set a rate.
 The 2027 statutory fallback uses the market price at export. Existing
@@ -552,11 +554,9 @@ stays available under **Technical details**.
   retained for an invoice. The original remains stored. Check the operator's
   publication and affected invoices before correcting or cancelling invoices;
   retries cannot reconcile conflicting billing evidence.
-  On a **BFE reference price** source this also stops *newly published*
-  quarters from arriving, because every fetch re-reads the whole federal
-  history and the conflict fails the run as a whole. Resolve the revised
-  quarter — cancel or correct the affected invoice, then clear the source's
-  prices — rather than waiting for the next scheduled refresh.
+  A failed **BFE reference price** refresh can still store other quarters.
+  Check coverage and review the disputed price with the affected invoices.
+  openZEV protects the original prices while an invoice retains them.
 - **PriceIntervalConflict:** a replacement is overlapping or incomplete.
   Backfill the complete unbilled range. A complete replacement can change
   interval resolution atomically while preserving billed historical intervals.

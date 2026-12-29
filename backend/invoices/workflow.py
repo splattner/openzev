@@ -29,18 +29,21 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import F, Sum
+from django.db.models import Exists, F, OuterRef, Sum
 from django.utils import timezone
 
 from inbox import producers as inbox_producers
 from notifications import producers as notification_producers
+from tariffs.dynamic import protocol
+from tariffs.dynamic.adapters import DynamicApiVersion
 from zev import access
 from zev.locks import lock_participant_links
 from zev.models import VatMode
 
 from .job_recovery import pending_pdf
 from .models import (
-    BankTransaction, Credit, CreditApplication, CreditKind, Invoice, InvoicePdfStatus, InvoiceStatus, Payment,
+    BankTransaction, Credit, CreditApplication, CreditKind, Invoice, InvoiceDynamicSourceEvidence,
+    InvoicePdfStatus, InvoiceStatus, Payment,
 )
 from .rounding import rounding_difference, rounding_step
 
@@ -62,12 +65,34 @@ class InvoiceWorkflowError(Exception):
         self.user_message: str = message
 
 
-class InvoicePaymentError(InvoiceWorkflowError):
+class InvoiceApprovalError(InvoiceWorkflowError):
+    """A coded refusal reported for both single and batch approvals."""
+
+    def __init__(self, message: str, code: str, **params):
+        super().__init__(message)
+        self.details = {"code": code, **params}
+
+
+class InvoicePaymentError(InvoiceApprovalError):
     """Payment data that must be corrected before issuing an invoice."""
 
     def __init__(self, message: str, code: str = "invalid_payment_data", **params):
-        super().__init__(message)
-        self.details = {"code": code, **params}
+        super().__init__(message, code, **params)
+
+
+def market_evidence():
+    """Use the draft's frozen sources even if its tariff has since changed."""
+    return Exists(InvoiceDynamicSourceEvidence.objects.filter(
+        invoice_id=OuterRef("pk"), source__api_version=DynamicApiVersion.BFE_MARKET_PRICE,
+    ))
+
+
+def market_approval_blocked(invoice: Invoice) -> bool:
+    if protocol.BFE_MARKET_BILLING_RELEASED:
+        return False
+    if hasattr(invoice, "has_market_evidence"):
+        return invoice.has_market_evidence
+    return invoice.dynamic_evidence.filter(source__api_version=DynamicApiVersion.BFE_MARKET_PRICE).exists()
 
 
 def _lock_and_transition(
@@ -96,7 +121,7 @@ def _lock_and_transition(
     with transaction.atomic():
         rows = Invoice.objects.select_for_update(of=("self",))
         if to_status == InvoiceStatus.APPROVED:
-            rows = rows.select_related("zev", "participant__party")
+            rows = rows.select_related("zev", "participant__party").annotate(has_market_evidence=market_evidence())
         locked = rows.get(pk=invoice.pk)
         allowed = {allowed_from} if isinstance(allowed_from, str) else set(allowed_from)
         if locked.status not in allowed:
@@ -138,6 +163,8 @@ def approve_invoice(invoice: Invoice) -> dict:
     from .pdf import delete_stored_pdf, validate_issued_payment
 
     def approval_fields(locked):
+        if market_approval_blocked(locked):
+            raise InvoiceApprovalError(protocol.BFE_BILLING_MESSAGE, protocol.BFE_BILLING_CODE)
         fields = build_copy(locked)
         validate_issued_payment(locked, **fields)
         if locked.pdf_file:
@@ -730,7 +757,7 @@ def allowed_actions(invoice: Invoice, user) -> list[str]:
     has_credits, credited = _credited(invoice)
     due = amount_due(invoice)
     actions = []
-    if status == InvoiceStatus.DRAFT:
+    if status == InvoiceStatus.DRAFT and not market_approval_blocked(invoice):
         actions.append("approve")
     if status == InvoiceStatus.APPROVED:
         actions.append("mark_sent")

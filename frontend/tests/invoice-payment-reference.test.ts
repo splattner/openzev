@@ -6,6 +6,13 @@ const t = ((key: string, params?: Record<string, string>) => params
     ? [key, ...Object.values(params)].join(' ') : key) as TFunction
 
 describe('invoice payment references', () => {
+    it('explains a blocked BFE draft on single and batch approval', () => {
+        const data = { code: 'bfe_market_billing_unavailable' } as const
+        const message = invoiceErrorText(t, { isAxiosError: true, response: { data } }, 'fallback')
+        expect(message).toBe('pages.invoices.messages.bfeMarketBillingUnavailable')
+        expect(paymentErrorText(t, data)).toBe(message)
+    })
+
     it.each([
         ['001234567890123456789012345', '00 12345 67890 12345 67890 12345'],
         ['RF18539007547034', 'RF18 5390 0754 7034'],

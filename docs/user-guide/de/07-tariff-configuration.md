@@ -406,8 +406,10 @@ zusammen mit dem garantierten Minimum.
 
 ### Einspeisung mit gesetzlicher Prämie
 
-> **Vorschau.** Die Prämienbepreisung wird verfügbar sein, sobald openZEV die 15-Minuten-Marktpreise
-> des BFE importieren kann und die Abrechnung verifiziert wurde.
+> **Vorschau.** Die Abrechnung mit BFE-Viertelstundenpreisen bleibt bis zum
+> offiziellen Import und zur Prüfung der Abrechnung gesperrt. Auch nach einer
+> Wiederherstellung bleiben Abrechnung und Freigabe betroffener Entwürfe gesperrt.
+> Referenzmarktpreise und Prognosen können die Viertelstundenpreise nicht ersetzen.
 
 Verwenden Sie den vereinbarten Tarif, falls Netzbetreiber und Produzent einen Satz festgelegt haben.
 Die gesetzliche Rückfalllösung ab 2027 nutzt den Marktpreis zum Zeitpunkt der Einspeisung.
@@ -535,11 +537,11 @@ Details** verfügbar.
 - **BilledPriceChanged:** Ein Betreiber hat einen bereits für eine Rechnung gespeicherten Preis oder
   ein Intervall geändert. Das Original bleibt gespeichert. Prüfen Sie die Veröffentlichung des
   Betreibers und betroffene Rechnungen, bevor Sie Rechnungen korrigieren oder stornieren; erneute
-  Versuche können widersprüchliche Abrechnungsnachweise nicht auflösen. Bei einer **BFE-Referenzmarktpreis**-Quelle
-  verhindert dies auch das Eintreffen *neu veröffentlichter* Quartale, weil jeder Abruf die gesamte
-  Bundeshistorie neu liest und der Konflikt den gesamten Lauf scheitern lässt. Bereinigen Sie das
-  revidierte Quartal — stornieren oder korrigieren Sie die betroffene Rechnung und löschen dann die
-  Preise der Quelle —, statt auf die nächste geplante Aktualisierung zu warten.
+  Versuche können widersprüchliche Abrechnungsnachweise nicht auflösen.
+  Auch bei einem fehlgeschlagenen Abruf der **BFE-Referenzmarktpreise** kann
+  openZEV andere Quartale speichern. Prüfen Sie die Preisabdeckung und
+  vergleichen Sie den strittigen Preis mit den betroffenen Rechnungen.
+  Solange eine Rechnung die Preise als Nachweis benötigt, bleiben sie geschützt.
 - **PriceIntervalConflict:** Ein Ersatz überlappt oder ist unvollständig. Holen Sie den
   vollständigen noch nicht abgerechneten Bereich nach. Ein vollständiger Ersatz kann die
   Intervallauflösung atomar ändern und dabei abgerechnete historische Intervalle bewahren. Ein

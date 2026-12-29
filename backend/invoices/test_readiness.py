@@ -38,7 +38,7 @@ from invoices.test_helpers import make_participant, make_user, make_zev
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
-from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
+from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource, FetchStatus
 from tariffs.models import (
     BillingMode, EnergyType, FeedInPricingMode, FeedInRole, PeriodType, Tariff, TariffCategory, TariffPeriod,
 )
@@ -1435,6 +1435,7 @@ class PremiumTariffPricingCoverageTests(ReadinessTestCase):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(patch("tariffs.dynamic.protocol.BFE_MARKET_BILLING_RELEASED", True))
         self.market = DynamicTariffSource(
             label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
             api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=True,
@@ -1473,6 +1474,9 @@ class PremiumTariffPricingCoverageTests(ReadinessTestCase):
         )
 
         self.assertEqual(self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))["status"], "ok")
+        with patch("tariffs.dynamic.protocol.BFE_MARKET_BILLING_RELEASED", False):
+            step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+            self.assertEqual(step["detail_data"]["price_issues"], ["bfe_market_billing_unavailable"])
 
     def test_preexisting_percentage_overlap_flags_only_the_conflicting_day(self):
         _store_series(self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 4, 1, tzinfo=ZURICH))
@@ -1503,13 +1507,63 @@ class PremiumTariffPricingCoverageTests(ReadinessTestCase):
 
         self.assertEqual((step["status"], step["count"]), ("warn", 31))
 
-    @patch("invoices.readiness.localdate", return_value=date(2026, 8, 15))
+    @patch("invoices.readiness.now", return_value=datetime(2026, 8, 15, tzinfo=ZURICH))
     def test_open_quarter_waits_for_publication_but_ended_quarter_identifies_both_gaps(self, _today):
         self.market.points.all().delete()
         step = self._tariffs_step(date(2026, 7, 1), date(2026, 7, 31))
         self.assertEqual(step["detail_data"]["price_issues"], ["bfe_publication_pending"])
         step = self._tariffs_step(date(2026, 6, 1), date(2026, 6, 30))
         self.assertEqual(step["detail_data"]["price_issues"], ["dynamic_price_gap", "quarterly_rmp_missing"])
+
+    @patch.dict("invoices.readiness.PUBLICATION_TARGETS", {}, clear=True)
+    def test_unknown_target_has_no_grace_period_after_zurich_quarter_close(self):
+        period = date(2027, 1, 1), date(2027, 1, 31)
+        close = datetime(2027, 3, 31, 22, tzinfo=timezone.utc)
+        with patch("invoices.readiness.now", return_value=close - timedelta(microseconds=1)):
+            step = self._tariffs_step(*period)
+            self.assertEqual(step["detail_data"]["price_issues"], ["bfe_publication_pending"])
+        with patch("invoices.readiness.now", return_value=close):
+            for targets in ({}, {date(2027, 1, 1): datetime(2027, 4, 20, 12)}):
+                with patch.dict("invoices.readiness.PUBLICATION_TARGETS", targets):
+                    step = self._tariffs_step(*period)
+                    self.assertEqual(step["detail_data"]["price_issues"], ["dynamic_price_gap", "quarterly_rmp_missing"])
+
+    def test_announced_target_distinguishes_pending_and_overdue_without_clearing_the_warning(self):
+        # Synthetic publication target.
+        target = datetime(2027, 4, 20, 12, tzinfo=ZURICH)
+        with patch.dict("invoices.readiness.PUBLICATION_TARGETS", {date(2027, 1, 1): target}):
+            for instant, code in (
+                (target - timedelta(seconds=1), "bfe_publication_pending"),
+                (target, "bfe_publication_overdue"),
+            ):
+                with patch("invoices.readiness.now", return_value=instant.astimezone(timezone.utc)):
+                    step = self._tariffs_step(date(2027, 2, 1), date(2027, 2, 28))
+                    self.assertEqual((step["status"], step["count"]), ("warn", 28))
+                    self.assertEqual(step["detail_data"]["price_issues"], [code])
+            DynamicTariffSource.objects.filter(pk=self.reference.pk).update(last_fetch_status=FetchStatus.FAILED)
+            with patch("invoices.readiness.now", return_value=target):
+                step = self._tariffs_step(date(2027, 2, 1), date(2027, 2, 28))
+                self.assertEqual(step["detail_data"]["price_issues"], [
+                    "bfe_publication_overdue", "bfe_reference_import_failed",
+                ])
+
+    @patch("invoices.readiness.now", return_value=datetime(2027, 2, 1, tzinfo=ZURICH))
+    def test_pending_never_masks_failed_imports_or_a_single_missing_source(self, _now):
+        period = date(2027, 1, 1), date(2027, 1, 31)
+        DynamicTariffSource.objects.filter(pk=self.market.pk).update(last_fetch_status=FetchStatus.FAILED)
+        step = self._tariffs_step(*period)
+        self.assertEqual(step["detail_data"]["price_issues"], ["bfe_market_import_failed", "bfe_publication_pending"])
+        DynamicTariffSource.objects.filter(pk=self.reference.pk).update(last_fetch_status=FetchStatus.FAILED)
+        step = self._tariffs_step(*period)
+        self.assertEqual(step["detail_data"]["price_issues"], [
+            "bfe_market_import_failed", "bfe_publication_pending", "bfe_reference_import_failed",
+        ])
+        _store_series(self.reference, datetime(2027, 1, 1, tzinfo=ZURICH), datetime(2027, 4, 1, tzinfo=ZURICH))
+        self.assertEqual(self._tariffs_step(*period)["detail_data"]["price_issues"], ["bfe_market_import_failed"])
+        DynamicTariffSource.objects.filter(pk=self.market.pk).update(last_fetch_status=FetchStatus.OK)
+        self.assertEqual(self._tariffs_step(*period)["detail_data"]["price_issues"], ["dynamic_price_gap"])
+        _store_series(self.market, datetime(2027, 1, 1, tzinfo=ZURICH), datetime(2027, 4, 1, tzinfo=ZURICH))
+        self.assertEqual(self._tariffs_step(*period)["status"], "ok")
 
     def test_unconfirmed_settlement_and_missing_reference_are_both_reported(self):
         Tariff.objects.filter(zev=self.zev).update(feed_in_settlement_confirmed=False)

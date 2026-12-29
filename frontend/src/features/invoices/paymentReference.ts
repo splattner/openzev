@@ -1,15 +1,16 @@
 import type { TFunction } from 'i18next'
 import { apiErrorPayload, formatApiError } from '../../lib/api/errors'
-import type { InvoicePaymentError } from '../../types/api'
+import type { InvoiceApprovalError } from '../../types/api'
 
 export function groupedReference(reference: string): string {
     if (reference.startsWith('RF')) return reference.replace(/(.{4})(?=.)/g, '$1 ')
     return reference.replace(/(\d)(?=(\d{5})+$)/g, '$1 ')
 }
 
-export function paymentErrorText(t: TFunction, error?: Partial<InvoicePaymentError> | null): string | undefined {
+export function paymentErrorText(t: TFunction, error?: Partial<InvoiceApprovalError> | null): string | undefined {
     const key = 'pages.invoices.paymentError'
     switch (error?.code) {
+        case 'bfe_market_billing_unavailable': return t('pages.invoices.messages.bfeMarketBillingUnavailable')
         case 'payment_address': {
             if (!error.role || !error.field) return t(`${key}.invalid`)
             const role = t(`${key}.${error.role}`)

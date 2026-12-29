@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
-from tariffs.dynamic.models import DynamicTariffSource
+from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
 from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, FeedInRole, Tariff, TariffCategory
 from testing import factories
 
@@ -28,6 +28,18 @@ def make_premium_sources():
     # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
     DynamicTariffSource.objects.bulk_create([market])
     return market, reference_source()
+
+
+def seed_market_display(market, *periods):
+    """Compressed, sometimes incomplete display fixtures bypass the quarter importer."""
+    assert market.api_version == DynamicApiVersion.BFE_MARKET_PRICE
+    DynamicPricePoint.objects.bulk_create([
+        DynamicPricePoint(source=market, valid_from=start, valid_to=end, price_chf_per_kwh=Decimal(price))
+        for (start, end), price in periods
+    ])
+    DynamicTariffSource.objects.filter(pk=market.pk).update(
+        covers_from=min(bounds[0] for bounds, _ in periods), covers_to=max(bounds[1] for bounds, _ in periods),
+    )
 
 
 def feed_in_tariff(market, reference, *, premium=True, **fields) -> Tariff:

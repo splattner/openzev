@@ -92,6 +92,7 @@ export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date
             if (step.status !== 'todo') return null
             const parts = [d('approvedTodo', { count: step.count })]
             const data = step.detail_data
+            for (const issue of data?.price_issues ?? []) parts.push(d(`priceIssues.${issue}`))
             if (data?.missing_payment_addresses) {
                 parts.push(d('missingPaymentAddresses', { count: data.missing_payment_addresses }))
                 if (data.missing_issuer_address === null) parts.push(d('assignPaymentIssuer'))

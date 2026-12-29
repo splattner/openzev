@@ -15,6 +15,7 @@ from .protocol import (
     discover_components,
     parse_tariff_response,
     possible_components,
+    require_available_protocol,
 )
 from .vse_v1 import DynamicTariffResponseError
 
@@ -56,6 +57,7 @@ def _read_version(payload: object, requested_version: str | None) -> tuple[str, 
 def discover_endpoint(url: str, *, api_version: str | None = None) -> EndpointDiscovery:
     """Fetch the unfiltered endpoint and list billable component/product pairs."""
 
+    require_available_protocol(api_version)
     payload, _digest = fetch_tariff_document(url)
     version, version_detected = _read_version(payload, api_version)
     components = discover_components(payload, version)

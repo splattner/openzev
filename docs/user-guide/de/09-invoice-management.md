@@ -48,10 +48,15 @@ Für die
 listet die Karte die gefundenen Probleme auf. Brauchen sowohl Messwerte als auch Preise
 Aufmerksamkeit, öffnet die Schaltfläche zuerst den Messwertimport.
 
-- BFE-Preise werden nach Quartalsende erwartet. Ein abgeschlossener Abrechnungsmonat kann zu einem
-  noch offenen Quartal gehören.
-- Fehlen Preise, prüfen Sie, ob das BFE sie veröffentlicht hat. Falls ja, aktualisieren Sie die
-  betroffene Quelle.
+- Ein abgeschlossener Monat kann zu einem offenen Quartal gehören. Fehlen Preise, ist die
+  Abrechnung der betroffenen Einspeisung gesperrt.
+- Fehlen beide Preise, prüfen Sie nach Quartalsende die [Veröffentlichung des BFE](https://www.bfe.admin.ch/de/referenz-marktpreise).
+  Ist der angekündigte Termin verstrichen, prüfen Sie, ob eine Verzögerung vorliegt.
+  Ohne bestätigten Termin führt openZEV ab Quartalsende beide fehlenden Preise auf.
+- Fehlt ein Preis oder ist ein Import fehlgeschlagen, lassen Sie die betroffene Quelle von der
+  Administration prüfen. Der letzte Fehler kann ein früheres Quartal betreffen. Gespeicherte Preise bleiben verfügbar.
+- Solange die Abrechnung mit BFE-Viertelstundenpreisen gesperrt ist, können Sie betroffene
+  Rechnungen weder erstellen noch freigeben.
 - Sind Messwerte zu grob, öffnen Sie **Messwerte importieren** und beschaffen die originalen
   15-Minuten-Werte für Verbrauch und Produktion im gesamten ZEV — einschliesslich Zählern ohne
   Zuweisung. Das Aufteilen stündlicher Werte kann tatsächliche Viertelstunden-Einspeisungen nicht
