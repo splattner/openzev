@@ -529,6 +529,8 @@ method based on how they sign in.
    Changing your own password from the Django admin menu keeps that admin session open.
    Both the menu action and `changepassword` end openZEV sessions and retire participant
    sign-in links. They keep the original login restrictions and any required password change.
+   `changepassword` keeps the original deadline. If the temporary password has
+   expired, verify the account holder’s identity and use `recover_password`.
 4. **Locked out by two-factor:** see [Locked out?](#locked-out)
 
 ## Next Steps

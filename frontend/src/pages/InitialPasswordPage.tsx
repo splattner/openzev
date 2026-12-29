@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import type { useLinkExchange } from '../lib/linkVisit'
 import { useAuth } from '../lib/auth'
 import { setInitialPassword } from '../lib/api/auth'
+import { queryKeys } from '../lib/api/queryKeys'
 import { NewPasswordFields, usePasswordForm } from '../components/NewPasswordFields'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { focusOnMount } from '../lib/useRouteFocus'
@@ -13,7 +15,8 @@ import { Notice } from '../components/Notice'
 export function InitialPasswordPage({ signup = false, exchange }: { signup?: boolean; exchange?: ReturnType<typeof useLinkExchange> }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const { user, refreshUser, logout } = useAuth()
+    const { user, refreshUser, logout, isCurrentSession } = useAuth()
+    const queryClient = useQueryClient()
     const { errors, read, showFailure } = usePasswordForm()
     const [saving, setSaving] = useState(false)
     const [saved, setSaved] = useState(false)
@@ -21,7 +24,7 @@ export function InitialPasswordPage({ signup = false, exchange }: { signup?: boo
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (saving) return
+        if (saving || !isCurrentSession()) return
         const form = event.currentTarget
         const credentials = saved ? undefined : read(form)
         if (!saved && !credentials) return
@@ -29,20 +32,23 @@ export function InitialPasswordPage({ signup = false, exchange }: { signup?: boo
         errors.reset()
         try {
             const save = async (isCurrent: () => boolean) => {
+                if (!isCurrentSession()) return
                 if (credentials) {
                     await setInitialPassword(credentials.password)
+                    if (!isCurrent() || !isCurrentSession()) return
                     setSaved(true)
                     form.reset()
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.auth.mfa() })
                 }
-                if (!isCurrent()) return
-                await refreshUser({ isCurrent })
-                if (!isCurrent()) return
+                if (!isCurrent() || !isCurrentSession()) return
+                const account = await refreshUser({ isCurrent })
+                if (!isCurrent() || !isCurrentSession() || account.id !== user?.id) return
                 navigate(signup ? '/?setup=zev' : '/', { replace: true, state: signup ? { signup } : null })
             }
             if (exchange) await exchange(save)
             else await save(() => true)
         } catch (err) {
-            showFailure(err)
+            if (isCurrentSession()) showFailure(err)
         } finally {
             setSaving(false)
         }

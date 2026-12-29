@@ -698,9 +698,12 @@ reset in §5.6d, then sign in. A failed issuance leaves `last_login` unchanged.
 When a cleaned `VerifyEmailPage` is reopened without a token, a signed-in
 user with no usable password or a required change can continue at `/account`.
 Other missing or blank links show `auth.verify.missingToken` and offer sign-in
-and password reset. Verification runs once per visit, including under React
+and password reset. Verification waits for the initial account lookup and runs once per visit, including under React
 Strict Mode. A challenge opens `MfaChallengeForm` before any session refresh.
 A completed sign-in clears the previous query cache and loads the new identity.
+If that read fails, offer Retry, email recovery
+through `/forgot-password` with the verified address, and Sign in. Retry only
+reloads the profile. It never replays the link or second factor.
 Accounts already set up go to `/`. Otherwise the password form supplies the account
 email for username autofill and marks both password fields as `new-password`.
 Signup shows two numbered steps, password and community setup. Each step
@@ -776,11 +779,10 @@ Low-level ORM writes and the development-only demo seed remain trusted code.
   focus the first invalid field. Preserve values when refusing multiline paste
   or drop, and ignore transfers while saving. Allow paste and autofill with
   `new-password` for both copies and `current-password` for the old value.
-  The account form resets on account change and invalidates `queryKeys.auth.mfa()`
-  on success. Verification waits for boot and checks the refreshed account
-  before submitting. If the first profile read fails after activation, offer
-  email recovery through the verified address. On success invalidate MFA
-  methods. Email changes read the current password from the submitted form.
+  Account and initial password forms reset on account change, check the
+  current session before submitting and invalidate `queryKeys.auth.mfa()`
+  after saving. Initial setup checks the refreshed account ID before
+  continuing. Email changes read the current password from the submitted form.
   [Password errors](2026-12-api-error-codes.md#password-validation) are localized.
 
 **Deployment and rollback.** No schema, data, worker or network migration.
@@ -997,7 +999,10 @@ through `sync_to_async`, including its conditional hash upgrade. The command rec
 source in the recovery transaction; audit failure rolls back credentials and
 session/link/code retirement. The openZEV `changepassword [username]` command
 also revokes sessions and links, preserving both origin and pending-change
-flags and recording `password.change`. The accounts app precedes Django auth for
+flags and recording `password.change`. It keeps the original temporary password
+deadline. Before prompting and again under the account lock, refuse an expired
+temporary password and direct the operator to `recover_password`. Refusal
+changes no credentials, sessions or links. The accounts app precedes Django auth for
 command resolution. Both commands take one matching pair per invocation.
 Django admin's `IndependentPasswordChangeForm` uses the same recovery service, including
 password disabling; Django admin records its normal change log. `commit=False` only
@@ -2745,7 +2750,7 @@ functions and count each parametrized case separately.
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
 | `test_last_login.py` | 4 | 8 | `last_login` tracking for successful, failed and pending sign-ins. Refresh, password writes and impersonation preserve the stamp and add no `auth.login` event |
 | `test_initial_password.py` | 2 | 17 | Staff creation, password whitespace, legacy reuse, pending session and key restrictions, self-state, migration, deadline, reuse, MFA, independent sign-in, participant retirement, invitations and revocation |
-| `test_password_policy.py` | 2 | 21 | Length, composition, local screening, snapshot checks, temporary reuse, exact input, registration, pending activation, admin routes, scripted and interactive bootstrap, change, email confirmation and reset, locked recovery, concurrent staff password changes, operator commands and generator retry |
+| `test_password_policy.py` | 2 | 22 | Length, composition, local screening, snapshot checks, temporary reuse, exact input, registration, pending activation, admin routes, scripted and interactive bootstrap, change, email confirmation and reset, locked recovery, concurrent staff password changes, operator commands, expired temporary credentials and generator retry |
 | `test_password_writes.py` | 1 | 4 | Stale profile saves, intentional usable/unusable writes, synchronous/asynchronous hash upgrades and concurrent password replacement |
 | `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
 | `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password meets the prospective account policy and cannot be reused after issuance, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
@@ -2907,8 +2912,11 @@ prior readings for that community, including rows outside the new seed window.
   change, setup, link recovery and expiry.
 - `frontend/tests/verify-email-self-setup.test.ts` covers Unicode length and exact
   confirmation on verification and emailed reset, incomplete links, one
-  verification request under Strict Mode, profile retries, MFA challenge and delayed enrolment status, signup progress and focus, invitation
+  verification request under Strict Mode, delayed boot, profile retries, email
+  recovery after verification or MFA, delayed enrolment status, signup progress and focus, invitation
   navigation, and populated or blank bank fields in `createSelfSetupZev`.
+- `frontend/screenshots/initial-password.spec.ts` follows a failed profile read
+  through email reset, fresh sign-in and creation of the first ZEV with a mocked API.
 
 ---
 

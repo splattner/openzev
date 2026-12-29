@@ -12,17 +12,21 @@ from .models import User
 from .session_revocation import revoke_sessions
 
 
-def validate_recovery_target(user: User) -> None:
+def validate_recovery_target(user: User, *, independent: bool = True) -> None:
     # The signup/invitation records also establish which activation flow can
     # be reissued. Do not delete them or issue credentials ahead of activation.
     if not user.is_active and user.email_verification_tokens.filter(consumed_at__isnull=True).exists():
         raise ValidationError("The account holder must activate the account before you can reset the password.")
+    if not independent and user.temporary_password_expired:
+        raise ValidationError(
+            "The temporary password has expired. Verify the account holder's identity and use recover_password."
+        )
 
 
 @transaction.atomic
 def recover_password(user: User, password: str | None, *, independent: bool = True) -> User:
     user = User.objects.locked().get(pk=user.pk)
-    validate_recovery_target(user)
+    validate_recovery_target(user, independent=independent)
     if password is not None:
         validate_password(password, user=user)
     user.set_password(password)

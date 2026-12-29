@@ -576,6 +576,8 @@ accede.
    amministrazione Django, la sessione di amministrazione corrente resta aperta. Sia questa azione
    sia `changepassword` chiudono le sessioni di openZEV e revocano i link di accesso dei partecipanti.
    Le restrizioni di accesso e gli eventuali obblighi di modifica della password restano in vigore.
+   `changepassword` mantiene la scadenza originale. Se la password temporanea è scaduta,
+   verifichi l’identità del titolare dell’account e usi `recover_password`.
 5. **Problemi con il secondo fattore.** Si veda [Accesso bloccato?](#accesso-bloccato)
 
 ## Passi successivi

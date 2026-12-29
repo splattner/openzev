@@ -26,7 +26,7 @@ class Command(BaseCommand):
             raise CommandError("Unknown username.") from None
         # Avoid prompting for an unusable replacement. Recheck under lock on save.
         try:
-            validate_recovery_target(user)
+            validate_recovery_target(user, independent=self.independent)
         except ValidationError as exc:
             raise CommandError(" ".join(exc.messages)) from exc
         password = getpass(f"New password for {user.username}: ")

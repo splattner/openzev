@@ -13,10 +13,11 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import CommandError, call_command
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import path
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
-from testing.helpers import authenticate, make_user
+from testing.helpers import authenticate, delivered_token, make_user
 
 from . import password_reset
 from .admin import IndependentPasswordChangeForm
@@ -127,7 +128,7 @@ class PasswordPolicyTests(TestCase):
         self.assertEqual(response.status_code, 201)
         user = User.objects.get(email=email)
         self.assertFalse(user.has_usable_password())
-        token = user.email_verification_tokens.get().token
+        token = delivered_token(user.email_verification_tokens.get())
         self.assertEqual(self.post("verify-email/", token=token).status_code, 200)
         for value in (SHORT, CONTEXT, email, 609831724057492, PASSPHRASE + "\r", "valley\n" + PASSPHRASE):
             response = self.post("me/set-initial-password/", new_password=value)
@@ -309,6 +310,29 @@ class PasswordPolicyTests(TestCase):
         self.assertEqual(user.session_version, 1)
         self.assertTrue(user.password_from_participant_link)
         self.assertTrue(user.must_change_password)
+
+    def test_changepassword_refuses_expired_temporary_password_before_prompt_and_under_lock(self):
+        user = User.objects.create_user(username="expired", password="temporary phrase", must_change_password=True)
+        original = user.password
+        # Only the locked account has the expired deadline, not the caller's snapshot.
+        User.objects.filter(pk=user.pk).update(temporary_password_expires_at=timezone.now())
+        with self.assertRaisesMessage(ValidationError, "recover_password"):
+            recover_password(user, PASSPHRASE, independent=False)
+        with patch("accounts.management.commands.recover_password.getpass") as prompt, \
+                self.assertRaisesMessage(CommandError, "recover_password"):
+            call_command("changepassword", user.username, stdout=io.StringIO())
+        prompt.assert_not_called()
+        user.refresh_from_db()
+        self.assertEqual(user.password, original)
+        self.assertTrue(user.temporary_password_expired)
+        self.assertEqual(user.session_version, 0)
+        with patch("accounts.management.commands.recover_password.getpass", return_value=PASSPHRASE):
+            call_command("recover_password", user.username, stdout=io.StringIO())
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(PASSPHRASE))
+        self.assertFalse(user.must_change_password)
+        self.assertIsNone(user.temporary_password_expires_at)
+        self.assertEqual(user.session_version, 1)
 
     def test_email_change_requires_the_exact_current_password(self):
         user = make_user("current_policy", password=PASSPHRASE)

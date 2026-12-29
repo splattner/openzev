@@ -275,7 +275,7 @@ class PasswordResetConfirmTests(PasswordResetBase):
         for password in ("Str0ng-pass-\x00-xyz", "Str0ng-pass-\ud800-xyz"):
             response = self.confirm(token, password)
             self.assertEqual(response.status_code, 400)
-            self.assertIn("not allowed", response.data["detail"])
+            self.assertEqual(response.data["code"], "password_invalid")
         self.assertEqual(self.confirm(token).status_code, 200)
 
     def test_a_missing_password_is_refused(self):

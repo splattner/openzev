@@ -539,6 +539,8 @@ früher schon angemeldet hat. Wählen Sie bei aktiven Konten die passende Wieder
    Django-Admin-Menü ändern, bleibt die aktuelle Admin-Sitzung offen. Diese Aktion und
    `changepassword` beenden die openZEV-Sitzungen und widerrufen Anmeldelinks für Teilnehmer.
    Die bisherigen Anmeldebeschränkungen und eine allfällige Pflicht zur Passwortänderung bleiben bestehen.
+   `changepassword` verlängert die Gültigkeitsdauer nicht. Ist das temporäre Passwort
+   abgelaufen, prüfen Sie die Identität der Person und verwenden Sie `recover_password`.
 5. **Durch Zwei-Faktor ausgesperrt:** siehe [Ausgesperrt?](#ausgesperrt)
 
 ## Nächste Schritte

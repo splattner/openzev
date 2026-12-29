@@ -40,9 +40,8 @@ export function VerifyEmailPage() {
         try {
             const profile = await completeLinkSignIn()
             if (current() && profile) continueSignIn(profile)
-        } catch (err) {
-            setErrorMsg(formatApiError(err))
-            setStep('retry')
+        } catch {
+            if (current()) setStep('retry')
         }
     }, [continueSignIn, completeLinkSignIn])
 
@@ -109,16 +108,23 @@ export function VerifyEmailPage() {
         return (
             <main className="center-screen">
                 <div className="card verify-card">
-                    <h1>{t(step === 'retry' ? 'auth.verify.profileFailed' : 'auth.verify.errorTitle')}</h1>
-                    <Notice tone="error">{errorMsg}</Notice>
-                    {step === 'retry' && <button className="button button-primary" onClick={() => {
-                        setStep('verifying')
-                        void exchange(loadProfile)
-                    }}>{t('common.retry')}</button>}
-                    <Link to="/login" className="button button-outline">
+                    <h1 ref={focusOnMount} tabIndex={-1}>
+                        {t(step === 'retry' ? 'auth.verify.profileFailed' : 'auth.verify.errorTitle')}
+                    </h1>
+                    {step === 'retry' ? <>
+                        <Notice tone="warning">{t('auth.verify.recoverPassword')}</Notice>
+                        <button className="button button-primary" onClick={() => {
+                            setStep('verifying')
+                            void exchange(loadProfile)
+                        }}>{t('common.retry')}</button>
+                        <Link to="/forgot-password" replace className="button button-outline">
+                            {t('auth.forgot.title')}
+                        </Link>
+                    </> : <Notice tone="error">{errorMsg}</Notice>}
+                    <Link to="/login" replace className={step === 'retry' ? 'button button-ghost' : 'button button-outline'}>
                         {t('auth.submit')}
                     </Link>
-                    <Link className="text-link" to="/forgot-password">{t('auth.forgot.link')}</Link>
+                    {step === 'error' && <Link className="text-link" to="/forgot-password">{t('auth.forgot.link')}</Link>}
                 </div>
             </main>
         )
@@ -128,7 +134,7 @@ export function VerifyEmailPage() {
         return (
             <main className="center-screen">
                 <MfaChallengeForm className="card verify-card" challenge={challenge}
-                    prompt={t('pages.magicSignIn.mfaPrompt')} onAuthenticated={continueSignIn}>
+                    prompt={t('pages.magicSignIn.mfaPrompt')} onVerified={loadProfile}>
                     <h1 ref={focusOnMount} tabIndex={-1}>{t('auth.mfa.title')}</h1>
                 </MfaChallengeForm>
             </main>
@@ -136,7 +142,7 @@ export function VerifyEmailPage() {
     }
 
     if (step === 'set-password') {
-        return <InitialPasswordPage exchange={exchange} signup={purpose === 'signup'} />
+        return <InitialPasswordPage key={user?.id} exchange={exchange} signup={purpose === 'signup'} />
     }
 
     return null
