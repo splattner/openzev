@@ -24,7 +24,9 @@ export function isSelectable(candidate: VseTariffCandidate): boolean {
  */
 export function recommendedKeys(candidates: VseTariffCandidate[]): Set<string> {
     return new Set(
-        candidates.filter((candidate) => candidate.recommended && isSelectable(candidate)).map((c) => c.key),
+        candidates.filter((candidate) =>
+            candidate.billing_mode !== 'demand' && candidate.recommended && isSelectable(candidate),
+        ).map((c) => c.key),
     )
 }
 

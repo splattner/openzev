@@ -206,6 +206,12 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
     dynamic_price_summary = serializers.SerializerMethodField()
     percentage_base_summary = serializers.SerializerMethodField()
     fixed_share_summary = serializers.SerializerMethodField()
+    confirmed_months = serializers.SerializerMethodField()
+    demand_rate_locked = serializers.BooleanField(read_only=True)
+
+    def get_confirmed_months(self, obj) -> list[str]:
+        return sorted(key for key, row in obj.demand_months.items() if row.get("digest"))
+
     # A tariff may start without bands. Readiness flags missing coverage.
     initial_percentage = serializers.DecimalField(
         max_digits=5, decimal_places=2, min_value=0, write_only=True, required=False,
@@ -367,6 +373,11 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
             attrs["fixed_price_chf"] = None
             attrs["minimum_price_chf_per_kwh"] = None
 
+        elif billing_mode == BillingMode.DEMAND:
+            if self.initial_data.get("periods") or "demand_months" in self.initial_data or "published_power" in self.initial_data:
+                raise serializers.ValidationError({"billing_mode": error_detail(
+                    "Use the monthly demand confirmation.", "demand_mode",
+                )})
         elif billing_mode == BillingMode.FIXED_SHARE:
             if self.initial_data.get("periods"):
                 raise serializers.ValidationError({"periods": error_detail(
@@ -436,7 +447,7 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
 
     class Meta:
         model = Tariff
-        fields = "__all__"
+        exclude = ["demand_months", "published_power"]
         extra_kwargs = {
             "feed_in_settlement_confirmed": {
                 "help_text": Tariff._meta.get_field("feed_in_settlement_confirmed").help_text
@@ -548,6 +559,8 @@ class VseTariffCandidateSerializer(serializers.Serializer):
     billing_mode_options = serializers.ListField(child=serializers.CharField())
     energy_type = serializers.CharField(allow_null=True)
     fixed_price_chf = serializers.DecimalField(max_digits=10, decimal_places=2, allow_null=True)
+    price_chf_per_kw = serializers.DecimalField(max_digits=10, decimal_places=5, allow_null=True, required=False)
+    published_power = serializers.JSONField(required=False)
     valid_from = serializers.DateField()
     valid_to = serializers.DateField(allow_null=True)
     notes = serializers.CharField(allow_blank=True)

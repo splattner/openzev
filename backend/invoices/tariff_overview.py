@@ -259,6 +259,11 @@ def _build_tariff_row(
             # A tariff with no bands has nothing to print — skip it rather
             # than emit a header with an empty table underneath.
             return None
+    elif tariff.billing_mode == BillingMode.DEMAND:
+        price_rows = [{
+            "label": "", "recurrence": "", "amount": format(tariff.price_chf_per_kw.normalize(), "f"),
+            "unit": "CHF/kW/M", "footnote": None,
+        }]
     elif tariff.billing_mode == BillingMode.FIXED_SHARE:
         label, note, amount = fixed_share_row(tariff, summaries.fixed_shares[tariff.pk], date_pattern)
         footnote = None

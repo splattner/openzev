@@ -279,13 +279,40 @@ Erneutes Importieren ist der normale jährliche Ablauf und lässt sich gefahrlos
   schlägt zwar erneut den Standard vor, der Import gleicht ihn aber mit Ihrer früheren Entscheidung
   ab, statt die Zeile abzulehnen.
 
+### Monatliche Netzleistung
+
+Wählen Sie beim Import den **Leistungspreis** selbst oder erfassen Sie bei den
+Netzentgelten die monatliche Netzleistung. Öffnen Sie für jeden abgeschlossenen
+Schweizer Kalendermonat **Monatsleistung prüfen**. Massgebend sind die Bedingungen
+und die Nettorechnung des Netzbetreibers. Bei CHF 7/kW, einer Spitze von 18 kW
+und einem Minimum von 30 kW entstehen CHF 210.
+
+Verwenden Sie die gemessene Spitze des Netzbetreibers oder eine vollständige CSV
+des Bezugs am physischen oder virtuellen Anschluss. Geben Sie den Intervallbeginn
+mit Zeitversatz an, auch für beide Herbststunden. Beispiel nach der Kopfzeile
+`C1,2026-01-01T00:00+01:00,1.25,measured`. Verwenden Sie `substitute` nur für
+freigegebene Ersatzwerte. Bewahren Sie den Export auf. Die Summe der internen
+Zähler eignet sich nicht als Ersatz.
+
+Ein Monatspreis kann eine Jahresspitze, Zeitfenster oder einen Freibetrag
+enthalten. Lassen Sie diese Produkte abgewählt. Die Verwaltung bestätigt
+die Verteilung nach Netzbezug nur, wenn kein anderer Tarif diese Kosten
+enthält. Fragen Sie bei Rundungsdifferenzen nach den genauen Messwerten.
+
+Prüfen Sie nach Korrekturen den ganzen Monat, auch für ausgezogene Personen.
+Stornieren Sie betroffene offene Rechnungen oder schreiben Sie bezahlte
+vollständig gut. Prüfen Sie die Vorschau erneut, bestätigen Sie den Monat
+und erstellen Sie betroffene Entwürfe neu. Bestätigen Sie nach einem
+Transfer jeden Monat mit derselben Anschluss-ID erneut. Eine geänderte
+Rechnungsreferenz allein lässt ausgestellte Rechnungen unverändert.
+Erstellen Sie Entwürfe mit den alten Angaben neu.
+
 ### Was nicht importiert wird
 
 Folgendes wird in der Vorschau gemeldet statt stillschweigend übersprungen — eine nicht
 importierbare Zeile nennt immer den Grund:
 
-- **Leistungspreise** (CHF/kW) — openZEV rechnet keine Leistung ab, und es werden keine
-  Leistungsdaten gemessen.
+- In der Datei als jährlich, kapazitätsbezogen, saisonal oder zeitlich eingeschränkt ausgewiesene Leistungspreise.
 - **Blindenergiegebühren** (CHF/kVarh).
 - **Rückerstattungen der Netznutzung für Speicher.**
 - Ein **dynamischer Tarif ohne abrufbare URL** oder ein Bestandteil ohne abrechenbaren Energiewert

@@ -9,7 +9,8 @@ import { formatChf } from './numbers'
 export const importNoticeParameters: Record<string, string[]> = {
   price_rounded: ['value', 'rounded'], months_missing: ['count'],
   hours_missing: ['months'], bands_assigned: ['high', 'low', 'months'], name_shortened: [],
-  demand_omitted: [], reactive_omitted: [], storage_omitted: [], storage_unreadable: [],
+  demand_overlap: [], demand_pending: [], demand_unsupported: [], demand_restore: ['name'],
+  reactive_omitted: [], storage_omitted: [], storage_unreadable: [],
   components_included: ['tariff_type', 'components'],
   components_included_v2: ['tariff_type', 'components', 'extra_components'],
   components_included_exact: ['tariff_type', 'components', 'version'],

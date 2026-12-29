@@ -94,6 +94,8 @@ def _candidate_payload(planned: PlannedCandidate) -> dict:
         "billing_mode_options": list(candidate.billing_mode_options),
         "energy_type": candidate.energy_type,
         "fixed_price_chf": candidate.fixed_price_chf,
+        "price_chf_per_kw": candidate.price_chf_per_kw,
+        "published_power": candidate.published_power,
         "valid_from": candidate.valid_from,
         "valid_to": candidate.valid_to,
         "notes": candidate.notes,

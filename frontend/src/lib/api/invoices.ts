@@ -213,6 +213,11 @@ export async function approveInvoice(invoiceId: string): Promise<Invoice> {
   return data
 }
 
+export async function cancelInvoice(invoiceId: string): Promise<Invoice> {
+  const { data } = await api.post<Invoice>(`/invoices/invoices/${invoiceId}/cancel/`)
+  return data
+}
+
 export async function markInvoiceSent(invoiceId: string): Promise<Invoice> {
   const { data } = await api.post<Invoice>(`/invoices/invoices/${invoiceId}/mark-sent/`)
   return data

@@ -84,6 +84,7 @@ This directory captures key architectural decisions for openZEV.
 - [0081: Keep LEG deliveries as scoped blocks and approve months by input digest](0081-leg-quantity-pilot-storage-and-approval.md) (proposed)
 - [0082: Keep the installation statistics preview local](0082-local-installation-statistics-preview.md) (proposed)
 - [0083: Invitation-only, opt-in installation reporting to a maintainer-run collector](0083-installation-reporting-pilot.md)
+- [0084: Reconcile connection demand once per Swiss month](0084-verified-demand.md) (proposed)
 
 ## Conventions
 

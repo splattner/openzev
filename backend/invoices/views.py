@@ -22,9 +22,10 @@ from allocation.errors import AllocationError
 from zev.models import Zev, Participant
 from zev import access
 from zev.scoping import ZevScopedQuerySetMixin, assert_zev_not_disabled
+from .demand import lock_demand_inputs
 from .job_recovery import pending_pdf, queued_deadline
 from .models import (
-    Credit, CreditApplication, CreditStatus, EmailLog, Invoice, InvoiceGenerationRun, InvoicePdfStatus,
+    Credit, CreditApplication, CreditStatus, EmailLog, Invoice, InvoiceGenerationRun, InvoiceItem, InvoicePdfStatus,
     InvoiceReadingImpact, InvoiceStatus, Payment,
 )
 from .serializers import (
@@ -218,7 +219,8 @@ class InvoiceViewSet(
             queryset = queryset.prefetch_related(
                 # Credits carry their ZEV for their own allowed_actions (one joined query).
                 Prefetch("credits", queryset=Credit.objects.select_related("zev")),
-                "items", "email_logs", "payments", "credits__applications__invoice",
+                Prefetch("items", queryset=InvoiceItem.objects.defer("demand_evidence")),
+                "email_logs", "payments", "credits__applications__invoice",
                 "credit_applications__credit__source_invoice",
                 Prefetch(
                     "reading_impacts", to_attr="open_reading_impacts",
@@ -1062,12 +1064,23 @@ class InvoiceViewSet(
         if error:
             return error
 
+        return self._approve_drafts(request, _zev, invoices)
+
+    @transaction.atomic(savepoint=False)
+    def _approve_drafts(self, request, zev, invoices):
+        # Validate the request first. Each approval has its own savepoint
+        # inside this shared billing and tariff snapshot.
         count = 0
         blocked = []
-        drafts = invoices.filter(status=InvoiceStatus.DRAFT).select_related(None).prefetch_related(None).only("pk", "invoice_number")
+        lock_demand_inputs(zev.pk)
+        demand_cache = {}
+        drafts = (
+            invoices.filter(status=InvoiceStatus.DRAFT).select_related(None).prefetch_related(None)
+            .only("pk", "invoice_number", "zev_id")
+        )
         for draft in drafts:
             try:
-                approve_invoice(draft)
+                approve_invoice(draft, demand_cache=demand_cache)
             except InvoiceApprovalError as exc:
                 blocked.append({"invoice_number": draft.invoice_number, "reason": exc.user_message, **exc.details})
                 continue
@@ -1080,8 +1093,8 @@ class InvoiceViewSet(
             action_type="invoice.approve_all",
             summary=f"Approved {count} invoices in batch.",
             target_type="zev.Zev",
-            target_id=str(_zev.id),
-            target_display=_zev.name,
+            target_id=str(zev.id),
+            target_display=zev.name,
             metadata={"approved": count, "blocked": len(blocked)},
         )
         return Response({"approved": count, **({"blocked": blocked} if blocked else {})})

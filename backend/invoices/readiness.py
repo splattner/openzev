@@ -31,6 +31,7 @@ from zev.iban import is_valid_iban
 from zev.parties import issuers_on
 
 from .charges import CHARGE_SORT_ORDER, ChargeLine, lines_for_charge
+from .demand import DemandError, DemandLedger, month_end, plans_for_period
 from .document_parties import draft_needs_regeneration
 from .payment_reference import payment_address_error
 from .models import Charge, EmailLog, Invoice, InvoiceItem, InvoiceReadingImpact, InvoiceStatus, period_invoice_order
@@ -199,7 +200,7 @@ def _load_energy_tariffs(zev) -> list[Tariff]:
     return list(
         Tariff.objects.filter(
             zev=zev,
-            billing_mode__in=ENERGY_BILLING_MODES,
+            billing_mode__in=(*ENERGY_BILLING_MODES, BillingMode.DEMAND),
         ).annotate(
             primary_api_version=F("dynamic_source__api_version"),
             primary_fetch_status=F("dynamic_source__last_fetch_status"),
@@ -530,6 +531,8 @@ class BulkData:
     invoice_rows: list[InvoiceOverlap]
     latest_email_status: dict[UUID, str]  # per invoice id
     impacts: list[tuple]  # open reading impacts: (invoice id, pid, ps, pe, status, number, name, delivery id, created)
+    demand_ledger: DemandLedger | None = None
+    demand: list[Tariff] = field(default_factory=list)
     coarse_days: set[date] = field(default_factory=set)
     charges: list[Charge] = field(default_factory=list)  # dated in the span, participants prefetched
     unbilled_charge_ids: set[UUID] = field(default_factory=set)
@@ -603,6 +606,8 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
             }
     start_dt, end_dt = period_window(span_start, span_end)
     tariffs = _load_energy_tariffs(zev)
+    demand = [t for t in tariffs if t.billing_mode == BillingMode.DEMAND]
+    tariffs = [t for t in tariffs if t.billing_mode != BillingMode.DEMAND]
     energy = [t for t in tariffs if t.billing_mode != BillingMode.PERCENTAGE_OF_ENERGY]
     pct = [t for t in tariffs if t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY]
     dynamic_source_ids = {t.dynamic_source_id for t in tariffs if t.dynamic_source_id}
@@ -649,6 +654,14 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         .order_by("charge_date", "created_at", "id")
     )
     unbilled, stale = _charge_review(charges, participants.values(), drafts)
+    demand_lines = []
+    active = [row.id for row in invoices if row.status != InvoiceStatus.CANCELLED]
+    if active:
+        demand_lines = list(
+            InvoiceItem.objects.filter(
+                invoice_id__in=active, item_type=InvoiceItem.ItemType.DEMAND,
+            ).values_list("invoice_id", "total_chf", "demand_evidence")
+        )
     impacts = [
         (
             impact.invoice_id,
@@ -677,6 +690,8 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         assignments=assignments,
         readings=readings,
         unassigned=unassigned,
+        demand=demand,
+        demand_ledger=DemandLedger(zev, span_start, span_end, invoices, items=demand_lines),
         energy=energy,
         pct=pct,
         dynamic_uncovered=dynamic_uncovered,
@@ -1188,13 +1203,33 @@ def _bulk_period_readiness(
 ) -> dict:
     billable = _billing_participant_ids(data.participants.values(), period_start, period_end)
     generated, generation_conflicts = _bulk_generation_steps(data, period_start, period_end, billable)
+    pricing = _tariffs_step_from_list(
+        data.energy, data.pct, period_start, period_end, data.dynamic_uncovered, data.reference_missing,
+        data.coarse_days,
+    )
+    stale = set()
+    try:
+        list(plans_for_period(
+            zev, data.demand, period_start, period_end, ledger=data.demand_ledger,
+            regenerate=stale, impacted={impact[0] for impact in data.impacts},
+        ))
+    except DemandError as exc:
+        code = exc.code
+        if code == "demand_pending" and month_end(exc.month) >= civil_date(now()):
+            code = "demand_wait"
+        if pricing.status != "warn":
+            pricing = StepResult("tariffs", "warn", 1, detail="Review connection demand.", link="/tariffs")
+        pricing.detail_data.setdefault("price_issues", []).append(code)
+        pricing.detail_data["demand"] = exc.details()
+    if stale:
+        generated.status = "todo"
+        generated.count = max(0, generated.count - len(stale))
+        generated.detail_data["demand_regenerate"] = len(stale)
+        generated.link = f"/billing/invoices?period_start={period_start}&period_end={period_end}"
     steps = [
         _bulk_metering(data, period_start, period_end, billable),
         _bulk_assignments(data, period_start, period_end),
-        _tariffs_step_from_list(
-            data.energy, data.pct, period_start, period_end, data.dynamic_uncovered, data.reference_missing,
-            data.coarse_days,
-        ),
+        pricing,
         generation_conflicts,
         _bulk_data_corrections(data, period_start, period_end),
         generated,
@@ -1214,7 +1249,7 @@ def _bulk_period_readiness(
 
 
 def compute_readiness_many(zev, starts: list[date]) -> list[dict]:
-    """Readiness for a run of periods from one dataset (constant queries)."""
+    """One dataset per span, plus allocation for each unsettled demand month."""
     if not starts:
         return []
     interval = zev.billing_interval

@@ -681,6 +681,20 @@
             <div class="tariff-empty">{{ tr.tariff_none }}</div>
             {% endif %}
 
+            {% for demand in demand_tariffs %}
+            <table class="tariff-table">
+                <thead><tr>
+                    <th>{{ tr.tariff_col_name }}</th>
+                    <th class="num">{{ tr.demand_col_price }}</th>
+                    <th>{{ tr.tariff_col_calc }}</th>
+                </tr></thead>
+                <tbody><tr>
+                    <td>{{ demand.name }}</td>
+                    <td class="rate">{{ demand.rate }} CHF/kW/M</td>
+                    <td class="calc">{{ tr.demand_terms }}</td>
+                </tr></tbody>
+            </table>
+            {% endfor %}
             <div class="field-label">{{ tr.local_tariff_note }}</div>
             <div class="freetext-box">
                 {% if local_tariff_notes %}{{ local_tariff_notes }}{% elif is_preview %}<span class="freetext-placeholder">{{ tr.local_tariff_note_placeholder }}</span>{% endif %}

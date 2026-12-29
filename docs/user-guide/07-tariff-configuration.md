@@ -272,13 +272,38 @@ Re-importing is the normal yearly workflow, and it is safe to run twice:
   proposes the default again, but the import matches what you already decided
   rather than refusing the row.
 
+### Monthly connection demand
+
+Select the **Leistungspreis** row yourself during import, or create a monthly
+grid demand tariff under grid fees. The rate alone does not determine the
+peak. For each completed Swiss month, open the tariff and choose **Review
+monthly demand**. Check the operator’s terms and net bill. A price of
+CHF 7/kW with an 18 kW peak and a 30 kW minimum gives CHF 210.
+
+Use the operator’s actual peak or a complete import CSV from the physical or
+virtual connection. Use interval starts with offsets, including both autumn
+hours. Keep the original export. For example, the first row after the header
+could be `C1,2026-01-01T00:00+01:00,1.25,measured`. Use `substitute` only for
+operator-approved replacements. Never substitute the sum of internal meters.
+
+A monthly rate may hide an annual peak, restricted hours or a free allowance.
+Leave these products unselected. Managers confirm the split by grid kWh
+only when no other rate includes this cost. If rounded peak values do not
+match the bill, obtain the precise values from the operator.
+
+After a correction, review the whole month, including people who moved out.
+Cancel conflicting unpaid invoices or fully reverse settled ones first.
+Preview again, confirm and regenerate the affected drafts. Reconfirm each
+month after a transfer using the same connection ID. A change to the bill
+reference alone leaves issued invoices intact. Regenerate any drafts that
+still show the previous terms.
+
 ### What is not imported
 
 These are reported in the preview rather than skipped silently — a row that
 cannot be imported always says why:
 
-- **Power / demand charges** (CHF/kW) — openZEV does not bill demand, and no
-  demand data is metered.
+- Demand prices marked as yearly, capacity-based, seasonal or time-restricted in the file.
 - **Reactive-power charges** (CHF/kVarh).
 - **Storage grid-usage refunds.**
 - A **dynamic tariff with no fetchable URL**, or a component with no billable

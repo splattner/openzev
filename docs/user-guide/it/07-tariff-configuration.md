@@ -268,12 +268,37 @@ doppioni.
   documento propone di nuovo quella predefinita, l’importazione accetta la riga e mantiene la
   scelta precedente.
 
+### Potenza mensile di rete
+
+Seleziona **Leistungspreis** durante l’importazione oppure crea una tariffa di
+potenza mensile tra i costi di rete. Per ogni mese civile svizzero concluso apri
+**Verifica la potenza mensile**. Controlla le condizioni del gestore e la fattura
+netta. Con CHF 7/kW, un picco di 18 kW e un minimo di 30 kW il costo è CHF 210.
+
+Usa il picco misurato dal gestore o un CSV completo dei prelievi al punto di
+allacciamento fisico o virtuale. Specifica l’inizio degli intervalli con lo
+scarto orario, anche per entrambe le ore ripetute in autunno. Esempio dopo
+l’intestazione `C1,2026-01-01T00:00+01:00,1.25,measured`. Usa `substitute` solo
+per valori sostitutivi approvati. Conserva il file originale. La somma dei
+contatori interni non può sostituire il dato del gestore.
+
+Un prezzo mensile può nascondere un picco annuale, fasce orarie o una
+franchigia. Lascia deselezionati questi prodotti. Chi gestisce la comunità
+conferma la ripartizione per kWh di rete solo se nessun’altra tariffa include
+questo costo. In caso di arrotondamenti chiedi i valori precisi al gestore.
+
+Dopo una correzione verifica tutto il mese, incluse le persone già uscite.
+Annulla le fatture interessate non pagate o accredita integralmente quelle
+pagate. Ricontrolla l’anteprima, conferma il mese e rigenera le bozze
+interessate. Dopo un trasferimento riconferma ogni mese con lo stesso ID
+del punto di allacciamento. Se cambia solo il riferimento della fattura,
+le fatture emesse restano invariate. Rigenera le bozze con i dati precedenti.
+
 ### Elementi esclusi dall’importazione
 
 L’anteprima segnala le voci escluse e indica sempre il motivo sulla riga interessata.
 
-- **Costi della potenza** (CHF/kW). openZEV non fattura la potenza richiesta e non dispone dei
-  relativi dati di misura.
+- Prezzi della potenza indicati nel file come annuali, basati sulla capacità, stagionali o per fasce orarie.
 - **Supplementi per l’energia reattiva** (CHF/kVarh).
 - **Rimborso del corrispettivo per l’utilizzazione della rete per gli impianti di stoccaggio.**
 - **Tariffe dinamiche prive di un URL utilizzabile** e componenti senza un prezzo fatturabile

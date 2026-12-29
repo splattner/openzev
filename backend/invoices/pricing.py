@@ -41,6 +41,7 @@ class FixedFee(NamedTuple):
 class ChargeAmount(NamedTuple):
     total_chf: Decimal
     pass_through: bool = False
+    embedded_vat: Decimal = ZERO
 
 
 class TariffTreatment(NamedTuple):
@@ -389,6 +390,7 @@ def price_invoice(
     pass_through_chf = ZERO
     for charge in charges:
         subtotal += charge.total_chf
+        embedded_vat += charge.embedded_vat
         if charge.pass_through:
             pass_through_chf += charge.total_chf
     producer_credit_chf = sum((line.total for line in lines if line.bucket in PRODUCER_CREDIT_BUCKETS), ZERO)

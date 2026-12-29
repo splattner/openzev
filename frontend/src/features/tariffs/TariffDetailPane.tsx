@@ -26,6 +26,7 @@ import { deltaSummary, formatDelta, versionDeltas, type PriceDelta } from './pri
 import { bandCoverage, type BandSeed } from './bandCoverage'
 import { TariffPriceHistoryChart } from './TariffPriceHistoryChart'
 import { TariffBandCoverage } from './TariffBandCoverage'
+import { DemandReview } from './DemandReview'
 import { DynamicSourceSection } from './DynamicSourceSection'
 import { ActionMenu } from '../../components/ActionMenu'
 import { DetailPane } from '../../components/DetailPane'
@@ -287,6 +288,7 @@ export function TariffDetailPane({
                         {deltas?.version && <> {change(deltas.version)}</>}
                     </p>
                 )}
+                {series.billing_mode === 'demand' && <DemandReview tariff={version} readOnly={readOnly} />}
                 {versionNotes && <p className="tariff-version-card-notes">{versionNotes}</p>}
 
                 {source && (

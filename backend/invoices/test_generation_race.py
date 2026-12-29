@@ -12,8 +12,10 @@ from rest_framework.test import APIClient
 from invoices import engine
 from invoices.models import Invoice
 from invoices.workflow import approve_invoice, cancel_invoice
+from tariffs.models import BillingMode, Tariff, TariffCategory
 from testing import factories
 from testing.postgres import blocked_call
+from zev.locks import BILLING_INPUT_LOCK_NAMESPACE
 from zev.models import Participant, Zev
 
 pytestmark = [
@@ -173,7 +175,10 @@ def test_generation_waits_for_approval_before_checking_or_deleting_overlaps():
     with ThreadPoolExecutor(max_workers=1) as pool:
         with transaction.atomic():
             approve_invoice(first)
-            pending = blocked_call(pool, lambda: _generate(participant.pk), 'FROM "invoices_invoice"')
+            # Approval now holds the billing inputs before it locks the invoice.
+            pending = blocked_call(
+                pool, lambda: _generate(participant.pk), f"pg_advisory_xact_lock({BILLING_INPUT_LOCK_NAMESPACE},",
+            )
         with pytest.raises(ValueError, match="cannot be regenerated"):
             pending.result(timeout=10)
 
@@ -246,3 +251,35 @@ def test_account_change_waits_until_invoice_number_is_allocated(action):
     participant.refresh_from_db()
     assert participant.user_id == (account.pk if action == "link-account" else None)
     assert Invoice.objects.get(pk=invoice.pk).invoice_number == invoice.invoice_number
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_approval_rechecks_demand_after_waiting_for_tariff_commit(bulk):
+    manager = factories.OwnerFactory()
+    participant = factories.ParticipantFactory(zev__owner=manager)
+    invoice = _generate(participant.pk)
+
+    def approve():
+        client = APIClient()
+        client.force_authenticate(manager)
+        if bulk:
+            return client.post("/api/v1/invoices/invoices/approve-all/", {
+                "zev_id": str(participant.zev_id), "period_start": str(START), "period_end": str(END),
+            }, format="json")
+        return client.post(f"/api/v1/invoices/invoices/{invoice.pk}/approve/")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            Tariff.objects.create(
+                zev=participant.zev, name="Connection", category=TariffCategory.GRID_FEES,
+                billing_mode=BillingMode.DEMAND, price_chf_per_kw=7, valid_from=START,
+            )
+            pending = blocked_call(pool, approve, "pg_advisory_xact_lock(hashtextextended")
+        response = pending.result(timeout=10)
+    if bulk:
+        assert response.status_code == 200 and response.data["approved"] == 0
+        assert response.data["blocked"][0]["code"] == "demand_pending"
+    else:
+        assert response.status_code == 400 and response.data["code"] == "demand_pending"
+    invoice.refresh_from_db()
+    assert invoice.status == "draft" and invoice.approved_at is None

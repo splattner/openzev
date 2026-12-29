@@ -1,3 +1,4 @@
+import calendar
 import uuid
 from itertools import pairwise
 from datetime import date
@@ -20,14 +21,17 @@ from .series import SERIES_FIELDS
 from .model_errors import model_error
 
 
-def lock_tariff_writes(zev_id):
+def lock_tariff_writes(zev_id, *, key_share_held=False):
     """Serialize overlap checks without holding the invoice counter lock (ADR 0038)."""
     if zev_id and connection.vendor == "postgresql":
         with connection.cursor() as cursor:
-            cursor.execute('SELECT id FROM zev_zev WHERE id = %s FOR KEY SHARE', [zev_id])
-            row = cursor.fetchone()
-            if row:
-                cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"tariffs:{row[0]}"])
+            if not key_share_held:
+                cursor.execute('SELECT id FROM zev_zev WHERE id = %s FOR KEY SHARE', [zev_id])
+                row = cursor.fetchone()
+                if not row:
+                    return
+                zev_id = row[0]
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"tariffs:{zev_id}"])
 
 
 PRICE_FEED_NAMESPACE = "ozp"
@@ -93,6 +97,7 @@ class BillingMode(models.TextChoices):
     ENERGY = "energy", "By energy"
     PERCENTAGE_OF_ENERGY = "percentage_of_energy", "Percentage of energy tariffs"
     FIXED_SHARE = "fixed_share", "Fixed producer share"
+    DEMAND = "demand", "Monthly connection demand"
     MONTHLY_FEE = "monthly_fee", "Monthly fee"
     YEARLY_FEE = "yearly_fee", "Yearly fee"
     PER_METERING_POINT_MONTHLY_FEE = "per_metering_point_monthly_fee", "Per metering point monthly fee"
@@ -163,6 +168,7 @@ class SourceComponent(models.TextChoices):
     detaches from the component it names.
     """
 
+    POWER = "power", "Demand (Leistungspreis)"
     BASE = "base", "Base price (Grundpreis)"
     ENERGY = "energy", "Energy price (Arbeitspreis)"
 
@@ -199,6 +205,9 @@ class Tariff(models.Model):
     billing_mode = models.CharField(max_length=40, choices=BillingMode.choices, default=BillingMode.ENERGY)
     energy_type = models.CharField(max_length=20, choices=EnergyType.choices, null=True, blank=True)
     fixed_price_chf = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    price_chf_per_kw = models.DecimalField(max_digits=10, decimal_places=5, null=True, blank=True)
+    published_power = models.JSONField(default=list, blank=True, editable=False)
+    demand_months = models.JSONField(default=dict, blank=True, editable=False)
     producer_share_percent = models.DecimalField(
         max_digits=5, decimal_places=2, null=True, blank=True,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
@@ -267,6 +276,10 @@ class Tariff(models.Model):
     class Meta:
         ordering = ["zev", "category", "name", "-valid_from", "id"]
 
+    @property
+    def demand_rate_locked(self):
+        return bool(self.demand_months or self.published_power)
+
     def clean(self):
         errors = {}
 
@@ -277,6 +290,33 @@ class Tariff(models.Model):
             errors["energy_type"] = model_error(
                 "Energy-based tariffs require an energy type.", "energy_type_required"
             )
+
+        if self.billing_mode == BillingMode.DEMAND:
+            if (
+                self.category != TariffCategory.GRID_FEES or self.energy_type or self.dynamic_source_id
+                or self.fixed_price_chf is not None or self.split_key != SplitKey.EQUAL
+                or self.minimum_price_chf_per_kwh is not None or self.feed_in_settlement_confirmed
+            ):
+                errors["billing_mode"] = model_error("Demand requires a standalone grid fee.", "demand_mode")
+            if self.price_chf_per_kw is None or self.price_chf_per_kw <= 0:
+                errors["price_chf_per_kw"] = model_error("Enter a positive monthly rate.", "demand_rate")
+            if self.valid_from and (
+                self.valid_from.day != 1 or self.valid_to and
+                self.valid_to.day != calendar.monthrange(self.valid_to.year, self.valid_to.month)[1]
+            ):
+                errors["valid_from"] = model_error("Use whole months for demand.", "demand_dates")
+            if self.valid_from and self.zev_id:
+                others = Tariff.objects.filter(zev_id=self.zev_id, billing_mode=BillingMode.DEMAND).exclude(pk=self.pk)
+                if active_during(others, self.valid_from, self.valid_to or date.max).exists():
+                    errors["valid_from"] = model_error("Another demand rate covers this month.", "demand_overlap")
+            if self.valid_from and self.demand_months and any(
+                key < self.valid_from.isoformat() or self.valid_to and key > self.valid_to.isoformat()
+                for key in self.demand_months
+            ):
+                boundary = "valid_from" if min(self.demand_months) < self.valid_from.isoformat() else "valid_to"
+                errors[boundary] = model_error("Keep the confirmed months in this version.", "demand_locked")
+        elif self.price_chf_per_kw is not None or self.published_power or self.demand_months:
+            errors["billing_mode"] = model_error("Only demand tariffs can have a kW rate.", "demand_mode")
 
         if self.billing_mode == BillingMode.FIXED_SHARE:
             if self.category != TariffCategory.ENERGY or self.energy_type != EnergyType.LOCAL:
@@ -306,9 +346,17 @@ class Tariff(models.Model):
         # attached has to be rejected rather than leave bands nobody can price.
         previous = None
         if not self._state.adding and self.pk:
-            previous = Tariff.objects.only("billing_mode", "zev_id", "dynamic_source_id", "feed_in_pricing_mode").filter(
+            previous = Tariff.objects.only(
+                "billing_mode", "zev_id", "dynamic_source_id", "feed_in_pricing_mode",
+                "demand_months", "published_power", "price_chf_per_kw",
+            ).filter(
                 pk=self.pk,
             ).first()
+            if previous and previous.billing_mode == BillingMode.DEMAND and (
+                previous.zev_id != self.zev_id or self.billing_mode != BillingMode.DEMAND
+                or previous.demand_rate_locked and previous.price_chf_per_kw != self.price_chf_per_kw
+            ):
+                errors["billing_mode"] = model_error("Keep the verified rate. Create a new version.", "demand_locked")
             if previous and previous.billing_mode != self.billing_mode and self.periods.exists():
                 errors["billing_mode"] = model_error(
                     "Remove this tariff's bands before changing its billing mode.",
@@ -703,6 +751,8 @@ class TariffPeriod(models.Model):
 
         if self.tariff_id:
             billing_mode = self.tariff.billing_mode
+            if billing_mode == BillingMode.DEMAND:
+                raise ValidationError({"tariff": model_error("Demand has no bands.", "bands_energy_only")})
             if billing_mode == BillingMode.FIXED_SHARE:
                 raise ValidationError({"tariff": model_error("Fixed share has no bands.", "bands_energy_only")})
             if billing_mode == BillingMode.ENERGY:

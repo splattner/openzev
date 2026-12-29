@@ -62,8 +62,14 @@ for (const [language, locale] of [['de', de], ['fr', fr]] as const) {
         source_tariff_name: 'Published tariff', source_tariff_type: 'grid', source_customer_type: '', source_voltage_level: null,
         standard_basegroup: true, unrestricted_rate: true, dynamic_url: '', series_name: 'Published tariff', status: 'new',
         detail: 'Creates a new tariff.', detail_diagnostic: { code: 'tariff_new', params: {} },
-        warnings: ['Technical English: omitted demand charge'], warning_diagnostics: [{ code: 'demand_omitted', params: {} }],
+        warnings: [], warning_diagnostics: [],
         recommended: true, effective_valid_to: '2027-12-31',
+    }
+    const demand = {
+      ...energy, key: 'power', name: 'Connection power', series_name: 'Connection power',
+      billing_mode: 'demand', energy_type: null, periods: [], price_chf_per_kw: '7.00000', recommended: false,
+      published_power: [{ price: 7, priceUnit: 'CHF/kW/M', from: '00:00', to: '00:00', months: [], weekdays: [] }],
+      warnings: ['Technical English: confirm the monthly bill'], warning_diagnostics: [{ code: 'demand_pending', params: {} }],
     }
     const fees = [
       { key: 'fixed', price: '12.50', display: '12.50' },
@@ -74,7 +80,7 @@ for (const [language, locale] of [['de', de], ['fr', fr]] as const) {
     await page.route('**/api/v1/tariffs/imports/vse/preview/', route => route.fulfill({ json: {
       elcom_references: [],
       dso_name: 'Operator', dso_number: 1, source_url: 'https://operator.example/tariffs.json', document_digest: 'digest',
-      errors: [], candidates: [energy, ...fees.map(({ key, price }) => ({
+      errors: [], candidates: [energy, demand, ...fees.map(({ key, price }) => ({
         ...energy, key, name: `${key} fee`, series_name: `${key} fee`, billing_mode: 'shared_monthly_fee',
         fixed_price_chf: price, status: price === null ? 'unsupported' : 'new', periods: [],
       }))],
@@ -86,7 +92,12 @@ for (const [language, locale] of [['de', de], ['fr', fr]] as const) {
     const modal = page.getByRole('dialog')
     for (const width of [1440, 400]) {
       await page.setViewportSize({ width, height: 900 })
-      await expect(modal).toContainText(locale.importDiagnostics.demand_omitted)
+      const demandRow = modal.getByRole('row').filter({ hasText: demand.name })
+      await expect(demandRow).toContainText(locale.importDiagnostics.demand_pending)
+      await expect(demandRow).toContainText('7 CHF/kW/M')
+      const demandChoice = demandRow.getByRole('checkbox', { name: demand.name })
+      await expect(demandChoice).toBeEnabled()
+      await expect(demandChoice).not.toBeChecked()
       await expect(modal).toContainText(locale.importDiagnostics.tariff_new)
       await expect(modal).not.toContainText('Technical English')
       await expectCheckboxGeometry(modal.getByRole('checkbox', { name: energy.name, exact: true }))

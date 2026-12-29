@@ -117,7 +117,20 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 20`. Read versions 1–20.
+`FORMAT_VERSION = 21`. Read versions 1–21.
+
+Version 21 includes `price_chf_per_kw`, `published_power` and `demand_months`
+in `TARIFF_FIELDS` and `demand_evidence` in `INVOICE_ITEM_FIELDS`. Absent fields
+use model defaults. Restore checks each line’s month, terms, VAT and
+proportional centime bounds. It rejects duplicate active shares for a
+participant and month. Only active issued lines must agree on the monthly
+charge and reconcile to the bill. Their historical source details may differ.
+Drafts can be at different stages of a correction, in either import order.
+Restore discards live tariff confirmations with a `demand_restore` warning.
+Reconfirm the month against the restored connection and membership, then
+regenerate stale drafts before approval. An invoice-only restore requires
+the missing tariff before regeneration. See
+[verified monthly demand](2026-12-demand.md).
 
 Version 20 adds two required members to the `readings` section, including when
 the community has no grid data. The manifest counts `boundary_meters`,
@@ -863,8 +876,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests` checks that exports use version 20, that imports support
-versions 1–20, and that `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that exports use version 21, that imports support
+versions 1–21, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests` checks replacement links, overview and ZIP bytes after

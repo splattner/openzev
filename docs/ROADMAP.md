@@ -128,7 +128,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Supplementary energy data (push, Solar Manager pull, and file import) | `shipped` | — | Supports statistics such as self-sufficiency for a PV system behind the meter. Billing uses imported meter readings. [spec](specs/2026-10-supplementary-energy-data.md) |
 | Live view, My energy system, and PV production forecast | `shipped` | — | Experimental energy monitoring, off by default. [spec](specs/2026-10-live-energy-data.md), [guide](user-guide/20-energy-data.md) |
 | Billing-grade near-real-time metering ingestion (MQTT, push into `MeterReading`) | `deferred` | — | Significant infrastructure change; billing reads only imported readings ([ADR 0030](adr/0030-supplementary-energy-data-is-not-billing-input.md)) |
-| Demand tariff (Leistungstarif) support | `idea` | `high` | Bill monthly peak demand in CHF/kW. Quarter-hourly readings provide interval-average kW. The billing design must decide whose peak to charge. [Issue #529](https://github.com/splattner/openzev/issues/529) |
+| Demand tariff (Leistungstarif) support | `in-progress` | `high` | Reconcile the monthly 15-minute connection peak and any minimum with the operator bill. Allocate the verified charge by each participant’s monthly grid kWh. [Spec](specs/2026-12-demand.md), [issue #529](https://github.com/splattner/openzev/issues/529) |
 
 ---
 

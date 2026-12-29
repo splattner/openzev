@@ -369,3 +369,15 @@ describe('import API calls', () => {
         ])
     })
 })
+
+it('only stages an eligible demand rate after explicit selection, without a fee override', () => {
+    const power = candidate({
+        billing_mode: 'demand', billing_mode_options: [], price_chf_per_kw: '7.00000',
+        published_power: [], periods: [], energy_type: null, recommended: true,
+    })
+    expect([...recommendedKeys([power])]).toEqual([])
+    expect(isSelectable(power)).toBe(true)
+    expect(canChooseBillingMode(power)).toBe(false)
+    expect(selectionFor(power, 'demand')).toEqual({ key: power.key })
+    expect(isSelectable({ ...power, status: 'unsupported' })).toBe(false)
+})

@@ -604,7 +604,7 @@ The first implementation slices must instrument these existing modules:
 | `backend/accounts/views.py` | user create/update/delete, impersonation, password changes, email verification, feature flags, app settings, VAT changes |
 | `backend/accounts/sign_in.py` | [Completed sign-ins](2026-10-account-creation-and-sign-in.md#6-audit-trail) |
 | `backend/zev/views.py` | ZEV create/update/delete, participant CRUD and anonymisation, metering point CRUD, assignment CRUD |
-| `backend/tariffs/views.py` | tariff CRUD, tariff preset import/export |
+| `backend/tariffs/views.py` | tariff CRUD, tariff preset import/export, `tariff.demand_confirm` and `tariff.demand_clear` (tariff, ZEV and month only, no statement reference, intervals or participant shares) |
 | `backend/invoices/views.py` | generate, generate-all, approve, mark-sent, mark-paid, cancel, delete, generate-pdf, send-email, retry-email, [revoke-access](2026-09-participant-invoice-access.md#8-audit) |
 | `backend/invoices/views_public.py` | [Invoice link visits](2026-09-participant-invoice-access.md#8-audit) |
 | `invoices.0040` | [Legacy invoice link cleanup](2026-09-participant-invoice-access.md#8-audit) (system) |

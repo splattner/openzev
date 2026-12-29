@@ -73,6 +73,7 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
                 : t('pages.tariffs.dynamicPriced')
             return `${sourceLabel} · ${dynamicPriceLabel(version, t)}`
         }
+        if (series.billing_mode === 'demand') return `${version.price_chf_per_kw} CHF/kW/M`
         if (series.billing_mode === 'fixed_share') {
             const [line] = rateLines(series, version)
             return line.price === '—' ? line.applies : `${line.applies} ≈ ${formatChf(line.price)} ${line.unit}`

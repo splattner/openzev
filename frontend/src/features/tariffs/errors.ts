@@ -1,7 +1,7 @@
 import { isAxiosError } from 'axios'
 import { isErrorMetadata, splitIndexedErrors, translateApiError } from '../../lib/api/errors'
 import { formatShortDate } from '../../lib/appSettings'
-import type { AppSettings, DynamicTariffSource, TariffValidationError } from '../../types/api'
+import { demandIssues, type AppSettings, type DynamicTariffSource, type TariffValidationError } from '../../types/api'
 import { MONTH_KEYS } from './recurrence'
 import { FIXED_PRICE_LABELS } from './labels'
 import type { Translate } from '../../lib/translate'
@@ -9,6 +9,10 @@ import type { Translate } from '../../lib/translate'
 
 export const tariffErrorKeys: Record<string, string> = {
   flat_band_schedule: 'flatBandSchedule',
+  ...Object.fromEntries([
+    ...demandIssues, 'demand_connection', 'demand_mode', 'demand_rate', 'demand_locked',
+    'demand_terms', 'demand_csv', 'demand_coverage', 'demand_time',
+  ].map(code => [code, code])),
   band_time_pair: 'bandTimePair',
   name_required: 'nameRequired',
   use_new_version: 'useNewVersion',
@@ -125,6 +129,7 @@ const fieldKeys: Record<string, string> = {
   grid_price_cap_percent: 'pages.tariffs.form.priceCap',
   feed_in_role: 'pages.tariffs.form.feedInRole',
   feed_in_settlement_confirmed: 'pages.tariffs.form.settlementConfirmation',
+  price_chf_per_kw: 'pages.tariffs.demand.rate',
   price_chf_per_kwh: 'pages.tariffs.form.pricePerKwh', percentage: 'pages.tariffs.form.percentage',
   initial_percentage: 'pages.tariffs.form.initialPercentage', fixed_price_chf: 'pages.tariffs.form.fixedPrice',
   period_type: 'pages.tariffs.form.periodType', time_from: 'pages.tariffs.form.timeFrom',
@@ -221,6 +226,9 @@ function formatCodedError(error: TariffValidationError, t: Translate, settings?:
     text = t('pages.tariffs.progression.errors.tooManyBands')
   } else if (Object.hasOwn(tariffErrorKeys, code) && options !== null) {
     text = t(`pages.tariffs.apiErrors.${tariffErrorKeys[code]}`, options)
+    if (code === 'demand_readings') {
+      text = [text, params.day, params.metering_point].filter(value => typeof value === 'string').join(' · ')
+    }
     withField = ['invalid_date', 'invalid_time', 'invalid_choice', 'does_not_exist', 'min_value', 'max_value',
       'max_digits', 'max_decimal_places', 'max_whole_digits', 'max_length', 'min_length', 'fixed_price_required', 'series_identity'].includes(code)
   } else {

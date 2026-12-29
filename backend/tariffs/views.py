@@ -11,6 +11,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError as DRFValidationError
 from rest_framework.response import Response
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
 from django.db import transaction
 from django.db.models import Avg, Count, IntegerField, Max, Min, OuterRef, Q, Subquery, Value
@@ -22,6 +23,7 @@ from accounts.permissions import HasZevAccess
 from config.pagination import ContractPageNumberPagination
 from zev import access
 from allocation.validity import period_window
+from .demand import DemandRequestSerializer, DemandResultSerializer, month_end, statement, validate_month
 from .display_pricing import build_tariff_display_summaries
 from .dynamic.fetch import coverage_gaps
 from .dynamic.storage import PriceSeriesConflict
@@ -131,6 +133,10 @@ def _save_or_400(tariff) -> None:
 
 def _apply_price_overrides(tariff, data: dict) -> None:
     """Apply explicit prices to a copy. Omitted fields keep their source values."""
+    if tariff.billing_mode == BillingMode.DEMAND and (
+        data.get("periods") or {"initial_percentage", "initial_periods", "demand_months", "published_power"} & data.keys()
+    ):
+        raise DRFValidationError({"billing_mode": error_detail("Demand has no bands or copied bills.", "demand_mode")})
     if tariff.billing_mode == BillingMode.FIXED_SHARE and (
         data.get("periods") or "initial_percentage" in data or "initial_periods" in data
     ):
@@ -140,7 +146,7 @@ def _apply_price_overrides(tariff, data: dict) -> None:
     overrides = [
         'feed_in_pricing_mode', 'rmp_source', 'feed_in_role', 'feed_in_settlement_confirmed', 'dynamic_source',
         'producer_share_percent', 'include_feed_in_add_ons', 'local_zero_floor',
-        'grid_price_cap_percent',
+        'grid_price_cap_percent', 'price_chf_per_kw',
     ]
     for field in overrides:
         if field in data:
@@ -164,6 +170,7 @@ def _copied_pricing(source) -> dict:
         "rmp_source_id": source.rmp_source_id,
         "minimum_price_chf_per_kwh": source.minimum_price_chf_per_kwh,
         "feed_in_role": source.feed_in_role,
+        "price_chf_per_kw": source.price_chf_per_kw,
         "producer_share_percent": source.producer_share_percent,
         "include_feed_in_add_ons": source.include_feed_in_add_ons,
         "local_zero_floor": source.local_zero_floor,
@@ -329,6 +336,10 @@ class TariffViewSet(_TariffWriteViewSet):
     @transaction.atomic
     def perform_destroy(self, instance):
         instance = self._lock_for_write(instance)
+        if instance.demand_months:
+            raise DRFValidationError({"detail": error_detail(
+                "Clear the monthly confirmations first.", "demand_locked",
+            )})
         # Preserve the billed-tariff workflow guard; frozen provenance is
         # retained independently of the tariff row.
         if any(
@@ -358,6 +369,82 @@ class TariffViewSet(_TariffWriteViewSet):
             summary=f"Deleted tariff {name}.",
             metadata={"zev_id": zev_id},
         )
+
+    @extend_schema(request=DemandRequestSerializer, responses={200: DemandResultSerializer, 204: None})
+    @action(detail=True, methods=["post"], parser_classes=[JSONParser])
+    @transaction.atomic
+    def demand(self, request, pk=None):
+        """Review or settle a single operator statement. Never accept a client allocation."""
+        from invoices.demand import DemandError, DemandLedger, distribution, existing_items
+        from zev.locks import lock_billing_inputs, lock_zev_key_share
+
+        instance = self.get_object()
+        if not access.can_manage(request.user, instance.zev):
+            raise PermissionDenied()
+        lock_zev_key_share(instance.zev_id)
+        lock_billing_inputs(instance.zev_id)
+        tariff = self._lock_for_write(instance)
+        if not access.can_manage(request.user, tariff.zev):
+            raise PermissionDenied()
+        serializer = DemandRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        month = data["month"]
+        key = month.isoformat()
+        operation = data["operation"]
+        saved = tariff.demand_months.get(key)
+        try:
+            validate_month(tariff, month)
+            if operation == "clear":
+                if not saved or data["digest"] != saved.get("digest") or existing_items(tariff.zev, month).exists():
+                    raise ValueError("demand_conflict")
+                del tariff.demand_months[key]
+            else:
+                if operation == "inspect" and not saved:
+                    return Response(status=204)
+                terms = saved["terms"] if operation == "inspect" else statement(tariff, data)
+                try:
+                    result = distribution(tariff, terms, tariff.zev, month_end(month))
+                except DemandError:
+                    if operation != "inspect":
+                        raise
+                    result = None
+                if operation == "inspect" and (result is None or result["digest"] != saved["digest"]):
+                    # Keep a stale confirmation removable even if the operator
+                    # connection changed or the allocation data has disappeared.
+                    return Response(DemandResultSerializer({
+                        **terms, **saved["summary"], "shares": [], "digest": saved["digest"], "confirmed": False,
+                    }).data)
+                conflicts = DemandLedger(tariff.zev, month, month_end(month)).conflicts(result)
+                digest = result["digest"]
+                result["conflicts"] = conflicts
+                if saved:
+                    result["previous_digest"] = saved["digest"]
+                if operation != "confirm":
+                    result["confirmed"] = bool(saved and saved["digest"] == digest)
+                    return Response(DemandResultSerializer(result).data)
+                previous = saved["digest"] if saved else None
+                if digest != data["digest"] or data.get("previous_digest") != previous:
+                    raise ValueError("demand_changed")
+                if any(invoice.status != "draft" for invoice in conflicts):
+                    raise ValueError("demand_conflict")
+                tariff.demand_months[key] = {
+                    "terms": terms, "digest": digest, "share_count": len(result["shares"]),
+                    "summary": {k: result[k] for k in ("total_chf", "grid_kwh", "vat_mode", "vat_rate")},
+                }
+                result["confirmed"] = True
+        except ValueError as exc:
+            details = exc.details() if isinstance(exc, DemandError) else {}
+            raise DRFValidationError({"detail": error_detail(
+                "Review the connection demand details.", str(exc), **details,
+            )}) from exc
+        tariff.save(update_fields=["demand_months", "updated_at"])
+        _record_tariff_event(
+            request=request, action_type=f"tariff.demand_{operation}", target_type="tariffs.Tariff",
+            target=tariff, target_id=str(tariff.pk), target_display=tariff.name,
+            summary=f"Demand {operation} for {key}.", metadata={"zev_id": str(tariff.zev_id), "month": key},
+        )
+        return Response(status=204) if operation == "clear" else Response(DemandResultSerializer(result).data)
 
     # ── Versioning ───────────────────────────────────────────────────────────
     #
@@ -491,7 +578,11 @@ class TariffViewSet(_TariffWriteViewSet):
 
         # The plan only shortens the predecessor. Skip its full_clean() so a
         # missing settlement confirmation cannot block a valid new version.
-        if window.predecessor_valid_to is not None:
+        if window.predecessor_valid_to is not None and source.billing_mode == BillingMode.DEMAND:
+            previous = siblings.get(pk=window.predecessor_id)
+            previous.valid_to = window.predecessor_valid_to
+            _save_or_400(previous)
+        elif window.predecessor_valid_to is not None:
             siblings.filter(pk=window.predecessor_id).update(
                 valid_to=window.predecessor_valid_to, updated_at=timezone.now(),
             )

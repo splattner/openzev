@@ -483,7 +483,8 @@ function CandidateRow({
                     </select>
                 ) : (
                     <>
-                        <span className="muted">{t(`pages.tariffs.billingModes.${candidate.billing_mode}`)}</span>
+                        <span className="muted">{candidate.billing_mode === 'demand' && candidate.status === 'unsupported'
+                            ? '—' : t(`pages.tariffs.billingModes.${candidate.billing_mode}`)}</span>
                         {/* Rendered as text rather than a disabled control: the
                             mode is settled, and a greyed-out picker reads as
                             something broken rather than something decided. */}
@@ -521,6 +522,23 @@ function CandidatePrice({ candidate }: { candidate: VseTariffCandidate }) {
                 <small className="muted" style={{ display: 'block' }}>{candidate.dynamic_url}</small>
             </span>
         )
+    }
+    if (candidate.billing_mode === 'demand') {
+        return <span className="vse-import-rate">
+            {candidate.price_chf_per_kw
+                ? <strong>{Number(candidate.price_chf_per_kw)} CHF/kW/M</strong>
+                : <strong>{t('pages.tariffs.demand.published')}</strong>}
+            {Array.isArray(candidate.published_power) && candidate.published_power.map((entry, index) => {
+                if (!entry || typeof entry !== 'object') return null
+                const { price, priceUnit, from, to, months, weekdays } = entry
+                const text = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value) : ''
+                const times = [from, to].map(text).filter(Boolean).join('–')
+                const window = [times, ...[months, weekdays].map(mask => Array.isArray(mask) ? mask.map(text).join(', ') : '')]
+                return <small className="muted" key={index} style={{ display: 'block', overflowWrap: 'anywhere' }}>
+                    {[candidate.price_chf_per_kw ? '' : [price, priceUnit].map(text).join(' '), ...window].filter(Boolean).join(' · ')}
+                </small>
+            })}
+        </span>
     }
     if (candidate.billing_mode !== 'energy') {
         const price = candidate.fixed_price_chf?.trim()

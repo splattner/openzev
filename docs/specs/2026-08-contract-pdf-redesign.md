@@ -143,6 +143,7 @@ Built by `_build_contract_context(participant)` in `invoices/contract_pdf.py`.
 | `zev` | `Zev` | `participant.zev` |
 | `consumption_mps` | `list[MeteringPoint]` | Metering points of non-ended assignments (valid_to null or `>= today`) with meter type `CONSUMPTION` or `BIDIRECTIONAL` (`MeteringPoint.objects.filter(id__in=assigned_mp_ids)`, DB order) |
 | `production_mps` | `list[MeteringPoint]` | Same assignment filter, meter type `PRODUCTION` or `BIDIRECTIONAL` |
+| `demand_tariffs` | `list[dict]` | Active monthly connection rates (`name`, `rate` as decimal text), printed separately under clause 5 with `tr.demand_terms` and CHF/kW/M |
 | `local_tariff_rows` | `list[dict]` | Active local-energy tariff display rows, see §4.2 |
 | `tariff_rule` | `str \| None` | Clause-5 rule paragraph, pre-rendered from `clause_tariff_rule_pct` (with the configured percentage formatted in) or `clause_tariff_rule_flat`, following the first active local tariff's mode; `None` when no local tariff exists |
 | `tariff_pct_line` | `str \| None` | Green-box rule line, `tr["tariff_pct_of"]` formatted with the first row's percentage; `None` for flat tariffs |
@@ -366,7 +367,7 @@ Content flows naturally (`break-inside: avoid` on cards/blocks); only
 | Clause 2 — purpose/scope | `subject_title`, `subject_text` | Swiss energy legislation, internal/external split and bilateral manager–participant agreements forming the vZEV framework |
 | Clause 3 — definitions | `definitions_title`, `definitions_items` (7) | `.clause-list`. The Italian RCPv definition cites Art. 16–18 LEne and Art. 14–18 OEn. Appendix A identifies Art. 16 para. 1 LEne and Art. 14 para. 3 OEn for connection lines and local infrastructure. |
 | Clause 4 — manager mandate | `manager_title`, `manager_text`, `manager_duties` (5) | Operational discretion vs. material decisions (consent of all participants); annual information duty |
-| Clause 5 — tariffs/billing | `agreements_title`, `local_tariff_label`/`local_tariff_unit`/`local_tariff_note`, `tariff_col_name`/`tariff_col_calc`/`tariff_col_price`, `tariff_valid_label`, `clause_tariff_rule_lead`, `clause_tariff_cap_lead`/`grid_limit_clause`/`clause_tariff_cap`, `clause_tariff_adjustment_lead`/`clause_tariff_adjustment`, `clause_billing_lead`/`clause_billing`, `reference_product_label` | `.tariff-table` (brand-deep header, right-aligned `th.num`, zebra `td.rate`, `tariff-empty` fallback, validity column); `.freetext-box` notes (`white-space: pre-line`, `overflow-wrap: anywhere`); conditional `tariff_rule` paragraph (percentage or flat, see §7), optional reference-product line, cap, notification/termination and billing paragraphs |
+| Clause 5 — tariffs/billing | `demand_terms`, `demand_col_price`, `agreements_title`, `local_tariff_label`/`local_tariff_unit`/`local_tariff_note`, `tariff_col_name`/`tariff_col_calc`/`tariff_col_price`, `tariff_valid_label`, `clause_tariff_rule_lead`, `clause_tariff_cap_lead`/`grid_limit_clause`/`clause_tariff_cap`, `clause_tariff_adjustment_lead`/`clause_tariff_adjustment`, `clause_billing_lead`/`clause_billing`, `reference_product_label` | `.tariff-table` (brand-deep header, right-aligned `th.num`, zebra `td.rate`, `tariff-empty` fallback, validity column); `.freetext-box` notes (`white-space: pre-line`, `overflow-wrap: anywhere`); conditional `tariff_rule` paragraph (percentage or flat, see §7), optional reference-product line, cap, notification/termination and billing paragraphs |
 | Clause 6 — metering/allocation | `metering_title`, `metering_text` | Per-interval pro-rata allocation (mirrors `allocation/split.py`); exported surplus pro rata to the production plants |
 | Clause 7 — liability | `liability_title`, `liability_text` | Solidary liability under clause 7, internal recourse, no minimum-energy entitlement, force majeure, universal-service guarantee |
 | Clause 8 — entry/exit | `membership_title`, `membership_text` | Statutory common-self-consumption conditions at the place of production; grid operator's assessment/registration process decisive; own grid connection retained |
@@ -518,7 +519,7 @@ by unit tests. The sample sets `is_preview: True` so the template editor
 preview can show placeholder guidance in empty freetext boxes — issued
 contracts never do. The existing sample keys already include
 `contract_date`, `tr`, `lang`, `issuer`, `representative`, `owner_participant`, `consumption_mps`,
-`production_mps`, `local_tariff_rows`, `local_tariff_notes`,
+`production_mps`, `local_tariff_rows`, `demand_tariffs`, `local_tariff_notes`,
 `additional_contract_notes`.
 
 ## 10. Risks and mitigations

@@ -496,6 +496,7 @@ class InvoiceItem(models.Model):
         LOCAL_ENERGY = "local_energy", "Local Energy (Solar)"
         GRID_ENERGY = "grid_energy", "Grid Energy (Netzstrom)"
         FEED_IN = "feed_in", "Feed-in Credit"
+        DEMAND = "demand", "Connection demand"
         FEE = "fee", "Fee"
         CREDIT = "credit", "Credit"
 
@@ -514,6 +515,7 @@ class InvoiceItem(models.Model):
     # Physical direction survives negative and zero rates. NULL for older and non-local lines.
     is_local_sale = models.BooleanField(null=True, blank=True, editable=False)
     # Immutable billing evidence. Draft charges can change or disappear independently.
+    demand_evidence = models.JSONField(null=True, blank=True, editable=False)
     charge_revision = models.UUIDField(null=True, blank=True, editable=False)
 
     @property

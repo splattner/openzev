@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
+from itertools import chain
 from typing import NamedTuple
 from uuid import UUID
 
@@ -53,7 +54,10 @@ from zev.models import AllocationMode, Zev, Participant, MeteringPoint, Metering
 from tariffs.dynamic import protocol
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.evidence import fetch_sources, record_invoice_evidence
-from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, FeedInPricingMode, SplitKey, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import (
+    ENERGY_BILLING_MODES, BillingMode, EnergyType, FeedInPricingMode, SplitKey, Tariff, TariffCategory, TariffPeriod,
+    lock_tariff_writes,
+)
 from tariffs.periods import resolve_band
 from tariffs.pricing import (
     DynamicSeries,
@@ -71,6 +75,7 @@ from tariffs.pricing import (
     with_input_vat,
 )
 from metering.models import READING_DURATIONS, MeterReading, ReadingDirection, ReadingResolution
+from .demand import DemandError, demand_item, lock_demand_inputs, plans_for_period
 from .band_labels import band_description, translations_for as band_translations_for
 from .document_parties import build_issuer, build_recipient
 from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant
@@ -739,6 +744,26 @@ def _billable_energy_types_by_reading(zev, period_start, period_end):
     return requirements
 
 
+class DemandBillingError(DynamicTariffError):
+    def __init__(self, cause):
+        self.code = cause.code
+        self.details = cause.details()
+        self.tariff_id = cause.tariff.pk if cause.tariff else None
+        self.tariff_name = cause.tariff.name if cause.tariff else ""
+        self.source_id = None
+        ValueError.__init__(self, "Review monthly connection demand before generation.")
+
+    def as_dict(self):
+        return {"code": self.code, "error": str(self), **self.details}
+
+
+def _demand_plans(zev, tariffs, start, end, cache=None):
+    try:
+        return list(plans_for_period(zev, tariffs, start, end, cache=cache))
+    except DemandError as exc:
+        raise DemandBillingError(exc) from exc
+
+
 def preflight_invoice_generation(zev, period_start, period_end):
     """Refuse known metering or pricing failures before queueing a batch.
 
@@ -750,6 +775,7 @@ def preflight_invoice_generation(zev, period_start, period_end):
     ).select_related("dynamic_source", "rmp_source").prefetch_related("periods"))
     dynamic_tariffs = [tariff for tariff in tariffs if tariff.dynamic_source_id]
     _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs)
+    _demand_plans(zev, tariffs, period_start, period_end)
     if not dynamic_tariffs and not any(t.billing_mode == BillingMode.FIXED_SHARE for t in tariffs):
         # Full static grid coverage needs no per-reading price checks.
         needs_grid = any(
@@ -1331,6 +1357,8 @@ _SHARED_BILLING_MODES = {BillingMode.SHARED_MONTHLY_FEE, BillingMode.SHARED_YEAR
 
 
 def _get_item_type(tariff: Tariff) -> str:
+    if tariff.billing_mode == BillingMode.DEMAND:
+        return InvoiceItem.ItemType.DEMAND
     if tariff.billing_mode not in ENERGY_BILLING_MODES:
         return InvoiceItem.ItemType.CREDIT if (tariff.fixed_price_chf or Decimal("0")) < 0 else InvoiceItem.ItemType.FEE
     if tariff.energy_type == EnergyType.FEED_IN:
@@ -1591,7 +1619,7 @@ def _price_fixed_fees(
         return generation_context.participant_counts_by_tariff[tariff.pk]
 
     for tariff in tariffs:
-        if tariff.billing_mode in ENERGY_BILLING_MODES:
+        if tariff.billing_mode in ENERGY_BILLING_MODES or tariff.billing_mode == BillingMode.DEMAND:
             continue
         if not is_active_during(tariff, period_start, period_end):
             continue
@@ -1701,6 +1729,7 @@ def generate_invoice(
     generation_context: InvoiceGenerationContext | None = None,
     *,
     preview: bool = False,
+    demand_cache=None,
 ) -> Invoice:
     """
     Generate (or regenerate) an invoice for a participant for the given period.
@@ -1722,6 +1751,7 @@ def generate_invoice(
     else:
         lock_invoice_generation(participant.zev_id, participant.pk)
     zev = participant.zev
+    lock_tariff_writes(zev.pk, key_share_held=True)
     doomed_invoice_ids = [] if preview else _replaceable_overlapping_invoice_ids(participant, period_start, period_end)
     if generation_context is None:
         generation_context = InvoiceGenerationContext.build(
@@ -1748,6 +1778,10 @@ def generate_invoice(
             tariff.rmp_source = sources_by_id[tariff.rmp_source_id]
     # Imports can commit between batch participants. Recheck under each invoice's lock.
     _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs_list)
+    demand_items = [
+        item for tariff, plan in _demand_plans(zev, tariffs_list, period_start, period_end, demand_cache)
+        if (item := demand_item(tariff, plan, participant.pk, zev.invoice_language)) is not None
+    ]
     readings = _gather_period_readings(
         participant, period_start, period_end, generation_context=generation_context,
     )
@@ -1768,7 +1802,11 @@ def generate_invoice(
             fixed_fees=_price_fixed_fees(
                 participant, tariffs_list, period_start, period_end, generation_context=generation_context,
             ),
-            charges=generation_context.charge_amounts(zev, participant.pk),
+            charges=chain(
+                generation_context.charge_amounts(zev, participant.pk),
+                (ChargeAmount(item.total_chf, embedded_vat=Decimal(item.demand_evidence["embedded_vat"]))
+                 for item in demand_items),
+            ),
             gross_rate=gross_rate,
             vat_rate=vat_rate,
             rounding_step=rounding_step(zev),
@@ -1847,7 +1885,9 @@ def generate_invoice(
             sort_order=CHARGE_SORT_ORDER,
             charge_revision=line.charge.billing_revision,
         ))
-    InvoiceItem.objects.bulk_create(items)
+    for item in demand_items:
+        item.invoice = invoice
+    InvoiceItem.objects.bulk_create([*items, *demand_items])
     record_invoice_evidence(invoice, dynamic_tariffs)
     settle_regeneration(
         zev=zev,
@@ -1909,29 +1949,44 @@ def generate_invoices_for_zev(
             "error": str(exc),
         } for participant in participants]
         return BulkGenerationResult([], failures)
-    invoices = []
-    failures = []
-    for participant in participants:
-        on_progress()
-        try:
-            invoices.append(generate_invoice(
-                participant, period_start, period_end,
-                generation_context=generation_context,
-            ))
-        except SoftTimeLimitExceeded:
-            # A soft time limit must abort the whole run, not be recorded as one
-            # participant's failure; swallowing it would let the loop run into the
-            # hard limit and drop the audit event entirely.
-            raise
-        except Exception as exc:
-            logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk})
-            mark_job_failed(exc)
-            failure = {
-                "participant_id": str(participant.id),
-                "participant_name": participant.full_name,
-                "error": str(exc),
-            }
-            if isinstance(exc, DynamicTariffError):
-                failure.update(exc.as_dict())
-            failures.append(failure)
-    return BulkGenerationResult(invoices, failures)
+
+    def run(demand_cache=None):
+        invoices = []
+        failures = []
+        for participant in participants:
+            on_progress()
+            try:
+                invoices.append(generate_invoice(
+                    participant, period_start, period_end,
+                    generation_context=generation_context, demand_cache=demand_cache,
+                ))
+            except SoftTimeLimitExceeded:
+                # A soft time limit must abort the whole run, not be recorded as one
+                # participant's failure; swallowing it would let the loop run into the
+                # hard limit and drop the audit event entirely.
+                raise
+            except Exception as exc:
+                logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk})
+                mark_job_failed(exc)
+                failure = {
+                    "participant_id": str(participant.id),
+                    "participant_name": participant.full_name,
+                    "error": str(exc),
+                }
+                if isinstance(exc, DynamicTariffError):
+                    failure.update(exc.as_dict())
+                failures.append(failure)
+        return BulkGenerationResult(invoices, failures)
+
+    demand = Tariff.objects.filter(zev=zev, billing_mode=BillingMode.DEMAND)
+    if not active_during(demand, period_start, period_end).exists():
+        return run()
+    # Keep a batch-local snapshot only while the reading and tariff locks are held.
+    # Each participant still has its own savepoint and failure report.
+    with transaction.atomic():
+        lock_participant_links(zev.pk, shared=True)
+        # Keep single generation's participant-before-billing lock order.
+        lock_zev_key_share(zev.pk)
+        list(Participant.objects.filter(zev=zev).select_for_update().order_by("pk").values_list("pk", flat=True))
+        lock_demand_inputs(zev.pk)
+        return run({})

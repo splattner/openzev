@@ -142,7 +142,7 @@ def _serialize(invoice) -> dict:
         # and the paper cannot disagree. None when the invoice has no
         # consumption, which is also when no QR was printed.
         "energy_summary": _build_energy_summary(invoice),
-        "items": [_serialize_item(item) for item in invoice.items.all()],
+        "items": [_serialize_item(item) for item in invoice.items.defer("demand_evidence")],
         "has_pdf": _has_public_pdf(invoice),
     }
 

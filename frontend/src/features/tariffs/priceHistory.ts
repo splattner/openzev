@@ -2,7 +2,7 @@ import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName, bandWindow } from './bands'
 import { parseMonths } from './recurrence'
 
-export type PriceUnit = 'chf_per_kwh' | 'chf' | 'percent'
+export type PriceUnit = 'chf_per_kwh' | 'chf_per_kw_month' | 'chf' | 'percent'
 
 /**
  * Use positional band-N keys for custom prices, with display names in bandLabels. Avoid dots in
@@ -133,13 +133,13 @@ export function buildPriceHistory(
 
     if (series.billing_mode !== 'energy') {
         return {
-            unit: 'chf',
+            unit: series.billing_mode === 'demand' ? 'chf_per_kw_month' : 'chf',
             bands: ['amount'],
             bandLabels: {},
             derived: false,
             gaps,
             points: assemble(versions, ['amount'], today,
-                (version) => ({ amount: num(version.fixed_price_chf) })),
+                (version) => ({ amount: num(series.billing_mode === 'demand' ? version.price_chf_per_kw : version.fixed_price_chf) })),
         }
     }
 

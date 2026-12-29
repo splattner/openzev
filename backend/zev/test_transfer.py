@@ -259,6 +259,20 @@ def as_format_version(raw, version, *, replace=None):
         for key in ("boundary_meters", "boundary_readings", "boundary_profiles"):
             manifest["counts"].pop(key, None)
         drop = (*drop, "boundary_config.json", "boundary_readings.csv")
+    if version < 21:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            if "tariffs.json" in names:
+                tariffs = json.loads(archive.read("tariffs.json"))
+                for tariff in tariffs:
+                    for key in ("price_chf_per_kw", "published_power", "demand_months"):
+                        tariff.pop(key, None)
+                members["tariffs.json"] = tariffs
+            if "invoices.json" in names:
+                if "invoices.json" not in members:
+                    members["invoices.json"] = json.loads(archive.read("invoices.json"))
+                for invoice in members["invoices.json"]:
+                    for item in invoice.get("items", []):
+                        item.pop("demand_evidence", None)
     members.update(replace or {})
     return rewrite_archive(raw, replace=members, drop=drop)
 
@@ -1458,8 +1472,9 @@ class DynamicTariffTransferTests(TestCase):
             grid_price_cap_percent=Decimal("80"),
         )
         raw = export_and_clear(zev)
-        for version, archive in ((18, as_format_version(raw, 18)), (19, as_format_version(raw, 19)), (20, raw)):
+        for version in (18, 19, 20, 21):
             with self.subTest(version=version):
+                archive = raw if version == 21 else as_format_version(raw, version)
                 result = import_archive(io.BytesIO(archive), owner=self.importer)
                 restored = Tariff.objects.get(zev_id=result["zev_id"])
                 self.assertEqual(restored.producer_share_percent, Decimal("12.34"))

@@ -18,6 +18,8 @@ import { hasCommunityWideAccess, scopeNoteKey, shellRoleForZev } from '../lib/co
 import { PdfPreview } from '../components/PdfPreview'
 import { InvoiceAccessLinkCard } from '../features/invoices/InvoiceAccessLinkCard'
 import { InvoiceAppliedCreditsCard } from '../features/invoices/InvoiceAppliedCreditsCard'
+import { DemandCancellation } from '../features/invoices/DemandCancellation'
+import { InvoiceDemandCard } from '../features/invoices/InvoiceDemandCard'
 import { InvoiceCreditsCard } from '../features/invoices/InvoiceCreditsCard'
 import { amountDueChf, hasCreditApplied } from '../features/invoices/invoiceCredits'
 import { isAllowed } from '../features/invoices/invoiceStatus'
@@ -136,6 +138,8 @@ export function InvoiceDetailPage() {
         : t('pages.invoiceDetail.backToInvoices')
 
     const refreshBillingViews = () => refreshInvoiceViews(queryClient)
+    const reviewingDemand = canWriteInvoice && new URLSearchParams(location.search).get('review') === 'demand'
+    const reviewDraft = reviewingDemand && inv.status === 'draft'
     const handleInvoiceChanged = (updated: Invoice) => {
         queryClient.setQueryData(queryKeys.invoices.detail(updated.id), updated)
         void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(updated.zev) })
@@ -251,14 +255,21 @@ export function InvoiceDetailPage() {
                     </dd>
                 </dl>
             )}
+            <InvoiceDemandCard invoice={inv} />
             <InvoiceAppliedCreditsCard invoice={inv} />
             {inv.needs_data_review && (
                 <InvoiceDataReviewNotice invoice={inv} canAct={!!canWriteInvoice} action={canWriteInvoice &&
                     <InvoiceDataReviewActions key={inv.id} invoice={inv} canManage onChanged={handleInvoiceChanged} />
                 } />
             )}
-            {canWriteInvoice && (
-                <InvoiceWorkflowAction key={inv.id} invoice={inv} canManage={canWriteInvoice} />
+            {canWriteInvoice && !reviewDraft && (
+                <InvoiceWorkflowAction key={`workflow-${inv.id}`} invoice={inv} canManage={canWriteInvoice} />
+            )}
+            {reviewDraft && !inv.needs_data_review && (
+                <InvoiceDataReviewActions key={`draft-${inv.id}`} invoice={inv} canManage onChanged={handleInvoiceChanged} />
+            )}
+            {reviewingDemand && !reviewDraft && (
+                <DemandCancellation key={`demand-${inv.id}`} invoice={inv} onChanged={handleInvoiceChanged} />
             )}
             {inv.status === 'cancelled' && !inv.replaced_by && canWriteInvoice && (
                 <InvoiceDataReviewActions key={inv.id} invoice={inv} canManage onChanged={handleInvoiceChanged} />

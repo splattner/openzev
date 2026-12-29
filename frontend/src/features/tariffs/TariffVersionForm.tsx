@@ -72,14 +72,19 @@ function seedFor(dialog: NonNullable<VersionDialog>) {
   const { source, series, kind } = dialog
   const pricingMode: NonNullable<TariffVersion['feed_in_pricing_mode']> = source.feed_in_pricing_mode ?? 'floor'
   const role: FeedInRole = source.feed_in_role ?? 'base'
+  const today = todayBusinessIso()
+  const start = series.billing_mode === 'demand'
+    ? dayjs(kind === 'new-version' && source.valid_from > today ? source.valid_from : today)
+        .add(1, 'month').startOf('month').format('YYYY-MM-DD')
+    : today
   return {
-    validFrom: kind === 'rename' ? '' : todayBusinessIso(),
+    validFrom: kind === 'rename' ? '' : start,
     name: kind === 'duplicate' ? '' : series.name,
     producerShare: source.producer_share_percent ?? '50',
     includeAddOns: source.include_feed_in_add_ons ?? false,
     localFloor: source.local_zero_floor ?? false,
     priceCap: source.grid_price_cap_percent ?? '',
-    fixedPrice: source.fixed_price_chf ? String(source.fixed_price_chf) : '',
+    fixedPrice: source.price_chf_per_kw ?? source.fixed_price_chf ?? '',
     minimumPrice: source.minimum_price_chf_per_kwh ? String(source.minimum_price_chf_per_kwh) : '',
     pricingMode,
     marketSource: source.dynamic_source ?? '',
@@ -214,7 +219,8 @@ export function TariffVersionForm({
       if (localFloor !== seed.localFloor) payload.local_zero_floor = localFloor
       if (priceCap !== seed.priceCap) payload.grid_price_cap_percent = priceCap || null
     }
-    if (usesFixedPrice) payload.fixed_price_chf = fixedPrice || null
+    if (series.billing_mode === 'demand') payload.price_chf_per_kw = fixedPrice
+    else if (usesFixedPrice) payload.fixed_price_chf = fixedPrice || null
     if (usesMinimumPrice) payload.minimum_price_chf_per_kwh = minimumPrice || null
     // Omitted values are copied from the source version.
     if (offersPremium) {
@@ -280,8 +286,10 @@ export function TariffVersionForm({
 
   const hint = scheduleHint()
   const fixedAmount = Number(fixedPrice)
-  const resultingPrices = isFixedShare
-    ? fixedShareText(t, producerShare, localFloor, includeAddOns, Number(priceCap))
+  const resultingPrices = series.billing_mode === 'demand'
+    ? `${fixedPrice} CHF/kW/M`
+    : isFixedShare
+      ? fixedShareText(t, producerShare, localFloor, includeAddOns, Number(priceCap))
     : isPercentage
     ? periods.map(period => formatPercent(period.percentage)).join(' / ') || '—'
     : usesPeriods ? formatBandPrices(periods, t) : (fixedPrice.trim() && Number.isFinite(fixedAmount) ? formatChf(fixedAmount) : '—')
@@ -360,10 +368,11 @@ export function TariffVersionForm({
 
         {kind !== 'rename' && usesFixedPrice && (
           <label>
-            <span>{t('pages.tariffs.versions.amountChf')}</span>
+            <span>{t(series.billing_mode === 'demand' ? 'pages.tariffs.demand.rate' : 'pages.tariffs.versions.amountChf')}</span>
             <input
               type="number"
-              step="0.01"
+              min={series.billing_mode === 'demand' ? '0.00001' : undefined}
+              step={series.billing_mode === 'demand' ? '0.00001' : '0.01'}
               value={fixedPrice}
               onChange={(event) => setFixedPrice(event.target.value)}
               required

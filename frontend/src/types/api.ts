@@ -1274,6 +1274,8 @@ export interface DataQualityStatusResponse {
     metering_points: MeteringPointDataQuality[]
 }
 
+export type DemandInput = OpenApi.DemandRequestRequest
+export type DemandResult = OpenApi.DemandResult
 export type Tariff = OpenApi.Tariff
 export type TariffBillingMode = Tariff['billing_mode']
 export type DynamicPriceSummary = OpenApi.DynamicPriceSummary
@@ -1493,6 +1495,7 @@ export interface TariffProgression {
  * the source version's, which is what a pure validity shift wants.
  */
 export interface TariffVersionInput {
+    price_chf_per_kw?: string
     producer_share_percent?: string
     include_feed_in_add_ons?: boolean
     local_zero_floor?: boolean
@@ -1588,7 +1591,13 @@ export interface SendAllResult {
     invoice_ids: string[]
 }
 
-export type InvoiceApprovalError = InvoicePaymentError | { code: 'bfe_market_billing_unavailable' }
+export const demandIssues = [
+    'demand_pending', 'demand_changed', 'demand_dates', 'demand_zero', 'demand_readings', 'demand_vat',
+    'demand_overlap', 'demand_conflict', 'demand_amount', 'demand_restore', 'demand_regenerate', 'demand_wait',
+] as const
+export type DemandIssue = typeof demandIssues[number]
+export type DemandContext = { month?: string; tariff_name?: string; tariff_id?: string; day?: string; metering_point?: string }
+export type InvoiceApprovalError = ({ code: DemandIssue } & DemandContext) | InvoicePaymentError | { code: 'bfe_market_billing_unavailable' }
 
 export interface BatchApprovalResult {
     approved: number
@@ -1984,7 +1993,9 @@ export interface ReadinessStepDetailData {
     /** tariffs warn: uncovered stretches (first four). */
     ranges?: Array<{ from: string; to: string }>
     more_ranges?: number
-    price_issues?: Array<'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
+    demand?: DemandContext
+    demand_regenerate?: number
+    price_issues?: Array<DemandIssue | 'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
         | 'bfe_publication_overdue' | 'bfe_market_import_failed' | 'bfe_reference_import_failed'
         | 'bfe_market_billing_unavailable' | 'missing_percentage_grid_base'
         | 'fixed_share_feed_in_missing' | 'fixed_share_add_on_missing' | 'fixed_share_grid_missing' | 'fixed_share_local_overlap' | 'fixed_share_feed_in_overlap'

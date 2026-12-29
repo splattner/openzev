@@ -220,6 +220,7 @@ def build_sample_contract_context() -> dict:
         "production_mps": [
             _Obj(meter_id="CH1008845123456000000000000054321", location_description="Rooftop PV system"),
         ],
+        "demand_tariffs": [{"name": "Grid demand", "rate": "7.00000"}],
         "local_tariff_rows": [
             {
                 "name": "Local solar tariff",

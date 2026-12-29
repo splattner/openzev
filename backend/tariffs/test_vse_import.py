@@ -102,7 +102,7 @@ class RealDocumentTests(SimpleTestCase):
         self.assertTrue(all(candidate.is_importable for candidate in self.parsed.candidates))
 
     def test_only_the_operators_own_default_product_is_pre_selected(self):
-        """23 published entries become 35 candidates; a ZEV needs a handful.
+        """A community needs only a handful of the published components.
 
         Pre-ticking everything would be worse than pre-ticking nothing, so the
         recommendation follows the operator's own ``standardBasegroup`` flag.
@@ -156,7 +156,10 @@ class RealDocumentTests(SimpleTestCase):
     def test_power_and_reactive_charges_are_reported_not_dropped(self):
         candidate = by_name(self.parsed, "Netznutzung Leistung (Grundpreis)")
 
-        self.assertTrue(any("power/demand charge" in warning for warning in candidate.warnings))
+        demand = by_name(self.parsed, "Netznutzung Leistung (Leistungspreis)")
+        self.assertEqual(demand.price_chf_per_kw, Decimal("7"))
+        self.assertFalse(demand.recommended)
+        self.assertEqual(demand.published_power[0]["to"], "23:59")
         self.assertTrue(any("reactive-power" in warning for warning in candidate.warnings))
 
     def test_components_priced_at_zero_are_offered_but_never_pre_selected(self):
