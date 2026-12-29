@@ -11,7 +11,7 @@ import { deferred, flush } from './pdf-test-utils'
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/appSettings', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../src/lib/appSettings')>()),
-    useAppSettings: () => ({ settings: undefined, isLoading: false, isError: false }),
+    useAppSettings: () => ({ settings: { date_format_short: 'DD.MM.YYYY' }, isLoading: false, isError: false }),
 }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
 vi.mock('../src/lib/managedZev', () => ({ useManagedZev: () => ({ selectedZevId: 'z1' }) }))
@@ -187,7 +187,7 @@ describe('Outbox table', () => {
         expect(submit.disabled).toBe(false)
         vi.mocked(inboxApi.issueTariffOverview).mockResolvedValue({ delivered: 1, without_account: 0, documents: [], batch_id: 'b', emailed: 0, without_email: 0 })
         await act(async () => submit.click())
-        expect(inboxApi.issueTariffOverview).toHaveBeenCalledWith({ zev: 'z1', participantIds: ['p2'], notify: false })
+        expect(inboxApi.issueTariffOverview).toHaveBeenCalledWith({ zev: 'z1', asOf: expect.any(String), participantIds: ['p2'], notify: false })
         page.unmount()
     })
 
