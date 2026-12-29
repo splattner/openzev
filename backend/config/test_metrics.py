@@ -17,6 +17,7 @@ from prometheus_client.parser import text_string_to_metric_families
 
 from accounts.management.commands.run_metrics_server import _init_collector
 from accounts.mfa import issue_challenge
+from accounts.models import UserRole
 from audit.models import AuditEvent
 from config.logging import SafeFormatter
 from config.metrics import metrics_registry
@@ -259,7 +260,7 @@ def test_security_gauges_classify_only_recent_audit_decisions(django_assert_num_
 
 
 @pytest.mark.django_db
-def test_security_gauges_follow_account_audit_writers(api_client, admin_client):
+def test_security_gauges_follow_account_audit_writers(api_client):
     user = make_user("security_metrics")
     login = api_client.post("/api/v1/auth/token/", {"email": user.email, "password": "incorrect"}, format="json")
     assert login.status_code == 401
@@ -270,7 +271,8 @@ def test_security_gauges_follow_account_audit_writers(api_client, admin_client):
         "new_email": "synthetic@example.org", "current_password": "incorrect",
     })
     assert change.data["code"] == "bad_password"
-    promotion = sensitive(admin_client, f"/api/v1/auth/users/{user.pk}/", {"role": "admin"}, method="patch")
+    authenticate(api_client, make_user("security_metrics_admin", UserRole.ADMIN))
+    promotion = sensitive(api_client, f"/api/v1/auth/users/{user.pk}/", {"role": "admin"}, method="patch")
     assert promotion.status_code == 200
     with patch("accounts.management.commands.recover_password.getpass", return_value="Synthetic-Recovery-42!"):
         call_command("recover_password", user.username)
