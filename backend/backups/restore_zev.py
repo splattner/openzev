@@ -77,6 +77,8 @@ class ArchiveFacts:
     contract_issue_ids: set[str]
     delivered_document_ids: set[str]
     meter_ids: set[str]
+    point_ids: set[str]  # the meter_ids of internal points, without grid meters
+    non_imported_ids: set[str]
     external: dict[str, set[str]] = field(default_factory=dict)  # model label → referenced ids
     managing_user_ids: set[int] = field(default_factory=set)  # backed-up users linked to an issuer/representative party
     counts: dict[str, int] = field(default_factory=dict)  # section → rows in the backup
@@ -138,6 +140,8 @@ def read_facts(zf, manifest: dict, entry: dict) -> ArchiveFacts:
         contract_issue_ids=set(),
         delivered_document_ids=set(),
         meter_ids=set(),
+        point_ids=set(),
+        non_imported_ids=set(),
         counts=dict(entry["counts"]),
         media_files=entry.get("media", {}).get("files", 0),
         media_missing=len(entry.get("media", {}).get("missing", [])),
@@ -170,7 +174,12 @@ def read_facts(zf, manifest: dict, entry: dict) -> ArchiveFacts:
             elif canonical == "inbox.DeliveredDocument":
                 facts.delivered_document_ids.add(record["pk"])
             elif canonical == "zev.MeteringPoint" or (canonical == "metering.BoundaryMeter" and not fields.get("released")):
-                facts.meter_ids.update(value for value in (fields.get("meter_id"), fields.get("secondary_meter_id")) if value)
+                ids = {value for value in (fields.get("meter_id"), fields.get("secondary_meter_id")) if value}
+                facts.meter_ids |= ids
+                if canonical == "zev.MeteringPoint":
+                    facts.point_ids |= ids
+            elif canonical == "zev.NonImportedMeterId":
+                facts.non_imported_ids.add(fields["meter_id"])
             elif canonical in ("zev.Party", "zev.Participant") and fields.get("user") is not None:
                 links.append((str(record["pk"] if canonical == "zev.Party" else fields["party"]), fields["user"]))
             elif canonical == "zev.ZevPartyRole" and fields.get("role") in MANAGING_ROLES:
@@ -277,12 +286,17 @@ def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None, lock=False) 
         conflicts.append(_conflict("bank_payment_conflict", "Conflict on a shared bank account", overridable=False))
 
     point_model = apps.get_model("zev.MeteringPoint")
+    claimed = facts.meter_ids | facts.non_imported_ids
+    owners = (
+        point_model._base_manager.filter(
+            models.Q(meter_id__in=claimed) | models.Q(secondary_meter_id__in=claimed)
+        ),
+        apps.get_model("zev.NonImportedMeterId")._base_manager.filter(meter_id__in=facts.point_ids),
+    )
     stolen = [
         f"{row['meter_id']} → {row['zev__name']}"
-        for row in point_model._base_manager.filter(
-            models.Q(meter_id__in=facts.meter_ids) | models.Q(secondary_meter_id__in=facts.meter_ids)
-        )
-        .exclude(zev_id=facts.zev_id).values("meter_id", "zev__name")
+        for rows in owners
+        for row in rows.exclude(zev_id=facts.zev_id).values("meter_id", "zev__name")
     ]
     stolen.extend(
         f"{row['meter_id']} → {row['zev__name']}"
@@ -501,7 +515,7 @@ def restore_zev(
         try:
             with transaction.atomic():
                 from zev.locks import lock_meter_identities
-                from zev.models import MeteringPoint, validate_meter_identities
+                from zev.models import MeteringPoint, NonImportedMeterId, validate_meter_identities
 
                 lock_meter_identities()
                 # The row lock serializes this with anything else that locks the
@@ -532,6 +546,11 @@ def restore_zev(
                         )
                     except ValidationError as exc:
                         raise RestoreError("Restored meter identities conflict with another point.") from exc
+                for entry in NonImportedMeterId.objects.filter(zev_id=zev_id):
+                    try:
+                        entry.clean()
+                    except ValidationError as exc:
+                        raise RestoreError("A restored non-imported ID belongs to a metering point.") from exc
                 # Raw restore writes bypass model guards; protect newly managing accounts before commit.
                 accounts = get_user_model().objects.filter(independent_login_required=False).filter(
                     Q(parties__roles__zev_id=zev_id, parties__roles__role__in=MANAGING_ROLES)

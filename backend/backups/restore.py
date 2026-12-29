@@ -69,6 +69,8 @@ _CSV_MIGRATION = "0015_csv_units"
 _TIMESTAMP_MIGRATION = "0016_importlog_timestamp_position"
 # Only adds tables. Older archives contain no grid rows, but restore still clears and counts them.
 _GRID_MIGRATION = "0017_grid_boundary"
+# Only adds a table. Its prerequisites are the credential migrations checked below.
+_NON_IMPORTED_MIGRATION = "0055_non_imported_meter_ids"
 
 _CREDENTIAL_MIGRATIONS = {
     "accounts": "0037_protect_login_credentials",
@@ -134,6 +136,7 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
     required = {
         **archived,
         "metering": archived.get("metering", set()) | {_SDAT_MIGRATION, _CSV_MIGRATION, _TIMESTAMP_MIGRATION, _GRID_MIGRATION},
+        "zev": archived.get("zev", set()) | {_NON_IMPORTED_MIGRATION},
     }
     # Rolling back a prerequisite would also remove a required table or column.
     for migration, feature in (

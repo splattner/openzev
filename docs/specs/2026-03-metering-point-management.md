@@ -99,7 +99,7 @@ ID equal to its own primary ID.
   and the serializer use it; `save(update_fields=...)` normalizes secondary
   IDs only when that field is included. Primary IDs retain their existing semantics.
 - **Shared validation:** `validate_meter_identities(meter_id=...,
-  secondary_meter_id=..., exclude_pk=..., exclude_boundary_pk=...)` checks
+  secondary_meter_id=..., exclude_pk=..., exclude_boundary_pk=..., grid_meter=False)` checks
   both internal columns and reserved grid IDs, excluding the edited identity. It raises field-keyed
   Django `ValidationError` without revealing the other point or its ZEV.
   `MeteringPoint.clean()` serves admin and archive `full_clean()` paths;
@@ -154,6 +154,31 @@ ID equal to its own primary ID.
   through the protected import or admin reading-deletion workflow first; soft
   deactivation and dated assignments preserve history.
 
+
+### 3.1.2 Non-imported IDs
+
+`NonImportedMeterId` (`zev`, `meter_id`, `created_at`, UUID key) lists IDs the grid
+operator delivers but nobody bills, such as the virtual metering point of a vZEV.
+A ZEV may record several. They are not metering points: totals include every point
+(ADR 0013), so the energy would count twice.
+
+- `meter_id` holds exactly 33 non-space characters, as in SDAT-CH. A shorter ID could never match.
+- An ID is unique per ZEV. Two ZEVs may record the same one independently.
+- An ID must not equal the primary or secondary ID of any metering point on the instance,
+  and vice versa. `NonImportedMeterId.save()` and `validate_meter_identities()` check this
+  under the meter identity lock, as do transfer and restore. Errors never name the other ZEV.
+  A [grid meter](2026-12-physical-zev-reconciliation.md) may be on the list (`grid_meter=True`),
+  since SDAT imports must not treat it as an internal point.
+- Entries are created and deleted, never edited. In the same transaction either change matches
+  unfinished SDAT deliveries containing the ID [again](2026-12-sdat-reception.md#complete-routing).
+- Migration `0055` adds the empty table. Without entries nothing changes and nothing warns.
+
+`/api/v1/zev/non-imported-meter-ids/` offers `GET`, `POST` and `DELETE` under
+`BaseZevScopedPermission`, with the shared `?zev_id=` filter. Viewers read, managers write.
+Participants have no access. Audit events are `non_imported_meter_id.create` and `.delete`.
+
+`NonImportedIdsPanel` on the import history page lists, adds and removes entries.
+It is a closed disclosure for writers. Viewers see it only when an ID is recorded.
 
 ### 3.2 MeteringPointType
 

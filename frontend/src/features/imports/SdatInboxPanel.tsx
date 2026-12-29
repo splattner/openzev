@@ -9,7 +9,7 @@ import { apiErrorPayload, requestFailureMessage } from '../../lib/api/errors'
 import { invalidateReadingQueries } from '../../lib/api/invalidateReadingQueries'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { fetchSdatInbox, sdatAction } from '../../lib/api/sdatIntakes'
-import { fetchMeteringPoints } from '../../lib/api/zev'
+import { createNonImportedMeterId, fetchMeteringPoints } from '../../lib/api/zev'
 import { formatDateTime, useAppSettings } from '../../lib/appSettings'
 import { formatBytes } from '../../lib/numbers'
 import type { ImportLog, SdatIntake } from '../../types/api'
@@ -86,7 +86,7 @@ export function SdatInboxPanel({ accountId, zevId, canWrite, importLogs, onOpenP
         enabled: canWrite && items.some(item => item.actions.includes('map')),
     })
 
-    async function run(operation: (signal: AbortSignal) => Promise<SdatIntake>, form?: HTMLFormElement) {
+    async function run(operation: (signal: AbortSignal) => Promise<unknown>, form?: HTMLFormElement) {
         if (!canWrite || active.current) return
         const controller = new AbortController()
         active.current = controller
@@ -137,6 +137,18 @@ export function SdatInboxPanel({ accountId, zevId, canWrite, importLogs, onOpenP
         if (['uploader_access', 'mapping_changed'].includes(item.consumer_error)) return label('onHold')
         if (item.consumer_error) return label('consumerFailed')
         return label(item.processing ? 'processing' : item.state)
+    }
+
+    function skipSource(source: string) {
+        confirm({
+            title: label('skipTitle'),
+            message: t('pages.imports.inbox.skipWarning', { reference: source }),
+            confirmText: label('skip'),
+            onConfirm: () => run(async () => {
+                await createNonImportedMeterId(zevId, source)
+                void client.invalidateQueries({ queryKey: queryKeys.metering.nonImportedIds(zevId) })
+            }),
+        })
     }
 
     function cancel(item: SdatIntake) {
@@ -274,6 +286,8 @@ export function SdatInboxPanel({ accountId, zevId, canWrite, importLogs, onOpenP
                                     <button type="submit" className="button button-secondary" disabled={!!busy || points.isError}>
                                         {label('reviewMapping')}
                                     </button>
+                                    <button type="button" className="button button-secondary" disabled={!!busy}
+                                        onClick={() => skipSource(proposal.source)}>{label('skip')}</button>
                                 </form>
                             ))}
                         </div>

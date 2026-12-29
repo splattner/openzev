@@ -309,7 +309,8 @@ di un canale configurato.
 4. Se occorre confermare un punto di misura, controlli la fonte e la direzione del flusso
    prima di scegliere un punto di misura esistente nella comunità. Scelga **Verifica associazione**,
    controlli entrambi gli identificativi per intero e scelga **Conferma l’associazione**.
-   L’associazione vale solo per questa consegna.
+   L’associazione vale solo per questa consegna. Per un
+   [punto calcolato](#id-non-importati) scelga **Non importare**.
 
 La sezione mostra le letture in attesa e aggiorna la cronologia delle importazioni al termine
 dell’elaborazione. Scelga **Aggiorna stato** per verificare se ci sono nuove consegne.
@@ -340,6 +341,18 @@ Se una consegna viene rifiutata o l’elaborazione si interrompe, la sezione ne 
 
 openZEV elimina il file originale appena tutte le letture sono state importate, altrimenti dopo
 30 giorni.
+
+## ID non importati
+
+Per un RCPv il gestore di rete può fornire anche il profilo di carico del punto di misura
+virtuale, calcolato a partire da tutti i contatori. Importata come punto di misura, la sua energia
+verrebbe contata due volte. Registri l’ID in **Misure → Cronologia delle importazioni → ID non importati da SDAT**.
+Se il gestore di rete usa ID separati per consumo e immissione, li registri entrambi.
+Le importazioni SDAT ignorano quindi questi valori con una nota nel protocollo.
+Le importazioni CSV ed Excel non usano l’elenco.
+
+Per la ricezione SDAT, chi gestisce l’installazione openZEV deve inoltre autorizzare ciascuno di questi ID
+e ciascuna direzione. In caso contrario l’intera consegna viene rifiutata.
 
 ## Formato SDAT-CH
 

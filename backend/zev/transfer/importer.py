@@ -75,7 +75,7 @@ from tariffs.dynamic.models import DynamicTariffSource, FetchStatus
 from tariffs.dynamic.protocol import V2_PRODUCT_REQUIRED
 from tariffs.models import BillingMode, PeriodType, Tariff, TariffPeriod
 from zev.models import (
-    PARTY_FACADE_FIELDS, SINGLE_HOLDER_ROLES, Building, MeteringPoint, MeteringPointAssignment, Participant, Party, PvPlane,
+    PARTY_FACADE_FIELDS, SINGLE_HOLDER_ROLES, Building, MeteringPoint, MeteringPointAssignment, NonImportedMeterId, Participant, Party, PvPlane,
     VatMode, Zev, ZevPartyRole, ZevType,
 )
 
@@ -105,6 +105,7 @@ from .schema import (
     DELIVERED_DOCUMENT_FIELDS,
     MANIFEST_NAME,
     METERING_POINT_FIELDS,
+    NON_IMPORTED_METER_IDS_FILE,
     LEGACY_PARTICIPANT_FIELDS,
     PARTICIPANT_FIELDS,
     PV_PLANE_FIELDS,
@@ -605,6 +606,22 @@ def _import_metering_points(archive, zev, participants_by_archive_id, collector,
                 assignment_count += 1
 
     return points_by_meter_id, assignment_count
+
+
+def _import_non_imported_meter_ids(archive, zev, collector):
+    count = 0
+    for position, raw in enumerate(_load_json(archive, NON_IMPORTED_METER_IDS_FILE), start=1):
+        fields = _pick(raw, ("meter_id",), position, SECTION_METERING_POINTS)
+        entry = NonImportedMeterId(zev=zev, **fields)
+        try:
+            with transaction.atomic():
+                entry.full_clean(exclude=["zev"])
+                entry.save()
+        except (DjangoValidationError, ValueError, TypeError) as exc:
+            collector.add(SECTION_METERING_POINTS, position, str(fields.get("meter_id") or f"#{position}"), exc)
+            continue
+        count += 1
+    return count
 
 
 def _import_pv_plane(point, raw, collector, *, label, position):
@@ -1833,6 +1850,8 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
             _assign_buildings(zev, points_by_meter_id.values())
         summary["counts"][SECTION_METERING_POINTS] = len(points_by_meter_id)
         summary["counts"]["assignments"] = assignment_count
+        if manifest["format_version"] >= 21:
+            summary["counts"]["non_imported_meter_ids"] = _import_non_imported_meter_ids(archive, zev, collector)
     else:
         ensure_initial_building(zev)
 

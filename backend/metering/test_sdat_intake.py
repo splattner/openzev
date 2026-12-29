@@ -21,6 +21,7 @@ from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
 from config.logging import Event
+from metering.importers import sdatch_importer
 from metering.models import ImportLog, MeterReading, SdatDelivery, SdatIntake, SdatMandate, SdatReceiptProof, SdatRoute
 from metering.reception import intake, jobs, routing, transport
 from testing.factories import MeteringPointFactory, UserFactory, ZevFactory
@@ -28,7 +29,7 @@ from testing.helpers import authenticate
 from testing.postgres import blocked_call
 from testing.sdat import CONS_ID, PROD_ID, build_block, build_e66, observation
 from zev import access
-from zev.models import MeteringPoint, ZevAccessGrant
+from zev.models import MeteringPoint, NonImportedMeterId, ZevAccessGrant
 
 URL = "/api/v1/metering/sdat-intakes/"
 WINDOW = dict(supply_from=date(2025, 1, 1), supply_to=date(2026, 12, 31))
@@ -885,3 +886,125 @@ def test_expired_document_with_one_result_stays_held(route, zev):
     again = pickup(route, xml(CONS_ID, PROD_ID))
     run(again)
     assert (again.state, again.error) == ("quarantined", "document_pending")
+
+
+def record(client, zev, meter_id):
+    return client.post("/api/v1/zev/non-imported-meter-ids/", {"zev": str(zev.pk), "meter_id": meter_id}, format="json")
+
+
+@pytest.mark.parametrize("central", [True, False])
+def test_recording_an_id_releases_the_waiting_delivery(route, zev, owner_client, central):
+    grant(route, zev, PROD_ID)
+    item = pickup(route, xml(CONS_ID, PROD_ID)) if central else upload(owner_client, route, zev, xml(CONS_ID, PROD_ID))
+    run(item)
+    row = item.deliveries.get()
+    url = f"{URL}{row.pk if central else item.pk}/"
+    assert owner_client.get(url).json()["state"] == "needs_mapping"
+    assert record(owner_client, zev, PROD_ID).status_code == 201
+    status = owner_client.get(url).json()
+    assert status["state"] == "stored" and status["processing"] and not status["proposals"]
+    jobs.consume(row.pk)
+    log = ImportLog.objects.get()
+    assert log.result_status == "accepted" and log.result_counts["excluded"] == 1
+    assert [issue["meter_id"] for issue in log.issues] == [PROD_ID]
+    assert MeterReading.objects.get().metering_point.meter_id == CONS_ID
+    item.refresh_from_db()
+    assert item.purged_at  # Nothing is left to explain.
+
+
+def test_recorded_id_needs_a_mandate_but_no_mapping(route, zev, owner_client):
+    assert record(owner_client, zev, PROD_ID).status_code == 201
+    refused = upload(owner_client, route, zev, xml(CONS_ID, PROD_ID))
+    run(refused)
+    assert (refused.state, refused.error) == ("rejected", "routing")
+    grant(route, zev, PROD_ID)
+    item = upload(owner_client, route, zev, xml(PROD_ID))
+    run(item)
+    row = item.deliveries.get()
+    assert not row.consumer_error and row.manifest[0]["skip"] and "point_id" not in row.manifest[0]
+    jobs.consume(row.pk)
+    log = ImportLog.objects.get()
+    assert (log.result_status, [issue["code"] for issue in log.issues]) == ("unchanged", ["non_imported_excluded"])
+    assert not MeterReading.objects.exists()
+
+
+def test_recorded_id_replaces_an_earlier_confirmation(route, zev, owner_client):
+    for source in (PROD_ID, PROD_ID[:-1] + "3"):
+        grant(route, zev, source)
+    item = upload(owner_client, route, zev, xml(PROD_ID, PROD_ID[:-1] + "3"))
+    run(item)
+    row = item.deliveries.get()
+    point = MeteringPoint.objects.get(meter_id=CONS_ID)
+    first, second = row.proposals
+    reply = owner_client.post(f"{URL}{item.pk}/mappings/", {"proposal_id": first["id"], "point_id": str(point.pk)}, format="json")
+    assert [proposal["id"] for proposal in reply.json()["proposals"]] == [second["id"]]
+    record(owner_client, zev, first["source"])
+    row.refresh_from_db()
+    # The other source still waits, under its own proposal only.
+    assert row.consumer_error == "mapping" and [entry["source"] for entry in row.proposals] == [second["source"]]
+    record(owner_client, zev, second["source"])
+    jobs.consume(row.pk)
+    assert ImportLog.objects.get().result_status == "unchanged" and not MeterReading.objects.exists()
+
+
+def test_removing_an_id_asks_for_the_source_again(route, zev, owner_client):
+    grant(route, zev, PROD_ID)
+    entry = record(owner_client, zev, PROD_ID).json()
+    item = upload(owner_client, route, zev, xml(PROD_ID))
+    run(item)
+    assert owner_client.delete(f"/api/v1/zev/non-imported-meter-ids/{entry['id']}/").status_code == 204
+    status = owner_client.get(f"{URL}{item.pk}/").json()
+    assert status["state"] == "needs_mapping" and status["proposals"][0]["source"] == PROD_ID
+
+
+@pytest.mark.parametrize("change", ["remove", "record"])
+def test_a_change_during_import_discards_the_result(route, zev, owner_client, change):
+    grant(route, zev, PROD_ID)
+    entry = record(owner_client, zev, PROD_ID).json() if change == "remove" else None
+    item = upload(owner_client, route, zev, xml(CONS_ID, PROD_ID))
+    run(item)
+    row = item.deliveries.get()
+    if change == "record":
+        proposal = row.proposals[0]
+        point = MeteringPointFactory(zev=zev)
+        owner_client.post(f"{URL}{item.pk}/mappings/", {"proposal_id": proposal["id"], "point_id": str(point.pk)}, format="json")
+    parse = sdatch_importer.prepare_sdatch
+
+    def interrupt(*args, **kwargs):
+        prepared = parse(*args, **kwargs)
+        if change == "remove":
+            owner_client.delete(f"/api/v1/zev/non-imported-meter-ids/{entry['id']}/")
+        else:
+            record(owner_client, zev, PROD_ID)
+        return prepared
+
+    with patch.object(sdatch_importer, "prepare_sdatch", side_effect=interrupt):
+        jobs.consume(row.pk)
+    assert not MeterReading.objects.exists() and not ImportLog.objects.exists()
+    row.refresh_from_db()
+    assert row.consumer_error == ("mapping" if change == "remove" else "") and not row.consumed_at
+    if change == "record":
+        jobs.consume(row.pk)
+        assert MeterReading.objects.get().metering_point.meter_id == CONS_ID
+
+
+def test_recording_leaves_other_deliveries_alone(route, zev, owner_client):
+    other = ZevFactory()
+    grant(route, zev, PROD_ID)
+    grant(route, other, "CH9999901234500000000000000000003")
+    item = pickup(route, xml(CONS_ID, PROD_ID, "CH9999901234500000000000000000003"))
+    run(item)
+    foreign = item.deliveries.get(zev=other)
+    before = foreign.proposals
+    record(owner_client, zev, PROD_ID)
+    record(owner_client, zev, "CH9999901234500000000000000000003")
+    foreign.refresh_from_db()
+    assert foreign.proposals == before and foreign.consumer_error == "mapping"
+    assert item.deliveries.get(zev=zev).consumer_error == ""
+
+
+def test_settlement_blocks_never_use_the_list(zev):
+    NonImportedMeterId.objects.create(zev=zev, meter_id=PROD_ID)
+    blocks = [{"source": PROD_ID, "direction": "consumption", "community_id": community} for community in ("", "123456-LEG123")]
+    assert len(routing.resolve(zev.pk, blocks)) == 1
+    assert [block.get("skip") for block in blocks] == [True, None]

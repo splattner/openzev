@@ -137,6 +137,7 @@ export const queryKeys = {
       ['metering', 'savings-options', userId, managed, range] as const,
     savings: (userId: number, params: SavingsParams) => ['metering', 'savings', userId, params] as const,
     points: (zevId?: string) => ['metering', 'points', zevId ?? 'all'] as const,
+    nonImportedIds: (zevId: string) => ['metering', 'non-imported-ids', zevId] as const,
     pointAssignmentsRoot: ['metering', 'point-assignments'] as const,
     pointAssignments: (filter: AssignmentFilter) => [...queryKeys.metering.pointAssignmentsRoot, filter] as const,
     importLogs: () => ['metering', 'import-logs'] as const,

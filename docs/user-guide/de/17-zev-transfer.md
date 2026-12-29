@@ -55,7 +55,7 @@ Sie erhalten eine Datei namens `openzev-export-<community>-<date>.zip`.
 |---|---|
 | **ZEV-Einstellungen** | Name, Typ, Netzbetreiber, Abrechnungsintervall, Rechnungspräfix und -sprache, Zahlungsfrist, Bankverbindung, MWST-Nummer, Notizen, die Vorlage der Rechnungs-E-Mail und die Hinweise für das Vertrags-PDF |
 | **Teilnehmer** | Namen, Adressen, Kontaktangaben und Gültigkeitszeiträume |
-| **Messpunkte & Zuweisungen** | Gebäude der Gemeinschaft, die zugehörigen Zähler und die Zuordnung der Zähler zu den Teilnehmern mit den jeweiligen Zeiträumen |
+| **Messpunkte & Zuweisungen** | Gebäude der Gemeinschaft, die zugehörigen Zähler und die Zuordnung der Zähler zu den Teilnehmern mit den jeweiligen Zeiträumen sowie die [nicht importierten IDs](05-metering-import.md#nicht-importierte-ids) |
 | **Tarife** | Jeder Tarif mit allen Versionen und Tarifperioden |
 | **Zusatzkosten** | Die [einmaligen Zusatzkosten](07-tariff-configuration.md#zusatzkosten) der Gemeinschaft und wem sie belastet werden — benötigt «Teilnehmer» |
 | **Zählerstände** | Abrechenbare und zurückgehaltene SDAT-CH-Messwerte mit Herkunft der Lieferung und Qualität, als CSV-Dateien pro Zähler. Enthält auch Netzmesswerte und Einstellungen für den Netzabgleich. |

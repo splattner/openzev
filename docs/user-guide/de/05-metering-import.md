@@ -309,7 +309,8 @@ Gemeinschaften einreichen.
 4. Müssen Sie eine Messpunktzuordnung bestätigen, prüfen Sie zuerst Quelle und Richtung.
    Wählen Sie einen bestehenden Messpunkt der Gemeinschaft und klicken Sie auf **Zuordnung
    prüfen**. Vergleichen Sie beide vollständigen Kennungen und wählen Sie **Zuordnung bestätigen**.
-   Die Zuordnung gilt nur für diese Lieferung.
+   Die Zuordnung gilt nur für diese Lieferung. Für einen
+   [berechneten Punkt](#nicht-importierte-ids) wählen Sie **Nicht importieren**.
 
 Mit **Status aktualisieren** suchen Sie nach neuen Lieferungen. Nach dem Import aktualisiert
 openZEV den Import-Verlauf. **Protokoll öffnen** zeigt bei **Verarbeitet** das Ergebnis und
@@ -333,6 +334,18 @@ erfolgt separat.
 
 openZEV löscht die Originaldatei nach vollständigem Import, andernfalls nach 30 Tagen.
 Liegt dann kein Ergebnis vor, können Sie die Datei erneut hochladen.
+
+## Nicht importierte IDs
+
+Bei einem vZEV kann der Netzbetreiber auch den Lastgang des virtuellen Messpunkts liefern,
+den er aus allen Zählern berechnet. Als Messpunkt importiert, würde dessen Energie doppelt zählen.
+Erfassen Sie die ID unter **Messdaten → Import-Verlauf → Nicht aus SDAT importierte IDs**.
+Verwendet der Netzbetreiber getrennte IDs für Bezug und Einspeisung, erfassen Sie beide.
+SDAT-Importe überspringen diese Messwerte dann mit einem Hinweis im Protokoll.
+CSV- und Excel-Importe verwenden die Liste nicht.
+
+Für den SDAT-Eingang muss der Betreiber Ihrer openZEV-Installation zusätzlich jede dieser IDs und
+Richtungen freigeben. Sonst wird die ganze Lieferung abgewiesen.
 
 ## SDAT-CH-Format
 

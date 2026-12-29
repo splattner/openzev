@@ -7,6 +7,8 @@ managing access protects its account — and a refusal or a failure leaves the c
 
 import io
 import json
+import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
 from unittest import mock
 
@@ -28,9 +30,9 @@ from backups.test_restore_instance import (
 )
 from exports.models import ExportJob
 from invoices.models import BankTransaction, ContractIssue, Credit, Invoice, InvoiceStatus
-from metering.models import MeterReading
+from metering.models import BoundaryMeter, BoundaryReading, MeterReading
 from testing.helpers import make_user
-from zev.models import MeteringPoint, Participant, Zev, ZevAccessGrant
+from zev.models import MeteringPoint, NonImportedMeterId, Participant, Zev, ZevAccessGrant
 
 
 def zev_rows(zev_id) -> dict[str, list[dict]]:
@@ -480,6 +482,63 @@ class ConflictTests(ZevRestoreTestCase):
                 with self.assertRaises(restore_zev.RestoreRefused):
                     restore_from(self.raw, self.alpha_id, force=True)
             self.assertEqual(zev_rows(self.alpha_id), before)
+
+    def test_non_imported_ids_are_restored(self):
+        virtual = "CH9999901234500000000000000000091"
+        entry = NonImportedMeterId.objects.create(zev_id=self.alpha_id, meter_id=virtual)
+        pk = entry.pk
+        raw, _ = build()
+        entry.delete()
+        NonImportedMeterId.objects.create(zev_id=self.alpha_id, meter_id=virtual[:-1] + "2")
+        NonImportedMeterId.objects.create(zev_id=self.beta_id, meter_id=virtual)
+        restore_from(raw, self.alpha_id)
+        self.assertEqual(
+            list(NonImportedMeterId.objects.filter(zev_id=self.alpha_id).values_list("pk", "meter_id")), [(pk, virtual)],
+        )
+        self.assertTrue(NonImportedMeterId.objects.filter(zev_id=self.beta_id).exists())
+
+    def test_a_backup_from_before_the_list_restores_without_it(self):
+        def edit(members, manifest):
+            manifest["migrations"]["zev"].remove(restore._NON_IMPORTED_MIGRATION)
+
+        NonImportedMeterId.objects.create(zev_id=self.alpha_id, meter_id="CH9999901234500000000000000000091")
+        restore_from(tamper(self.raw, edit), self.alpha_id)
+        self.assertFalse(NonImportedMeterId.objects.exists())
+        self.assertEqual(zev_rows(self.alpha_id), self.original_alpha)
+
+    def test_a_grid_meter_may_be_skipped_in_another_community(self):
+        grid = "CH9999901234500000000000000000091"
+        Zev.objects.filter(pk=self.alpha_id).update(zev_type="zev")
+        BoundaryMeter.objects.create(zev_id=self.alpha_id, meter_id=grid, released=True)
+        BoundaryMeter.objects.filter(meter_id=grid).update(released=False)
+        BoundaryReading.objects.create(
+            meter=BoundaryMeter.objects.get(), timestamp=datetime(2026, 1, 2, 8, tzinfo=timezone.utc),
+            import_kwh=1, export_kwh=0, batch_id=uuid.uuid4(), quality="W", filename="grid.csv",
+        )
+        raw, _ = build()
+        NonImportedMeterId.objects.create(zev_id=self.beta_id, meter_id=grid)
+        restore_from(raw, self.alpha_id)
+        self.assertEqual(BoundaryMeter.objects.get().meter_id, grid)
+
+    def test_a_restored_id_cannot_contradict_another_community(self):
+        """Neither a skipped ID that became a meter elsewhere, nor a meter that is skipped elsewhere."""
+        virtual = "CH9999901234500000000000000000091"
+        entry = NonImportedMeterId.objects.create(zev_id=self.alpha_id, meter_id=virtual)
+        skipped, _ = build()
+        entry.delete()
+        foreign = MeteringPoint.objects.create(zev_id=self.beta_id, meter_id=virtual)
+        with self.assertRaises(restore_zev.RestoreRefused) as caught:
+            restore_from(skipped, self.alpha_id, force=True)
+        self.assertEqual(self.kinds(caught.exception.plan), ["meter_id_owned_by_other_zev"])
+        foreign.delete()
+
+        point = MeteringPoint.objects.create(zev_id=self.alpha_id, meter_id=virtual)
+        metered, _ = build()
+        point.delete()
+        NonImportedMeterId.objects.create(zev_id=self.beta_id, meter_id=virtual)
+        with self.assertRaises(restore_zev.RestoreRefused) as caught:
+            restore_from(metered, self.alpha_id, force=True)
+        self.assertEqual(self.kinds(caught.exception.plan), ["meter_id_owned_by_other_zev"])
 
     def test_a_referenced_price_source_that_no_longer_exists_cannot_be_forced(self):
         def edit(members, manifest):

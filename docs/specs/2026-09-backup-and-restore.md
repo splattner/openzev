@@ -55,6 +55,8 @@ defaults to an empty string for older archives. The grid migration
 only adds tables, so older archives restore with no grid rows in the target
 scope. Rolling back this migration would drop other communities' grid history
 and leave the restore without tables it must clear and verify.
+`zev.0055_non_imported_meter_ids` is required the same way. It only adds a table, so older
+archives restore with an empty list of IDs that SDAT imports skip.
 Other schema mismatches still receive the usual migration instructions.
 
 ### Deviations from the first design

@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from .models import (
     Building, GridConfigurationError, PvPlane, Zev, Participant, Party, PartyKind, PartyTitle, MeteringPoint,
-    MeteringPointAssignment, MeteringPointType, VatMode, PartyRole, ZevPartyRole,
+    MeteringPointAssignment, MeteringPointType, NonImportedMeterId, VatMode, PartyRole, ZevPartyRole,
     normalize_secondary_meter_id, validate_meter_identities, validity_date_errors,
 )
 from .retention import resolve_anonymization_blockers, with_retention
@@ -604,6 +604,13 @@ class PartySerializer(serializers.ModelSerializer):
             "display_name", "participations", "roles", "accounts", "team", "team_name", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "display_name", "participations", "roles", "accounts", "created_at", "updated_at"]
+
+
+class NonImportedMeterIdSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = NonImportedMeterId
+        fields = ["id", "zev", "meter_id", "created_at"]
+        read_only_fields = ["id", "created_at"]
 
 
 class BuildingSerializer(serializers.ModelSerializer):

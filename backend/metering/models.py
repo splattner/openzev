@@ -35,7 +35,7 @@ class BoundaryMeter(models.Model):
         if not self.meter_id or self.meter_id != self.meter_id.strip() or not self.meter_id.isprintable():
             raise ValidationError({"meter_id": "Invalid grid meter ID."})
         if not self.released:
-            validate_meter_identities(meter_id=self.meter_id, exclude_boundary_pk=self.pk)
+            validate_meter_identities(meter_id=self.meter_id, exclude_boundary_pk=self.pk, grid_meter=True)
 
     @transaction.atomic
     def save(self, *args, **kwargs):

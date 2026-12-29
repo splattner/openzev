@@ -176,7 +176,10 @@ def consume_readings(delivery_id, *, attempt=None):
             stream.write(block.xml)
         stream.write(closing)
         stream.seek(0)
-        prepared = readings.prepare_sdatch(stream, delivery.zev, grant.item.actor, local_id=delivery.pk)
+        prepared = readings.prepare_sdatch(
+            stream, delivery.zev, grant.item.actor, local_id=delivery.pk,
+            non_imported={entry["source"] for entry in delivery.manifest if entry.get("skip")},
+        )
 
     if any(issue["code"] in {readings.ISSUE_VALIDATION_UNAVAILABLE, readings.ISSUE_INTERNAL_ERROR}
            for issue in prepared.run.issues):
@@ -185,7 +188,7 @@ def consume_readings(delivery_id, *, attempt=None):
     def commit():
         points = {
             (entry["source"], ReadingDirection.IN if entry["direction"] == "consumption" else ReadingDirection.OUT):
-            UUID(entry["point_id"]) for entry in delivery.manifest
+            UUID(entry["point_id"]) for entry in delivery.manifest if not entry.get("skip")
         }
         log = prepared.commit(points=points)
         transaction.on_commit(lambda: producers.notify_metering_data(log))

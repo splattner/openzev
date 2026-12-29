@@ -170,7 +170,9 @@ def process_delivery(zev, actor, delivery, token, *, registering=False):
     """BoundaryView locks the ZEV for commits and the identity namespace for registration."""
     meter = BoundaryMeter.objects.filter(zev=zev, meter_id=delivery.meter_id).first()
     try:
-        validate_meter_identities(meter_id=delivery.meter_id, exclude_boundary_pk=meter.pk if meter else None)
+        validate_meter_identities(
+            meter_id=delivery.meter_id, exclude_boundary_pk=meter.pk if meter else None, grid_meter=True,
+        )
     except ValidationError as exc:
         raise BoundaryError("boundary_conflict", "This grid meter ID is unavailable.") from exc
 

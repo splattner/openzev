@@ -117,7 +117,12 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 20`. Read versions 1–20.
+`FORMAT_VERSION = 21`. Read versions 1–21.
+
+Version 21 adds `non_imported_meter_ids.json` (`[{"meter_id"}]`) and its count to the
+`metering_points` section. Older importers would drop the list, and the moved community
+would then reject deliveries it accepted before. An ID that belongs to a metering point on the
+destination fails the import.
 
 Version 20 adds two required members to the `readings` section, including when
 the community has no grid data. The manifest counts `boundary_meters`,
@@ -331,6 +336,7 @@ openzev-export-<community>-<date>.zip
   buildings.json         [{"id", <BUILDING_FIELDS>}]                   (format 6)
   metering_points.json   [{"id", "building_id" (format 6), <METERING_POINT_FIELDS>,
                            "assignments": [{"id", "participant_id", <ASSIGNMENT_FIELDS>}]}]
+  non_imported_meter_ids.json [{"meter_id"}]                           (format 21)
   tariffs.json           [{"id", <TARIFF_FIELDS>,
                            "dynamic_source": {<DYNAMIC_SOURCE_FIELDS>} | null,
                            "rmp_source": {<DYNAMIC_SOURCE_FIELDS>} | null (format 12),
@@ -857,8 +863,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests` checks that exports use version 20, that imports support
-versions 1–20, and that `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that exports use version 21, that imports support
+versions 1–21, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not

@@ -20,6 +20,7 @@ import type {
   MeteringPointAssignment,
   MeteringPointAssignmentInput,
   MeteringPointInput,
+  NonImportedMeterId,
   Participant,
   ParticipantAnonymization,
   ParticipantCsvPreview,
@@ -229,6 +230,19 @@ export async function fetchGridOperatorSuggestions(postalCode: string): Promise<
 export async function fetchMeteringPoints(zevId?: string): Promise<MeteringPoint[]> {
   const params = zevId ? { zev_id: zevId } : {}
   return fetchAllPages<MeteringPoint>('/zev/metering-points/', params)
+}
+
+export async function fetchNonImportedMeterIds(zevId: string): Promise<NonImportedMeterId[]> {
+  return fetchAllPages<NonImportedMeterId>('/zev/non-imported-meter-ids/', { zev_id: zevId })
+}
+
+export async function createNonImportedMeterId(zevId: string, meterId: string): Promise<NonImportedMeterId> {
+  const { data } = await api.post<NonImportedMeterId>('/zev/non-imported-meter-ids/', { zev: zevId, meter_id: meterId })
+  return data
+}
+
+export async function deleteNonImportedMeterId(id: string): Promise<void> {
+  await api.delete(`/zev/non-imported-meter-ids/${id}/`)
 }
 
 export async function createMeteringPoint(payload: MeteringPointInput): Promise<MeteringPoint> {
