@@ -58,6 +58,17 @@ class ZevCommandTestCase(TestCase):
 
 
 class RestoreCommandTests(ZevCommandTestCase):
+    def test_a_lost_claim_is_a_command_error(self):
+        with mock.patch("backups.management.commands.openzev_restore.execute_restore_job", return_value=None), \
+                self.assertRaisesMessage(CommandError, "did not complete"):
+            self.run_command("--zev", str(self.alpha_id), "--dry-run")
+
+    def test_an_api_restore_already_owns_the_target(self):
+        RestoreJob.objects.create(target_zev_id=self.alpha_id)
+        with self.assertRaisesMessage(CommandError, "already queued or running"):
+            self.run_command("--zev", str(self.alpha_id), "--dry-run")
+        self.assertEqual(RestoreJob.objects.count(), 1)
+
     def test_a_real_restore_by_id_takes_a_safety_backup_and_restores(self):
         self.damage()
         out, _ = self.run_command("--zev", str(self.alpha_id), "--path", str(self.safety_dir))

@@ -93,6 +93,7 @@ export function AdminSystemSettingsPage() {
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
     const activeTab = getValidTab(searchParams.get('tab'))
+    const [trackingRestore, setTrackingRestore] = useState(false)
 
     // Keep only edits locally so a refresh can update the other formats.
     const [regionalDraft, setRegionalDraft] = useState<RegionalDraft>({})
@@ -331,6 +332,7 @@ export function AdminSystemSettingsPage() {
                 value={activeTab}
                 onChange={(value) => setActiveTab(getValidTab(value ?? 'regional'))}
                 keepMounted={false}
+                keepMountedMode="display-none"
             >
                 <AppTabs.List aria-label={t('adminSystemSettings.title')}>
                     <AppTabs.Tab value="regional">{t('adminSystemSettings.tabs.regional.label')}</AppTabs.Tab>
@@ -591,7 +593,9 @@ export function AdminSystemSettingsPage() {
 
                 <AppTabs.Panel value="vat"><VatSettingsSection /></AppTabs.Panel>
 
-                <AppTabs.Panel value="backup"><BackupSettingsSection /></AppTabs.Panel>
+                <AppTabs.Panel value="backup" keepMounted={trackingRestore}>
+                    <BackupSettingsSection onTrackingRestore={setTrackingRestore} />
+                </AppTabs.Panel>
             </AppTabs>
 
             <FormModal

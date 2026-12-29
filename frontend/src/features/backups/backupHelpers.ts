@@ -141,8 +141,9 @@ export function destinationTarget(destination: BackupDestination): string {
 
 /** A manifest, or `null` while the job has not produced one (it is `{}` until completion). */
 export function readManifest(job: BackupJob): BackupManifest | null {
-    const manifest = job.manifest_json
-    return (manifest as BackupManifest).kind === 'backup' ? (manifest as BackupManifest) : null
+    const manifest = job.manifest_json as BackupManifest
+    if (manifest?.kind !== 'backup' || !Array.isArray(manifest.zevs)) return null
+    return manifest.zevs.every((z) => typeof z?.id === 'string' && typeof z.name === 'string') ? manifest : null
 }
 
 export function countMissingMedia(manifest: BackupManifest | null): number {

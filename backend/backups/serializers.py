@@ -2,10 +2,53 @@ from copy import copy
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
+from rest_framework.exceptions import APIException
 
 from zev.models import Zev
 
 from .models import BackupDestination, BackupJob, BackupJobScope, BackupJobStatus, RestoreJob
+from .storage import DestinationError, check_s3_archives, storage_location
+
+
+class DestinationInUse(APIException):
+    status_code = 409
+    default_code = "backup_destination_in_use"
+
+    def __init__(self, detail, code=default_code):
+        super().__init__({"code": code, "detail": detail})
+
+
+class DestinationChanged(APIException):
+    status_code = 409
+    default_code = "backup_destination_changed"
+    default_detail = {
+        "code": default_code,
+        "detail": "The destination or its backups changed. Reload and try again.",
+    }
+
+
+def _stored_archives(destination):
+    active = (BackupJobStatus.QUEUED, BackupJobStatus.RUNNING)
+    if destination.jobs.filter(status__in=active).exists() or RestoreJob.objects.filter(
+        safety_destination=destination, dry_run=False, status__in=active,
+    ).exists():
+        raise DestinationInUse("Wait for the backup or restore to finish.", "backup_destination_busy")
+    return destination.jobs.filter(
+        status=BackupJobStatus.COMPLETED, artifact_deleted_at__isnull=True,
+    ).order_by().values_list("archive_location", "archive_bytes")
+
+
+def check_destination_change(destination, verified=None):
+    """Recheck under the destination lock, including any new archive written during S3 checks."""
+    archives = _stored_archives(destination)
+    if verified is not None:
+        if not verified.issuperset(archives):
+            raise DestinationChanged()
+    elif archives.exists():
+        raise DestinationInUse(
+            "This destination holds backups. For a different location, add a new destination. "
+            "To remove this one, delete its backup files first."
+        )
 
 
 class BackupDestinationSerializer(serializers.ModelSerializer):
@@ -58,6 +101,21 @@ class BackupDestinationSerializer(serializers.ModelSerializer):
             candidate.full_clean()
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.message_dict) from exc
+        self.address_changed = self.instance is not None and storage_location(candidate) != storage_location(self.instance)
+        self.verified_archives = None
+        if (
+            self.address_changed and candidate.kind == self.instance.kind == "s3"
+            and candidate.bucket == self.instance.bucket and candidate.prefix.strip("/") == self.instance.prefix.strip("/")
+        ):
+            # Do the potentially slow remote checks before taking any row locks.
+            self.verified_archives = set(_stored_archives(self.instance))
+            try:
+                check_s3_archives(candidate, self.verified_archives)
+            except DestinationError as exc:
+                raise DestinationInUse(
+                    "The new connection could not verify all backups. Check the endpoint, region and credentials.",
+                    "backup_destination_unverified",
+                ) from exc
         return attrs
 
 
@@ -94,7 +152,8 @@ class BackupJobSerializer(serializers.ModelSerializer):
 
     def get_manifest_json(self, obj) -> dict:
         # ``members`` lists every archived file: megabytes in a list the page polls.
-        return {key: value for key, value in (obj.manifest_json or {}).items() if key != "members"}
+        manifest = obj.manifest_json if isinstance(obj.manifest_json, dict) else {}
+        return {key: value for key, value in manifest.items() if key != "members"}
 
 
 class BackupJobDetailSerializer(BackupJobSerializer):
@@ -137,6 +196,11 @@ class RestoreJobSerializer(serializers.ModelSerializer):
 
     source_archive_name = serializers.SerializerMethodField()
     source_created_at = serializers.SerializerMethodField()
+    plan_json = serializers.SerializerMethodField()
+
+    def get_plan_json(self, obj) -> dict:
+        # Keep the pending confirmation and the uncapped loss comparison private.
+        return {k: v for k, v in obj.plan_json.items() if k not in ("preview", "loss_digest")}
 
     class Meta:
         model = RestoreJob
@@ -154,8 +218,17 @@ class RestoreJobSerializer(serializers.ModelSerializer):
         return (obj.source_backup.manifest_json or {}).get("created_at") if obj.source_backup_id else None
 
 
+class StaleRestorePreview(APIException):
+    status_code = 409
+    default_code = "backup_restore_preview_stale"
+    default_detail = {
+        "code": default_code,
+        "detail": "The preview is out of date. Preview the restore again.",
+    }
+
+
 class RestoreJobCreateSerializer(serializers.Serializer):
-    """``{source_backup_id, target_zev_id, dry_run, force, safety_destination_id}``.
+    """``{source_backup_id, target_zev_id, dry_run, force, safety_destination_id, preview_id}``.
 
     ``dry_run`` defaults to true: creating a job never destroys anything unless
     the caller says so in as many words. Whole-instance restore is not offered
@@ -168,6 +241,7 @@ class RestoreJobCreateSerializer(serializers.Serializer):
     dry_run = serializers.BooleanField(required=False, default=True)
     force = serializers.BooleanField(required=False, default=False)
     safety_destination_id = serializers.UUIDField(required=False, allow_null=True)
+    preview_id = serializers.UUIDField(required=False)
 
     def validate_mode(self, value):
         if value != "zev":
@@ -185,18 +259,39 @@ class RestoreJobCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError({"source_backup_id": "This backup's file has been deleted, so it cannot be restored."})
 
         target = str(attrs["target_zev_id"])
-        held = {z["id"]: z["name"] for z in (backup.manifest_json or {}).get("zevs", [])}
+        entries = backup.manifest_json.get("zevs") if isinstance(backup.manifest_json, dict) else None
+        held = {
+            z["id"]: z["name"] for z in (entries if isinstance(entries, list) else [])
+            if isinstance(z, dict) and isinstance(z.get("id"), str) and isinstance(z.get("name"), str)
+        }
         if target not in held:
             raise serializers.ValidationError({"target_zev_id": "This backup does not contain that community."})
 
         safety = None
-        exists = Zev.objects.filter(pk=attrs["target_zev_id"]).exists()
+        current = Zev.objects.filter(pk=attrs["target_zev_id"]).values_list("name", flat=True).first()
+        exists = current is not None
+        if "preview_id" in attrs:
+            preview = RestoreJob.objects.filter(
+                pk=attrs["preview_id"], source_backup=backup, target_zev_id=target,
+                requester=self.context["request"].user, dry_run=True, status=BackupJobStatus.COMPLETED,
+            ).first()
+            plan = preview.plan_json if preview and isinstance(preview.plan_json, dict) else {}
+            zev = plan.get("zev")
+            if (
+                attrs["dry_run"] or not isinstance(zev, dict) or zev.get("id") != target
+                or not isinstance(zev.get("name"), str) or zev.get("exists_now") is not exists
+                or zev.get("current_name") != (current or "") or not plan.get("loss_digest")
+            ):
+                raise StaleRestorePreview()
+            # An older manifest may predate a rename. The preview read the archived row.
+            attrs["preview"] = {"zev": zev, "loss_digest": plan["loss_digest"]}
+            held[target] = zev["name"]
         if attrs.get("safety_destination_id"):
             try:
                 safety = BackupDestination.objects.get(pk=attrs["safety_destination_id"])
             except BackupDestination.DoesNotExist as exc:
                 raise serializers.ValidationError({"safety_destination_id": "Destination not found."}) from exc
-        elif backup.destination_id:
+        elif not attrs["dry_run"] and exists and backup.destination_id:
             safety = backup.destination
         if safety is not None and not safety.enabled:
             raise serializers.ValidationError({"safety_destination_id": "This destination is disabled."})

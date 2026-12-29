@@ -3322,7 +3322,7 @@ export interface RestoreJob {
     dry_run: boolean
     force: boolean
     status: BackupJobStatus
-    /** `{}` until the job finishes; the plan, or `{verification_failures}` for a damaged archive. */
+    /** A submitted preview target until replaced by the final plan or verification failures. */
     plan_json: RestorePlan | { verification_failures?: string[] } | Record<string, never>
     safety_backup_id: string | null
     created_at: string
@@ -3334,6 +3334,7 @@ export interface RestoreJob {
 export interface RestoreJobInput {
     source_backup_id: string
     target_zev_id: string
+    preview_id?: string
     dry_run: boolean
     force?: boolean
     safety_destination_id?: string

@@ -259,6 +259,13 @@ class ZevScopeTests(TestCase):
         self.assertTrue(all(n == "manifest.json" or n.startswith(f"zevs/{self.world.alpha.pk}/") for n in names))
         self.assertNotIn("BETA-CONS-1", all_text(self.raw))
 
+    def test_a_rename_before_the_snapshot_reaches_both_manifest_and_archived_row(self):
+        Zev.objects.filter(pk=self.world.alpha.pk).update(name="Renamed")
+        raw, manifest = build("zev", self.world.alpha)
+        self.assertEqual(manifest["zevs"][0]["name"], "Renamed")
+        row = read_jsonl(raw, f"zevs/{self.world.alpha.pk}/zev.jsonl")[0]
+        self.assertEqual(row["fields"]["name"], "Renamed")
+
     def test_the_manifest_names_the_zev(self):
         self.assertEqual(self.manifest["scope"], "zev")
         self.assertEqual(self.manifest["zev_id"], str(self.world.alpha.pk))

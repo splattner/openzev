@@ -357,7 +357,8 @@ def build_archive(
 
 def _build(fileobj: BinaryIO, *, scope: str, zev, encryption_fingerprint: str, safety_backup: bool) -> dict:
     zev_model = apps.get_model("zev.Zev")
-    zevs = [zev] if scope == SCOPE_ZEV else list(zev_model.objects.order_by("name", "pk"))
+    # Even a single community may have been renamed since the runner read its job.
+    zevs = [zev_model.objects.get(pk=zev.pk)] if scope == SCOPE_ZEV else zev_model.objects.order_by("name", "pk")
 
     with zipfile.ZipFile(fileobj, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
         writer = _Writer(archive, safety_backup=safety_backup)

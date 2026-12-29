@@ -535,10 +535,12 @@ are configured outside AppSettings and the health response.
 - The `tab` query parameter selects the panel.
 - Renders one standard Mantine `Tabs` strip (`.app-tabs` contract, bare under the
   page header — no wrapping card, no strip-level description) with one
-  `Tabs.Panel` per tab; `keepMounted={false}` unmounts inactive panels. Each
-  panel is full-width and carries its own title.
+  `AppTabs.Panel` per tab. Each panel is full-width and carries its own title.
+  Inactive panels unmount by default. After a restore submission, the Backups
+  panel stays mounted and hidden when inactive until the next preview so
+  polling and the outcome survive a tab switch.
 - `TAB_ORDER = ['regional', 'features', 'oauth', 'security', 'privacy', 'vat', 'backup']`. `getValidTab()` falls back to `regional`.
-- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, [preview loading, cancellation and retry](2026-12-installation-statistics.md#7-acceptance), token URL and map field errors, provider reset, the shared discard prompt, regional load recovery, partial and superseded saves, built-in and custom flag descriptions and query invalidation after toggles.
+- `system-settings-tabs.test.ts` covers tab switching during restore, invalid-tab fallback, privacy edits, [preview loading, cancellation and retry](2026-12-installation-statistics.md#7-acceptance), token URL and map field errors, provider reset, the shared discard prompt, regional load recovery, partial and superseded saves, built-in and custom flag descriptions and query invalidation after toggles.
 - **Regional tab:**
     - Show the form only with server settings. Explain a paused initial load and resume when back online. An initial failure offers **Retry**. A failed refresh keeps the form and draft visible with a warning and **Retry**.
     - Form with 3 dropdowns: short date format, long date format, date & time format.

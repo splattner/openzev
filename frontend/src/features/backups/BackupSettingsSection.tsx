@@ -13,7 +13,7 @@ import { Notice } from '../../components/Notice'
 import { Link } from 'react-router-dom'
 
 /** The `backup` tab of System Settings: is it safe, where does it go, what has run. */
-export function BackupSettingsSection() {
+export function BackupSettingsSection({ onTrackingRestore }: { onTrackingRestore?: (active: boolean) => void } = {}) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const statusQuery = useQuery({ queryKey: queryKeys.backups.status(), queryFn: fetchBackupStatus })
@@ -106,7 +106,7 @@ export function BackupSettingsSection() {
                     command: 'python manage.py openzev_backup_verify',
                 })}
             </p>
-            <BackupRestoreSection status={status} />
+            <BackupRestoreSection status={status} onTrackingRestore={onTrackingRestore} />
         </div>
     )
 }

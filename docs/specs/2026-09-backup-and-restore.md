@@ -136,10 +136,8 @@ Made while implementing phases 1 to 4; each is reflected in the sections below.
     the stored one. Found by the phase 2 tests, fixed in the phase 1 writer.
 16. **`RestoreJob` has no `mode` and gains `safety_destination`.** Every row is a
     per-ZEV restore (whole-instance restore leaves an audit event, not a row —
-    deviation 11), so a discriminator would only ever hold one value. Where the
-    safety backup is written is a real input, so it is a field: it defaults to the
-    source backup's destination and is required when the community exists and the
-    job is not a dry run.
+    deviation 11), so a discriminator would only ever hold one value. Only a real restore of an existing
+    community defaults to the source destination and requires an enabled target.
 17. **The plan reports `{backup, current}` counts per section, not
     create/replace/delete.** Meter readings run to millions of rows; holding their
     keys in memory to classify each one buys nothing over "the backup has 63,264,
@@ -357,7 +355,7 @@ New app `backups`, added to `INSTALLED_APPS` after `exports`.
 | `id` | `UUIDField` | `uuid4` | primary key |
 | `name` | `CharField(100)` | — | `unique=True`; shown in the UI and accepted by `--destination` |
 | `kind` | `CharField(10)` | `local` | choices `BackupDestinationKind`: `local`, `s3` |
-| `enabled` | `BooleanField` | `True` | a disabled destination is skipped by the schedule and rejected on manual run |
+| `enabled` | `BooleanField` | `True` | a disabled destination remains readable. Scheduled, manual and pre-restore backups cannot start writing there |
 | `path` | `CharField(500)` | `""` | `local` only; absolute |
 | `bucket` | `CharField(255)` | `""` | `s3` only |
 | `prefix` | `CharField(255)` | `""` | `s3`; key prefix, no leading slash |
@@ -453,7 +451,7 @@ and `artifact_deleted_at is None`.
 | `dry_run` | `BooleanField` | `True` | defaults to the safe value |
 | `force` | `BooleanField` | `False` | override for the *overridable* conflicts of §6.6 |
 | `status` | `CharField(20)` | `queued` | `BackupJobStatus` |
-| `plan_json` | `JSONField` | `dict` | the plan (§6.6); on a refusal, the plan that refused; on a damaged archive, `{"verification_failures": [...]}` |
+| `plan_json` | `JSONField` | `dict` | An apply initially stores the confirmed `preview` (community and loss digest). The API omits both `preview` and `loss_digest`. The result is the plan (§6.6), a refusal plan or `{"verification_failures": [...]}` for a damaged archive. |
 | `safety_backup` | `FK(BackupJob, SET_NULL, related_name="+")` | `null` | the pre-restore backup |
 | `safety_destination` | `FK(BackupDestination, SET_NULL, related_name="+")` | `null` | where it is written |
 | `requester` | `FK(User, SET_NULL)` | `null` | `null` for the command line |
@@ -492,11 +490,11 @@ Phase 1:
 |---|---|---|
 | `/api/v1/backups/destinations/` | GET | Destinations by `name`, in the project's standard `PageNumberPagination` envelope (the frontend reads it with `fetchAllPages`) |
 | `/api/v1/backups/destinations/` | POST | Create. 400 with per-field errors from `clean()` — including "a secret cannot be stored without `BACKUP_ENCRYPTION_KEYS`" and "path resolves inside MEDIA_ROOT". Audited `backup_destination.create` (GOVERNANCE) |
-| `/api/v1/backups/destinations/{id}/` | GET, PATCH | An absent `secret_access_key` leaves the stored one intact; `""` clears it. Audited `backup_destination.update` with a diff over the tracked fields (never the secret) and `secret_changed` in metadata |
-| `/api/v1/backups/destinations/{id}/` | DELETE | 204. Existing archives are not touched and jobs keep their recorded location. Audited `backup_destination.delete` |
+| `/api/v1/backups/destinations/{id}/` | GET, PUT, PATCH | An absent `secret_access_key` leaves the stored one intact; `""` clears it. Audited `backup_destination.update` with a diff over the tracked fields (never the secret) and `secret_changed` in metadata |
+| `/api/v1/backups/destinations/{id}/` | DELETE | 204 when unused. Jobs keep their recorded location. The same 409 guard applies to deletion and location edits (below). Audited `backup_destination.delete` |
 | `/api/v1/backups/destinations/{id}/test/` | POST | Writes and deletes a small probe object. `{"ok": true}` or 400 `{"detail"}` with a safe message; never echoes credentials or a raw provider response |
 | `/api/v1/backups/jobs/` | GET | Newest first, a plain list. Filters `?scope=`, `?status=`, `?limit=` (1–100, default 25) |
-| `/api/v1/backups/jobs/` | POST | `{scope, zev_id?, destination_id}` → 202 with the job. Persist, then enqueue on commit; a failed enqueue marks the job `failed` and returns 503 — never a 202 for a job that will not run (ADR 0017). 400 for an unknown or disabled destination, a `zev` scope without a ZEV, an `instance` scope with one, or an unknown ZEV. **409** when creation is refused by encryption policy — `backup_encryption_required` (no usable key while `BACKUP_REQUIRE_ENCRYPTION` is true) or `backup_encryption_invalid` (a rejected key) — with the safe message as `detail`; no job is created, nothing is enqueued and no `backup.created` event is emitted |
+| `/api/v1/backups/jobs/` | POST | `{scope, zev_id?, destination_id}` → 202 with the job. Enqueue on commit (ADR 0017). Return 503 on rejection. 400 for an unknown or disabled destination, a `zev` scope without a ZEV, an `instance` scope with one, or an unknown ZEV. **409** when creation is refused by encryption policy — `backup_encryption_required` (no usable key while `BACKUP_REQUIRE_ENCRYPTION` is true) or `backup_encryption_invalid` (a rejected key) — with the safe message as `detail`; no job is created, nothing is enqueued and no `backup.created` event is emitted |
 | `/api/v1/backups/jobs/{id}/` | GET | One job, with the whole manifest |
 | `/api/v1/backups/jobs/{id}/download/` | GET | `FileResponse` for a completed job in a **local** destination. 409 when there is no artifact or the archive is in S3 (fetch it from the bucket); 410 when the file, or its destination, no longer exists, or when the recorded location does not resolve inside the destination's directory |
 | `/api/v1/backups/status/` | GET | `{encrypted, encryption_required, encryption_key_fingerprint, encryption_key_problem, environment_credentials, destinations_enabled, last_successful, last_failed, age_hours}`. `encrypted` is whether a *usable key is configured*; a configured-but-unusable key sets `encryption_key_problem` instead, so it is not read as "no key". `encryption_required` is whether the server refuses unencrypted creation. Key value never appears |
@@ -506,8 +504,23 @@ Phase 3:
 | Endpoint | Method | Behaviour |
 |---|---|---|
 | `/api/v1/backups/restores/` | GET | Newest first, a plain list. Filters `?zev_id=<uuid>` and `?limit=` (1–100, default 25) |
-| `/api/v1/backups/restores/` | POST | `{source_backup_id, target_zev_id, dry_run (default true), force (default false), safety_destination_id?}` → 202. Persist, then enqueue on commit; a failed enqueue marks the job `failed` and returns 503. **400** for: `mode: "instance"` ("Whole-instance restore is only available as a management command."), an unknown or unfinished backup, a community the backup's manifest does not hold, an unknown or disabled safety destination, and a real restore of an existing community with nowhere to write the safety backup (the source backup's destination is the default). **409** when that community already has a queued or running restore, or when a real restore of an existing community needs a safety backup that current encryption settings refuse (`backup_encryption_required` or `backup_encryption_invalid`, with a safe `detail`). Dry runs and recreations of deleted communities bypass this creation check. Refusal creates no restore job or `restore.created` event. Audited `restore.created` on accepted requests |
+| `/api/v1/backups/restores/` | POST | `{source_backup_id, target_zev_id, dry_run (default true), force (default false), safety_destination_id?, preview_id?}` → 202. Enqueue on commit. Return 503 `backup_restore_enqueue_failed` on rejection. **400** for: `mode: "instance"` ("Whole-instance restore is only available as a management command."), an unknown or unfinished backup, a community the backup's manifest does not hold, an explicitly supplied unknown or disabled safety destination, and a real restore of an existing community without an enabled safety destination. Only this last operation defaults to the source destination. Previews and recreations can read a disabled source without selecting a safety destination. **409** for a mismatched preview (`backup_restore_preview_stale`), when that community already has a queued or running restore (`backup_restore_active`), or when a real restore of an existing community needs a safety backup that current encryption settings refuse (`backup_encryption_required` or `backup_encryption_invalid`, with a safe `detail`). Dry runs and recreations of deleted communities bypass this creation check. Refusal creates no restore job or `restore.created` event. Audited `restore.created` on accepted requests |
 | `/api/v1/backups/restores/{id}/` | GET | Status and `plan_json`, for polling |
+
+A broker error fails only a still-queued backup or restore. If a worker already
+claimed it, return 202 with the job's actual status.
+
+The UI supplies `preview_id` on apply. Direct API clients may omit it. It must
+identify the same administrator's completed dry run for this backup and community,
+with the current name and existence and a loss digest (§6.6). Record the preview
+UUID in `restore.created`. Use the preview's archived row name even if an older
+manifest reports a different one. New archives read both in the same snapshot.
+
+During admission, lock the source and recheck availability. API and CLI use the
+same PostgreSQL transaction advisory lock per target UUID, including purged
+communities, to check for competing jobs before insertion. Lock the selected
+destination too. API backup and restore jobs reject a deleted, disabled or
+relocated destination with 400 before inserting the job.
 
 Omit `zev_id` or pass it empty to skip ZEV filtering on the restore list.
 A malformed UUID returns 400 with `{"zev_id": ["Must be a valid UUID."]}`.
@@ -521,8 +534,18 @@ Phase 4:
 | `/api/v1/backups/jobs/{id}/verify/` | POST | 202 with the job (`verifying: true`); the result appears on the row (deviation 25). **409** when the backup has no file or is already being checked; 503 (claim released) on a broker outage |
 | `/api/v1/backups/jobs/{id}/artifact/` | DELETE | Delete the file, keep the row. 204; **409** when there is no file or a restore or check is using it; 502 with a safe message when the destination is unreachable. Audited `backup.artifact_deleted` (reason `manual`, the acting user) |
 
-`DELETE /destinations/{id}/` is `409` while any backup there is queued, running, or
-still has its file. `GET /jobs/` and `/jobs/{id}/` gain `file_expires_at`,
+Lock the destination during updates and deletion. Return 409
+`backup_destination_busy` for deletion or an address change during a queued or
+running backup or a real restore reserving its safety destination. Stored files
+prevent deletion and changes to kind, local directory, S3 bucket or prefix
+(ignoring outer slashes), with 409 `backup_destination_in_use`. To repair the
+S3 endpoint or region, check every retained key (including safety copies) with
+HEAD before locking. Missing keys or size mismatches when size is known return
+409 `backup_destination_unverified`. Under lock, reject concurrent edits and
+new unverified keys with 409 `backup_destination_changed`. Credentials, server-side
+encryption, name, enabled state and retention remain editable.
+
+`GET /jobs/` and `/jobs/{id}/` gain `file_expires_at`,
 `artifact_deleted_at`, `artifact_deleted_reason`, `artifact_available`, `verifying`,
 `verified_at`, `verification_ok`, `verification_message`; destinations gain
 `retention_count`. `GET /download/` is `410` for a deleted file; creating a restore
@@ -745,7 +768,7 @@ directly by `manage.py openzev_backup`, which must work with no broker.
    so a refused backup builds no archive. A job queued before the configuration
    changed, or created directly, is still refused here. Then resolve the
    destination (`destination` override, then the job's) and the active key
-   fingerprint.
+   fingerprint. Reject disabled destinations before building.
 3. In a `TemporaryDirectory(dir=BACKUP_WORK_DIR)`, call
    `archive.build_archive` into a file — **never a buffer**. It runs in one
    `atomic(durable=True)` block, with `SET TRANSACTION ISOLATION LEVEL REPEATABLE
@@ -757,12 +780,14 @@ directly by `manage.py openzev_backup`, which must work with no broker.
    may nest a durable block, and its transaction has already run queries.
 4. When a key is set, encrypt to a second file and delete the plaintext (the
    peak-disk moment), then digest the stored file (SHA-256 and size).
-5. `storage.store_archive` — local: copy to a `.partial` name, `chmod 0600`, atomic
+5. Before upload, require the same running claim (ID and start time) and
+   the same enabled destination and storage address. Reload credentials.
+   `storage.store_archive` — local: copy to a `.partial` name, `chmod 0600`, atomic
    rename; S3: boto3 `upload_file` (multipart above 64 MiB) with the configured
    `ServerSideEncryption`. The archive name is
    `openzev-backup-<label>-<YYYYMMDD-HHMMSS>-<job id[:8]>.zip[.enc]`.
-6. **Publish** with an `UPDATE … WHERE status='running'`: a job someone already
-   failed is not resurrected by a late completion. Audit `backup.completed` with
+6. **Publish** only while the same claim is running. A sweep during upload
+   can leave an orphaned file at the original address. Log it and report failure. Audit `backup.completed` with
    counts, size, destination, location and whether it was encrypted — never
    contents.
 7. **Failure.** `SoftTimeLimitExceeded` → `failed` with a time-limit message, then
@@ -784,7 +809,8 @@ exclude restore conflicts, lost claims and direct CLI runs.
 **CLI.** `openzev_backup (--destination NAME | --path DIR) [--zev ID|NAME]`
 checks the same creation policy after resolving destination/scope but before
 creating a job (a crypto refusal becomes `CommandError` with no job row), then
-creates a `BackupJob`, runs it in-process with `source=MANAGEMENT_COMMAND`, prints
+creates a `BackupJob` under the saved destination lock, runs it in-process with
+`source=MANAGEMENT_COMMAND`, prints
 the location, size, SHA-256 and encryption status, warns on standard error before
 starting when plaintext is permitted but no key is set, and exits non-zero (`CommandError`) on refusal or failure with the
 row's safe message. `--path` writes to an ad-hoc local directory with no saved
@@ -796,8 +822,9 @@ to that command without changing web or worker settings. `openzev_backup_verify 
 - **Schedule** (`backups.schedule`): beat's `PeriodicTask` `openzev-scheduled-backup`
   → `backups.tasks.scheduled_backup`, created on first save (deviation 24).
   `run_scheduled_backup` creates one whole-instance `BackupJob` per **enabled
-  destination** with `trigger="scheduled"`, skips a destination that already has a
-  `queued`/`running` instance job, and returns destination names grouped under
+  destination** with `trigger="scheduled"`. Under the destination lock, skip
+  removed, disabled or relocated destinations and those with a queued or running
+  instance job. Return destination names grouped under
   `queued`, `skipped` and `failed`. A broker rejection that fails the queued row
   counts as `failed`. The runner records a safe failure and audit event when policy
   refuses a queued job. A missing worker remains a queued/stalled-job problem handled by
@@ -809,15 +836,24 @@ to that command without changing web or worker settings. `openzev_backup_verify 
   - **expired** — finished backups past `file_expires_at`, with a saved destination;
   - **retention** — for each destination with `retention_count > 0`, the newest N
     finished, undeleted, non-safety backups per (scope, community) are kept and older
-    ones deleted (deviation 26);
+    ones deleted (deviation 26). Order by completion time, creation time and job
+    UUID, all descending. For a community use its UUID across purge and recreation.
+    Count only `backup` manifests of scope `zev` with one named entry whose
+    canonical UUID matches `zev_id` and any live foreign key. Leave incomplete
+    or conflicting rows untouched. Stream candidates without instance manifests.
   - **stalled** — `queued` for over four hours or `running` past
     `BACKUP_RUNNER_TIMEOUT_S` + 15 minutes → `failed`, for backups and restores, and a
     verification claim nobody released is cleared with a failed result.
   Deleting is `retention.delete_artifact`: remove the file inside its destination
   (`storage.delete_from_destination`), set `artifact_deleted_at`/`_reason` (the row
   stays), audit `backup.artifact_deleted` (`SYSTEM`, with the reason and location).
-  It skips anything a queued or running restore or a verification is reading. A file
-  already gone still marks the row deleted. Failures are per row and counted, never
+  The sweep skips verification claims and both the source and safety backup of
+  queued or running restores. Before manual or automatic deletion, lock the
+  backup and destination, then recheck availability and claims. For retention,
+  skip deletion if the limit changed or any retained file was removed.
+  Hold the locks through removal and recording. S3 HEAD and delete requests
+  allow two attempts with 3 s connect and 5 s read timeouts. A file already gone
+  still marks the row deleted. Failures are per row and counted, never
   raised. A worker can alert once for the sweep and retry deletion on a later run.
   The report is `{expired, retention, stalled, errors, dry_run}`.
 - **Verification** (`tasks.claim_verification`, `execute_verify`, `run_verify_job`):
@@ -933,8 +969,8 @@ schema fit) without writing.
 ### 6.6 Per-ZEV restore — API and `--mode zev`
 
 The destructive one, and the one that runs next to live data it must not disturb.
-`backups.restore_zev.restore_zev(source, zev_id, dry_run, force, safety_backup,
-exclude_job)` does the work; `backups.tasks.execute_restore_job` is its job runner
+`backups.restore_zev.restore_zev(source, zev_id, dry_run, force, preview,
+safety_backup, exclude_job, publish, progress)` does the work; `backups.tasks.execute_restore_job` is its job runner
 (claim, audit, safe messages, guarded publish — as for backups), called by the Celery
 task `run_restore_job` and directly by the command. Restored managing roles can
 promote a relinked account: before commit, the restore applies the
@@ -976,7 +1012,14 @@ Rules, in the order enforced:
    }
    ```
 
-3. **Refuse on conflicts.** *Overridable* (need `force`): `sent_invoice_deleted`,
+3. **Refuse on conflicts.** Compare the preview's archived and current names,
+   UUID and existence before copying and again under the write lock. For
+   `force`, compare a SHA-256 digest of all affected record IDs by kind,
+   invoice status transitions and contract versions, before truncating the
+   display lists. A changed plan raises `RestoreRefused` with the blocked plan,
+   outside the operational alert cooldown. Without a supplied preview, compare
+   to the plan made before the safety backup.
+   *Overridable* (need `force`): `sent_invoice_deleted`,
    `sent_invoice_reverted` (a sent/paid invoice whose backed-up status differs),
    `contract_issue_deleted` (an issued contract the backup lacks — documented as *"an
    immutable archive"*), `delivered_document_deleted` (a document already delivered to a
@@ -1007,6 +1050,7 @@ Rules, in the order enforced:
    reusable link in the safety snapshot as it is written, including revoked
    links. An unreadable row stops publication and replacement even with
    `--force`. Ordinary backups copy ciphertext without requiring these keys.
+   A lost claim or unpublished safety backup also counts as failure.
    If the safety backup fails, the restore
    fails with "The safety backup failed, so nothing was restored" and nothing was
    written. It is the way back: a restore from it returns the community to the moment
@@ -1014,7 +1058,9 @@ Rules, in the order enforced:
 5. **Lock and re-check.** In one transaction: take the instance-wide meter
    identity lock (ADR 0042), then `select_for_update()` on the `Zev` row
    (serialising with contract issuance, which locks it too), then `evaluate` again
-   (deviation 22). Invoice generation takes a conflicting ZEV key-share lock
+   (deviation 22). Lock the running restore job and stop if it timed out
+   or the community now exists without a safety backup.
+   Invoice generation takes a conflicting ZEV key-share lock
    before locking its participant, preventing an inverted lock order with restore
    ([ADR 0038](../adr/0038-invoice-generation-lock-order.md)). This coordinates each
    invoice transaction; it does not detect or pause an entire bulk job.
@@ -1036,6 +1082,8 @@ Rules, in the order enforced:
    restore. The preview skips inserts, so it can report the missing account
    without blocking the restore. The restore never creates or deletes accounts.
    It applies the protection policy above to relinked managing accounts.
+   Publish the real job's completed plan in the same transaction as the
+   replacement. A publication failure rolls back the data and media changes.
 8. **Audit, never rewrite.** `restore.created` (API), `restore.started`, then
    `zev.restored` with metadata naming the source backup and its time, rows written
    per model, accounts relinked and missing, the kinds of conflict overridden and the
@@ -1143,11 +1191,11 @@ schedule editor and the health-panel card.
 
 | Part | Behaviour |
 |---|---|
-| Form | Backup (finished backups that hold a community) and community (those in the chosen backup's manifest). Changing either discards the current preview. **Preview restore** submits `dry_run: true` and polls the job every 3 s while it is queued or running |
+| Form | Pin the backup and community when requesting a preview. Any selection change, including automatic fallback, discards it permanently. Ignore late responses. Check the returned source, target, mode, job ID and plan community before offering confirmation. |
 | `RestorePlanView` | Backup time and version; a table of each kind of data (`backup` vs `now`, the audit trail marked *never restored, only added to*); accounts relinked; a `warning-banner` naming accounts that would be left unlinked and one for PDFs already missing; the conflicts, each a `warning-banner` (*needs your confirmation*) or `error-banner` (*cannot be overridden*) |
-| Confirm | A completed preview with hard conflicts blocks the restore. Otherwise, the warning explains replacement or recreation, account changes and possible reactivation of tokens and links. Overridable conflicts require the `force` switch. Type the current name (the archived name for a deleted community). An existing community also requires an enabled safety destination and working backup encryption settings. The default is the source destination if enabled, otherwise the first enabled destination. **Restore now** sends `dry_run: false`, `force` and, for an existing community only, `safety_destination_id`. |
-| Outcome | A failed job shows its error and any verification failures or refusal plan. A completed restore invalidates all cached queries and shows the record count. If the job returned a safety backup ID, the banner identifies the backup as the previous state of the community. It cannot undo account security changes. |
-| History | Recent restores: when, community, backup taken, preview or restore (*forced* badge), status and failure reason |
+| Confirm | Require a matching completed preview, no hard conflicts, consent to overridable losses and the current name (archived name for recreation). Replacement requires working backup encryption settings and an enabled safety destination, defaulting to the source or first enabled option. A fresh preview or automatic destination fallback resets consent. A definite rejection keeps the form unless the preview is stale. A lost response clears consent and directs the administrator to history before previewing again. |
+| Outcome | Poll active jobs every 3 seconds, including across settings tabs after submission. Lock the selectors during a real restore. On a status error keep the accepted job and offer Retry for the same read. Show refusals and verification failures without claiming success. Refresh backups on failure with a safety job. On success refresh all queries and report the record count and safety copy even if the source leaves the list. |
+| History | Refresh after each submission, including a discarded preview. Show when, community, backup taken, preview or restore (*forced* badge), status and failure reason. |
 
 Pure logic in `backupHelpers.ts`: `canStartRestore`, `hardConflicts`,
 `forceableConflicts`, `confirmationName`, `readPlan`, `restorableBackups`,
@@ -1357,24 +1405,24 @@ only for weekly), `scheduleChanged`, `scheduleToForm`, `parseRetention`,
 
 ## 9. Test plan
 
-### Backend — `backend/backups/` (597 tests in the modules listed below)
+### Backend — `backend/backups/` (643 tests in the modules listed below)
 
 | Module | Tests | Covers |
 |---|---|---|
 | `test_crypto.py` | 44 | Frozen OZBK1 and destination-secret fixtures, independent OZBK2 derivation and authentication, bounded reads, empty and short input, rejection of tampering and truncation, key rotation, creation policy and settings defaults. |
-| `test_archive.py` | 56 | `ArchiveShapeTests` — manifest, every section present, **timestamps keep their microseconds**, every line a serialized row, **primary keys preserved** (UUID and integer), FKs are real keys, a ZEV holds only its own rows, PDFs travel byte-exact under their own ZEV, contract PDFs base64 in-row, **rows whose ZEV was deleted are in the instance scope**, account refs, credentials travel, M2M excluded, no row of an excluded model, counts match rows, **no key material in the archive**. `ZevScopeTests`. `MediaTests` — missing PDF recorded not fatal, `..` and absolute names refused, a shared file stored once. `CoverageTests` — the registry closure. `DurabilityTests`. `SnapshotIsolationTests` (PostgreSQL only, a `TransactionTestCase`) — the build runs at REPEATABLE READ, and an import log a second connection renames mid-backup keeps its old name in the archive. `VerifyTests` — tampered member, missing member, injected member, disagreeing count, **transfer archive refused by kind**, unknown version, malformed manifest, not a zip, failure cap. `EncryptedArchiveTests`. `RoundTripTests` — deserializing the sections reproduces the rows with their keys |
+| `test_archive.py` | 57 | Snapshot names. `ArchiveShapeTests` — manifest, every section present, **timestamps keep their microseconds**, every line a serialized row, **primary keys preserved** (UUID and integer), FKs are real keys, a ZEV holds only its own rows, PDFs travel byte-exact under their own ZEV, contract PDFs base64 in-row, **rows whose ZEV was deleted are in the instance scope**, account refs, credentials travel, M2M excluded, no row of an excluded model, counts match rows, **no key material in the archive**. `ZevScopeTests`. `MediaTests` — missing PDF recorded not fatal, `..` and absolute names refused, a shared file stored once. `CoverageTests` — the registry closure. `DurabilityTests`. `SnapshotIsolationTests` (PostgreSQL only, a `TransactionTestCase`) — the build runs at REPEATABLE READ, and an import log a second connection renames mid-backup keeps its old name in the archive. `VerifyTests` — tampered member, missing member, injected member, disagreeing count, **transfer archive refused by kind**, unknown version, malformed manifest, not a zip, failure cap. `EncryptedArchiveTests`. `RoundTripTests` — deserializing the sections reproduces the rows with their keys |
 | `test_destinations.py` | 45 | Local and S3 validation (**path inside `MEDIA_ROOT` refused**, `..` resolved first, half a credential pair); credential precedence; boto client construction (custom endpoint → path-style and relaxed checksums; instance role passes no keys); local storage (0600, no partial file on failure, atomic); S3 upload key/SSE/location; **provider errors become safe messages that never echo the response, and an unrecognised error code is named only if it is shaped like one**; persistence |
-| `test_runner.py` | 35 | Completed job records location/size/checksum/manifest; stored archive verifies; encryption on/off; a rejected key fails the job with the reason; **required policy refuses a directly created job and one queued while valid without building or storing an archive** (failed status, timestamp, safe message, `backup.failed` audit, zero build/store calls); a valid key still succeeds when required; failures (missing destination, unwritable, **unexpected errors give a generic job message and logs preserve only the class and identifiers**, soft time limit); **a job runs once if delivered twice; a late completion does not resurrect a failed job**; audit events; **a broken audit write does not fail a completed backup**; S3 runner; the builder is handed a file, not a buffer; the work directory is empty afterwards |
-| `test_api.py` | 53 | (phase 4: **a destination that still holds a backup file, or a running backup, cannot be deleted**; failed backups do not hold one; a safety or community backup does not make the instance look backed up.) **Every endpoint refuses anonymous, owner and participant callers**; destination CRUD; **the secret is never returned, never in the audit log**; absent/empty/new secret semantics; 202 with enqueue after commit; **broker outage → 503 and a failed job**; validation matrix; **creation refused by policy → 409** (`backup_encryption_required` for a missing required key, `backup_encryption_invalid` for a rejected key, both with useful detail and no job, enqueue or `backup.created`; valid key + required → 202; explicit optional plaintext → 202); list filters and limit; download streams, 409/410 cases, **a location outside the destination is never served**; status (including `encryption_required`) |
-| `test_commands.py` | 25 | `openzev_backup` (path, destination, zev by id or name, ambiguous name, refusal cases, warning on stderr when unencrypted, non-zero exit with a safe message on failure, needs no broker, audited as a management command; **a missing required key refuses both destination modes before a job exists; valid keys encrypt with the flag true; the unencrypted, encrypted and rejected-key cases pin the policy flag explicitly**) and `openzev_backup_verify` (good, encrypted, wrong key, corrupted, missing file) |
-| `test_restore_instance.py` | 70 | Verify one-way email log compatibility. Check recovery code use after restore and refuse unsafe recovery storage rollbacks. Check mixed credential keys. Restore rows, documents and audit history with new signing keys. Verify OZBK1 and restore both versions after key rotation. Verify plaintext under required encryption. Restore archives predating SDAT reception, require the current custody tables and refuse incompatible archives without recommending a downgrade that drops them. Reject unknown envelopes, incompatible schemas and corrupt archives before writes. Cover dry runs, `--force`, atomicity and post-restore inserts. Warn about unreadable authenticator secrets after a worker backup, a partial key rotation or with an unset or malformed key, and read them again once the original key is back. |
-| `test_restore_zev.py` | 62 | Preserve other communities’ long email subjects. Refuse archives predating recovery code protection. Missing link key and retry. Scoped planning, shared bank balances, conflicts, rollback, account mapping and media. Recommend an isolated upgrade for backups predating invoice link cleanup. Preserve inbox access and revoked links across two scoped restores. Revoke restored MFA-issued analytics tokens. Restore a pre-reception archive and revoke the current SDAT mandate. Keep current grants, block live team links and discard archived links. |
-| `test_restore_runner.py` | 32 | Refuse safety copies with unreadable revoked links. The job lifecycle. A restore records its plan; **a safety backup of the damaged state is taken first, linked, and can undo the restore**; a dry run writes and backs up nothing; audited started/completed with what it did; **every earlier audit event unchanged**; a broken audit write does not undo a restore. A refused restore fails with its plan and takes no safety backup; `force` recorded and lets an overridable conflict through. A failing or missing safety destination stops before any write; **a safety backup refused by encryption policy stops the restore before any write** (safety job failed with no archive, community/database/media unchanged, bookkeeping kept); **a dry run needs no safety backup and gains no new key requirement, and neither does a real restore of a deleted community**; an explicit destination is used; **an unexpected error is generic on the row**; soft time limit; a missing file or deleted source row; **damaged-archive failures stored in the plan**; delivered twice runs once; **a late completion does not resurrect a failed job**. Sources: encrypted with and without its key, **S3 round trip through a fake client**, a local file standing in for the job. `fetch_from_destination`: **a location outside its destination is never followed** (local, traversal, other bucket or prefix), a provider error is a safe message |
+| `test_runner.py` | 37 | Recheck the destination before storage. Disable a destination while the archive is built. Completed job records location/size/checksum/manifest; stored archive verifies; encryption on/off; a rejected key fails the job with the reason; **required policy refuses a directly created job and one queued while valid without building or storing an archive** (failed status, timestamp, safe message, `backup.failed` audit, zero build/store calls); a valid key still succeeds when required; failures (missing destination, unwritable, **unexpected errors give a generic job message and logs preserve only the class and identifiers**, soft time limit); **a job runs once if delivered twice; a late completion does not resurrect a failed job**; audit events; **a broken audit write does not fail a completed backup**; S3 runner; the builder is handed a file, not a buffer; the work directory is empty afterwards |
+| `test_api.py` | 61 | Lost broker acknowledgements. Verify S3 connection repairs. Read PUT metadata via OPTIONS without write locks. Protect local and S3 addresses, active safety destinations and downloads. Allow credential and policy changes. (phase 4: **a destination that still holds a backup file, or a running backup, cannot be deleted**; failed backups do not hold one; a safety or community backup does not make the instance look backed up.) **Every endpoint refuses anonymous, owner and participant callers**; destination CRUD; **the secret is never returned, never in the audit log**; absent/empty/new secret semantics; 202 with enqueue after commit; **broker outage → 503 and a failed job**; validation matrix; **creation refused by policy → 409** (`backup_encryption_required` for a missing required key, `backup_encryption_invalid` for a rejected key, both with useful detail and no job, enqueue or `backup.created`; valid key + required → 202; explicit optional plaintext → 202); list filters and limit; download streams, 409/410 cases, **a location outside the destination is never served**; status (including `encryption_required`) |
+| `test_commands.py` | 26 | Stalled CLI job with a repurposed destination. `openzev_backup` (path, destination, zev by id or name, ambiguous name, refusal cases, warning on stderr when unencrypted, non-zero exit with a safe message on failure, needs no broker, audited as a management command; **a missing required key refuses both destination modes before a job exists; valid keys encrypt with the flag true; the unencrypted, encrypted and rejected-key cases pin the policy flag explicitly**) and `openzev_backup_verify` (good, encrypted, wrong key, corrupted, missing file) |
+| `test_restore_instance.py` | 71 | Verify one-way email log compatibility. Check recovery code use after restore and refuse unsafe recovery storage rollbacks. Check mixed credential keys. Restore rows, documents and audit history with new signing keys. Verify OZBK1 and restore both versions after key rotation. Verify plaintext under required encryption. Restore archives predating SDAT reception, require the current custody tables and refuse incompatible archives without recommending a downgrade that drops them. Reject unknown envelopes, incompatible schemas and corrupt archives before writes. Cover dry runs, `--force`, atomicity and post-restore inserts. Warn about unreadable authenticator secrets after a worker backup, a partial key rotation or with an unset or malformed key, and read them again once the original key is back. |
+| `test_restore_zev.py` | 68 | Preserve other communities’ long email subjects. Refuse archives predating recovery code protection. Missing link key and retry. Rollback on publication failure. Recheck all forced losses including unlisted records. Recheck the preview target and need for a safety backup under lock. Scoped planning, shared bank balances, conflicts, rollback, account mapping and media. Recommend an isolated upgrade for backups predating invoice link cleanup. Preserve inbox access and revoked links across two scoped restores. Revoke restored MFA-issued analytics tokens. Restore a pre-reception archive and revoke the current SDAT mandate. Keep current grants, block live team links and discard archived links. |
+| `test_restore_runner.py` | 34 | Refuse safety copies with unreadable revoked links. Timeout during the safety copy. Stop on an unpublished safety backup. The job lifecycle. A restore records its plan; **a safety backup of the damaged state is taken first, linked, and can undo the restore**; a dry run writes and backs up nothing; audited started/completed with what it did; **every earlier audit event unchanged**; a broken audit write does not undo a restore. A refused restore fails with its plan and takes no safety backup; `force` recorded and lets an overridable conflict through. A failing or missing safety destination stops before any write; **a safety backup refused by encryption policy stops the restore before any write** (safety job failed with no archive, community/database/media unchanged, bookkeeping kept); **a dry run needs no safety backup and gains no new key requirement, and neither does a real restore of a deleted community**; an explicit destination is used; **an unexpected error is generic on the row**; soft time limit; a missing file or deleted source row; **damaged-archive failures stored in the plan**; delivered twice runs once; **a late completion does not resurrect a failed job**. Sources: encrypted with and without its key, **S3 round trip through a fake client**, a local file standing in for the job. `fetch_from_destination`: **a location outside its destination is never followed** (local, traversal, other bucket or prefix), a provider error is a safe message |
 | `test_boundary_backup.py` | 6 | Both modes restore pre-grid backups and clear grid data added later. Scoped restore keeps other communities intact. Reject merged deliveries and repeated batch timestamps. Purge and recover grid meter identities, profiles and both revisions. Refuse cross-ZEV identity conflicts in both directions. An off-grid timestamp rolls back scoped and instance writes. |
-| `test_restore_api.py` | 24 | **Every endpoint refuses anonymous, owner and participant callers**; dry run by default; the safety destination defaults to the backup's; audited on the community; **naming the whole instance is a 400, not a downgrade**; validation matrix; another community's backup cannot restore this one; a missing safety destination is a 400 for a real restore only; **409 while a restore of that community is active or safety backup encryption is blocked**, with code and detail but no job, enqueue or audit event; previews and recreations still accepted without a key; broker outage → 503 and a failed job; list order, filter, limit; detail carries the plan; an API-created job runs end to end |
-| `test_restore_zev_command.py` | 22 | `--mode zev`: restore by id and by name with a safety backup written where told; recorded as a job and audited as a management command; a saved destination; **refused up front without a place for the safety backup or with a blocked encryption setting**, before creating a job; a deleted community named by id and a dry run need no safety backup key; unknown and ambiguous names; a safety path inside `MEDIA_ROOT` refused; S3 source; dry run prints the plan and changes nothing; **a dry run that would be refused exits non-zero**; each problem listed with whether `force` helps, and `--force` says it overrode; missing accounts warned; argument checks |
-| `test_retention.py` | 44 | **Retention:** nothing deleted unless switched on; the newest N kept per destination; the row outlives its file and says why; **the newest is never deleted, even at one**; **each kind counted separately** so a community backup cannot evict the instance backup; **safety backups never counted**; failed/running jobs ignored; destinations independent; **a backup a restore or a check is reading is not deleted**; dry run deletes nothing; audited with reason and location. **Expiry:** a safety backup gets one, no other does, `0` days disables it, an expired one goes and an unexpired one does not, **one on an ad-hoc `--path` or with its destination deleted is left alone without an error**. **Robustness:** a file already gone is recorded as deleted; a missing destination raises and leaves the row; **one unreachable destination does not stop the others**; an unexpected error is contained and counted; a broken audit write does not undo a deletion. **Storage guards:** a location outside its destination, a traversal, another bucket or prefix are never followed; S3 delete; provider errors are safe messages. **With backups:** **retention runs after the new backup exists, never before**; the start-of-run sweep only expires and recovers; a failing sweep never fails the backup. **Stalled jobs:** running past the limit, queued for hours, restores too, dead verification claims, dry run. The `openzev_backup_sweep` command |
-| `test_schedule.py` | 31 | Reads as off before anything is saved; saving creates the periodic task; weekly and its interval; a second save edits the one task; shared crontabs; **a save notifies beat**. Scheduled run: one instance backup per enabled destination, **a busy destination skipped**, a community backup in flight does not block, nowhere to write, **a broker outage fails the row visibly**; **a scheduled job reaches the guarded runner and fails safely without an artifact when required keys are missing**. API: **every endpoint refuses anonymous, owner and participant callers**, defaults, save, validation, **audited as governance with a diff**, the status reports the schedule and staleness. **`backups.W001`:** missing required keys / missing optional keys / rejected keys each worded to match, silent with a key / disabled / without `--database`, wired into `check`, tolerant of an unmigrated database |
+| `test_restore_api.py` | 35 | Concurrent deletion and admission. Lost broker acknowledgements. Concurrent admission from different archives, destination races and an older manifest name. Recheck source availability after validation. Bind previews to their requester, backup, target, name and existence. Read a disabled source, require an enabled safety target for replacement and stop if it is disabled after submission. **Every endpoint refuses anonymous, owner and participant callers**; dry run by default. Only replacement defaults to the source destination. Audited on the community; **naming the whole instance is a 400, not a downgrade**; validation matrix; another community's backup cannot restore this one; a missing safety destination is a 400 for a real restore only; **409 while a restore of that community is active or safety backup encryption is blocked**, with code and detail but no job, enqueue or audit event; previews and recreations still accepted without a key; broker outage → 503 and a failed job; list order, filter, limit; detail carries the plan; an API-created job runs end to end |
+| `test_restore_zev_command.py` | 24 | Lost claim. Refuse a busy target. `--mode zev`: restore by id and by name with a safety backup written where told; recorded as a job and audited as a management command; a saved destination; **refused up front without a place for the safety backup or with a blocked encryption setting**, before creating a job; a deleted community named by id and a dry run need no safety backup key; unknown and ambiguous names; a safety path inside `MEDIA_ROOT` refused; S3 source; dry run prints the plan and changes nothing; **a dry run that would be refused exits non-zero**; each problem listed with whether `force` helps, and `--force` says it overrode; missing accounts warned; argument checks |
+| `test_retention.py` | 49 | Purged communities, partial metadata, late policy changes, manual deletion, reader claims and active safety copies. **Retention:** nothing deleted unless switched on; the newest N kept per destination; the row outlives its file and says why; **the newest is never deleted, even at one**; **each kind counted separately** so a community backup cannot evict the instance backup; **safety backups never counted**; failed/running jobs ignored; destinations independent; **a backup a restore or a check is reading is not deleted**; dry run deletes nothing; audited with reason and location. **Expiry:** a safety backup gets one, no other does, `0` days disables it, an expired one goes and an unexpired one does not, **one on an ad-hoc `--path` or with its destination deleted is left alone without an error**. **Robustness:** a file already gone is recorded as deleted; a missing destination raises and leaves the row; **one unreachable destination does not stop the others**; an unexpected error is contained and counted; a broken audit write does not undo a deletion. **Storage guards:** a location outside its destination, a traversal, another bucket or prefix are never followed; S3 delete; provider errors are safe messages. **With backups:** **retention runs after the new backup exists, never before**; the start-of-run sweep only expires and recovers; a failing sweep never fails the backup. **Stalled jobs:** running past the limit, queued for hours, restores too, dead verification claims, dry run. The `openzev_backup_sweep` command |
+| `test_schedule.py` | 32 | Destination changes during scheduling. Reads as off before anything is saved; saving creates the periodic task; weekly and its interval; a second save edits the one task; shared crontabs; **a save notifies beat**. Scheduled run: one instance backup per enabled destination, **a busy destination skipped**, a community backup in flight does not block, nowhere to write, **a broker outage fails the row visibly**; **a scheduled job reaches the guarded runner and fails safely without an artifact when required keys are missing**. API: **every endpoint refuses anonymous, owner and participant callers**, defaults, save, validation, **audited as governance with a diff**, the status reports the schedule and staleness. **`backups.W001`:** missing required keys / missing optional keys / rejected keys each worded to match, silent with a key / disabled / without `--database`, wired into `check`, tolerant of an unmigrated database |
 | `test_verify.py` | 33 | An intact backup is recorded; **a file that rotted at rest fails on the recorded checksum**; a right-checksum, wrong-content file lists what is wrong (capped, "and N more"); not a zip; missing file; encrypted with and without the key; **an unexpected error is generic on the row**; no claim, nothing runs; **a result never overwrites a claim someone else holds**; no copy left behind; audited either way. Claim: one check at a time, none for an unfinished backup or a deleted file. API: 202, 409 while running / without a file, 503 releases the claim, the result on the job, 404. **Delete file:** deletes, keeps the row, audits who; a deleted backup can no longer be downloaded, verified, deleted or restored from; **not while a restore or a check uses it**; 502 with a safe message; **a destination can be deleted only once its files are gone**; owners and participants refused. Retention setting: default, set and audited, bounds, on create |
 | `test_health.py` | 21 | **Staleness:** never without a schedule, fresh within twice the interval, **one missed run tolerated and two not**, the weekly yardstick, never-run is stale, disabled is not, **a safety or community backup does not freshen it**. **Status mapping:** not set up is `unknown`, unused is `degraded`, recent success `ok`, **a failure after the last success `degraded`**, an old failure forgiven, encryption policy and invalid-key state reported. The health endpoint carries the probe, **names no destination or path**, and a failing probe degrades to `unknown` |
 
@@ -1496,7 +1544,7 @@ the dev worker.
 - Not verified against a real object store, as before; the beat process itself was not
   left running to watch a schedule fire.
 
-### Frontend (132 tests, phases 1, 3 and 4 plus fail-closed encryption policy and status recovery)
+### Frontend (148 dedicated backup tests, phases 1, 3 and 4 plus fail-closed encryption policy and status recovery)
 
 - `tests/backup-helpers.test.ts` (17) — the payload contract: a blank edit never
   wipes a secret, a clear is explicit, switching kind clears the other kind's
@@ -1515,13 +1563,13 @@ the dev worker.
   what failed with a retry instead of an empty list or a lasting skeleton, and
   recover on retry.
 - `tests/backup-restore-helpers.test.ts` (10) — `canStartRestore` (clean, needs `force`, **never past a hard conflict**), the name to type, reading a plan, choosing a backup and community, polling.
-- `tests/backup-restore-section.test.ts` (23) — no backup, communities follow the chosen backup, the whole instance never offered; **a preview is a dry run** and remains available when safety-backup encryption blocks a real restore; a deleted community can still be recreated; unlinked accounts named; a refusal shows the reason, the conflicts and no way forward; damaged-archive failures listed; **apply needs the exact name** (case matters); the request carries the safety destination, no `force` unless asked; a chosen destination; none for a community that no longer exists; **`force` required for overridable conflicts and absent for hard ones**; a finished restore reports and refreshes every cache; changing the community resets the flow; history with failed-first status sorting and chronological start-time and source-backup sorting across UTC offsets, undated sources last.
+- `tests/backup-restore-section.test.ts` (41) — lost responses, rejected submissions and stale confirmations, late and mismatched responses, refreshed lists, preview detail failures, automatic polling and manual retry after an accepted restore, immediate completion or refusal, results after list rollover, confirmation resets and disabled sources. Covers no backup, communities follow the chosen backup, the whole instance never offered; **a preview is a dry run** and remains available when safety-backup encryption blocks a real restore; a deleted community can still be recreated; unlinked accounts named; a refusal shows the reason, the conflicts and no way forward; damaged-archive failures listed; **apply needs the exact name** (case matters); the request carries the safety destination, no `force` unless asked; a chosen destination; none for a community that no longer exists; **`force` required for overridable conflicts and absent for hard ones**; a finished restore reports and refreshes every cache; changing the community resets the flow; history with failed-first status sorting and chronological start-time and source-backup sorting across UTC offsets, undated sources last.
 - `tests/backup-operate-helpers.test.ts` (12) — the schedule form (HH:MM with leading zeros, the request, **the weekday only for weekly**, invalid times refused, a change reported only when the server would store a difference), retention parsing (blank/zero/negative/junk keep everything) and its place in the payload, the four verification states, a finished backup without a file, polling while a check runs.
 - `tests/backup-operate.test.ts` (24) — the schedule (shows what is saved, **Save disabled until something changes**, the request and status refresh, the weekday only when weekly, an invalid time cannot be saved, the unencrypted / blocked / key-problem warnings each honest — a blocked schedule never claims unencrypted writes — and the no-destination warning, the server's error); the stale banner (and the never-run wording, and absent when current); **Check** (queued, disabled while running, results and the reason a check failed); **Delete file asks first and does nothing on no**; a deleted backup is history with no actions; trigger badges and expiry; a deleted backup is not offered for restore; retention listed and sent.
 
-- `tests/system-health-backups.test.ts` (11) — the health card: not set up is a state, the last backup and the link, **degraded when the schedule has fallen behind**, never-run, the unencrypted note only when set up, and blocked-creation wording for a missing required key or rejected key.
-- `tests/system-settings-tabs.test.ts` — six tabs, and `?tab=backup` opens the
-  section.
+- `tests/system-health-backups.test.ts` (7 backup cases) — the health card: not set up is a state, the last backup and the link, **degraded when the schedule has fallen behind**, never-run, the unencrypted note only when set up, and blocked-creation wording for a missing required key or rejected key.
+- `tests/system-settings-tabs.test.ts` — `?tab=backup` opens the section.
+  Keep a submitted restore mounted across tab switches.
 - Checks: `npm run build`, `npm run lint`, `npm run lint:style`,
   `node ../scripts/check-frontend-hex.mjs`, and the dead-i18n-key and locale-parity
   tests.

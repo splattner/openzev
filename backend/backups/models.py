@@ -269,5 +269,15 @@ class RestoreJob(models.Model):
     completed_at = models.DateTimeField(null=True, blank=True)
     error_message = models.CharField(max_length=500, blank=True, default="")
 
+    @classmethod
+    def reserve_target(cls, zev_id) -> bool:
+        """Call in the transaction creating the job, including for a purged target."""
+        from zev.locks import lock_restore_target
+
+        lock_restore_target(zev_id)
+        return not cls.objects.filter(
+            target_zev_id=zev_id, status__in=(BackupJobStatus.QUEUED, BackupJobStatus.RUNNING),
+        ).exists()
+
     def __str__(self) -> str:
         return f"restore of {self.target_zev_name or self.target_zev_id} ({self.status})"

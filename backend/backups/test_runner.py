@@ -216,6 +216,36 @@ class RequiredEncryptionRunnerTests(RunnerTestCase):
 
 
 class FailureTests(RunnerTestCase):
+    def test_a_location_change_during_a_build_cannot_redirect_the_archive(self):
+        job = self.job()
+        digest = tasks._digest
+
+        def move(path):
+            BackupDestination.objects.filter(pk=self.destination.pk).update(path="/moved")
+            return digest(path)
+
+        with mock.patch.object(tasks, "_digest", move), mock.patch.object(tasks, "store_archive") as store:
+            with self.assertRaisesMessage(tasks.DestinationError, "destination changed"):
+                tasks.execute_backup_job(job.pk)
+        store.assert_not_called()
+        self.assertNoLeftovers()
+
+    def test_disabling_the_destination_while_building_stops_the_upload(self):
+        job = self.job()
+        digest = tasks._digest
+
+        def disable(path):
+            BackupDestination.objects.filter(pk=self.destination.pk).update(enabled=False)
+            return digest(path)
+
+        with mock.patch.object(tasks, "_digest", disable), mock.patch.object(tasks, "store_archive") as store:
+            with self.assertRaisesMessage(tasks.DestinationError, "disabled"):
+                tasks.execute_backup_job(job.pk)
+        store.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackupJobStatus.FAILED)
+        self.assertNoLeftovers()
+
     def test_a_missing_destination_fails_the_job(self):
         job = BackupJob.objects.create(destination=None)
         with self.assertRaises(tasks.DestinationError):

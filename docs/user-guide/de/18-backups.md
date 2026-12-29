@@ -310,7 +310,11 @@ Für die S3-Zugangsdaten gilt die erste zutreffende Quelle:
    IAM-Rollen von Service-Accounts auf Kubernetes).
 
 **Testen** schreibt und löscht ein kleines Testobjekt am Ziel. Nutzen Sie es, bevor Sie sich auf das
-Ziel verlassen. Das Löschen eines Ziels löscht nie die dort bereits geschriebenen Archive.
+Ziel verlassen. Für künftige Sicherungen an einem anderen Ort fügen Sie ein neues Ziel
+hinzu und deaktivieren das alte. Die bisherigen Archive bleiben lesbar. Aufbewahrungs-
+und Ablauffristen gelten weiterhin. Wenn Sie den S3-Endpunkt oder die Region ändern,
+müssen alle gespeicherten Sicherungen über die neue Verbindung erreichbar sein. Wählen Sie für
+eine neue Sicherheitssicherung ein aktives Ziel.
 
 ## Sicherung erstellen
 
@@ -387,6 +391,7 @@ hin:
 Jedes Ziel hat das Feld **Die neuesten behalten**. Bei `7` behält das Ziel nach jeder
 abgeschlossenen neuen Sicherung die sieben neuesten jeder Art — die ganze Instanz und jede
 Gemeinschaft für sich — und löscht die Dateien der älteren.
+Auch endgültig gelöschte Gemeinschaften zählen einzeln.
 
 - **Der Standard ist `0`: alles behalten.** Es wird nie etwas gelöscht, solange Sie das nicht
   einschalten.

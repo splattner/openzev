@@ -11,6 +11,7 @@ deploy script, and on a host where only the database is up::
 import uuid
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 from audit.models import AuditEventSource
 from backups import crypto
@@ -44,12 +45,13 @@ class Command(BaseCommand):
             raise CommandError(f"{len(matches)} ZEVs are named {value!r}; pass one of these ids instead: {ids}")
         return matches[0]
 
-    def handle(self, *args, **options):
+    @transaction.atomic
+    def _create_job(self, options):
         saved = None
         adhoc = None
         if options["destination"]:
             try:
-                saved = BackupDestination.objects.get(name=options["destination"])
+                saved = BackupDestination.objects.select_for_update().get(name=options["destination"])
             except BackupDestination.DoesNotExist:
                 raise CommandError(f"No backup destination named {options['destination']!r}.") from None
             if not saved.enabled:
@@ -66,17 +68,21 @@ class Command(BaseCommand):
             crypto.ensure_backup_creation_allowed()
         except crypto.BackupCryptoError as exc:
             raise CommandError(str(exc)) from exc
-        encrypting = crypto.encryption_configured()
-        if not encrypting:
+        job = BackupJob.objects.create(
+            scope=BackupJobScope.ZEV if zev else BackupJobScope.INSTANCE, zev=zev, destination=saved,
+        )
+        return job, adhoc
+
+    def handle(self, *args, **options):
+        job, adhoc = self._create_job(options)
+        zev = job.zev
+        if not crypto.encryption_configured():
             self.stderr.write(self.style.WARNING(
                 "WARNING: BACKUP_ENCRYPTION_KEYS is not set, so this archive will NOT be encrypted. "
                 "It can contain password hashes, personal data and invoice PDFs with scannable links. "
                 "Set a key before storing it anywhere shared."
             ))
 
-        job = BackupJob.objects.create(
-            scope=BackupJobScope.ZEV if zev else BackupJobScope.INSTANCE, zev=zev, destination=saved,
-        )
         self.stdout.write(f"Backing up {'ZEV ' + zev.name if zev else 'the whole instance'}...")
         try:
             result = execute_backup_job(job.pk, source=AuditEventSource.MANAGEMENT_COMMAND, destination=adhoc)
@@ -87,6 +93,8 @@ class Command(BaseCommand):
             raise CommandError(job.error_message or f"Backup failed: {exc}") from exc
 
         job.refresh_from_db()
+        if result is None:
+            raise CommandError(job.error_message or "The backup did not complete. Check the backup history.")
         self.stdout.write(self.style.SUCCESS("Backup complete."))
         self.stdout.write(f"  location   {result['location']}")
         self.stdout.write(f"  size       {result['bytes']:,} bytes")

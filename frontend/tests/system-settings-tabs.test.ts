@@ -34,7 +34,8 @@ vi.mock('../src/features/settings/VatSettingsSection', () => ({
     VatSettingsSection: () => createElement('section', null, 'vat-stub'),
 }))
 vi.mock('../src/features/backups/BackupSettingsSection', () => ({
-    BackupSettingsSection: () => createElement('section', null, 'backup-stub'),
+    BackupSettingsSection: ({ onTrackingRestore }: { onTrackingRestore: (active: boolean) => void }) =>
+        createElement('button', { onClick: () => onTrackingRestore(true) }, 'backup-stub'),
 }))
 
 function RoutedPage() {
@@ -167,6 +168,16 @@ describe('system settings tab strip', () => {
         const container = await render('/admin/system-settings?tab=backup')
         expect(tab(container, 'backup').hasAttribute('data-active')).toBe(true)
         expect(activePanel(container).textContent).toContain('backup-stub')
+    })
+
+    it('keeps restore tracking alive when switching tabs during a restore', async () => {
+        const container = await render('/admin/system-settings?tab=backup')
+        const start = activePanel(container).querySelector('button')!
+        await act(async () => start.click())
+        await act(async () => tab(container, 'regional').click())
+        expect(activePanel(container).textContent).not.toContain('backup-stub')
+        await act(async () => tab(container, 'backup').click())
+        expect(activePanel(container).contains(start)).toBe(true)
     })
 
     it('edits four public translations and saves only changed privacy settings', async () => {
