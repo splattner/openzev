@@ -6,7 +6,7 @@
 - Type: Feature
 - Owners: Unassigned
 - Created: 2026-12-23
-- Updated: 2026-12-27
+- Updated: 2026-12-28
 - Target Release: Unscheduled
 - Related Issues: [#515](https://github.com/splattner/openzev/issues/515)
 - Related ADRs: 0011, 0019, 0023, 0037–0038, 0041–0042, 0045–0046, 0049, 0056–0057
@@ -55,7 +55,7 @@ GET R `readiness/`, `attention/` and `period-overview/` under `invoices/invoices
 
 ### Lock order
 
-Extend the G2 analysis of writers and race tests before each phase. Starting with [pilot invalidation](2026-12-leg-settlement-import.md#batch-lifecycle), apply the relevant steps in order (ADRs 0038, 0041, 0042, 0049).
+[ADR 0081](../adr/0081-leg-quantity-pilot-storage-and-approval.md#5-lock-order) proposes the pilot lock order and invalidates stale approvals by digest. Extend the G2 analysis of writers and race tests before each phase. Starting with [pilot invalidation](2026-12-leg-settlement-import.md#batch-lifecycle), apply the relevant steps in order (ADRs 0038, 0041, 0042, 0049).
 
 | Order | Dependencies and writers |
 |---|---|
@@ -107,7 +107,7 @@ Show parties, document and predecessor, period, supplier amounts, VAT, fees, cre
 
 ## 3. Transfer, restore and audit
 
-[Archive format](2026-08-zev-transfer-archive.md) `zev.transfer.schema.FORMAT_VERSION` is 18. Use the next free version and preserve non-LEG defaults for 1–18. Register models and files in `backups.registry` from first persistence. Reject unsupported archives.
+The pilot excludes LEG communities from transfer. Add them before production. [Archive format](2026-08-zev-transfer-archive.md) `zev.transfer.schema.FORMAT_VERSION` is 19. Use the next free version and preserve non-LEG defaults for 1–19. Register models and files in `backups.registry` from first persistence. Reject unsupported archives.
 
 - Transfer configurations, withdrawals, scoped derivatives and hashes, roster, holds, approved and superseded batches, price inputs, matches, periods, obligations, documents, corrections, cash allocations, dispatch and unresolved tasks. Preserve historical actors. Exclude secrets, central originals and foreign data. Back up the controlled receiver separately.
 - Remap transfer identities and self-links. Backups retain primary keys (ADR 0023). Validate files, references, chains, uniqueness, scope and totals before atomic activation. On `leg_archive_invalid` roll back and clear staging. Preserve subsequent revocations. Require fresh bilateral grants. A scoped restore must not reinstate team delegation from the archive.
@@ -126,4 +126,4 @@ Before activation, verify [G1–G5](2026-06-leg-billing-model.md#open-project-de
 | `invoices/test_leg_dispatch.py` | `test_revoke_before_handoff` prevents sending. `test_expired_claim` and `test_late_callback` reject stale workers. `test_crash_after_smtp` stays uncertain through restart. `test_manual_collision` permits one first handoff. `test_modes` defaults to manual, requires opt-in and stops automatic approval on manually evidenced months. |
 | `invoices/test_leg_delivery_views.py` | `test_positive_qr` validates the account. `test_credit_covered_no_qr` suppresses the slip. `test_cancelled_inbox_copy` preserves original bytes. `test_public_link_denied` prevents access. `test_uncertain_list_scope` hides foreign cases. |
 | `invoices/test_leg_concurrency.py` | On PostgreSQL race generation with input changes, approval with retirement, payout with recovery, VAT with pricing and boundary edits with recalculation. Require a consistent outcome or explicit conflict. |
-| `zev/test_leg_transfer.py` and `backups/test_leg_restore.py` | `test_invoicing_reset` requires fresh opt-in. `test_legacy_version` checks non-LEG defaults through version 18. `test_broken_link` rolls back. `test_generation_fence` rejects old jobs. `test_uncertain_restore` blocks repeat delivery. |
+| `zev/test_leg_transfer.py` and `backups/test_leg_restore.py` | `test_invoicing_reset` requires fresh opt-in. `test_legacy_version` checks non-LEG defaults through version 19. `test_broken_link` rolls back. `test_generation_fence` rejects old jobs. `test_uncertain_restore` blocks repeat delivery. |

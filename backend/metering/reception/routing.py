@@ -8,17 +8,15 @@ from uuid import uuid4
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-from lxml import etree
 
 from allocation.validity import civil_date
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
-from metering.importers.sdat_schema import E66_SCHEMAS
 from zev import access
 from zev.locks import lock_meter_identities, lock_zev_key_share
 from zev.models import MeteringPoint, Zev
 
-from .envelope import InvalidEnvelope, profile_valid_on, read_envelope
+from .envelope import profile_valid_on, read_envelope, validate_schema
 from .intake import Refused, audit, check_session, live, original, purge
 from .models import ROUTE_FIELDS, SdatDelivery, SdatIntake, SdatMandate, SdatReceiptProof, SdatRoute
 
@@ -35,19 +33,10 @@ def inspect(item, renew=lambda: None):
 
     fragments = read_envelope(stream())
     header = next(fragments)
-    # Both E66 schemas are one header followed by independent, unbounded MeteringData
-    # elements. Validate all of them before routing, with one bounded tree at a time.
-    schema = E66_SCHEMAS.get(header.root)
+    # Validate every block before routing.
     blocks = []
     for ordinal, block in enumerate(fragments):
-        if schema:
-            root = etree.Element("{http://www.strom.ch}" + header.root)
-            root.append(etree.fromstring(header.xml))
-            root.append(etree.fromstring(block.xml))
-            try:
-                schema.assert_valid(root)
-            except etree.DocumentInvalid:
-                raise InvalidEnvelope("invalid_schema") from None
+        validate_schema(header, block)
         blocks.append(manifest_entry(ordinal, block))
     return header, blocks
 

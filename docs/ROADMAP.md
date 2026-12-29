@@ -99,7 +99,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Invoice run reject + auto-recalculate workflow | `idea` | `medium` | Would rebuild a whole run after an operator corrects its configuration. Individual invoice review and replacement are available for late meter-data corrections. |
 | Vacant unit auto-billing to ZEV responsible | `idea` | `medium` | When no participant assignment exists for a unit in a period, bill the ZEV owner automatically (PVshare parity) |
 | 2027 feed-in remuneration with spot price and minimum-remuneration premium | `in-progress` | `high` | Calculation, tariff forms and safeguards are in place. Activation requires the official BFE market-price importer and a reconciled sample settlement. [Issue #804](https://github.com/splattner/openzev/issues/804), [release criteria](specs/2026-11-feed-in-spot-premium.md#53-release-gate) |
-| LEG (Lokale Elektrizitätsgemeinschaft) billing model | `planned` | `high` | Pilot monthly VNB allocations with synthetic data first. Require G4 before real approvals and G5 before production. Direct sales use the [internal G1 check](specs/2026-12-leg-supply-decision.md#financial-release-check) in place of October's external review. Invoicing is opt-in. [spec](specs/2026-06-leg-billing-model.md) |
+| LEG (Lokale Elektrizitätsgemeinschaft) billing model | `planned` | `high` | Start with synthetic data. Verify each route before real approvals (G4) and compare independent deliveries before production (G5). For direct sales, the [internal G1 check](specs/2026-12-leg-supply-decision.md#financial-release-check) replaces October's mandatory external review. Invoicing is opt-in. [spec](specs/2026-06-leg-billing-model.md) |
 
 ---
 
