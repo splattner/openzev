@@ -860,7 +860,7 @@ write is one transaction.
      migrations. For any older schema, require the matching release on isolated
      volumes. Reversing migrations in place can recreate tables without runtime grants.
      Both restore modes first refuse an archive missing
-     `accounts.0033_recovery_code_slots` or `accounts.0034_wrap_recovery_codes`,
+     `accounts.0035_recovery_code_slots` or `accounts.0036_wrap_recovery_codes`,
      even if the target database was downgraded. The current models require the
      slot column and recovery code hashes cannot be reversed. Restore the archive
      separately on the release that created it, then follow the

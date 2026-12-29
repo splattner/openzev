@@ -246,7 +246,7 @@ den neuen QR-Code nicht lesen, stellen Sie dem Teilnehmer separat Ersatz zu und 
 neue Links per E-Mail.
 
 **MFA-Wiederherstellungscodes.** Stellen Sie Sicherungen aus der Zeit vor
-`accounts.0034_wrap_recovery_codes` in einer separaten Installation der ursprünglichen
+`accounts.0036_wrap_recovery_codes` in einer separaten Installation der ursprünglichen
 Version wieder her. Aktualisieren Sie diese gemäss dem
 [Wartungsverfahren](../../credential-provenance-upgrade.md). Setzen Sie die aktuelle
 Datenbank dafür nicht zurück. Seit der Sicherung verwendete oder ersetzte Codes können

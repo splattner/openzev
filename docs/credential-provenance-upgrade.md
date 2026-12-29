@@ -8,7 +8,7 @@ An installation crossing multiple boundaries can use one maintenance window.
   without recording their participant origin.
 - **Initial password setup** in `accounts.0034_initial_password_deadline`.
   Review the [account recovery steps](#initial-password-setup) before starting.
-- **MFA recovery codes** (`0033_recovery_code_slots` and `0034_wrap_recovery_codes`).
+- **MFA recovery codes** (`0035_recovery_code_slots` and `0036_wrap_recovery_codes`).
   Old processes cannot supply the required slot or verify wrapped codes. Allow one
   password hash per unused code, up to ten per account. Estimate the maintenance
   window on a protected copy with the production password hasher before upgrading.
@@ -17,7 +17,8 @@ An installation crossing multiple boundaries can use one maintenance window.
 2. Stop accepting requests and drain in-flight requests, including OAuth callbacks.
    Stop all old web, worker and scheduler processes. Prevent automatic restarts.
    Take and verify a protected backup of the database and media on the old release.
-3. With the new application image/code, run `python manage.py migrate` once. If
+3. Run the Compose migration job below or, outside Compose, run
+   `python manage.py migrate` with the new application code. If
    interrupted, keep traffic blocked and rerun the command. Do not take a backup
    from a partially migrated database.
 4. Complete the credential review below. Start only the new application processes. Check login and participant-link access,
@@ -49,15 +50,23 @@ docker compose run --rm --no-deps -v "${BACKUP_DIR:?}:/backup:ro" app \
   python manage.py openzev_backup_verify "/backup/${BACKUP_FILE:?}"
 ```
 
-Only after successful verification, set `OPENZEV_VERSION` in `.env` to the new
-application release. Keep the old file, image and configuration for rollback.
+After successful verification, keep the old file, image and configuration for rollback.
 Keep PostgreSQL on its current major version. Switching from 18 to 19 requires
-a separate [database upgrade](https://www.postgresql.org/docs/current/upgrading.html). Pull the new
-application images and migrate.
+a separate [database upgrade](https://www.postgresql.org/docs/current/upgrading.html).
+Clear `OPENZEV_VERSION` overrides in the shell and `.env`. With writers stopped,
+[upgrade any legacy PostgreSQL roles](user-guide/12-troubleshooting.md#upgrade-an-existing-compose-database)
+through `adopt`. Keep the application stopped. After `adopt`, select the target
+project with `export COMPOSE_PROJECT_NAME="$old"` for an in-place upgrade or
+`export COMPOSE_PROJECT_NAME="$new"` after moving volumes. Set
+`CREDENTIAL_ENCRYPTION_KEYS` before migrating across `accounts.0037`.
+Follow the [Compose upgrade instructions](user-guide/01-getting-started.md#6-back-up-and-update)
+for proxy settings and matching images. Keep traffic blocked and run the following commands.
 
 ```bash
-docker compose pull app worker beat &&
-  docker compose run --rm --no-deps app python manage.py migrate
+docker compose pull
+docker compose stop app worker beat
+docker compose up -d db valkey
+docker compose run --rm migrate
 ```
 
 If the command fails, leave the processes stopped, correct the cause and rerun
@@ -74,13 +83,12 @@ Disable accounts with unconfirmed credentials before restarting. If the upgrade
 also includes `accounts.0037`, run both [OAuth and link checks](user-guide/18-backups.md#migrate-and-check-credentials-in-compose)
 before starting the services.
 
-
 ```bash
-docker compose up -d --no-deps app worker beat
+docker compose up -d app worker beat
 ```
 
-The fullstack image checks migrations again at startup.
-When keeping your Compose file, review the [restart and update settings](user-guide/01-getting-started.md#6-back-up-and-update).
+Compose waits for successful role setup and migration before starting the
+workloads. Repeating the migration job refreshes runtime grants.
 
 For source builds, stay on the old checkout and images until the backup is
 verified. Then update the source, keep the database image on its current major

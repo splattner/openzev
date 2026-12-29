@@ -57,7 +57,7 @@ class RecoveryUpgradeTests(MigrationTestCase):
         codes.create(user=other, code_hash=digest)
 
         # Simulate a stopped upgrade after the first active row was committed.
-        migration = import_module("accounts.migrations.0034_wrap_recovery_codes")
+        migration = import_module("accounts.migrations.0036_wrap_recovery_codes")
         with patch.object(migration, "make_password", side_effect=[make_password(digest), RuntimeError("stopped")]):
             with self.assertRaisesRegex(RuntimeError, "stopped"):
                 self.migrate_to_latest()

@@ -235,7 +235,7 @@ Rigenerare una fattura non modifica un PDF già consegnato. Se la versione prece
 nuovo codice QR, fornisca al partecipante una copia sostitutiva separata e, se necessario, invii
 nuovi link per e-mail.
 
-**Codici di recupero MFA.** Per i backup precedenti a `accounts.0034_wrap_recovery_codes`,
+**Codici di recupero MFA.** Per i backup precedenti a `accounts.0036_wrap_recovery_codes`,
 ripristini i dati in un’installazione separata con la versione che ha creato il backup.
 Aggiorni tale installazione seguendo la [procedura di manutenzione](../../credential-provenance-upgrade.md).
 Non riporti la banca dati attuale alla versione precedente. I codici usati o sostituiti

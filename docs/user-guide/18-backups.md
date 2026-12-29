@@ -229,7 +229,7 @@ Regenerating an invoice cannot change an already delivered PDF. If the older
 version cannot read the new QR, give the participant a separate replacement
 and send fresh email links as needed.
 
-**MFA recovery codes.** Restore a backup made before `accounts.0034_wrap_recovery_codes`
+**MFA recovery codes.** Restore a backup made before `accounts.0036_wrap_recovery_codes`
 on a separate installation of the release that made it. Follow the
 [maintenance procedure](../credential-provenance-upgrade.md) to upgrade that installation.
 Do not downgrade the current database to load the archive. A restored snapshot can

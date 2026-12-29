@@ -250,7 +250,7 @@ def consume_recovery_code(user: User, code: str) -> bool:
             return False
         secret = code
     elif re.fullmatch(r"[0-9a-f]{10}", code):
-        # Legacy codes have no slot prefix. Match the digest wrapped in 0034.
+        # Legacy codes have no slot prefix. Match the digest wrapped in 0036.
         slot = 0
         secret = hashlib.sha256(code.encode("ascii")).hexdigest()
     else:

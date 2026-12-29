@@ -15,9 +15,9 @@ def wrap_recovery_codes(apps, schema_editor):
 
 class Migration(migrations.Migration):
     atomic = False
-    dependencies = [("accounts", "0033_recovery_code_slots")]
+    dependencies = [("accounts", "0035_recovery_code_slots")]
 
     operations = [
-        # 0033 guards against narrowing the column once any codes are wrapped.
+        # 0035 guards against narrowing the column once any codes are wrapped.
         migrations.RunPython(wrap_recovery_codes, migrations.RunPython.noop),
     ]

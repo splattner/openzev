@@ -569,7 +569,7 @@ class ConflictTests(ZevRestoreTestCase):
 class DryRunTests(ZevRestoreTestCase):
     def test_pre_upgrade_community_archive_requires_the_matching_release(self):
         def before_recovery_upgrade(members, manifest):
-            for name in ("0033_recovery_code_slots", "0034_wrap_recovery_codes"):
+            for name in ("0035_recovery_code_slots", "0036_wrap_recovery_codes"):
                 manifest["migrations"]["accounts"].remove(name)
 
         raw, _ = build("zev", self.world.alpha)

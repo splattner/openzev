@@ -449,7 +449,7 @@ class RefusalTests(RestoreTestCase):
     def test_parallel_accounts_migration_cannot_suggest_reversing_recovery_code_storage(self):
         applied = restore.MigrationRecorder(connection).applied_migrations()
         # Both recovery migrations are in the backup. Only the target has
-        # a sibling sorting between 0032 and 0033_recovery_code_slots.
+        # a sibling sorting between 0032 and 0035_recovery_code_slots.
         extra = {**applied, ("accounts", "0033_parallel_change"): mock.sentinel.sibling}
         with (
             mock.patch.object(restore.MigrationRecorder, "applied_migrations", return_value=extra),
@@ -461,7 +461,7 @@ class RefusalTests(RestoreTestCase):
 
     def test_pre_upgrade_archive_requires_matching_release_even_on_a_downgraded_target(self):
         def before_recovery_upgrade(members, manifest):
-            for name in ("0033_recovery_code_slots", "0034_wrap_recovery_codes"):
+            for name in ("0035_recovery_code_slots", "0036_wrap_recovery_codes"):
                 manifest["migrations"]["accounts"].remove(name)
 
         raw = tamper(self.raw, before_recovery_upgrade)

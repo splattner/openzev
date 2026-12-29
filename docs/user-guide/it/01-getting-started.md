@@ -674,9 +674,11 @@ potrebbe servire un [nuovo PDF](09-invoice-management.md#revoca-di-un-link).
 
 > **Manutenzione necessaria.** Arresti i vecchi processi di scrittura e i worker
 > prima della migrazione automatica di Compose. Al posto del normale riavvio,
-> per `accounts.0028`, `0029` e `0034` segua la [procedura per la provenienza delle credenziali](../../credential-provenance-upgrade.md)
+> per `accounts.0028`, `0029`, `0034` e `0035`–`0036` (codici di recupero MFA) segua la [procedura per la provenienza delle credenziali](../../credential-provenance-upgrade.md)
 > e per `accounts.0037_protect_login_credentials` la
 > [procedura per OAuth e link](18-backups.md#protezione-di-oauth-e-dei-link-riutilizzabili).
+> Mantenga la versione principale di PostgreSQL.
+> Il passaggio dalla 18 alla 19 richiede un [aggiornamento separato della banca dati](https://www.postgresql.org/docs/current/upgrading.html).
 
 - Prima di emettere fatture reali, configuri i backup della banca dati **e** del volume
   `backend_media` con i PDF delle fatture (si veda [Backup](18-backups.md)).
@@ -901,7 +903,7 @@ Prima di aggiornare un’installazione esistente, verifichi se occorre
 Prima di aggiornare, verifichi le [chiavi di firma](#rotazione-delle-chiavi-di-firma).
 Arresti i vecchi pod prima delle migrazioni. Un aggiornamento
 progressivo può lasciare i vecchi pod con colonne incompatibili. Per
-`accounts.0028`, `0029` e `0034` segua la [procedura per la provenienza delle credenziali](../../credential-provenance-upgrade.md).
+`accounts.0028`, `0029`, `0034` e `0035`–`0036` (codici di recupero MFA) segua la [procedura per la provenienza delle credenziali](../../credential-provenance-upgrade.md).
 Per `accounts.0037_protect_login_credentials` configuri lo stesso Secret per
 migrazione, backend e worker e segua la
 [procedura per OAuth e link](18-backups.md#protezione-di-oauth-e-dei-link-riutilizzabili).

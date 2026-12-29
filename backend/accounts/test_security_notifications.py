@@ -96,7 +96,10 @@ class ComposeTests(TestCase):
         request.audit_ip_address = "203.0.113.7"
         for event in ("mfa_reset_by_admin", "sessions_revoked_by_admin"):
             with self.subTest(event=event), mock.patch.object(send_security_notification, "delay") as queued:
-                notifications.notify(self.user, event, request=request)
+                with self.captureOnCommitCallbacks(execute=True):
+                    notifications.notify(self.user, event, request=request)
+                    queued.assert_not_called()
+                queued.assert_called_once()
                 self.assertNotIn("ip", queued.call_args.args[2])
                 _, body = notifications.compose(self.user, event, ip=request.audit_ip_address)
                 self.assertNotIn(request.audit_ip_address, body)

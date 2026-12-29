@@ -70,7 +70,7 @@ _CSV_MIGRATION = "0015_csv_units"
 _TIMESTAMP_MIGRATION = "0016_importlog_timestamp_position"
 # Only adds tables. Older archives contain no grid rows, but restore still clears and counts them.
 _GRID_MIGRATION = "0017_grid_boundary"
-_RECOVERY_MIGRATIONS = {"0033_recovery_code_slots", "0034_wrap_recovery_codes"}
+_RECOVERY_MIGRATIONS = {"0035_recovery_code_slots", "0036_wrap_recovery_codes"}
 
 _CREDENTIAL_MIGRATIONS = {
     "accounts": "0037_protect_login_credentials",

@@ -243,21 +243,21 @@ The hourly challenge budget does not implement a cumulative lockout.
 
 **Upgrade and rollback.** Use the [maintenance procedure](../credential-provenance-upgrade.md).
 Stop old writers and take a protected backup before running
-`migrate`. `accounts.0033_recovery_code_slots` follows `0032_appsettings_map_and_privacy`,
+`migrate`. `accounts.0035_recovery_code_slots` follows `0032_appsettings_map_and_privacy`,
 widens the hash field and assigns slot zero to existing rows only. Old binaries cannot
-insert rows without the new required field. `0034_wrap_recovery_codes` follows 0033.
+insert rows without the new required field. `0036_wrap_recovery_codes` follows 0035.
 It clears spent hashes and [wraps](https://docs.djangoproject.com/en/6.0/topics/auth/passwords/#password-upgrading-without-requiring-a-login)
 each unused digest with `make_password`, preserving identifiers, ownership, origin and
 timestamps. Allow one password hash per unused row before serving traffic. This migration
 commits per row and skips Django encodings on restart. Rerun `migrate` after interruption.
 Wrapping cannot increase the original 40 bits or protect old backups. To avoid locking
 people out, old lists have no forced cutoff. Recommend regeneration to affected users
-until the last legacy code is used or the list is replaced. Downgrading past 0033 is
+until the last legacy code is used or the list is replaced. Downgrading past 0035 is
 blocked while numbered or wrapped codes exist.
 Restore a pre-upgrade backup on its matching release for rollback. Reconcile later changes
 and retire affected lists before reopening access.
-When integrating another accounts branch based on 0032, add a merge migration depending
-on both leaves.
+`0039_merge_login_credentials_and_recovery_codes` joins `0038_mfa_issuance`
+and `0036_wrap_recovery_codes` without changing data or schema.
 
 First-factor recovery codes inherit enrollment origin; explicit regeneration
 uses the caller's session. TOTP setup/confirmation uses sticky OR semantics.
