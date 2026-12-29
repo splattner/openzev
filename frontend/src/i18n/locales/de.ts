@@ -1087,7 +1087,7 @@ export const de = {
             hint: {
                 annual_statement: 'Eine Abrechnung pro Teilnehmer, dem in diesem Jahr eine Rechnung gesendet wurde.',
                 financial_summary: 'Eine Übersicht pro Produzent: Teilnehmer mit Einspeisung oder Gutschriften für lokale Energie in diesem Jahr.',
-                tariff_overview: 'Die heute gültigen Tarife für alle aktuellen Teilnehmer.',
+                tariff_overview: 'Die am gewählten Datum gültigen Tarife, für alle aktuellen Teilnehmer.',
             },
             audienceAll: {
                 annual_statement: 'Alle Teilnehmer mit einer auszustellenden Abrechnung',
@@ -1095,6 +1095,8 @@ export const de = {
                 tariff_overview: 'Alle aktuellen Teilnehmer',
             },
             reissueNote: 'Erneutes Ausstellen ersetzt das frühere Dokument in der Liste der Teilnehmer; das frühere bleibt als ersetzt sichtbar.',
+            reissueNoteOverview: 'Erneutes Ausstellen für dasselbe Datum ersetzt die frühere Übersicht. Übersichten für andere Daten bleiben gültig.',
+            asOf: 'Gültig am',
             submit: 'Ausstellen',
         },
         result: {
@@ -3173,11 +3175,16 @@ export const de = {
                 },
             },
             overviewPdf: {
+                dialog: {
+                    title: 'Tarifübersicht (PDF)',
+                    asOf: 'Gültig am',
+                    submit: 'PDF herunterladen',
+                },
                 action: 'Tarifübersicht (PDF)',
                 busy: 'Wird erstellt…',
                 error: 'Die Tarifübersicht konnte nicht erstellt werden.',
                 scope: {
-                    valid: 'Gültige Tarife',
+                    valid: 'Gültig an einem Datum…',
                     all: 'Alle Versionen, auch abgelöste und künftige',
                 },
             },

@@ -3,6 +3,7 @@ import { faPaperPlane } from '@fortawesome/free-solid-svg-icons'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CivilDateInput } from '../../components/CivilDateInput'
 import { FormModal } from '../../components/FormModal'
 import { FormModalFooter } from '../../components/FormModalFooter'
 import { YearPicker } from '../../components/YearPicker'
@@ -49,6 +50,7 @@ function IssueForm({ onClose, zevId, participants }: Omit<IssueReportsDialogProp
   const [kind, setKind] = useState<ReportKind>('annual_statement')
   const [year, setYear] = useState(() => issueYears(today)[1])
   const years = issueYears(today, year)
+  const [asOf, setAsOf] = useState(today)
   const [audience, setAudience] = useState<Audience>('all')
   const [selected, setSelected] = useState<string[]>([])
   const [notify, setNotify] = useState(false)
@@ -73,6 +75,7 @@ function IssueForm({ onClose, zevId, participants }: Omit<IssueReportsDialogProp
     mutation.mutate({
       kind, zev: zevId, notify,
       year: kind === 'tariff_overview' ? undefined : year,
+      asOf: kind === 'tariff_overview' ? asOf : undefined,
       participantIds: audience === 'selected' ? selected : undefined,
     })
   }
@@ -97,7 +100,12 @@ function IssueForm({ onClose, zevId, participants }: Omit<IssueReportsDialogProp
         </select>
         <small className="muted">{t(`inbox.issue.hint.${kind}`)}</small>
       </label>
-      {kind !== 'tariff_overview' && (
+      {kind === 'tariff_overview' ? (
+        <label className="grid-span-full">
+          <span>{t('inbox.issue.asOf')}</span>
+          <CivilDateInput value={asOf} onChange={(iso) => setAsOf(iso ?? today)} clearable={false} disabled={mutation.isPending} />
+        </label>
+      ) : (
         <YearPicker years={years} value={year} onChange={setYear} label={t('inbox.issue.year')} className="grid-span-full" disabled={mutation.isPending} />
       )}
       <AudienceFields
@@ -112,7 +120,7 @@ function IssueForm({ onClose, zevId, participants }: Omit<IssueReportsDialogProp
       />
       {invalid && <p className="muted grid-span-full m-0">{t('inbox.upload.error.audience')}</p>}
       <NotifyField checked={notify} onChange={setNotify} disabled={mutation.isPending} />
-      <p className="muted grid-span-full m-0">{t('inbox.issue.reissueNote')}</p>
+      <p className="muted grid-span-full m-0">{t(kind === 'tariff_overview' ? 'inbox.issue.reissueNoteOverview' : 'inbox.issue.reissueNote')}</p>
       {mutation.isError && (
         <p role="alert" className="text-error grid-span-full m-0">{formatApiError(mutation.error, t('common.error'))}</p>
       )}

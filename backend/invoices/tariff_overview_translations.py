@@ -44,6 +44,9 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
             "Der gezeigte Basispreis gilt ausserhalb der eingeschränkten Tarifzeiten. "
             "Der effektive Preis richtet sich nach der Tarifperiode zum Verbrauchszeitpunkt."
         ),
+        "dynamic_future_label": "Dynamischer Preis",
+        "footnote_dynamic_future": "Dynamischer Tarif: Der Preis ändert sich laufend mit den vom Anbieter veröffentlichten Preisen. Abgerechnet wird jeweils der zum Zeitpunkt des Verbrauchs oder der Einspeisung geltende Preis. Für ein Datum in der Zukunft wird deshalb kein Preis angezeigt.",
+        "footnote_premium_future": "Dieser Tarif folgt dem Marktpreis, ergänzt um die Prämie des jeweiligen Quartals. Für ein Datum in der Zukunft sind diese Werte noch nicht bekannt, deshalb wird kein Preis angezeigt.",
         "footnote_dynamic_average": (
             "Dieser Tarif wird über einen dynamischen Preis abgerechnet. Der "
             "gezeigte Preis ist der nach Intervalldauer gewichtete Durchschnitt "
@@ -119,6 +122,9 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
             "Le prix de base indiqué est le tarif en dehors des plages horaires. "
             "Le prix effectif suit la plage en vigueur au moment de la consommation."
         ),
+        "dynamic_future_label": "Prix dynamique",
+        "footnote_dynamic_future": "Tarif dynamique : le prix varie en continu selon les prix publiés par le fournisseur. La facturation applique le prix en vigueur au moment de la consommation ou de l'injection. Aucun prix n'est donc affiché pour une date future.",
+        "footnote_premium_future": "Ce tarif suit le prix du marché, complété par la prime du trimestre concerné. Pour une date future, ces valeurs ne sont pas encore connues : aucun prix n'est donc affiché.",
         "footnote_dynamic_average": (
             "Ce tarif est facturé sur la base d'un prix dynamique. Le prix "
             "indiqué est la moyenne pondérée par la durée des intervalles sur "
@@ -196,6 +202,9 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
             "orarie. Il prezzo effettivo segue la fascia in vigore al momento "
             "del consumo."
         ),
+        "dynamic_future_label": "Prezzo dinamico",
+        "footnote_dynamic_future": "Tariffa dinamica: il prezzo varia continuamente in base ai prezzi pubblicati dal fornitore. Viene fatturato il prezzo valido al momento del consumo o dell'immissione. Per una data futura non viene quindi indicato alcun prezzo.",
+        "footnote_premium_future": "Questa tariffa segue il prezzo di mercato, integrato dal premio del trimestre. Per una data futura questi valori non sono ancora noti, quindi non viene indicato alcun prezzo.",
         "footnote_dynamic_average": (
             "Questa tariffa viene fatturata in base a un prezzo dinamico. Il prezzo indicato "
             "è la media dei prezzi ponderata in base alla durata degli intervalli, calcolata su "
@@ -270,6 +279,9 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
             "restrictions. The effective price follows whichever band applies "
             "at the time of consumption."
         ),
+        "dynamic_future_label": "Dynamic price",
+        "footnote_dynamic_future": "Dynamic tariff: the price changes continuously with the prices the provider publishes. Each interval is billed at the price in force when the energy is consumed or fed in. No price is therefore shown for a future date.",
+        "footnote_premium_future": "This tariff follows the market price plus the premium of each quarter. These are not yet known for a future date, so no price is shown.",
         "footnote_dynamic_average": (
             "This tariff is billed from a dynamic price. The price shown is "
             "weighted by interval duration over up to 30 days within the tariff's "

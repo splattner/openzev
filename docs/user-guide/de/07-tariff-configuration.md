@@ -1225,8 +1225,9 @@ Wenn openZEV eine Rechnung erstellt:
 
 ## Tarifübersicht drucken
 
-Klicken Sie in der Symbolleiste der Tarifseite auf **Tarifübersicht (PDF)** und wählen Sie **Gültige
-Tarife**, um alle heute gültigen Tarife herunterzuladen. Die Kategorien **Energie**, **Netzgebühren**,
+Klicken Sie in der Symbolleiste der Tarifseite auf **Tarifübersicht (PDF)** und wählen Sie **Gültig an
+einem Datum…**. Wählen Sie das Datum (heute ist vorausgewählt), um alle an diesem Tag gültigen Tarife
+herunterzuladen. Für die Preise des nächsten Jahres wählen Sie ein Datum in jenem Jahr. Die Kategorien **Energie**, **Netzgebühren**,
 **Abgaben** und **Messtarif** erscheinen in derselben Reihenfolge wie auf der Rechnung.
 
 - Jede Tarifperiode wird auf einer eigenen Zeile mit exakt demselben Wortlaut wie im
@@ -1248,7 +1249,12 @@ Tarife**, um alle heute gültigen Tarife herunterzuladen. Die Kategorien **Energ
   mit voller Gültigkeitsdauer statt «ab …». Bei abgelaufenen oder künftigen Prozenttarifen ist jeder
   gezeigte Preis beispielhaft und basiert auf den Netztarifen am Dokumentdatum.
 
-Eine Datumsauswahl gibt es (noch) nicht — die Übersicht bildet immer den heutigen Tag ab. Nur
+Liegt das **Datum in der Zukunft**, zeigt ein dynamischer Tarif keinen Preis, weil die Preisdaten für
+diesen Tag noch nicht existieren. Stattdessen erklärt das Dokument, wie die dynamische Bepreisung
+funktioniert. Das gilt auch für Prozentpreise und Produzentenanteile, die auf einem dynamischen Tarif
+beruhen.
+
+Nur
 Verwaltung, Einsicht und Admins können sie herunterladen; sie enthält nichts, was Teilnehmer nicht
 schon auf ihrem eigenen Teilnahmevertrag oder ihrer Rechnung aufgeschlüsselt sehen.
 

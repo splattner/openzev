@@ -34,6 +34,7 @@ from .serializers import (
     DeliverContractSerializer,
     DeliveryResultSerializer,
     IssueSerializer,
+    IssueTariffOverviewSerializer,
     IssueYearSerializer,
     UploadDocumentSerializer,
 )
@@ -352,7 +353,9 @@ class IssueFinancialSummaryView(IssueView):
 
 
 class IssueTariffOverviewView(IssueView):
-    """Issue the current tariff overview to current participants or to the specified recipients."""
+    """Issue the tariff overview valid on a date to current participants or to the specified recipients."""
+
+    serializer_class = IssueTariffOverviewSerializer
 
     def issue(self, zev, data, user):
         participants = list(issuing.current_participants(zev))
@@ -360,4 +363,6 @@ class IssueTariffOverviewView(IssueView):
             participants = _participants_of(zev, data["participant_ids"])
         if not participants:
             raise ValidationError({"detail": "This ZEV has no participants to deliver to."})
-        return issuing.issue_tariff_overview(zev, issuing.one_per_person(participants), user)
+        return issuing.issue_tariff_overview(
+            zev, issuing.one_per_person(participants), user, as_of=data.get("as_of"),
+        )

@@ -250,9 +250,12 @@ Invoices arrive here by themselves when they are sent, by email or by
   received it and how many of them have no account yet.
 - **Issue documents** — the **annual statement** for a year (one per participant
   who was sent an invoice that year), the **financial summary** (one per producer),
-  or the **tariff overview** (the tariffs valid today, for every current
-  participant). Issuing again replaces the earlier document in the participant's
-  list; the earlier one stays visible to them as superseded. Statements and
+  or the **tariff overview** (the tariffs valid on the date you choose, today
+  by default, for every current participant). Issuing a statement or summary again
+  for the same year, or an overview for the same date, replaces the earlier
+  document in the participant's list; the earlier one stays visible to them as
+  superseded. Overviews for different dates stay current side by side, so you can
+  issue next year's prices without replacing this year's. Statements and
   summaries are rendered when you issue them, so issue them once the year's
   invoices are final.
 

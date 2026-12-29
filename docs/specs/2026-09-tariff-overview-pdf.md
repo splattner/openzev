@@ -27,7 +27,7 @@ its prices were on a given date; and a participant checking a bill, for whom
 the contract covers only *local* energy tariffs and nothing else.
 
 **Outcome of this iteration:** a ZEV owner clicks one button on the Tariffs page
-and gets a PDF listing every tariff in force on a chosen date, grouped by
+and gets a PDF listing every tariff in force on a chosen date (today by default), grouped by
 category, with each price band named exactly as the contract and the invoice
 name it, and the ZEV's VAT treatment stated on the face of the document.
 
@@ -221,6 +221,21 @@ tariff validity with the trailing 30 days ending on `as_of`, computes a
 duration-weighted average, and returns its coverage as `complete`, `partial`,
 or `unavailable`. The reference dates appear in the row label.
 
+**A future `as_of`** (after `timezone.localdate()`) has no complete price data,
+so no dynamic price is quoted ([#1627](https://github.com/splattner/openzev/issues/1627)):
+
+- A dynamic energy tariff prints one row labelled `dynamic_future_label`, with
+  a dash and no reference dates; its minimum or premium formula still follows.
+  Footnote `footnote_dynamic_future` explains how dynamic pricing works
+  (`footnote_premium_future` for a `statutory_premium` tariff).
+- A percentage tariff whose grid base has any dynamic component prints the
+  percentage only, a dash and `footnote_dynamic_future`.
+- A fixed-share tariff, when any grid, local or feed-in tariff in force on
+  `as_of` is priced from a dynamic or reference-price source, prints its
+  formula, a dash and `footnote_dynamic_future`.
+
+Static prices print as usual.
+
 Complete and partial results use distinct localized footnotes. An unavailable
 series remains visible with an em dash and an explanation. A dynamic feed-in
 tariff with a `minimum_price_chf_per_kwh` states it after the dates: in `floor`
@@ -400,6 +415,7 @@ Reuses `_pdf_response(..., disposition="attachment")`.
   labelled `pages.tariffs.overviewPdf.action`, between the import and create
   buttons. Its items `pages.tariffs.overviewPdf.scope.valid` / `.scope.all`
   call `onDownloadOverview('valid' | 'all')`.
+  `TariffsPage` asks for the date before downloading the valid one (§11.2).
 - Present only when `onDownloadOverview` is passed — the same convention the
   import button already uses for "no single ZEV selected"
   (`frontend/src/pages/TariffsPage.tsx:240`).
@@ -414,8 +430,10 @@ Reuses `_pdf_response(..., disposition="attachment")`.
 - The mutation takes the scope chosen at the download. It is not taken from
   the list: it is grouped Current · Upcoming · History rather than filtered, and
   "all" is what also adds every superseded version to the PDF.
-- `as_of` is not sent; the backend defaults to today. A date picker is a later
-  addition and would go next to the scope choice.
+- The "valid" item opens `OverviewDateDialog`
+  (`frontend/src/features/tariffs/OverviewDateDialog.tsx`): a `CivilDateInput`
+  preselected with the Swiss business date, whose value is sent as `as_of`.
+  "All versions" downloads directly and sends no `as_of`.
 - On failure, `pushToast` with the existing error handling used by the import
   flow.
 
@@ -436,7 +454,7 @@ No TanStack Query key: this is a download, not cached state.
 
 ### i18n
 
-`pages.tariffs.overviewPdf.{action,busy,error,scope.valid,scope.all}` in all four locales
+`pages.tariffs.overviewPdf.{action,busy,error,scope.valid,scope.all,dialog.title,dialog.asOf,dialog.submit}` in all four locales
 (`frontend/src/i18n/locales/{de,fr,it,en}.ts`). The existing dead-key guard
 test covers them.
 
@@ -453,6 +471,7 @@ Keys: `document_label`, `all_versions`, `vat_label`, `vat_not_registered`, `vat_
 `unit_percent`, `fee_per_metering_point`, `fee_shared_equal`,
 `fee_shared_weight`, `footnote_multiband_base`, the dynamic-tariff keys
 (`dynamic_average_label`, `dynamic_partial_label`, `dynamic_unavailable_label`,
+`dynamic_future_label`, `footnote_dynamic_future`, `footnote_premium_future`,
 `dynamic_reference_dates`, `dynamic_minimum`, `footnote_dynamic_average`,
 `footnote_dynamic_partial`, `footnote_dynamic_unavailable`), the statutory
 premium keys (`premium_reference_dates`, `premium_formula`, `quarter`,
@@ -556,7 +575,7 @@ enforces them across all four locales.
 | `test_not_registered_has_no_vat_footnote` | Neither footnote |
 | `test_inclusive_net_note_reaches_the_rendered_page` | The `inclusive` net-price note is in the extracted PDF text and precedes the first price (§13's top risk) |
 
-**`TariffOverviewDynamicTariffTests`** (10 tests): unfetched, fetched-average,
+**`TariffOverviewDynamicTariffTests`** (11 tests): future date, unfetched, fetched-average,
 floored and unfloored feed-in, statutory premium (formula instead of a floor,
 the quarter named in every language, the partial footnote, no rate without the
 quarter's reference price), and dynamic-base percentage cases; listed in
@@ -578,9 +597,9 @@ identical keys and identical `billing_modes` subkeys, mirroring
 after the grid-base helper is lifted out — that is the assertion that the move
 was verbatim.
 
-### Frontend — `frontend/tests/tariff-overview.test.ts` (3 tests)
+### Frontend — `frontend/tests/tariff-overview.test.ts` (4 tests)
 
-Check both scope values and that the client uses the server filename when
+Check both scope values, that the date goes with the valid overview only, and that the client uses the server filename when
 the download crosses Swiss midnight.
 
 ### Frontend — `frontend/tests/tariff-actions.test.ts` (3 tests)

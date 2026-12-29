@@ -151,6 +151,11 @@ def deliver(
     if kind == DocumentKind.CREDIT_NOTE and not document_number:
         raise ValueError("A credit note is delivered under its number.")
 
+    if kind == DocumentKind.TARIFF_OVERVIEW and period is None:
+        # Without a date of its own an overview is valid on the day it was delivered.
+        day = timezone.localdate(delivered_at)
+        period = (day, day)
+
     existing = _existing(
         kind=kind, participant=participant, invoice=invoice, contract_issue=contract_issue, period=period,
         document_number=document_number,

@@ -5,8 +5,9 @@ on PDF text layout. Full renders cover the empty state and PDF/A output.
 """
 
 import io
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from unittest import mock
 
 from pypdf import PdfReader
 
@@ -553,6 +554,23 @@ class TariffOverviewDynamicTariffTests(TariffOverviewTestCase):
             for row in tariff["price_rows"] if tariff["name"] == "Local pct"
         )
 
+    def test_a_future_date_explains_dynamic_pricing_instead_of_quoting_a_price(self):
+        _tariff, source = self._dynamic_grid_tariff()
+        self._store(source)
+        self._local_pct()
+        ahead = date.today() + timedelta(days=30)
+
+        ctx = _build_template_context(self.zev, ahead, "valid")
+
+        rows = {t["name"]: t["price_rows"][0] for group in ctx["groups"] for t in group["tariffs"]}
+        for name in ("Grid (dynamic)", "Local pct"):
+            self.assertEqual(rows[name]["amount"], "—", name)
+            self.assertEqual(rows[name]["footnote"], "dynamic_future", name)
+        self.assertEqual(
+            [text for _index, text in ctx["footnotes"]],
+            [TARIFF_OVERVIEW_TRANSLATIONS["de"]["footnote_dynamic_future"]],
+        )
+
     def test_an_unfetched_dynamic_tariff_is_shown_as_unavailable(self):
         self._dynamic_grid_tariff()
 
@@ -651,7 +669,8 @@ class TariffOverviewDynamicTariffTests(TariffOverviewTestCase):
         """The premium tariff's row, read mid-May while 2027-Q2 is pending."""
         self.zev.invoice_language = lang
         self.zev.save()
-        ctx = _build_template_context(self.zev, date(2027, 5, 15), "valid")
+        with mock.patch("django.utils.timezone.localdate", return_value=date(2027, 5, 15)):
+            ctx = _build_template_context(self.zev, date(2027, 5, 15), "valid")
         row = next(
             row for group in ctx["groups"] for t in group["tariffs"]
             for row in t["price_rows"] if t["name"] == "Feed-in (premium)"

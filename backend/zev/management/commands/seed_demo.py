@@ -1250,6 +1250,7 @@ class Command(BaseCommand):
                 deliver(
                     participant=participant, kind=DocumentKind.TARIFF_OVERVIEW,
                     title=f"Tarifübersicht {today:%d.%m.%Y}", body=overview, file_name="tarifuebersicht.pdf",
+                    period=(today, today),
                 )
                 deliver(
                     participant=participant, kind=DocumentKind.OPERATOR,

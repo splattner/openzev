@@ -299,21 +299,21 @@ paths:
   /api/v1/inbox/issue/tariff-overview/:
     post:
       operationId: inbox_issue_tariff_overview_create
-      description: Issue the current tariff overview to current participants or to
-        the specified recipients.
+      description: Issue the tariff overview valid on a date to current participants
+        or to the specified recipients.
       tags:
       - inbox
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/IssueRequest'
+              $ref: '#/components/schemas/IssueTariffOverviewRequest'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/IssueRequest'
+              $ref: '#/components/schemas/IssueTariffOverviewRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/IssueRequest'
+              $ref: '#/components/schemas/IssueTariffOverviewRequest'
         required: true
       security:
       - CookieJwtAuth: []
@@ -1869,7 +1869,7 @@ components:
         * `sent` - Sent
         * `paid` - Paid
         * `cancelled` - Cancelled
-    IssueRequest:
+    IssueTariffOverviewRequest:
       type: object
       properties:
         zev:
@@ -1884,6 +1884,10 @@ components:
         notify:
           type: boolean
           default: false
+        as_of:
+          type: string
+          format: date
+          description: The date the prices are valid on. Today if omitted.
       required:
       - zev
     IssueYearRequest:

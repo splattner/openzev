@@ -1214,6 +1214,10 @@ def _import_delivered_documents(archive, zev, participants_by_archive_id, collec
         if fields.get("kind") not in _VALID_DOCUMENT_KINDS:
             collector.add(SECTION_DELIVERED_DOCUMENTS, position, label, {"kind": ["Unknown document kind."]})
             continue
+        # Archives written before overviews carried their date: it was the day of delivery.
+        if fields["kind"] == DocumentKind.TARIFF_OVERVIEW and not fields.get("period_start"):
+            day = timezone.localdate(fields.get("delivered_at"))
+            fields["period_start"] = fields["period_end"] = day
 
         stored = store_file(zev, body, str(fields.get("file_name") or ""))
         written_files.append(stored.name)

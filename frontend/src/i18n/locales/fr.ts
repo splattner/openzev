@@ -1087,7 +1087,7 @@ export const fr = {
             hint: {
                 annual_statement: 'Un décompte par participant à qui une facture a été envoyée cette année.',
                 financial_summary: 'Un aperçu par producteur : participants avec injection ou crédits d\'énergie locale cette année.',
-                tariff_overview: 'Les tarifs en vigueur aujourd\'hui, pour tous les participants actuels.',
+                tariff_overview: 'Les tarifs en vigueur à la date choisie, pour tous les participants actuels.',
             },
             audienceAll: {
                 annual_statement: 'Tous les participants ayant un décompte à établir',
@@ -1095,6 +1095,8 @@ export const fr = {
                 tariff_overview: 'Tous les participants actuels',
             },
             reissueNote: 'Établir à nouveau remplace le document précédent dans la liste du participant ; le précédent reste visible comme remplacé.',
+            reissueNoteOverview: 'Établir à nouveau pour la même date remplace l’aperçu précédent. Les aperçus d’autres dates restent actuels.',
+            asOf: 'En vigueur le',
             submit: 'Établir',
         },
         result: {
@@ -3173,11 +3175,16 @@ export const fr = {
                 },
             },
             overviewPdf: {
+                dialog: {
+                    title: 'Aperçu des tarifs (PDF)',
+                    asOf: 'En vigueur le',
+                    submit: 'Télécharger le PDF',
+                },
                 action: 'Aper\u00e7u des tarifs (PDF)',
                 busy: 'G\u00e9n\u00e9ration\u2026',
                 error: 'L\u2019aper\u00e7u des tarifs n\u2019a pas pu \u00eatre cr\u00e9\u00e9.',
                 scope: {
-                    valid: 'Tarifs en vigueur',
+                    valid: 'En vigueur à une date…',
                     all: 'Toutes les versions, y compris remplac\u00e9es et futures',
                 },
             },

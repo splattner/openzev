@@ -1241,8 +1241,9 @@ When openZEV generates an invoice:
 ## Printing a Tariff Overview
 
 Click **Tariff overview (PDF)** on the Tariffs page toolbar and choose
-**Valid tariffs** to download every tariff in force today, grouped by category (Energy, Grid Fees, Levies,
-Metering) — the same grouping and order as an invoice's line items.
+**Valid on a date…**. Pick the date (today is preselected) and download every tariff in force on it,
+grouped by category (Energy, Grid Fees, Levies, Metering) — the same grouping and order as an invoice's line
+items. To give participants next year's prices, pick a date in that year.
 
 - Each price band is listed and named on its own line, using the exact same
   wording as the participation contract (HT/NT, a seasonal band's month
@@ -1263,11 +1264,15 @@ Metering) — the same grouping and order as an invoice's line items.
   invoice — the number on this document is deliberately not the number a
   participant is billed.
 - **All versions, including superseded and future ones** adds the tariff
-  versions not in force today, shown greyed out with their full validity span
+  versions not in force today. It takes no date. They are shown greyed out with their full validity span
   instead of "from …". For expired or future percentage tariffs, any price
   shown is illustrative and uses the grid rates on the document date.
 
-There is no date picker (yet) — the overview always reflects today. Only the
+For a **date in the future**, a [dynamic tariff](#dynamic-tariffs) shows no price, because the price data
+for that date does not exist yet. The document explains how dynamic pricing works instead. This also applies
+to percentage and fixed-share prices that are based on a dynamic tariff.
+
+Only the
 community's managers and viewers, and admins, can download it; there is nothing on this document a
 participant does not already see broken out on their own participation
 contract or invoice.

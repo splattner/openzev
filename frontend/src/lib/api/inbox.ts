@@ -60,6 +60,8 @@ export async function withdrawInboxDocument(id: string): Promise<DeliveredDocume
 export interface IssueReportInput {
   zev: string
   year?: number
+  /** Tariff overview only: the date the prices are valid on, `YYYY-MM-DD`. */
+  asOf?: string
   participantIds?: string[]
   notify?: boolean
 }
@@ -70,6 +72,7 @@ async function issue(endpoint: IssueEndpoint, input: IssueReportInput): Promise<
   const { data } = await api.post<DeliveryResult>(`/inbox/issue/${endpoint}/`, {
     zev: input.zev,
     year: input.year,
+    as_of: input.asOf,
     participant_ids: input.participantIds?.length ? input.participantIds : undefined,
     notify: input.notify || undefined,
   })

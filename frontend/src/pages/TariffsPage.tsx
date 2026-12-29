@@ -12,6 +12,7 @@ import { TariffForm } from '../features/tariffs/TariffForm'
 import { VseTariffImportModal } from '../features/tariffs/VseTariffImportModal'
 import { TariffPeriodForm } from '../features/tariffs/TariffPeriodForm'
 import { TariffActions } from '../features/tariffs/TariffActions'
+import { OverviewDateDialog } from '../features/tariffs/OverviewDateDialog'
 import { TariffVersionForm } from '../features/tariffs/TariffVersionForm'
 import { useTariffVersions } from '../features/tariffs/useTariffVersions'
 import { useDraftGuard, allowNavigation } from '../components/useDraftGuard'
@@ -81,6 +82,7 @@ export function TariffsPage() {
     const { isZevScope, canWriteSelectedCommunity, shellRole } = useCommunityAccess()
     const isManagedScope = isZevScope
     const [showImportModal, setShowImportModal] = useState(false)
+    const [showOverviewDate, setShowOverviewDate] = useState(false)
     const [searchParams, setSearchParams] = useSearchParams()
     const location = useLocation()
     const navigate = useNavigate()
@@ -420,7 +422,9 @@ export function TariffsPage() {
                     onOpenCreateTariff={createTariff}
                     onOpenImportModal={!readOnly ? () => setShowImportModal(true) : undefined}
                     readOnly={readOnly}
-                    onDownloadOverview={(scope) => overviewMutation.mutate(tariffOverviewParams(selectedZevId, scope))}
+                    onDownloadOverview={(scope) => scope === 'valid'
+                        ? setShowOverviewDate(true)
+                        : overviewMutation.mutate(tariffOverviewParams(selectedZevId, scope))}
                     overviewBusy={overviewMutation.isPending}
                 />
             </div>
@@ -514,6 +518,14 @@ export function TariffsPage() {
                             onClose={() => setShowImportModal(false)}
                             zevId={selectedZevId}
                             initialUrl={selectedZev?.tariff_source_url ?? ''}
+                        />
+                    )}
+                    {selectedZevId && (
+                        <OverviewDateDialog
+                            key={`overview-${scopeKey}`}
+                            isOpen={showOverviewDate}
+                            onClose={() => setShowOverviewDate(false)}
+                            onSubmit={(asOf) => overviewMutation.mutate(tariffOverviewParams(selectedZevId, 'valid', asOf))}
                         />
                     )}
 

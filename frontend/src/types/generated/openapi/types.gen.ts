@@ -263,10 +263,14 @@ export type InvoiceFigures = {
  */
 export type InvoiceStatus = 'draft' | 'approved' | 'sent' | 'paid' | 'cancelled';
 
-export type IssueRequest = {
+export type IssueTariffOverviewRequest = {
     zev: string;
     participant_ids?: Array<string>;
     notify?: boolean;
+    /**
+     * The date the prices are valid on. Today if omitted.
+     */
+    as_of?: string;
 };
 
 export type IssueYearRequest = {
@@ -1043,7 +1047,7 @@ export type InboxIssueFinancialSummaryCreateResponses = {
 export type InboxIssueFinancialSummaryCreateResponse = InboxIssueFinancialSummaryCreateResponses[keyof InboxIssueFinancialSummaryCreateResponses];
 
 export type InboxIssueTariffOverviewCreateData = {
-    body: IssueRequest;
+    body: IssueTariffOverviewRequest;
     path?: never;
     query?: never;
     url: '/api/v1/inbox/issue/tariff-overview/';
