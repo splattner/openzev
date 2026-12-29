@@ -170,10 +170,10 @@ def _challenge_of(credential: dict) -> str:
     try:
         client_data = json.loads(base64url_to_bytes(credential["response"]["clientDataJSON"]))
         challenge = client_data["challenge"]
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, RecursionError):
         raise PasskeyCeremonyError("invalid_assertion") from None
     # Untrusted input that becomes part of a cache key: bound it.
-    if not isinstance(challenge, str) or not challenge or len(challenge) > 128:
+    if not isinstance(challenge, str) or not challenge.isascii() or not 0 < len(challenge) <= 128:
         raise PasskeyCeremonyError("invalid_assertion")
     return challenge
 

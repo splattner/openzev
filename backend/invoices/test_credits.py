@@ -1,6 +1,6 @@
 """Credit notes and the correction of paid invoices (#388, ADR 0037)."""
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from unittest import mock
 
@@ -9,13 +9,13 @@ from django.test import TestCase
 from django.utils import timezone as django_timezone
 from rest_framework.test import APIClient
 
-from accounts.models import UserRole
+from accounts.models import UserRole, VatRate
 from audit.models import AuditEvent, AuditEventStatus
 from invoices.annual_statement import generate_annual_statement_pdf
 from invoices.credit_pdf import CREDIT_NOTE_TEMPLATE, build_credit_context
 from invoices.engine import generate_invoice
 from invoices.models import Charge, ChargeVatTreatment, Credit, CreditKind, Invoice, InvoicePdfStatus, InvoiceStatus
-from invoices.pdf import _render_template
+from invoices.pdf import TEMPLATE_NAME, _build_template_context, _render_template
 from invoices.tasks import generate_credit_pdf_task
 from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev
 from invoices.workflow import (
@@ -28,7 +28,7 @@ from invoices.workflow import (
     mark_invoice_sent,
     record_payment,
 )
-from testing.helpers import authenticate as auth
+from testing.helpers import authenticate as auth, clear_vat_rates
 from zev.models import VatMode, ZevAccessGrant, ZevAccessRole
 
 INVOICES = "/api/v1/invoices/invoices"
@@ -316,6 +316,8 @@ class CreditApiTests(TestCase):
         return self.client.post(f"{INVOICES}/{invoice.pk}/correct/", body, format="json")
 
     def _paid_charge_invoice(self, *, taxable_amount=None):
+        clear_vat_rates()
+        VatRate.objects.create(valid_from=date(2026, 1, 1), rate=Decimal("0.081"))
         self.zev.vat_mode = VatMode.REGISTERED
         self.zev.vat_number = "CHE-123.456.789"
         self.zev.save(update_fields=["vat_mode", "vat_number"])
@@ -335,6 +337,17 @@ class CreditApiTests(TestCase):
         mark_invoice_paid(invoice)
         invoice.refresh_from_db()
         return invoice
+
+    def test_italian_invoice_and_credit_label_the_issuer_vat_number(self):
+        self.zev.invoice_language = "it"
+        self.zev.save(update_fields=["invoice_language"])
+        invoice = self._paid_charge_invoice(taxable_amount="50.00")
+        response = self._correct(invoice, kind="reversal", reason="Wrong readings")
+        self.assertEqual(response.status_code, 201, response.data)
+        credit = invoice.credits.get()
+
+        self.assertIn("IVA: CHE-123.456.789", _render_template(TEMPLATE_NAME, _build_template_context(invoice)))
+        self.assertIn("IVA: CHE-123.456.789", _render_template(CREDIT_NOTE_TEMPLATE, build_credit_context(credit)))
 
     def test_adjustment_of_a_pass_through_only_invoice_has_no_vat(self):
         invoice = self._paid_charge_invoice()
@@ -572,13 +585,21 @@ class CreditPdfTests(TestCase):
 
     def test_the_context_names_the_invoice_the_reason_and_the_vat(self):
         credit = self._credit()
+        credit.source_invoice.invoice_date = date(2026, 2, 20)
         context = build_credit_context(credit)
         self.assertIn(credit.source_invoice.invoice_number, context["credit_for_invoice"])
+        self.assertIn("20.02.2026", context["credit_for_invoice"])
         self.assertTrue(context["show_vat"])
         self.assertEqual(context["net_chf"], Decimal("100.00"))
         self.assertEqual(context["credit_number_prefix"], "CN-")
         self.assertEqual(context["credit_number_suffix"], "00001")
         self.assertEqual(context["kind_display"], "Gutschrift" if False else context["tr"]["kind_values"]["reversal"])
+
+    def test_missing_invoice_date_uses_the_swiss_creation_day_of_the_source(self):
+        credit = self._credit()
+        credit.source_invoice.invoice_date = None
+        credit.source_invoice.created_at = datetime(2026, 1, 31, 23, 30, tzinfo=timezone.utc)
+        self.assertIn("01.02.2026", build_credit_context(credit)["credit_for_invoice"])
 
     def test_no_vat_breakdown_unless_the_invoice_was_registered(self):
         invoice = _paid(self.zev, self.participant, vat_mode=VatMode.NOT_REGISTERED)

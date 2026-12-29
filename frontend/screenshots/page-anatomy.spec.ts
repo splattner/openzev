@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 import { de } from '../src/i18n/locales/de'
 import { apiErrors, mockApi, refetchOnFocus, type ApiState } from './page-anatomy-fixtures'
 
@@ -150,8 +150,21 @@ for (const [path, endpoint, body] of [
 }
 
 test('severity toggles support Tab, Enter and Space', async ({ page }) => {
-  await mockApi(page)
-  await page.goto('/metering/quality')
+  await mockApi(page, { meterCount: 3 })
+  await page.route('**/api/v1/metering/readings/data-quality-status/**', route => route.fulfill({ json: {
+    date_from: '2026-10-01', date_to: '2026-10-04',
+    metering_points: ['red', 'yellow', 'green'].map((severity, index) => ({
+      id: index ? `mp42-${index + 1}` : 'mp42', meter_id: `MP-${42 + index}`, participant_name: 'Review',
+      has_period_assignment: true, severity, data_completeness: [0, 75, 100][index],
+      days_with_data: [0, 3, 4][index], partial_days: 0, total_days: 4,
+      gaps: index === 2 ? [] : [{
+        kind: 'missing', start_date: '2026-10-01', end_date: index === 0 ? '2026-10-04' : '2026-10-01',
+        duration_days: index === 0 ? 4 : 1,
+      }],
+      unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false,
+    })),
+  } }))
+  await page.goto('/metering/quality?from=2026-10-01&to=2026-10-04')
   const meter = page.getByRole('cell', { name: 'MP-42', exact: true })
   await expect(meter).toBeVisible()
   const toggles = page.locator('main .stat-card--interactive')
@@ -167,6 +180,23 @@ test('severity toggles support Tab, Enter and Space', async ({ page }) => {
   await expect(meter).toBeVisible()
   await expectTitle(page)
 
+})
+
+test('saving a participant restores focus to the name through a delayed reload', async ({ page }) => {
+  await mockApi(page, { role: 'manager', populated: true })
+  await page.goto('/participants')
+  const opener = page.getByRole('button', { name: 'Participant A', exact: true })
+  await opener.press('Enter')
+  await page.locator('input[name="first_name"]').fill('Annabelle')
+  const saved = { id: 'p42', zev: '42', first_name: 'Annabelle', last_name: 'A', email: 'p42@example.test', valid_from: '2026-01-01' }
+  await page.route(url => url.pathname.endsWith('/zev/participants/p42/'), route => route.fulfill({ json: saved }))
+  const reload = Promise.withResolvers<Route>()
+  await page.route(url => url.pathname.endsWith('/zev/participants/'), reload.resolve, { times: 1 })
+  await page.getByRole('button', { name: 'Save Participant', exact: true }).press('Enter')
+  const request = await reload.promise
+  await expect(opener).toBeFocused()
+  await request.fulfill({ json: [saved] })
+  await expect(page.getByRole('button', { name: 'Annabelle A', exact: true })).toBeFocused()
 })
 
 test('keyboard recovery keeps the participant query, focus and live count', async ({ page }) => {
@@ -432,18 +462,21 @@ const participantCell = (page: Page, name: string) => page.getByRole('cell', { n
 test('switching communities ignores a late response from the previous selection', async ({ page }) => {
   const state: ApiState = { zevs: twoZevs, populated: true, endpoint: overviewEndpoint }
   await mockApi(page, state)
+  const initialParticipants = successfulResponse(page, '/zev/participants/', '42')
   await page.goto('/billing/invoices')
   await expect(participantCell(page, 'Participant A')).toBeVisible()
-  // Let the initial charges load finish so it cannot satisfy the focus refresh wait.
+  // Let both initial loads finish so they cannot satisfy the focus refresh waits.
+  await initialParticipants
   await expect(page.locator('.period-charges .table-card')).toBeVisible()
   let release!: () => void
   state.pendingScope = '42'
   state.pending = new Promise<void>(resolve => { release = resolve })
   const oldRequest = new Promise<void>(resolve => { state.onPending = resolve })
-  // The same focus event refreshes charges for the still-selected community.
+  // Charges and their participant list both refresh for the still-selected community.
   const oldCharges = successfulResponse(page, '/invoices/charges/', '42')
+  const oldParticipants = successfulResponse(page, '/zev/participants/', '42')
   await refetchOnFocus(page)
-  await Promise.all([oldRequest, oldCharges])
+  await Promise.all([oldRequest, oldCharges, oldParticipants])
   const newResponse = successfulResponse(page, overviewEndpoint, '43')
   // Selection is optimistic; its requests can precede the preference PATCH.
   state.expectedScope = '43'

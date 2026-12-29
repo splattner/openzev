@@ -31,7 +31,7 @@ re-implement the engine from scratch.
 | Area | Details |
 |---|---|
 | Tariff data model | `Tariff`, `TariffPeriod`, categories, billing modes, energy types |
-| Timestamp-level allocation | Local vs. grid energy split per 15-min / hourly reading |
+| Timestamp-level allocation | Local vs. grid energy split per 15-min / 30-min / hourly reading |
 | Consumer pricing | Energy tariffs, percentage-of-energy tariffs |
 | Producer credits | Local-energy revenue credit and feed-in compensation |
 | Fixed-fee billing | Monthly, yearly, per-metering-point monthly/yearly, shared monthly/yearly |
@@ -753,11 +753,11 @@ The time window uses **exclusive upper bound**: readings at midnight on the day 
 Exact-timestamp allocation requires one supported reading resolution across
 the physical ZEV pool for the requested period. The check includes unassigned
 meters and uses the pool-totals filters. An empty pool or a single supported
-resolution (`15min`, `hourly` or `daily`) passes. Mixed or unsupported labels
+resolution (`15min`, `30min`, `hourly` or `daily`) passes. Mixed or unsupported labels
 raise `AllocationError` with the labels found. The check uses stored labels.
 Completeness and timestamp alignment are separate. Static tariffs price a
 daily total at its stored timestamp; dynamic tariffs apply the reading-interval
-rule (§4.4.3). Reject unknown labels first. An hourly or daily reading
+rule (§4.4.3). Reject unknown labels first. A half-hourly, hourly or daily reading
 inside a premium tariff window then takes precedence over a mixed pool.
 
 ### 4.3 Timestamp-level energy allocation (consumers)
@@ -932,6 +932,12 @@ reading, so it also finds missing feed-in prices when nothing is exported.
 A dynamic tariff still bills `billing_mode = energy`, so §4.4.1's loop reaches
 it exactly like a static tariff — the branch is entirely inside price
 resolution, not in which tariffs are selected.
+
+Until [release sign-off](2026-11-feed-in-spot-premium.md#53-release-gate),
+an active `bfe_market_price` source blocks batch preflight, invoice preview
+and generation with `bfe_market_billing_unavailable` (HTTP 409 for generation).
+This includes spot-only and premium tariffs restored with complete prices.
+The gate leaves `bfe_rmp` tariffs with a floor unchanged.
 
 For statutory premium pricing, the resolver adds `max(0, minimum − RMP)` to
 the signed market price. The reference point must span the full Zurich
@@ -1398,9 +1404,9 @@ the net sum. Consequences (`TariffResolver.rates` chooses the base with
   `inclusive` ZEVs with a percentage tariff bill about `rate` higher local prices
   for periods generated after this change; already issued invoices store their
   values and stay as they are. The feasibility prefill follows the same base
-  (`retail_price_chf_per_kwh` and the percentage-resolved
-  `internal_energy_price_chf_per_kwh` are grossed for an `inclusive` ZEV, at the
-  rate active today). The tariff overview and contract PDF still print the net
+  for retail and percentage-based local and feed-in estimates. For an
+  `inclusive` ZEV, it includes input VAT on eligible grid components at
+  today's rate. The tariff overview and contract PDF still print the net
   grid price as the representative base.
 
 **Installed defaults:** migration `accounts/0015_seed_vat_rates` installs the
@@ -1603,6 +1609,10 @@ usable cached scope after refresh failures. Missing selection never means all
 communities in the management series filter. Retained tariff/period/version submit
 callbacks and each mutation's API dispatch check the current scope token.
 
+The series follows the [management list rules](2026-04-frontend-management-page-design.md#41-shared-components).
+Tariff, band and version writes also check the shell role. An open import
+dialog shows **Retry** inside it.
+
 ### Tariff API error contract
 
 Tariff, period and shared dynamic-source viewsets, plus VSE preview/apply,
@@ -1666,6 +1676,10 @@ Clients translate recognized codes using allowlisted, validated parameters;
 unusable parameters preserve the readable `message`. Codes and technical logs
 are not translated. Provider/parser code `invalid_dynamic_response` has a translated
 explanation, as do `billed_price_changed` and `price_series_conflict` for stored fetch refusals.
+The reserved market-price protocol uses `bfe_market_price_unavailable`.
+Its [quarter importer](2026-11-feed-in-spot-premium.md#73-phase-c-quarter-import)
+distinguishes `bfe_market_coverage` from `bfe_market_price_invalid`.
+All three use parameterless translations.
 Recognized [request errors](2026-12-api-error-codes.md) take precedence over
 tariff diagnostics, so a 429 shows the retry delay when available. Both the API
 and browser preserve field lists named `code` or `params`. A string root `code`
@@ -2081,13 +2095,15 @@ These tests use plain readings and a stub rate lookup.
 
 Mixed and unknown intervals block billing, including preview and replacement.
 The pool includes unassigned producers. Readings outside the pool do not block
-billing at any of the three supported intervals. A daily total uses the static
+billing at any of the four supported intervals. A daily total uses the static
 band at the reading start, even when a later band has another rate.
 
 ### Backend (`invoices/test_dynamic_reading_coverage.py`)
 
-Hourly CSV and Excel uploads retain their interval. Single generation and
-batch preflight require one effective rate throughout the hour (§4.4.3).
+CSV and Excel uploads retain their interval. Single generation and batch
+preflight require one effective rate throughout the reading (§4.4.3).
+For a half-hour CSV upload, 4 kW averaged over the interval previews and
+stores 2 kWh. Two quarter-hours at CHF 0.20/kWh give a CHF 0.40 subtotal.
 
 ### Backend (`invoices/test_charges.py`, `invoices/test_charges_api.py`)
 

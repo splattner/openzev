@@ -7,12 +7,14 @@ managing access protects its account — and a refusal or a failure leaves the c
 
 import io
 import json
+from decimal import Decimal
 from unittest import mock
 
 from django.apps import apps
 from django.core.files.storage import default_storage
 from django.db import IntegrityError
 from django.test import TestCase
+from rest_framework.test import APIClient
 
 from accounts.models import User, UserRole
 from audit.models import AuditEvent
@@ -25,7 +27,7 @@ from backups.test_restore_instance import (
     before_sdat_reception, create_sdat_mandate, lines, plain_value, put_lines, snapshot, tamper,
 )
 from exports.models import ExportJob
-from invoices.models import ContractIssue, Credit, Invoice, InvoiceStatus
+from invoices.models import BankTransaction, ContractIssue, Credit, Invoice, InvoiceStatus
 from metering.models import MeterReading
 from testing.helpers import make_user
 from zev.models import MeteringPoint, Participant, Zev, ZevAccessGrant
@@ -92,6 +94,19 @@ class ZevRestoreTestCase(TestCase):
 
 
 class ReplaceInPlaceTests(ZevRestoreTestCase):
+    def test_older_backup_does_not_recommend_rerunning_invoice_link_cleanup_for_other_communities(self):
+        def edit(members, manifest):
+            manifest["migrations"]["invoices"].remove(restore._INVOICE_LINK_MIGRATION)
+
+        raw = tamper(self.raw, edit)
+        before = rows_outside(self.alpha_id)
+        for dry_run in (True, False):
+            with self.assertRaisesMessage(restore.RestoreError, "separate installation") as caught:
+                restore_from(raw, self.alpha_id, dry_run=dry_run, force=True)
+            self.assertNotIn("manage.py migrate", str(caught.exception))
+            self.assertIn("matching accounts and price sources", str(caught.exception))
+        self.assertEqual(rows_outside(self.alpha_id), before)
+
     def test_backup_from_before_sdat_restores_and_invalidates_live_authority(self):
         raw = tamper(self.raw, before_sdat_reception)
         mandate = create_sdat_mandate(self.world.alpha)
@@ -205,7 +220,7 @@ class LockTests(ZevRestoreTestCase):
 
         with mock.patch.object(QuerySet, "select_for_update", spy):
             restore_from(self.raw, self.alpha_id)
-        self.assertEqual(locked, [Zev])
+        self.assertEqual(locked, [Zev, BankTransaction])
 
     def test_a_dry_run_takes_no_lock(self):
         from django.db.models.query import QuerySet
@@ -215,6 +230,35 @@ class LockTests(ZevRestoreTestCase):
 
 
 class AccountRelinkTests(ZevRestoreTestCase):
+    def test_invoice_inbox_access_survives_staging_and_reexport_with_matching_accounts(self):
+        from inbox.producers import deliver_invoice_document
+        from invoices.access_tokens import revoke_active_for_invoice
+
+        invoice = self.world.alpha_invoice
+        document, _ = deliver_invoice_document(invoice, PDF_BYTES)
+        revoke_active_for_invoice(invoice)
+        member = self.world.member
+        email = member.email
+        # The staging and destination installations need the same account
+        # identities. Their database ids can differ on each restore.
+        for name in ("staging-member", "destination-member"):
+            raw, _ = build("zev", self.world.alpha)
+            member.delete()
+            member = make_user(name)
+            User.objects.filter(pk=member.pk).update(email=email)
+            member.refresh_from_db()
+            plan = restore_from(raw, self.alpha_id, dry_run=True).plan
+            self.assertFalse(plan["blocked"])
+            self.assertEqual(plan["accounts"]["missing"], [])
+            restore_from(raw, self.alpha_id)
+
+            self.assertIsNotNone(invoice.access_tokens.get().revoked_at)
+            client = APIClient()
+            client.force_authenticate(member)
+            response = client.get(f"/api/v1/inbox/documents/{document.pk}/file/")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(b"".join(response.streaming_content), PDF_BYTES)
+
     def test_a_participants_account_is_found_again_by_email_even_under_a_new_id(self):
         member = self.world.member
         email = member.email
@@ -295,6 +339,66 @@ class ConflictTests(ZevRestoreTestCase):
 
     def test_a_clean_restore_has_no_conflicts(self):
         self.assertEqual(restore_from(self.raw, self.alpha_id, dry_run=True).plan["conflicts"], [])
+
+    def test_spending_moved_to_another_community_cannot_be_restored_even_with_force(self):
+        self.world.alpha.bank_transactions.get(dedupe_key="a" * 64).payments.all().delete()
+        self.world.beta.bank_transactions.update(dedupe_key="a" * 64)
+        plan = restore_from(self.raw, self.alpha_id, dry_run=True, force=True).plan
+        self.assertTrue(plan["blocked"])
+        self.assertEqual(self.kinds(plan), ["bank_payment_conflict"])
+        with self.assertRaises(restore_zev.RestoreRefused):
+            restore_from(self.raw, self.alpha_id, force=True)
+        self.assertFalse(self.world.alpha.bank_transactions.filter(payments__isnull=False).exists())
+
+    def test_an_older_snapshot_cannot_release_a_reversed_shared_credit(self):
+        peer = self.world.beta.bank_transactions.get()
+        peer.payments.all().delete()
+        BankTransaction.objects.create(
+            zev=self.world.alpha, dedupe_key=peer.dedupe_key, account=peer.account, amount=peer.amount,
+            currency=peer.currency, booked_on=peer.booked_on, status=BankTransaction.Status.REVERSED,
+        )
+        plan = restore_from(self.raw, self.alpha_id, dry_run=True, force=True).plan
+        self.assertIn("bank_payment_conflict", self.kinds(plan))
+        with self.assertRaises(restore_zev.RestoreRefused):
+            restore_from(self.raw, self.alpha_id, force=True)
+        self.assertEqual(peer.remaining(), 0)
+
+    def _restore_purged_share(self, amount):
+        from django.utils import timezone
+
+        from zev.purge import purge_zev
+
+        original = self.world.alpha.bank_transactions.get(dedupe_key="a" * 64)
+        original.amount = Decimal("100.00")
+        original.save(update_fields=["amount"])
+        original.payments.update(amount_chf=amount)
+        self.world.beta.bank_transactions.update(dedupe_key=original.dedupe_key, amount=original.amount)
+        peer = self.world.beta.bank_transactions.get()
+        raw, _ = build()
+        self.world.alpha.disabled_at = timezone.now()
+        self.world.alpha.save(update_fields=["disabled_at"])
+        purge_zev(self.world.alpha)
+        remaining = Decimal("95.00") - amount
+        self.assertEqual(peer.remaining(), remaining)
+        self.assertFalse(restore_from(raw, self.alpha_id, dry_run=True).plan["blocked"])
+        self.assertEqual(peer.remaining(), remaining)
+        restore_from(raw, self.alpha_id)
+        self.assertEqual(peer.remaining(), remaining)
+        BankTransaction.objects.get(pk=original.pk).payments.all().delete()
+        self.assertEqual(peer.remaining(), Decimal("95.00"))
+
+    def test_restoring_a_small_purged_share_counts_it_once(self):
+        self._restore_purged_share(Decimal("35.00"))
+
+    def test_restoring_a_large_purged_share_is_not_a_conflict(self):
+        self._restore_purged_share(Decimal("60.00"))
+
+    def test_shared_spending_is_rechecked_after_taking_the_safety_backup(self):
+        def spend():
+            self.world.beta.bank_transactions.update(dedupe_key="a" * 64)
+        with self.assertRaises(restore_zev.RestoreRefused) as caught:
+            restore_from(self.raw, self.alpha_id, safety_backup=spend)
+        self.assertIn("bank_payment_conflict", self.kinds(caught.exception.plan))
 
     def test_a_sent_invoice_the_restore_would_delete_needs_force(self):
         extra = Invoice.objects.get(pk=self.world.alpha_invoice.pk)

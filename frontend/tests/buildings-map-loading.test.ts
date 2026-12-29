@@ -36,5 +36,6 @@ it('reserves the map frame and keeps the participant list when the module fails'
   await act(async () => download.resolve())
   await waitForCondition(() => !!container.querySelector('[role="status"]'), 'map warning')
   expect(container.textContent).toContain('pages.participants.map.unavailable')
+  expect(container.querySelector('[role="status"] button')?.textContent).toBe('pages.participants.map.reload')
   expect(container.querySelector('table')).toBe(list)
 })

@@ -21,14 +21,65 @@ function fallbackText(key: 'requestFailed' | 'validation'): string {
   return i18n.isInitialized ? i18n.t(`apiErrors.${key}`) : en.apiErrors[key]
 }
 
+/** Codes whose text needs no value from the response. */
+const PLAIN_CODES: Record<string, string> = {
+  registration_unavailable: 'apiErrors.registrationUnavailable',
+  camt_invalid_xml: 'apiErrors.camtInvalidXml',
+  camt_unknown_document: 'apiErrors.camtUnknownDocument',
+  camt_transaction_conflict: 'apiErrors.camtTransactionConflict',
+  camt_booking_conflict: 'apiErrors.camtBookingConflict',
+  camt_test_file: 'apiErrors.camtTestFile',
+  bank_transaction_closed: 'apiErrors.bankTransactionClosed',
+  bank_transaction_not_assignable: 'apiErrors.bankTransactionNotAssignable',
+  bank_transaction_used_elsewhere: 'pages.bankPayments.reason.used_elsewhere',
+  bank_transaction_changed: 'apiErrors.bankTransactionChanged',
+  bank_transaction_amount_exceeded: 'apiErrors.bankTransactionAmountExceeded',
+  invoice_takes_no_payment: 'apiErrors.invoiceTakesNoPayment',
+  unit_confirmation: 'pages.imports.units.unit_confirmation',
+}
+
+/** Codes whose text names one value of the response. */
+const VALUE_CODES: Record<string, { param: string; key: string }> = {
+  camt_too_large: { param: 'limit_mb', key: 'apiErrors.camtTooLarge' },
+  camt_wrong_message: { param: 'found', key: 'apiErrors.camtWrongMessage' },
+  camt_unsupported_version: { param: 'found', key: 'apiErrors.camtUnsupportedVersion' },
+  camt_account_unknown: { param: 'account', key: 'apiErrors.camtAccountUnknown' },
+}
+
 /** Recognized codes only. Each caller owns its legacy fallback. */
 export function translateApiError(data: unknown, t: Translate): string | undefined {
   if (!isApiError(data)) return
+  if (Object.hasOwn(PLAIN_CODES, data.code)) return t(PLAIN_CODES[data.code])
+  if (Object.hasOwn(VALUE_CODES, data.code)) {
+    const { param, key } = VALUE_CODES[data.code]
+    const value = data.params?.[param]
+    return typeof value === 'string' || typeof value === 'number' ? t(key, { value }) : undefined
+  }
   switch (data.code) {
+    case 'camt_invalid_content': {
+      const { entry, field } = data.params ?? {}
+      if (typeof entry === 'number' && typeof field === 'string') return t('apiErrors.camtInvalidContent', { entry, field })
+      return
+    }
+    case 'participant_csv_stale':
+      return t('pages.participants.csv.stale')
+    case 'participant_csv_invalid': {
+      const reason = data.params?.reason
+      if (typeof reason !== 'string') return
+      return t(`pages.participants.csv.errors.${reason}`, {
+        line: data.params?.line, field: data.params?.field, defaultValue: t('pages.participants.csv.failed'),
+      })
+    }
     case 'invalid_credentials':
       return t('auth.invalid')
-    case 'registration_unavailable':
-      return t('apiErrors.registrationUnavailable')
+    case 'totp_unavailable':
+      return t('auth.mfa.totpUnavailable')
+    case 'totp_setup_unavailable':
+      return t('account.mfa.setupUnavailable')
+    case 'totp_not_configured':
+      return t('account.mfa.notConfigured')
+    case 'invalid_metering_alert_email':
+      return t('notifications.invalidEmail')
     case 'audit_export_limit_exceeded': {
       const limit = data.params?.limit
       if (typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0) {

@@ -10,6 +10,7 @@ BILLING_INPUT_LOCK_NAMESPACE = 1641412
 METER_IDENTITY_LOCK_NAMESPACE = 1641413
 PARTICIPANT_LINK_LOCK_NAMESPACE = 1641414
 SDAT_CAPACITY_LOCK_NAMESPACE = 1641415
+BANK_ACCOUNT_LOCK_NAMESPACE = 1641416
 
 
 def lock_zev_key_share(zev_id: UUID) -> None:
@@ -21,12 +22,12 @@ def lock_zev_key_share(zev_id: UUID) -> None:
 
 def lock_billing_inputs(zev_id: UUID) -> None:
     """Serialize pricing and changes to readings after taking ZEV key-share."""
-    _lock_advisory(BILLING_INPUT_LOCK_NAMESPACE, _zev_key(zev_id))
+    _lock_advisory(BILLING_INPUT_LOCK_NAMESPACE, _lock_key(zev_id))
 
 
 def lock_participant_links(zev_id: UUID, *, shared: bool = False) -> None:
     """Generation and credit corrections share this lock. Link changes take it exclusively."""
-    _lock_advisory(PARTICIPANT_LINK_LOCK_NAMESPACE, _zev_key(zev_id), shared=shared)
+    _lock_advisory(PARTICIPANT_LINK_LOCK_NAMESPACE, _lock_key(zev_id), shared=shared)
 
 
 def lock_meter_identities() -> None:
@@ -39,9 +40,15 @@ def lock_sdat_capacity() -> None:
     _lock_advisory(SDAT_CAPACITY_LOCK_NAMESPACE, 0)
 
 
-def _zev_key(zev_id: UUID) -> int:
+def lock_bank_accounts(accounts: set[str]) -> None:
+    """Serialize first imports even when the account serves several communities."""
+    for key in sorted({_lock_key(account) for account in accounts}):
+        _lock_advisory(BANK_ACCOUNT_LOCK_NAMESPACE, key)
+
+
+def _lock_key(value: str | UUID) -> int:
     # PostgreSQL's two-key advisory locks take signed 32-bit integers.
-    key = zlib.crc32(str(zev_id).encode())
+    key = zlib.crc32(str(value).encode())
     return key if key < 2**31 else key - 2**32
 
 

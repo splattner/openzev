@@ -388,7 +388,7 @@ def oauth_callback(request, provider_slug: str):
     code = request.GET.get("code")
     state_value = request.GET.get("state")
     state_obj = None
-    if state_value:
+    if state_value and "\x00" not in state_value:
         state_obj = OAuthState.objects.select_related("provider", "user").filter(
             state=state_value, provider__name=provider_slug,
         ).first()
@@ -656,7 +656,8 @@ def oauth_token_exchange(request):
 
     The frontend calls this after being redirected back from the OAuth callback.
     """
-    code = request.data.get("code", "").strip()
+    code = request.data.get("code") if isinstance(request.data, dict) else None
+    code = code.strip() if isinstance(code, str) else ""
     if not code:
         return Response({"detail": "code is required."}, status=status.HTTP_400_BAD_REQUEST)
 

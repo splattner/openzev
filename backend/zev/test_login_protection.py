@@ -1089,7 +1089,7 @@ class LoginProtectionTests(TestCase):
     def test_onboarding_email_runs_after_the_service_transaction(self):
         outer_depth = len(connection.atomic_blocks)
         with patch("zev.emails.send_onboarding_email") as send:
-            send.side_effect = lambda *_args: self.assertEqual(len(connection.atomic_blocks), outer_depth)
+            send.side_effect = lambda *_args, language: self.assertEqual(len(connection.atomic_blocks), outer_depth)
             send_participant_onboarding_link(self.participant, self.manager)
         send.assert_called_once()
 

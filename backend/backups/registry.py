@@ -139,6 +139,12 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
         (
             ZevPart("invoices.Invoice", "zev"),
             ZevPart("invoices.InvoiceItem", "invoice__zev"),
+            # Bank transactions before the payments booked from them. Their keys keep a bank
+            # file from being booked twice after a restore.
+            ZevPart("invoices.BankImport", "zev"),
+            ZevPart("invoices.ItemisedBankEntry", "zev"),
+            ZevPart("invoices.BankPaymentReference", "zev"),
+            ZevPart("invoices.BankTransaction", "zev"),
             ZevPart("invoices.Payment", "invoice__zev"),
             ZevPart("invoices.Credit", "zev"),
             ZevPart("invoices.CreditApplication", "credit__zev"),
@@ -175,6 +181,7 @@ EXCLUDED_MODELS: dict[str, str] = {
     "accounts.MagicLinkToken": "short-lived; a restored token would be stale or replayable",
     "accounts.OAuthState": "in-flight login state, valid for minutes",
     "accounts.OAuthExchangeCode": "one-time login code, valid for minutes",
+    "metering.CsvConfirmation": "local retry receipt for a 30-minute preview",
     # Operational records about artifacts that do not travel.
     "exports.ExportJob": "transient; its artifact is deleted after EXPORT_RETENTION_HOURS",
     "invoices.InvoiceGenerationRun": "marks a batch running on this instance; its worker does not travel",
@@ -188,6 +195,7 @@ EXCLUDED_MODELS: dict[str, str] = {
     "django_celery_beat.PeriodicTask": "tasks recreated by Beat except for the admin-configured backup schedule",
     "django_celery_beat.PeriodicTasks": "scheduler change marker, not data",
     "metering.ProductionForecastPoint": "derived, refetched within hours",
+    "notifications.MeteringAlertState": "transient coverage and email consent must not be replayed on restore",
     "notifications.Notification": "restoring transient notifications would announce old events again",
     # Framework tables.
     "admin.LogEntry": "Django admin history; the audit stream is the record of truth",

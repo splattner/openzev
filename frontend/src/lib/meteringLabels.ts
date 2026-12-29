@@ -93,12 +93,15 @@ const offsetFormatter = new Intl.DateTimeFormat('en', {
     timeZoneName: 'longOffset',
 })
 
+export function formatMeteringOffset(date: Date): string {
+    return offsetFormatter.formatToParts(date).find((part) => part.type === 'timeZoneName')?.value ?? ''
+}
+
 /** Include the Swiss UTC offset so the repeated autumn hour stays distinct. */
 export function formatMeteringTimestamp(value: string, settings: AppSettings): string {
     const date = new Date(value)
     if (isNaN(date.getTime())) return value
-    const offset = offsetFormatter.formatToParts(date).find((part) => part.type === 'timeZoneName')?.value
-    return `${formatBucketDateTime(value, settings)} ${offset}`
+    return `${formatBucketDateTime(value, settings)} ${formatMeteringOffset(date)}`
 }
 
 /** Keep axes compact and disambiguate the repeated autumn hour in details. */

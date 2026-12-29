@@ -38,7 +38,7 @@ describe('compact period selector', () => {
         expect(trigger(container).querySelector('.period-selector-name > span:not([aria-hidden])')?.textContent).toBe('September 2026')
         const sizers = [...trigger(container).querySelectorAll('.period-selector-name-sizer')]
         expect(sizers.every((sizer) => sizer.getAttribute('aria-hidden') === 'true')).toBe(true)
-        expect(trigger(container).title).toBe('2026-09-01 → 2026-09-30')
+        expect(trigger(container).title).toBe('2026-09-01 – 2026-09-30')
         expect(container.textContent).not.toContain('pages.invoices.billingInterval')
     })
 
@@ -47,7 +47,6 @@ describe('compact period selector', () => {
         const previous = container.querySelector<HTMLButtonElement>('button[aria-label="pages.invoices.prevPeriod"]')!
         const next = container.querySelector<HTMLButtonElement>('button[aria-label="pages.invoices.nextPeriod"]')!
         expect(previous.textContent).toBe('')
-        expect(previous.title).toBe('pages.invoices.prevPeriod')
         act(() => next.click())
         expect(onChange).toHaveBeenCalledWith({ from: '2026-10-01', to: '2026-10-31' })
         act(() => previous.click())
@@ -64,8 +63,8 @@ describe('compact period selector', () => {
         await waitForCondition(() => document.querySelector('.period-selector-preset') !== null, 'the period menu')
         const presets = [...document.querySelectorAll('.period-selector-preset')].map((preset) => preset.textContent)
         expect(presets.slice(0, 2)).toEqual([
-            'October 20262026-10-01 → 2026-10-31 · common.periodSelector.currentPeriod',
-            'September 20262026-09-01 → 2026-09-30',
+            'October 20262026-10-01 – 2026-10-31 · common.periodSelector.currentPeriod',
+            'September 20262026-09-01 – 2026-09-30',
         ])
         expect(document.querySelector('.period-selector-preset.active')?.textContent).toBe(presets[1])
     })
@@ -85,7 +84,7 @@ describe('compact period selector', () => {
 
     it('keeps the dates for a range that is not one billing period', () => {
         const { container } = mount('2026-09-03', '2026-09-30')
-        expect(trigger(container).textContent).toContain('2026-09-03 → 2026-09-30')
+        expect(trigger(container).textContent).toContain('2026-09-03 – 2026-09-30')
         // Whole periods are all a compact selector offers: anything else is flagged.
         expect(trigger(container).querySelector('.issue-text--warning')?.textContent).toContain('common.periodSelector.notBillingPeriod')
         expect(trigger(container).textContent).not.toContain('common.periodSelector.custom')

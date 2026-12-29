@@ -1,5 +1,8 @@
 import { isAxiosError } from 'axios'
+import { todayBusinessIso } from '../dates'
+import { filenameFromDisposition } from '../downloadBlob'
 import type {
+  AncillaryCostsParams,
   AnnualReport,
   BatchApprovalResult,
   CorrectInvoiceResponse,
@@ -123,6 +126,11 @@ export async function fetchAnnualReport(params: { zev_id: string; year: number }
   return data
 }
 
+export async function downloadAncillaryCosts(params: AncillaryCostsParams, signal: AbortSignal): Promise<Blob> {
+  const { data } = await api.get<Blob>('/invoices/invoices/ancillary-costs/', { params, responseType: 'blob', signal })
+  return data
+}
+
 export async function downloadFinancialSummary(params: {
   year: number
   zev_id?: string
@@ -140,12 +148,16 @@ export async function downloadTariffOverview(params: {
   zev_id: string
   scope?: 'valid' | 'all'
   as_of?: string
-}): Promise<Blob> {
-  const { data } = await api.get('/invoices/invoices/tariff-overview/', {
+}): Promise<{ blob: Blob; filename: string }> {
+  const asOf = params.as_of ?? todayBusinessIso()
+  const { data, headers } = await api.get<Blob>('/invoices/invoices/tariff-overview/', {
     params,
     responseType: 'blob',
   })
-  return data as Blob
+  return {
+    blob: data,
+    filename: filenameFromDisposition(headers['content-disposition']) ?? `tariff-overview-${asOf}.pdf`,
+  }
 }
 
 export async function fetchInvoicePeriodOverview(params: {

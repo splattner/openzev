@@ -42,7 +42,7 @@ participant paid moves onto their next invoice:
 
 | Issue text | This spec |
 |---|---|
-| Retention marker `sent_at` | `approved_at`. A PDF can be downloaded once the invoice is approved (`download_pdf` checks no status), and the LEG spec §4.5.2 bases its rule on approval. One field serves both. |
+| Retention marker `sent_at` | `approved_at`. A PDF can be downloaded once the invoice is approved (`download_pdf` checks no status), and the [LEG draft](2026-12-leg-invoices-and-settlements.md#4-changes-and-correction) also bases retention on approval. |
 | "Never let an invoice go negative" | Invoices *are* already negative: a producer whose feed-in credit is larger than their consumption gets a negative `total_chf` (`test_engine_vat_producer_credit.py`, `test_engine_edge_cases.py`), and the QR bill then fails to build and is left off. v1 corrects only invoices with `total_chf > 0` (§2, out of scope). |
 | Credit copies `vat_rate` | Copies `vat_rate` **and** the source invoice's VAT mode (worked out from its fields, §4.4), because there are now three modes (`not_registered`, `inclusive`, `registered`, ADR 0016) and the invoice has `vat_base_chf` and `embedded_vat_chf` (#957). §4.4 gives the VAT split. |
 | `Credit.remaining_chf` stored | Derived from the applications and refunds (§4.4). A stored balance drifts when a draft that consumed credit is deleted by cascade. |
@@ -85,8 +85,12 @@ participant paid moves onto their next invoice:
 - Bank-statement import, QRR/SCOR reference on the QR bill, batch mark-paid (#382 follow-ups).
 - Filing VAT corrections automatically with the ESTV.
 - [Participant retention](2026-12-participant-retention.md) covers deletion and anonymisation.
-- LEG documents. The LEG spec reuses `approved_at` and, later, `Credit` instead of
-  `LegExternalSettlement`.
+- LEG documents. The [direct supply proposal](2026-12-leg-supply-decision.md#1-working-answers-for-the-first-offer)
+  keeps each producer's claim. Extend consumer `Credit` with frozen seller and tax
+  allocations before joint issue. [Receipt reversal](2026-12-leg-invoices-and-settlements.md#consumer-receipts)
+  compensates confirmed cash. [Document correction](2026-12-leg-invoices-and-settlements.md#4-changes-and-correction)
+  retains `approved_at`. Producer adjustments and `LegExternalSettlement` track
+  producer obligations and transfers separately. `correct_invoice` excludes payouts.
 
 ## 3. Actors, permissions, and ZEV scope
 
@@ -140,7 +144,9 @@ direct status writes), the same way `sent_to_participant()` covers a missing `se
 | `amount_chf` | `DecimalField(10, 2)` | — | Not zero. Same sign as the invoice's amount due. |
 | `paid_on` | `DateField` | today (Swiss civil date) | Not in the future |
 | `note` | `CharField(500, blank=True)` | `""` | e.g. a bank reference |
-| `source` | `CharField(20)`, choices `manual` \| `mark_paid` \| `backfill` | `manual` | How the row was created |
+| `source` | `CharField(20)`, choices `manual` \| `mark_paid` \| `backfill` \| `bank_file` | `manual` | How the row was created |
+| `paid_notice_pending` | `BooleanField(editable=False, db_default=False)` | `False` | Internal flag until a bank import finishes checking reversals |
+| `bank_transaction` | `ForeignKey(BankTransaction, SET_NULL, null=True, related_name="payments")` | — | The bank payment this row was booked from ([bank payments](2026-12-bank-reconciliation-camt054.md)) |
 | `created_by` | `ForeignKey(User, SET_NULL, null=True)` | — | |
 | `created_at` | `DateTimeField(auto_now_add=True)` | — | |
 
@@ -151,7 +157,7 @@ the payments. Every function below locks the invoice row (`select_for_update`) a
 its committed state, like `_lock_and_transition`. Each returns the `before` diff dict
 (`{"status": …}`), with the booked payment under `"payment"` where there is one.
 
-**`record_payment(invoice, *, amount_chf, paid_on, note="", user=None)`**, in order:
+**`record_payment(invoice, *, amount_chf, paid_on, note="", user=None, bank_transaction=None, cap_at_outstanding=False, notify_paid=True)`**, in order:
 
 - The invoice must be `sent`: "Invoice is already fully paid." for `paid`, "Only sent invoices can
   receive payments." otherwise. An approved invoice has to be marked sent first. That keeps today's
@@ -161,16 +167,25 @@ its committed state, like `_lock_and_transition`. Each returns the `before` diff
 - `amount_chf > 0` ("The payment amount must be positive."), `paid_on` not after today ("The
   payment date cannot be in the future."), and `amount_chf ≤ outstanding` ("The payment exceeds
   the outstanding amount of CHF {x}.").
-- Creates a `manual` payment. When it covers the outstanding amount, the status moves
+- For automatic bank bookings and assignments without an amount, `cap_at_outstanding=True`
+  limits the amount to the locked outstanding balance before validation. An explicit amount
+  above that balance is refused.
+- Creates a `manual` payment, or `bank_file` with the supplied `bank_transaction`.
+  When it covers the outstanding amount, the status moves
   `sent → paid`. Otherwise it stays `sent`, and "partly paid" is shown from `paid_chf ≠ 0`. There is
   no new status.
+- Automatic imports pass `notify_paid=False` and notify participants only
+  after checking the final invoice status following all reversals.
 
 **`mark_invoice_paid(invoice, *, paid_on=None, user=None)`** keeps its endpoint and response. The
 invoice must be `sent` ("Only sent invoices can be marked as paid."), `paid_on` defaults to today
 and must not be in the future. It books the outstanding amount (negative for a payout) as one
 `mark_paid` payment, or none when nothing is outstanding (a zero total), and moves to `paid`.
 
-**`delete_payment(payment)`** removes a payment entered by mistake. It is refused when the invoice is
+**`delete_payment(payment)`** removes a payment entered by mistake. If a concurrent request
+already removed it, refuse without reopening the bank payment or clearing a closing note.
+A payment from a bank file returns to the
+open bank payments with the reason `payment_removed`, also when somebody had closed the rest of it. It is refused when the invoice is
 not `sent`/`paid` ("Payments of a cancelled invoice cannot be removed."), and from phase 2 also
 when a credit was derived from the invoice. When the invoice was `paid` and the rest no longer
 equals the amount due, the status moves back `paid → sent`. That is a new transition, reachable only
@@ -435,7 +450,7 @@ pdf_url, pdf_status, created_by_name, created_at, allowed_actions` (`generate_pd
 | `action_type` | Target | Changes / metadata |
 |---|---|---|
 | `invoice.payment_record` | `invoices.Invoice` | `{"status": before/after}`, metadata `{amount_chf, paid_on, payment_id}` |
-| `invoice.payment_delete` | `invoices.Invoice` | same |
+| `invoice.payment_delete` | `invoices.Invoice` | same. Also written when a bank file [reverses the payment](2026-12-bank-reconciliation-camt054.md#7-matching) |
 | `invoice.mark_paid` | unchanged | metadata adds `{amount_chf, payment_id}` |
 | `invoice.correct` | `invoices.Invoice` | `{"status": …}`, metadata `{kind, credit_id, credit_number, amount_chf, reason}` |
 | `credit.refund` | `invoices.Credit` | metadata `{amount_chf, refunded_on}` |
@@ -454,7 +469,8 @@ Denied attempts are recorded with `AuditEventStatus.DENIED`, the same way
   `PdfTemplate`s. The content: issuer, recipient, credit number and date, "Credit note for invoice
   INV-… dated …", the reason, the credit total and any rounding, and a
   note that the amount is set against the next invoice or refunded. There is no QR bill.
-  The default template labels any charged VAT as included in the credit total. It labels the nominal
+  The default template uses `tr.vat` for the issuer's VAT number in the invoice language.
+  It labels any charged VAT as included in the credit total. It labels the nominal
   rate as the original invoice's rate. The template context still exposes `net_chf` and
   `vat_rate_percent` for custom templates.
   After a successful render `generate_credit_pdf_task` hands the bytes to the participant inbox once, under the
@@ -526,7 +542,7 @@ export interface Payment {
     amount_chf: string
     paid_on: string
     note: string
-    source: 'manual' | 'mark_paid' | 'backfill'
+    source: 'manual' | 'mark_paid' | 'backfill' | 'bank_file'
     created_by_name: string | null
     created_at: string
 }
@@ -631,7 +647,7 @@ The card tests cover payment progress, action visibility, the dialog and the sav
 `invoice-actions-hook.test.ts` covers row eligibility and write access.
 `invoices-page-writes.test.ts` covers both entry points, response ordering, navigation and session changes.
 
-### Phase 2 — `invoices/test_credits.py` (53 tests)
+### Phase 2 — `invoices/test_credits.py` (54 tests)
 
 **`CreditWorkflowTests`** (24): `test_reversal_of_paid_invoice_cancels_it_and_credits_what_was_paid`,
 `test_credit_numbers_use_their_own_sequence`, `test_credit_note_prefix_is_configurable`,
@@ -649,15 +665,16 @@ The card tests cover payment progress, action visibility, the dialog and the sav
 `test_the_credit_amount_must_be_positive_in_the_database`, plus legacy overage, shortfall and
 negative-VAT coverage.
 
-**`CreditApiTests`** (18): `test_correct_returns_the_invoice_and_the_credit` (`201`),
+**`CreditApiTests`** (19): `test_correct_returns_the_invoice_and_the_credit` (`201`),
+`test_italian_invoice_and_credit_label_the_issuer_vat_number`,
 generated pass-through-only and mixed invoice adjustments with PDF assertions,
 `test_correct_validates_the_body`, `test_guard_failure_returns_400_and_audits_the_denial`,
 `test_audit_event_carries_the_credit`, `test_viewer_cannot_correct` (`404`),
 `test_participant_cannot_correct`, `test_disabled_zev_refuses_non_admins_but_not_admins`,
 `test_admin_delete_is_refused_once_a_credit_exists`, `test_removing_a_payment_is_refused_once_a_credit_exists`,
 `test_regeneration_after_a_reversal_keeps_the_cancelled_original`,
-`test_credit_list_is_scoped_and_filterable`, `test_participant_sees_only_their_own_credits`,
-`test_participant_sees_the_credits_on_their_invoice`,
+`test_credit_list_is_scoped_and_filterable`, `test_participant_reaches_no_live_credit_note`,
+`test_participant_gets_no_live_invoice_with_its_credits`,
 `test_credit_pdf_is_404_before_the_render_and_served_after`,
 `test_generate_pdf_queues_a_render_for_managers_only`, `test_credits_are_read_only`.
 

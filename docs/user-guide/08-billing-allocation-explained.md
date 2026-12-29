@@ -4,7 +4,9 @@
 
 openZEV shares the available solar energy in proportion to each participant’s
 consumption in the same reading interval. The grid supplies the rest.
-An interval can be 15 minutes, an hour or a day.
+An interval can be 15 minutes, 30 minutes, an hour or a day.
+
+![Energy balance: how solar and grid energy reach the participants](screenshots/02c-energy-balance.png)
 
 ## Inputs for One Invoice
 
@@ -278,7 +280,7 @@ Check the invoice period, then compare the readings and tariffs with the invoice
 ## Why Timestamp-Level Allocation?
 
 Two households can use the same amount in a month and pay different amounts.
-With quarter-hour or hourly readings, solar energy produced at noon can supply
+With quarter-hour, half-hour or hourly readings, solar energy produced at noon can supply
 appliances running then. It cannot cover use after sunset. Daily readings pool
 the whole day, so even evening use can receive a share of midday production.
 

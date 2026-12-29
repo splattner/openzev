@@ -12,6 +12,7 @@ const EMBEDDED_PAGES = [
     'AdminInvoicesPage.tsx',
     'AdminSystemHealthPanel.tsx',
     'BillingEmailsPage.tsx',
+    'BillingPaymentsPage.tsx',
     'BillingPeriodsPage.tsx',
     'TariffsPage.tsx',
     'TariffProgressionPage.tsx',

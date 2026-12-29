@@ -74,7 +74,10 @@ function wrapLabel(label: string, maxWidth: number): string[] {
     if (lines.length <= LABEL_MAX_LINES) return lines
     const kept = lines.slice(0, LABEL_MAX_LINES)
     const last = kept[LABEL_MAX_LINES - 1]
-    kept[LABEL_MAX_LINES - 1] = `${last.slice(0, maxChars - 1).trimEnd()}…`
+    // Keep numbered participations distinguishable even when their names wrap.
+    const suffix = label.match(/ \(\d+\)$/)?.[0] ?? ''
+    const room = Math.max(0, maxChars - suffix.length - 1)
+    kept[LABEL_MAX_LINES - 1] = `${last.slice(0, room).trimEnd()}…${suffix}`
     return kept
 }
 

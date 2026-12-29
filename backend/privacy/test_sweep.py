@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from accounts.models import EmailVerificationToken, MagicLinkToken
 from audit.models import AuditEvent, AuditEventSource
-from invoices.models import EmailLog
+from invoices.models import BankTransaction, EmailLog
 from invoices.test_helpers import make_invoice, make_participant, make_zev
 from privacy import sweep
 from testing.helpers import make_user
@@ -20,6 +20,7 @@ DAYS = {
     "PRIVACY_NOTIFICATION_UNREAD_RETENTION_DAYS": 180,
     "PRIVACY_AUDIT_NETWORK_RETENTION_DAYS": 365,
     "PRIVACY_EMAIL_LOG_RETENTION_DAYS": 730,
+    "PRIVACY_BANK_PAYER_RETENTION_DAYS": 730,
     "PRIVACY_TOKEN_GRACE_DAYS": 30,
 }
 
@@ -116,6 +117,40 @@ class EmailLogTests(TestCase):
 
         recent.refresh_from_db()
         self.assertEqual(recent.recipient, "who@example.com")
+
+
+@override_settings(**DAYS)
+class BankPayerTests(TestCase):
+    def setUp(self):
+        self.zev = make_zev(make_user("bank_owner"), "Bank ZEV")
+
+    def payment(self, days, **fields):
+        row = BankTransaction.objects.create(
+            zev=self.zev, dedupe_key=str(days), amount="42.00", currency="CHF", booked_on=ago(days).date(),
+            reference="RF18539007547034", debtor_name="Anna Muster", remittance="Strom Januar", status="booked", **fields,
+        )
+        return backdate(row, created_at=ago(days))
+
+    def test_an_old_payment_loses_its_payer_but_stays_as_a_booking(self):
+        old, recent = self.payment(800), self.payment(700)
+
+        self.assertEqual(sweep.sweep(dry_run=True)["bank_payers"], 1)
+        report = sweep.sweep()
+
+        old.refresh_from_db()
+        recent.refresh_from_db()
+        self.assertEqual((old.debtor_name, old.remittance), ("", ""))
+        self.assertEqual((old.reference, old.amount, old.status), ("RF18539007547034", 42, "booked"))
+        self.assertEqual(recent.debtor_name, "Anna Muster")
+        self.assertEqual((report["bank_payers"], report["total"]), (1, 1))
+        self.assertEqual(sweep.sweep()["bank_payers"], 0)
+
+    @override_settings(PRIVACY_BANK_PAYER_RETENTION_DAYS=0)
+    def test_zero_keeps_the_payers(self):
+        old = self.payment(4000)
+        self.assertEqual(sweep.sweep()["bank_payers"], 0)
+        old.refresh_from_db()
+        self.assertEqual(old.debtor_name, "Anna Muster")
 
 
 @override_settings(**DAYS)

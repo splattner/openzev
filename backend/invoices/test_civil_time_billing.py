@@ -16,7 +16,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from allocation.validity import period_window
 from invoices.engine import generate_invoice
-from metering.importers.csv_importer import import_csv
+from metering.testing import confirmed_import
 from metering.importers.sdatch_importer import import_sdatch
 from metering.models import MeterReading
 from tariffs.dynamic.models import DynamicTariffSource
@@ -192,7 +192,7 @@ def test_dynamic_price_matches_offsetless_csv_reading():
         PricePoint(_utc(2026, 7, 1, 12), _utc(2026, 7, 1, 12) + quarter, Decimal("0.9")),  # 14:00 CEST
     ])
 
-    import_csv(
+    confirmed_import(
         _csv("swiss.csv", f"meter_id,timestamp,energy_kwh\n{meter.meter_id},2026-07-01 12:00,10\n"),
         zev_manager(participant.zev), zev=participant.zev, standard_interval_minutes=15,
     )
@@ -221,7 +221,7 @@ def test_mixed_sdat_and_csv_allocate_on_same_instant():
     sdat_file = BytesIO(sdat)
     sdat_file.name = "production.xml"
     import_sdatch(sdat_file, participant.zev, zev_manager(participant.zev))
-    import_csv(
+    confirmed_import(
         _csv("consumption.csv", f"meter_id,timestamp,energy_kwh\n{consumption.meter_id},2026-07-01 12:00,3\n"),
         zev_manager(participant.zev), zev=participant.zev, standard_interval_minutes=15,
     )

@@ -6,6 +6,8 @@ from rest_framework.throttling import SimpleRateThrottle, UserRateThrottle
 
 from config.workload_metrics import record_rejection
 
+from . import public_links
+
 logger = logging.getLogger(__name__)
 
 
@@ -146,7 +148,8 @@ class AuthMfaThrottle(InstrumentedRateThrottle):
     def get_cache_key(self, request, view):
         from . import mfa
 
-        token = (request.data or {}).get("mfa_token", "")
+        # Match TokenMfaView's conversion, including multipart upload filenames.
+        token = str(request.data.get("mfa_token") or "") if isinstance(request.data, dict) else ""
         try:
             challenge = mfa.resolve_challenge(token)
             ident = str(challenge.user.pk)
@@ -156,7 +159,7 @@ class AuthMfaThrottle(InstrumentedRateThrottle):
 
 
 class ImportThrottle(AccountRateThrottle):
-    """Per-user budget for metering imports."""
+    """Per-user budget for metering and participant imports."""
 
     scope = "import"
 
@@ -204,8 +207,8 @@ class MagicLinkRequestThrottle(InstrumentedRateThrottle):
     scope = "magic_link_request"
 
     def get_cache_key(self, request, view):
-        prefix = (request.data or {}).get("prefix") or ""
-        if not prefix:
+        prefix, _ = public_links.credentials_from_body(request.data)
+        if not public_links.valid_prefix(prefix):
             return None
         return self.cache_format % {"scope": self.scope, "ident": prefix}
 

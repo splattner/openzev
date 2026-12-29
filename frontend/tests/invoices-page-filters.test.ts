@@ -12,7 +12,7 @@ import { queryKeys } from '../src/lib/api/queryKeys'
 import { setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
-const api = vi.hoisted(() => ({ overview: vi.fn(), generateAll: vi.fn(), generate: vi.fn() }))
+const api = vi.hoisted(() => ({ overview: vi.fn(), ancillary: vi.fn(), generateAll: vi.fn(), generate: vi.fn() }))
 const session = vi.hoisted(() => ({ userId: 1, zevId: '42', relation: 'manager' }))
 
 vi.mock('../src/lib/downloadBlob', () => ({ downloadBlob: vi.fn() }))
@@ -44,6 +44,7 @@ vi.mock('../src/lib/appSettings', () => ({
 vi.mock('../src/lib/api/invoices', async importOriginal => ({
     ...await importOriginal(),
     fetchInvoicePeriodOverview: api.overview,
+    downloadAncillaryCosts: api.ancillary,
     generateInvoicesForZev: api.generateAll,
     generateInvoice: api.generate,
     openInvoicePdf: vi.fn(),
@@ -152,13 +153,50 @@ describe('invoices page filters', () => {
         expect(api.generateAll).toHaveBeenCalledWith({ zev_id: '42', period_start: '2026-01-01', period_end: '2026-01-31' })
     })
 
+    it('downloads the selected period for viewers independently of available CSV lines', async () => {
+        session.relation = 'viewer'
+        const blob = new Blob(['workbook'])
+        api.ancillary.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(blob)
+        const { container } = await render('/billing/invoices?period_start=2026-01-01&period_end=2026-01-31')
+        const button = [...container.querySelectorAll('button')].find(b => b.textContent === 'pages.reports.ancillary.download')
+        await act(async () => button!.click())
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe('pages.reports.ancillary.error')
+        expect(downloadBlob).not.toHaveBeenCalled()
+
+        await act(async () => button!.click())
+        expect(container.querySelector('[role="alert"]')).toBeNull()
+        expect(api.ancillary).toHaveBeenCalledWith({
+            zev_id: '42', period_start: '2026-01-01', period_end: '2026-01-31',
+        }, expect.any(AbortSignal))
+        expect(downloadBlob).toHaveBeenCalledWith(blob, 'ancillary-costs-2026-01-01-2026-01-31-42.xlsx')
+    })
+
+    it('shows a workbook download started from the menu until it ends', async () => {
+        let finish!: (blob: Blob) => void
+        api.ancillary.mockReturnValueOnce(new Promise<Blob>(resolve => { finish = resolve }))
+        const { container } = await render('/billing/invoices?period_start=2026-01-01&period_end=2026-01-31')
+        const status = container.querySelector('.invoice-batch-actions [role="status"]')!
+        expect(status.textContent).toBe('')
+        await act(async () => container.querySelector<HTMLButtonElement>('.invoice-batch-actions [aria-haspopup]')!.click())
+        const item = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+            .find(element => element.textContent === 'pages.reports.ancillary.download')
+        await waitForCondition(() => !!item(), 'the open menu')
+        await act(async () => item()!.click())
+        expect(status.textContent).toBe('pages.reports.ancillary.download · pages.reports.downloading')
+        expect(status.classList).not.toContain('visually-hidden')
+
+        await act(async () => finish(new Blob(['workbook'])))
+        expect(status.textContent).toBe('')
+        expect(downloadBlob).toHaveBeenCalledOnce()
+    })
+
     it('omits the batch reminder for a viewer without PDFs or invoice lines', async () => {
         session.relation = 'viewer'
         api.overview.mockResolvedValue({ rows: [{ ...rows[0], invoice: { ...invoice, pdf_url: null } }, ...rows.slice(1)] })
         const { container } = await render()
         for (const term of ['Anna', 'unknown']) {
             act(() => setInputValue(searchInput(container), term))
-            expect(container.querySelector('.invoice-batch-actions')).toBeNull()
+            expect(container.querySelector('.invoice-batch-actions')?.textContent).toBe('pages.reports.ancillary.download')
             expect(container.textContent).not.toContain('pages.invoices.filters.batchScope')
         }
     })
@@ -257,7 +295,7 @@ describe('period invoice lines CSV', () => {
         act(() => segment(container, 'pages.invoices.filters.drafts').click())
         expect(names(container)).toEqual(['Beat'])
         expect(container.textContent).toContain('pages.invoices.filters.batchScope')
-        expect(container.querySelectorAll('.invoice-batch-actions button')).toHaveLength(1)
+        expect(container.querySelectorAll('.invoice-batch-actions button')).toHaveLength(2)
         const button = csvButton(container)!
         expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe('pages.invoices.batch.linesScope')
         button.click()

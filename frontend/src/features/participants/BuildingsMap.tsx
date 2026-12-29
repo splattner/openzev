@@ -88,7 +88,15 @@ export function BuildingsMap({ buildings, tiles }: BuildingsMapProps) {
     }
 
     return (
-        <MapBoundary fallback={<Notice tone="warning">{t('pages.participants.map.unavailable')}</Notice>}>
+        <MapBoundary fallback={
+            <Notice tone="warning" actions={
+                <button type="button" className="button button-secondary button-compact" onClick={() => window.location.reload()}>
+                    {t('pages.participants.map.reload')}
+                </button>
+            }>
+                {t('pages.participants.map.unavailable')}
+            </Notice>
+        }>
             <div style={{ overflowWrap: 'anywhere' }}>
                 <p className="muted">
                     {t('pages.participants.map.tilePrivacy', { host: tiles.host })}
@@ -99,7 +107,7 @@ export function BuildingsMap({ buildings, tiles }: BuildingsMapProps) {
                     </Suspense>
                 </div>
                 {missing > 0 && (
-                    <p className="muted" style={{ fontSize: '0.82rem', marginTop: '0.4rem' }}>
+                    <p className="muted mt-05">
                         {t('pages.participants.map.notShown', { count: missing })}
                     </p>
                 )}

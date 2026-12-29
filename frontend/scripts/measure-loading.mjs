@@ -120,7 +120,7 @@ async function measure(browser, run, mobile, entry, storageState) {
   }
 
   const overview = '.overview-period-grid > *'
-  const targets = { site: 'header.hero h1', login: '#login-password', admin: overview, participant: '.stat-figure' }
+  const targets = { site: 'main h1', login: '#login-password', admin: overview, participant: '.stat-figure' }
   await visit(entry, targets[entry])
   if (entry === 'admin') {
     await visit('revisit', overview)

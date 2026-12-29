@@ -315,6 +315,12 @@ recovery cursor, including failures in old backfill chunks. Only requests are
 clamped: a later success or failure cannot erase an older, unattempted cursor,
 even when that cursor predates the 400-day backfill window.
 
+The reserved [BFE market-price protocol](2026-11-feed-in-spot-premium.md#73-phase-c-quarter-import)
+refuses probes and downloads. Its internal writer shares the source lock
+and evidence checks below but rejects a conflicting quarter in full.
+Both writers raise `PriceSeriesConflict` if the locked source no longer
+exists or the writer does not match its protocol.
+
 `dynamic/storage.py::store_points` acquires a source row lock before reading
 prices or invoice evidence. It sorts old and incoming intervals into connected
 overlap groups. Each group's proposed replacement must be non-overlapping and
@@ -348,7 +354,7 @@ range support before adding `dynamic_exact_url_no_range`.
 The database enforces positive intervals and unique `(source, valid_from)`,
 not arbitrary non-overlap. Non-overlap is a precondition of batched display
 summaries, established by migration preflight and maintained by all supported
-writes through `store_points` under the source lock. Direct ORM/bulk writes to
+writes through the shared storage code under the source lock. Direct ORM/bulk writes to
 points are unsupported; admin exposes them read-only. Cross-table price-band
 exclusion likewise belongs to supported tariff validation, not a DB trigger.
 
@@ -366,7 +372,7 @@ errors are deterministic refusals and do not consume Celery's transport retries.
 
 | Task | Role |
 |---|---|
-| `refresh_dynamic_tariff_sources` | Beat entry; fans out one task per enabled source so one unreachable operator cannot delay the others |
+| `refresh_dynamic_tariff_sources` | Beat queues each enabled source except the reserved `bfe_market_price` protocol. |
 | `fetch_dynamic_prices(source_id, backfill=False)` | Refreshes one source; retries twice only on transport failures, never schema/version/product errors, price conflicts, or unexpected program/database errors |
 | `fetch_dynamic_prices_impl` | The logic, callable directly from tests |
 
@@ -379,7 +385,7 @@ When creation, admin or import creates a new enabled source, it queues
 `fetch_dynamic_prices(source_id, backfill=True)` with `transaction.on_commit()`
 after the tariff write succeeds. Reusing an existing global source does not
 queue another initial backfill; that source already has stored history and is
-included in the four-hour fan-out if enabled. A disabled source receives no
+included in the four-hour fan-out if enabled and supported. A disabled source receives no
 automatic backfill; an explicit admin/API/command fetch remains available.
 
 Outcomes are recorded on the source (`last_fetch_*` and `recovery_from`) and as an audit event
@@ -446,7 +452,7 @@ batch but clears its price cache after acquiring each invoice's source locks.
 ### 9.2 The refusal
 
 Ordinary dynamic billing checks the half-open interval beginning at the stored
-timestamp. `15min` and `hourly` use 15 and 60 elapsed minutes in UTC. `daily`
+timestamp. `15min`, `30min` and `hourly` use 15, 30 and 60 elapsed minutes in UTC. `daily`
 uses the Swiss civil day from midnight to midnight, including 23- and 25-hour
 days. The interval must fit within the invoice period and tariff validity.
 The shared pool check (billing engine spec §4.2) rejects unsupported
@@ -552,11 +558,18 @@ The existing `tariffs` warning keeps its day count and date ranges.
 - `tariff_missing` identifies a separate coverage or band problem alongside a dynamic pricing issue.
 - `dynamic_price_gap` identifies missing intervals in the primary series.
 - `quarterly_rmp_missing` identifies a missing full-quarter reference.
-- `bfe_publication_pending` replaces those two codes for a premium day missing
-  both inputs before the end of the Zurich quarter. This describes expected
-  timing. Readiness cannot tell whether BFE has published a missing price.
-  After quarter-end, report each gap separately so the operator can check
-  publication and refresh the affected source.
+- `bfe_market_billing_unavailable` blocks an active market-price tariff until
+  billing is released, including after a full instance restore.
+- If a missing input's latest refresh failed, report `bfe_market_import_failed`
+  or `bfe_reference_import_failed` in place of that gap. The failure may
+  concern another quarter. It leaves covered days intact.
+- With both premium inputs missing, replace generic gaps with
+  `bfe_publication_pending` during the Zurich quarter. Keep any failed
+  refresh messages. After close, use pending until an announced joint
+  target and `bfe_publication_overdue` from that instant. Readiness uses
+  `PUBLICATION_TARGETS` keyed by quarter start (currently empty).
+  Missing, naive or pre-close targets give separate gaps or failures
+  immediately at close. A single gap always identifies its source.
 - `premium_settlement_required` flags a missing declaration.
 - `premium_reading_resolution` links to `/metering/imports` and takes priority
   over the usual `/tariffs` link. All applicable messages remain visible.
@@ -934,9 +947,12 @@ positive coverage and maintenance-link permissions.
   passes the existing `source` and tariff version (`tariff`) objects from query
   data so the memoized panel can skip rerendering when the delete confirmation
   opens.
-  The source summary lists gaps. The lazy “Fetched interval prices” disclosure
-  contains four flat `StatCard`s in a `.kpi-row.kpi-row--fit` grid with a 9.5rem
-  minimum column width, plus the interval table. On phones the four tiles form
+  The source summary lists gaps. The admin dialog presents a single gap inline.
+  The pane shows a skeleton while fetching an uncached range and an empty range
+  message with statistics when there are no prices. Only ranges with prices
+  offer the lazy “Fetched interval prices” disclosure. It remembers its open
+  state across period changes and contains four flat `StatCard`s in a
+  `.kpi-row.kpi-row--fit` grid with a 9.5rem minimum column width, plus the interval table. On phones the four tiles form
   a 2×2 grid (`screenshots/tariff-price-tiles.spec.ts`). The pane sets `DataTable`'s
   `pageSize` to 12, and the modal uses the default of 100. The table uses the
   [shared paging controls](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
@@ -998,8 +1014,10 @@ only that translated text; the source summary and source administration
 list from migration 0021, without guessing codes from English text; their generic
 message becomes specific after the next failed fetch. Safe legacy text remains
 available to API consumers and command-line diagnostics.
-`price_series_conflict` gives neutral review guidance; it does not promise that
-a backfill will fix every kind of storage conflict.
+`price_series_conflict` gives neutral review guidance. The BFE diagnostics
+`bfe_market_price_unavailable` (reserved protocol), `bfe_market_coverage`
+(invalid quarter or intervals) and `bfe_market_price_invalid` (unit, value or
+precision) take no parameters.
 
 ## 11. Transfer archive
 
@@ -1036,15 +1054,16 @@ accepts version 1 static archives and legacy adapter-based dynamic descriptors.
 | `tariffs/test_dynamic_parsing.py` | v1/v2 detection and parsing; unit selection (including a missing-unit warning); empty/malformed responses; DST; generic request construction |
 | `tariffs/test_dynamic_discovery.py` | Version/product discovery; named exact-v2 verification; override and empty-response fallback; standard, exact-URL, range, and query-spelling capability detection |
 | `tariffs/test_dynamic_fetch.py` | Coded failure persistence through aggregation, deduplication, success/reset cleanup, and private-detail exclusion; chunking, UTC storage, upsert idempotency, same-price clipped overlap extension, half-open invoice evidence, partial conflict writes, resulting-set overlap checks, recovery cursors including old failed/unattempted windows, coverage gaps, windows, failure recording, tasks, source identity |
+| `tariffs/test_bfe_market_price.py`, `tariffs/test_bfe_market_import.py` | Synthetic quarter coverage, signed conversion and precision, atomic storage, replay, frozen evidence, missing inputs and refusal before download (§7) |
 | `tariffs/test_dynamic_tariff_link.py` | `Tariff.clean()` rules, capability validation, static→dynamic series versioning, PROTECT retention, no dynamic price bands |
 | `zev/test_transfer.py::DynamicTariffTransferTests` | Natural-key match, recreation on a fresh instance, static tariffs unaffected, premium tariffs and evidence round-tripping both sources with an HKN add-on keeping its role, a premium tariff with a monthly reference rejected, format 11 tariffs defaulting to floor pricing, format 12 tariffs defaulting to the base role |
 | `invoices/test_dynamic_evidence.py` | Frozen provenance after tariff mutation/deletion, legacy-refund refusal, migration backfill, interval-overlap and exact-URL capability preflights, equivalent billed-resolution no-op, UTC permissions and bounded migration batches. Bulk preflight tests cover static-only resolution checks without price requirements, unused tariff types, non-zero percentage bases and zero-percentage exclusion. PostgreSQL tests cover maintenance after commit or rollback and concurrent tariff versioning in another ZEV. |
-| `invoices/test_dynamic_pricing.py` | `DynamicSeries` bisection, `TariffResolver.price_at` (static and dynamic), the gap refusal, end-to-end `generate_invoice` (consumption, negative prices, percentage base, feed-in); statutory feed-in premium billing: the feed-in premium spec §10 example, reference and market-price coverage, coarse readings in the community totals, floor and spot-only modes, billed reference revision, local-sale value, an HKN add-on crediting beside the premium |
-| `invoices/test_dynamic_reading_coverage.py` | Single and bulk pricing of hourly CSV and Excel uploads, rate changes, missing tails, interior gaps, positive grid remainders, missing export prices, zero quantities and weights, assignment gaps, valid hourly and quarter-hour coverage, contractual floor equivalence in personal and community feed-in, dynamic grid percentage bases, informational feed-in comparison, cache isolation by resolution, Swiss DST daily intervals and tariff boundaries, misaligned daily starts and unrecognised resolutions refused by the pool check before pricing. |
+| `invoices/test_dynamic_pricing.py` | Restored-source generation and approval refusals, `DynamicSeries` bisection, `TariffResolver.price_at` (static and dynamic), the gap refusal, end-to-end `generate_invoice` (consumption, negative prices, percentage base, feed-in); statutory feed-in premium billing: the feed-in premium spec §10 example, reference and market-price coverage, coarse readings in the community totals, floor and spot-only modes, billed reference revision, local-sale value, an HKN add-on crediting beside the premium |
+| `invoices/test_dynamic_reading_coverage.py` | Single and bulk pricing of half-hourly and hourly CSV and Excel uploads, rate changes, missing tails, interior gaps, positive grid remainders, missing export prices, zero quantities and weights, assignment gaps, valid hourly and quarter-hour coverage, contractual floor equivalence in personal and community feed-in, dynamic grid percentage bases, informational feed-in comparison, cache isolation by resolution, Swiss DST daily intervals and tariff boundaries, misaligned daily starts and unrecognised resolutions refused by the pool check before pricing. |
 | `tariffs/test_feed_in_premium_api.py` | Statutory premium configuration: field errors through the tariff API, feed-in-only mode, the market-price source gate, writing and correcting the reference source, billed reference-source and delete guards, version and duplicate copies in both modes; `feed_in_role` written, limited to feed-in energy, refused on a premium tariff and kept by copies; the base-overlap guard from both sides, add-ons exempt, stacking unchanged without a premium tariff; fresh settlement confirmation, closing an unconfirmed predecessor, changed-reference minima and switching static or dynamic copies to premium |
 | `tariffs/test_tariff_save_concurrency.py` | PostgreSQL tariff and band writes ([billing spec §3.1](2026-03-tariffs-and-billing-engine.md)) |
 | `invoices/test_readiness.py::DynamicTariffPricingCoverageTests` | Full/partial/no coverage, type-masking, a priced static tariff not masking an unpriced dynamic one of its type, percentage-tariff coupling, DST, static→dynamic series versioning, and coverage checked regardless of category (a dynamic tariff filed under `grid_fees`) |
-| `invoices/test_readiness.py::PremiumTariffPricingCoverageTests` | A premium tariff needs both sources: covered with both, uncovered without a quarterly reference or with only a monthly point, only the unpublished quarter uncovered across a quarter boundary, market-price gaps still counted, neither gap masked by a priced HKN add-on, bulk readiness matching single periods across a quarter boundary, open-quarter gaps, settlement confirmation and coarse community readings alongside a missing reference |
+| `invoices/test_readiness.py::PremiumTariffPricingCoverageTests` | Both sources required, monthly reference rejected, quarter boundaries, gaps despite an HKN add-on, bulk parity, pending and overdue publication, unknown targets, failed imports, settlement confirmation and coarse readings alongside a missing reference |
 | `invoices/test_dynamic_tariff_pricing.py` | Duration weighting, bounded batches, version-specific dates, off-page grid lookup, flat/HT/NT/band fallback, nonpositive and unavailable bases, and static multi-band flags; `TestStatutoryPremiumSummary`: the last published quarter with its premium while the next is pending, market prices waiting for their quarter's reference price, a zero premium, a monthly reference refused as unavailable, a quarter missing inside the reference series not skipped, a reference price without market prices carrying no premium, missing market prices giving a partial average, a tariff starting mid-quarter, no published quarter within validity, and `quarter`/`premium_chf_per_kwh` in the tariff response |
 | `invoices/test_tariff_overview.py::TariffOverviewDynamicTariffTests` | Unfetched tariff prints an unavailable row, fetched average with its footnote, floored feed-in minimum, statutory premium formula and quarter in all four languages, the partial premium footnote, premium without a reference price, percentage-tariff footnote and amount |
 | `tariffs/test_dynamic_components.py` | Per-version aggregate composition, recursive v2 expansion, `dso` excludes electricity, `integrated` certain/possible split, plain/unknown types empty |

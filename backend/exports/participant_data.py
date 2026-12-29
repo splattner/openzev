@@ -2,7 +2,8 @@
 
 import re
 import zipfile
-from datetime import date, timedelta
+from collections import Counter
+from datetime import date
 from tempfile import SpooledTemporaryFile
 
 from django.db import connection, transaction
@@ -13,11 +14,13 @@ from django.utils import timezone
 from allocation.validity import active_during, civil_date, period_end_exclusive_dt, period_start_dt
 from audit.models import AuditEvent, AuditEventStatus
 from inbox.models import DeliveredDocument, DocumentKind
+from invoices.camt054 import references_in_text
 from invoices.models import (
-    ContractIssue, Credit, CreditApplication, EmailLog, Invoice, InvoiceAccessToken, InvoiceItem, Payment,
+    BankPaymentReference, BankTransaction, ContractIssue, Credit, CreditApplication, EmailLog, Invoice, InvoiceAccessToken, InvoiceItem,
+    Payment,
 )
-from metering.models import MeterReading, ReadingDirection, ReadingResolution
-from zev.models import AllocationMode, MeteringPointAssignment
+from metering.models import READING_DURATIONS, MeterReading, ReadingDirection, ReadingResolution
+from zev.models import AllocationMode, MeteringPointAssignment, PartyKind
 
 from .exporters import ExportNotPossibleError, ExportResult
 from .participant_archive import MAX_DOCUMENTS, MAX_PDF_BYTES, ParticipantArchive, size_limit
@@ -34,7 +37,7 @@ _INVOICE = (
     "local_sale_feed_in_chf", "subtotal_chf", "vat_rate", "vat_base_chf", "pass_through_chf",
     "vat_chf", "embedded_vat_chf", "rounding_chf", "due_rounding_chf", "total_chf",
     "credit_applied_chf", "amount_due_chf", "pdf_status", "sent_at", "approved_at",
-    "due_date", "created_at", "updated_at",
+    "invoice_date", "due_date", "created_at", "updated_at",
 )
 _CREDIT = (
     "id", "credit_number", "kind", "source_invoice_id", "amount_chf", "rounding_chf",
@@ -97,10 +100,6 @@ def _recipient(out, invoice, reason):
 
 
 def _reading_rows(assignments, participant):
-    durations = {
-        ReadingResolution.FIFTEEN_MIN: timedelta(minutes=15),
-        ReadingResolution.HOURLY: timedelta(hours=1),
-    }
     for assignment in assignments:
         if assignment.allocation_mode != AllocationMode.PERSONAL:
             continue
@@ -125,7 +124,7 @@ def _reading_rows(assignments, participant):
             if resolution == ReadingResolution.DAILY:
                 if ts != period_start_dt(civil_date(ts)):
                     raise ExportNotPossibleError("Check daily reading start times before exporting.", code="invalid_reading")
-            elif resolution not in durations or (until and ts + durations[resolution] > until):
+            elif resolution not in READING_DURATIONS or (until and ts + READING_DURATIONS[resolution] > until):
                 raise ExportNotPossibleError("Check reading intervals before exporting.", code="invalid_reading")
             if row["direction"] not in ReadingDirection.values:
                 raise ExportNotPossibleError("Check reading directions before exporting.", code="invalid_reading")
@@ -207,8 +206,50 @@ def _billing(out, participant, email):
     out.table("payments", Payment.objects.filter(invoice__in=invoices).values(
         "id", "invoice_id", "amount_chf", "paid_on", "source", "created_at",
     ).iterator())
+    out.table("bank_payments", _bank_payments(out, participant, invoices))
     protected_credits = _credits(out, participant, invoices)
     return set(addresses), protected, protected_credits
+
+
+def _name_words(name: str) -> Counter[str]:
+    """A name as a bank may write it: any order, any capitals."""
+    return Counter(re.findall(r"\w+", name.casefold()))
+
+
+def _bank_payments(out, participant, invoices):
+    """What bank files said about payments for the participant's invoices, reversed ones included.
+
+    Somebody else can have paid. Their name and text are not the participant's to receive, so
+    these are left out unless the payer has exactly the participant's name: "Anna Muster und
+    Beat Muster" or "Anna Muster AG" is not Anna Muster alone.
+    """
+    party = participant.party
+    names = [_name_words(party.display_name)]
+    if party.kind == PartyKind.PERSON and party.title:
+        names.append(_name_words(f"{party.first_name} {party.last_name}"))
+    references = set(invoices.exclude(payment_reference="").values_list("payment_reference", flat=True))
+    other_refs = BankPaymentReference.objects.filter(
+        zev_id=participant.zev_id, dedupe_key=OuterRef("dedupe_key"),
+    ).exclude(reference__in=references)
+    rows = BankTransaction.objects.annotate(other_refs=Exists(other_refs)).filter(zev_id=participant.zev_id).filter(
+        Q(payments__invoice__in=invoices) | Q(reference__in=references),
+    ).distinct().order_by("booked_on", "id")
+    for row in rows.iterator():
+        fields = _fields(out, "bank_payments", row, (
+            "id", "booked_on", "value_date", "amount", "currency", "is_reversal", "reference", "status", "created_at",
+        ))
+        if row.reference and row.reference not in references:
+            out.redact("bank_payments", row.pk, "reference", "possible_third_party")
+            fields["reference"] = None
+        payer = _name_words(row.debtor_name)
+        if (payer and payer in names and not row.other_refs and fields["reference"] is not None
+                and references_in_text(row.remittance) <= references):
+            yield {**fields, **_fields(out, "bank_payments", row, ("debtor_name", "remittance"))}
+            continue
+        for name in ("debtor_name", "remittance"):
+            if getattr(row, name):
+                out.redact("bank_payments", row.pk, name, "possible_third_party")
+        yield {**fields, "debtor_name": None, "remittance": None}
 
 
 def _credits(out, participant, invoices):

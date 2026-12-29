@@ -79,6 +79,8 @@ period of up to 366 days. If you pay separately for a flat and a parking
 space, for example, choose which **Consumption site** to compare. The
 estimate includes all its personal meters and its share of common meters.
 
+![Savings estimate at CHF 0.32 per kWh comparing the recorded ZEV mix, grid purchases and 20 extra percentage points of local energy](screenshots/02f-participant-savings.png)
+
 1. Choose the **Price without the ZEV**. Check the suggested price and
    year, or choose **My own price**. If no reference matches the location
    and period, enter the price directly. Include variable grid charges,
@@ -89,10 +91,8 @@ estimate includes all its personal meters and its share of common meters.
 3. Select **Estimate savings**. After changing the dates or a field,
    select **Estimate savings** again.
 
-![Savings estimate at CHF 0.32 per kWh comparing the recorded ZEV mix, grid purchases and 20 extra percentage points of local energy](screenshots/02f-participant-savings.png)
-
 Each row shows one month. For longer periods, the last row shows the total.
-In this example the estimated cost with the ZEV is CHF 230.93. Buying the same electricity
+In the example above, the estimated cost with the ZEV is CHF 230.93. Buying the same electricity
 at the grid rate would have cost CHF 292.20, so you saved **CHF 61.27**.
 With more local energy the estimated cost falls to CHF 213.50, an additional
 saving of **CHF 17.43**. A negative saving means higher costs.
@@ -185,14 +185,14 @@ straight to the period it actually covers instead of a dead end.
 
 #### Date Range Presets
 
-The date range picker offers:
-- **Current period** — the ZEV's billing period containing today
-- **This month** / **Last month**
-- **This quarter** / **Last quarter**
-- **This year** / **Last year**
-- A calendar to pick a custom start/end date
+Presets and defaults update at Swiss midnight, even when you are abroad.
+Dates you picked or opened from a link stay fixed.
 
-Scroll inside the picker to reach the calendar. Press **Escape** to close
+**Current period** covers the whole billing period, including future days.
+**This** month, quarter or year runs through today. **Last** covers the
+whole previous one.
+
+Scroll inside the picker to reach the calendar and choose custom dates. Press **Escape** to close
 the picker without changing the dates.
 
 Selecting a period updates the page's URL, so a link to a specific
@@ -280,7 +280,7 @@ period spans seasons with different usage or production.
 Click a date to open that day; several days can be open at once. An open day
 shows an intraday chart and a readings table with one row per hour. For
 15-minute data the table has one column per quarter-hour plus the hour's total
-(Σ); an empty cell means no reading. The table lets you spot an individual
+(Σ). Half-hour readings have columns for :00 and :30. An empty cell means no reading. The table lets you spot an individual
 anomalous reading the aggregated chart may hide. If the meter records both
 consumption and production/feed-in, the day's total for each is shown at the
 top, and two buttons above the table choose which of them it lists. The open
@@ -343,21 +343,22 @@ leave it blank to see every metering point you can access.
 
 ### Summary Cards
 
-At the top, three cards summarize the selected period:
+If meters fall into more than one group, the page shows a filter card for
+each group that contains at least one meter.
 
 | Card | Share of complete days |
 | --- | --- |
-| 🟢 Complete | 100% |
-| 🟡 Some gaps | At least 50% but below 100% |
-| 🔴 Major gaps | Below 50%, including meters with no readings |
+| Complete | 100% |
+| Some gaps | At least 50% but below 100% |
+| Major gaps | Below 50%, including meters with no readings |
 
 The percentage measures **complete days**. A meter that sends 95 of 96
 expected readings every day has 0% complete days. **Data gaps** shows each
 of those days as partial.
 
-Each card is also a filter: click one to narrow the table below to only that
-severity, and click the active card again to clear the filter. The number's
-color indicates severity; an outline marks the selected filter. Use **Tab** to
+Select a card to show only meters in that group. Select it again to clear
+the filter, even if the group now has no matches. The number’s color
+indicates severity and an outline marks the selected filter. Use **Tab** to
 reach a card and **Enter** or **Space** to toggle it.
 
 If the selection contains no metering points, use the **Metering Points** link
@@ -376,18 +377,19 @@ controls and preserves the order for when the filter is cleared.
 | **Meter ID** | Equipment identifier — click it to jump to that meter's Chart tab with the same period |
 | **Participant** | The most recent holder within the selected period, or **No assignment** if nobody held the point during that period |
 | **Complete days** | Percentage of days with enough readings, rounded down |
-| **Status** | 🟢 Complete, 🟡 Some gaps, 🔴 Major gaps |
-| **Data gaps** | Click the counts to see which dates are missing or partial |
+| **Status** | Complete, Some gaps, Major gaps |
+| **Data gaps** | Select the counts to see which dates are missing or partial. A dash means all days are complete. |
 
-The dialog identifies the meter and holder for the selected period. It shows
+The **Data gaps** dialog identifies the meter and holder for the selected period. It shows
 the first three gap ranges. Click **N more gaps** to reveal the rest.
 **Go to imports** opens the **Import history** tab with the current period and
 filters preserved. Managers can import a metering file covering the affected
 dates for several meters at once. Viewers can inspect import
 history and ask a manager to import the data.
 
-Two additional warnings can appear under a meter's status, independent of
-its coverage:
+Warnings under **Status** can appear even with complete readings. With
+write access, select a warning to search **Metering Points** by meter ID.
+Check the full ID if several results match.
 
 - **Overlapping assignment windows** — the meter has two assignments that
   overlap in time, a data problem that needs fixing before its billing can
@@ -407,6 +409,7 @@ hide a missing interval.
 | Stored interval | Normal day | Spring clock change | Autumn clock change |
 | --- | ---: | ---: | ---: |
 | 15 minutes | 96 | 92 | 100 |
+| 30 minutes | 48 | 46 | 50 |
 | 1 hour | 24 | 23 | 25 |
 | 1 day | 1 | 1 | 1 |
 
@@ -425,6 +428,34 @@ days (24 of 96 on a normal day). Select the meter, choose
 [Download readings (CSV)](#raw-readings-table) and compare the `resolution`
 column with the source file. If the interval is wrong, see
 [Repairing older hourly imports](05-metering-import.md#repairing-older-hourly-imports).
+
+### Alerts for managers
+
+Every day at 08:00 Swiss time, openZEV looks for whole days without readings
+and reports new gaps in the [bell](22-notifications.md#missing-metering-days).
+You can import daily, weekly or monthly:
+
+- **A meter has a gap.** openZEV reports a day without readings if any monitored
+  meter in the community has a reading for that day or a later one. A later
+  reading from the same meter also counts. You have at least two full days
+  after the missing day to upload readings.
+- **Nothing has arrived.** While the whole community has no new readings,
+  openZEV assumes that the import is still to come. It reports the delivery as
+  overdue after 45 days.
+
+The check covers about two months. It counts only days when the point was
+assigned to a billable participant. The table above can therefore show more
+gaps. It also shows partial days, which raise no alert because one reading
+covers a day. Check **Data Quality** for partial days before billing.
+
+All affected points appear in one notice per community. A continuing gap is
+not reported again. The check never changes readings or invoices.
+
+To also receive email, select **Email me about new gaps in this community**
+below the table on **Data Quality**. The choice applies only to your account in this
+community and starts with the next new gap. Opt in again after changing your
+account address. Email uses the community’s invoice language and requires
+[working email delivery](10-email-configuration.md#metering-alerts).
 
 ## Data Quality Troubleshooting
 

@@ -12,6 +12,8 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from accounts import public_links
+from zev.locks import lock_zev_key_share
 from zev.models import Participant
 
 from .models import InvoiceAccessToken
@@ -29,19 +31,29 @@ def generate() -> tuple[str, str]:
     return secrets.token_hex(PREFIX_BYTES), secrets.token_urlsafe(SECRET_BYTES)
 
 
+def _lock_participant(invoice) -> Participant | None:
+    """Serialize QR changes even when the invoice has no token yet."""
+    # Follow restore's parent-first order. Clear the party join and ordering
+    # so only the participant is locked. Allow credit notes to check their FK.
+    lock_zev_key_share(invoice.zev_id)
+    return (
+        Participant.objects.select_related(None)
+        .select_for_update(no_key=True)
+        .filter(pk=invoice.participant_id)
+        .only("anonymized_at")
+        .order_by("pk")
+        .first()
+    )
+
+
 @transaction.atomic
 def get_or_create_for_invoice(invoice) -> InvoiceAccessToken:
-    """The active token for ``invoice``, minting one if there is none.
+    """Reuse the printed link or mint one if none remains.
 
-    Get-or-create rather than create, because the printed QR must survive a
-    re-render: an invoice regenerated after a template change has to carry the
-    link that is already in someone's folder. Minting per render would kill
-    every link ever printed, silently and in bulk.
-
-    A render can have loaded its invoice before the operator anonymised the
-    participant. Serialize minting with revocation and check the current row.
+    A render can predate anonymisation, so check the locked participant.
     """
-    if not Participant.objects.select_for_update().filter(pk=invoice.participant_id, anonymized_at__isnull=True).exists():
+    participant = _lock_participant(invoice)
+    if participant is None or participant.anonymized_at is not None:
         raise ValueError("An anonymised participant cannot receive an invoice access link.")
     existing = invoice.access_tokens.filter(revoked_at__isnull=True).first()
     if existing is not None:
@@ -64,14 +76,14 @@ def public_url(token: InvoiceAccessToken) -> str:
     return f"{base}/i/{token.prefix}?s={quote(token.secret, safe='')}"
 
 
-def resolve(prefix: str, secret: str) -> InvoiceAccessToken | None:
+def resolve(prefix: object, secret: object) -> InvoiceAccessToken | None:
     """The active token for ``prefix`` whose secret matches, else ``None``.
 
     Return the same result for invalid credentials, disabled access and
     anonymised participants. The public views keep those cases indistinguishable
     within each endpoint (404 for reads, 202 for sign-in link requests).
     """
-    if not prefix or not secret:
+    if not public_links.valid_prefix(prefix) or not public_links.valid_secret(secret):
         return None
 
     token = (
@@ -80,10 +92,8 @@ def resolve(prefix: str, secret: str) -> InvoiceAccessToken | None:
         .filter(prefix=prefix, revoked_at__isnull=True, invoice__participant__anonymized_at__isnull=True)
         .first()
     )
-    if token is None:
+    if token is None or not public_links.valid_secret(token.secret):
         return None
-    # Constant time: the comparison is against a stored secret either way, and
-    # a timing signal would leak it a byte at a time.
     if not hmac.compare_digest(token.secret, secret):
         return None
     if not token.invoice.zev.participant_invoice_access:
@@ -93,36 +103,41 @@ def resolve(prefix: str, secret: str) -> InvoiceAccessToken | None:
     return token
 
 
-def note_use(token: InvoiceAccessToken) -> bool:
-    """Stamp ``last_used_at``, at most once per :data:`USE_RECORD_INTERVAL`.
+def note_use(token: InvoiceAccessToken) -> bool | None:
+    """Return whether to audit this visit, or None if revocation won the lock.
 
-    Returns whether the stamp was written, which is also the caller's signal to
-    record an audit event — so the log gets one entry per reading session
-    rather than one per refresh, without a second rule that could drift from
-    this one.
+    The caller holds the transaction through the audit insert. As with
+    revocation, take the ZEV key before the token row for restore safety.
     """
     now = timezone.now()
     if token.last_used_at is not None and now - token.last_used_at < USE_RECORD_INTERVAL:
         return False
 
-    with transaction.atomic():
-        updated = (
-            InvoiceAccessToken.objects
-            .filter(pk=token.pk)
-            .filter(last_used_at=token.last_used_at)
-            .update(last_used_at=now)
-        )
-    if updated:
-        token.last_used_at = now
-    # A concurrent request winning the race means the use was recorded by that
-    # request; this one must not record it a second time.
-    return bool(updated)
+    lock_zev_key_share(token.invoice.zev_id)
+    current = (
+        InvoiceAccessToken.objects.select_for_update()
+        .filter(pk=token.pk, revoked_at__isnull=True).only("last_used_at").first()
+    )
+    if current is None:
+        return None
+    if current.last_used_at != token.last_used_at:
+        return False  # A concurrent reader already recorded the visit.
+    token.last_used_at = now
+    token.save(update_fields=["last_used_at"])
+    return True
 
 
-def revoke(token: InvoiceAccessToken) -> None:
-    """Kill a printed link. The next render mints a fresh one."""
-    token.revoked_at = timezone.now()
-    token.save(update_fields=["revoked_at"])
+@transaction.atomic
+def revoke_active_for_invoice(invoice) -> str | None:
+    """Disable every printed copy and return the newest live prefix for audit."""
+    if _lock_participant(invoice) is None:
+        return None
+    active = invoice.access_tokens.filter(revoked_at__isnull=True)
+    prefix = active.select_for_update().values_list("prefix", flat=True).first()
+    if prefix is None:
+        return None
+    active.update(revoked_at=timezone.now())
+    return prefix
 
 
 def qr_svg(token: InvoiceAccessToken) -> str:

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block header %}
+  {{ site_header | safe }}
+  {{ super() }}
+{% endblock %}
+
+{% block content %}
+  {% if page and page.is_homepage %}
+    <div class="chapter-index">{{ super() }}</div>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}

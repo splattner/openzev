@@ -5,6 +5,8 @@
 The manager **Overview** lists open billing periods oldest first. Each card
 shows the next action and any warnings.
 
+![Manager Overview](screenshots/02-dashboard.png)
+
 - **Gold** flags corrected readings, data gaps, outdated drafts, charges
   without a recipient, overdue payments and participant validity issues.
 - **Red** flags failed deliveries, tariff or pricing issues, unassigned readings and
@@ -47,8 +49,10 @@ For [statutory feed-in premiums](07-tariff-configuration.md#feed-in-with-a-statu
 the card lists the problems it finds. If readings and prices both need attention,
 the button opens reading imports first.
 
-- BFE prices are expected after quarter-end. A finished billing month can belong to an open quarter.
-- If prices are missing, check whether BFE has published them. If so, refresh the affected source.
+- A finished month may belong to an open quarter. Missing prices block billing for the affected exports.
+- If both prices are missing, check the [BFE publication page](https://www.bfe.admin.ch/de/referenz-marktpreise) after quarter-end. If an announced target has passed, check for delays. Without a confirmed time, openZEV lists both missing prices at quarter close.
+- If one price is missing or an import failed, ask an administrator to check that source. The last failure may concern an earlier quarter. Stored prices remain available.
+- While billing with BFE quarter-hour prices is disabled, you cannot generate or approve invoices that use them.
 - If readings are too coarse, open **Import meter readings** and obtain the original 15-minute values for consumption and production across the ZEV. Include meters with no participant assignment. Splitting hourly values cannot recover actual quarter-hour exports.
 - If settlement is unconfirmed, check the payment agreement and allocation with the producers before [confirming the tariff](07-tariff-configuration.md).
 
@@ -125,6 +129,8 @@ Switching communities clears an unavailable year. If the selected type has no
 matches, use **All** or **Clear filter** to show all types. On a phone the tabs
 wrap above the document cards.
 
+![Participant My documents](screenshots/08l-my-documents.png)
+
 An **invoice** row shows its total and, where a credit note was set against it,
 the amount due beneath it, and whether payment is **due**, **overdue** or
 **paid**. A **credit note** row shows its amount, what is left of it, and where it
@@ -134,8 +140,6 @@ change. An invoice appears once it has been sent (drafts and approved invoices
 that haven't gone out yet stay with the operator), a credit note once its PDF
 exists. There is no separate page for one invoice: the PDF carries the details,
 and an old link to an invoice or to the former **My invoices** page takes a participant here.
-
-![Participant My documents](screenshots/08l-my-documents.png)
 
 - A document is a **copy of what was delivered**. Opening an invoice here shows
   the document you were sent, even if the invoice PDF was regenerated later.
@@ -186,14 +190,19 @@ missing PDF automatically. **Mark sent** records manual delivery without
 generating a PDF; you can generate it afterwards. Later address or bank-detail
 changes do not change the approved document.
 
-## Billing Hub (Invoices · Emails)
+## Billing Hub (Invoices · Payments · Emails)
 
 The sidebar entry **Billing** (`/billing/invoices`) opens the invoice-first
 billing hub. Its tabs are routes — each is directly linkable:
 
 - **Invoices** (`/billing/invoices`) — the period-based invoice view (below).
+- **Payments received** (`/billing/payments`) — import bank files and
+  [assign the payments](#importing-payments-from-the-bank) that could not be
+  booked automatically.
 - **Emails** (`/billing/emails`) — filter approved, sent and paid invoices by
   delivery status, [view attempts](#email-history) and retry failed deliveries.
+
+![Email delivery and retries](screenshots/08e-billing-emails.png)
 
 What the community has delivered to its participants has its own sidebar entry,
 **Documents** (see [Delivered documents](#delivered-documents)).
@@ -212,12 +221,10 @@ billing interval keep their exact entries after a switch, so a January monthly
 invoice stays reachable next to its Jan–Mar quarter.
 
 The former `/billing/periods` bookmark redirects to Overview (see the
-Manager Overview screenshot in [Getting Started](01-getting-started.md)).
+[screenshot above](#billing-work-by-period-overview)).
 
 The card action opens the workflow that needs attention, such as metering
 quality or tariffs. **Open invoices** opens that period's invoices.
-
-![Email delivery and retries](screenshots/08e-billing-emails.png)
 
 If an approved invoice shows **Delivery unknown**, choose **Review delivery**
 and [check whether it arrived](10-email-configuration.md#delivery-unknown)
@@ -237,7 +244,7 @@ document once an account is linked). Filter by participant, type and year;
 Invoices arrive here by themselves when they are sent, by email or by
 **Mark as sent**. Everything else you deliver on purpose:
 
-- **Upload document** — a PDF (up to 10 MiB) with a title, for everyone in the
+- **Upload document** — a PDF (up to 10 MiB by default) with a title, for everyone in the
   community or for chosen participants. Only people who are participants **now**
   receive it; someone who joins later gets nothing. The result says how many
   received it and how many of them have no account yet.
@@ -248,6 +255,8 @@ Invoices arrive here by themselves when they are sent, by email or by
   list; the earlier one stays visible to them as superseded. Statements and
   summaries are rendered when you issue them, so issue them once the year's
   invoices are final.
+
+The year and recipients in an open form stay selected overnight.
 
 Participants with an account always get a notification in the app. Both dialogs
 also offer **Also notify participants by email**, off by default: it sends a short
@@ -285,6 +294,8 @@ The command bar at the top of the tab shows:
 - On the right, the period's **batch actions** (see
   [Row and Batch Actions](#row-and-batch-actions)).
 
+![Invoice period overview](screenshots/08-invoices.png)
+
 A range that is not one whole billing period of the community (for example
 from an old bookmark, or an invoice's month after the community switched to
 quarterly billing) shows its dates with a warning badge, **Not a billing
@@ -297,8 +308,9 @@ The period is automatically set based on the selected ZEV's billing interval.
 
 **How the period is chosen and kept consistent:**
 
-- **Default:** the most recent **completed** billing period (nothing older is
-  silently implied — you can move further back with **Prev**).
+- By default, openZEV shows the most recent **completed** billing period in Swiss time.
+  Selected periods stay fixed. If you are entering
+  a payment or editing a charge, the default waits until you close the form.
 - **New community:** with no completed period yet, the page opens on the
   community's **first aligned period** instead of an empty one.
 - **Deep links:** opening a link that carries a period (`?period_start=…&
@@ -322,8 +334,6 @@ contains the end of the previous one (September in a monthly community becomes
 July – September in a quarterly one, and back), and a period before the
 community's start falls back to the default. A failed refresh retains the loaded period rows with
 **Retry**.
-
-![Invoice period overview](screenshots/08-invoices.png)
 
 ### Period Overview Table
 
@@ -437,6 +447,30 @@ start with a protective apostrophe.
 Select **Retry** if invoice generation times out or the overview reports
 incomplete data. Once the refreshed overview has complete line data, you can
 export the period’s current invoices even if some replacements never arrived.
+
+### Export billed electricity costs as Excel
+
+Admins, managers and viewers can download **Electricity costs (XLSX)** under
+**Reports → Annual documents**. Use the selected year or choose **Custom period**
+for dates such as 1 July to 30 June. For the current billing period, use
+**Billing → Invoices**. Look under **More batch actions** if the button is hidden.
+The workbook covers the whole community regardless of filters.
+
+- **Billed electricity costs** includes sales, feed-in and one-off charges.
+  Do not bill amounts collected separately a second time. Match assignments
+  and current meter labels to your tenancy records. Review overlapping bills
+  and **Of which unallocated** before using totals. Several consumption meters,
+  a meter replaced during the billing period, gaps or conflicting assignments
+  leave the full amount together for manual matching. A separate production
+  meter does not: its revenue and fees are part of the consumption meter's row.
+- Filter **Periods** by billing dates. Only whole issued, uncancelled bills count.
+  A bill spanning two years is excluded from both annual totals. Choose a range
+  containing the entire bill to include it. Filters leave totals unchanged.
+- Check **Reconciliation** for excluded bills and credits. A CHF 15 credit reduces
+  the original CHF 100 bill to CHF 85 even if issued later. It appears in the
+  later period at zero. Credits change CHF only. Payments and refunds do not
+  change billed costs. Keep your closing copy to compare later corrections
+  and cancellations against it.
 
 ## Generating Invoices
 
@@ -555,6 +589,8 @@ Click the underlined invoice number in the **Participant** column to view the in
 Use **Copy** beside **Payment reference** to match a payment. It removes spaces
 and keeps leading zeros. In the PDF, the reference appears only on the QR slip.
 
+![Invoice detail page](screenshots/08b-invoice-detail.png)
+
 The detail page also offers the next invoice action: **Approve** for a draft,
 then **Send email** for an approved invoice. Only one workflow step is offered
 at a time, aligned to the right like the correction action; sent invoices keep **Mark Paid** in the payments card. While email
@@ -565,8 +601,6 @@ actions; opening the PDF remains available.
 
 If a stored PDF cannot be loaded, **Retry** loads it again without regenerating
 the invoice. Read-only users receive no instruction to generate a document.
-
-![Invoice detail page](screenshots/08b-invoice-detail.png)
 
 The page header names the invoice and, next to the recipient and the billing
 period, its current **status** as plain text: draft and **Partly paid** in dark
@@ -628,6 +662,9 @@ Approval locks an invoice and signals that it has been reviewed.
 You can switch views while a single approval finishes. You’ll see a confirmation
 or error only if you stay on the same invoice or period.
 
+The day of approval becomes the invoice date and starts the payment term, so send
+the invoice soon afterwards. The dates on a draft are provisional.
+
 **Approve all** shows how many invoices were approved and explains each
 blocked draft. You can still open a draft with incomplete payment details.
 Its PDF shows a warning in place of the QR slip.
@@ -667,26 +704,27 @@ For an invoice with an unrevoked link, managers and admins see a
 
 - **Printed since** shows when openZEV created the link.
 - **Last opened** shows the last recorded visit or **Never opened**.
-  openZEV records a visit at most once per hour when someone opens the
-  invoice details. Opening a chart or PDF alone does not count.
-- **Revoke link** disables this link even if the community later switches
-  participant access back on.
+  openZEV records at most one visit per hour, including when you open the
+  link yourself. Opening a chart or PDF alone does not count.
+- **Revoke link** disables the QR on every printed copy of this invoice,
+  even if the community later switches participant access back on.
 
 ### Revoking a link
 
 The link has no automatic expiry. Choose **Revoke link** if the invoice
 went to the wrong address, a copy went missing or the link appeared in a
-shared log. The QR on every copy that uses that link stops working.
-Other invoices keep their links. openZEV records the revocation in the
-audit log.
+shared log. Other invoices keep their links. openZEV records the revocation
+in the [audit log](14-admin-console.md#audit-logs). You can still download
+the stored PDF. Participants can still open their delivered copy in
+**My documents** after signing in.
 
 After [restoring a community](18-backups.md#what-else-to-know), check for
 links that were active when the backup was taken. Revoke any exposed links
 again.
 
-If the participant needs a replacement, generate the PDF again with
-participant access enabled. Check that it carries a new code before
-sending the new PDF.
+Resending the stored PDF sends the old code. If the participant should
+still have access, generate the PDF again with participant access enabled
+and send the new copy.
 
 ## Sending Invoices by Email
 
@@ -727,6 +765,8 @@ as paid** and books only what is still open.
 To record an amount or a payment date, choose **Record payment** from the row's
 **More** menu or from the invoice's **Payments** card:
 
+![Record payment dialog](screenshots/08h-record-payment-dialog.png)
+
 1. Enter the amount (it starts at the outstanding amount and can't exceed it),
    the date it was paid (not in the future) and, optionally, a note such as the
    bank reference.
@@ -735,8 +775,6 @@ To record an amount or a payment date, choose **Record payment** from the row's
 While a payment saves, payment actions are disabled in the table or card you used,
 even if you close the dialog. After saving, invoice detail shows the updated payments,
 balance and status.
-
-![Record payment dialog](screenshots/08h-record-payment-dialog.png)
 
 A payment short of the total leaves the invoice **Partly paid**: its status
 label says so, and the payment step in the period table shows it as under way.
@@ -756,6 +794,98 @@ removed.
 Invoices that were marked paid before payments were recorded have one payment
 for their total, dated when they were marked paid.
 
+## Importing payments from the bank
+
+Instead of recording each payment by hand, import the file your bank provides
+under **Billing → Payments received**. openZEV books matching CHF payments
+on sent invoices. Possible duplicates wait for you to check them.
+
+> **Before importing**, check who has access to this community. Even read-only
+> users can see payer names and messages. A private or shared account can
+> include unrelated payments, especially when the reference is missing.
+
+### Before your first import
+
+If you already recorded payments by hand, start with files covering the period
+after your last manual entry. Earlier payments may need individual review.
+
+- **A reference for automatic matching.** With a QR-IBAN it is always there. With an
+  ordinary IBAN, switch on **Add a payment reference to new invoices** in the
+  [billing settings](02-zev-setup.md#payment-recipient).
+- **The file.** In your e-banking, download the detailed notification of
+  incoming payments as **camt.054** (XML, version 04 or 08, up to 8 MB per file). Some banks deliver
+  it only after you have ordered it for the account. Choose the variant with
+  single payments, not just the total of a batch. PostFinance calls it
+  *Detailavisierung*, Raiffeisen *Sammelbuchungsauflösung*. An account statement
+  (**camt.053**) cannot be imported. Unpack a ZIP file first.
+
+### Import a file
+
+1. Click **Import bank file** and choose one or more files.
+2. Check how many payments were booked. The open count includes all payments
+   still waiting for a decision in this community after the last file.
+
+![Payments that need a decision](screenshots/08n-bank-payments.png)
+
+openZEV skips known payments and checks earlier unresolved references again.
+If the import stops partway through, you can import the same file again.
+openZEV does not keep the file.
+
+Use the account on your invoices. Skipped entries include pending payments,
+ordinary debits and payments for other communities.
+
+> **Important:** Many banks list only payments made with the payment slip. If
+> someone types in your account number and leaves out the reference, the payment
+> may appear on the account statement alone. Compare with the statement and
+> [record such a payment by hand](#recording-payments).
+
+### What happens to a payment
+
+| Payment | Result |
+|---|---|
+| Matches the open amount | The invoice becomes `Paid` |
+| Less than the open amount | The invoice is **Partly paid** |
+| More than the open amount | The invoice becomes `Paid`, the rest stays under **To review** |
+| Missing reference or a reference for a different account | **To review** |
+| Possible duplicate, including an equal payment entered by hand | Check the statement. Close a duplicate or assign a separate payment. |
+| Invoice already paid, cancelled or not sent yet | **To review** |
+| Not in CHF | **To review**. Record the credited amount on the invoice by hand. |
+| Taken back by the bank | A matching payment is removed and the invoice reopens. Check unresolved reversals against the bank statement and any refunds. |
+
+### Deciding on open payments
+
+Each payment under **To review** says what needs checking. If the bank
+supplied only a total, mixed currencies in a batch or details that do not add up,
+you can close the entry
+but cannot assign it. Import the detailed file to see the individual payments,
+even after closing the total. If the bank later links two entries you have
+already booked, check both invoices and the statement. Remove the duplicate
+booking before importing again. If the bank reports conflicting amounts,
+currencies or references for the same payment, openZEV refuses the whole file.
+Ask your bank for a corrected file.
+
+- **Assign** books it on an invoice. The list puts invoices named in the
+  payment message first, followed by those with a matching balance.
+  Lower the amount if one payment covers several invoices, then assign the rest.
+  **Assign** appears on the bank's booking date. If the balance changes while
+  the dialog is open, close it and check the bookings before trying again.
+- **Close without an invoice** is for money that has nothing to do with an
+  invoice. **Close remainder** keeps existing bookings. Both actions permanently
+  delete the payer's name and message.
+
+If you remove a booked payment from an invoice, it returns to this list. It is not
+booked again automatically.
+
+If several communities share a bank account, import the file in each of them. The
+result names the other communities for which it contains payments, if you manage
+them. A payment without a reference can appear in several communities.
+Each shows the balance left after all bookings. **Assign** disappears when
+nothing is left. See [moving communities on a shared account](17-zev-transfer.md#bank-payments-on-a-shared-account).
+
+By default, the payer's name and message are deleted after 730 days, or earlier when a
+participant's personal data is removed. Avoid personal information in closing
+notes and file names, which stay in the history.
+
 ## Correcting a paid invoice with a credit note
 
 A paid invoice (or a sent one that has received payments) is not cancelled or
@@ -771,11 +901,11 @@ and click **Correct invoice** in the **Credit notes** card, then choose:
   received and not yet credited) and leaves the invoice as it is. Use it for a
   reduction that applies to the whole invoice.
 
+![Correct invoice dialog](screenshots/08i-correct-invoice-dialog.png)
+
 Partial credits allocate VAT across the whole invoice. A pass-through-only
 invoice yields a credit with no VAT. To correct particular charges on a mixed
 invoice, reverse it, correct the billing inputs and generate a replacement.
-
-![Correct invoice dialog](screenshots/08i-correct-invoice-dialog.png)
 
 Enter a **reason**; it is printed on the credit note. Credit notes have their
 own numbers (prefix **CN** by default, changeable in the community settings
@@ -825,13 +955,13 @@ records no payment.
 - **Cancelling releases credit.** Cancelling an invoice, or reversing it, frees
   the credit it used so the next invoice can use it. The cancelled invoice keeps
   showing what it said.
-- **Reversing an invoice that used credit** credits only the cash the
-  participant paid and releases the credit that was applied, so they get back
-  exactly what they paid and used. An invoice settled **by credit alone** can be
-  reversed too: it is cancelled and its credit released, but no credit note is
-  issued because no cash was paid.
-- **Partial credits are limited to cash.** An invoice settled by credit alone
-  can't be credited in part. Reverse it and generate it again instead.
+- **Reversing an invoice that used credit** credits the payments received
+  minus any earlier partial credits. The applied credit becomes available
+  again. Reversing an invoice settled **by credit alone** releases that
+  credit without issuing a new credit note.
+- **Partial credits** cannot exceed the payments received minus any earlier
+  partial credits. If the invoice was settled by credit alone, reverse it
+  and generate it again instead.
 
 ### Refunding a credit note
 
@@ -867,7 +997,9 @@ Deletion is permanent; the invoice is removed from the database.
 ## Reports: Annual Report, Statements and Tax Overviews
 
 Open **Reports** (`/reports`) and select a year at the top of the page. The
-default is the last completed year.
+default is the last completed Swiss calendar year. A year you select stays selected.
+
+![Reports page](screenshots/23-reports.png)
 
 **Admins, managers and viewers** see the selected ZEV's annual report first:
 
@@ -924,14 +1056,16 @@ point and exclude electricity used directly behind the meter.
 
 Below the report, under **Annual documents**:
 
-- **Tax Overview** — download the ZEV's yearly tax overview for producers as a
-  PDF.
+- **Tax Overview** — download a fresh PDF for the year. It shows local sales,
+  purchases and grid exports without a tariff in kWh at CHF 0.00. These
+  quantities alone do not qualify a producer for delivery to **My documents**.
+  Reissue the overview to deliver a corrected copy.
+- **Billed electricity costs** — download the [Excel workbook](#export-billed-electricity-costs-as-excel)
+  for a year or a custom period.
 - **Annual Statement** — prepare a ZIP of the selected ZEV's annual statements
-  for all participants. Download it when ready. You can return after
-  reloading; links expire after 24 hours. Partial exports include an
+  for all participants. Download it when ready. After a reload, select the
+  same year to resume checking the ZIP. Links expire after 24 hours. Partial exports include an
   `omitted.txt` listing statements that could not be generated.
-
-![Reports page](screenshots/23-reports.png)
 
 **Participants:** Open **Annual statement** (`/me/statement`) to read the annual
 statement your community **issued** to you, or select the **Tax Overview** tab for
@@ -940,11 +1074,18 @@ to save the document. **Open in new tab** shows the same PDF. The year list offe
 only appears if you have one (it is for producers). If your community has not
 issued anything yet, the page says so; it appears here and under **My documents**
 as soon as it does. Select **Retry** if loading fails.
-Issuing a statement again replaces the earlier one on this page (the earlier one
-stays under **My documents**, marked **Superseded**). The tax overview shows
-producers' net local-energy revenue and feed-in compensation. The statement and the
-tax overview count the same invoices as the annual report: those that have been
-approved and not cancelled, whether or not they are paid yet.
+When your operator reissues either document, the earlier PDF stays under
+**My documents**, marked **Superseded**.
+
+The tax overview shows producers' net local-energy revenue and feed-in
+compensation from approved, uncancelled invoices, paid or unpaid. Charges at
+negative export rates reduce monthly and annual proceeds. If an add-on covers
+100 of 150 exported kWh, the tariff rows show 150 and 100 kWh. Total exports
+stay at 150 kWh. Each row's average price uses the amounts rounded on the invoices.
+
+The overview uses stored export totals. Early invoices can include local sales
+in this figure. A missing export total on import counts as zero, even if the
+tariff rows show quantities.
 
 New invoices keep local sales and purchases apart in the tax overview even at a
 zero or negative rate. At a negative rate the producer pays the buyer.

@@ -8,5 +8,11 @@ h3 {
 }
 
 .muted {
-  color: var(--muted);
+  color: var(--text-muted);
+}
+
+/* Secondary text on the canvas needs more contrast than text on white sheets. */
+.page-header-text > p.muted,
+.content-main > .page-stack > .muted {
+  color: var(--text-body);
 }

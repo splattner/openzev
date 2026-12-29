@@ -10,6 +10,7 @@ from django.utils import timezone
 from rest_framework import mixins, viewsets, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.generics import get_object_or_404
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from django.http import FileResponse, Http404, HttpResponse
@@ -36,7 +37,7 @@ from .engine import (
     DynamicTariffError, InvoiceNotReplaceableError, InvoiceParticipantUnavailable, generate_invoice,
     preflight_invoice_generation,
 )
-from .pdf import InvoicePdfSupersededError, save_invoice_pdf
+from .pdf import InvoicePdfSupersededError, pdf_status_guard, save_invoice_pdf
 from .replacement import replace_invoice
 from .tasks import (
     generate_credit_pdf_task,
@@ -49,6 +50,7 @@ from .period_overview import compute_period_overview
 from .workflow import (
     EMAIL_RETRY_STATUSES,
     EMAILABLE_STATUSES,
+    InvoiceApprovalError,
     InvoicePaymentError,
     InvoiceWorkflowError,
     approve_invoice,
@@ -58,6 +60,7 @@ from .workflow import (
     delete_payment,
     mark_invoice_paid,
     mark_invoice_sent,
+    market_evidence,
     record_payment,
     refund_credit,
 )
@@ -207,7 +210,9 @@ class InvoiceViewSet(
         return super().get_serializer_class()
 
     def get_queryset(self):
-        queryset = Invoice.objects.select_related("participant__party", "zev")
+        queryset = Invoice.objects.select_related("participant__party", "zev").annotate(
+            has_market_evidence=market_evidence(),
+        )
         # Skip unused relations on lists. Schema generation may omit action.
         if getattr(self, "action", None) != "list":
             queryset = queryset.prefetch_related(
@@ -592,10 +597,7 @@ class InvoiceViewSet(
         denial = _deny_if_zev_disabled(request, invoice, action_type="invoice.generate_pdf", denied_verb="PDF generation")
         if denial is not None:
             return denial
-        pdf_state = {
-            "updated_at": invoice.updated_at, "pdf_file": invoice.pdf_file.name,
-            "status": invoice.status,
-        }
+        pdf_state = pdf_status_guard(invoice)
         try:
             save_invoice_pdf(invoice)
         except InvoicePdfSupersededError:
@@ -610,7 +612,7 @@ class InvoiceViewSet(
             )
         except Exception as exc:
             logger.exception(Event.PDF_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
-            Invoice.objects.filter(pk=invoice.pk, **pdf_state).update(pdf_status=InvoicePdfStatus.FAILED)
+            Invoice.objects.filter(pdf_state).update(pdf_status=InvoicePdfStatus.FAILED)
             _record_invoice_event(
                 request=request,
                 action_type="invoice.generate_pdf",
@@ -665,23 +667,30 @@ class InvoiceViewSet(
         )
         return Response({"detail": f"Email queued for {recipient}."})
 
+    def _revocation_target(self, pk):
+        """Check write scope without loading the invoice's detail collections."""
+        invoices = self.scope_queryset(Invoice.objects.only("id", "zev_id", "participant_id"))
+        invoice = get_object_or_404(self.filter_queryset(invoices), pk=pk)
+        self.check_object_permissions(self.request, invoice)
+        return invoice
+
     @action(detail=True, methods=["post"], url_path="revoke-access",
             permission_classes=[IsAuthenticated, HasZevAccess])
+    @transaction.atomic
     def revoke_access(self, request, pk=None):
-        """Revoke only this invoice's printed QR link.
-
-        The link never expires. Rendering the PDF again issues a new token
-        without restoring access through earlier copies.
-        """
-        invoice = self.get_object()
-        token = invoice.access_tokens.filter(revoked_at__isnull=True).first()
-        if token is None:
+        """Disable the participant QR on every printed copy of this invoice."""
+        invoice = self._revocation_target(pk)
+        prefix = access_tokens.revoke_active_for_invoice(invoice)
+        # Recheck write scope after waiting. A refusal rolls back the update.
+        access.refresh_write_access(request.user)
+        if prefix is None:
+            self._revocation_target(pk)
             return Response(
                 {"error": "This invoice has no active access link."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        access_tokens.revoke(token)
+        invoice = self.get_object()
         _record_invoice_event(
             request=request,
             action_type="invoice_link.revoked",
@@ -690,11 +699,8 @@ class InvoiceViewSet(
                 f"{_invoice_target_display(invoice)}."
             ),
             invoice=invoice,
-            # The prefix identifies the row without being usable on its own —
-            # resolving still needs the secret. Recording it lets an operator
-            # tie this event to the `invoice_link.viewed` events that came
-            # before it.
-            metadata={"token_prefix": token.prefix},
+            # Correlate visits without recording the secret.
+            metadata={"token_prefix": prefix},
         )
         return Response(self.get_serializer(invoice).data)
 
@@ -725,7 +731,7 @@ class InvoiceViewSet(
                 status=AuditEventStatus.DENIED,
                 invoice=invoice,
             )
-            details = exc.details if isinstance(exc, InvoicePaymentError) else {}
+            details = exc.details if isinstance(exc, InvoiceApprovalError) else {}
             return Response({"error": exc.user_message, **details}, status=status.HTTP_400_BAD_REQUEST)
         _record_invoice_event(
             request=request,
@@ -1062,7 +1068,7 @@ class InvoiceViewSet(
         for draft in drafts:
             try:
                 approve_invoice(draft)
-            except InvoicePaymentError as exc:
+            except InvoiceApprovalError as exc:
                 blocked.append({"invoice_number": draft.invoice_number, "reason": exc.user_message, **exc.details})
                 continue
             except (Invoice.DoesNotExist, InvoiceWorkflowError):

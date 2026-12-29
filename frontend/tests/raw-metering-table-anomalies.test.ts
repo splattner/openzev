@@ -126,6 +126,13 @@ describe('buildHourTable', () => {
     resolution = '15min',
   ): RawMeteringReading => ({ timestamp, direction, energy_kwh, resolution, import_source: 'csv', condition: '' })
 
+  it('shows a distinct column for each half-hour without adding quarter-hour gaps', () => {
+    const readings = ['00', '30'].map(m => at(`2026-01-15T11:${m}:00Z`, 2, 'in', '30min'))
+    const table = buildHourTable(readings, 'in')
+    expect(table.slots).toEqual([0, 30])
+    expect(table.rows[12].total).toBe(4)
+  })
+
   it('has one value column for an hourly day', () => {
     const table = buildHourTable([at('2026-01-15T11:00:00Z', 1, 'in', 'hourly'), at('2026-01-15T12:00:00Z', 2, 'in', 'hourly')], 'in')
     expect(table.slots).toEqual([0])

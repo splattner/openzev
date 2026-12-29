@@ -117,7 +117,20 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 18`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}`.
+`FORMAT_VERSION = 19`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}`.
+
+Version 19 adds `bank_transactions.json`, the `bank_transactions` count and
+`bank_transaction_id` on invoice payments. Older importers would discard
+the links and allow the same credit to be spent again.
+
+Require unique nonempty transaction IDs and 64-character lowercase hexadecimal
+keys. Each `bank_file` payment must name a local CHF credit and allocate a
+positive amount. Other payments and older archives cannot have a bank link.
+Keep `created_at`, `has_transaction_id`, entry and detail pairs, `covered_entries`,
+local references, opaque foreign exclusions and two-decimal shared and local
+spending totals. Omit `purged_shares` because transfer assigns new UUIDs.
+Check the local sum and [shared balances](2026-12-bank-reconciliation-camt054.md#9-personal-data-transfer-purge-and-backup)
+under lock.
 
 Version 18 adds `grid_price_cap_percent` to `TARIFF_FIELDS`. Older tariffs have no cap.
 
@@ -300,10 +313,14 @@ openzev-export-<community>-<date>.zip
                            "periods": [{"id", <TARIFF_PERIOD_FIELDS>}]}]
   invoices.json          [{"id", "participant_id", <INVOICE_FIELDS>,
                            "items": [{"id", <INVOICE_ITEM_FIELDS>}],
-                           "payments": [{<PAYMENT_FIELDS>}],
+                           "payments": [{"bank_transaction_id" (format 19), <PAYMENT_FIELDS>}],
                            "credits": [{<CREDIT_FIELDS>}],
                            "dynamic_evidence": [{"dynamic_source": {<DYNAMIC_SOURCE_FIELDS>},
                              "tariff_id_snapshot", "evidence_from", "evidence_to"}]}]
+  bank_transactions.json {"transactions": [{"id", <BANK_TRANSACTION_FIELDS>}],
+                          "itemised_entries": [[entry_key, detail_key], ...],
+                          "covered_entries": [entry_key, ...],
+                          "references": [[dedupe_key, reference], ...]}   (format 19, with invoices)
   readings/<meter>.csv   one file per meter
   quarantine/<meter>.csv   one file per meter with held observations (format 9+)
   invoices/pdf/<invoice_number>.pdf   one file per invoice that has a rendered PDF
@@ -331,6 +348,8 @@ optional on import, so an archive written before they existed still imports
 `local_sale_feed_in_chf` (the annual report's producer uplift, `2026-09-annual-zev-report.md`):
 additive, with model defaults, so an older archive imports with zero sales and an unknown
 benchmark, and no format-version bump is needed.
+`INVOICE_FIELDS` carries the printed `invoice_date`, optional with no format-version bump: an older
+archive gets `due_date` − `payment_term_days`, or the import day without a due date.
 `INVOICE_FIELDS` carries `approved_at`, and each invoice nests its `payments`
 (`PAYMENT_FIELDS = ("amount_chf", "paid_on", "note", "source")`; `created_by` is an
 account and does not travel) — #388, SPEC payments-and-credits. Both are optional,
@@ -364,6 +383,9 @@ transferred ZEV keeps its freshness guards and a restored VNB delivery
 selects exactly as it would have before the transfer. `QUARANTINE_CSV_COLUMNS`
 is the same layout for `quarantine/` members. Rows from older archives omit
 the trailing provenance columns and import with documented defaults.
+Archive values already represent interval kWh. Restore them directly with
+their stored resolution, including `30min`, without a wizard confirmation
+or any power conversion.
 
 `METERING_POINT_FIELDS` includes `has_behind_meter_generation`
 (SPEC-2026-behind-the-meter-generation §5.7), an additive boolean field with
@@ -605,18 +627,17 @@ The route/history policy is described in `2026-03-community-and-access.md` §9.2
 
 ### `frontend/src/features/zev/ZevExportModal.tsx`
 
-- Opened from `/zev-settings/export` (Settings → Export / transfer). The dialog remains mounted at the settings-hub level.
-- Export button opens `TransferSectionPicker` bound to `selected`
-  (`useState<TransferSectionName[]>(INITIAL_SELECTION)`). The modal stays
-  mounted while closed, so `selected` is reset back to the structure-only
-  default on every open (a `useEffect` keyed on `isOpen`).
-- `INITIAL_SELECTION = ['zev', 'participants', 'metering_points', 'tariffs']` —
-  **structure-only by default**; readings, invoices and invoice PDFs are the
-  bulk of a zip (and readings alone can stream for minutes), so opting into
-  data sections is deliberate (`DATA_SECTIONS = ['readings', 'invoices',
-  'invoice_pdfs']`). All boxes still selectable via `toggleSection` (which
-  pulls prerequisites in and drops dependents, `frontend/src/features/zev/
-  transferSections.ts`) — ticking `invoice_pdfs` pulls `invoices` in with it.
+- The settings page keeps the dialog mounted. Opening it from
+  `/zev-settings/export` resets `selected` to `INITIAL_SELECTION` and enables
+  `queryKeys.zev.transferSections()`. Without query data, `TransferSectionPicker`
+  uses `DEFAULT_SECTIONS`, even after a failed request. Loading the server list
+  preserves the selection.
+- To keep archives small, only `zev`, `participants`, `metering_points`,
+  `tariffs` and `charges` start selected. The user opts into `readings`,
+  `supplementary_data`, `invoices`, `invoice_pdfs` and `delivered_documents`.
+- `toggleSection` adds prerequisites and removes dependents. Selecting
+  `supplementary_data` shows `zevTransfer.supplementaryNote`. Clearing either
+  `metering_points` or `participants` clears and disables `supplementary_data`.
 - `exportZevArchive(zevId, selected)` → blob download
   `t('zevTransfer.exportSuccess')` toast; 400 bodies arrive as blobs and are
   read with `readBlobError`.
@@ -675,7 +696,9 @@ tariff periods round-trip; invoice items travel (PDFs only when `invoice_pdfs`
 is explicitly selected — see `test_transfer_invoice_pdfs.py`); payments and
 `approved_at` round-trip (`test_payments_and_approval_round_trip`) and an archive
 from before them settles its paid invoices
-(`test_an_archive_from_before_payments_settles_its_paid_invoices`); the counter is
+(`test_an_archive_from_before_payments_settles_its_paid_invoices`); an archive without
+`invoice_date` counts back from the due date
+(`test_an_archive_without_invoice_dates_counts_back_from_the_due_date`); the counter is
 pushed past imported numbering; readings are recorded as an import log;
 importing twice collides on meter ids; a structure-only archive can be imported
 twice; a subset can be imported from a full archive;
@@ -799,8 +822,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests` checks that exports use version 18, that imports support
-versions 1 through 18, and that `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that exports use version 19, that imports support
+versions 1 through 19, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not
@@ -835,6 +858,8 @@ files behind. `as_format_version(raw, 10)` drops the section from the manifest.
 
 - Build and type checks: `npm run build`
 - Unit tests: `npm run test:unit`
+- `frontend/tests/zev-export-supplementary.test.ts` covers supplementary data
+  opt-in and its notice, a server list without it and fallback rules on error.
 
 ### Acceptance criteria
 

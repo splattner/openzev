@@ -21,7 +21,9 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from inbox.models import DeliveredDocument
-from invoices.models import Charge, Credit, CreditApplication, Invoice, InvoiceItem, InvoiceStatus, Payment
+from invoices.models import (
+    BankTransaction, Charge, Credit, CreditApplication, Invoice, InvoiceItem, InvoiceStatus, ItemisedBankEntry, Payment,
+)
 from metering.models import ImportLog, MeterReading, QuarantinedReading, ReadingResolution, SupplementarySource
 from metering.importers.sdatch_importer import import_sdatch
 from testing.sdat import build_block, build_e66
@@ -134,8 +136,22 @@ def build_populated_zev(owner, *, name="Transfer ZEV", meter_prefix="TR"):
         description="Solar energy", quantity_kwh=Decimal("100.0000"), is_local_sale=False,
         unit_price_chf=Decimal("0.42000"), total_chf=Decimal("42.00"),
     )
-    Invoice.objects.filter(pk=invoice.pk).update(approved_at=datetime(2026, 2, 2, 8, 0, tzinfo=timezone.utc))
+    # Generated on 1 February and approved a day later, when approval did not set the dates yet.
+    Invoice.objects.filter(pk=invoice.pk).update(
+        approved_at=datetime(2026, 2, 2, 8, 0, tzinfo=timezone.utc),
+        invoice_date=date(2026, 2, 1), due_date=date(2026, 3, 3),
+    )
     Payment.objects.create(invoice=invoice, amount_chf=Decimal("20.00"), paid_on=date(2026, 2, 20), note="Teilzahlung")
+    ItemisedBankEntry.objects.create(zev=zev, entry_key="b" * 64, detail_key="a" * 64)
+    bank_transaction = BankTransaction.objects.create(
+        zev=zev, dedupe_key="a" * 64, account="CH9300762011623852957", amount=Decimal("7.00"), currency="CHF",
+        booked_on=date(2026, 3, 2), reference="RF18539007547034", debtor_name="Alice Muster", remittance="Strom",
+        status=BankTransaction.Status.OPEN, reason=BankTransaction.Reason.OVERPAID,
+    )
+    Payment.objects.create(
+        invoice=invoice, amount_chf=Decimal("5.00"), paid_on=date(2026, 3, 2), source=Payment.Source.BANK_FILE,
+        bank_transaction=bank_transaction,
+    )
     Credit.objects.create(
         zev=zev, participant=alice, source_invoice=invoice, credit_number="CN-00001", kind="adjustment",
         reason="Overcharged", amount_chf=Decimal("5.40"), vat_mode="registered",
@@ -225,6 +241,19 @@ def as_format_version(raw, version, *, replace=None):
         manifest["sections"] = [name for name in manifest["sections"] if name != "delivered_documents"]
         manifest["counts"].pop("delivered_documents", None)
         drop = (*drop, "delivered_documents.json")
+    if version < 19:
+        # Older exports never contained a bank source or a bank link.
+        if "invoices.json" in names:
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                invoices = json.loads(archive.read("invoices.json"))
+            for invoice in invoices:
+                for payment in invoice.get("payments", []):
+                    payment.pop("bank_transaction_id", None)
+                    if payment["source"] == Payment.Source.BANK_FILE:
+                        payment["source"] = Payment.Source.MANUAL
+            members["invoices.json"] = invoices
+        manifest["counts"].pop("bank_transactions", None)
+        drop = (*drop, "bank_transactions.json")
     members.update(replace or {})
     return rewrite_archive(raw, replace=members, drop=drop)
 
@@ -312,7 +341,7 @@ class ArchiveShapeTests(TestCase):
         )
         with zipfile.ZipFile(io.BytesIO(export_to_bytes(self.zev))) as archive:
             names = archive.namelist()
-        self.assertTrue(all(name.startswith(("readings/", "manifest", "zev.", "participants", "parties", "party_roles", "buildings", "metering", "tariffs", "charges", "invoices", "delivered_documents")) for name in names))
+        self.assertTrue(all(name.startswith(("readings/", "manifest", "zev.", "participants", "parties", "party_roles", "buildings", "metering", "tariffs", "charges", "invoices", "bank_transactions", "delivered_documents")) for name in names))
         self.assertNotIn("../../etc/passwd.csv", names)
         self.assertTrue(any(name.startswith("readings/.._.._etc_passwd-") for name in names))
 
@@ -532,6 +561,13 @@ class RoundTripTests(TestCase):
         self.assertEqual([r.energy_kwh for r in readings], [Decimal("1.2500"), Decimal("2.5000")])
         self.assertEqual({r.resolution for r in readings}, {ReadingResolution.HOURLY})
 
+    def test_half_hour_archive_restores_kwh_without_power_conversion(self):
+        MeterReading.objects.filter(metering_point__zev=self.source).update(resolution=ReadingResolution.HALF_HOUR)
+        result = self._import()
+        readings = MeterReading.objects.filter(metering_point__zev_id=result["zev_id"]).order_by("energy_kwh")
+        self.assertEqual(list(readings.values_list("energy_kwh", flat=True)), [Decimal("1.25"), Decimal("2.5"), Decimal("4")])
+        self.assertEqual({r.resolution for r in readings}, {ReadingResolution.HALF_HOUR})
+
     def test_tariff_periods_round_trip_with_their_time_bands(self):
         result = self._import()
         period = TariffPeriod.objects.get(tariff__zev_id=result["zev_id"])
@@ -559,11 +595,206 @@ class RoundTripTests(TestCase):
         result = self._import()
         invoice = Invoice.objects.get(zev_id=result["zev_id"])
         self.assertEqual(invoice.approved_at, datetime(2026, 2, 2, 8, 0, tzinfo=timezone.utc))
-        payment = invoice.payments.get()
+        self.assertEqual((invoice.invoice_date, invoice.due_date), (date(2026, 2, 1), date(2026, 3, 3)))
+        payment = invoice.payments.get(source=Payment.Source.MANUAL)
         self.assertEqual(
-            (payment.amount_chf, payment.paid_on, payment.note, payment.source),
-            (Decimal("20.00"), date(2026, 2, 20), "Teilzahlung", Payment.Source.MANUAL),
+            (payment.amount_chf, payment.paid_on, payment.note), (Decimal("20.00"), date(2026, 2, 20), "Teilzahlung"),
         )
+
+    def test_bank_transactions_round_trip_with_the_payments_booked_from_them(self):
+        """Without the row, a bank file imported again on the new instance would book the money twice."""
+        result = self._import()
+        row = BankTransaction.objects.get(zev_id=result["zev_id"])
+        self.assertEqual(
+            (row.dedupe_key, row.amount, row.status, row.reason, row.debtor_name),
+            ("a" * 64, Decimal("7.00"), "open", "overpaid", "Alice Muster"),
+        )
+        self.assertEqual(ItemisedBankEntry.objects.get(zev_id=result["zev_id"]).entry_key, "b" * 64)
+        self.assertEqual(row.remaining(), Decimal("2.00"))
+        self.assertEqual(row.payments.get().source, Payment.Source.BANK_FILE)
+        self.assertEqual(result["counts"]["bank_transactions"], 1)
+
+    def test_bank_entries_and_foreign_exclusions_survive_transfer(self):
+        self.source.bank_payment_references.create(dedupe_key="d" * 64)
+        zev = Zev.objects.get(pk=self._import()["zev_id"])
+        self.assertEqual(zev.itemised_bank_entries.get().detail_key, "a" * 64)
+        self.assertEqual(zev.bank_payment_references.get().dedupe_key, "d" * 64)
+
+    def test_a_spent_total_blocks_its_detail_even_when_the_communities_move_separately(self):
+        self.source.bank_transactions.get().payments.all().delete()
+        other = build_populated_zev(self.owner, name="Other", meter_prefix="OTHER")
+        other.bank_transactions.update(dedupe_key="b" * 64)
+        peer_raw = export_to_bytes(other)
+        raw = export_and_clear(self.source)
+        export_and_clear(other)
+        detail = BankTransaction.objects.get(zev_id=self._import(raw)["zev_id"])
+        self.assertEqual(detail.remaining(), 0)
+        total = BankTransaction.objects.get(zev_id=self._import(peer_raw)["zev_id"])
+        self.assertEqual(total.remaining(), Decimal("2.00"))
+        self.assertEqual(detail.remaining(), 0)
+        total.payments.all().delete()
+        self.assertEqual(detail.remaining(), Decimal("7.00"))
+        self.assertEqual(total.remaining(), 0)
+
+    def test_shared_spending_is_written_in_cents_even_on_sqlite(self):
+        self.source.bank_transactions.get().payments.update(amount_chf=Decimal("5.10"))
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            row, = json.loads(archive.read("bank_transactions.json"))["transactions"]
+        self.assertEqual((row["transferred_total_chf"], row["transferred_local_chf"]), ("5.10", "5.10"))
+        imported = BankTransaction.objects.get(zev_id=self._import(raw)["zev_id"])
+        self.assertEqual(imported.remaining(), Decimal("1.90"))
+
+    def test_copying_invoices_alongside_the_live_bank_bookings_is_refused(self):
+        raw = export_to_bytes(self.source, sections=["participants", "invoices"])
+        with self.assertRaises(ImportFailed) as caught:
+            self._import(raw)
+        self.assertIn("Conflicting spending", str(caught.exception.errors))
+        self.assertEqual(BankTransaction.objects.get().zev, self.source)
+
+    def test_an_old_archive_cannot_spend_a_credit_now_used_in_another_community(self):
+        raw = export_and_clear(self.source)
+        other = build_populated_zev(self.owner, name="Other", meter_prefix="OTHER")
+        with self.assertRaises(ImportFailed) as caught:
+            self._import(raw)
+        self.assertIn("Conflicting spending", str(caught.exception.errors))
+        self.assertEqual(BankTransaction.objects.get().zev, other)
+
+    def test_an_archive_cannot_reintroduce_a_spent_batch_detail_or_reversed_credit(self):
+        raw = export_and_clear(self.source)
+        other = build_populated_zev(self.owner, name="Other", meter_prefix="OTHER")
+        other.bank_transactions.update(dedupe_key="b" * 64)
+        with self.assertRaises(ImportFailed):
+            self._import(raw)
+        other.bank_transactions.get().payments.all().delete()
+        other.bank_transactions.update(dedupe_key="a" * 64, status=BankTransaction.Status.REVERSED)
+        with self.assertRaises(ImportFailed):
+            self._import(raw)
+
+    def test_a_transfer_keeps_the_original_payer_retention_date(self):
+        imported_at = datetime(2024, 1, 8, 12, tzinfo=timezone.utc)
+        self.source.bank_transactions.update(created_at=imported_at)
+        result = self._import()
+        self.assertEqual(BankTransaction.objects.get(zev_id=result["zev_id"]).created_at, imported_at)
+
+    def test_a_transfer_keeps_spending_outside_the_transferred_community_reserved(self):
+        other = build_populated_zev(self.owner, name="Other", meter_prefix="OTHER")
+        other.bank_transactions.get().payments.update(amount_chf=Decimal("1.25"))
+        # Both snapshots come from the same account before either community moves.
+        other_raw = export_to_bytes(other)
+        raw = export_and_clear(self.source)
+        export_and_clear(other)
+        result = self._import(raw)
+        row = BankTransaction.objects.get(zev_id=result["zev_id"])
+        self.assertEqual(row.remaining(), Decimal("0.75"))
+        self.assertEqual(row.payments.count(), 1)
+        second = self._import(other_raw)
+        peer = BankTransaction.objects.get(zev_id=second["zev_id"])
+        self.assertEqual((peer.remaining(), row.remaining()), (Decimal("0.75"), Decimal("0.75")))
+        # The live payment now replaces the reservation. Correcting it releases its amount.
+        peer.payments.all().delete()
+        self.assertEqual(row.remaining(), Decimal("2.00"))
+
+    def test_a_reversal_in_another_community_still_blocks_the_credit_after_a_move(self):
+        other = create_managed_zev(name="Other", owner=self.owner)
+        BankTransaction.objects.create(
+            zev=other, dedupe_key="a" * 64, amount="7.00", currency="CHF", booked_on=date(2026, 3, 2),
+            status=BankTransaction.Status.REVERSED,
+        )
+        raw = export_and_clear(self.source)
+        other.delete()
+        result = self._import(raw)
+        self.assertEqual(BankTransaction.objects.get(zev_id=result["zev_id"]).remaining(), 0)
+
+    def test_bank_transaction_ids_are_required_and_unique(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            data = json.loads(archive.read("bank_transactions.json"))
+        row, = data["transactions"]
+        for records in ([{**row, "id": None}], [row, {**row, "dedupe_key": "c" * 64}]):
+            with self.subTest(records=len(records)), self.assertRaises(ImportFailed) as failure:
+                self._import(rewrite_archive(raw, replace={"bank_transactions.json": {**data, "transactions": records}}))
+            self.assertIn("Missing or duplicate bank transaction id", str(failure.exception.errors))
+            self.assertFalse(BankTransaction.objects.exists())
+
+    def test_unknown_or_missing_payment_links_reject_the_whole_transfer(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            invoices = json.loads(archive.read("invoices.json"))
+        bank = next(row for row in invoices[0]["payments"] if row["source"] == "bank_file")
+        for source_id in ("unknown", None):
+            bank["bank_transaction_id"] = source_id
+            with self.subTest(source_id=source_id), self.assertRaises(ImportFailed) as failure:
+                self._import(rewrite_archive(raw, replace={"invoices.json": invoices}))
+            self.assertIn("bank_transaction_id", str(failure.exception.errors))
+            self.assertFalse(BankTransaction.objects.exists())
+
+    def test_bank_allocations_must_be_positive_even_when_the_net_total_matches(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            invoices = json.loads(archive.read("invoices.json"))
+        payments = invoices[0]["payments"]
+        bank = next(row for row in payments if row["source"] == "bank_file")
+        bank["amount_chf"] = "6.00"
+        payments.append({**bank, "amount_chf": "-1.00"})
+        with self.assertRaises(ImportFailed) as failure:
+            self._import(rewrite_archive(raw, replace={"invoices.json": invoices}))
+        self.assertIn("positive allocation", str(failure.exception.errors))
+        self.assertFalse(BankTransaction.objects.exists())
+
+    def test_only_a_chf_credit_can_fund_a_transferred_payment(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            data = json.loads(archive.read("bank_transactions.json"))
+        row, = data["transactions"]
+        for change in ({"currency": "EUR"}, {"is_entry_total": True}, {"is_reversal": True}):
+            replacement = {**data, "transactions": [{**row, **change}]}
+            with self.subTest(change=change), self.assertRaises(ImportFailed):
+                self._import(rewrite_archive(raw, replace={"bank_transactions.json": replacement}))
+            self.assertFalse(BankTransaction.objects.exists())
+
+    def test_a_missing_booking_cannot_free_a_shared_balance(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            invoices = json.loads(archive.read("invoices.json"))
+        invoices[0]["payments"] = []
+        with self.assertRaises(ImportFailed) as failure:
+            self._import(rewrite_archive(raw, replace={"invoices.json": invoices}))
+        self.assertIn("Bank payment amounts do not match", str(failure.exception.errors))
+        self.assertFalse(BankTransaction.objects.exists())
+
+    def test_an_older_archive_cannot_claim_a_bank_payment(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            invoices = json.loads(archive.read("invoices.json"))
+        payment = next(row for row in invoices[0]["payments"] if row.get("bank_transaction_id"))
+        for source, link in [("bank_file", None), ("manual", "unexpected")]:
+            payment.update(source=source, bank_transaction_id=link)
+            with self.assertRaises(ImportFailed) as failure:
+                self._import(as_format_version(raw, 18, replace={"invoices.json": invoices}))
+            self.assertIn("bank_transaction_id", str(failure.exception.errors))
+            self.assertFalse(Payment.objects.exists())
+
+    def test_an_archive_from_before_bank_files_imports_without_them(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            invoices = json.loads(archive.read("invoices.json"))
+        for entry in invoices:
+            for payment in entry["payments"]:
+                payment.pop("bank_transaction_id")
+                payment["source"] = Payment.Source.MANUAL
+        result = self._import(as_format_version(raw, 18, replace={"invoices.json": invoices}))
+        self.assertEqual(Payment.objects.filter(invoice__zev_id=result["zev_id"]).count(), 2)
+        self.assertFalse(BankTransaction.objects.filter(zev_id=result["zev_id"]).exists())
+
+    def test_an_archive_without_invoice_dates_counts_back_from_the_due_date(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            invoices = json.loads(archive.read("invoices.json"))
+        for entry in invoices:
+            entry.pop("invoice_date")
+        result = self._import(rewrite_archive(raw, replace={"invoices.json": invoices}))
+        self.assertEqual(Invoice.objects.get(zev_id=result["zev_id"]).invoice_date, date(2026, 2, 1))
 
     def test_credits_round_trip_and_push_the_counter(self):
         result = self._import()
@@ -620,7 +851,7 @@ class RoundTripTests(TestCase):
             entry.pop("payments")
             entry.pop("approved_at")
             entry["status"] = InvoiceStatus.PAID
-        result = self._import(rewrite_archive(raw, replace={"invoices.json": invoices}))
+        result = self._import(as_format_version(raw, 17, replace={"invoices.json": invoices}))
         invoice = Invoice.objects.get(zev_id=result["zev_id"])
         self.assertIsNotNone(invoice.approved_at)
         payment = invoice.payments.get()
@@ -1412,12 +1643,13 @@ class DynamicTariffTransferTests(TestCase):
         zev, source = self._zev_with_dynamic_tariff()
         invoice = zev.invoices.first()
         record_invoice_evidence(invoice, list(zev.tariffs.all()))
-        raw = export_to_bytes(zev, sections=["participants", "invoices"])
+        evidence_from = invoice.dynamic_evidence.get().evidence_from
+        raw = export_and_clear(zev, sections=["participants", "invoices"])
         result = import_archive(io.BytesIO(raw), owner=self.importer)
         imported = Zev.objects.get(pk=result["zev_id"])
         evidence = imported.invoices.get(invoice_number=invoice.invoice_number).dynamic_evidence.get()
         self.assertEqual(evidence.source_id, source.pk)
-        self.assertEqual(evidence.evidence_from, invoice.dynamic_evidence.get().evidence_from)
+        self.assertEqual(evidence.evidence_from, evidence_from)
         self.assertFalse(imported.tariffs.exists())
 
     def test_a_source_the_importing_instance_does_not_have_is_recreated(self):
@@ -1564,6 +1796,7 @@ class SchemaParityTests(TestCase):
         "PV_PLANE_FIELDS": PvPlane,
         "CHARGE_FIELDS": Charge,
         "DELIVERED_DOCUMENT_FIELDS": DeliveredDocument,
+        "BANK_TRANSACTION_FIELDS": BankTransaction,
     }
 
     # The participant layout of formats 1–4, which no current model matches.
@@ -1624,8 +1857,9 @@ class SchemaParityTests(TestCase):
             "updated_at",
         },
         "INVOICE_ITEM_FIELDS": {"id", "invoice"},
-        # Nested under its invoice; ``created_by`` is an account.
-        "PAYMENT_FIELDS": {"id", "invoice", "created_by", "created_at"},
+        # Nested under its invoice; ``created_by`` is an account. The bank transaction
+        # travels as ``bank_transaction_id``.
+        "PAYMENT_FIELDS": {"id", "invoice", "bank_transaction", "paid_notice_pending", "created_by", "created_at"},
         # Nested under its invoice; the PDF travels in ``invoice_pdfs``.
         "CREDIT_FIELDS": {
             "id", "zev", "participant", "source_invoice", "pdf_file", "pdf_status", "pdf_pending_until",
@@ -1676,6 +1910,11 @@ class SchemaParityTests(TestCase):
             "batch_id",
             "superseded_by",
             "withdrawn_by",
+        },
+        # Payments point at it through its archive id. Which file it came from, which credit a
+        # reversal took back and who decided on it stay behind.
+        "BANK_TRANSACTION_FIELDS": {
+            "id", "zev", "bank_import", "reverses", "resolved_by", "resolved_at", "purged_shares",
         },
     }
 

@@ -10,6 +10,10 @@
 }
 
 .import-wizard-sections {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
   gap: 1.1rem;
 }
 
@@ -69,7 +73,7 @@
   flex: 1 1 100%;
 }
 
-@container (min-width: 43rem) {
+@container (min-width: 56rem) {
   .import-wizard-options > .choice-group + .checkbox-row {
     flex-basis: 0;
     /* Centre the first line on the interval buttons below the legend. */
@@ -85,4 +89,13 @@
 
 .import-wizard-offset {
   margin-top: 0.4rem;
+}
+
+.import-units {
+  overflow-wrap: anywhere;
+  gap: var(--space-8);
+}
+
+.import-units select {
+  max-width: 100%;
 }

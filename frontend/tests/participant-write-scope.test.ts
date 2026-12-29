@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 import type { Participant, ParticipantInput } from '../src/types/api'
 import type { ParticipantFormModal } from '../src/features/participants/ParticipantFormModal'
@@ -13,7 +14,7 @@ import type { ComponentProps } from 'react'
 
 const state = vi.hoisted(() => ({
     zevId: 'A', userId: 1, session: 0, relation: 'manager', write: vi.fn(), remove: vi.fn(), anonymize: vi.fn(), onboardingWrite: vi.fn(), toast: vi.fn(),
-    mapTiles: vi.fn().mockResolvedValue(null),
+    fetchParticipants: vi.fn(), mapTiles: vi.fn().mockResolvedValue(null),
     fetchExport: vi.fn(), download: vi.fn(), saveBlob: vi.fn(),
     issueContract: vi.fn(),
     form: null as ComponentProps<typeof ParticipantFormModal> | null,
@@ -29,8 +30,11 @@ vi.mock('../src/lib/managedZev', () => {
     return { useManagedZev, useOptionalManagedZev: useManagedZev }
 })
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: state.toast }) }))
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('react-i18next', async importOriginal => ({
+    ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }),
+}))
 vi.mock('../src/lib/appSettings', () => ({
+    toDayJsDateFormat: () => 'YYYY-MM-DD',
     useAppSettings: () => ({ settings: {} }), formatShortDate: (date: string) => date, formatDateTime: (date: string) => date,
 }))
 vi.mock('../src/lib/api/exports', () => ({ fetchParticipantDataExport: state.fetchExport, downloadExportJob: state.download }))
@@ -39,18 +43,21 @@ vi.mock('../src/lib/api/zev', async importOriginal => ({
     ...await importOriginal(), createParticipant: state.write, updateParticipant: state.write, deleteParticipant: state.remove, anonymizeParticipant: state.anonymize,
     downloadParticipantContractPdf: state.issueContract,
     sendOnboardingLink: state.onboardingWrite, getOnboardingLink: state.onboardingWrite, revokeOnboardingLink: state.onboardingWrite,
-    fetchParticipants: async () => participants, fetchBuildingMapTiles: state.mapTiles, fetchBuildings: async () => [],
+    fetchParticipants: state.fetchParticipants, fetchBuildingMapTiles: state.mapTiles, fetchBuildings: async () => [], fetchParties: async () => [],
 }))
 vi.mock('../src/features/participants/BuildingsMap', () => ({
     BuildingsMap: ({ tiles }: { tiles: { host: string } }) => createElement('div', { 'data-host': tiles.host }),
 }))
 vi.mock('../src/features/participants/useParticipantAccountLinking', () => ({ useParticipantAccountLinking: () => ({}) }))
-vi.mock('../src/features/participants/ParticipantFormModal', () => ({
-    ParticipantFormModal: (props: ComponentProps<typeof ParticipantFormModal>) => {
-        useLayoutEffect(() => { state.form = props }, [props])
-        return props.isOpen ? createElement('input', { 'data-draft': props.selectedZevId, defaultValue: props.initialParticipant?.id ?? 'new' }) : null
-    },
-}))
+vi.mock('../src/features/participants/ParticipantFormModal', async importOriginal => {
+    const { ParticipantFormModal: Form } = await importOriginal<typeof import('../src/features/participants/ParticipantFormModal')>()
+    return {
+        ParticipantFormModal: (props: ComponentProps<typeof ParticipantFormModal>) => {
+            useLayoutEffect(() => { state.form = props }, [props])
+            return createElement(Form, props)
+        },
+    }
+})
 vi.mock('../src/features/participants/ParticipantToolbar', async importOriginal => {
     const { ParticipantToolbar: Toolbar } = await importOriginal<typeof import('../src/features/participants/ParticipantToolbar')>()
     return {
@@ -69,10 +76,15 @@ vi.mock('../src/features/participants/ParticipantCardsSection', () => ({
 import { ParticipantsPage } from '../src/pages/ParticipantsPage'
 import { queryKeys } from '../src/lib/api/queryKeys'
 
+const managerList = (zev: string) => queryKeys.managementList(queryKeys.zev.participants(zev), {
+    accountId: 1, canWrite: true, role: 'manager',
+})
+const seedParticipants = (rows: Participant[], zev = 'A') => client.setQueryData(managerList(zev), { rows })
 const participants = ['A', 'B'].map(zev => ({ id: `p${zev}`, zev, first_name: 'Name', last_name: zev, valid_from: '2026-01-01' } as Participant))
 let root: ReturnType<typeof createRoot>
 let client: QueryClient
 let container: HTMLDivElement
+const firstName = () => container.querySelector<HTMLInputElement>('input[name="first_name"]')
 function participantRoute(path = '/participants') {
     return createElement(MantineProvider, null, createElement(MemoryRouter, { initialEntries: [path] },
         createElement(QueryClientProvider, { client }, createElement(ParticipantsPage)),
@@ -87,14 +99,93 @@ beforeEach(async () => {
     state.userId = 1
     state.session = 0
     state.relation = 'manager'
+    state.fetchParticipants.mockImplementation(async (zev: string) => participants.filter(row => row.zev === zev))
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
     client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } })
-    for (const zev of ['A', 'B']) client.setQueryData(queryKeys.zev.participants(zev), participants)
+    for (const participant of participants) seedParticipants([participant], participant.zev)
     await render()
 })
 afterEach(() => { act(() => root.unmount()); client.clear(); container.remove() })
+
+it('preserves participant edits on refresh retry', async () => {
+    act(() => state.cards!.onStartEdit(participants[0]))
+    const field = firstName()!
+    await act(async () => setInputValue(field, 'Unsaved'))
+    state.fetchParticipants.mockRejectedValueOnce(new Error('Offline'))
+    await act(async () => { await client.invalidateQueries({ queryKey: managerList('A') }) })
+    const warning = () => container.querySelector('[role="dialog"] .warning-banner')
+    await waitForCondition(() => !!warning(), 'refresh warning inside the open form')
+    expect(warning()?.textContent).toContain('common.refreshError')
+    expect(firstName()).toBe(field)
+    expect(field.value).toBe('Unsaved')
+
+    state.fetchParticipants.mockResolvedValueOnce([{ ...participants[0], email: 'new@example.test' }])
+    await act(async () => warning()!.querySelector('button')!.click())
+    await waitForCondition(() => !warning(), 'participant retry completed')
+    expect(state.fetchParticipants).toHaveBeenLastCalledWith('A')
+    expect(firstName()).toBe(field)
+    expect(field.value).toBe('Unsaved')
+    expect(container.querySelector<HTMLInputElement>('input[name="email"]')?.value).toBe('new@example.test')
+
+    state.write.mockResolvedValueOnce({ ...participants[0], first_name: 'Unsaved', email: 'new@example.test' })
+    state.fetchParticipants.mockRejectedValueOnce(new Error('Offline'))
+    await act(async () => container.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click())
+    await waitForCondition(() => !!container.querySelector('.warning-banner') && !firstName(), 'post-save refresh failed')
+    expect(state.write).toHaveBeenCalledWith('pA', expect.objectContaining({ first_name: 'Unsaved', email: 'new@example.test' }))
+    expect(state.cards!.readOnly).toBe(true)
+    state.fetchParticipants.mockResolvedValueOnce([{ ...participants[0], first_name: 'Unsaved' }])
+    await act(async () => container.querySelector<HTMLButtonElement>('.warning-banner button')!.click())
+    await waitForCondition(() => !state.cards!.readOnly, 'edits available again')
+    expect(state.cards!.participantCards[0].participant.first_name).toBe('Unsaved')
+})
+
+it('does not ask to discard server-only updates after Retry', async () => {
+    act(() => state.cards!.onStartEdit(participants[0]))
+    state.fetchParticipants.mockRejectedValueOnce(new Error('Offline'))
+    await act(async () => { await client.invalidateQueries({ queryKey: managerList('A') }) })
+    await waitForCondition(() => !!container.querySelector('.warning-banner button'), 'retry')
+    const retry = container.querySelector<HTMLButtonElement>('.warning-banner button')!
+    state.fetchParticipants.mockResolvedValueOnce([{ ...participants[0], email: 'new@example.test' }])
+    await act(async () => {
+        retry.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+        retry.click()
+    })
+    await waitForCondition(() => !container.querySelector('.warning-banner'), 'retry completed')
+    act(() => container.querySelector<HTMLButtonElement>('.form-modal-close')!.click())
+    expect(firstName()).toBeNull()
+    expect(container.querySelector('.confirm-dialog')).toBeNull()
+})
+
+it('rechecks submitted validity errors when the participant refreshes', async () => {
+    const invalid = { ...participants[0], email: 'a@example.test', valid_to: '2025-12-31' }
+    seedParticipants([invalid])
+    await render()
+    act(() => state.cards!.onStartEdit(invalid))
+    await act(async () => container.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click())
+    expect(container.querySelector('.field-error')).not.toBeNull()
+    state.fetchParticipants.mockResolvedValueOnce([{ ...invalid, first_name: 'Updated' }])
+    await act(async () => { await client.invalidateQueries({ queryKey: managerList('A') }) })
+    await waitForCondition(() => firstName()?.value === 'Updated', 'untouched name refreshed')
+    expect(container.querySelector('.field-error')).not.toBeNull()
+    state.fetchParticipants.mockResolvedValueOnce([{ ...invalid, valid_to: null }])
+    await act(async () => { await client.invalidateQueries({ queryKey: managerList('A') }) })
+    await waitForCondition(() => !container.querySelector('.field-error'), 'valid server dates')
+    expect(state.write).not.toHaveBeenCalled()
+})
+
+it('blocks the previous list and draft when the first read after losing write access fails', async () => {
+    act(() => state.cards!.onStartEdit(participants[0]))
+    await act(async () => setInputValue(firstName()!, 'Unsaved'))
+    state.relation = 'viewer'
+    state.fetchParticipants.mockRejectedValueOnce(new Error('Offline'))
+    await render()
+    await waitForCondition(() => !!container.querySelector('.error-banner'), 'viewer list failed')
+    expect(firstName()).toBeNull()
+    expect(container.querySelector('.page-toolbar')).toBeNull()
+    expect(container.querySelector('.warning-banner')).toBeNull()
+})
 
 it('closes an open ZIP and discards its late download when the membership refreshes as archived', async () => {
     state.fetchExport.mockResolvedValue({
@@ -109,7 +200,7 @@ it('closes an open ZIP and discards its late download when the membership refres
     await act(async () => button()!.click())
     const signal = state.download.mock.calls[0][1] as AbortSignal
     act(() => {
-        client.setQueryData(queryKeys.zev.participants('A'), [{ ...participants[0], anonymized_at: new Date().toISOString() }])
+        seedParticipants([{ ...participants[0], anonymized_at: new Date().toISOString() }])
     })
     await waitForCondition(() => signal.aborted, 'download aborted')
     expect(container.textContent).not.toContain('pages.participants.dataExport.action')
@@ -178,14 +269,14 @@ it.each([
         if (mode === 'create') state.toolbar!.onOpenCreateModal()
         else state.cards!.onStartEdit(participants[1])
     })
-    const draft = container.querySelector('input[data-draft]')!
-    draft.value = 'B’s unsaved work'
+    const draft = firstName()!
+    await act(async () => setInputValue(draft, 'B’s unsaved work'))
     await act(async () => {
         if (outcome === 'success') resolve(participants[0])
         else reject(new Error('Old failure'))
     })
     await waitForCondition(() => client.getMutationCache().getAll()[0].state.status === (outcome === 'success' ? 'success' : 'error'), 'participant write completion')
-    expect(container.querySelector('input[data-draft]')).toBe(draft)
+    expect(firstName()).toBe(draft)
     expect(draft.value).toBe('B’s unsaved work')
     expect(state.form!.initialParticipant?.id).toBe(mode === 'update' ? 'pB' : undefined)
     expect(state.toast).not.toHaveBeenCalled()
@@ -198,6 +289,14 @@ async function startDelete() {
     await act(async () => container.querySelector<HTMLButtonElement>('.confirm-dialog .button-danger')!.click())
     await waitForCondition(() => state.remove.mock.calls.length > 0, 'participant delete submitted')
 }
+
+it('removes a deleted row before retrying a failed refresh', async () => {
+    state.remove.mockResolvedValueOnce(undefined)
+    state.fetchParticipants.mockRejectedValueOnce(new Error('Offline'))
+    await startDelete()
+    await waitForCondition(() => !!container.querySelector('.warning-banner'), 'failed refresh after delete')
+    expect(state.cards!.participantCards).toEqual([])
+})
 
 it('refreshes A’s meters and shared assignments after a delayed delete while B is selected', async () => {
     const deletion = Promise.withResolvers<void>()
@@ -257,7 +356,7 @@ it('closes a successful participant save in the submitting scope', async () => {
     state.write.mockResolvedValue(participants[0])
     act(() => state.toolbar!.onOpenCreateModal())
     act(() => state.form!.onSubmit({ first_name: 'Saved A' } as ParticipantInput))
-    await waitForCondition(() => !container.querySelector('input[data-draft]'), 'submitted dialog closes')
+    await waitForCondition(() => !firstName(), 'submitted dialog closes')
     expect(state.toast).toHaveBeenCalledWith('pages.participants.messages.created', 'success')
 })
 
@@ -272,7 +371,7 @@ it('classifies membership inclusively using the Swiss civil date for card shares
             { id: 'ended-yesterday', valid_from: '2026-01-01', valid_to: '2026-10-06' },
             { id: 'starts-tomorrow', valid_from: '2026-10-08', valid_to: null },
         ].map(dates => ({ ...participants[0], ...dates }))
-        client.setQueryData(queryKeys.zev.participants('A'), membershipDates)
+        seedParticipants(membershipDates)
         await render()
         expect(Object.fromEntries(state.cards!.participantCards.map(({ participant, validityState }) => [
             participant.id, validityState,
@@ -286,7 +385,7 @@ it('classifies membership inclusively using the Swiss civil date for card shares
 })
 
 it('counts and lists the same participants under No metering point', async () => {
-    client.setQueryData(queryKeys.zev.participants('A'), [
+    seedParticipants([
         { ...participants[0], id: 'metered', has_metering_point_assignment: true },
         { ...participants[0], id: 'unmetered', has_metering_point_assignment: false },
     ])
@@ -297,7 +396,7 @@ it('counts and lists the same participants under No metering point', async () =>
 })
 
 it('hides ended participants until the Ended tab is chosen', async () => {
-    client.setQueryData(queryKeys.zev.participants('A'), [
+    seedParticipants([
         { ...participants[0], id: 'current', has_metering_point_assignment: false },
         { ...participants[0], id: 'ended', valid_to: '2026-03-31', has_metering_point_assignment: false },
     ])
@@ -312,7 +411,7 @@ it('shows and searches a single meter label only for repeated parties', async ()
     const shared = { ...participants[0], party: 'shared' }
     const garage = { meter_id: 'CH-1', location_description: 'Garage 4' }
     const flat = { meter_id: 'CH-2', location_description: ' ' }
-    client.setQueryData(queryKeys.zev.participants('A'), [
+    seedParticipants([
         { ...shared, id: 'garage', metering_points: [garage] },
         { ...shared, id: 'flat', metering_points: [flat] },
         { ...shared, id: 'several', metering_points: [garage, flat] },
@@ -328,7 +427,7 @@ it('shows and searches a single meter label only for repeated parties', async ()
 })
 
 it('keeps the query when revealing a matching participant in another view', async () => {
-    client.setQueryData(queryKeys.zev.participants('A'), [
+    seedParticipants([
         { ...participants[0], id: 'current', first_name: 'Mélanie' },
         { ...participants[0], id: 'ended', first_name: 'Béatrice', city: 'Zürich', valid_to: '2020-03-31' },
         { ...participants[0], id: 'other', first_name: 'Anna', valid_to: '2020-03-31' },
@@ -353,7 +452,7 @@ it('keeps the query when revealing a matching participant in another view', asyn
 })
 
 it('prefers current matches when a narrower tab hides both current and ended matches', async () => {
-    client.setQueryData(queryKeys.zev.participants('A'), [
+    seedParticipants([
         { ...participants[0], has_metering_point_assignment: true },
         { ...participants[0], id: 'ended', valid_to: '2020-03-31' },
         { ...participants[0], id: 'other', first_name: 'Anna', has_metering_point_assignment: false },
@@ -365,7 +464,7 @@ it('prefers current matches when a narrower tab hides both current and ended mat
 })
 
 it('offers the Ended tab when every participation has ended', async () => {
-    client.setQueryData(queryKeys.zev.participants('A'), [
+    seedParticipants([
         { ...participants[0], id: 'ended', valid_to: '2026-03-31' },
     ])
     await render()
@@ -382,7 +481,7 @@ it('offers the Ended tab when every participation has ended', async () => {
 })
 
 it('opens a deep link to an ended participation on the Ended tab', async () => {
-    client.setQueryData(queryKeys.zev.participants('A'), [
+    seedParticipants([
         { ...participants[0], id: 'current' },
         { ...participants[0], id: 'ended', valid_to: '2026-03-31' },
     ])
@@ -445,8 +544,12 @@ for (const change of ['community', 'permission', 'account'] as const) {
             await waitForCondition(() => client.getMutationCache().getAll()[0].state.status === outcome, 'onboarding request completion')
             expect(container.textContent).not.toContain(link.onboarding_url)
             expect(state.toast).not.toHaveBeenCalled()
-            if (outcome === 'success') expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.zev.participants('A'), exact: true })
+            if (outcome === 'success') {
+                expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.zev.participants('A'), exact: true })
+                expect(invalidate).toHaveBeenCalledWith({ queryKey: managerList('A'), exact: true })
+            }
             expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: queryKeys.zev.participants('B') }))
+            expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: managerList('B') }))
         })
     }
     it(`drops an open revoke confirmation after changing ${change}`, async () => {
@@ -525,6 +628,7 @@ it.each(onboarding)('keeps ordinary $name error messages', async (action) => {
 const ended = { ...participants[0], full_name: 'Name A', valid_to: '2026-01-02' }
 
 it('requires the current full name for irreversible anonymisation and reports retained shared data', async () => {
+    state.fetchParticipants.mockRejectedValueOnce(new Error('Offline'))
     state.anonymize.mockResolvedValueOnce({ shared_party_preserved: true })
     act(() => state.cards!.onConfirmAnonymize(ended))
     const dialog = container.querySelector('.confirm-dialog')!
@@ -542,6 +646,8 @@ it('requires the current full name for irreversible anonymisation and reports re
     expect(button.disabled).toBe(false)
     await act(async () => button.click())
     await waitForCondition(() => state.toast.mock.calls.length > 0, 'anonymisation toast')
+    await waitForCondition(() => !!container.querySelector('.warning-banner'), 'failed refresh after anonymisation')
+    expect(state.cards!.participantCards).toEqual([])
     expect(state.anonymize).toHaveBeenCalledWith('pA', 'Name A')
     expect(state.remove).not.toHaveBeenCalled()
     expect(state.toast).toHaveBeenCalledWith('pages.participants.anonymize.shared', 'success')
@@ -561,4 +667,24 @@ it('localises a server refusal when an invoice appeared after the list was loade
     await startDelete()
     await waitForCondition(() => state.toast.mock.calls.length > 0, 'retention toast')
     expect(state.toast).toHaveBeenCalledWith('pages.participants.blockers.accounting_history', 'error')
+})
+
+it('offers CSV from either entry point only to writers and drops a preview on scope changes', async () => {
+    expect(state.cards!.onOpenImport).toBe(state.toolbar!.onOpenImport)
+    act(() => state.cards!.onOpenImport!())
+    expect(container.querySelector('input[type=file]')).toBeTruthy()
+    state.zevId = 'B'
+    await render()
+    expect(container.querySelector('input[type=file]')).toBeNull()
+    state.zevId = 'A'
+    await render()
+    expect(container.querySelector('input[type=file]')).toBeNull()
+    act(() => state.toolbar!.onOpenImport!())
+    state.relation = 'viewer'
+    await render()
+    expect(container.querySelector('input[type=file]')).toBeNull()
+    await waitForCondition(() => !!state.cards?.readOnly && !!state.toolbar?.readOnly, 'viewer participant controls')
+    expect(state.cards!.onOpenImport).toBeUndefined()
+    expect(state.toolbar!.onOpenImport).toBeUndefined()
+    expect(container.querySelector('input[type=file]')).toBeNull()
 })

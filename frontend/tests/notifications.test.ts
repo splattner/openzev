@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isKnownNotificationType, notificationLink, notificationText } from '../src/lib/notifications'
-import type { Notification } from '../src/types/api'
+import { consumeOAuthAlert, meteringAlertDestination, rememberOAuthAlert } from '../src/lib/meteringAlertLogin'
+import type { AppSettings, Notification } from '../src/types/api'
 
 function make(overrides: Partial<Notification> = {}): Notification {
     return {
@@ -35,6 +36,17 @@ describe('notificationLink', () => {
         expect(isKnownNotificationType('document.delivered')).toBe(true)
     })
 
+    it('links gap snapshots to the affected community and civil dates only', () => {
+        const note = make({
+            type: 'metering.gap', audience: 'manager', target_type: 'data_quality',
+            payload: { period_start: '2026-03-22', period_end: '2026-04-04', missing_days: 9, affected_points: 2 },
+        })
+        expect(notificationLink(note)).toBe('/metering/quality?zev=z1&period_start=2026-03-22&period_end=2026-04-04')
+        expect(notificationLink({ ...note, audience: 'participant' })).toBeNull()
+        expect(notificationLink({ ...note, payload: {} })).toBeNull()
+        expect(notificationLink({ ...note, payload: { ...note.payload, period_end: '2026-03-01' } })).toBeNull()
+    })
+
     it('maps the other targets', () => {
         expect(notificationLink(make({ type: 'metering.data', target_type: 'metering_point' }))).toBe('/me/metering-points')
         expect(notificationLink(make({ type: 'import.failed', audience: 'manager', target_type: 'import_log' }))).toBe('/metering/imports')
@@ -55,9 +67,28 @@ describe('notificationText', () => {
         expect(calls[0]).toEqual(['notifications.types.invoice.paid', { invoice_number: 'INV-1' }])
     })
 
+    it('formats the dates of a period or a range of days', () => {
+        const t = ((_key: string, options?: unknown) => JSON.stringify(options)) as never
+        const values = (payload: Notification['payload'], settings?: AppSettings) =>
+            JSON.parse(notificationText(t, make({ type: 'invoice.sent', payload }), settings))
+        expect(values({ invoice_number: 'INV-1', period_start: '2026-07-01', period_end: '2026-09-30' }))
+            .toEqual({ invoice_number: 'INV-1', period_start: '01.07.2026', period_end: '30.09.2026' })
+        expect(values({ first_day: '2026-07-01', last_day: null }, { date_format_short: 'dd/MM/yyyy' } as AppSettings))
+            .toEqual({ first_day: '01/07/2026', last_day: null })
+    })
+
     it('falls back for an unknown type', () => {
         const t = ((key: string) => key) as never
         expect(notificationText(t, make({ type: 'future.event' }))).toBe('notifications.types.unknown')
         expect(isKnownNotificationType('future.event')).toBe(false)
     })
+})
+
+it('keeps a Data Quality link through one OAuth redirect and rejects unrelated destinations', () => {
+    const search = '?zev=z1&period_start=2026-01-01&period_end=2026-01-02'
+    expect(meteringAlertDestination('https://other.example/')).toBe('/')
+    expect(meteringAlertDestination('https://other.example/?zev=z1')).toBe('/')
+    rememberOAuthAlert(search)
+    expect(consumeOAuthAlert()).toBe(`/metering/quality${search}`)
+    expect(consumeOAuthAlert()).toBe('/')
 })

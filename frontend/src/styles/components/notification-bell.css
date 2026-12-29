@@ -72,6 +72,10 @@
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.notification-panel-header h2 {
+  font-size: inherit;
+}
+
 .notification-panel-empty {
   margin: 0;
   padding: 1.5rem 1rem;
@@ -99,11 +103,14 @@
   font: inherit;
   font-size: var(--font-size-14);
   text-align: left;
-  cursor: pointer;
   position: relative;
 }
 
-.notification-item:hover {
+button.notification-item {
+  cursor: pointer;
+}
+
+button.notification-item:hover {
   background: var(--surface-sunken);
 }
 

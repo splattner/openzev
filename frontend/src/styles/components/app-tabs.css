@@ -50,7 +50,7 @@
   font-size: var(--font-size-15);
   /* Selection must not resize the labels or the scrollbar thumb. */
   font-weight: 550;
-  color: var(--text-muted);
+  color: var(--text-body);
 }
 
 .app-tabs-tab:focus-visible {

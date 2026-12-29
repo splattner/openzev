@@ -1,5 +1,7 @@
 # ZEV Setup and Configuration
 
+![ZEV settings](screenshots/06-zev-settings.png)
+
 ## What is a ZEV?
 
 A ZEV or vZEV is a self-consumption community under Swiss energy law:
@@ -92,8 +94,6 @@ Admins can create a ZEV together with a new responsible-person account in a sing
   [Audit Logs](14-admin-console.md#audit-logs))
 - **Export / transfer** — whole-ZEV export archive (see
   [ZEV Export and Import](17-zev-transfer.md))
-
-![ZEV settings](screenshots/06-zev-settings.png)
 
 One save bar serves the General, Billing & payment and Documents & e-mails
 tabs. A dot on a tab marks unsaved edits, and the bar names the tabs that hold
@@ -268,7 +268,7 @@ The tab has three sections.
 | --- | --- | --- |
 | **Billing interval** | Invoice frequency (see below) | Yes |
 | **Invoice language** | Language for generated PDFs (de/fr/it/en) | Yes |
-| **Payment term (days)** | Days from the issue date until payment is due (default 30, 1–365) | Yes |
+| **Payment term (days)** | Days from the invoice date until payment is due (default 30, 1–365). The invoice date is the day you approve the invoice | Yes |
 | **Invoice-number prefix** | Prefix for invoice numbers (default: `INV`); 1–10 uppercase letters, digits or hyphens | No |
 | **Credit-note-number prefix** | Prefix for credit-note numbers | No |
 | **Itemise price bands on the invoice** | Show each price band of a multi-band tariff as its own line (see [below](#price-bands-on-the-invoice)) | No |
@@ -442,6 +442,10 @@ expiry date. Disabling the community or switching off participant invoice
 access blocks the link while that setting is off. To stop a shared code
 from working again when you re-enable access,
 [revoke the link](09-invoice-management.md#participant-access-links).
+
+**Invoice as PDF** opens the delivered copy if available, otherwise the
+PDF saved on the invoice. If neither copy is available, the page hides
+the download link.
 
 **Send me a sign-in link** requests a one-time link for the participant.
 openZEV sends it only to the address on file and only if the account can

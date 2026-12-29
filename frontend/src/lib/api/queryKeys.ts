@@ -2,12 +2,15 @@ import type { AssignmentFilter } from './zev'
 import type { InvoiceListFilters, SavingsParams, SavingsRange } from '../../types/api'
 
 export const queryKeys = {
+  managementList: (prefix: readonly string[], scope?: { accountId?: number; canWrite: boolean; role?: string }) =>
+    scope ? [...prefix, 'management', scope] as const : [...prefix, 'management'] as const,
   teams: (accountId?: number) => ['teams', accountId] as const,
   teamOffers: (zev: string, accountId?: number) => ['team-offers', zev, accountId] as const,
   notifications: {
     all: ['notifications'] as const,
     unreadCount: () => ['notifications', 'unread-count'] as const,
     list: () => ['notifications', 'list'] as const,
+    meteringEmail: (userId: number, zev: string) => ['notifications', 'metering-email', userId, zev] as const,
   },
   public: {
     privacyNotice: () => ['public', 'privacy-notice'] as const,
@@ -62,6 +65,12 @@ export const queryKeys = {
     list: (zevId?: string, periodStart?: string, periodEnd?: string) =>
       [...queryKeys.charges.listsForZev(zevId ?? 'all'), periodStart ?? null, periodEnd ?? null] as const,
     preview: (payload: unknown) => ['charges', 'preview', payload] as const,
+  },
+  bankPayments: {
+    all: ['bank-payments'] as const,
+    imports: (zevId: string, page: number) => [...queryKeys.bankPayments.all, 'imports', zevId, page] as const,
+    transactions: (zevId: string, status: string, page: number, ordering?: string) =>
+      [...queryKeys.bankPayments.all, 'transactions', zevId, status, page, ordering] as const,
   },
   feasibility: {
     enabled: () => ['feasibility', 'enabled'] as const,

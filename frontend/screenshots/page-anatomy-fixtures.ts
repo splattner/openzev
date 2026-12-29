@@ -220,6 +220,7 @@ export async function mockApi(page: Page, state: ApiState = {}) {
       count: 0, page_size: 50, next: null, previous: null, results: [],
     } })
     if (path.endsWith('/notifications/unread-count/')) return route.fulfill({ json: { count: 0 } })
+    if (path.includes('/notifications/metering-email/')) return route.fulfill({ json: { enabled: false } })
     if (path.endsWith('/metering/live/enabled/')) return route.fulfill({ json: { enabled: false } })
     if (path.endsWith('/metering/sdat-intakes/')) return route.fulfill({ json: { routes: [], items: [] } })
     if (path.endsWith('/annual-report/')) return route.fulfill({ json: { has_data: false, year: Number(params.get('year')) } })
@@ -287,6 +288,8 @@ export async function mockApi(page: Page, state: ApiState = {}) {
           amount_due_chf: entry.total_chf, paid_chf: '0.00', outstanding_chf: entry.total_chf, open_data_impact_count: entry.open_data_impact_count ?? 0,
         },
       })),
+      '/invoices/bank-imports/': [],
+      '/invoices/bank-transactions/': [],
       '/metering/import-logs/': [],
       '/auth/users/': [{ ...user(), id: 2, username: 'account@example.test', email: 'account@example.test',
         is_active: true, mfa_methods: [], mfa_compliance: state.overdueMfa ? { status: 'overdue', deadline: '2026-01-01' } : null, last_login: null, date_joined: '2026-01-01T00:00:00Z',

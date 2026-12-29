@@ -137,7 +137,7 @@ class CsvLimitTests(TestCase):
         self.assertEqual(len(errors), csv_importer.MAX_REPORTED_ERRORS + 1)
         self.assertIn("Too many errors", errors[-1]["error"])
 
-    def test_overwrite_note_lives_in_warnings_not_errors(self):
+    def test_rejected_overwrite_has_no_success_warning(self):
         MeteringPoint.objects.create(
             zev=self.zev, meter_id="CH-LIMIT-1", meter_type=MeteringPointType.CONSUMPTION
         )
@@ -152,9 +152,8 @@ class CsvLimitTests(TestCase):
         errors = resp.data["errors"]
         self.assertEqual(len(errors), csv_importer.MAX_REPORTED_ERRORS + 1)
         self.assertIn("Too many errors", errors[-1]["error"])
-        warnings = resp.data["warnings"]
-        self.assertEqual(len(warnings), 1)
-        self.assertEqual(warnings[0]["warning"], "Overwrote 1 existing readings.")
+        self.assertEqual(resp.data["warnings"], [])
+        self.assertFalse(MeterReading.objects.exists())
 
     def test_interval_minutes_below_one_is_rejected(self):
         csv_bytes = b"meter_id,date,1,2\nCH-X,2026-01-01,1,2\n"
@@ -171,12 +170,12 @@ class CsvLimitTests(TestCase):
         for request in (preview_csv, upload_csv):
             with self.subTest(request=request.__name__):
                 resp = request(
-                    self.client, "half-hour.csv", csv_bytes, format_profile="daily_15min",
-                    col_timestamp="date", col_energy_start="2", interval_minutes="30", values_count="2",
+                    self.client, "unsupported.csv", csv_bytes, format_profile="daily_15min",
+                    col_timestamp="date", col_energy_start="2", interval_minutes="20", values_count="2",
                     zev_id=str(self.zev.id),
                 )
                 self.assertEqual(resp.status_code, 400, resp.data)
-                self.assertIn("15, 60 or 1440 minutes", resp.data["error"])
+                self.assertIn("15, 30, 60 or 1440 minutes", resp.data["error"])
 
 
 class BackendUploadCapTests(TestCase):

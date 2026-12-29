@@ -13,6 +13,7 @@ from .adapters import DynamicApiVersion
 from .storage import PriceSeriesConflict, store_points
 from .models import DynamicTariffSource, FetchStatus
 from .evidence import lock_sources
+from .protocol import require_available_protocol
 
 
 def create_or_reuse_source(
@@ -28,6 +29,7 @@ def create_or_reuse_source(
     resolve the product first and retains probe warnings even on reuse.
     """
 
+    require_available_protocol(api_version)
     natural_key = {
         "url": url,
         "api_version": api_version,
@@ -88,6 +90,7 @@ def initialise_source_from_probe(source, capabilities, *, now=None):
 
     The caller owns the surrounding transaction.
     """
+    require_available_protocol(source.api_version)
     now = now or djtimezone.now()
     store_points(source, capabilities.points)
     DynamicTariffSource.objects.filter(pk=source.pk).update(

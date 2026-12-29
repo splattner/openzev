@@ -25,21 +25,25 @@ SELECT FOR UPDATE. SQLite ignores that clause, so only PostgreSQL exercises
 the row-lock guarantee. Email delivery takes the lock after SMTP completes.
 """
 
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import F, Sum
+from django.db.models import Exists, F, OuterRef, Sum
 from django.utils import timezone
 
 from inbox import producers as inbox_producers
 from notifications import producers as notification_producers
+from tariffs.dynamic import protocol
+from tariffs.dynamic.adapters import DynamicApiVersion
 from zev import access
 from zev.locks import lock_participant_links
 from zev.models import VatMode
 
 from .job_recovery import pending_pdf
 from .models import (
-    Credit, CreditApplication, CreditKind, Invoice, InvoicePdfStatus, InvoiceStatus, Payment,
+    BankTransaction, Credit, CreditApplication, CreditKind, Invoice, InvoiceDynamicSourceEvidence,
+    InvoicePdfStatus, InvoiceStatus, Payment,
 )
 from .rounding import rounding_difference, rounding_step
 
@@ -61,12 +65,34 @@ class InvoiceWorkflowError(Exception):
         self.user_message: str = message
 
 
-class InvoicePaymentError(InvoiceWorkflowError):
+class InvoiceApprovalError(InvoiceWorkflowError):
+    """A coded refusal reported for both single and batch approvals."""
+
+    def __init__(self, message: str, code: str, **params):
+        super().__init__(message)
+        self.details = {"code": code, **params}
+
+
+class InvoicePaymentError(InvoiceApprovalError):
     """Payment data that must be corrected before issuing an invoice."""
 
     def __init__(self, message: str, code: str = "invalid_payment_data", **params):
-        super().__init__(message)
-        self.details = {"code": code, **params}
+        super().__init__(message, code, **params)
+
+
+def market_evidence():
+    """Use the draft's frozen sources even if its tariff has since changed."""
+    return Exists(InvoiceDynamicSourceEvidence.objects.filter(
+        invoice_id=OuterRef("pk"), source__api_version=DynamicApiVersion.BFE_MARKET_PRICE,
+    ))
+
+
+def market_approval_blocked(invoice: Invoice) -> bool:
+    if protocol.BFE_MARKET_BILLING_RELEASED:
+        return False
+    if hasattr(invoice, "has_market_evidence"):
+        return invoice.has_market_evidence
+    return invoice.dynamic_evidence.filter(source__api_version=DynamicApiVersion.BFE_MARKET_PRICE).exists()
 
 
 def _lock_and_transition(
@@ -95,7 +121,7 @@ def _lock_and_transition(
     with transaction.atomic():
         rows = Invoice.objects.select_for_update(of=("self",))
         if to_status == InvoiceStatus.APPROVED:
-            rows = rows.select_related("zev", "participant__party")
+            rows = rows.select_related("zev", "participant__party").annotate(has_market_evidence=market_evidence())
         locked = rows.get(pk=invoice.pk)
         allowed = {allowed_from} if isinstance(allowed_from, str) else set(allowed_from)
         if locked.status not in allowed:
@@ -130,22 +156,29 @@ def _lock_and_transition(
 def approve_invoice(invoice: Invoice) -> dict:
     """Transition draft → approved. Returns the ``before`` diff dict.
 
-    Freeze a fresh party copy and clear the PDF reference in one transaction.
+    Freeze a fresh party copy, set the invoice and due dates and clear the PDF reference
+    in one transaction.
     """
     from .document_parties import build_copy
     from .pdf import delete_stored_pdf, validate_issued_payment
 
     def approval_fields(locked):
+        if market_approval_blocked(locked):
+            raise InvoiceApprovalError(protocol.BFE_BILLING_MESSAGE, protocol.BFE_BILLING_CODE)
         fields = build_copy(locked)
         validate_issued_payment(locked, **fields)
         if locked.pdf_file:
             storage = locked.pdf_file.storage
             stored_name = locked.pdf_file.name
             transaction.on_commit(lambda: delete_stored_pdf(storage, stored_name))
+        approved_at = timezone.now()
+        invoice_date = timezone.localdate(approved_at)
         return {
             **fields, "pdf_file": "", "pdf_status": InvoicePdfStatus.NONE,
             # Never cleared: from here on the invoice is issued (ADR 0037).
-            "approved_at": timezone.now(),
+            "approved_at": approved_at,
+            "invoice_date": invoice_date,
+            "due_date": invoice_date + timedelta(days=locked.zev.payment_term_days),
         }
 
     return _lock_and_transition(
@@ -255,7 +288,10 @@ def _mirror_status(invoice: Invoice, locked: Invoice) -> None:
     invoice.updated_at = locked.updated_at
 
 
-def record_payment(invoice: Invoice, *, amount_chf: Decimal, paid_on, note: str = "", user=None) -> dict:
+def record_payment(
+    invoice: Invoice, *, amount_chf: Decimal, paid_on, note: str = "", user=None, bank_transaction=None,
+    cap_at_outstanding: bool = False, notify_paid: bool = True,
+) -> dict:
     """Book a payment against a sent invoice. Returns the ``before`` diff dict
     with the new ``payment`` under its own key.
 
@@ -263,6 +299,9 @@ def record_payment(invoice: Invoice, *, amount_chf: Decimal, paid_on, note: str 
     a payout (amount due ≤ 0) is only settled in full, through
     :func:`mark_invoice_paid`. The invoice turns ``paid`` once the payments
     cover the amount due.
+
+    Automatic bank bookings may cap the amount at the locked balance.
+    An explicit amount must still fit when the lock is acquired.
     """
     with transaction.atomic():
         locked = Invoice.objects.select_for_update().get(pk=invoice.pk)
@@ -278,17 +317,21 @@ def record_payment(invoice: Invoice, *, amount_chf: Decimal, paid_on, note: str 
                 "The credit applied covers this invoice. Mark it as paid instead."
                 if locked.total_chf > 0 else "This invoice has nothing to collect. Mark it as paid instead."
             )
+        outstanding = due - paid_chf(locked.pk)
+        if cap_at_outstanding:
+            amount_chf = min(amount_chf, outstanding)
         if amount_chf <= 0:
             raise InvoiceWorkflowError("The payment amount must be positive.")
         if paid_on > timezone.localdate():
             raise InvoiceWorkflowError("The payment date cannot be in the future.")
-        outstanding = due - paid_chf(locked.pk)
         if amount_chf > outstanding:
             raise InvoiceWorkflowError(f"The payment exceeds the outstanding amount of CHF {outstanding:.2f}.")
 
         payment = Payment.objects.create(
             invoice=locked, amount_chf=amount_chf, paid_on=paid_on, note=note,
-            source=Payment.Source.MANUAL, created_by=user,
+            source=Payment.Source.MANUAL if bank_transaction is None else Payment.Source.BANK_FILE,
+            bank_transaction=bank_transaction, created_by=user,
+            paid_notice_pending=not notify_paid and amount_chf == outstanding,
         )
         before_status = locked.status
         if amount_chf == outstanding:
@@ -297,7 +340,7 @@ def record_payment(invoice: Invoice, *, amount_chf: Decimal, paid_on, note: str 
         locked.save(update_fields=["status", "updated_at"])
 
     _mirror_status(invoice, locked)
-    if locked.status == InvoiceStatus.PAID:
+    if notify_paid and locked.status == InvoiceStatus.PAID:
         notification_producers.notify_invoice_paid(invoice)
     return {"status": before_status, "payment": payment}
 
@@ -337,16 +380,29 @@ def delete_payment(payment: Payment) -> dict:
     """Remove a payment entered by mistake. Returns the ``before`` diff dict.
 
     A paid invoice whose payments no longer cover the amount due goes back to
-    ``sent`` — the only way out of ``paid`` besides a correction.
+    ``sent`` — the only way out of ``paid`` besides a correction. Money that came
+    from a bank file returns to the open bank payments.
     """
     with transaction.atomic():
+        # Bank transaction before invoice, like every booking from a bank file.
+        bank_transaction = BankTransaction.objects.select_for_update().only("pk").filter(
+            pk=payment.bank_transaction_id,
+        ).exclude(status=BankTransaction.Status.REVERSED).first()
         locked = Invoice.objects.select_for_update().get(pk=payment.invoice_id)
         if locked.status not in (InvoiceStatus.SENT, InvoiceStatus.PAID):
             raise InvoiceWorkflowError("Payments of a cancelled invoice cannot be removed.")
         if Credit.objects.filter(source_invoice_id=locked.pk).exists():
             raise InvoiceWorkflowError("Payments of an invoice with credit notes cannot be removed.")
         before_status = locked.status
-        Payment.objects.filter(pk=payment.pk).delete()
+        deleted, _ = Payment.objects.filter(pk=payment.pk).delete()
+        if not deleted:
+            raise InvoiceWorkflowError("This payment has already been removed.")
+        if bank_transaction is not None:
+            bank_transaction.status = BankTransaction.Status.OPEN
+            bank_transaction.reason = BankTransaction.Reason.PAYMENT_REMOVED
+            # A rest somebody closed is part of the payment to decide on again.
+            bank_transaction.resolved_by, bank_transaction.resolved_at, bank_transaction.note = None, None, ""
+            bank_transaction.save(update_fields=["status", "reason", "resolved_by", "resolved_at", "note"])
         if locked.status == InvoiceStatus.PAID and paid_chf(locked.pk) != amount_due(locked):
             locked.status = InvoiceStatus.SENT
         locked.updated_at = timezone.now()
@@ -701,7 +757,7 @@ def allowed_actions(invoice: Invoice, user) -> list[str]:
     has_credits, credited = _credited(invoice)
     due = amount_due(invoice)
     actions = []
-    if status == InvoiceStatus.DRAFT:
+    if status == InvoiceStatus.DRAFT and not market_approval_blocked(invoice):
         actions.append("approve")
     if status == InvoiceStatus.APPROVED:
         actions.append("mark_sent")

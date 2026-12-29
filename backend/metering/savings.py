@@ -19,7 +19,7 @@ from tariffs.reference.profiles import ANNUAL_KWH
 from zev import access
 from zev.models import AllocationMode, MeteringPointAssignment, Participant, Zev
 
-from .models import ReadingResolution
+from .models import READING_DURATIONS, ReadingResolution
 from .savings_prices import price_option, savings_prices
 from .supplementary.permissions import feature_enabled
 from .supplementary.stats import gross_energy
@@ -262,8 +262,7 @@ def _incomplete(readings, meters, start, end):
     for day in DateWindow(start, end).days():
         slots = 1
         if resolution != ReadingResolution.DAILY:
-            minutes = 15 if resolution == ReadingResolution.FIFTEEN_MIN else 60
-            slots = day_length(day) // timedelta(minutes=minutes)
+            slots = day_length(day) // READING_DURATIONS[resolution]
         if not meters[day] or actual[day] < slots * meters[day]:
             return True
     return False

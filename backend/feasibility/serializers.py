@@ -133,15 +133,23 @@ class ParticipantPrefillSerializer(serializers.Serializer):
     has_metering_data = serializers.BooleanField()
 
 
-class FeasibilityPrefillSerializer(serializers.Serializer):
-    """Read-only serializer for ``prefill.FeasibilityPrefill``.
+class _PrefillPriceField(serializers.DecimalField):
+    """Withhold sums that exceed the prefill response precision."""
 
-    Prices are ``allow_null`` — the frontend keeps its own Swiss default for
-    any price this couldn't determine from the ZEV's actual tariffs.
-    """
+    def __init__(self):
+        super().__init__(max_digits=8, decimal_places=5, allow_null=True)
+
+    def to_representation(self, value):
+        if abs(value) >= 10 ** self.max_whole_digits:
+            return None
+        return super().to_representation(value)
+
+
+class FeasibilityPrefillSerializer(serializers.Serializer):
+    """The form keeps its current assumptions for unavailable prices."""
 
     participants = ParticipantPrefillSerializer(many=True)
     self_consumption_rate = serializers.DecimalField(max_digits=5, decimal_places=4, allow_null=True)
-    retail_price_chf_per_kwh = serializers.DecimalField(max_digits=8, decimal_places=5, allow_null=True)
-    feed_in_price_chf_per_kwh = serializers.DecimalField(max_digits=8, decimal_places=5, allow_null=True)
-    internal_energy_price_chf_per_kwh = serializers.DecimalField(max_digits=8, decimal_places=5, allow_null=True)
+    retail_price_chf_per_kwh = _PrefillPriceField()
+    feed_in_price_chf_per_kwh = _PrefillPriceField()
+    internal_energy_price_chf_per_kwh = _PrefillPriceField()

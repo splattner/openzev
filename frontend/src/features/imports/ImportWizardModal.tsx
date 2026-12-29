@@ -15,12 +15,14 @@ import { ChoiceFilter } from '../../components/ChoiceFilter'
 import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
 import {
-    MAX_UPLOAD_BYTES, READING_INTERVALS, hasMixedIntervals, importErrorText, intervalRejection, intervalsFor,
-    type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview,
+    MAX_UPLOAD_BYTES, READING_INTERVALS, formatStoredInterval, hasMixedIntervals, importErrorText, intervalRejection, intervalsFor,
+    type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview, type SelectedImportFile,
 } from './importUtils'
 import { SDAT_UPLOAD_ACCEPT } from './sdatOutcome'
 import { formatBytes } from '../../lib/numbers'
-import type { ImportTimestampTimezone } from '../../types/api'
+import { CsvUnits, ConversionPreview } from './CsvUnits'
+import { useAppSettings } from '../../lib/appSettings'
+import type { CsvFileUnits, ImportTimestampPosition, ImportTimestampTimezone } from '../../types/api'
 import { Notice } from '../../components/Notice'
 
 /**
@@ -50,6 +52,8 @@ export interface ImportWizardModalProps {
     step: 1 | 2
     source: ImportSource
     files: File[]
+    selection: SelectedImportFile[]
+    onUnitsChange: (index: number | null, units: CsvFileUnits) => void
     /** One entry per file, aligned with `files`; null when the file is fine. */
     fileErrors: Array<string | null>
     hasHeader: boolean
@@ -59,6 +63,7 @@ export interface ImportWizardModalProps {
     timestampFormat: string
     timestampFormatError: string | null
     timestampTimezone: ImportTimestampTimezone
+    timestampPosition: ImportTimestampPosition
     intervalMinutes: string
     intervalMinutesError: string | null
     valuesCount: string
@@ -88,6 +93,7 @@ export interface ImportWizardModalProps {
     onFormatProfileChange: (profile: FormatProfile) => void
     onTimestampFormatChange: (value: string) => void
     onTimestampTimezoneChange: (value: ImportTimestampTimezone) => void
+    onTimestampPositionChange: (value: ImportTimestampPosition) => void
     onIntervalMinutesChange: (value: string) => void
     onValuesCountChange: (value: string) => void
     onColumnMapChange: (patch: Partial<CsvColumnMap>) => void
@@ -162,17 +168,25 @@ function DetectionNotice({ detection, onRedetect }: { detection: DetectionState;
 
 function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boolean }) {
     const { t } = useTranslation()
+    const { settings } = useAppSettings()
     const { preview } = entry
     const interval = READING_INTERVALS.find(({ minutes }) => minutes === preview?.interval_minutes)
     const rows = preview?.preview_rows ?? []
+    const showsIntervals = rows.some((row) => row.interval_start !== undefined)
     const sorting = useTableSorting(rows, {
         row: row => row.row,
         meterId: row => row.meter_id,
         status: row => Number(row.metering_point_exists),
         timestamp: row => row.timestamp,
+        intervalStart: row => row.interval_start,
         direction: row => row.directions?.join(' '),
         existingData: row => row.existing_data == null ? null : Number(row.existing_data),
     })
+    const errorMessages = preview?.errors.slice(0, 8).map(error => {
+        const message = importErrorText(error, t)
+        return error.row ? `${t('pages.imports.preview.rowPrefix', { row: error.row })} ${message}` : message
+    }) ?? []
+
     return (
         <div className="page-stack import-file-preview">
             {heading && <strong>{entry.fileName}</strong>}
@@ -187,29 +201,36 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                         <CheckBadge label={t('pages.imports.previewMissing', { count: preview.summary.missing_metering_points })} ok={preview.summary.missing_metering_points === 0} />
                     </div>
 
+                    <ConversionPreview preview={preview} />
+                    {preview.check_profile_width && (
+                        <Notice tone="warning">{t('pages.imports.units.partialDay')}</Notice>
+                    )}
                     {preview.interval_warning && (
-                        <p className="warning-banner">
+                        <Notice tone="warning">
                             {t('pages.imports.preview.intervalChanged', {
                                 meter: preview.interval_warning.meter_id,
                                 direction: formatDirections([preview.interval_warning.direction], t),
                             })}
-                        </p>
+                        </Notice>
+                    )}
+                    {preview.suggested_timestamp_position === 'end' && (
+                        <Notice tone="warning">{t('pages.imports.preview.suggestIntervalEnd')}</Notice>
                     )}
                     {!intervalRejection(preview.errors) && preview.summary.rows_skipped_existing > 0 && (
-                        <p className="warning-banner">
+                        <Notice tone="warning">
                             {t('pages.imports.preview.existingRowsSkipped', { count: preview.summary.rows_skipped_existing })}
-                        </p>
+                        </Notice>
                     )}
 
-                    {preview.errors.length > 0 && (
+                    {errorMessages.length > 0 && (
                         <Notice tone="error">
-                            <div>
-                                {preview.errors.slice(0, 8).map((error, index) => (
-                                    <p className="m-0" key={`${error.row ?? 'general'}-${index}`}>
-                                        {error.row ? <>{t('pages.imports.preview.rowPrefix', { row: error.row })} </> : ''}{importErrorText(error, t)}
-                                    </p>
-                                ))}
-                            </div>
+                            {errorMessages.length === 1 ? (
+                                <p className="m-0">{errorMessages[0]}</p>
+                            ) : (
+                                <ul className="m-0">
+                                    {errorMessages.map((message, index) => <li key={index}>{message}</li>)}
+                                </ul>
+                            )}
                         </Notice>
                     )}
 
@@ -222,6 +243,7 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                                         <SortableHeader {...sorting.header('meterId')}>{t('pages.imports.preview.meterId')}</SortableHeader>
                                         <SortableHeader {...sorting.header('status')}>{t('pages.imports.preview.status')}</SortableHeader>
                                         <SortableHeader {...sorting.header('timestamp')}>{t('pages.imports.preview.timestamp')}</SortableHeader>
+                                        {showsIntervals && <SortableHeader {...sorting.header('intervalStart')}>{t('pages.imports.preview.interval')}</SortableHeader>}
                                         <SortableHeader {...sorting.header('direction')}>{t('pages.imports.preview.direction')}</SortableHeader>
                                         <SortableHeader {...sorting.header('existingData')}>{t('pages.imports.preview.existingData')}</SortableHeader>
                                     </tr>
@@ -235,6 +257,7 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                                                 <CheckBadge label={row.metering_point_exists ? t('pages.imports.preview.exists') : t('pages.imports.preview.missing')} ok={row.metering_point_exists} />
                                             </td>
                                             <td>{row.timestamp ?? '-'}</td>
+                                            {showsIntervals && <td>{formatStoredInterval(row.interval_start, preview.interval_minutes, settings)}</td>}
                                             <td>{formatDirections(row.directions, t)}</td>
                                             <td>
                                                 {row.existing_data == null ? '-' : row.existing_data ? t('pages.imports.preview.yes') : t('pages.imports.preview.no')}
@@ -265,7 +288,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
     }, [props.files])
     const {
         step, source, files, fileErrors, hasHeader, delimiter, delimiterError,
-        formatProfile, timestampFormat, timestampFormatError, timestampTimezone, intervalMinutes,
+        formatProfile, timestampFormat, timestampFormatError, timestampTimezone, timestampPosition, intervalMinutes,
         intervalMinutesError, valuesCount, valuesCountError, overwriteExisting,
         columnMap, previews, detection, missingMeterIds, previewOutdated, previewLoading, missingMeteringPoints,
         scopedZevId, selectedZevName, canGoStep2, canStartImport,
@@ -323,7 +346,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                             </p>
                         )}
                         {files.map((file, index) => (
-                            <div key={`${file.name}-${file.size}-${file.lastModified}-${index}`} className="card import-file-card">
+                            <div key={props.selection[index].id} className="card import-file-card">
                                 <div className="actions-row actions-row-wrap actions-row-between">
                                     <div>
                                         <div><strong>{file.name}</strong></div>
@@ -369,7 +392,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                 )}
 
                 {step === 2 && (
-                    <div className="page-stack import-wizard-sections">
+                    <fieldset className="page-stack import-wizard-sections" disabled={uploadPending} aria-busy={uploadPending}>
                         {source === 'csv' ? (
                             <>
                                 {!scopedZevId && (
@@ -503,20 +526,36 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                     <small id={directionHint} className="muted import-wizard-hint">{t('pages.imports.wizard.directionColHint')}</small>
                                 </div>
 
+                                <CsvUnits selection={props.selection}
+                                    firstHint={detection.status === 'done' ? detection.unitHint : null}
+                                    onChange={props.onUnitsChange} />
+
                                 <div className="form-section">
                                     <p className="form-section-header">{t('pages.imports.wizard.sections.options')}</p>
                                     <div className="actions-row actions-row-wrap actions-row-gap-lg import-wizard-options">
                                         {formatProfile === 'standard' && (
-                                            <ChoiceFilter
-                                                showLabel
-                                                label={t('pages.imports.wizard.minutesPerInterval')}
-                                                value={intervalMinutes}
-                                                onChange={props.onIntervalMinutesChange}
-                                                options={[
-                                                    { value: '', label: t('pages.imports.wizard.standardIntervalAuto') },
-                                                    ...intervalsFor(formatProfile).map(({ minutes, label }) => ({ value: String(minutes), label: t(label) })),
-                                                ]}
-                                            />
+                                            <>
+                                                <ChoiceFilter
+                                                    showLabel
+                                                    label={t('pages.imports.wizard.minutesPerInterval')}
+                                                    value={intervalMinutes}
+                                                    onChange={props.onIntervalMinutesChange}
+                                                    options={[
+                                                        { value: '', label: t('pages.imports.wizard.standardIntervalAuto') },
+                                                        ...intervalsFor(formatProfile).map(({ minutes, label }) => ({ value: String(minutes), label: t(label) })),
+                                                    ]}
+                                                />
+                                                <ChoiceFilter
+                                                    showLabel
+                                                    label={t('pages.imports.wizard.timestampPosition')}
+                                                    value={timestampPosition}
+                                                    onChange={props.onTimestampPositionChange}
+                                                    options={[
+                                                        { value: 'start', label: t('pages.imports.wizard.timestampPositionStart') },
+                                                        { value: 'end', label: t('pages.imports.wizard.timestampPositionEnd') },
+                                                    ]}
+                                                />
+                                            </>
                                         )}
                                         <label className="checkbox-row">
                                             <input
@@ -582,7 +621,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                         <Notice tone="error">{t('pages.imports.preview.mixedIntervals')}</Notice>
                                     )}
                                     {showPreview && previews.map((entry, index) => (
-                                        <FilePreviewBlock key={`${entry.fileName}-${index}`} entry={entry} heading={previews.length > 1} />
+                                        <FilePreviewBlock key={props.selection[index].id} entry={entry} heading={previews.length > 1} />
                                     ))}
                                 </div>
                             </>
@@ -611,7 +650,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                 {uploadPending ? t('pages.imports.wizard.importing') : t('pages.imports.wizard.startImport')}
                             </button>
                         </div>
-                    </div>
+                    </fieldset>
                 )}
             </div>
         </FormModal>

@@ -245,7 +245,7 @@ value to prefill.
 against the keys of `TIMESTAMP_TIMEZONES = {"Europe/Zurich": ZoneInfo("Europe/Zurich"), "UTC": timezone.utc}`;
 an empty value means the default, anything else raises `ImportFileError`.
 
-All timestamp interpretation goes through one class, **`TimestampReader(timestamp_format, zone_name)`**:
+All timestamp interpretation goes through one class, **`TimestampReader(timestamp_format, zone_name, position="start")`**:
 
 | Member | Behaviour |
 |---|---|
@@ -261,7 +261,9 @@ sign-derived readings form one source series across both signs.
 always carry an offset.
 
 **Standard profile** (`_interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_key)`,
-shared by prefetch, preview and import; callers pass the meter id as `series_key`):
+shared by prefetch, preview and import; callers pass the meter id as `series_key`).
+For timestamps at the interval end, the interval is subtracted after these rules,
+see the [metering import spec](2026-03-metering-import-and-quality.md#413-timestamps-at-the-interval-end).
 
 1. A value with an offset is converted as written. `timestamp_timezone` is
    ignored.
@@ -292,14 +294,16 @@ Rules 3–4 only arise when `timestamp_timezone = Europe/Zurich`.
    error in preview and upload. A daily total occupies slot zero in either
    zone. Extra populated cells in the selected interval block reject the row.
 2. A row with all blank interval values is rejected. `UTC` rows and intervals
-   that do not tile the day skip fitting. For Zurich, `L` is the day's slot
-   count (92, 96 or 100 for 15-minute data), and `n` is the number of interval
+   that do not tile the day skip fitting. A populated slot starting at or after the next midnight rejects the file in either zone. For Zurich, `L` is the day's slot
+   count (92, 96 or 100 for 15-minute data and 46, 48 or 50 for 30-minute data), and `n` is the number of interval
    columns read.
    - Read `values_count` columns from `energy_start`. A mapped metadata
      column or a recognized trailing total heading inside that selection
      reports an error. The selected energy column of a daily-total profile
      can itself have a total heading. Check consecutive start or end
-     headings from midnight in the declared zone and reject unexpected
+     headings from midnight in the declared zone. For a clock range,
+     verify its start and end against consecutive interval boundaries in
+     that zone, including across clock changes. Reject unexpected
      numeric columns in each file (metering import spec §4.3.1). Without clock headings, a 23-, 46- or 92-value
      spring-day row needs an explicit interval.
    - A Swiss fall-back profile configured for at least 24 hours needs `L`
@@ -423,11 +427,29 @@ record `timestamp_timezone="Europe/Zurich"`. `seed_demo`'s UTC-midnight
 - `formatDateParts` takes a `ParsedDateValue { date, dateOnly }` from
   `parseDateValue`; month names for instants use
   `timeZone: BUSINESS_TIME_ZONE`.
-- `formatIsoDate`, `formatUtcIsoDate`, `daysInPeriod` and
-  `lib/billingPeriod.ts` stay as they are: they operate on date strings, not
-  instants. `todayLocalIso` is renamed `todayBusinessIso()` (today's date in
-  `Europe/Zurich`, matching the backend's `timezone.localdate()`), with every
-  call site updated.
+- `todayBusinessIso()` returns today's date in `Europe/Zurich`, matching
+  the backend's `timezone.localdate()`.
+
+#### Period defaults and shortcuts
+
+Use `useBusinessDate()` to refresh defaults and open menus at Swiss midnight,
+on focus, when the tab becomes visible and on page restoration. Recalculate
+from the current instant even after multiple missed days or a DST change.
+
+- `billingPeriodContaining` and `getPreviousBillingPeriod` take the interval
+  and an ISO date. Return inclusive calendar dates for the containing or
+  preceding month, quarter, half-year or year. Never shift explicit dates
+  into the viewer's timezone.
+- `PeriodSelector` and `MeteringDeleteDataModal` share `QUICK_PRESETS` and
+  `quickRangeToDates`. This month, quarter or year ends today. Last month,
+  quarter or year covers the entire previous interval. All six shortcuts in
+  one menu use the same business date.
+- Refresh open menus and implicit defaults, including the previous complete
+  billing period for Invoices and Savings, and the last 28 complete days for
+  Analysis. A valid URL pair, a calendar selection in progress or a chosen
+  deletion range stays fixed. Selecting a shortcut records concrete dates.
+  The [shared period policies](2026-04-frontend-management-page-design.md#shared-period-and-navigation-behavior)
+  govern URL precedence, community changes and the first billable period.
 
 ### 7.2 Metering bucket labels — `frontend/src/lib/meteringLabels.ts`
 
@@ -586,10 +608,11 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 
 ### Backend — `metering/test_import_timezone.py`
 
-**`ImportTimezoneTests`** (31 tests): `test_csv_offsetless_default_is_zurich`,
+**`ImportTimezoneTests`** (33 tests): `test_csv_offsetless_default_is_zurich`,
 `test_csv_utc_option_keeps_legacy_behaviour`,
 `test_csv_offset_ignores_timezone_setting`,
 `test_csv_autumn_hour_imports_both_occurrences`,
+`test_signed_autumn_hour_can_change_direction_between_occurrences`,
 `test_csv_autumn_hour_is_per_direction`,
 `test_preview_csv_autumn_hour_distinguishes_both_occurrences`,
 `test_csv_spring_hour_zero_rows_skipped_with_warning`,
@@ -610,6 +633,7 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 `test_headerless_fall_back_accepts_an_explicit_full_count`,
 `test_fall_back_rejects_invalid_clock_sequences_with_either_count`,
 `test_fall_back_accepts_interval_end_headings`,
+`test_half_hour_ranges_follow_both_swiss_clock_changes`,
 `test_fall_back_rejects_short_full_count_when_total_names_the_next_column`,
 `test_fall_back_requires_declared_total_field_to_keep_its_position`,
 `test_ordinary_day_rejects_configured_block_overlapping_metadata`,
@@ -678,6 +702,9 @@ Tests that encoded UTC days or hours now express the same intent in Swiss time:
 - `tests/date-utils.test.ts` (under `TZ=America/New_York`): `BUSINESS_TIME_ZONE`,
   `zonedParts` in winter and summer, `businessDayStartMs` on ordinary and both
   DST days, `nextIsoDate` across month and year ends, `todayBusinessIso`.
+- Period tests cover viewer zones east and west of Zurich, leap years, both
+  DST transitions, stale tabs and explicit choices. Browser cases check open
+  menus, calendar drafts and the confirmed deletion payload.
 - `tests/metering-labels.test.ts` (under `TZ=America/New_York`): day and month
   buckets with offsets label as the Swiss day/month; UTC hour buckets label as
   the Swiss hour; both 02:00 hours of the autumn change label 02:00.

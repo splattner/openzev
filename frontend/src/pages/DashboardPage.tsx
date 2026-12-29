@@ -5,12 +5,11 @@ import { selectedCommunityName } from '../lib/membership'
 import { useManagedZev } from '../lib/managedZev'
 import { ScopeGuard } from '../components/ScopeGuard'
 import { PageHeader } from '../components/PageHeader'
-import { savingsPeriods, type DashboardBodyProps } from '../features/dashboard/dashboardShared'
+import type { DashboardBodyProps } from '../features/dashboard/dashboardShared'
 import { ManagementDashboardBody } from '../features/dashboard/ManagementDashboardBody'
 import { ParticipantDashboardBody } from '../features/dashboard/ParticipantDashboardBody'
 import { type BillingInterval } from '../lib/billingPeriod'
 import { useBillingPeriodParams } from '../lib/useBillingPeriodParams'
-import { todayBusinessIso } from '../lib/dates'
 import { lastCompleteDays } from '../features/analysis/consumption'
 import { usePageNavigation } from '../lib/usePageNavigation'
 
@@ -35,8 +34,8 @@ export function DashboardPage() {
         interval,
         ready: isZevScopedRole ? !!selectedZev : isParticipantScope,
         scopeId: selectedZevId,
-        fallback: tab === 'analysis' ? lastCompleteDays(todayBusinessIso(), 28)
-            : tab === 'savings' && interval ? savingsPeriods(todayBusinessIso(), interval).previous : 'current',
+        fallback: tab === 'analysis' ? today => lastCompleteDays(today, 28)
+            : tab === 'savings' ? 'previous-complete' : 'current',
         scopeChange: 'reset',
     })
     const periodProps: DashboardBodyProps = { interval, period, onPeriodChange: setPeriod, periodReady, tab, savingsScope }

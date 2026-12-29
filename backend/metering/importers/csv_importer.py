@@ -4,19 +4,18 @@ CSV / Excel metering data importer.
 Supported formats:
     1) standard: one reading per row (meter_id, timestamp, energy_kwh, optional direction)
     2) daily_15min: one day per row (meter_id, date, then interval energy values).
-       The API name also covers hourly and daily profiles.
+       The API name also covers half-hourly, hourly and daily profiles.
 
 Both formats support header-based mapping and index-based mapping for headerless files.
 """
 
 import csv
+import hashlib
 import io
 import re
-import uuid
 import zipfile
-from contextlib import nullcontext
-from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from dataclasses import asdict, dataclass, field, replace
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from itertools import batched, pairwise
 from zoneinfo import ZoneInfo
@@ -29,6 +28,8 @@ from django.db.models import OuterRef, Q, Subquery
 
 from allocation.read_model import CONSUMPTION_METER_TYPES, PRODUCTION_METER_TYPES
 from allocation.validity import civil_date, merge_intervals, period_window
+from metering.importers import csv_confirmation, csv_units
+from metering.importers.csv_confirmation import PreviewChanged
 from metering.importers.reading_changes import READING_CHANGE_CAP, ReadingChangeRecorder
 from metering.importers.limits import (
     MAX_REPORTED_ERRORS,
@@ -38,7 +39,9 @@ from metering.importers.limits import (
     mb,
     validate_zip,
 )
-from metering.models import ImportLog, ImportSource, MeterReading, ReadingChangeKind, ReadingDirection, ReadingResolution
+from metering.models import (
+    READING_DURATIONS, ImportLog, ImportSource, MeterReading, ReadingChangeKind, ReadingDirection, ReadingResolution,
+)
 from zev.locks import lock_billing_inputs, lock_zev_key_share
 from zev.models import MeteringPoint
 
@@ -51,22 +54,18 @@ MAX_VALUES_COUNT = 1440  # one value per minute per day
 # well below SQLite's 999 and PostgreSQL's 32767 parameter limits.
 _STANDARD_PREFETCH_CHUNK = 500
 _CREATE_BATCH = 1000  # new standard readings per INSERT
-MAX_ENERGY_KWH = Decimal("99999999.9999")  # MeterReading.energy_kwh bound (max_digits=12, decimal_places=4)
 MAX_XLSX_DECOMPRESSED_BYTES = 50 * 1024 * 1024  # decompressed budget, deliberately not aliased to MAX_UPLOAD_BYTES
 MAX_XLSX_MEMBERS = 200
 MAX_XLSX_RATIO = 500
 _DUPLICATE_READING = "Duplicate reading for metering_point + timestamp + direction."
 FORMAT_PROFILES = ("standard", "daily_15min")
 DAILY_TOTAL_MINUTES = 1440
-INTERVAL_RESOLUTIONS = {
-    15: ReadingResolution.FIFTEEN_MIN,
-    60: ReadingResolution.HOURLY,
-    DAILY_TOTAL_MINUTES: ReadingResolution.DAILY,
-}
+INTERVAL_RESOLUTIONS = {duration // timedelta(minutes=1): key for key, duration in READING_DURATIONS.items()}
+INTERVAL_RESOLUTIONS[DAILY_TOTAL_MINUTES] = ReadingResolution.DAILY
 _TIME_LABEL_RE = re.compile(
-    r"(?!24:(?!00))([01]?\d|2[0-4]):([0-5]\d)(?::00)?"
-    r"(?:\s*(CEST|CET|MESZ|MEZ|\+(?:[01]\d|2[0-3]):?[0-5]\d)|"
-    r"\s+(-(?:[01]\d|2[0-3]):?[0-5]\d))?",
+    r"(?!24:(?!00))(?P<hour>[01]?\d|2[0-4]):(?P<minute>[0-5]\d)(?::00)?"
+    r"(?:\s*(?P<zone>CEST|CET|MESZ|MEZ|\+(?:[01]\d|2[0-3]):?[0-5]\d)|\s+Uhr|"
+    r"\s*[-–]\s*(?!24:(?!00))(?P<end_hour>[01]?\d|2[0-4]):(?P<end_minute>[0-5]\d))?",
     re.IGNORECASE,
 )
 _TOTAL_LABEL_RE = re.compile(
@@ -93,6 +92,17 @@ class ImportFileError(ValueError):
 # export Swiss local time; UTC is for the few that export UTC without saying so.
 TIMESTAMP_TIMEZONES = {"Europe/Zurich": ZoneInfo("Europe/Zurich"), "UTC": timezone.utc}
 DEFAULT_TIMESTAMP_TIMEZONE = "Europe/Zurich"
+TIMESTAMP_POSITIONS = ("start", "end")
+# Match the hour after a full date, never a two-digit year or a UTC offset.
+_HOUR_24 = re.compile(
+    r"(?P<date>(?:\d{4}-?W\d{2}-?\d|\d{8}|\d{4}-\d{2}-\d{2}).|\d{1,4}[-./]\d{1,2}[-./]\d{1,4}[Tt ]+)"
+    r"24(?P<rest>.*)"
+)
+_MIDNIGHT_SUFFIX = re.compile(r"(?::00(?::00)?|00(?:00)?)?(?:[.,]0+)?(?:Z|[+-]\d{2}(?::?\d{2})?)?")
+
+
+class IntervalEndRequired(ValueError):
+    """A dated midnight label requires interval-end mode."""
 
 
 class NonexistentLocalTime(ValueError):
@@ -134,11 +144,16 @@ class TimestampReader:
     not exist at all and raises ``NonexistentLocalTime``.
 
     The repeated-hour rule keeps state, so resolve standard rows in file order.
+
+    With ``position="end"`` the result is the end of the interval. The caller
+    subtracts the interval once it is known.
     """
 
-    def __init__(self, timestamp_format=None, zone_name=DEFAULT_TIMESTAMP_TIMEZONE):
+    def __init__(self, timestamp_format=None, zone_name=DEFAULT_TIMESTAMP_TIMEZONE, position="start"):
         self.timestamp_format = timestamp_format
         self.zone = TIMESTAMP_TIMEZONES[zone_name]
+        self.marks_end = position == "end"
+        self.saw_offset = False
         self._occurrences: dict = {}
 
     @property
@@ -151,18 +166,37 @@ class TimestampReader:
             return raw_value.astimezone(timezone.utc) if raw_value.tzinfo else raw_value
         text = "" if raw_value is None else str(raw_value).strip()
         try:
-            if self.timestamp_format:
-                parsed = datetime.strptime(text, self.timestamp_format)
-            else:
-                parsed = _parse_flexible(text)
+            parsed, closes_day = self._parse_label(text)
+            if closes_day:
+                if parsed.time() != time.min:
+                    raise ValueError(text)
+                parsed += timedelta(days=1)
+            if parsed.tzinfo:
+                parsed = parsed.astimezone(timezone.utc)
         except (ValueError, TypeError, OverflowError):
             preview = text[:100] + ("…" if len(text) > 100 else "")
             raise ValueError(f"Invalid timestamp value '{preview}'.") from None
-        return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed
+        if closes_day and not self.marks_end:
+            raise IntervalEndRequired(f"Invalid timestamp value '{text[:100]}'. A time of 24:00 marks the end of an interval.")
+        return parsed
+
+    def _parse_label(self, text):
+        # An explicit format determines which digits are hours. strptime rejects hour 24.
+        if self.timestamp_format:
+            try:
+                return datetime.strptime(text, self.timestamp_format), False
+            except ValueError:
+                readable, closes_day = _without_2400(text)
+                if not closes_day:
+                    raise
+                return datetime.strptime(readable, self.timestamp_format), True
+        readable, closes_day = _without_2400(text)
+        return _parse_flexible(readable), closes_day
 
     def resolve(self, parsed, series_key=None):
         """The UTC instant for a value from ``parse``."""
         if parsed.tzinfo is not None:
+            self.saw_offset = True
             return parsed
         if not self.is_local:
             return parsed.replace(tzinfo=timezone.utc)
@@ -213,6 +247,18 @@ def _coerce_timestamp_timezone(value):
     if name not in TIMESTAMP_TIMEZONES:
         raise ImportFileError(f"timestamp_timezone must be one of {', '.join(TIMESTAMP_TIMEZONES)}.")
     return name
+
+
+def _coerce_timestamp_position(value, format_profile):
+    """Validate the interval edge that timestamps mark; daily profiles have none."""
+    if format_profile != "standard":
+        return ""
+    position = str(value).strip() if value is not None else ""
+    if not position:
+        return "start"
+    if position not in TIMESTAMP_POSITIONS:
+        raise ImportFileError(f"timestamp_position must be one of {', '.join(TIMESTAMP_POSITIONS)}.")
+    return position
 
 
 def _day_length_error(window, slots, provided):
@@ -466,10 +512,23 @@ def _cell(row, position):
 
 def _csv_error(row_number, meter_id, error):
     """Row error payload; meter_id is attached when the row names a meter."""
-    payload = {"row": row_number, "error": error}
+    payload = {"row": row_number, "error": str(error)}
+    if isinstance(error, IntervalEndRequired):
+        payload["code"] = "timestamp_requires_end"
     if meter_id is not None:
         payload["meter_id"] = meter_id
     return payload
+
+
+def _without_2400(text):
+    """Normalize only midnight. Leave the date and offset to the configured parser."""
+    match = _HOUR_24.fullmatch(text)
+    if not match:
+        return text, False
+    rest = match["rest"]
+    if not _MIDNIGHT_SUFFIX.fullmatch(rest):
+        raise ValueError(text)
+    return match["date"] + "00" + rest, True
 
 
 def _parse_flexible(text, *, dayfirst=False):
@@ -499,7 +558,7 @@ class StandardRow:
     direction: str | None = None
     energy: Decimal | None = None
     source_direction: str | None = None
-    error: str | DstGapSkip | None = None
+    error: str | IntervalEndRequired | DstGapSkip | None = None
 
 
 def _interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_key=None):
@@ -509,7 +568,9 @@ def _interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_ke
         return StandardRow(error="Missing timestamp value.")
     try:
         parsed = reader.parse(raw_ts)
-        energy_raw, nonzero = _parse_energy(row[resolved_cols["energy_kwh"]])
+        energy_raw = csv_units.source_decimal(row[resolved_cols["energy_kwh"]])
+    except IntervalEndRequired as exc:
+        return StandardRow(error=exc)
     except (InvalidOperation, ValueError, TypeError, OverflowError) as exc:
         return StandardRow(error=str(exc))
     explicit_direction, error = _row_direction(row, resolved_cols)
@@ -517,8 +578,8 @@ def _interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_ke
         return StandardRow(error=error)
     if mismatch := _direction_mismatch(meter_type, explicit_direction):
         # Some exports include a zero placeholder for the opposite direction.
-        return StandardRow(error=mismatch if nonzero else None)
-    direction, energy = _infer_direction_and_energy(meter_type, energy_raw, explicit_direction)
+        return StandardRow(error=mismatch if energy_raw else None)
+    direction, energy = _directed_source(meter_type, energy_raw, explicit_direction)
     # A signed bidirectional stream can change sign even between autumn folds.
     source_direction = explicit_direction if meter_type == "bidirectional" else direction
     try:
@@ -530,6 +591,16 @@ def _interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_ke
     except OverflowError:
         return StandardRow(error="Timestamp is out of range.")
     return StandardRow(ts, direction, energy, source_direction)
+
+
+def _at_interval_start(reading, minutes):
+    """Shift a reading labelled with its interval end; unplaced while the interval is unknown."""
+    if reading.timestamp is None:
+        return reading
+    try:
+        return replace(reading, timestamp=reading.timestamp - timedelta(minutes=minutes) if minutes else None)
+    except OverflowError:
+        return StandardRow(error="Timestamp is out of range.")
 
 
 def _resolve_column(table, ref):
@@ -555,35 +626,9 @@ def _resolve_column(table, ref):
 
 
 def _parse_decimal(raw_value):
-    return _parse_energy(raw_value)[0]
-
-
-def _parse_energy(raw_value):
-    """Return kWh at storage precision and whether the source was nonzero."""
-    if _is_missing(raw_value):
-        raise InvalidOperation("Missing numeric value")
-    value_str = str(raw_value).strip()
-    if not value_str:
-        raise InvalidOperation("Empty numeric value")
-    value_str = value_str.replace(",", ".")
-    try:
-        source = Decimal(value_str)
-        value = source.quantize(Decimal("0.0001"))
-    except InvalidOperation:
-        # Otherwise the raw conversion code ("[<class 'decimal.ConversionSyntax'>]")
-        # leaks into user-facing error lists.
-        raise InvalidOperation(f"Invalid numeric value '{value_str}'") from None
-    # Decimal happily accepts "nan"/"NaN", which would otherwise reach the
-    # database as a non-finite value. ("inf" already fails in quantize.)
-    if not value.is_finite():
-        raise InvalidOperation(f"Invalid numeric value '{value_str}'")
-    # MeterReading.energy_kwh is max_digits=12/decimal_places=4 (at most
-    # 99999999.9999). Reject larger magnitudes here — shared by preview and
-    # import — so no DataError can escape the import transaction on
-    # PostgreSQL (SQLite does not enforce the bound).
-    if abs(value) > MAX_ENERGY_KWH:
-        raise InvalidOperation(f"Numeric value '{value_str}' exceeds the maximum of 99999999.9999 kWh.")
-    return value, not source.is_zero()
+    """Archive values already represent signed kWh."""
+    source = csv_units.source_decimal(raw_value)
+    return csv_units.to_kwh(source, csv_units.KWH, None).copy_sign(source)
 
 
 # OBIS identifiers as VNB exports write them: an optional medium/channel prefix
@@ -645,15 +690,15 @@ def _direction_mismatch(meter_type, explicit_direction):
     return None
 
 
-def _infer_direction_and_energy(meter_type, energy, explicit_direction=None):
+def _directed_source(meter_type, energy, explicit_direction=None):
     if explicit_direction in {"in", "out"}:
-        return explicit_direction, abs(energy)
+        return explicit_direction, energy
 
     if meter_type == "production":
-        return "out", abs(energy)
+        return "out", energy
     if meter_type == "bidirectional":
-        return ("in" if energy >= 0 else "out"), abs(energy)
-    return "in", abs(energy)
+        return ("in" if energy >= 0 else "out"), energy
+    return "in", energy
 
 
 def _meter_queryset_for_user(user, zev):
@@ -750,7 +795,7 @@ def _coerce_interval_minutes(interval_minutes, format_profile):
     if interval_minutes < 1:
         raise ImportFileError("interval_minutes must be at least 1.")
     if format_profile == "daily_15min" and interval_minutes not in INTERVAL_RESOLUTIONS:
-        raise ImportFileError("Daily profiles must use 15, 60 or 1440 minutes per interval.")
+        raise ImportFileError("Daily profiles must use 15, 30, 60 or 1440 minutes per interval.")
     return interval_minutes
 
 
@@ -816,7 +861,7 @@ def _upsert_slots(mp, slots, batch_id, *, resolution):
 
 
 def _create_slots(mp, slots, batch_id, *, resolution):
-    """Store new slots with one INSERT and return those that were stored."""
+    """Bulk insert the planned slots, propagating any late collision."""
     def build(ts, direction, energy):
         return MeterReading(
             metering_point=mp,
@@ -828,21 +873,17 @@ def _create_slots(mp, slots, batch_id, *, resolution):
             import_batch=batch_id,
         )
 
-    try:
-        with transaction.atomic():
-            MeterReading.objects.bulk_create([build(*slot) for slot in slots])
-        return [SlotChange(*slot) for slot in slots]
-    except IntegrityError:
-        # Retry individually so a duplicate doesn't block the other slots.
-        changes = []
-        for slot in slots:
-            try:
-                with transaction.atomic():
-                    build(*slot).save(force_insert=True)
-            except IntegrityError:
-                continue
-            changes.append(SlotChange(*slot))
-        return changes
+    MeterReading.objects.bulk_create([build(*slot) for slot in slots])
+
+
+def _create_standard_rows(writes, batch_id, *, resolution):
+    """Batch the already converted, deduplicated slots selected by the preview."""
+    by_series = {}
+    for mp, (slot,) in writes:
+        by_series.setdefault((mp, slot[1]), []).append(slot)
+    for (mp, _), slots in by_series.items():
+        for batch in batched(slots, _CREATE_BATCH):
+            _create_slots(mp, batch, batch_id, resolution=resolution)
 
 
 @dataclass(frozen=True)
@@ -851,6 +892,7 @@ class DailyLayout:
 
     clock_labels: tuple[re.Match[str] | None, ...]
     stop: int | None
+    invalid_clock: int | None = None
 
 
 def _daily_layout(table, resolved_cols, has_header, interval_minutes):
@@ -860,6 +902,7 @@ def _daily_layout(table, resolved_cols, has_header, interval_minutes):
         default=None,
     )
     labels = []
+    invalid_clock = None
     if has_header:
         end = start + stop if stop is not None else table.width
         for offset, cell in enumerate(table.columns[start:end]):
@@ -868,24 +911,37 @@ def _daily_layout(table, resolved_cols, has_header, interval_minutes):
             if _TOTAL_LABEL_RE.fullmatch(label) and (offset or interval_minutes != DAILY_TOTAL_MINUTES):
                 stop = offset
                 break
-            labels.append(_TIME_LABEL_RE.fullmatch(label.removesuffix("*")))
-    return DailyLayout(tuple(labels), stop)
+            clock = _TIME_LABEL_RE.fullmatch(csv_units.clock_label(label))
+            if not clock and invalid_clock is None and re.search(r"\d{1,2}:\d{2}", label):
+                invalid_clock = offset
+            labels.append(clock)
+    return DailyLayout(tuple(labels), stop, invalid_clock)
 
 
 def _matches_clock_sequence(labels, window, interval, tz, *, end_labels, fixed_spring):
     """Match either interval starts or ends, including the Swiss repeated hour."""
-    for index, label in enumerate(labels, start=int(end_labels)):
-        if label is None or index * interval > max(_NORMAL_DAY, window.end - window.start):
-            return False
+    def clock_at(index):
         if fixed_spring:
-            local = window.start.astimezone(tz) + index * interval
-        else:
-            local = (window.start + index * interval).astimezone(tz)
-        hour, minute, zone, negative_offset = label.groups()
+            return window.start.astimezone(tz) + index * interval
+        return (window.start + index * interval).astimezone(tz)
+
+    def matches(local, hour, minute):
         expected_hour = 24 if int(hour) == 24 and local == window.end else local.hour
-        if (int(hour), int(minute)) != (expected_hour, local.minute):
+        return (int(hour), int(minute)) == (expected_hour, local.minute)
+
+    span = max(_NORMAL_DAY, window.end - window.start)
+    for index, label in enumerate(labels, start=int(end_labels)):
+        if label is None or index * interval > span:
             return False
-        zone = (zone or negative_offset or "").upper()
+        local = clock_at(index)
+        if not matches(local, label["hour"], label["minute"]):
+            return False
+        if label["end_hour"] and (
+            end_labels or (index + 1) * interval > span
+            or not matches(clock_at(index + 1), label["end_hour"], label["end_minute"])
+        ):
+            return False
+        zone = (label["zone"] or "").upper()
         if zone:
             zone = {"MEZ": "CET", "MESZ": "CEST"}.get(zone, zone)
             if zone.replace(":", "") not in (local.tzname(), local.strftime("%z")):
@@ -905,6 +961,8 @@ def _daily_read_count(layout, window, interval, values_count, available, zone, f
         return stop, f"Non-interval column at slot {stop + 1} overlaps the configured interval columns."
 
     count = fall_back_slots or values_count
+    if layout.invalid_clock is not None and layout.invalid_clock < count:
+        return count, "Check the clock headings. Use consecutive interval starts or ends from midnight."
     labels = layout.clock_labels[:count]
     if any(labels):
         if len(labels) < count:
@@ -947,14 +1005,14 @@ def _parse_daily_values(row, start_pos, values_count, meter_type, explicit_direc
             values.append(None)
             continue
         try:
-            energy, nonzero = _parse_energy(raw_energy)
+            energy = csv_units.source_decimal(raw_energy)
         except (InvalidOperation, ValueError, TypeError, OverflowError) as exc:
             values.append(None)
             if error is None:
                 error = str(exc)
         else:
-            has_energy = has_energy or nonzero
-            values.append(_infer_direction_and_energy(meter_type, energy, explicit_direction))
+            has_energy = has_energy or bool(energy)
+            values.append(_directed_source(meter_type, energy, explicit_direction))
     return values, has_energy, error
 
 
@@ -967,7 +1025,7 @@ def _extra_intervals(row, start, count, layout):
         if index < len(layout.clock_labels) and layout.clock_labels[index]:
             return True
         try:
-            _parse_decimal(value)
+            csv_units.source_decimal(value)
         except (InvalidOperation, ValueError, TypeError, OverflowError):
             continue  # A trailing text comment is allowed.
         return True
@@ -1017,7 +1075,21 @@ def _interpret_daily_row(
     except OverflowError:
         # A long row or interval can run past the last representable timestamp.
         return DailyRow([], directions, f"Date '{window.day.isoformat()}' is out of range for a daily profile.")
+    if slots and slots[-1][0] >= window.end:
+        # UTC profiles have no DST fitting. A populated extra slot would
+        # fall outside the day checked for existing readings and overwrites.
+        return DailyRow([], directions, f"Interval extends past the end of {window.day.isoformat()}.")
     return DailyRow(slots, directions)
+
+
+def _reading_state(rows):
+    """Keep the previous values, resolution and batch bound to the confirmation."""
+    return {
+        (mp, ts, direction): (energy, resolution, batch)
+        for mp, ts, direction, energy, resolution, batch in rows.values_list(
+            "metering_point_id", "timestamp", "direction", "energy_kwh", "resolution", "import_batch",
+        )
+    }
 
 
 def _prefetch_daily_existing(table, resolved_cols, meter_lookup, reader):
@@ -1041,22 +1113,22 @@ def _prefetch_daily_existing(table, resolved_cols, meter_lookup, reader):
         mp_ids.add(mp.id)
         windows.add((window.start, window.end))
 
-    existing = set()
+    existing = {}
     for start, end in merge_intervals(windows):
         rows = MeterReading.objects.filter(
             metering_point_id__in=list(mp_ids),
             timestamp__gte=start,
             timestamp__lt=end,
-        ).values_list("metering_point_id", "timestamp", "direction")
-        existing.update(rows)
+        )
+        existing.update(_reading_state(rows))
     return existing
 
 
 def _coerce_standard_interval(value):
     if value is None or not str(value).strip():
         return None
-    if str(value).strip() not in ("15", "60"):
-        raise ImportFileError("standard_interval_minutes must be 15 or 60.")
+    if str(value).strip() not in ("15", "30", "60"):
+        raise ImportFileError("standard_interval_minutes must be 15, 30 or 60.")
     return int(value)
 
 
@@ -1078,10 +1150,10 @@ def _standard_interval(streams, selected):
             ambiguous = ambiguous or key
             continue
         step = min(steps)
-        if step not in (timedelta(minutes=15), timedelta(hours=1)) or any(delta % step for delta in steps):
+        if step not in READING_DURATIONS.values() or any(delta % step for delta in steps):
             return None, _interval_error(
                 "standard_interval_unsupported",
-                "Check the spacing. Use 15-minute or hourly readings, or a daily profile for daily totals.", *key,
+                "Check the spacing. Use 15-minute, 30-minute or hourly readings, or a daily profile for daily totals.", *key,
             )
         if minutes is not None and step != timedelta(minutes=minutes):
             if selected is not None:
@@ -1153,13 +1225,23 @@ def _standard_interval_warning(slots, resolution):
     return None
 
 
-def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected, overwrite):
+@dataclass(slots=True)
+class StandardRows:
+    rows: list[StandardRow | None]
+    slots: dict
+    minutes: int | None
+    error: dict | None
+    suggested_position: str | None = None
+
+
+def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected, overwrite, *, preview=False):
     """Resolve DST in file order. Check spacing by source and storage by destination.
 
-    ``slots`` maps each metering point and direction to its timestamps, each with
-    the index of the first row that has it.
+    Slots group interval starts by meter and direction.
+    Only end labels need a second pass once the interval is known.
     """
     streams, slots = {}, {}
+    points = [None] * len(table.rows) if reader.marks_end else None
     interpreted_rows = [None] * len(table.rows)
     for idx, row in enumerate(table.rows):
         meter_id, _ = _parse_meter_id(row[resolved_cols["meter_id"]])
@@ -1172,73 +1254,196 @@ def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected,
         interpreted_rows[idx] = reading
         if reading.timestamp is not None:
             streams.setdefault((meter_id, reading.source_direction), set()).add(reading.timestamp)
-            slots.setdefault((mp, reading.direction), {}).setdefault(reading.timestamp, idx)
+            if points is None:
+                slots.setdefault((mp, reading.direction), set()).add(reading.timestamp)
+            else:
+                points[idx] = mp
 
     minutes, error = _standard_interval(streams, selected)
+    if points is not None:
+        for idx, mp in enumerate(points):
+            if mp is None:
+                continue
+            reading = _at_interval_start(interpreted_rows[idx], minutes)
+            interpreted_rows[idx] = reading
+            if reading.timestamp is not None:
+                slots.setdefault((mp, reading.direction), set()).add(reading.timestamp)
+
     if minutes:
         error = _standard_overlap(slots, INTERVAL_RESOLUTIONS[minutes], selected is not None and overwrite)
-    return interpreted_rows, slots, minutes if not error else None, error
+    result = StandardRows(interpreted_rows, slots, None if error else minutes, error)
+    if preview and result.minutes:
+        result.suggested_position = _suggested_position(streams, timedelta(minutes=minutes), reader)
+    return result
+
+
+def _suggested_position(streams, interval, reader):
+    """``"end"`` if a file read as starts covers whole days only as ends: 00:15 to 00:00.
+
+    No hint for offsets: a UTC day of starts also runs from 01:00 to 00:00 Swiss time.
+    """
+    if not streams or reader.marks_end or reader.saw_offset:
+        return None
+
+    def is_midnight(instant):
+        return instant.astimezone(reader.zone).time() == time.min
+
+    for stream in streams.values():
+        start, end = min(stream) - interval, max(stream)
+        if end - start != len(stream) * interval or not is_midnight(start) or not is_midnight(end):
+            return None
+    return "end"
 
 
 def _prefetch_standard_existing(series):
-    """The keys of ``series`` that are stored, queried by exact timestamps in bounded chunks.
-
-    Per metering point and direction: one query over all of them would also
-    return what other meters have at these timestamps.
-    """
-    existing = set()
+    """Fetch only the file's exact timestamps for each meter and direction."""
+    existing = {}
     for (mp, direction), timestamps in series.items():
         for chunk in batched(timestamps, _STANDARD_PREFETCH_CHUNK):
-            existing.update(
-                MeterReading.objects.filter(metering_point=mp, direction=direction, timestamp__in=chunk)
-                .values_list("metering_point_id", "timestamp", "direction")
-            )
+            rows = MeterReading.objects.filter(metering_point=mp, direction=direction, timestamp__in=chunk)
+            existing.update(_reading_state(rows))
     return existing
 
 
-def _create_standard_rows(slots, interpreted_rows, batch_id, *, resolution):
-    """Store the file's new readings in batches and return the indexes of the rows they came from."""
-    known = _prefetch_standard_existing(slots)
-    stored = set()
-    for (mp, direction), first_rows in slots.items():
-        new = (
-            (ts, direction, interpreted_rows[idx].energy)
-            for ts, idx in first_rows.items() if (mp.id, ts, direction) not in known
-        )
-        for batch in batched(new, _CREATE_BATCH):
-            changes = _create_slots(mp, batch, batch_id, resolution=resolution)
-            stored.update(first_rows[change.timestamp] for change in changes)
-    return stored
+class SlotImpact:
+    """Simulate an import in file order so the preview and the write plan agree."""
+
+    def __init__(self, known, minutes, overwrite, sample_limit):
+        self.known = known
+        self.minutes = minutes
+        self.resolution = INTERVAL_RESOLUTIONS.get(minutes)
+        self.overwrite = overwrite
+        self.sample_limit = min(3, sample_limit)
+        self.examples = {}
+        self.extra = []
+        self.zeros = []
+        self.totals = {d: Decimal("0.0000") for d in ("in", "out")}
+        self.delta = self.totals.copy()
+        self.state = hashlib.sha256()
+
+    @property
+    def samples(self):
+        return [*self.examples.values(), *self.extra, *self.zeros][:self.sample_limit]
+
+    def _sample(self, meter, ts, direction, source, unit, energy, row):
+        # Prefer nonzero examples from distinct streams over midnight placeholders.
+        key = meter.pk, direction
+        fallback = self.extra if energy else self.zeros
+        representative = energy and key not in self.examples
+        if not representative and len(fallback) >= self.sample_limit:
+            return
+        value = str(source)
+        sample = {
+            "row": row, "meter_id": meter.meter_id, "timestamp": ts.isoformat(),
+            "direction": direction, "source": value if len(value) <= 100 else f"≈{source:.16E}",
+            "unit": unit, "energy_kwh": str(energy),
+        }
+        if representative:
+            self.examples[key] = sample
+        else:
+            fallback.append(sample)
+
+    def add_row(self, meter, slots, unit, row_number, errors):
+        valid = unit and (self.minutes is not None or unit != csv_units.KW)
+        try:
+            energies = [csv_units.to_kwh(source, unit, self.minutes) for _, _, source in slots] if valid else None
+        except InvalidOperation as exc:
+            add_error(errors, _csv_error(row_number, meter.meter_id, str(exc)))
+            return [], 0
+        changes = []
+        duplicates = 0
+        for index, (ts, direction, source) in enumerate(slots):
+            key = (meter.pk, ts, direction)
+            prior = self.known.get(key)
+            if prior is not None:
+                duplicates += 1
+            if energies is None:
+                # Count duplicates even when a unit choice is still missing.
+                self.known.setdefault(key, (Decimal(0), None, None))
+                continue
+            energy = energies[index]
+            self.state.update(repr((key, meter.meter_type, prior, energy, self.resolution)).encode())
+            self.totals[direction] += energy
+            if len(self.examples) < self.sample_limit:
+                self._sample(meter, ts, direction, source, unit, energy, row_number)
+            if prior is None or (self.overwrite and prior[:2] != (energy, self.resolution)):
+                self.delta[direction] += energy - (prior[0] if prior else 0)
+                changes.append((ts, direction, energy))
+                self.known[key] = (energy, self.resolution, None)
+        return changes, duplicates
 
 
-def preview_csv(
-    file,
-    user,
-    *,
-    zev,
-    column_map=None,
-    timestamp_format=None,
-    has_header=True,
-    delimiter=",",
-    format_profile="standard",
-    interval_minutes=15,
-    standard_interval_minutes=None,
-    values_count=96,
-    max_rows=30,
-    overwrite_existing=False,
-    timestamp_timezone=DEFAULT_TIMESTAMP_TIMEZONE,
-):
-    col = {**DEFAULT_COLUMN_MAP, **(column_map or {})}
-    has_header = _to_bool(has_header, default=True)
-    overwrite_existing = _to_bool(overwrite_existing, default=False)
-    interval_minutes = _coerce_interval_minutes(interval_minutes, format_profile)
-    if format_profile == "standard":
-        standard_interval_minutes = _coerce_standard_interval(standard_interval_minutes)
-    values_count = _coerce_values_count(values_count)
-    timestamp_timezone = _coerce_timestamp_timezone(timestamp_timezone)
-    table = _read_table(file, has_header=has_header, delimiter=delimiter)
+@dataclass
+class CsvPlan:
+    writes: list = field(default_factory=list)
+    duplicates: list = field(default_factory=list)
+    gaps: dict = field(default_factory=dict)
+    decision: dict = field(default_factory=dict)
+    digest: str = ""
+    state: str = ""
 
-    resolved_cols, config_errors = _resolve_import_config(table, col, format_profile, timestamp_format)
+
+@dataclass
+class CsvOptions:
+    column_map: dict | None = None
+    timestamp_format: str | None = None
+    has_header: bool | str = True
+    delimiter: str = ","
+    format_profile: str = "standard"
+    interval_minutes: int | str | None = None
+    standard_interval_minutes: int | str | None = None
+    values_count: int | str = 96
+    overwrite_existing: bool | str = False
+    timestamp_timezone: str | None = DEFAULT_TIMESTAMP_TIMEZONE
+    timestamp_position: str | None = "start"
+    source_unit: str | None = None
+    series_units: str | None = None
+
+    def __post_init__(self):
+        self.column_map = {**DEFAULT_COLUMN_MAP, **(self.column_map or {})}
+        self.has_header = _to_bool(self.has_header, default=True)
+        self.overwrite_existing = _to_bool(self.overwrite_existing, default=False)
+        if self.interval_minutes is not None:
+            self.interval_minutes = _coerce_interval_minutes(self.interval_minutes, self.format_profile)
+        if self.format_profile == "standard":
+            self.standard_interval_minutes = _coerce_standard_interval(self.standard_interval_minutes)
+        self.values_count = _coerce_values_count(self.values_count)
+        self.timestamp_timezone = _coerce_timestamp_timezone(self.timestamp_timezone)
+        self.timestamp_position = _coerce_timestamp_position(self.timestamp_position, self.format_profile)
+
+
+def _source_columns(table, resolved_cols, options, interval_minutes):
+    """Limit unit evidence to the selected block, including any extended autumn slots."""
+    is_daily = options.format_profile == "daily_15min"
+    layout = None
+    start = resolved_cols["energy_start" if is_daily else "energy_kwh"]
+    count = options.values_count if is_daily else 1
+    if is_daily:
+        layout = _daily_layout(table, resolved_cols, options.has_header, interval_minutes)
+        if interval_minutes < DAILY_TOTAL_MINUTES and count * interval_minutes >= 1440:
+            # The clock sequence can extend the selected block on a 25-hour day.
+            count = max(count, min(1500 // interval_minutes, len(layout.clock_labels)))
+    headers = table.columns[start:start + count] if options.has_header else []
+    unit_columns = csv_units.unit_columns(table, options.has_header, resolved_cols, start, count)
+    obis_columns = {i for i, name in enumerate(table.columns) if options.has_header and str(name).strip().lower() == "obis"}
+    if resolved_cols.get("direction") is not None:
+        obis_columns.add(resolved_cols["direction"])
+    return layout, headers, unit_columns, obis_columns
+
+
+def _prepare_csv(file, user, zev, options, *, commit=False, max_rows=30):
+    try:
+        default, overrides = csv_units.parse_units(options.source_unit, options.series_units)
+    except ValueError as exc:
+        raise ImportFileError(str(exc)) from exc
+    interval_minutes = options.interval_minutes if options.interval_minutes is not None else 15
+    table = _read_table(file, has_header=options.has_header, delimiter=options.delimiter)
+    settings = {**asdict(options), "source_unit": default, "series_units": overrides}
+    plan = CsvPlan(digest=csv_confirmation.fingerprint(file, user, zev, settings))
+    resolved_cols, config_errors = _resolve_import_config(table, options.column_map, options.format_profile, options.timestamp_format)
+    if commit:
+        # A file-level error can still create a rejection log.
+        lock_zev_key_share(zev.pk)
     if config_errors:
         return {
             "rows_total": len(table.rows),
@@ -1247,55 +1452,73 @@ def preview_csv(
             "summary": {"existing_metering_points": 0, "missing_metering_points": 0, "rows_previewed": 0, "rows_skipped_existing": 0, "readings_existing": 0},
             "missing_meter_ids": [],
             "errors": [{"row": None, "error": error} for error in config_errors],
-            "timestamp_timezone": timestamp_timezone,
+            "timestamp_timezone": options.timestamp_timezone,
+            "timestamp_position": options.timestamp_position,
             "rows_skipped_dst_gap": 0,
-        }
+        }, plan
 
-    meter_lookup = {mp.meter_id: mp for mp in _meter_queryset_for_user(user, zev)}
+    layout, headers, unit_columns, obis_columns = _source_columns(table, resolved_cols, options, interval_minutes)
+    is_daily = layout is not None
+    explicit_minutes = options.interval_minutes if is_daily else options.standard_interval_minutes
+
+    if commit:
+        # Only database-dependent planning and writes need to serialize with billing.
+        lock_billing_inputs(zev.pk)
+    meters = _meter_queryset_for_user(user, zev)
+    if commit:
+        meters = meters.order_by("pk").select_for_update(of=("self",))
+    meter_lookup = {mp.meter_id: mp for mp in meters}
     preview_rows: list[dict] = []
     existing_ids: set[str] = set()
     missing_ids: set[str] = set()
     errors: list[dict] = []
     meter_pos = resolved_cols["meter_id"]
-    is_daily = format_profile == "daily_15min"
-    reader = TimestampReader(timestamp_format, timestamp_timezone)
-    interval_warning = None
+    reader = TimestampReader(options.timestamp_format, options.timestamp_timezone, options.timestamp_position)
+    interval_warning = suggested_position = None
     resolved_minutes = interval_minutes
     if is_daily:
-        layout = _daily_layout(table, resolved_cols, has_header, interval_minutes)
         known = _prefetch_daily_existing(
             table, resolved_cols, meter_lookup, reader,
         )
     else:
-        interpreted_standard, series, resolved_minutes, interval_error = _prepare_standard_rows(
-            table, resolved_cols, meter_lookup, reader, standard_interval_minutes, overwrite_existing,
+        standard = _prepare_standard_rows(
+            table, resolved_cols, meter_lookup, reader, options.standard_interval_minutes, options.overwrite_existing,
+            preview=not commit,
         )
-        if interval_error:
-            errors.append(interval_error)
-        elif resolved_minutes and standard_interval_minutes is None:
-            interval_warning = _standard_interval_warning(series, INTERVAL_RESOLUTIONS[resolved_minutes])
-        known = _prefetch_standard_existing(series)
+        resolved_minutes = standard.minutes
+        suggested_position = standard.suggested_position
+        if standard.error:
+            errors.append(standard.error)
+        elif resolved_minutes and options.standard_interval_minutes is None:
+            interval_warning = _standard_interval_warning(standard.slots, INTERVAL_RESOLUTIONS[resolved_minutes])
+        known = _prefetch_standard_existing(standard.slots)
     # Day-level index for the existing_data flag: any reading that day with an
     # overlapping direction warns, even when no exact slot collides (e.g. an
     # hourly 06:00 reading vs a midnight daily slot).
     preexisting_by_mp_dir: dict = {}
-    if is_daily:
+    if is_daily and max_rows:
         for mp_id, ts, direction in known:
             preexisting_by_mp_dir.setdefault((mp_id, direction), []).append(ts)
+    units = csv_units.UnitSelection(default, overrides, headers, resolved_minutes, explicit_minutes)
+    unlabelled_profile = is_daily and not any(layout.clock_labels)
+    impact = SlotImpact(known, resolved_minutes, options.overwrite_existing, max_rows)
     dst_gap_skipped = 0
+    check_profile_width = False
 
     skipped_existing = 0
     readings_existing = 0
     truncated = False
     for idx, row in enumerate(table.rows):
-        row_number = idx + (2 if has_header else 1)
+        row_number = idx + (2 if options.has_header else 1)
         # Rows are padded to table width, so positional access is safe.
         raw_timestamp = row[resolved_cols["timestamp"]]
         meter_id, meter_error = _parse_meter_id(row[meter_pos])
         mp = None
         window = None
+        interval_start = None
         row_directions: list = []
-        slot_keys = ()
+        slots = ()
+        source_direction = None
         # After the error cap, keep scanning meter IDs so summary counts stay exact.
         deep = len(errors) < MAX_REPORTED_ERRORS
         if not deep:
@@ -1307,6 +1530,9 @@ def preview_csv(
             mp = meter_lookup.get(meter_id)
             if mp is None:
                 missing_ids.add(meter_id)
+                if commit:
+                    add_error(errors, _csv_error(row_number, meter_id, f"Metering point '{meter_id}' not found or not accessible."))
+                    continue
             else:
                 existing_ids.add(meter_id)
         # Fields are validated whether or not the meter exists, so a file of
@@ -1328,12 +1554,12 @@ def preview_csv(
                     window=window,
                     zone=reader.zone,
                     interval_minutes=interval_minutes,
-                    values_count=values_count,
+                    values_count=options.values_count,
                     layout=layout,
                     meter_type=mp.meter_type if mp is not None else None,
                 )
                 source_directions = daily.source_directions
-                if mp is not None:
+                if mp is not None and idx < max_rows:
                     preview_existing_data = any(
                         window.start <= ts < window.end
                         for direction in source_directions
@@ -1342,9 +1568,11 @@ def preview_csv(
                 if daily.error is not None:
                     add_error(errors, _csv_error(row_number, meter_id, daily.error))
                 elif mp is not None:
-                    slot_keys = [(mp.id, ts, direction) for ts, direction, _ in daily.slots]
+                    slots = daily.slots
+                    explicit, _ = _row_direction(row, resolved_cols)
+                    source_direction = explicit if mp.meter_type == "bidirectional" else next(iter(source_directions), None)
         elif deep:
-            interpreted = interpreted_standard[idx]
+            interpreted = standard.rows[idx]
             if interpreted is None:
                 interpreted = _interpret_standard_row(
                     row,
@@ -1353,67 +1581,76 @@ def preview_csv(
                     meter_type=None,
                     series_key=meter_id,
                 )
+                if reader.marks_end:
+                    interpreted = _at_interval_start(interpreted, resolved_minutes)
             ts, direction, row_error = interpreted.timestamp, interpreted.direction, interpreted.error
             if isinstance(row_error, DstGapSkip):
                 # Not an error: the import skips it with a warning.
                 dst_gap_skipped += 1
+                plan.gaps[row_error.day] = plan.gaps.get(row_error.day, 0) + 1
             elif row_error is not None:
                 add_error(errors, _csv_error(row_number, meter_id, row_error))
-            elif ts is not None:
+            elif direction is not None:
                 row_directions = [direction]
-                if mp is not None:
-                    slot_keys = ((mp.id, ts, direction),)
-        duplicates = 0
-        for key in slot_keys:
-            if key in known:
-                duplicates += 1
-            else:
-                known.add(key)
-        if duplicates:
-            readings_existing += duplicates
-            preview_existing_data = True
-            if duplicates == len(slot_keys) and not overwrite_existing:
-                skipped_existing += 1
+                if ts is not None and (not reader.marks_end or resolved_minutes):
+                    interval_start = ts
+                if mp is not None and interval_start is not None:
+                    slots = [(ts, direction, interpreted.energy)]
+                    source_direction = interpreted.source_direction
+        if slots:
+            unit = units.resolve(mp, source_direction, [_cell(row, i) for i in unit_columns],
+                                 row_number, [_cell(row, i) for i in obis_columns])
+            if unlabelled_profile and unit == csv_units.KW:
+                if len(slots) * timedelta(minutes=interval_minutes) != window.end - window.start:
+                    check_profile_width = True
+            changes, duplicates = impact.add_row(mp, slots, unit, row_number, errors)
+            if changes and commit:
+                plan.writes.append((mp, changes))
+            if duplicates:
+                readings_existing += duplicates
+                preview_existing_data = True
+                if duplicates == len(slots) and not options.overwrite_existing:
+                    skipped_existing += 1
+                    add_error(plan.duplicates, _csv_error(row_number, meter_id, _DUPLICATE_READING))
         if idx < max_rows:
-            exists = mp is not None
+            item = {
+                "row": row_number,
+                "meter_id": meter_id,
+                "metering_point_exists": mp is not None,
+                "meter_type": mp.meter_type if mp else None,
+                "timestamp": None if _is_missing(raw_timestamp) else str(raw_timestamp),
+                "existing_data": preview_existing_data,
+                "directions": sorted(source_directions) if is_daily else row_directions,
+            }
             if is_daily:
-                date_value = None if _is_missing(raw_timestamp) else str(raw_timestamp)
                 if window is not None:
-                    date_value = window.day.isoformat()
-                preview_rows.append(
-                    {
-                        "row": row_number,
-                        "meter_id": meter_id,
-                        "metering_point_exists": exists,
-                        "meter_type": mp.meter_type if mp else None,
-                        "timestamp": date_value,
-                        "existing_data": preview_existing_data,
-                        "directions": sorted(source_directions),
-                        "interval_minutes": interval_minutes,
-                        "values_count": values_count,
-                    }
-                )
+                    item["timestamp"] = window.day.isoformat()
+                item.update(interval_minutes=interval_minutes, values_count=options.values_count)
             else:
-                preview_rows.append(
-                    {
-                        "row": row_number,
-                        "meter_id": meter_id,
-                        "metering_point_exists": exists,
-                        "meter_type": mp.meter_type if mp else None,
-                        "timestamp": None if _is_missing(raw_timestamp) else str(raw_timestamp),
-                        "energy": None if _is_missing(row[resolved_cols["energy_kwh"]]) else str(row[resolved_cols["energy_kwh"]]),
-                        "existing_data": preview_existing_data,
-                        "directions": row_directions,
-                    }
-                )
+                item["interval_start"] = interval_start.isoformat() if interval_start else None
+                raw_energy = row[resolved_cols["energy_kwh"]]
+                item["energy"] = None if _is_missing(raw_energy) else str(raw_energy)
+            preview_rows.append(item)
 
+    if not table.rows:
+        add_error(errors, csv_units.refusal("unit_empty"))
     if truncated and len(errors) == MAX_REPORTED_ERRORS:
         errors.append({"row": None, "error": TRUNCATION_NOTE})
 
-    return {
+    for issue in units.issues():
+        add_error(errors, issue)
+    plan.state = impact.state.hexdigest()
+    plan.decision = {
+        "series": list(units.series.values()), "interval_minutes": resolved_minutes,
+        "mapping": resolved_cols, "format_profile": options.format_profile, "overwrite_existing": options.overwrite_existing,
+    }
+    payload = {
+        "series": plan.decision["series"],
+        **({"check_profile_width": True} if check_profile_width else {}),
         "rows_total": len(table.rows),
         "interval_minutes": resolved_minutes,
         **({"interval_warning": interval_warning} if interval_warning else {}),
+        **({"suggested_timestamp_position": suggested_position} if suggested_position else {}),
         "preview_rows": preview_rows,
         "summary": {
             "existing_metering_points": len(existing_ids),
@@ -1426,286 +1663,138 @@ def preview_csv(
         },
         "missing_meter_ids": sorted(missing_ids)[:MAX_REPORTED_ERRORS],
         "errors": errors,
-        "timestamp_timezone": timestamp_timezone,
+        "timestamp_timezone": options.timestamp_timezone,
+        "timestamp_position": options.timestamp_position,
         "rows_skipped_dst_gap": dst_gap_skipped,
     }
+    if not commit and not errors and not missing_ids:
+        payload.update(
+            confirmation=csv_confirmation.sign_preview(plan.digest, plan.state),
+            samples=impact.samples,
+            total_kwh={key: str(value) for key, value in impact.totals.items()},
+            change_kwh={key: str(value) for key, value in impact.delta.items()},
+        )
+    return payload, plan
 
 
-def import_csv(
-    file,
-    user,
-    *,
-    zev,
-    column_map=None,
-    timestamp_format=None,
-    has_header=True,
-    delimiter=",",
-    format_profile="standard",
-    interval_minutes=15,
-    standard_interval_minutes=None,
-    values_count=96,
-    overwrite_existing=False,
-    timestamp_timezone=DEFAULT_TIMESTAMP_TIMEZONE,
-):
-    """Import metering readings from a CSV or Excel file and return an ImportLog instance.
+def preview_csv(file, user, *, zev, max_rows=30, **options):
+    payload, _ = _prepare_csv(file, user, zev, CsvOptions(**options), max_rows=max_rows)
+    return payload
 
-    The successful log is created inside the same transaction as the readings,
-    so no half-finished import is ever visible or deletable: readings and the
-    finalized log (including the overwrite count that drives deletion
-    protection) commit together. An unexpected failure rolls everything back
-    and is then recorded as a separate failed-attempt log outside the
-    transaction, before an ImportFileError propagates to the caller.
-    """
-    col = {**DEFAULT_COLUMN_MAP, **(column_map or {})}
-    batch_id = uuid.uuid4()
 
-    has_header = _to_bool(has_header, default=True)
-    overwrite_existing = _to_bool(overwrite_existing, default=False)
-    interval_minutes = _coerce_interval_minutes(interval_minutes, format_profile)
-    if format_profile == "standard":
-        standard_interval_minutes = _coerce_standard_interval(standard_interval_minutes)
-    values_count = _coerce_values_count(values_count)
-    timestamp_timezone = _coerce_timestamp_timezone(timestamp_timezone)
-    table = _read_table(file, has_header=has_header, delimiter=delimiter)
-    filename = getattr(file, "name", "upload")
+@dataclass(frozen=True)
+class CsvResult:
+    log: ImportLog
+    replayed: bool = False
 
+
+def _slot_collision(exc):
+    # PostgreSQL names the constraint. SQLite reports the column list instead.
+    constraint = getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None)
+    if constraint:
+        return constraint == "unique_reading_per_point_time_direction"
+    return str(exc).startswith(
+        "UNIQUE constraint failed: metering_meterreading.metering_point_id, "
+        "metering_meterreading.timestamp, metering_meterreading.direction"
+    )
+
+
+def import_csv(file, user, *, zev, confirmation=None, **options):
+    """Rebuild the preview under the billing locks and commit that exact decision."""
+    settings = CsvOptions(**options)
+    log = ImportLog(
+        zev=zev, imported_by=user, source=ImportSource.CSV, filename=getattr(file, "name", "upload"),
+    )
     try:
         with transaction.atomic():
-            lock_zev_key_share(zev.pk)
-            lock_billing_inputs(zev.pk)
-            log = ImportLog.objects.create(
-                batch_id=batch_id,
-                zev=zev,
-                imported_by=user,
-                source=ImportSource.CSV,
-                filename=filename,
-                rows_total=len(table.rows),
-                timestamp_timezone=timestamp_timezone,
-            )
-            resolved_cols, config_errors = _resolve_import_config(table, col, format_profile, timestamp_format)
-            if config_errors:
-                log.rows_imported = 0
-                log.rows_skipped = len(table.rows)
-                log.errors = [{"row": None, "error": error} for error in config_errors]
+            preview, plan = _prepare_csv(file, user, zev, settings, commit=True, max_rows=0)
+            log.timestamp_timezone = preview["timestamp_timezone"]
+            log.timestamp_position = preview["timestamp_position"]
+            log.rows_total = preview["rows_total"]
+            log.csv_decision = plan.decision
+            key, state = csv_confirmation.verify_preview(confirmation, plan.digest)
+            if confirmation and not key:
+                raise PreviewChanged
+            if key and (prior := csv_confirmation.prior_import(key)):
+                return CsvResult(prior, replayed=True)
+            if preview["errors"] and not key:
+                log.rows_skipped = log.rows_total
+                log.errors = preview["errors"]
+                log.csv_decision["rejected"] = True
                 log.save()
-                return log
-            _import_table_rows(
-                table,
-                log,
-                resolved_cols,
-                timestamp_format,
-                has_header,
-                format_profile,
-                interval_minutes,
-                standard_interval_minutes,
-                values_count,
-                overwrite_existing,
+                return CsvResult(log)
+            if not key or preview["errors"] or state != plan.state:
+                raise PreviewChanged
+            log.save()
+            try:
+                changes = _import_table_rows(log, plan)
+            except IntegrityError as exc:
+                if _slot_collision(exc):
+                    raise PreviewChanged from exc
+                raise
+            from invoices.reading_impact import flag_import_impacts
+
+            flag_import_impacts(
+                zev=zev, import_log=log, changes_truncated=changes.truncated,
+                delivery={}, affected_slots=changes.affected_slots,
             )
-            return log
-    except ImportFileError:
+            log.save()
+            csv_confirmation.consume(key, log)
+            return CsvResult(log)
+    except (ImportFileError, PreviewChanged):
         raise
     except Exception as exc:
-        # The transaction rolled back the readings and the in-transaction log
-        # alike. Record the failed attempt as a separate log outside the
-        # transaction and report an actionable error instead of an
-        # unexplained server failure with no trace of the attempt.
+        # Roll back all effects, then preserve the failed attempt separately.
         ImportLog.objects.create(
-            batch_id=batch_id,
-            zev=zev,
-            imported_by=user,
-            source=ImportSource.CSV,
-            filename=filename,
-            rows_total=len(table.rows),
-            rows_imported=0,
-            rows_overwritten=0,
-            rows_skipped=len(table.rows),
+            batch_id=log.batch_id, zev=zev, imported_by=user, source=ImportSource.CSV,
+            filename=log.filename, timestamp_timezone=log.timestamp_timezone, timestamp_position=log.timestamp_position,
+            rows_total=log.rows_total, rows_skipped=log.rows_total, csv_decision={**log.csv_decision, "rejected": True},
             errors=[{"row": None, "error": f"Import failed: {exc}"}],
-            warnings=[],
-            timestamp_timezone=timestamp_timezone,
         )
         raise ImportFileError(f"Import failed: {exc}") from exc
 
 
-def _import_table_rows(
-    table,
-    log,
-    resolved_cols,
-    timestamp_format,
-    has_header,
-    format_profile,
-    interval_minutes,
-    standard_interval_minutes,
-    values_count,
-    overwrite_existing,
-):
-    """Row loop of import_csv; runs inside the import transaction."""
-    meter_lookup = {
-        mp.meter_id: mp
-        for mp in _meter_queryset_for_user(log.imported_by, log.zev).order_by("pk").select_for_update(of=("self",))
-    }
+def _import_table_rows(log, plan):
+    changes = ReadingChangeRecorder(cap=READING_CHANGE_CAP)
+    overwrite = plan.decision["overwrite_existing"]
+    resolution = INTERVAL_RESOLUTIONS.get(plan.decision["interval_minutes"])
+    daily = plan.decision["format_profile"] == "daily_15min"
+    if not overwrite and not daily:
+        _create_standard_rows(plan.writes, log.batch_id, resolution=resolution)
 
-    imported = 0
-    skipped = 0
-    overwritten = 0
-    errors: list[dict] = []
-    is_daily = format_profile == "daily_15min"
-    gap_fill = is_daily and not overwrite_existing
-    reader = TimestampReader(timestamp_format, log.timestamp_timezone)
-    resolved_minutes = interval_minutes
-    if is_daily:
-        layout = _daily_layout(table, resolved_cols, has_header, interval_minutes)
-    else:
-        interpreted_standard, standard_slots, resolved_minutes, interval_error = _prepare_standard_rows(
-            table, resolved_cols, meter_lookup, reader, standard_interval_minutes, overwrite_existing,
-        )
-        if interval_error:
-            errors.append(interval_error)
-    resolution = INTERVAL_RESOLUTIONS.get(resolved_minutes)
-    # Gap-fill skips reading keys in the database or written earlier in this file.
-    known: set = set()
-    # Standard rows are stored up front, so the loop below only reports them.
-    stored_rows: set[int] = set()
-    if gap_fill:
-        known = _prefetch_daily_existing(
-            table, resolved_cols, meter_lookup, reader,
-        )
-    elif not overwrite_existing and resolution is not None:
-        stored_rows = _create_standard_rows(
-            standard_slots, interpreted_standard, log.batch_id, resolution=resolution,
-        )
-    # Zero-energy rows inside the spring DST gap, per civil day.
-    dst_gap_skipped: dict = {}
-    # Committed billable-slot changes in SDAT reading_changes shape, consumed
-    # by invoices.reading_impact.flag_import_impacts (invoice-lifecycle §4.6).
-    change_log = ReadingChangeRecorder(cap=READING_CHANGE_CAP)
-
-    for idx, row in enumerate(table.rows):
-        row_number = idx + (2 if has_header else 1)
-        meter_id = None
-        try:
-            meter_id, meter_error = _parse_meter_id(row[resolved_cols["meter_id"]])
-            if meter_error is not None:
-                skipped += 1
-                add_error(errors, _csv_error(row_number, None, meter_error))
-                continue
-
-            mp = meter_lookup.get(meter_id)
-            if mp is None:
-                skipped += 1
-                add_error(
-                    errors,
-                    _csv_error(
-                        row_number,
-                        meter_id,
-                        f"Metering point '{meter_id}' not found or not accessible.",
-                    ),
-                )
-                continue
-
-            if is_daily:
-                window = reader.day_window(row[resolved_cols["timestamp"]])
-                daily = _interpret_daily_row(
-                    row,
-                    row_width=table.row_widths[idx],
-                    resolved_cols=resolved_cols,
-                    window=window,
-                    zone=reader.zone,
-                    interval_minutes=interval_minutes,
-                    values_count=values_count,
-                    layout=layout,
-                    meter_type=mp.meter_type,
-                )
-                if not daily.slots:
-                    skipped += 1
-                    if daily.error is not None:
-                        add_error(errors, _csv_error(row_number, meter_id, daily.error))
-                    continue
-                slots = daily.slots
-            else:
-                reading = interpreted_standard[idx]
-                row_error = reading.error
-                if isinstance(row_error, DstGapSkip):
-                    skipped += 1
-                    dst_gap_skipped[row_error.day] = dst_gap_skipped.get(row_error.day, 0) + 1
-                    continue
-                if row_error is not None:
-                    skipped += 1
-                    add_error(errors, _csv_error(row_number, meter_id, row_error))
-                    continue
-                if reading.timestamp is None or resolution is None:
-                    skipped += 1
-                    continue
-                slots = ((reading.timestamp, reading.direction, reading.energy),)
-
-            if gap_fill:
-                slots = [(ts, direction, energy) for ts, direction, energy in slots
-                         if (mp.id, ts, direction) not in known]
-                changes = _create_slots(mp, slots, log.batch_id, resolution=resolution) if slots else []
-            elif overwrite_existing:
-                # A daily row commits or rolls back as a unit.
-                with transaction.atomic() if is_daily else nullcontext():
-                    changes = _upsert_slots(mp, slots, log.batch_id, resolution=resolution)
-            else:
-                changes = [SlotChange(*slot) for slot in slots] if idx in stored_rows else []
-
-            if not changes:
-                skipped += 1
-                # Without overwrite every slot already exists; with it, nothing changed.
-                if not overwrite_existing:
-                    add_error(errors, _csv_error(row_number, meter_id, _DUPLICATE_READING))
-                continue
-
-            for change in changes:
-                if change.old_energy is None:
-                    imported += 1
-                    kind = ReadingChangeKind.AVAILABILITY
-                else:
-                    overwritten += 1
-                    kind = ReadingChangeKind.VALUE
-                change_log.record(
-                    metering_point=mp, timestamp=change.timestamp, direction=change.direction,
-                    kind=kind, old=change.old_energy, new=change.energy,
-                    old_resolution=change.old_resolution, new_resolution=resolution,
-                )
-                if gap_fill:
-                    known.add((mp.id, change.timestamp, change.direction))
-        except IntegrityError:
-            # Safety net: get_or_create absorbs insert races itself, and a
-            # daily overwrite collision rolls back inside the row savepoint.
-            add_error(errors, _csv_error(row_number, meter_id, _DUPLICATE_READING))
-            skipped += 1
-        except (KeyError, InvalidOperation, TypeError, ValueError) as exc:
-            add_error(errors, _csv_error(row_number, meter_id, str(exc)))
-            skipped += 1
-
-    log.rows_imported = imported + overwritten
+    # Report changes in file order, regardless of insertion order.
+    imported = overwritten = 0
+    for mp, slots in plan.writes:
+        if overwrite:
+            written = _upsert_slots(mp, slots, log.batch_id, resolution=resolution)
+        else:
+            if daily:
+                _create_slots(mp, slots, log.batch_id, resolution=resolution)
+            written = [SlotChange(*slot) for slot in slots]
+        if len(written) != len(slots):
+            raise PreviewChanged
+        for change in written:
+            imported += 1
+            overwritten += int(change.old_energy is not None)
+            changes.record(
+                metering_point=mp, timestamp=change.timestamp, direction=change.direction,
+                kind=ReadingChangeKind.AVAILABILITY if change.old_energy is None else ReadingChangeKind.VALUE,
+                old=change.old_energy, new=change.energy, old_resolution=change.old_resolution, new_resolution=resolution,
+            )
+    log.rows_imported = imported
     log.rows_overwritten = overwritten
-    log.rows_skipped = skipped
-    warnings: list[dict] = []
-    if overwritten > 0:
-        warnings.append({"row": None, "warning": f"Overwrote {overwritten} existing readings."})
-    for day, count in sorted(dst_gap_skipped.items()):
-        warnings.append({
-            "row": None,
-            "warning": (
+    log.rows_skipped = log.rows_total - len(plan.writes)
+    log.errors = plan.duplicates
+    if overwritten:
+        log.warnings.append({"row": None, "warning": f"Overwrote {overwritten} existing readings."})
+    for day, count in sorted(plan.gaps.items()):
+        log.warnings.append({
+            "row": None, "warning": (
                 f"Skipped {count} rows at {day.isoformat()} 02:00–02:59: "
                 "that hour does not exist in Swiss time (DST start)."
             ),
         })
-    log.errors = errors
-    log.warnings = warnings
-    log.reading_changes = change_log.changes
-    if change_log.truncated:
+    log.reading_changes = changes.changes
+    if changes.truncated:
         log.result_counts["reading_changes_truncated"] = True
-    # Flags and readings commit together, including changes beyond the evidence cap.
-    from invoices.reading_impact import flag_import_impacts
-
-    flag_import_impacts(
-        zev=log.zev,
-        import_log=log,
-        changes_truncated=change_log.truncated,
-        delivery={},
-        affected_slots=change_log.affected_slots,
-    )
-    log.save()
-    return log
+    return changes

@@ -72,15 +72,16 @@ def _hourly_consumption_profile(meter_id, extension):
     return buffer.getvalue()
 
 
-def test_standard_hourly_import_cannot_bill_only_the_first_quarter(owner_client, participant):
+@pytest.mark.parametrize("minutes,resolution", [(30, ReadingResolution.HALF_HOUR), (60, ReadingResolution.HOURLY)])
+def test_standard_import_cannot_bill_only_the_first_quarter(owner_client, participant, minutes, resolution):
     meter = factories.assignment_for(participant).metering_point
     data = ("meter_id,timestamp,energy_kwh\n" + "".join(
-        f"{meter.meter_id},{DAY} {hour:02d}:00,4\n" for hour in range(24)
+        f"{meter.meter_id},{DAY} {minute // 60:02d}:{minute % 60:02d},4\n" for minute in range(0, 1440, minutes)
     )).encode()
     preview = preview_csv(owner_client, "hourly.csv", data, zev_id=participant.zev_id)
     upload = upload_csv(owner_client, "hourly.csv", data, zev_id=participant.zev_id)
     assert preview.data["errors"] == upload.data["errors"] == []
-    assert upload.data["rows_imported"] == 24
+    assert upload.data["rows_imported"] == 1440 // minutes
 
     source = make_source()
     dynamic_tariff(participant.zev, source)
@@ -90,8 +91,8 @@ def test_standard_hourly_import_cannot_bill_only_the_first_quarter(owner_client,
     with pytest.raises(DynamicReadingPriceChangeError):
         generate_invoice(participant, DAY, DAY)
     assert not participant.invoices.exists()
-    assert preview.data["interval_minutes"] == 60
-    assert set(meter.readings.values_list("resolution", flat=True)) == {ReadingResolution.HOURLY}
+    assert preview.data["interval_minutes"] == minutes
+    assert set(meter.readings.values_list("resolution", flat=True)) == {resolution}
 
 
 @pytest.mark.parametrize("extension", ["csv", "xlsx"])
@@ -486,3 +487,25 @@ def test_no_grid_price_for_zero_quantity_zero_weight_or_unassigned_readings(owne
         response = submit_generation(owner_client, participant, "generate-all")
     assert response.status_code == 202, response.json()
     queue.assert_called_once()
+
+
+def test_half_hour_power_matches_preview_storage_and_invoice(owner_client, participant):
+    meter = factories.assignment_for(participant).metering_point
+    rows = [f"{meter.meter_id},{DAY} {i // 60:02d}:{i % 60:02d},{4 if i == 720 else 0}" for i in range(0, 1440, 30)]
+    data = ("meter_id,timestamp,kW\n" + "\n".join(rows)).encode()
+    fields = dict(zev_id=participant.zev_id, source_unit="average_kw", standard_interval_minutes=30, col_energy_kwh="2")
+    preview = preview_csv(owner_client, "half.csv", data, **fields).data
+    assert len(preview["samples"]) == 3
+    assert preview["samples"][0]["energy_kwh"] == preview["total_kwh"]["in"] == "2.0000"
+    log = upload_csv(owner_client, "half.csv", data, confirmation=preview["confirmation"], **fields).data
+    assert log["rows_imported"] == 48
+    assert meter.readings.get(timestamp=NOON).energy_kwh == Decimal("2")
+
+    source = make_source()
+    dynamic_tariff(participant.zev, source)
+    for quarter in range(2):
+        store(source, NOON + timedelta(minutes=15 * quarter), "0.20")
+    assert submit_generation(owner_client, participant, "generate").status_code == 201
+    invoice = participant.invoices.get()
+    assert invoice.total_grid_kwh == Decimal("2")
+    assert invoice.subtotal_chf == Decimal("0.40")

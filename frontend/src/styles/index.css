@@ -71,6 +71,7 @@
 @import '../features/tariffs/TariffOverview.css' layer(pages);
 @import '../features/tariffs/TariffDetailPane.css' layer(pages);
 @import './pages/invoice-rows.css' layer(pages);
+@import './pages/billing-rows.css' layer(pages);
 @import '../features/invoices/InvoicePeriodRowsTable.css' layer(pages);
 @import '../components/ProgressIcon.css' layer(pages);
 @import '../features/invoices/InvoiceRowProgress.css' layer(pages);
@@ -107,6 +108,7 @@
 @import '../pages/AdminSystemSettingsPage.css' layer(pages);
 @import '../pages/AdminDashboardPage.css' layer(pages);
 @import '../features/meteringPoints/MeteringChart.css' layer(pages);
+@import '../pages/MeteringChartPage.css' layer(pages);
 @import '../features/analysis/AnalysisPanel.css' layer(pages);
 @import '../features/tariffs/TariffTimeline.css' layer(pages);
 @import '../features/dashboard/SavingsPanel.css' layer(pages);

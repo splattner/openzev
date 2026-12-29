@@ -8,7 +8,12 @@ indistinguishable from every other.
 """
 from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
+from io import BytesIO
+from unittest.mock import patch
 
+from django.core.cache import cache
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -16,10 +21,14 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
+from accounts.throttling import InvoiceLinkThrottle, MagicLinkRequestThrottle
 from audit.models import AuditEvent, AuditEventSource
+from config.logging import Event, SafeFormatter
+from inbox.producers import deliver_invoice_document
 from metering.models import MeterReading, ReadingDirection
 from testing.helpers import authenticate, make_user
-from zev.models import MeteringPoint, MeteringPointAssignment
+from testing.public_links import malformed_credentials, malformed_link_bodies, wrong_secret
+from zev.models import MeteringPoint, MeteringPointAssignment, ZevAccessGrant, ZevAccessRole
 
 from . import access_tokens
 from .models import InvoiceItem, InvoiceStatus
@@ -27,6 +36,7 @@ from .test_helpers import make_invoice, make_participant, make_zev
 
 PUBLIC_URL = "/api/v1/public/invoices/{prefix}/"
 PUBLIC_PDF_URL = "/api/v1/public/invoices/{prefix}/pdf/"
+PUBLIC_CHARTS_URL = "/api/v1/public/invoices/{prefix}/charts/"
 REVOKE_URL = "/api/v1/invoices/invoices/{pk}/revoke-access/"
 DETAIL_URL = "/api/v1/invoices/invoices/{pk}/"
 
@@ -66,24 +76,40 @@ class PublicInvoiceAccessTests(PublicInvoiceTestCase):
         resp = self._get()
 
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Cache-Control"], "private, no-store")
         self.assertEqual(resp.json()["invoice_number"], self.invoice.invoice_number)
         self.assertEqual(resp.json()["total_chf"], "238.87")
 
     def test_wrong_secret_is_indistinguishable_from_unknown_prefix(self):
-        """The one leak that would make walking the keyspace worth starting."""
-        wrong_secret = self._get(secret="not-the-secret")
+        mismatch = self._get(secret=wrong_secret(self.secret))
         unknown_prefix = self._get(prefix="ffffffffffffffff")
 
-        self.assertEqual(wrong_secret.status_code, 404)
+        self.assertEqual(mismatch.status_code, 404)
         self.assertEqual(unknown_prefix.status_code, 404)
-        self.assertEqual(wrong_secret.json(), unknown_prefix.json())
+        self.assertEqual(mismatch.json(), unknown_prefix.json())
+
+    def test_malformed_links_get_the_same_404_on_all_reads(self):
+        for url in (PUBLIC_URL, PUBLIC_PDF_URL, PUBLIC_CHARTS_URL):
+            for case, prefix, secret in (
+                ("non-ASCII secret", self.token.prefix, "é" + self.secret[1:]),
+                ("trailing newline", self.token.prefix, self.secret + "\n"),
+                ("null byte in prefix", "\x00" + self.token.prefix[1:], self.secret),
+            ):
+                with self.subTest(url=url, case=case):
+                    response = self._get(prefix=prefix, secret=secret, url=url)
+                    self.assertEqual(response.status_code, 404)
+                    self.assertEqual(response.json(), {"detail": "This link is not valid."})
+
+        self.token.refresh_from_db()
+        self.assertIsNone(self.token.last_used_at)
+        self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.viewed").exists())
 
     def test_missing_secret_is_404(self):
         resp = self.client.get(PUBLIC_URL.format(prefix=self.token.prefix))
         self.assertEqual(resp.status_code, 404)
 
     def test_revoked_token_is_404(self):
-        access_tokens.revoke(self.token)
+        access_tokens.revoke_active_for_invoice(self.invoice)
         self.assertEqual(self._get().status_code, 404)
 
     def test_zev_not_opted_in_is_404(self):
@@ -109,6 +135,7 @@ class PublicInvoiceAccessTests(PublicInvoiceTestCase):
         self.zev.save()
         resp = self._get(url=PUBLIC_PDF_URL)
         self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp["Cache-Control"], "private, no-store")
 
     def test_no_session_is_created(self):
         """The endpoint authenticates nobody; it resolves a bearer to one row."""
@@ -123,10 +150,13 @@ class PublicInvoicePayloadTests(PublicInvoiceTestCase):
         other = make_invoice(self.zev, self.participant, InvoiceStatus.SENT)
         other.invoice_number = "OTHER-999"
         other.save()
+        deliver_invoice_document(other, b"%PDF-1.7 other invoice\n")
 
-        body = self._get().content.decode()
+        response = self._get()
 
-        self.assertNotIn("OTHER-999", body)
+        self.assertNotIn("OTHER-999", response.content.decode())
+        self.assertIs(response.json()["has_pdf"], False)
+        self.assertEqual(self._get(url=PUBLIC_PDF_URL).status_code, 404)
 
     def test_carries_no_other_participant(self):
         neighbour = make_participant(self.zev, first="Beat", last="Nachbar")
@@ -206,63 +236,95 @@ class PublicInvoicePayloadTests(PublicInvoiceTestCase):
 
 
 class PublicInvoicePdfTests(PublicInvoiceTestCase):
+    def _assert_public_pdf(self, expected: bytes | None):
+        detail = self._get()
+        self.assertEqual(detail.status_code, 200)
+        self.assertIs(detail.json()["has_pdf"], expected is not None)
+
+        response = self._get(url=PUBLIC_PDF_URL)
+        if expected is None:
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(response.json(), {"detail": "This link is not valid."})
+            return
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(b"".join(response.streaming_content), expected)
+
     def test_404_when_no_stored_pdf(self):
         """An unauthenticated caller must not be able to trigger a render."""
-        resp = self._get(url=PUBLIC_PDF_URL)
-        self.assertEqual(resp.status_code, 404)
+        with (
+            patch("invoices.pdf.render_pdf") as render,
+            patch("invoices.tasks.generate_invoice_pdf_task.delay") as enqueue,
+            self.assertNoLogs("invoices.views_public", level="WARNING"),
+        ):
+            self._assert_public_pdf(None)
+        render.assert_not_called()
+        enqueue.assert_not_called()
 
     def test_streams_the_stored_pdf(self):
-        from django.core.files.base import ContentFile
-
         self.invoice.pdf_file.save("x.pdf", ContentFile(b"%PDF-1.7\n"), save=True)
-
-        resp = self._get(url=PUBLIC_PDF_URL)
-
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp["Content-Type"], "application/pdf")
+        self._assert_public_pdf(b"%PDF-1.7\n")
 
     def test_serves_the_delivered_snapshot_rather_than_the_current_file(self):
         """The invoice's own file is replaced when it is generated again; the inbox copy is what was sent."""
-        from django.core.files.base import ContentFile
-
-        from inbox.producers import deliver_invoice_document
-
         deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
         self.invoice.pdf_file.save("later.pdf", ContentFile(b"%PDF-1.7 rendered again\n"), save=True)
-
-        response = self._get(url=PUBLIC_PDF_URL)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.7 sent\n")
+        self._assert_public_pdf(b"%PDF-1.7 sent\n")
 
     def test_serves_the_delivered_snapshot_when_the_invoice_file_is_gone(self):
-        """An approved invoice has its file cleared; the participant's link must keep working."""
-        from inbox.producers import deliver_invoice_document
-
+        """Marking an invoice as sent without a stored PDF creates an inbox copy only."""
         deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
+        self._assert_public_pdf(b"%PDF-1.7 sent\n")
 
-        response = self._get(url=PUBLIC_PDF_URL)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.7 sent\n")
+    def test_detail_closes_the_snapshot_without_reading_it(self):
+        deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
+        stream = BytesIO(b"%PDF-1.7 sent\n")
+        with (
+            patch.object(default_storage, "open", return_value=stream),
+            patch.object(stream, "read") as read,
+        ):
+            self.assertIs(self._get().json()["has_pdf"], True)
+        read.assert_not_called()
+        self.assertTrue(stream.closed)
 
     def test_a_missing_snapshot_file_falls_back_to_the_invoice_file(self):
-        from django.core.files.base import ContentFile
-        from django.core.files.storage import default_storage
-
-        from inbox.producers import deliver_invoice_document
-
         document, _ = deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
         default_storage.delete(document.file.name)
         self.invoice.pdf_file.save("x.pdf", ContentFile(b"%PDF-1.7 current\n"), save=True)
+        self._assert_public_pdf(b"%PDF-1.7 current\n")
 
-        response = self._get(url=PUBLIC_PDF_URL)
+    def test_missing_snapshot_without_a_fallback(self):
+        document, _ = deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
+        default_storage.delete(document.file.name)
+        self._assert_public_pdf(None)
 
-        self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.7 current\n")
+    def test_missing_invoice_file_with_a_stale_filename(self):
+        self.invoice.pdf_file.save("x.pdf", ContentFile(b"%PDF-1.7\n"), save=True)
+        default_storage.delete(self.invoice.pdf_file.name)
+        self._assert_public_pdf(None)
+
+    def test_unavailable_snapshot_and_invoice_file(self):
+        deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
+        self.invoice.pdf_file.save("x.pdf", ContentFile(b"%PDF-1.7 current\n"), save=True)
+        with patch("inbox.models.DeliveredDocument.open_file", side_effect=ValueError):
+            self._assert_public_pdf(b"%PDF-1.7 current\n")
+        with (
+            patch.object(default_storage, "open", side_effect=PermissionError(self.secret)),
+            self.assertLogs("invoices.views_public", level="WARNING") as logs,
+        ):
+            self._assert_public_pdf(None)
+
+        self.assertEqual({record.msg for record in logs.records}, {
+            Event.PUBLIC_SNAPSHOT_OPEN_FAILED, Event.PUBLIC_INVOICE_PDF_OPEN_FAILED,
+        })
+        for record in logs.records:
+            self.assertEqual(record.invoice_id, self.invoice.pk)
+            self.assertEqual(record.zev_id, self.zev.pk)
+            self.assertIs(record.exception_class, PermissionError)
+            self.assertNotIn(self.secret, SafeFormatter("json").format(record))
 
     def test_pdf_downloads_sanitize_legacy_invoice_numbers(self):
-        from django.core.files.base import ContentFile
-
         self.invoice.invoice_number = 'INV"\\old\r\n'
         self.invoice.pdf_file.save("legacy.pdf", ContentFile(b"%PDF-1.7\n"), save=True)
         owner_client = APIClient()
@@ -274,15 +336,31 @@ class PublicInvoicePdfTests(PublicInvoiceTestCase):
             with self.subTest(url=url):
                 response = client.get(url, params)
                 self.assertEqual(response.status_code, 200)
+                self.assertEqual(response["Cache-Control"], "private, no-store")
                 self.assertEqual(response["Content-Type"], "application/pdf")
                 self.assertEqual(response["Content-Disposition"], 'inline; filename="INV\\"_old.pdf"')
                 self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.7\n")
 
     def test_wrong_secret_is_404(self):
-        self.assertEqual(self._get(secret="wrong", url=PUBLIC_PDF_URL).status_code, 404)
+        deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
+        with patch.object(default_storage, "open") as open_file:
+            for url in (PUBLIC_URL, PUBLIC_PDF_URL):
+                self.assertEqual(self._get(secret=wrong_secret(self.secret), url=url).status_code, 404)
+        open_file.assert_not_called()
 
 
 class InvoiceAccessTokenTests(PublicInvoiceTestCase):
+    def test_malformed_credentials_are_rejected_before_lookup(self):
+        with self.assertNumQueries(0):
+            for prefix, secret in malformed_credentials(self.token.prefix, self.secret):
+                with self.subTest(prefix=prefix, secret=secret):
+                    self.assertIsNone(access_tokens.resolve(prefix, secret))
+
+    def test_malformed_stored_secret_is_rejected(self):
+        self.token.secret = "é" * 43
+        self.token.save(update_fields=["secret"])
+        self.assertIsNone(access_tokens.resolve(self.token.prefix, self.secret))
+
     def test_token_is_stable_across_regeneration(self):
         """A regenerated PDF must carry the same QR as the copy in the post."""
         again = access_tokens.get_or_create_for_invoice(self.invoice)
@@ -291,7 +369,7 @@ class InvoiceAccessTokenTests(PublicInvoiceTestCase):
         self.assertEqual(again.secret, self.secret, "the link must be reprintable")
 
     def test_revoke_then_mint_produces_a_new_token(self):
-        access_tokens.revoke(self.token)
+        access_tokens.revoke_active_for_invoice(self.invoice)
 
         fresh = access_tokens.get_or_create_for_invoice(self.invoice)
 
@@ -340,9 +418,23 @@ class PublicInvoiceAuditTests(PublicInvoiceTestCase):
         self.assertEqual(self._events().count(), 2)
 
     def test_a_refused_link_records_nothing(self):
-        self._get(secret="wrong")
+        self._get(secret=wrong_secret(self.secret))
 
         self.assertEqual(self._events().count(), 0)
+
+    def test_failed_view_audit_rolls_back_visit_stamp(self):
+        from unittest.mock import patch
+
+        with (
+            patch("invoices.views_public.record_audit_event", side_effect=RuntimeError("audit failed")),
+            self.assertRaisesMessage(RuntimeError, "audit failed"),
+        ):
+            self._get()
+
+        self.token.refresh_from_db()
+        self.assertIsNone(self.token.last_used_at)
+        self.assertEqual(self._get().status_code, 200)
+        self.assertEqual(self._events().count(), 1)
 
 
 class InvoiceAccessQrTests(PublicInvoiceTestCase):
@@ -394,8 +486,6 @@ class InvoiceAccessQrTests(PublicInvoiceTestCase):
 
     def test_a_qr_failure_does_not_lose_the_invoice(self):
         """A missing QR costs a convenience; raising would cost the document."""
-        from unittest.mock import patch
-
         with patch("invoices.access_tokens.qr_svg", side_effect=RuntimeError("boom")):
             ctx = self._context()
 
@@ -411,14 +501,16 @@ class MagicLinkTests(PublicInvoiceTestCase):
 
     def setUp(self):
         super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.participant.email = "anna@example.com"
         self.participant.save()
 
-    def _request(self, prefix=None, secret=None):
+    def _request(self, prefix=None, secret=None, ip="192.0.2.1"):
         return self.client.post(
             self.REQUEST_URL,
-            {"prefix": prefix or self.token.prefix, "s": self.secret if secret is None else secret},
-            format="json",
+            {"prefix": self.token.prefix if prefix is None else prefix, "s": self.secret if secret is None else secret},
+            format="json", REMOTE_ADDR=ip,
         )
 
     def _link_token(self):
@@ -451,11 +543,67 @@ class MagicLinkTests(PublicInvoiceTestCase):
         from django.core import mail
 
         ok = self._request()
-        bad = self._request(secret="wrong")
+        bad = self._request(secret=wrong_secret(self.secret))
 
         self.assertEqual(bad.status_code, 202)
         self.assertEqual(bad.json(), ok.json())
         self.assertEqual(len(mail.outbox), 1, "nothing sent for the bad link")
+
+    # Test settings disable rates, so DRF would skip get_cache_key entirely.
+    @patch.object(MagicLinkRequestThrottle, "THROTTLE_RATES", {"magic_link_request": "100/hour"})
+    def test_malformed_requests_are_accepted_without_issuing_or_sending_a_link(self):
+        from django.core import mail
+
+        from accounts.models import MagicLinkToken
+
+        for case, body in malformed_link_bodies(self.token.prefix, self.secret):
+            with self.subTest(case=case):
+                response = self.client.post(self.REQUEST_URL, body, format="json")
+                self.assertEqual(response.status_code, 202)
+                self.assertEqual(response.json(), {"detail": "If the account can be reached, a link has been sent."})
+
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(MagicLinkToken.objects.exists())
+        self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.magic_link_requested").exists())
+
+    @patch.object(MagicLinkRequestThrottle, "THROTTLE_RATES", {"magic_link_request": "1/hour"})
+    def test_numeric_prefix_does_not_consume_string_prefix_budget(self):
+        from django.core import mail
+
+        self.token.prefix = "1234567890123456"
+        self.token.save(update_fields=["prefix"])
+
+        self.assertEqual(self._request(prefix=int(self.token.prefix)).status_code, 202)
+        self.assertEqual(mail.outbox, [])
+        self.assertEqual(self._request().status_code, 202)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(self._request().status_code, 429)
+
+    @patch.object(InvoiceLinkThrottle, "THROTTLE_RATES", {"invoice_link": "1/hour"})
+    @patch.object(MagicLinkRequestThrottle, "THROTTLE_RATES", {"magic_link_request": "1/hour"})
+    def test_malformed_prefixes_count_only_against_the_ip_limit(self):
+        self.assertEqual(self._request(prefix="bad").status_code, 202)
+        self.assertEqual(self._request(prefix="other").status_code, 429)
+        self.assertEqual(self._request(prefix="bad", ip="192.0.2.2").status_code, 202)
+
+    @patch.object(MagicLinkRequestThrottle, "THROTTLE_RATES", {"magic_link_request": "1/hour"})
+    def test_bad_secrets_count_per_prefix_across_ips(self):
+        for prefix, secret in (("a" * 16, "bad"), ("b" * 16, wrong_secret(self.secret))):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(self._request(prefix=prefix, secret=secret).status_code, 202)
+                self.assertEqual(self._request(prefix=prefix, ip="192.0.2.2").status_code, 429)
+
+    def test_a_revoked_copy_cannot_request_a_sign_in_link(self):
+        from django.core import mail
+
+        from accounts.models import MagicLinkToken
+
+        access_tokens.revoke_active_for_invoice(self.invoice)
+        access_tokens.get_or_create_for_invoice(self.invoice)
+
+        self.assertEqual(self._request().status_code, 202)
+        self.assertFalse(MagicLinkToken.objects.exists())
+        self.assertFalse(mail.outbox)
 
     def test_a_participant_without_an_address_is_still_202(self):
         from django.core import mail
@@ -535,6 +683,13 @@ class MagicLinkTests(PublicInvoiceTestCase):
         second = self.client.post(self.CONSUME_URL, {"token": token}, format="json")
 
         self.assertEqual(second.status_code, 400)
+
+    def test_malformed_sign_in_tokens_are_rejected(self):
+        for body in ([1], "x", {"token": [1]}, {"token": "\x00" * 43}):
+            with self.subTest(body=body):
+                response = self.client.post(self.CONSUME_URL, body, format="json")
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {"detail": "This sign-in link has expired or already been used."})
 
     def test_expired_link_is_rejected(self):
         from accounts.models import MAGIC_LINK_LIFETIME, MagicLinkToken
@@ -755,17 +910,13 @@ class MagicLinkTemplateTests(PublicInvoiceTestCase):
 class PublicInvoiceChartsTests(PublicInvoiceTestCase):
     """The three figures from the invoice's insights page (spec §9)."""
 
-    CHARTS_URL = "/api/v1/public/invoices/{prefix}/charts/"
-
     def setUp(self):
         super().setUp()
-        from django.core.cache import cache
-
         cache.clear()
 
     def _charts(self, secret=None, headers=None):
         return self.client.get(
-            self.CHARTS_URL.format(prefix=self.token.prefix),
+            PUBLIC_CHARTS_URL.format(prefix=self.token.prefix),
             {"s": self.secret if secret is None else secret},
             **(headers or {}),
         )
@@ -830,7 +981,12 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
         )
 
     def test_a_bad_link_gets_nothing(self):
-        self.assertEqual(self._charts(secret="wrong").status_code, 404)
+        self.assertEqual(self._charts(secret=wrong_secret(self.secret)).status_code, 404)
+
+    def test_revoked_copy_cannot_read_cached_charts(self):
+        self.assertEqual(self._charts().status_code, 200)
+        access_tokens.revoke_active_for_invoice(self.invoice)
+        self.assertEqual(self._charts().status_code, 404)
 
     def test_zev_not_opted_in_gets_nothing(self):
         self.zev.participant_invoice_access = False
@@ -841,8 +997,6 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
     def test_the_second_request_is_served_from_cache(self):
         """An unauthenticated caller must not be able to make the server redo
         a full period's allocation work per request."""
-        from unittest.mock import patch
-
         self._charts()
         with patch(
             "invoices.views_public.build_invoice_pdf_period_context"
@@ -863,8 +1017,6 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
         self.assertNotEqual(before, _chart_cache_key(self.invoice))
 
     def test_a_chart_failure_does_not_fail_the_page(self):
-        from unittest.mock import patch
-
         with patch(
             "invoices.views_public.build_invoice_pdf_period_context",
             side_effect=RuntimeError("boom"),
@@ -903,8 +1055,6 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
 
     def test_every_response_carries_the_charts_key(self):
         """Including the failure path, which the page renders without checking."""
-        from unittest.mock import patch
-
         ok = self._charts().json()
         with patch(
             "invoices.views_public.build_invoice_pdf_period_context",
@@ -943,12 +1093,21 @@ class RevokeAccessLinkTests(PublicInvoiceTestCase):
 
         self.assertIsNone(resp.data["access_link"])
 
+    def test_only_a_successful_response_loads_invoice_items_once(self):
+        self.client.force_authenticate(self.owner)
+        for expected_status, reads in ((200, 1), (404, 0)):
+            with CaptureQueriesContext(connection) as queries:
+                response = self._post_revoke()
+            self.assertEqual(response.status_code, expected_status)
+            self.assertEqual(sum('FROM "invoices_invoiceitem"' in q["sql"] for q in queries), reads)
+
     def test_a_second_revoke_is_404_rather_than_a_silent_no_op(self):
         """Nothing was revoked, so the operator must not be told it was."""
         self.client.force_authenticate(self.owner)
         self._post_revoke()
 
         self.assertEqual(self._post_revoke().status_code, 404)
+        self.assertEqual(AuditEvent.objects.filter(action_type="invoice_link.revoked").count(), 1)
 
     def test_revoking_touches_no_other_invoice(self):
         other = make_invoice(self.zev, self.participant, InvoiceStatus.SENT)
@@ -960,14 +1119,87 @@ class RevokeAccessLinkTests(PublicInvoiceTestCase):
         other_token.refresh_from_db()
         self.assertIsNone(other_token.revoked_at)
 
-    def test_the_next_render_mints_a_fresh_link(self):
-        """Revoking invalidates the paper already out there, not the feature."""
+    def test_revoking_while_opted_out_survives_reenabling_access(self):
+        self.zev.participant_invoice_access = False
+        self.zev.save()
         self.client.force_authenticate(self.owner)
-        self._post_revoke()
+        self.assertEqual(self._post_revoke().status_code, 200)
+
+        self.zev.participant_invoice_access = True
+        self.zev.save()
+        self.assertEqual(self._get().status_code, 404)
+
+    def test_late_render_cannot_overwrite_the_reissued_qr(self):
+        from unittest.mock import patch
+
+        from .models import Invoice
+        from .pdf import save_invoice_pdf
+
+        self.client.force_authenticate(self.owner)
+        rendered = []
+
+        def render(invoice, **kwargs):
+            link = access_tokens.get_or_create_for_invoice(invoice)
+            rendered.append(link)
+            if len(rendered) == 1:
+                # A new render finishes while the first is still converting
+                # the old QR into PDF bytes.
+                self.assertEqual(self._post_revoke().status_code, 200)
+                save_invoice_pdf(Invoice.objects.get(pk=invoice.pk))
+            return b"%PDF-1.7 " + link.prefix.encode()
+
+        with patch("invoices.pdf.generate_pdf", side_effect=render):
+            save_invoice_pdf(self.invoice)
+
+        self.invoice.refresh_from_db()
+        current = self.invoice.access_tokens.get(revoked_at__isnull=True)
+        self.assertEqual(rendered, [self.token, current, current])
+        self.assertEqual(self.invoice.pdf_file.read(), b"%PDF-1.7 " + current.prefix.encode())
+        self.assertEqual(self._get().status_code, 404)
+
+    def test_the_next_render_mints_a_fresh_link(self):
+        from .pdf import _build_template_context
+
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self._post_revoke().status_code, 200)
+
+        rendered = _build_template_context(self.invoice)
+
+        fresh = self.invoice.access_tokens.get(revoked_at__isnull=True)
+        self.assertEqual(rendered["access_qr_svg"], access_tokens.qr_svg(fresh))
+        self.assertNotEqual(fresh.prefix, self.token.prefix)
+        self.assertEqual(self._get(fresh.prefix, fresh.secret).status_code, 200)
+        self.assertEqual(self._get().status_code, 404)
+
+    def test_revocation_preserves_the_stored_pdf_and_participant_inbox_copy(self):
+        from django.core.files.base import ContentFile
+
+        from inbox.producers import deliver_invoice_document
+
+        participant_user = make_user("invoice_recipient")
+        self.participant.user = participant_user
+        self.participant.save(update_fields=["user"])
+        delivered = b"%PDF-1.7 sent\n"
+        current = b"%PDF-1.7 current\n"
+        document, _ = deliver_invoice_document(self.invoice, delivered)
+        self.invoice.pdf_file.save("current.pdf", ContentFile(current))
+        self.assertEqual(b"".join(self._get(url=PUBLIC_PDF_URL).streaming_content), delivered)
+
+        manager = APIClient()
+        manager.force_authenticate(self.owner)
+        self.assertEqual(manager.post(REVOKE_URL.format(pk=self.invoice.pk)).status_code, 200)
+        self.assertEqual(self._get(url=PUBLIC_PDF_URL).status_code, 404)
+        stored = manager.get(f"/api/v1/invoices/invoices/{self.invoice.pk}/pdf/")
+        self.assertEqual(b"".join(stored.streaming_content), current)
+        recipient = APIClient()
+        recipient.force_authenticate(participant_user)
+        inbox = recipient.get(f"/api/v1/inbox/documents/{document.pk}/file/")
+        self.assertEqual(b"".join(inbox.streaming_content), delivered)
 
         fresh = access_tokens.get_or_create_for_invoice(self.invoice)
-
-        self.assertNotEqual(fresh.prefix, self.token.prefix)
+        replacement = self._get(fresh.prefix, fresh.secret, url=PUBLIC_PDF_URL)
+        self.assertEqual(b"".join(replacement.streaming_content), delivered)
+        self.assertEqual(self._get(url=PUBLIC_PDF_URL).status_code, 404)
 
     def test_revoking_records_an_audit_event_naming_the_token(self):
         self.client.force_authenticate(self.owner)
@@ -976,13 +1208,42 @@ class RevokeAccessLinkTests(PublicInvoiceTestCase):
 
         event = AuditEvent.objects.get(action_type="invoice_link.revoked")
         self.assertEqual(event.target_id, str(self.invoice.pk))
-        self.assertEqual(event.metadata_json["token_prefix"], self.token.prefix)
+        self.assertEqual(event.actor_user, self.owner)
+        self.assertEqual(event.zev, self.zev)
+        self.assertEqual(event.metadata_json, {"token_prefix": self.token.prefix})
+        self.assertNotIn(self.secret, event.summary)
+
+    def test_failed_audit_rolls_back_revocation(self):
+        from unittest.mock import patch
+
+        self.client.force_authenticate(self.owner)
+        with (
+            patch("invoices.views.record_audit_event", side_effect=RuntimeError("audit failed")),
+            self.assertRaisesMessage(RuntimeError, "audit failed"),
+        ):
+            self._post_revoke()
+
+        self.assertEqual(self._get().status_code, 200)
+        self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.revoked").exists())
+
+    def test_a_viewer_cannot_revoke(self):
+        viewer = make_user("revoke_viewer")
+        ZevAccessGrant.objects.create(zev=self.zev, user=viewer, role=ZevAccessRole.VIEWER)
+        self.client.force_authenticate(viewer)
+
+        self.assertEqual(self._post_revoke().status_code, 403)
+        self.assertEqual(self._get().status_code, 200)
+        self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.revoked").exists())
 
     def test_a_participant_cannot_revoke(self):
         participant_user = make_user("revoke_participant", UserRole.USER)
+        self.participant.user = participant_user
+        self.participant.save(update_fields=["user"])
         self.client.force_authenticate(participant_user)
 
         self.assertEqual(self._post_revoke().status_code, 403)
+        self.assertEqual(self._get().status_code, 200)
+        self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.revoked").exists())
 
     def test_another_owner_cannot_revoke(self):
         stranger = make_user("revoke_stranger", UserRole.USER)

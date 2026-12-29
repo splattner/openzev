@@ -10,6 +10,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { Popover } from '@mantine/core'
 import { DatePicker } from '@mantine/dates'
+import { ActionTooltip } from './ActionTooltip'
 import { useTranslation } from 'react-i18next'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import {
@@ -18,12 +19,14 @@ import {
     adjacentBillingPeriod,
     billingPeriodName,
     billingPeriodsOfYear,
-    getCurrentBillingPeriod,
+    billingPeriodContaining,
     isBillingAlignedPeriod,
     recentBillingPeriods,
     shiftBillingPeriod,
 } from '../lib/billingPeriod'
-import { quickRangeToDates, type QuickRangePreset } from '../lib/dateRangePresets'
+import { QUICK_PRESETS, quickRangeToDates } from '../lib/dateRangePresets'
+import { useBusinessDate } from '../lib/useBusinessDate'
+import type { AppSettings } from '../types/api'
 import { Badge } from './Badge'
 import { IssueText } from './IssueText'
 
@@ -47,14 +50,9 @@ type PeriodSelectorProps = {
     compact?: boolean
 }
 
-const QUICK_PRESETS: Array<{ preset: Exclude<QuickRangePreset, 'custom'>; labelKey: string }> = [
-    { preset: 'this_month', labelKey: 'thisMonth' },
-    { preset: 'last_month', labelKey: 'lastMonth' },
-    { preset: 'this_quarter', labelKey: 'thisQuarter' },
-    { preset: 'last_quarter', labelKey: 'lastQuarter' },
-    { preset: 'this_year', labelKey: 'thisYear' },
-    { preset: 'last_year', labelKey: 'lastYear' },
-]
+function formatRange({ from, to }: PeriodRange, settings: AppSettings) {
+    return `${formatShortDate(from, settings)} – ${formatShortDate(to, settings)}`
+}
 
 /** How many past billing periods to offer when the calendar is disabled. */
 const PAST_BILLING_PERIODS = 5
@@ -96,12 +94,13 @@ export function PeriodSelector({
 }: PeriodSelectorProps) {
     const { t, i18n } = useTranslation()
     const { settings } = useAppSettings()
+    const today = useBusinessDate()
 
     const [opened, setOpened] = useState(false)
-    const [draft, setDraft] = useState<[string | null, string | null]>([from || null, to || null])
+    const [draft, setDraft] = useState<[string | null, string | null] | null>(null)
 
-    const formatDate = (iso: string) => formatShortDate(iso, settings)
-    const formatRange = (range: PeriodRange) => `${formatDate(range.from)} → ${formatDate(range.to)}`
+    const previousLabel = t('pages.invoices.prevPeriod')
+    const nextLabel = t('pages.invoices.nextPeriod')
     const locale = i18n.resolvedLanguage || i18n.language
 
     // Prev stops at the community's earliest billable period — never a pre-start range.
@@ -118,13 +117,13 @@ export function PeriodSelector({
 
     const presets = useMemo<Array<{ id: string; label: string; hint?: string; range: PeriodRange }>>(() => {
         if (shortcuts && allowCustomRange) return shortcuts
-        const current = currentPeriod ?? getCurrentBillingPeriod(interval)
+        const current = currentPeriod ?? billingPeriodContaining(interval, today)
 
         if (!allowCustomRange) {
             // Invoices bill whole periods, so offer recent ones instead of a
             // calendar — none predating the community's first period.
-            return recentBillingPeriods(interval, PAST_BILLING_PERIODS, minFrom, current).map((range, index) => {
-                const dates = `${formatShortDate(range.from, settings)} → ${formatShortDate(range.to, settings)}`
+            return recentBillingPeriods(interval, current, PAST_BILLING_PERIODS, minFrom).map((range, index) => {
+                const dates = formatRange(range, settings)
                 const currentHint = index === 0 ? t('common.periodSelector.currentPeriod') : undefined
                 return {
                     id: range.from,
@@ -140,10 +139,10 @@ export function PeriodSelector({
             ...QUICK_PRESETS.map(({ preset, labelKey }) => ({
                 id: preset,
                 label: t(`common.periodSelector.${labelKey}`),
-                range: quickRangeToDates(preset),
+                range: quickRangeToDates(preset, today),
             })),
         ]
-    }, [interval, allowCustomRange, currentPeriod, shortcuts, minFrom, t, settings, compact, locale])
+    }, [today, interval, allowCustomRange, currentPeriod, shortcuts, minFrom, t, settings, compact, locale])
 
     // A compact trigger names whole periods; anything else keeps its dates.
     const shortcut = allowCustomRange && shortcuts?.find(({ range }) => range.from === from && range.to === to)
@@ -172,7 +171,7 @@ export function PeriodSelector({
         <span className="period-selector-text">
             {title && <span className="period-selector-title">{title}</span>}
             <span className="period-selector-range">
-                {from && to ? formatRange({ from, to }) : '—'}
+                {from && to ? formatRange({ from, to }, settings) : '—'}
             </span>
             {shortcut ? (
                 <Badge tone="info">{shortcut.label}</Badge>
@@ -197,25 +196,23 @@ export function PeriodSelector({
     }
 
     function openPopover() {
-        setDraft([from || null, to || null])
+        setDraft(null)
         setOpened((wasOpen) => !wasOpen)
     }
 
     return (
         <div className={compact ? 'period-selector period-selector--compact' : 'period-selector'}>
-            {/* Steppers show their arrow; the label names them (visually hidden
-                beside the range, which says what is being stepped). */}
-            <button
-                className="button button-secondary period-selector-step"
-                type="button"
-                onClick={() => previous && onChange(previous)}
-                disabled={!canGoPrevious}
-                title={t('pages.invoices.prevPeriod')}
-                {...(compact ? { 'aria-label': t('pages.invoices.prevPeriod') } : {})}
-            >
-                <FontAwesomeIcon icon={compact ? faChevronLeft : faArrowLeft} fixedWidth />
-                {!compact && <span className="visually-hidden">{t('pages.invoices.prevPeriod')}</span>}
-            </button>
+            <ActionTooltip label={previousLabel} disabled={!canGoPrevious}>
+                <button
+                    className="button button-secondary period-selector-step"
+                    type="button"
+                    onClick={() => previous && onChange(previous)}
+                    disabled={!canGoPrevious}
+                    aria-label={previousLabel}
+                >
+                    <FontAwesomeIcon icon={compact ? faChevronLeft : faArrowLeft} fixedWidth />
+                </button>
+            </ActionTooltip>
 
             <Popover
                 opened={opened}
@@ -234,7 +231,7 @@ export function PeriodSelector({
                         type="button"
                         onClick={openPopover}
                         disabled={!from}
-                        title={named ? formatRange({ from, to }) : undefined}
+                        title={named ? formatRange({ from, to }, settings) : undefined}
                     >
                         {triggerText}
                         <FontAwesomeIcon
@@ -266,8 +263,9 @@ export function PeriodSelector({
                     {allowCustomRange && (
                         <DatePicker
                             type="range"
+                            defaultDate={from}
                             allowSingleDateInRange={!!shortcuts}
-                            value={draft}
+                            value={draft ?? [from || null, to || null]}
                             onChange={([nextFrom, nextTo]) => {
                                 setDraft([nextFrom, nextTo])
                                 // Mantine reports the range twice: once with only the start set.
@@ -280,17 +278,17 @@ export function PeriodSelector({
                 </Popover.Dropdown>
             </Popover>
 
-            <button
-                className="button button-secondary period-selector-step"
-                type="button"
-                onClick={() => onChange(step(1))}
-                disabled={!canStep}
-                title={t('pages.invoices.nextPeriod')}
-                {...(compact ? { 'aria-label': t('pages.invoices.nextPeriod') } : {})}
-            >
-                {!compact && <span className="visually-hidden">{t('pages.invoices.nextPeriod')}</span>}
-                <FontAwesomeIcon icon={compact ? faChevronRight : faArrowRight} fixedWidth />
-            </button>
+            <ActionTooltip label={nextLabel} disabled={!canStep}>
+                <button
+                    className="button button-secondary period-selector-step"
+                    type="button"
+                    onClick={() => onChange(step(1))}
+                    disabled={!canStep}
+                    aria-label={nextLabel}
+                >
+                    <FontAwesomeIcon icon={compact ? faChevronRight : faArrowRight} fixedWidth />
+                </button>
+            </ActionTooltip>
         </div>
     )
 }

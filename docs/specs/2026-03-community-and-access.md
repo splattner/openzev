@@ -481,6 +481,8 @@ Two consequences for anything added later:
 
 ## 5. Authentication and account lifecycle
 
+All API responses use [`Cache-Control: private, no-store`](2026-09-production-hardening.md#http-response-caching).
+
 ### 5.1 JWT authentication
 
 **Token endpoint:** `POST /api/v1/auth/token/`
@@ -559,7 +561,8 @@ responses, and the detail view do not carry it.
 [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
 `CustomTokenObtainPairView.post` records `auth.login_failed` with `status=failed`
 and no actor for a wrong password, unknown username, or inactive account. Its
-`target_display` holds the attempted `email` or `username`. These failures share
+`target_display` holds the attempted `email` or `username`, with null bytes and
+lone surrogates replaced by `?`. These failures share
 the same response and audit action to avoid disclosing account existence.
 
 ### 5.2 Self-registration
@@ -631,7 +634,7 @@ would need a duplicate-data and blank-address policy across all provisioning pat
 
 **Flow:**
 1. Require an object payload and a string token. Trim surrounding whitespace;
-   empty or over-64-character tokens return `400` before lookup.
+   empty, over-64-character or unprintable tokens return `400` before lookup.
 2. Resolve the token's user ID, then acquire that user row's lock in a transaction.
 3. Reload the token under the lock; require an inactive user and a valid, unused
    token within its purpose-specific lifetime (signup: 24 hours; invitation: 7 days).
@@ -679,7 +682,8 @@ An established password requires the old password or the separate, timed
 here as at every other credential issuer (§5.7).
 
 **Flow:**
-1. Validate password via Django password validators.
+1. Validate the password with Django's password validators. Wherever these validators run,
+   `AllowedCharactersValidator` rejects new passwords containing null bytes or Unicode surrogates.
 2. Set password and its participant origin from the authenticated session, clear `must_change_password`, then `_finish_password_change` revokes other sessions and all onboarding/magic links across communities. API keys are retained.
 3. `keep_current_session` sets fresh cookies retaining credential origin but without recovery permission; schedule `password_changed` after commit. Audit `password.set_initial` records both link-retirement counts and the actual prior pending-change flag.
 
@@ -914,6 +918,15 @@ the 7-day refresh token would otherwise survive it.
 
 ### 5.6c Security notification emails
 
+The app sends its selected language in `Accept-Language`, unless the caller
+supplies one. For an Italian request, including `it-CH`, the fixed email-change
+confirmation, notice to the previous address, password reset link and security
+notices use Italian. Otherwise these messages retain their English defaults.
+Each action uses its own request language, including a confirmation opened on
+another device. The security task carries the language in its context and
+defaults to English for older or requestless jobs. Editable registration and
+participant invitation emails follow [the template rules](2026-03-invoice-lifecycle-and-communication.md#74-system-email-template-management).
+
 `accounts/notifications.py`. Every change to how an account is secured emails
 that account's own address a short, fixed notice — not an editable
 `EMAIL_TEMPLATE_DEFAULTS` entry, and it cannot be turned off (a security notice
@@ -945,7 +958,7 @@ It queues `accounts.tasks.send_security_notification` (Celery; `autoretry_for`
 up the request. `django.conf.settings.EMAIL_TIMEOUT` (default 20s,
 `EMAIL_TIMEOUT` env var) bounds that server-side. The task re-reads the account
 by id at send time and sends nothing if it is gone, deactivated, or has no
-address by then. `compose(user, event, *, detail, when, ip)` is pure (no I/O),
+address by then. `compose(user, event, *, detail, when, ip, language)` is pure (no I/O),
 so its wording is unit-tested directly; `ip` comes from
 `request.audit_ip_address` (the audit middleware) and is omitted from the body
 when unknown.
@@ -1384,7 +1397,9 @@ export a transfer archive or run `openzev_backup` first.
 
 1. Collect the storage paths for invoice and credit PDFs, delivered documents
    and export files. Deduplicate shared inbox files.
-2. In one `transaction.atomic()` block, delete export jobs, credit applications,
+2. In one `transaction.atomic()` block, lock the ZEV and preserve shared
+   spending, reversals and batch links on surviving [bank payments](2026-12-bank-reconciliation-camt054.md#9-personal-data-transfer-purge-and-backup).
+   Delete export jobs, credit applications,
    credits and invoices in that order to satisfy `PROTECT` relations. Then
    delete the ZEV. Django cascades to dependent rows, including participants,
    meters, readings, assignments, tariffs, invoice items and delivered documents.
@@ -1395,7 +1410,7 @@ export a transfer archive or run `openzev_backup` first.
 
 The response contains `detail`, `media_files_deleted` and `deleted_counts`.
 The counts cover `export_jobs`, `delivered_documents`, `invoices`,
-`credit_applications`, `credits`, `participants`, `metering_points` and `tariffs`.
+`credit_applications`, `credits`, `bank_transactions`, `participants`, `metering_points` and `tariffs`.
 The `zev.purge` governance event uses the deleted ZEV’s ID and display name
 and includes both count fields in its metadata.
 
@@ -1564,7 +1579,10 @@ On create:
      name are untouched. Participant rows with one address, in one ZEV or several, share one account.
      A non-admin cannot attach a row to such an account when it has its own login
      (`requires_independent_login`): 400 on `user`.
-   - Otherwise generates a unique username from participant name/email and creates `User` with
+   - Otherwise `build_unique_username` uses the email local part, falling back to the
+     name or `participant`. It shortens the base to fit the 150-character username
+     field, leaving room for a numeric suffix starting at 2 on collision. The
+     email stays intact. The service creates `User` with
      `role=user`, an unusable password and `must_change_password=False`. A concurrent request that
      creates the same address first is resolved by linking to its account.
    - Links user to participant, unless its managing party requires an access invitation first.
@@ -1589,6 +1607,51 @@ geocode cache warm-up is dispatched (`transaction.on_commit()`, so a rolled-back
 enqueue a task that reads uncommitted data) when a building with `address_line1` and `city`
 is saved (SPEC-2026-10-buildings-and-sites §7.7). `ParticipantSerializer` no longer carries
 `building_footprint`.
+
+### 8.2.1 Participant CSV import
+
+Two multipart POST actions under `/api/v1/zev/participants/` take one `zev_id`
+query parameter and one upload named `file`. They need management access or
+platform admin and an enabled ZEV, even for admins. A refused destination
+returns 403 before any row is read, with `params.reason` `community`. Both
+count against the shared `import` throttle.
+
+- `import-preview/` stores nothing and returns `{rows: [{line, values, issues}],
+  token}`. `line` is the physical line including the header. `values` are the
+  trimmed cells, with valid dates as ISO, `kind` filled in and both `kind` and
+  `title` lowercased. A missing name for the selected kind and a missing or
+  invalid email are reported together. An issue has `field`
+  (empty for surplus cells), `code` and optionally `limit` or `other_line`.
+  `token` is null if any row has an issue. Otherwise it signs the actor, ZEV,
+  SHA-256 of the file and a batch UUID.
+- `import-confirm/` takes the same file and `token` within 15 minutes and
+  returns 201 `{created}`. In one transaction it locks the ZEV, refreshes write
+  access, refuses a batch UUID already audited, repeats the checks and creates
+  the rows in email order through `perform_create`. Each row gets its own party.
+  Any failure rolls everything back. An unusable token or changed data yields
+  409 `participant_csv_stale`. File errors are 400
+  ([API errors](2026-12-api-error-codes.md)).
+
+| CSV rule | Value |
+|---|---|
+| File | UTF-8, optional BOM, at most 256 KiB and 100 nonblank rows. Comma, semicolon or tab with strict quoting. |
+| Required headers | `email`, `valid_from` |
+| Optional headers | `kind` (default `person`), `title`, `first_name`, `last_name`, `organisation_name`, `name_addition`, `phone`, `address_line1`, `address_line2`, `postal_code`, `city`, `valid_to`, `notes`. Unknown and repeated names are refused. A blank heading is ignored only if every cell in that column is blank or omitted. |
+| Cells | A row may omit trailing cells but not exceed the header. Blanks count as omitted. |
+| Dates | YYYY-MM-DD or D.M.YYYY |
+| Lengths | `email` 254, `notes` 2,000. Other fields follow §8.2. |
+| Duplicates | The same email (ignoring case) and start date may not repeat in the file or ZEV. Single creation still allows it. |
+
+Both create paths check again for an account with its own login after locking or
+creating the account. The import sends no invitation and creates no role, meter
+or assignment. Each row is audited as `participant.create`, the batch as
+[`participant.import`](2026-05-audit-log-and-operational-traceability.md).
+
+`ParticipantImportModal` lists rows with errors first. Summaries and expanded
+rows use the configured short date format, preserving invalid dates and
+unvalidated cells in rows with surplus columns. The dialog asks before discarding
+a chosen file. After a confirmation it refreshes participants, accounts and
+audit events even if the response was lost.
 
 ### 8.3 Participant actions
 
@@ -1645,7 +1708,8 @@ expiry without requiring email; revoke retires the token. Independent accounts
 receive `own_login_required`; unlinked managing parties receive `login_setup_required`.
 Eligibility and account lifecycle are specified in
 [onboarding §4](2026-09-participant-onboarding-link.md#no-link-signs-in-an-account-with-its-own-login).
-Public consumption rechecks eligibility before issuing auth cookies.
+[Public consumption](2026-09-participant-onboarding-link.md#5-api-contracts)
+validates credentials before lookup and rechecks eligibility before issuing auth cookies.
 
 
 ---
@@ -1727,7 +1791,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/metering-data` | any authenticated | alias → `/metering/chart`, except `?tab=quality` → guarded `/metering/quality`; `tab` is always stripped, remaining params preserved |
 | `/imports` | ZEV scope | alias → `/metering/imports` (query preserved) |
 | `/tariffs` · `/tariffs/progression` | ZEV scope | `TariffsHubPage tab=…` (components · price progression) |
-| `/billing/invoices` · `/billing/emails` | ZEV scope | `BillingHubPage tab=…` (invoices · email delivery/history + retry) |
+| `/billing/invoices` · `/billing/payments` · `/billing/emails` | ZEV scope | `BillingHubPage tab=…` (invoices · [bank payments](2026-12-bank-reconciliation-camt054.md) · email delivery/history + retry) |
 | `/documents` | ZEV scope | `ParticipantDocumentsPage` (what was delivered to the community's participants, and where to issue or upload: the participant inbox's outbox, [participant document inbox §7.2](2026-11-participant-document-inbox.md)); `/billing/documents`, the old billing tab, redirects here |
 | `/billing/statements` | any authenticated | alias → `/reports` (the annual-statement ZIP moved there with the other yearly documents) |
 | `/billing/periods` | ZEV scope | compatibility alias → `/`, where period work lives on manager Overview |
@@ -1740,7 +1804,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/me/documents` | `participant`, `former`, and the management shells for an account that holds a participation (nav entry only then) | `DocumentsPage` (what was delivered to the account; read-only list over `/api/v1/inbox/documents/`, own rows only; [participant document inbox §7.1](2026-11-participant-document-inbox.md)) |
 | `/me/invoices` | any authenticated | alias → `/me/documents` (My invoices was folded into My documents, #862; the bell, bookmarks and the former-participant home land there) |
 | `/me/metering-points` | `participant`, `manager`, `viewer`, `admin` | `MyMeteringPointsPage` (the participant's own metering points and the energy data setup of those with generation behind the meter; a management shell shows only the flagged meters the user holds personally; see [supplementary energy data §7.1](2026-10-supplementary-energy-data.md)) |
-| `/reports` | ZEV scope, `participant` | `ReportsPage` shows admins, managers and viewers the annual ZEV report with [section CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads), tax overview and annual-statement ZIP. Participants see their own issued documents. |
+| `/reports` | ZEV scope, `participant` | `ReportsPage` shows admins, managers and viewers the annual ZEV report with [section CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads), tax overview, [billed electricity costs workbook](2026-03-invoice-lifecycle-and-communication.md#billed-electricity-costs-workbook) and annual-statement ZIP. Participants see their own issued documents. |
 | `/login` | public | `LoginPage` |
 | `/privacy` | public | `PrivacyPage` (operator notice, linked from `AppFooter` and the signed-in account menu) |
 | `/verify-email` | public | `VerifyEmailPage` |
@@ -1874,7 +1938,9 @@ up/down selector. The panel `#user-menu-list` opens upward. It shows the login
 email, Account, Privacy notice, language choices, Logout and the openZEV
 version linking to the source code in a new tab. Opening the panel focuses
 Account. Escape closes it and returns focus to the trigger. Tabbing out or
-clicking outside closes it. Selecting a language leaves it open.
+clicking outside closes it. Selecting a language keeps the panel open
+and focus on the chosen language. It ignores repeat activation and has
+`aria-current`, `aria-disabled` and `tabIndex={-1}`.
 On `/account` the trigger carries `is-current`.
 
 In the collapsed sidebar the button shows first and last initials, falling
@@ -1965,6 +2031,14 @@ every page (`lib/managedZev.tsx`; the names were kept through #761).
   account's `preferred_zev` (if listed) → the first entry by name. The pick
   resets on every account change; until the user switches, the server
   preference wins.
+- [Metering alerts](2026-11-notification-center.md#61-missing-metering-days)
+  resolve `/metering/quality?zev=…&period_start=…&period_end=…` before mounting
+  the guarded page. `MeteringAlertScope` requires a manager membership and a
+  loaded, enabled community. It switches with `persist: false` for this
+  session and consumes `zev`, retaining the dates. Invalid targets return home.
+  If the communities fail to load, it offers a retry and keeps the link.
+  Login preserves the query in navigation state, or in tab session storage
+  for the OAuth round trip. The destination is fixed to Data Quality.
 - Switches apply optimistically; `AuthProvider.updatePreferredZev`
   serializes the `PATCH /auth/me/` saves per user so the latest choice wins,
   and session transitions prevent queued saves from dispatching and ignore
@@ -2002,7 +2076,7 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | Method | URL | Permission | Description |
 |---|---|---|---|
 | POST | `/token/` | AllowAny | JWT login (sets httpOnly cookies `openzev_access` / `openzev_refresh` + `csrftoken` via `get_token`; header `Authorization: Api-Key` is case-insensitive) |
-| POST | `/token/mfa/` | AllowAny | Complete a two-factor login: `{mfa_token, code}` (TOTP or recovery code) → sets the same cookies as `/token/` |
+| POST | `/token/mfa/` | AllowAny | Complete a two-factor login: `{mfa_token, code}` (TOTP or recovery code) → sets the same cookies as `/token/`; `503 totp_unavailable` when the TOTP secret cannot be read |
 | POST | `/passkeys/authenticate/begin/`, `/passkeys/authenticate/complete/` | AllowAny | Passwordless passkey sign-in (user verification required); sets the same cookies as `/token/` |
 | POST | `/token/refresh/` | AllowAny | JWT refresh (reads `openzev_refresh` cookie; CSRF via `CookieJWTAuthentication` + `CsrfViewMiddleware`) |
 | POST | `/register/` | AllowAny | Self-register an account that may set up a ZEV (`may_create_zev`) |
@@ -2018,8 +2092,8 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | GET / POST | `/users/` | IsAdmin | List users / Create user |
 | GET / PATCH / DELETE | `/users/{id}/` | IsAdmin | User detail (delete blocked if linked, last admin, or a ZEV's last manager) |
 | GET | `/me/mfa/` | IsAuthenticated | Own second-factor status: `{totp, passkeys, recovery_codes_remaining, required, grace_until}` |
-| POST / DELETE | `/me/mfa/totp/` | IsAuthenticated | Begin TOTP enrolment (`{provisioning_uri, secret, qr_svg}`, `503` without `MFA_ENCRYPTION_KEYS`) / remove the device and its recovery codes |
-| POST | `/me/mfa/totp/confirm/` | IsAuthenticated | `{code}` activates the device and returns ten recovery codes once |
+| POST / DELETE | `/me/mfa/totp/` | IsAuthenticated | Begin TOTP enrolment (`{provisioning_uri, secret, qr_svg}`, `503 totp_not_configured` when `MFA_ENCRYPTION_KEYS` is missing or malformed) / remove the device and its recovery codes |
+| POST | `/me/mfa/totp/confirm/` | IsAuthenticated | `{code}` activates the device and returns ten recovery codes once; `503 totp_setup_unavailable` when the pending secret cannot be read |
 | POST | `/me/mfa/recovery-codes/` | IsAuthenticated | Regenerate the recovery codes (returned once) |
 | GET | `/me/passkeys/` | IsAuthenticated | Own passkeys (`id, name, aaguid, transports, created_at, last_used_at`) |
 | POST | `/me/passkeys/register/begin/`, `/me/passkeys/register/complete/` | IsAuthenticated | Register a passkey (`{credential, name}`); the first factor also returns recovery codes once |
@@ -2028,7 +2102,7 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/users/{user_id}/impersonate/` | IsAuthenticated (admin only) | Impersonate participant/owner |
 | GET / PATCH | `/app-settings/` | IsAuthenticated (update: admin only) | Date formats and update time for all accounts. Admins also get the two-factor policy, analytics threshold, tile settings and public notice translations ([admin settings §4.1](2026-03-admin-governance-and-settings.md#41-appsettings-global-singleton)). |
 | GET | `/privacy-notice/` | AllowAny, no authentication | Only the four public texts keyed by `en`, `de`, `fr`, `it`. |
-| GET | `/system-health/` | IsAuthenticated, IsAdmin | Platform health snapshot for the admin Overview hub's System-health tab: `{database: {status, engine, size_bytes}, celery: {status, workers_responding, queue_depth, broker_configured, detail?}, mfa: {status, encryption_key_configured}, email: {status, mode, backend}, backups: {status, destinations_enabled?, schedule_enabled?, last_successful_at?, age_hours?, stale?, encrypted?, encryption_required?, encryption_key_problem?}, supplementary: {status, feature_enabled?, encryption_key_configured?, sources_by_status?, stale_sources?, oldest_last_success_at?, live_flag_enabled?, live_sources?, live_fresh?, forecast_sources?, forecast_stale?, forecast_solar_calls_last_hour?}, checked_at}`. Best-effort probes: DB failure and zero responding workers are `degraded`; an unavailable broker ping or an unset `MFA_ENCRYPTION_KEYS` (ADR 0021, `SPEC-2026-09-two-factor-authentication` §4.5) is `unknown` — an expected state on an instance that hasn't opted into two-factor auth, not a fault. Email reports configuration only. The backups probe is `unknown` without an enabled destination or when its probe fails; it reports whether encryption is required and whether a configured key was rejected, so the health card distinguishes blocked creation from permitted plaintext backups. Broker connection and Valkey/Redis socket timeouts are one second with connection retries disabled; worker replies have a one-second timeout; the ping returns once every worker queue bound to the control exchange has replied (no limit when none is bound). A dedicated Kombu mailbox publishes on that same connection without the application producer pool and with publication retries disabled. The shared `config.broker_health.probe_celery` checks the default Redis/Valkey queue passively across all priority buckets. `queue_depth` is zero for an empty queue, including when no bucket exists, and null for an unsupported transport or failed read. Optional `detail` contains only an exception class, never a raw exception message or broker credentials. |
+| GET | `/system-health/` | IsAuthenticated, IsAdmin | Platform health snapshot for the admin Overview hub's System-health tab: `{database: {status, engine, size_bytes}, celery: {status, workers_responding, queue_depth, broker_configured, detail?}, mfa: {status, encryption_key_configured, encryption_key_problem}, email: {status, mode, backend}, backups: {status, destinations_enabled?, schedule_enabled?, last_successful_at?, age_hours?, stale?, encrypted?, encryption_required?, encryption_key_problem?}, supplementary: {status, feature_enabled?, encryption_key_configured?, sources_by_status?, stale_sources?, oldest_last_success_at?, live_flag_enabled?, live_sources?, live_fresh?, forecast_sources?, forecast_stale?, forecast_solar_calls_last_hour?}, checked_at}`. Best-effort probes: DB failure, zero responding workers and a malformed MFA key are `degraded`; an unavailable broker ping or an unset `MFA_ENCRYPTION_KEYS` (ADR 0021, `SPEC-2026-09-two-factor-authentication` §4.5) is `unknown` — an expected state on an instance that hasn't opted into two-factor auth, not a fault. Email reports configuration only. The backups probe is `unknown` without an enabled destination or when its probe fails; it reports whether encryption is required and whether a configured key was rejected, so the health card distinguishes blocked creation from permitted plaintext backups. Broker connection and Valkey/Redis socket timeouts are one second with connection retries disabled; worker replies have a one-second timeout; the ping returns once every worker queue bound to the control exchange has replied (no limit when none is bound). A dedicated Kombu mailbox publishes on that same connection without the application producer pool and with publication retries disabled. The shared `config.broker_health.probe_celery` checks the default Redis/Valkey queue passively across all priority buckets. `queue_depth` is zero for an empty queue, including when no bucket exists, and null for an unsupported transport or failed read. Optional `detail` contains only an exception class, never a raw exception message or broker credentials. |
 | GET / POST | `/vat-rates/` | IsAdmin | VAT rate management |
 | GET / PATCH / DELETE | `/vat-rates/{id}/` | IsAdmin | VAT rate detail |
 | GET | `/feature-flags/` | IsAuthenticated, IsAdmin | List all feature flags (admin-only; syncs defaults on read) |
@@ -2048,6 +2122,7 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/zevs/{id}/purge/` | IsAuthenticated, IsAdmin | Purge a disabled ZEV after name confirmation (§7.1b) |
 | GET | `/grid-operators/` | IsAuthenticated | The official ElCom grid-operator list for the ZEV form picker — static reference data, **unpaginated** (see §3.4a) |
 | GET / POST | `/participants/` | IsAuthenticated, BaseZevScopedPermission | List/create participants |
+| POST | `/participants/import-preview/`, `/participants/import-confirm/` | IsAuthenticated, BaseZevScopedPermission | Preview or create a batch in an enabled ZEV (§8.2.1) |
 | GET | `/participants/geocoding-enabled/` | IsAuthenticated | `{enabled}` plus `tiles: {url, attribution}` only for admins and accounts with a viewable ZEV when enabled and valid ([buildings §7.7](2026-10-buildings-and-sites.md#77-map-participants-page-adr-0012-amended)). |
 | GET / PATCH / PUT / DELETE | `/participants/{id}/` | IsAuthenticated, BaseZevScopedPermission | Participant detail and guarded deletion (§8.3) |
 | POST | `/participants/{id}/anonymize/` | IsAuthenticated, BaseZevScopedPermission | Anonymise an ended membership (§8.3) |
@@ -2333,8 +2408,8 @@ functions and count each parametrized case separately.
 | `UserModelTests` | 3 | Role helper properties; superuser creation sets `role=ADMIN`; superuser creation rejects non-admin role |
 | `PasswordChangeFlagTests` | 1 | `must_change_password` cleared on password change |
 | `TokenLoginCredentialTests` | 1 | Email login issues httpOnly cookie JWTs instead of a response body token |
-| `PasswordLoginAuditTests` | 6 | Successful sign-in records `auth.login`. Rejections record `auth.login_failed` with the attempted identifier and no actor. Covers equivalent credential rejections and missing or malformed input. |
-| `RegistrationTests` | 33 | Email-only signup and validation, including rejection above the model email length limit before issuance and acceptance at the limit; uniform response; pending-registration resend rules (invitation, verified/disabled and active accounts excluded); per-address reservation and release; retry after a mail failure; username-collision retry; explicit inactive-signup cancellation and full admin-form edit preservation; atomic initial issuance, delivery/cleanup failure handling and cache outages; verification payload types/length and active-account refusal; template fallback; disabled registration |
+| `PasswordLoginAuditTests` | 7 | Successful sign-in records `auth.login`. Rejections record `auth.login_failed` with the attempted identifier and no actor. Covers equivalent credential rejections and missing or malformed input. |
+| `RegistrationTests` | 34 | Email-only signup and validation, including rejection above the model email length limit before issuance and acceptance at the limit; uniform response; pending-registration resend rules (invitation, verified/disabled and active accounts excluded); per-address reservation and release; retry after a mail failure; username-collision retry; explicit inactive-signup cancellation and full admin-form edit preservation; atomic initial issuance, delivery/cleanup failure handling and cache outages; verification payload types/length and active-account refusal; template fallback; disabled registration |
 | `FeatureFlagRegistryTests` | 1 | Registered flag descriptions fit the database column |
 | `FeatureFlagsApiTests` | 5 | Anonymous 401 and non-admin 403 on list; admin can list and toggle; defaults sync on read |
 | `ImpersonationTests` | 4 | Admin can impersonate participant/owner; non-admin blocked; admin cannot impersonate admin |
@@ -2353,7 +2428,7 @@ functions and count each parametrized case separately.
 
 | Module | Classes | Tests | Coverage |
 |---|---|---|---|
-| `test_session_hardening.py` | 7 | 60 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
+| `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
 | `test_independent_password_recovery.py` | 1 | 18 | Operator/admin recovery and password disabling, provenance, stale writes, source containment and OAuth exchange-code retirement |
 | `test_security_notifications.py` | 5 | 26 | Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
@@ -2362,11 +2437,11 @@ functions and count each parametrized case separately.
 | `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
 | `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password passes the validators anyway, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
 | `test_api_keys.py` | 11 | 83 | Generation, hashing, auth, read-only keys, scope deny-list, audit, throttling, CRUD, admin management; an impersonation session cannot create a key |
-| `test_oauth.py` | 17 | 108 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration, callback guards, verified-email provisioning/linking and MFA claims. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
-| `test_passkeys.py` | 9 | 66 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
-| `test_mfa.py` | 6 | 31 | TOTP enrolment/removal/recovery codes, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
+| `test_oauth.py` | 17 | 109 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration, callback guards, verified-email provisioning/linking and MFA claims. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
+| `test_passkeys.py` | 9 | 68 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
+| `test_mfa.py` | 7 | 38 | TOTP enrolment/removal/recovery codes, unreadable TOTP secrets, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
 | `test_registration_concurrency.py` | — (3 functions) | 7 cases | PostgreSQL cancellation/verification/resend row-lock ordering; SMTP outside transactions; transitions during delivery; late cleanup preserves newer links |
-| `test_cookie_oauth.py` | — (7 module-level test functions) | 7 | Refresh/logout cookie handling; token exchange sets cookies, consumes codes, and stamps `last_login` |
+| `test_cookie_oauth.py` | — (8 module-level test functions) | 8 | Refresh/logout cookie handling; token exchange sets cookies, consumes codes, and stamps `last_login` |
 | `test_impersonation.py` | 6 | 38 | Permissions, audit, cookie round-trip, stop-impersonation; parked identity binding before rotation, unavailable accounts during refresh, and invalid refresh ending only the browser session; credential issuers (API key, TOTP, recovery codes, passkey, OAuth link, password change) refused while impersonating over bearer *and* cookie sessions with nothing written and a `DENIED` `auth.impersonation.refused` event, reads and `PATCH /auth/me/` unaffected, key revocation, refresh, logout and stop allowed |
 | `test_throttling.py` | 4 | 15 | Per-IP 429 boundaries for all six public auth write endpoints; budgets are independent; production settings wiring and spoofed `X-Forwarded-For` regression coverage; headers neither evade the login bucket without a trusted proxy nor escape the right-most-entry bucket with one trusted hop |
 
@@ -2436,17 +2511,18 @@ prior readings for that community, including rows outside the new seed window.
 |---|---|---|---|
 | `test_scoping.py` | 1 | 4 | `ZevScopedQuerySetMixin` read scoping (admin, grant, participant link, manager-only resource) |
 | `test_access_regression.py` | 2 | 17 | #761: pins what an account with one relationship sees and may change (lists, cross-ZEV detail, reports, dashboard, statements, MCP, main writes); unchanged by the per-ZEV rewrite |
-| `test_access.py` | 5 | 29 | Access grants, relationship helpers, manager availability, creator grants and migration 0031 (§4) |
+| `test_access.py` | 5 | 30 | Access grants, relationship helpers, overlapping cache invalidations, manager availability, creator grants and migration 0031 (§4) |
 | `test_access_api.py` | 3 | 44 | Grant lifecycle, last-manager checks, invitations, membership reporting and independent sign-in |
-| `test_teams.py` | 1 | 30 | #961 team consent, governance, grants, roles, login protection, notices, self-removal and revocation |
+| `test_teams.py` | 1 | 42 | #961 team consent, governance, grants, roles, login protection, notices, self-removal, revocation and scoped audit attribution by actor and ZEV |
 | `test_manager_concurrency.py` | 0 | 68 | PostgreSQL concurrency contract and regressions: access-grants §7.1 and §13 |
 | `test_access_scoping.py` | 4 | 14 | #761: viewers read what managers read and write nothing (`ViewerWriteRouterWalkTests` tries every unsafe route); accounts with several relationships get the union; former participants keep sent invoices only |
 | `test_write_scoping.py` | 5 | 19 | Write scoping: foreign create refused, move-via-PATCH refused, legit writes and admin bypass still work, audit retained; DELETE on a ZEV is `405` for every role, since the only supported removal path is disable then purge |
 | `test_disable_enable.py` | 4 | 17 | Disable and enable permissions, audits, write protection and self-setup (§7.1a) |
 | `test_disabled_zev_scoping.py` | 5 | 28 | Creation, existing-row writes, participant visibility and reactivation (§7.1a) |
-| `test_purge.py` | 2 | 10 | Purge eligibility, name confirmation, audit, protected rows, retained history and shared document files (§7.1b) |
+| `test_purge.py` | 2 | 11 | Purge eligibility, name confirmation, audit, protected rows, retained history and shared document files (§7.1b) |
 | `test_zev_id_filter.py` | 5 | 19 | ZEV narrowing and metering UUID filters on lists and detail routes |
 | `test_participant_history.py` | 1 | 6 | Assignment windows and ordering, exact PDF and audit event, empty history, missing versions, community permissions and disabled ZEV reads |
+| `test_participant_import.py` | 1 | 16 | CSV preview and confirmation, including read-only preview, empty columns, mixed case, multiple errors per row, long email addresses, file errors, duplicates, replay, token binding, roles, protected accounts, rollback, audit events and concurrent confirmations on PostgreSQL |
 | `test_transfer.py` | 15 | 131 | Whole-ZEV archive shape, round-trip, rejected archives, schema parity, transfer endpoints, percentage-band/dynamic-source/party/building sections and exclusion of team links |
 | `test_without_owner.py` | 5 | 8 | Issuer access and migrations, including preservation of direct grants when teams are added |
 | `test_geocoding.py` | 5 | 30 | Building footprint cache, warm tasks for buildings, dispatch after commit, feature flag, address-free lookup and cache failure logs including Celery |

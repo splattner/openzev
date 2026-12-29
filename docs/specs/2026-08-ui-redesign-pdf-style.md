@@ -293,7 +293,7 @@ keeps its `usePdfObjectUrl` state above `AppTabs.Panel`.
 Revisits, Download and Open in new tab reuse the blob. Retry targets the
 failed document. Changing the user, ZEV or year resets the panels.
 Admins, managers and viewers have the [annual ZEV report](2026-09-annual-zev-report.md),
-tax overview and whole-ZEV ZIP export.
+tax overview, [billed electricity costs workbook](2026-03-invoice-lifecycle-and-communication.md#billed-electricity-costs-workbook) and whole-ZEV ZIP export.
 
 The participation contract remains a separate download through
 `GET /api/v1/zev/participants/{pk}/contract-pdf/`. Embedding it is deferred.
@@ -336,7 +336,7 @@ section keeps Liberation Sans via `qrbill` (§15.1).
 | Role | Size | Treatment |
 |---|---|---|
 | Page title | `--font-size-28`, `--font-size-24` at ≤640px | 700, `-0.025em` tracking, `--text-heading` |
-| Page description | `--font-size-15` | Muted, up to 76ch |
+| Page description | `--font-size-15` | `--text-body`, up to 76ch |
 | Page kicker | `--font-size-11` | 650, `0.1em` tracking, uppercase, `--accent-rule` |
 | Form dialog title | `--font-size-18` | 650 |
 | Sheet title | `--font-size-16` | 650, `--text-heading` |
@@ -461,9 +461,9 @@ The planned mockup routes never shipped (§14).
 | Dashboard | `frontend/src/pages/DashboardPage.tsx` with role views in `frontend/src/features/dashboard/` and cards in `frontend/src/components/dashboard/` | `/dashboard` for active roles (Energy balance for ZEV roles), also `/` for participants | `queryKeys.metering.dashboardSummary({…})` and `queryKeys.metering.hourlyProfile(…)` | Read-only. See [Dashboard](#dashboard). |
 | [Analysis](2026-12-analysis-page.md) | `frontend/src/features/analysis/AnalysisPanel.tsx` inside `DashboardViews` | `?tab=analysis` on Energy balance or Dashboard | `queryKeys.metering.analysis(zevId, …)` per scope, period and granularity | Read-only comparisons, recorded ZEV feed-in or personal source mix, heatmap and monthly trend |
 | [Savings](2026-12-participant-savings.md) | `SavingsPanel` inside `DashboardViews` | `/dashboard?tab=savings` with a live personal link or management access | `queryKeys.metering.savingsOptions(userId, managed, range)` and `queryKeys.metering.savings(userId, params)` | Load choices on entry, estimate on submit |
-| Reports | `frontend/src/pages/ReportsPage.tsx` | `/reports` (`/billing/statements` redirects here) | `queryKeys.invoices.annualReport(zevId, year)` and `['annualStatementExport', 'latest', zevId, year]` for the ZEV view | `ScopeGuard` wraps both views. The ZEV view shows `AnnualReportSection` with [section CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads), the `downloadFinancialSummary` card and `AnnualStatementsExportCard`. The year selector is disabled during the tax download or while the ZIP job is queued or running. |
+| Reports | `frontend/src/pages/ReportsPage.tsx` | `/reports` (`/billing/statements` redirects here) | `queryKeys.invoices.annualReport(zevId, year)` and `['annualStatementExport', 'latest', zevId, year]` for the ZEV view | `ScopeGuard` wraps both views. The ZEV view shows `AnnualReportSection` with [section CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads), the `downloadFinancialSummary` card, `AncillaryCostsCard` and `AnnualStatementsExportCard`. The year selector is disabled during the tax download or while the ZIP job is queued or running. |
 | Participant statement | `frontend/src/features/reports/ParticipantYearDocuments.tsx` in `ReportsPage` | `/me/statement` and the participant view of `/reports` | `queryKeys.inbox.list('mine', { kinds: ['annual_statement', 'financial_summary'] })` | Read-only. The selected year and community determine which delivered documents the tabs display (§6.2). |
-| Invoices list | `frontend/src/pages/InvoicesPage.tsx` (`InvoicesContent` shared with Billing hub) | `/billing/invoices` | `queryKeys.invoices.periodOverview(...)` = `['invoices', 'period-overview', zevId, periodStart, periodEnd]` (`lib/api/queryKeys.ts`) | `generate/approve-all/send-all` invalidates period-overview |
+| Invoices list | `frontend/src/pages/InvoicesPage.tsx` (`InvoicesContent` shared with Billing hub) | `/billing/invoices` | `queryKeys.invoices.periodOverview(...)` = `['invoices', 'period-overview', zevId, periodStart, periodEnd]` (`lib/api/queryKeys.ts`) | `generate/approve-all/send-all` invalidates period-overview. `useAncillaryCostsDownload` uses the selected range independently of the CSV. |
 | Invoice detail | `frontend/src/pages/InvoiceDetailPage.tsx` | `/billing/invoices/:invoiceId` | `queryKeys.invoices.detail(invoiceId)` = `['invoices', 'detail', invoiceId]` | `generate-pdf` → refresh `pdf_url`. `fetchInvoicePdfBlob` → `usePdfObjectUrl` → `PdfPreview`. |
 | Template editor | `frontend/src/pages/AdminPdfTemplatesPage.tsx` | `/admin/templates/pdf` (alias `/admin/pdf-templates`) | `queryKeys.admin.invoicePdfTemplate()`, `.contractPdfTemplate()`, `.annualStatementPdfTemplate()`, `.creditNotePdfTemplate()` → `['admin', 'pdf-template', key]` with `invoice`, `contract`, `annual-statement`, `credit-note` respectively | `previewPdfTemplateBlob` → object URL (§6.1) |
 
@@ -539,6 +539,7 @@ The [invoice client](../../frontend/src/lib/api/invoices.ts) and [inbox client](
 | `fetchInvoicePdfBlob(invoiceId, signal?)` | GET | `/invoices/invoices/{id}/pdf/` | Authenticated blob. The signal cancels superseded requests. |
 | `generateInvoicePdf(invoiceId)` | POST | `/invoices/invoices/{id}/generate-pdf/` | Used when `pdf_url` is null. |
 | `downloadAnnualStatement({year, participant_id?, zev_id?}, signal?)` | GET | `/invoices/invoices/annual-statement/` | Live PDF for callers with ZEV view access. Pass `{year, participant_id, zev_id}`. The client marks both IDs optional, but omitting either returns 400 for management callers. |
+| `downloadAncillaryCosts(params, signal)` | GET | `/invoices/invoices/ancillary-costs/` | Community viewers, managers and admins download the [workbook](2026-03-invoice-lifecycle-and-communication.md#billed-electricity-costs-workbook) by `zev_id` and either `year` or `period_start` and `period_end`. |
 | `downloadFinancialSummary({year, zev_id?, participant_id?}, signal?)` | GET | `/invoices/invoices/financial-summary/` | The management card sends the required `year` and `zev_id` and saves the PDF via `downloadBlob`. Without `participant_id`, the server tries the caller’s participation, then the year-end issuer’s, and returns 400 if neither exists. |
 | `listInboxDocuments(filters = {})` | GET | `/inbox/documents/` | Fetches all pages with `kind=annual_statement,financial_summary` for the participant tabs. |
 | `downloadInboxDocument(id, signal?)` | GET | `/inbox/documents/{id}/file/` | Returns the delivered PDF as a blob. |
@@ -811,7 +812,7 @@ API contracts unchanged.
 
 ### 15.2 Shell (`frontend/src/components/Layout.tsx`)
 
-- The 14rem sidebar fits the Italian “Punti di misurazione” label. Its forest
+- The 14rem sidebar uses “Punti di misura” in Italian, matching the page heading. Its forest
   gradient uses `--brand-ink` at the top, `--sidebar-bg` at 40% and
   `--brand` at the bottom. It collapses to an icon rail. Hairlines
   and the scrollbar use `--sidebar-line`. The sidebar sets `--focus-ring` to
@@ -890,6 +891,9 @@ API contracts unchanged.
   draws neither, so the page shows one line: the tab strip's hairline with
   the active tab's `--accent-rule` underline. The templates hub keeps its two
   tab rows.
+- For contrast on the canvas, use `--text-body` for header descriptions, scope
+  notes, `.content-main > .page-stack > .muted`, inactive tabs, invoice review
+  evidence and the progress, issue and meter-type legends.
 - Scope line as community switch: with `communitySwitch`, `PageHeader`
   renders the eyebrow through `CommunitySwitcher`. With more than one
   community it is a button (`.community-switch`) with a building icon,
@@ -1015,10 +1019,9 @@ API contracts unchanged.
     the done/missing marks.
   - Fixing an issue (writers only, `.participant-fix`): the red text is the
     control, a missing email or address opening the edit dialog and a
-    missing metering point linking to `/metering/points`. The red icon does
-    the same for the mouse but is out of the tab order and hidden from
-    assistive technology (`.participant-fix--icon`). A viewer reads both as
-    plain text.
+    missing metering point linking to `/metering/points`. The underlined warning gives
+    the issue and action in its accessible name and tooltip. The status icon
+    repeats the state without adding a second tab stop. Viewers see static text.
   - Empty states: no participants at all offers New participant; when the
     default tab is empty only because every participation has ended,
     "Show ended" selects the Ended tab; otherwise "Clear filters".
@@ -1081,7 +1084,8 @@ API contracts unchanged.
   Inactive accounts and metering points use neutral pills and grey rows with
   readable supporting text; controls and details remain usable. Metering-point
   inventory deactivation does not stop billing.
-  Data-quality labels use success for Complete, quiet warning for Partial and danger for Missing.
+  Data Quality rows show Complete, Some gaps or Major gaps as plain text.
+  Severity filter cards use color on the count.
   Staff invoice tables use success for paid, danger for cancelled and a neutral tag
   for other workflow states; Data review is separate. Plain detail labels retain
   their existing colours. Participants see their payment state; issued PDFs omit workflow status.
@@ -1193,11 +1197,17 @@ API contracts unchanged.
   `document-number`), summary band (recipient left; facts right), figure tiles
   (annual statement: consumption, from ZEV, from grid, self-sufficiency as the
   accent tile), sections with forest headings, `.doc-table` tables with a total row,
-  `.summary-box` for savings and taxable income, and the running footer
+  `.summary-box` for savings and net energy proceeds, and the running footer
   (`N / M`). The annual statement keeps its page break before the ledger
-  (invoices and savings). Both use exactly the translation keys and output
-  variables they used before (the field-catalog coverage tests pin this for the
-  annual statement).
+  (invoices and savings). The field-catalog coverage tests pin the annual
+  statement's output variables.
+- The tax overview shows signed CHF amounts to two decimals and average
+  CHF/kWh to five, without negative zeros. Quantities use two decimals,
+  or four if a nonzero quantity would round to zero. A `.summary-note` flags
+  nonzero tariff quantities on invoices with zero exports. Without tariff
+  rows, recorded local sales, purchases and grid exports appear in the
+  summary alone.
+  See [invoice lifecycle §5.4](2026-03-invoice-lifecycle-and-communication.md#54-pdf-and-email).
 - The invoice's tile/section styles and its recipient/facts styles moved into
   the shared base (§8); `invoice_pdf.html` markup is unchanged.
 

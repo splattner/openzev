@@ -22,7 +22,7 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts import magic_links
+from accounts import magic_links, public_links
 from accounts.sign_in import SignInMethod, complete_sign_in
 from accounts.throttling import InvoiceLinkThrottle, MagicLinkRequestThrottle
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
@@ -75,6 +75,36 @@ def _serialize_item(item) -> dict:
     }
 
 
+def _open_public_pdf(invoice):
+    """Open the delivered PDF or fall back to the invoice file.
+
+    The caller must close the stream or pass it to FileResponse.
+    """
+    context = {"invoice_id": invoice.pk, "zev_id": invoice.zev_id}
+    delivered = invoice.delivered_documents.first()
+    if delivered is not None:
+        try:
+            return delivered.open_file()
+        except (OSError, ValueError) as exc:
+            logger.warning(Event.PUBLIC_SNAPSHOT_OPEN_FAILED, extra={**context, "exception_class": type(exc)})
+
+    if not invoice.pdf_file:
+        return None
+    try:
+        return invoice.pdf_file.open("rb")
+    except (OSError, ValueError) as exc:
+        logger.warning(Event.PUBLIC_INVOICE_PDF_OPEN_FAILED, extra={**context, "exception_class": type(exc)})
+        return None
+
+
+def _has_public_pdf(invoice) -> bool:
+    source = _open_public_pdf(invoice)
+    if source is None:
+        return False
+    source.close()
+    return True
+
+
 def _serialize(invoice) -> dict:
     """The public shape of one invoice.
 
@@ -108,7 +138,7 @@ def _serialize(invoice) -> dict:
         # consumption, which is also when no QR was printed.
         "energy_summary": _build_energy_summary(invoice),
         "items": [_serialize_item(item) for item in invoice.items.all()],
-        "has_pdf": bool(invoice.pdf_file),
+        "has_pdf": _has_public_pdf(invoice),
     }
 
 
@@ -131,22 +161,28 @@ def public_invoice(request, prefix):
         return error
 
     invoice = token.invoice
-    if access_tokens.note_use(token):
-        record_audit_event(
-            action_type="invoice_link.viewed",
-            action_category=AuditActionCategory.INVOICE,
-            status=AuditEventStatus.SUCCESS,
-            source=AuditEventSource.INVOICE_LINK,
-            request=request,
-            zev=invoice.zev,
-            target_type="invoices.Invoice",
-            target_id=str(invoice.pk),
-            target_display=invoice.invoice_number,
-            summary=f"Invoice {invoice.invoice_number} opened from its printed link.",
-            metadata={"token_prefix": token.prefix},
-        )
+    # Preparing the response can open a stored file. Keep it outside the token lock.
+    data = _serialize(invoice)
+    with transaction.atomic():
+        viewed = access_tokens.note_use(token)
+        if viewed is None:
+            return _not_found()
+        if viewed:
+            record_audit_event(
+                action_type="invoice_link.viewed",
+                action_category=AuditActionCategory.INVOICE,
+                status=AuditEventStatus.SUCCESS,
+                source=AuditEventSource.INVOICE_LINK,
+                request=request,
+                zev=invoice.zev,
+                target_type="invoices.Invoice",
+                target_id=str(invoice.pk),
+                target_display=invoice.invoice_number,
+                summary=f"Invoice {invoice.invoice_number} opened from its printed link.",
+                metadata={"token_prefix": token.prefix},
+            )
 
-    return Response(_serialize(invoice))
+    return Response(data)
 
 
 @api_view(["GET"])
@@ -165,24 +201,12 @@ def public_invoice_pdf(request, prefix):
         return error
 
     invoice = token.invoice
-    # What was delivered is what the link opens: the invoice's own file is cleared on
-    # approval and may be rendered again later, the inbox copy is the one that was sent.
-    delivered = invoice.delivered_documents.order_by("-delivered_at").first()
-    if delivered is not None:
-        try:
-            source = delivered.open_file()
-        except (OSError, ValueError):
-            source = None
-        if source is not None:
-            return FileResponse(
-                source, content_type="application/pdf",
-                filename=sanitize_filename(f"{invoice.invoice_number}.pdf"),
-            )
-    if not invoice.pdf_file:
+    source = _open_public_pdf(invoice)
+    if source is None:
         return _not_found()
 
     return FileResponse(
-        invoice.pdf_file.open("rb"), content_type="application/pdf",
+        source, content_type="application/pdf",
         filename=sanitize_filename(f"{invoice.invoice_number}.pdf"),
     )
 
@@ -202,8 +226,7 @@ def magic_link_request(request):
     Once past throttling, return 202 even if no message was sent. The
     response must not reveal whether the account can receive a link.
     """
-    prefix = (request.data or {}).get("prefix", "")
-    secret = (request.data or {}).get("s", "")
+    prefix, secret = public_links.credentials_from_body(request.data)
     accepted = Response(
         {"detail": "If the account can be reached, a link has been sent."},
         status=status.HTTP_202_ACCEPTED,
@@ -250,7 +273,8 @@ def magic_link_request(request):
 @transaction.atomic
 def magic_link_consume(request):
     """Trade a one-time link for an ordinary participant session."""
-    user = magic_links.consume((request.data or {}).get("token", ""))
+    token = request.data.get("token") if isinstance(request.data, dict) else None
+    user = magic_links.consume(token)
     if user is None:
         return Response(
             {"detail": "This sign-in link has expired or already been used."},

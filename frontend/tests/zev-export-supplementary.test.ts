@@ -2,13 +2,16 @@ import { act, createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ZevExportModal } from '../src/features/zev/ZevExportModal'
 import { DEFAULT_SECTIONS, toggleSection, type TransferSectionName } from '../src/features/zev/transferSections'
+import { queryKeys } from '../src/lib/api/queryKeys'
+import { fetchTransferSections } from '../src/lib/api/zevTransfer'
 import { renderWithProviders } from './helpers/render'
+import { waitForCondition } from './helpers/waitForCondition'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
 vi.mock('../src/lib/api/zevTransfer', () => ({
     exportZevArchive: vi.fn(),
-    fetchTransferSections: vi.fn().mockResolvedValue(undefined),
+    fetchTransferSections: vi.fn(async () => DEFAULT_SECTIONS),
     readBlobError: vi.fn(),
 }))
 
@@ -19,7 +22,7 @@ const byName = (name: TransferSectionName) => DEFAULT_SECTIONS.find((section) =>
 
 describe('supplementary_data section rules', () => {
     it('needs metering points and participants', () => {
-        expect(byName('supplementary_data').requires.sort()).toEqual(['metering_points', 'participants'])
+        expect(byName('supplementary_data').requires.toSorted()).toEqual(['metering_points', 'participants'])
     })
 
     it('pulls both in when ticked and goes when either is unticked', () => {
@@ -31,14 +34,19 @@ describe('supplementary_data section rules', () => {
 })
 
 describe('ZevExportModal', () => {
-    const open = () => renderWithProviders(
-        createElement(ZevExportModal, { isOpen: true, zevId: 'z1', zevName: 'Sonnenhof', onClose: vi.fn() }), cleanups)
-    const box = (name: string) =>
-        Array.from(document.querySelectorAll<HTMLLabelElement>('label.checkbox-row'))
-            .find((label) => label.textContent?.includes(`zevTransfer.sections.${name}`))!
-            .querySelector('input')!
+    const open = async (expectedError?: Error) => {
+        const { client } = await renderWithProviders(
+            createElement(ZevExportModal, { isOpen: true, zevId: 'z1', zevName: 'Sonnenhof', onClose: vi.fn() }), cleanups)
+        const key = queryKeys.zev.transferSections()
+        const status = expectedError ? 'error' : 'success'
+        await waitForCondition(() => client.getQueryState(key)?.status === status, `transfer sections query ${status}`)
+        if (expectedError) expect(client.getQueryState(key)?.error).toBe(expectedError)
+    }
+    const option = (name: TransferSectionName) => Array.from(document.querySelectorAll('label'))
+        .find(label => label.textContent?.includes(`zevTransfer.sections.${name}`))
+    const box = (name: TransferSectionName) => option(name)!.querySelector('input')!
 
-    it('leaves the energy data of the participants out until it is asked for', async () => {
+    it('leaves participant energy data out by default', async () => {
         await open()
 
         expect(box('supplementary_data').checked).toBe(false)
@@ -47,7 +55,7 @@ describe('ZevExportModal', () => {
         expect(document.body.textContent).not.toContain('zevTransfer.supplementaryNote')
     })
 
-    it('says what the section carries and what it does not once it is ticked', async () => {
+    it('shows the notice when supplementary data is selected', async () => {
         await open()
 
         await act(async () => { box('supplementary_data').click() })
@@ -56,5 +64,27 @@ describe('ZevExportModal', () => {
         expect(box('metering_points').checked).toBe(true)
         expect(box('participants').checked).toBe(true)
         expect(document.body.textContent).toContain('zevTransfer.supplementaryNote')
+    })
+
+    it('removes the supplementary option when the server omits it', async () => {
+        const sections = DEFAULT_SECTIONS.filter(section => section.name !== 'supplementary_data')
+        vi.mocked(fetchTransferSections).mockResolvedValueOnce(sections)
+        await open()
+
+        await waitForCondition(() => !option('supplementary_data'), 'supplementary option to disappear')
+        expect(box('zev').checked).toBe(true)
+    })
+
+    it('keeps the local section dependencies when the request fails', async () => {
+        const error = new Error('offline')
+        vi.mocked(fetchTransferSections).mockRejectedValueOnce(error)
+        await open(error)
+
+        expect(box('supplementary_data').checked).toBe(false)
+        await act(async () => { box('supplementary_data').click() })
+        expect(box('supplementary_data').checked).toBe(true)
+        await act(async () => { box('metering_points').click() })
+        expect(box('supplementary_data').checked).toBe(false)
+        expect(box('supplementary_data').disabled).toBe(true)
     })
 })

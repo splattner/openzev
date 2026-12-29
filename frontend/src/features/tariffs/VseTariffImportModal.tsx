@@ -4,7 +4,7 @@ import { lowestTariffRate } from './rateLines'
 import { ImportDiagnostic } from '../../components/ImportDiagnostic'
 import { importRequestFailure } from '../../lib/importDiagnostics'
 import { useAppSettings } from '../../lib/appSettings'
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faDownload, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
@@ -38,6 +38,7 @@ import { Notice } from '../../components/Notice'
 
 type VseTariffImportModalProps = {
     isOpen: boolean
+    refreshWarning?: ReactNode
     onClose: () => void
     zevId: string
     /** The address already stored on the ZEV, so a yearly refresh is one click. */
@@ -46,7 +47,7 @@ type VseTariffImportModalProps = {
 
 const CATEGORY_ORDER: VseTariffCandidate['category'][] = ['energy', 'grid_fees', 'levies', 'metering']
 
-export function VseTariffImportModal({ isOpen, onClose, zevId, initialUrl }: VseTariffImportModalProps) {
+export function VseTariffImportModal({ isOpen, onClose, zevId, initialUrl, refreshWarning }: VseTariffImportModalProps) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const { pushToast } = useToast()
@@ -173,6 +174,7 @@ export function VseTariffImportModal({ isOpen, onClose, zevId, initialUrl }: Vse
             onClose={handleClose}
             size="xl"
         >
+            {refreshWarning && <div className="mb-1">{refreshWarning}</div>}
             {requestError !== null && <Notice tone="error">
                 <ImportDiagnostic {...importRequestFailure(requestError, t, settings)} fallback={t(`pages.tariffs.import.errors.${step === 'url' ? 'previewFailed' : 'applyFailed'}`)} />
             </Notice>}

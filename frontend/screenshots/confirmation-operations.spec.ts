@@ -50,6 +50,7 @@ for (const dismiss of [false, true]) {
   })
 
   test(`invoice-link failure reports once, dismissed=${dismiss}`, async ({ page }) => {
+    await page.setViewportSize({ width: dismiss ? 400 : 1440, height: 900 })
     const errors = await mockApi(page, { populated: true })
     await page.route('**/invoices/invoices/1/', route => route.fulfill({ json: {
       id: '1', invoice_number: 'R-1', zev: '42', zev_name: 'Review ZEV', participant_name: 'Participant A',
@@ -61,6 +62,8 @@ for (const dismiss of [false, true]) {
     const trigger = page.getByRole('button', { name: 'Revoke link', exact: true })
     await trigger.click()
     const dialog = page.getByRole('dialog', { name: 'Revoke this access link?' })
+    await expect(dialog).toContainText('all existing copies')
+    await expect(dialog).toContainText('generate the PDF again before resending')
     await dialog.getByRole('button', { name: 'Revoke link', exact: true }).click()
     await operation.started
     if (dismiss) {

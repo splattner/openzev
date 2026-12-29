@@ -6,6 +6,8 @@ openZEV sends invoice emails in the background. Each community can customize the
 subject and body. openZEV records delivery attempts and failures and automatically
 retries failed sends up to three times.
 
+![Email delivery and retries](screenshots/08e-billing-emails.png)
+
 ## SMTP Configuration (Environment Variables)
 
 Email delivery is configured entirely through environment variables in your `.env` file (or Docker environment). There is no admin UI for SMTP settings.
@@ -76,6 +78,8 @@ community templates.
 
 Managers customize invoice emails under **ZEV Settings → Documents & emails**.
 
+![Document and email settings](screenshots/06c-zev-documents-settings.png)
+
 Admins set the platform defaults in **Platform → Templates → Email templates**.
 Six other templates apply across the platform. They cover onboarding, email
 verification, invoice QR sign-in links, community invitations, access notices
@@ -144,6 +148,14 @@ may contain up to 20,000 characters. Format widths and precision may contain at
 most four digits and have a value no greater than 1,000; larger values also fall
 back to the default. Subject and body fall back independently. These limits do
 not cap total rendered output; repeating a variable can amplify it.
+
+## Metering alerts
+
+Run the scheduler and worker, configure SMTP and set `FRONTEND_URL` to
+the public app address so links open Data Quality. Each active manager
+[opts in separately](06-metering-analysis.md#alerts-for-managers).
+Messages use fixed text and go only to the manager’s account address.
+Delivery is attempted once. If email fails, the bell still shows the event.
 
 ## Sending Invoices
 

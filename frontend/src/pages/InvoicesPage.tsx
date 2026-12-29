@@ -32,6 +32,7 @@ import { createSearch } from '../lib/search'
 import { filterInvoiceRows, searchInvoiceRows, type InvoiceRowFilter } from '../features/invoices/invoiceRowFilters'
 import { fetchInvoicePeriodOverview } from '../lib/api/invoices'
 import { queryKeys } from '../lib/api/queryKeys'
+import { useAncillaryCostsDownload } from '../features/reports/useAncillaryCostsDownload'
 import { useAuth } from '../lib/auth'
 import { useManagedZev } from '../lib/managedZev'
 import { repeatedParties } from '../lib/participantFormat'
@@ -76,11 +77,14 @@ export function InvoicesContent() {
         [communityStart, interval],
     )
 
+    const [recordPaymentInvoiceId, setRecordPaymentInvoiceId] = useState<string | null>(null)
+    const [editingCharge, setEditingCharge] = useState(false)
     const { period: range, setPeriod, isReady: periodReady } = useBillingPeriodParams({
         interval,
         ready: !!selectedZev,
         scopeId: selectedZevId,
         fallback: 'previous-complete',
+        holdDefault: recordPaymentInvoiceId !== null || editingCharge,
         minimumRangeStart: communityStart,
         minimumFallback: minPeriod,
         scopeChange: 'align',
@@ -97,7 +101,6 @@ export function InvoicesContent() {
     }, [user?.id, selectedZevId, period.period_start, period.period_end, stopPdfWatch])
 
     const [deleteModalInvoiceId, setDeleteModalInvoiceId] = useState<string | null>(null)
-    const [recordPaymentInvoiceId, setRecordPaymentInvoiceId] = useState<string | null>(null)
     const [historyId, setHistoryId] = useState<string | null>(null)
     const [rowFilter, setRowFilter] = useState<InvoiceRowFilter>(null)
     const [searchTerm, setSearchTerm] = useState('')
@@ -221,6 +224,9 @@ export function InvoicesContent() {
     const showBatchActions = isManagedScope && rows.length > 0
         && Boolean(batchAction || batchItems.length || rowCounts.pdfs || lines?.state === 'ready')
 
+    const workbook = useAncillaryCostsDownload({ zev_id: selectedZevId, ...period })
+    const canExport = isManagedScope && selectedZevId && periodReady
+
     // Search and status affect visible rows only. Batch actions use the full period.
     const repeatedPartyIds = repeatedParties(rows.map(row => row.party_id))
     const search = createSearch(searchTerm)
@@ -235,6 +241,9 @@ export function InvoicesContent() {
     const recordPaymentInvoice = recordPaymentInvoiceId
         ? rows.find((row) => row.invoice?.id === recordPaymentInvoiceId)?.invoice ?? null
         : null
+    useEffect(() => {
+        if (recordPaymentInvoiceId && !recordPaymentInvoice) setRecordPaymentInvoiceId(null)
+    }, [recordPaymentInvoiceId, recordPaymentInvoice])
     // A late success must not close a dialog opened for another invoice.
     const handleRecordPaymentSubmit = (values: RecordPaymentValues) => {
         if (!recordPaymentInvoice) return
@@ -259,13 +268,18 @@ export function InvoicesContent() {
                     compact
                 />
 
-                {showBatchActions && (
+                {(showBatchActions || canExport) && (
                     <InvoiceBatchActions
                         recommendedAction={batchAction}
                         menuItems={batchItems}
                         pdfCount={rowCounts.pdfs}
                         anyBatchPending={anyBatchPending}
                         onDownloadAll={downloadPdfs}
+                        workbookDownload={canExport ? {
+                            onClick: workbook.download,
+                            disabled: workbook.busy || invoiceChangesPending || generationPending,
+                            busy: workbook.busy,
+                        } : undefined}
                         lineDownload={lines?.state === 'ready' ? {
                             onClick: () => downloadInvoiceLines(lines),
                             disabled: linesDisabled,
@@ -274,6 +288,7 @@ export function InvoicesContent() {
                 )}
             </div>
 
+            {workbook.error && <Notice tone="error">{workbook.error}</Notice>}
             {lines?.state === 'incomplete' && (
                 <Notice tone="warning" onRetry={retryOverview} isRetrying={periodOverviewQuery.isFetching}>
                     {t('pages.invoices.batch.linesIncomplete')}
@@ -381,6 +396,7 @@ export function InvoicesContent() {
                     periodStart={period.period_start}
                     periodEnd={period.period_end}
                     periodLocked={periodHasIssuedInvoice}
+                    onEditingChange={setEditingCharge}
                 />
             ) : null}
 

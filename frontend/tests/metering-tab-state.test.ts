@@ -81,20 +81,20 @@ vi.mock('../src/lib/api/metering', () => ({
     fetchMeteringDataQualityStatus: () => Promise.resolve({
         date_from: '2026-01-01',
         date_to: '2026-01-31',
-        metering_points: [{
-            id: 'mp1',
-            meter_id: 'CH-TEST-1',
+        metering_points: ['red', 'yellow', 'green'].map((severity, index) => ({
+            id: `mp${index + 1}`,
+            meter_id: `CH-TEST-${index + 1}`,
             participant_name: 'Test Participant',
-            severity: 'red',
-            data_completeness: 0,
-            days_with_data: 0,
+            severity,
+            data_completeness: [0, 96, 100][index],
+            days_with_data: [0, 30, 31][index],
             partial_days: 0,
             total_days: 31,
-            gaps: [{ kind: 'missing', start_date: '2026-01-01', end_date: '2026-01-31', duration_days: 31 }],
+            gaps: index === 2 ? [] : [{ kind: 'missing', start_date: index ? '2026-01-31' : '2026-01-01', end_date: '2026-01-31', duration_days: index ? 1 : 31 }],
             unassigned_days: 0,
             unassigned_readings: 0,
             assignment_overlap: false, has_period_assignment: true,
-        }],
+        })),
     }),
 }))
 
@@ -178,7 +178,7 @@ describe('metering tab state', () => {
         expect(initial).not.toBe('')
 
         await act(async () => {
-            buttonByText(container, 'pages.invoices.prevPeriod').click()
+            container.querySelector<HTMLButtonElement>('button[aria-label="pages.invoices.prevPeriod"]')!.click()
         })
         const historical = range()
         expect(historical).not.toBe(initial)

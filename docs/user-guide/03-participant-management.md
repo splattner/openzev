@@ -10,7 +10,11 @@ Meter assignments determine which readings count towards their invoices.
 ## Adding a Participant
 
 As a manager, open **Participants** in the community you want to edit.
-If the list fails to load, select **Retry**. A failed refresh keeps your selection and draft.
+If the list can’t refresh, select **Retry** in the form. A temporary failure
+keeps your edits. If the list can’t refresh after saving, select **Retry**
+before editing an existing participant.
+
+![The participant form for an organisation](screenshots/03c-participant-organisation.png)
 
 Save before switching communities. Switching or losing write access closes
 forms and confirmations. A pending save can finish in the original community
@@ -46,8 +50,6 @@ without closing a new draft elsewhere.
 
 5. Click **Save Participant**
 
-![The participant form for an organisation](screenshots/03c-participant-organisation.png)
-
 **Same person or organisation as** (at the top of the form) adds a second
 participation of someone already in the community — for example after a move
 to another flat within it. Name, contact and address are then taken from the
@@ -60,9 +62,8 @@ then four status icons: **Email**, **Address** and **Metering point** carry
 a green check when present and a red mark when missing; **Invitation** is
 checked once the participant has used their onboarding link (see below). A
 row flagged **Needs attention** is missing an email address, a postal
-address or a metering point, and names what is missing in red. Click that
-red text to fix it: a missing email or address opens the participant's
-form, a missing metering point opens **Metering Points**.
+address or a metering point. If you have write access, select the underlined
+warning to correct the missing detail.
 
 The tabs above the list count the rows and narrow the list: **Current &
 upcoming** (the default), **Needs attention**, **No metering point** and
@@ -80,6 +81,45 @@ accents. If only another tab has matches, choose **Show ended** or **Show
 current and upcoming** to keep your search. **Clear filters** returns to
 the default list, or **Ended** if all memberships have ended.
 
+## Importing participants from CSV
+
+Managers and administrators can add up to 100 participants at once.
+
+1. In **Participants**, check the community name and select **Import CSV**.
+2. Select **Download example CSV** and replace the sample rows. Keep the
+   column names. You can remove optional columns you don't need. A column
+   without a heading must be empty in every row.
+3. Choose your file and select **Preview**. This creates nothing. Rows with
+   errors come first. The preview uses the same date format as the participant
+   list. Correct any errors in your file and choose it again.
+4. Check the email addresses. Anyone with an account under one of them gains
+   access to that participation. Tick the box and select **Create participants**
+   within 15 minutes.
+
+| Columns | What to enter |
+|---|---|
+| `email`, `valid_from` | Required. Dates like `2026-01-31` or `31.01.2026`. |
+| `kind`, `last_name`, `first_name`, `organisation_name` | A person needs `last_name`. For an organisation, set `kind` to `organisation` and enter `organisation_name`. The other names are then its contact person. |
+| `valid_to` | Optional end date. Leave blank for ongoing membership. |
+| `title`, `name_addition` | Optional title (`mr`, `mrs`, `ms`, `dr` or `prof`) and second name line. |
+| `phone`, `address_line1`, `address_line2`, `postal_code`, `city`, `notes` | Optional contact details, billing address and internal notes. |
+
+Capitalisation doesn't matter for `kind` and `title`. For example, you can
+enter `Person` and `Dr`.
+
+In Excel, save the file as **CSV UTF-8**. Format phone numbers and postal codes
+as text to keep leading zeros. The file can be up to 256 KiB.
+
+Either all rows are imported or none. New addresses get an account without a
+password, and no invitations are sent. If an address belongs to an account with
+its own login, an administrator must import it.
+
+An email and start date can appear only once per community. For an intentional
+second participation, use **New Participant** and **Same person or organisation
+as**. If the connection drops during the import, check the list before trying
+again. Then [assign metering points](04-metering-points.md) and
+[send onboarding links](#onboarding-email).
+
 ## Exporting participant data
 
 Administrators and managers can prepare a ZIP for one membership. Only
@@ -96,6 +136,12 @@ membership, download it before you [remove contact details](#removing-contact-de
 4. Review **manifest.json** for withheld fields and omitted documents.
    Verify the recipient’s identity and review notes and PDFs before
    sharing the files securely.
+
+For overlapping assignments, correct the dates in **Metering Points**.
+For invalid readings, open **Metering**, select the participant’s meter
+and period, then choose **Download readings (CSV)** to check timestamps,
+intervals and directions. After correcting the data, return to the same
+membership and choose **Prepare new ZIP**.
 
 Account and login data are excluded. Check separately whether the request
 covers those records. Readings cover personal assignment periods only.
@@ -228,6 +274,8 @@ It is used for:
 - Shared fees whose split key is set to *By allocation weight*
   (see [Tariff Configuration](07-tariff-configuration.md#how-a-shared-fee-is-split))
 
+![Allocation weight on the participant form](screenshots/03b-participant-allocation-weight.png)
+
 It is a **plain relative number, not a percentage.** Weights of `1`, `1`, `2`
 mean the third participant carries twice what each of the others does — the
 shares work out as 25 % / 25 % / 50 %. Weights of `10`, `10`, `20` give
@@ -243,8 +291,6 @@ anything in particular.
 The default is `1`. Leave the field empty when adding a participant and every
 member shares common costs equally — the behaviour you get if you never touch
 this setting at all.
-
-![Allocation weight on the participant form](screenshots/03b-participant-allocation-weight.png)
 
 The **Allocation weight** column shows each current participant's share by
 allocation weight today, with the weight and the total below it. For example,

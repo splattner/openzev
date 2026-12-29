@@ -40,6 +40,7 @@ A plain `pg_dump` omits files in the media volume.
 Backups exclude sessions, short-lived login and verification tokens,
 temporary export downloads, notifications, backup destinations, schedules
 and encryption keys. Keep the keys separately so you can restore the archive.
+After a restore, managers turn on [metering alert emails](06-metering-analysis.md#alerts-for-managers) again.
 
 Backups include imported readings and their history. They exclude [SDAT inbox](05-metering-import.md#sdat-inbox)
 files, receipts, routes, mandates and proofs. Before restoring, ask the operator to
@@ -431,6 +432,14 @@ The restore preserves audit history and leaves other communities’ records
 in place. Check [how accounts are handled](#how-accounts-are-handled) before
 restoring a community with an issuer or representative.
 
+If the backup predates `invoices.0040`, use a separate installation of the
+original version. Rolling back a shared database could disable other
+communities’ printed links. Check the preview for missing or ambiguous
+account matches and add missing price sources with their original IDs.
+Resolve all matches before restoring the community, then upgrade and back
+it up again. Check the matches on the destination too, so participants
+keep access to **My documents**.
+
 A community restore empties the community’s SDAT inbox and revokes its SDAT
 mandates. Other communities keep theirs. Ask the operator to renew the mandates and
 to request again any delivery that is missing from the restored readings.
@@ -452,7 +461,8 @@ backup one.
      **issued contract** or **delivered document** it would delete. Confirm only
      if you accept these losses.
    - *cannot be overridden* — going ahead would damage something else: a **meter
-     id** in the backup that now belongs to another community, a price source the
+     id** in the backup that now belongs to another community, a **bank payment**
+     that would be used twice on a shared account, a price source the
      backup refers to that no longer exists, or an **export or another restore**
      running for that community. Resolve these first, then preview again.
 3. **Choose where the safety backup goes.** Before anything is changed, the
@@ -530,6 +540,7 @@ saved destination instead of `--path`. `--force` goes ahead past the
 | Message says | What it means | What to do |
 |---|---|---|
 | *does not contain that community* | The backup was taken of other communities | Pick another backup |
+| *predates invoice link cleanup* | Repeating cleanup could disable other communities’ printed links | [Upgrade the backup separately](#restoring-one-community) and verify account matches before re-exporting. |
 | *would delete or roll back N issued record(s)* | Sent or paid invoices, issued contracts or delivered documents would be lost | Read them in the plan; go ahead only if you mean it |
 | *cannot be overridden* | See step 2 above | Resolve it and preview again |
 | *safety backup failed* | The safety backup could not be written | Fix the destination (**Test** it under Destinations); nothing was restored |

@@ -1,5 +1,6 @@
 import re
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -19,8 +20,17 @@ class ReadingDirection(models.TextChoices):
 
 class ReadingResolution(models.TextChoices):
     FIFTEEN_MIN = "15min", "15 minutes"
+    HALF_HOUR = "30min", "30 minutes"
     HOURLY = "hourly", "Hourly"
     DAILY = "daily", "Daily"
+
+
+# Daily totals follow the civil day and have no fixed elapsed duration.
+READING_DURATIONS = {
+    ReadingResolution.FIFTEEN_MIN: timedelta(minutes=15),
+    ReadingResolution.HALF_HOUR: timedelta(minutes=30),
+    ReadingResolution.HOURLY: timedelta(hours=1),
+}
 
 
 class ImportSource(models.TextChoices):
@@ -229,6 +239,7 @@ class ImportLog(models.Model):
     )
     source = models.CharField(max_length=20, choices=ImportSource.choices)
     filename = models.CharField(max_length=255, blank=True)
+    csv_decision = models.JSONField(default=dict, blank=True)
     rows_total = models.IntegerField(default=0)
     rows_imported = models.IntegerField(default=0)
     rows_overwritten = models.PositiveIntegerField(default=0)
@@ -267,6 +278,13 @@ class ImportLog(models.Model):
             "Empty for imports before ADR 0026, which read them as UTC."
         ),
     )
+    timestamp_position = models.CharField(
+        max_length=8,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="Interval edge marked by standard CSV timestamps (start or end). Empty for older and other imports.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -275,6 +293,14 @@ class ImportLog(models.Model):
     def __str__(self):
         target = self.zev.name if self.zev else "multiple/unknown ZEV"
         return f"Import {self.batch_id} ({self.source}) for {target}"
+
+
+class CsvConfirmation(models.Model):
+    """Keep spent preview IDs until expiry even when their import is deleted."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    log = models.OneToOneField(ImportLog, null=True, on_delete=models.SET_NULL, related_name="+")
+    consumed_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
 
 # ---------------------------------------------------------------------------

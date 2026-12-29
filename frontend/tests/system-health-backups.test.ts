@@ -22,7 +22,7 @@ vi.mock('../src/lib/api/auth', async (importOriginal) => {
 const health = (backups: SystemHealth['backups']): SystemHealth => ({
     database: { status: 'ok', engine: 'postgresql', size_bytes: 1024 },
     celery: { status: 'ok', workers_responding: 1, queue_depth: 0, broker_configured: true },
-    mfa: { status: 'ok', encryption_key_configured: true },
+    mfa: { status: 'ok', encryption_key_configured: true, encryption_key_problem: false },
     email: { status: 'ok', mode: 'smtp', backend: 'EmailBackend' },
     backups,
     supplementary: { status: 'unknown', feature_enabled: false },
@@ -38,10 +38,11 @@ beforeEach(() => {
 })
 afterEach(() => { cleanups.splice(0).forEach((cleanup) => cleanup()); vi.clearAllMocks() })
 
-async function render(backups: SystemHealth['backups'], supplementary?: SystemHealth['supplementary'], queueDepth: number | null = 0) {
+async function render(backups: SystemHealth['backups'], supplementary?: SystemHealth['supplementary'], queueDepth: number | null = 0, mfa?: SystemHealth['mfa']) {
     const data = health(backups)
     data.celery.queue_depth = queueDepth
     if (supplementary) data.supplementary = supplementary
+    if (mfa) data.mfa = mfa
     fetchSystemHealth.mockResolvedValue(data)
     const container = document.createElement('div')
     document.body.append(container)
@@ -150,4 +151,16 @@ describe('the energy data card on the system health tab', () => {
         expect(c.textContent).toContain('pages.adminOverview.health.supplementary.stale')
         expect(c.querySelector('.dot-warning')).toBeTruthy()
     })
+})
+
+it.each([
+    ['set', { status: 'ok', encryption_key_configured: true, encryption_key_problem: false }, 'configured'],
+    ['missing', { status: 'unknown', encryption_key_configured: false, encryption_key_problem: false }, 'notConfigured'],
+    ['malformed', { status: 'degraded', encryption_key_configured: true, encryption_key_problem: true }, 'malformed'],
+] as const)('says on the two-factor card that the key is %s', async (_case, mfa, message) => {
+    const container = await render({ status: 'unknown' }, undefined, 0, mfa)
+    const c = Array.from(container.querySelectorAll('.system-health-probe'))
+        .find((probe) => probe.textContent?.includes('pages.adminOverview.health.mfa.title'))!
+    expect(Array.from(c.querySelectorAll('p')).map((p) => p.textContent))
+        .toEqual([`pages.adminOverview.health.status.${mfa.status}`, `pages.adminOverview.health.mfa.${message}`])
 })

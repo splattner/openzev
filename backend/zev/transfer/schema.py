@@ -10,6 +10,8 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
+# Version 19 carries the payments of imported bank files. Without them, a bank
+# file imported again after a move would book the same money twice.
 # Version 18 carries the price cap of a fixed-share local tariff.
 # Version 17 carries its other pricing fields and the sale direction of invoice lines.
 # Version 16 preserves structured payment references and creditor settings.
@@ -39,8 +41,8 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-FORMAT_VERSION = 18
-SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18})
+FORMAT_VERSION = 19
+SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19})
 
 MANIFEST_NAME = "manifest.json"
 READINGS_DIR = "readings"
@@ -138,6 +140,9 @@ PARTY_ROLES_FILE = "party_roles.json"
 # Format 6: the buildings of the ZEV travel with the metering-point section.
 BUILDINGS_FILE = "buildings.json"
 
+# Format 19: the payments of imported bank files travel with the invoices they paid.
+BANK_TRANSACTIONS_FILE = "bank_transactions.json"
+
 # Manifest counts that belong to a section without being one.
 SUBCOUNT_SECTIONS = {
     "assignments": SECTION_METERING_POINTS,
@@ -146,6 +151,7 @@ SUBCOUNT_SECTIONS = {
     "buildings": SECTION_METERING_POINTS,
     "credits": SECTION_INVOICES,
     "credit_applications": SECTION_INVOICES,
+    "bank_transactions": SECTION_INVOICES,
     "supplementary_readings": SECTION_SUPPLEMENTARY,
     "quarantined_readings": SECTION_READINGS,
 }
@@ -448,6 +454,8 @@ INVOICE_FIELDS = (
     # Optional (#388): an archive written before it existed infers it on
     # import from status and ``sent_at``.
     "approved_at",
+    # Optional: an older archive's is worked out from ``due_date`` on import.
+    "invoice_date",
     "due_date",
     "notes",
     # The issuer/recipient copy (#761). Optional: an archive written before
@@ -463,6 +471,29 @@ PAYMENT_FIELDS = (
     "paid_on",
     "note",
     "source",
+)
+
+# A payment from a bank file (format 19), with an archive ``id`` that the
+# payments booked from it point at (``bank_transaction_id``).
+BANK_TRANSACTION_FIELDS = (
+    "dedupe_key",
+    "transferred_total_chf",
+    "transferred_local_chf",
+    "created_at",
+    "account",
+    "amount",
+    "currency",
+    "is_reversal",
+    "is_entry_total",
+    "has_transaction_id",
+    "booked_on",
+    "value_date",
+    "reference",
+    "debtor_name",
+    "remittance",
+    "status",
+    "reason",
+    "note",
 )
 
 # Nested under each invoice as ``credits`` (#388), the credit notes issued for

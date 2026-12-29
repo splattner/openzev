@@ -4,6 +4,7 @@ All sensitive values are read from environment variables (or a .env file).
 """
 from pathlib import Path
 import environ
+from celery.schedules import crontab
 from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
 from config.logging import logging_config
@@ -84,6 +85,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Outermost so short-circuit responses, redirects and errors are covered too.
+    "config.http.private_response_cache",
     "audit.middleware.AuditRequestContextMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
@@ -177,6 +180,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+    {"NAME": "accounts.passwords.AllowedCharactersValidator"},
 ]
 
 # ── Internationalisation ──────────────────────────────────────────────────────
@@ -435,6 +439,10 @@ CELERY_BEAT_SCHEDULER = "config.scheduler:MonitoredDatabaseScheduler"
 SDAT_TRANSPORTS = env.json("SDAT_TRANSPORTS", default={})
 CELERY_BEAT_SCHEDULE = {
     "sweep-sdat-intakes": {"task": "metering.tasks.sweep_sdat_intakes", "schedule": 60.0},
+    "check-metering-coverage": {
+        "task": "notifications.tasks.check_metering_coverage",
+        "schedule": crontab(hour=8, minute=0),
+    },
     "cleanup-expired-oauth-tokens": {
         "task": "accounts.tasks.cleanup_expired_oauth_tokens",
         "schedule": 300.0,
@@ -538,6 +546,8 @@ BACKUP_SAFETY_RETENTION_DAYS = env.int("BACKUP_SAFETY_RETENTION_DAYS", default=3
 PRIVACY_AUDIT_NETWORK_RETENTION_DAYS = env.int("PRIVACY_AUDIT_NETWORK_RETENTION_DAYS", default=365)
 # Invoice email logs keep status and timing; recipient and error text go.
 PRIVACY_EMAIL_LOG_RETENTION_DAYS = env.int("PRIVACY_EMAIL_LOG_RETENTION_DAYS", default=730)
+# Payments from bank files keep date, amount and reference; the payer's name and text go.
+PRIVACY_BANK_PAYER_RETENTION_DAYS = env.int("PRIVACY_BANK_PAYER_RETENTION_DAYS", default=730)
 # Consumed, revoked or expired one-time tokens are deleted this long after they stopped working.
 PRIVACY_TOKEN_GRACE_DAYS = env.int("PRIVACY_TOKEN_GRACE_DAYS", default=30)
 # In-app notifications: read ones go this long after they were read, unread ones this long after they arrived.

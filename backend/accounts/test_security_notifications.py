@@ -48,6 +48,17 @@ class ComposeTests(TestCase):
             self.assertIn("When:", body, event)
             self.assertNotIn("{detail}", body, event)
 
+    def test_italian_notices_cover_every_event_and_keep_the_security_advice(self):
+        for event, (_, _, audience) in notifications.EVENTS.items():
+            subject, body = notifications.compose(self.user, event, detail="Laptop", language="it")
+            self.assertTrue(subject, event)
+            self.assertIn("Buongiorno Ada,", body)
+            self.assertIn("Data e ora:", body)
+            self.assertIn("Non può disattivarlo.", body)
+            self.assertEqual("cambi la password" in body, audience == notifications.SELF)
+            if event.startswith("passkey_"):
+                self.assertIn("«Laptop»", body)
+
     def test_names_the_passkey_and_the_person(self):
         subject, body = notifications.compose(self.user, "passkey_added", detail="MacBook Touch ID")
         self.assertIn("passkey", subject.lower())
@@ -130,6 +141,12 @@ class NotificationHookTests(TestCase):
         self.assertEqual(_subjects(), ["An authenticator app was added to your openZEV account"])
         self.assertEqual(mail.outbox[0].to, ["nt_user@example.com"])
         self.assertIn("From: 127.0.0.1", mail.outbox[0].body)
+
+    def test_italian_request_language_survives_delivery_through_the_worker(self):
+        self.client.defaults["HTTP_ACCEPT_LANGUAGE"] = "it-CH"
+        self.assertEqual(self._enrol_totp().status_code, 200)
+        self.assertIn("app di autenticazione", mail.outbox[0].subject)
+        self.assertIn("Indirizzo IP: 127.0.0.1", mail.outbox[0].body)
 
     def test_beginning_enrolment_without_confirming_sends_nothing(self):
         self.client.post(TOTP_DEVICE_URL)

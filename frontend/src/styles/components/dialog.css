@@ -107,7 +107,11 @@
   justify-content: center;
 }
 
-.form-modal-close:hover {
+.form-modal-close:disabled {
+  cursor: not-allowed;
+}
+
+.form-modal-close:hover:enabled {
   background: var(--surface-sunken);
   color: var(--text-primary);
 }

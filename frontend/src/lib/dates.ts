@@ -1,19 +1,4 @@
 /**
- * Shared date helpers.
- *
- * `formatIsoDate` renders a `Date` as a `YYYY-MM-DD` string in the local
- * timezone. This is the canonical formatter for billing-period boundaries,
- * quick-range presets and period selectors — prefer it over the UTC-based
- * `toISOString().slice(0, 10)`, which shifts the date for users west of UTC.
- */
-export function formatIsoDate(date: Date): string {
-    const year = date.getFullYear()
-    const month = String(date.getMonth() + 1).padStart(2, '0')
-    const day = String(date.getDate()).padStart(2, '0')
-    return `${year}-${month}-${day}`
-}
-
-/**
  * A `Date` as `YYYY-MM-DD` using UTC getters.
  *
  * Use this for values whose instant is anchored to UTC midnight (e.g. tariff
@@ -21,7 +6,7 @@ export function formatIsoDate(date: Date): string {
  * getters would shift the displayed date for users west of UTC.
  */
 export function formatUtcIsoDate(date: Date): string {
-    const year = date.getUTCFullYear()
+    const year = String(date.getUTCFullYear()).padStart(4, '0')
     const month = String(date.getUTCMonth() + 1).padStart(2, '0')
     const day = String(date.getUTCDate()).padStart(2, '0')
     return `${year}-${month}-${day}`
@@ -128,6 +113,12 @@ function businessOffsetMs(ms: number): number {
     const p = zonedParts(new Date(ms))
     const wall = Date.UTC(p.year, p.month - 1, p.day, p.hours, p.minutes)
     return wall - Math.floor(ms / 60_000) * 60_000
+}
+
+/** Does the Swiss clock repeat this wall time one hour earlier or later? */
+export function isRepeatedHour(ms: number): boolean {
+    const hour = 3_600_000
+    return businessOffsetMs(ms - hour) > businessOffsetMs(ms + hour)
 }
 
 /**

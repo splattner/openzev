@@ -339,7 +339,7 @@ See [team access](2026-12-access-teams.md).
 | Function | Behaviour |
 |---|---|
 | `role_holdings(user, day=None)` | The account's managing role rows active on `day` (party via `Party.user` or `participations__user` or team membership), distinct |
-| `_grant_sets(user)` | Managed and viewable ZEV ids from grants, each joined with the ZEV ids of `role_holdings` (memoised; one grant query + one role query per request) |
+| `_grant_memo(user)` | Caches managed and viewable ZEV IDs from grants and `role_holdings`, plus the team paths for each ZEV. A cache miss costs one grant query and one role query. |
 | `holds_managing_role_ever(user)` | Any managing role row, at any time — `services.requires_independent_login` counts it, so a non-admin cannot rewrite the login of an issuer's participant row |
 | `party_accounts(party)` | As above |
 | `role_managers(zev, day=None)` | `[(account, role_row)]` managing `zev` through a role on `day` |

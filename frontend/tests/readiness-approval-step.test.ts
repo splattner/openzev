@@ -16,6 +16,11 @@ describe('readiness approval step', () => {
         expect(stepDetailText(step({}), t)).toBe(`${k('approvedTodo')}:{"count":2}`)
     })
 
+    it('explains why restored drafts with BFE market prices cannot be approved', () => {
+        expect(stepDetailText(step({ price_issues: ['bfe_market_billing_unavailable'] }), t))
+            .toContain(k('priceIssues.bfe_market_billing_unavailable'))
+    })
+
     it('asks to regenerate drafts left on a previous bank account', () => {
         expect(stepDetailText(step({ drafts_to_regenerate: 2 }), t)).toBe(
             `${k('approvedTodo')}:{"count":2} · ${k('draftsToRegenerate')}:{"count":2}`,

@@ -1,4 +1,9 @@
+import { zonedParts } from '../../src/lib/dates'
 import type { AnnualReport, AnnualReportBalance } from '../../src/types/api'
+
+export function swissYear() {
+    return zonedParts(new Date()).year
+}
 
 const BALANCE: AnnualReportBalance = {
     produced_kwh: 10,
@@ -13,7 +18,7 @@ const BALANCE: AnnualReportBalance = {
 export function makeReport(overrides: Partial<AnnualReport> = {}): AnnualReport {
     return {
         zev_id: 'zev-1',
-        year: new Date().getFullYear() - 1,
+        year: swissYear() - 1,
         has_data: true,
         has_behind_meter_generation: false,
         totals: BALANCE,

@@ -4,15 +4,16 @@ import { useTranslation } from 'react-i18next'
 import { usePageNavigation } from '../lib/usePageNavigation'
 import { InvoicesContent } from './InvoicesPage'
 import { BillingEmailsPage } from './BillingEmailsPage'
+import { BillingPaymentsPage } from './BillingPaymentsPage'
 import { PageHeader } from '../components/PageHeader'
 import { useScopeNote } from '../lib/communityAccess'
 
 /**
- * Billing hub: tabs are routes — Invoices · Email delivery — each with its
+ * Billing hub: tabs are routes — Invoices · Payments · Email delivery — each with its
  * own guard. The hub owns the header and tabs; each body owns its queries and guards.
  */
 
-export type BillingTab = 'invoices' | 'emails'
+export type BillingTab = 'invoices' | 'payments' | 'emails'
 
 export function BillingHubPage({ tab }: { tab: BillingTab }) {
     const { t } = useTranslation()
@@ -21,9 +22,7 @@ export function BillingHubPage({ tab }: { tab: BillingTab }) {
     const { selectedZev } = useManagedZev()
 
     function handleTabChange(value: string | null) {
-        updateParams(params => params.delete('invoice_id'), {
-            pathname: value === 'emails' ? '/billing/emails' : '/billing/invoices',
-        })
+        updateParams(params => params.delete('invoice_id'), { pathname: `/billing/${value ?? 'invoices'}` })
     }
 
     return (
@@ -43,11 +42,15 @@ export function BillingHubPage({ tab }: { tab: BillingTab }) {
             >
                 <AppTabs.List aria-label={t('nav.billing')}>
                     <AppTabs.Tab value="invoices">{t('pages.billingHub.tabs.invoices')}</AppTabs.Tab>
+                    <AppTabs.Tab value="payments">{t('pages.billingHub.tabs.payments')}</AppTabs.Tab>
                     <AppTabs.Tab value="emails">{t('pages.billingHub.tabs.emails')}</AppTabs.Tab>
                 </AppTabs.List>
 
                 <AppTabs.Panel value="invoices">
                     <InvoicesContent />
+                </AppTabs.Panel>
+                <AppTabs.Panel value="payments">
+                    <BillingPaymentsPage />
                 </AppTabs.Panel>
                 <AppTabs.Panel value="emails">
                     <BillingEmailsPage />

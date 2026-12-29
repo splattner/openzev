@@ -109,13 +109,9 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
                     )
                     rate_rp = f"{float(effective_rp):.2f}"
                     unit = tr["tariff_rp_unit"]
-                elif grid_sum_chf is None:
-                    description = f"{prefix}{float(pct):.2f}% {tr['tariff_pct_prefix']}"
-                    rate_rp = tr["tariff_none"]
-                    unit = ""
                 else:
-                    description = f"{prefix}{float(pct):.2f}% {tr['tariff_pct_prefix']}"
-                    rate_rp = f"{float(pct):.2f}%"
+                    description = f"{prefix}{float(pct):.2f}{tr['tariff_pct_prefix']}"
+                    rate_rp = tr["tariff_none"] if grid_sum_chf is None else f"{float(pct):.2f}%"
                     unit = ""
 
                 rows.append({

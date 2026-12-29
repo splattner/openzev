@@ -81,17 +81,19 @@ def issue_challenge(
     })
 
 
-def _challenge_payload(token: str) -> dict:
+def _challenge_payload(token: object) -> dict:
+    if not isinstance(token, str):
+        raise MfaChallengeError("invalid_challenge")
     signer = signing.TimestampSigner(salt=MFA_CHALLENGE_SALT)
     try:
-        return signer.unsign_object(token or "", max_age=MFA_CHALLENGE_TTL)
+        return signer.unsign_object(token, max_age=MFA_CHALLENGE_TTL)
     except signing.SignatureExpired:
         raise MfaChallengeError("expired_challenge") from None
     except (signing.BadSignature, ValueError, TypeError):
         raise MfaChallengeError("invalid_challenge") from None
 
 
-def resolve_challenge(token: str, *, lock: bool = False) -> MfaChallenge:
+def resolve_challenge(token: object, *, lock: bool = False) -> MfaChallenge:
     """Resolve the signed sign-in context. Locking requires an outer transaction."""
     payload = _challenge_payload(token)
     try:
@@ -227,7 +229,8 @@ def verify_mfa_code(
     Returns ``(success, method, failure_reason)``: on success ``method`` is
     ``"totp"`` or ``"recovery_code"`` and ``failure_reason`` is ``None``; on
     failure ``method`` is ``None`` and ``failure_reason`` is
-    ``"invalid_code"`` or ``"replayed_code"``.
+    ``"invalid_code"``, ``"replayed_code"`` or one of
+    ``mfa_crypto.KEY_FAILURE_REASONS``.
 
     Dispatches on shape rather than trying both blindly: a TOTP code is
     exactly 6 digits, a recovery code is 10 hex characters (optionally
@@ -244,7 +247,7 @@ def verify_mfa_code(
             return True, LocalMfa.TOTP, None
         return False, None, reason
 
-    if consume_recovery_code(user, code):
+    if code.isascii() and consume_recovery_code(user, code):
         return True, LocalMfa.RECOVERY_CODE, None
     return False, None, "invalid_code"
 

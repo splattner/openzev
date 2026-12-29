@@ -163,6 +163,18 @@ class AccessHelperTests(GrantTestCase):
         # One for the grants, one for the issuer/representative roles.
         self.assertEqual(len(queries), 2)
 
+    def test_overlapping_invalidations_cannot_revive_a_cached_grant(self):
+        grant = self.grant(self.other, role=MANAGER)
+        # A slow invalidator read the generation before another bump, a cache
+        # fill and a revocation. Resume it from that same starting value.
+        with mock.patch.object(access, "_generation", access._generation):
+            access.bump_generation()
+            self.assertTrue(access.can_manage(self.other, self.zev))
+            grant.delete()
+
+        access.bump_generation()
+        self.assertFalse(access.can_manage(self.other, self.zev))
+
     def test_is_last_manager(self):
         owner_grant = ZevAccessGrant.objects.get(zev=self.zev, user=self.owner)
         self.assertTrue(access.is_last_manager(owner_grant))

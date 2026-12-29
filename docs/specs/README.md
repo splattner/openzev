@@ -128,6 +128,7 @@ when the capability changes; do not treat them as baselines.
 | Two-factor authentication (TOTP + passkeys) | `2026-09-two-factor-authentication.md` |
 | Backup and restore | `2026-09-backup-and-restore.md` |
 | Production hardening (HTTPS, proxy trust, non-root images, Helm guards) | `2026-09-production-hardening.md` |
+| Container and release workflow permissions | [2026-12-workflow-permissions.md](2026-12-workflow-permissions.md) |
 | Swiss civil time for billing, analytics and import | `2026-09-swiss-civil-time.md` |
 | Metering points with generation behind the meter | `2026-09-behind-the-meter-generation.md` |
 | Per-ZEV access grants | `2026-10-zev-access-grants.md` |
@@ -139,6 +140,7 @@ when the capability changes; do not treat them as baselines.
 | Variable charges | `2026-10-variable-charges.md` |
 | Audience-specific invoice labels | `2026-10-audience-specific-invoice-labels.md` |
 | Payments, credit notes and corrections | `2026-10-payments-and-credits.md` |
+| Bank payments from camt.054 files | [2026-12-bank-reconciliation-camt054.md](2026-12-bank-reconciliation-camt054.md) |
 | Feasibility prefill aggregation | `2026-10-feasibility-prefill-aggregation.md` |
 | Live energy data and production forecast | `2026-10-live-energy-data.md` |
 | Analytics dataset API and analytics tokens | `2026-10-analytics-dataset-api.md` |
@@ -160,8 +162,12 @@ when the capability changes; do not treat them as baselines.
 
 ## Drafts
 
-- `2026-06-leg-billing-model.md` (Draft) — LEG billing model; design review pending (see the spec for
-  the open gates).
+- [LEG billing model](2026-06-leg-billing-model.md) (Draft) — [changes since October](2026-06-leg-billing-model.md#what-changed-since-the-october-draft), open decisions and sources
+  - Phase 0 · [Supply, representation and tax](2026-12-leg-supply-decision.md) (Draft)
+  - Phase 1 · [Monthly quantity pilot](2026-12-leg-settlement-import.md) and [independent extensions](2026-12-leg-settlement-import.md#8-independent-extensions) (Draft)
+  - Phase 2 · [Pricing and preview](2026-12-leg-pricing-preview.md) (Draft)
+  - Phase 3 · [Invoices and producer settlements](2026-12-leg-invoices-and-settlements.md) (Draft)
+  - Phase 4 · [Delivery, recovery and production release](2026-12-leg-delivery-and-recovery.md) (Draft)
 - `2026-11-feed-in-spot-premium.md` (Draft) — statutory 2027 feed-in remuneration: spot price plus Minimalvergütungsprämie per interval, billed from BFE's quarterly CHF market prices and reference market price, with BKW's live feed as a DSO example and a worked example. See [#804](https://github.com/splattner/openzev/issues/804). ADRs 0018, 0019.
 
 ## Archived

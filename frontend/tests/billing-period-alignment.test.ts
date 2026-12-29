@@ -5,7 +5,7 @@ import {
     billingPeriodsOfYear,
     billingRangeFromParams,
     firstAlignedBillingPeriod,
-    getCurrentBillingPeriod,
+    billingPeriodContaining,
     invoiceRangeFromParams,
     isBillingAlignedPeriod,
     recentBillingPeriods,
@@ -100,24 +100,24 @@ describe('invoiceRangeFromParams (invoices page URL bound)', () => {
 })
 
 describe('recentBillingPeriods (whole-period presets)', () => {
+  const current = billingPeriodContaining('monthly', '2026-05-08')
   it('lists the running period first, then older ones', () => {
-    const list = recentBillingPeriods('monthly', 5)
+    const list = recentBillingPeriods('monthly', current, 5)
     expect(list).toHaveLength(6)
-    expect(list[0]).toEqual(getCurrentBillingPeriod('monthly'))
+    expect(list[0]).toEqual(current)
     expect(list[1]).toEqual(shiftBillingPeriod(list[0].from, 'monthly', -1))
   })
 
   it('never offers periods before the community floor', () => {
-    const current = getCurrentBillingPeriod('monthly')
     const floor = shiftBillingPeriod(current.from, 'monthly', -3).from
-    const list = recentBillingPeriods('monthly', 5, floor)
+    const list = recentBillingPeriods('monthly', current, 5, floor)
     expect(list).toHaveLength(4) // current −3 .. current
     expect(list[list.length - 1].from).toBe(floor)
   })
 
   it('drops every preset when the community has no completed period yet', () => {
-    const farFuture = shiftBillingPeriod(getCurrentBillingPeriod('monthly').from, 'monthly', 12).from
-    expect(recentBillingPeriods('monthly', 5, farFuture)).toEqual([])
+    const farFuture = shiftBillingPeriod(current.from, 'monthly', 12).from
+    expect(recentBillingPeriods('monthly', current, 5, farFuture)).toEqual([])
   })
 })
 

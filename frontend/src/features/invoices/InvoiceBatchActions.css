@@ -11,7 +11,8 @@
   min-width: min(100%, 38rem);
 }
 
-.invoice-lines-scope {
+.invoice-lines-scope,
+.invoice-lines-scope + .invoice-workbook-status {
   flex-basis: 100%;
   width: 0;
 }

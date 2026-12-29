@@ -7,11 +7,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Layout } from '../src/components/Layout'
 import { fetchFeasibilityCalculatorEnabled } from '../src/lib/api/feasibility'
 
+const i18n = vi.hoisted(() => ({ language: 'en', changeLanguage: vi.fn() }))
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
         t: (k: string, options?: { scope: string; label: string }) =>
             k === 'nav.scopedLabel' && options ? `${options.scope}: ${options.label}` : k,
-        i18n: { language: 'en', changeLanguage: vi.fn() },
+        i18n,
     }),
 }))
 
@@ -161,6 +162,8 @@ async function renderLayoutAt(path: string) {
 }
 
 beforeEach(() => {
+    i18n.language = 'en'
+    i18n.changeLanguage.mockClear()
     mockEligible.mockResolvedValue(null)
     mockLiveEnabled.mockResolvedValue(true)
 })
@@ -628,7 +631,7 @@ describe('role navigation (see docs/specs/2026-03-community-and-access.md §9.3)
 
     it('keeps language selection available and closes the account panel when focus leaves', async () => {
         mockSession('admin')
-        const page = await renderLayout()
+        const page = await renderLayoutAt('/')
         const trigger = page.container.querySelector('.sidebar-user .user-menu-trigger') as HTMLElement
         await act(async () => trigger.click())
         const languageButtons = Array.from(
@@ -637,8 +640,19 @@ describe('role navigation (see docs/specs/2026-03-community-and-access.md §9.3)
         expect(languageButtons.map((button) => button.textContent)).toEqual(
             expect.arrayContaining(['EN', 'DE', 'FR', 'IT']),
         )
-        const french = languageButtons.find((button) => button.textContent === 'FR') as HTMLElement
+        expect(languageButtons.filter(button => button.getAttribute('aria-current')).map(button => button.textContent)).toEqual(['EN'])
+        expect(page.container.querySelectorAll('.user-menu-section-title')).toHaveLength(1)
+        const french = languageButtons.find((button) => button.textContent === 'FR')!
+        await act(async () => { french.focus(); french.click() })
+        expect(i18n.changeLanguage).toHaveBeenCalledWith('fr')
+        i18n.language = 'fr'
+        await page.rerender()
+        expect(document.activeElement).toBe(french)
+        expect(french.disabled).toBe(false)
+        expect(french.getAttribute('aria-disabled')).toBe('true')
+        expect(french.tabIndex).toBe(-1)
         await act(async () => french.click())
+        expect(i18n.changeLanguage).toHaveBeenCalledTimes(1)
         expect(mockAuth().logout).not.toHaveBeenCalled()
         expect(page.container.querySelector('#user-menu-list')).not.toBe(null)
         await act(async () => (page.container.querySelector('.mobile-menu-button') as HTMLElement).focus())

@@ -236,10 +236,12 @@ export interface SystemHealth {
     }
     /** ADR 0021: whether TOTP secrets can be encrypted at rest. "unknown"
      * means MFA_ENCRYPTION_KEYS is unset — expected on an instance that
-     * hasn't opted into two-factor authentication, not a fault. */
+     * hasn't opted into two-factor authentication, not a fault. A malformed key
+     * is "degraded" and sets encryption_key_problem. */
     mfa: {
         status: SystemHealthStatus
         encryption_key_configured: boolean
+        encryption_key_problem: boolean
     }
     email: {
         status: SystemHealthStatus
@@ -843,6 +845,19 @@ export interface SendOnboardingLinkResult {
     onboarding_url: string
     /** ISO datetime when the link in onboarding_url expires (always a live link). */
     onboarding_expires_at: string
+}
+
+export interface ParticipantCsvPreview {
+    rows: Array<{
+        line: number
+        values: Record<string, string>
+        issues: Array<{ field: string; code: string; limit?: number; other_line?: number }>
+    }>
+    token: string | null
+}
+
+export interface ParticipantCsvResult {
+    created: number
 }
 
 export interface ParticipantInput {
@@ -1523,9 +1538,11 @@ export interface SendAllResult {
     invoice_ids: string[]
 }
 
+export type InvoiceApprovalError = InvoicePaymentError | { code: 'bfe_market_billing_unavailable' }
+
 export interface BatchApprovalResult {
     approved: number
-    blocked?: ({ invoice_number: string; reason: string } & Partial<InvoicePaymentError>)[]
+    blocked?: ({ invoice_number: string; reason: string } & Partial<InvoiceApprovalError>)[]
 }
 
 export type InvoiceListFilters = { status?: string; invoice_id?: string }
@@ -1696,8 +1713,74 @@ export interface Payment {
     amount_chf: string
     paid_on: string
     note: string
-    source: 'manual' | 'mark_paid' | 'backfill'
+    source: 'manual' | 'mark_paid' | 'backfill' | 'bank_file'
     created_by_name: string | null
+    created_at: string
+}
+
+// ── Bank payments (SPEC-2026-12-bank-reconciliation-camt054) ──
+
+/** One imported camt.054 file. The counts describe what this import did. */
+export interface BankImport {
+    id: string
+    zev: string
+    file_name: string
+    booked_count: number
+    review_count: number
+    reversed_count: number
+    duplicate_count: number
+    skipped_count: number
+    created_by_name: string | null
+    created_at: string
+}
+
+export interface BankImportResult extends BankImport {
+    /** Payments for other communities the importer manages. They were not stored. */
+    other_zevs: { id: string; name: string; count: number }[]
+}
+
+export type BankTransactionStatus = 'open' | 'booked' | 'reversed' | 'dismissed'
+
+export type BankTransactionReason =
+    | 'no_reference'
+    | 'unknown_reference'
+    | 'batch_without_details'
+    | 'foreign_currency'
+    | 'invoice_not_sent'
+    | 'invoice_paid'
+    | 'invoice_cancelled'
+    | 'nothing_to_collect'
+    | 'overpaid'
+    | 'partly_assigned'
+    | 'used_elsewhere'
+    | 'possible_duplicate'
+    | 'future_dated'
+    | 'payment_removed'
+    | 'not_bookable'
+    | 'reversal_unmatched'
+    | 'reversal_blocked'
+    | 'reversal_manual'
+
+export interface BankTransaction {
+    id: string
+    zev: string
+    booked_on: string
+    amount: string
+    currency: string
+    /** The bank took this amount back; `amount` stays positive. */
+    is_reversal: boolean
+    /** What no invoice has received yet. */
+    remaining: string
+    reference: string
+    debtor_name: string
+    remittance: string
+    status: BankTransactionStatus
+    reason: BankTransactionReason | ''
+    note: string
+    payments: { invoice_id: string; invoice_number: string; amount_chf: string }[]
+    /** Number of the invoice identified by the payment reference in this community. */
+    invoice_number: string | null
+    resolved_by_name: string | null
     created_at: string
 }
 
@@ -1852,6 +1935,8 @@ export interface ReadinessStepDetailData {
     ranges?: Array<{ from: string; to: string }>
     more_ranges?: number
     price_issues?: Array<'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
+        | 'bfe_publication_overdue' | 'bfe_market_import_failed' | 'bfe_reference_import_failed'
+        | 'bfe_market_billing_unavailable'
         | 'fixed_share_feed_in_missing' | 'fixed_share_add_on_missing' | 'fixed_share_grid_missing' | 'fixed_share_local_overlap' | 'fixed_share_feed_in_overlap'
         | 'premium_reading_resolution' | 'premium_settlement_required'>
     premium_overlap?: { tariff_name: string; other_name: string; overlap_from: string }
@@ -2094,6 +2179,9 @@ export interface PaginatedResponse<T> {
 /** Zone offset-less import timestamps are read in (ADR 0026). */
 export type ImportTimestampTimezone = 'Europe/Zurich' | 'UTC'
 
+/** Which edge of its interval a standard-profile timestamp marks. */
+export type ImportTimestampPosition = 'start' | 'end'
+
 export interface ImportError {
     row: number | null
     error: string
@@ -2103,7 +2191,27 @@ export interface ImportError {
     day?: string
 }
 
+export type CsvUnit = 'interval_kwh' | 'average_kw'
+export type CsvUnitHint = 'kwh' | 'kw' | 'conflict' | 'unsupported' | null
+export type CsvFileUnits = { sourceUnit?: CsvUnit; seriesUnits?: Record<string, CsvUnit> }
+
+export interface CsvSeries {
+    key: string
+    meter_id: string
+    direction: 'in' | 'out' | null
+    unit: CsvUnit | null
+    header_unit: CsvUnitHint
+}
+
 export interface ImportLog {
+    csv_decision?: {
+        rejected?: boolean
+        series?: CsvSeries[]
+        interval_minutes?: number | null
+        mapping?: Record<string, number | null>
+        format_profile?: 'standard' | 'daily_15min'
+        overwrite_existing?: boolean
+    }
     id: string
     batch_id?: string
     zev?: string
@@ -2120,6 +2228,8 @@ export interface ImportLog {
     warnings?: Array<{ row?: number | null; warning: string }>
     /** '' for batches imported before ADR 0026 (offset-less values read as UTC). */
     timestamp_timezone?: ImportTimestampTimezone | ''
+    /** '' for daily profiles, SDAT-CH and imports before the setting (read as the start). */
+    timestamp_position?: ImportTimestampPosition | ''
     created_at: string
     /** Machine-readable SDAT-CH outcome; blank for CSV/manual imports. */
     result_status?: '' | SdatResultStatus
@@ -2211,6 +2321,8 @@ export interface ImportPreviewRow {
     metering_point_exists: boolean
     meter_type?: string | null
     timestamp?: string | null
+    /** Standard profile: when the imported interval starts; null while it is unknown. */
+    interval_start?: string | null
     energy?: string | null
     existing_data?: boolean
     /** Reading directions this row would import ('in' / 'out'). */
@@ -2221,6 +2333,7 @@ export interface ImportPreviewRow {
 
 /** Import settings the backend suggests from a CSV/Excel file's content. */
 export interface CsvDetectResult {
+    unit_hint?: CsvUnitHint
     /** False when the file cannot be mapped without manual settings. */
     detected: boolean
     /** Settings that need manual input, including a known unsupported interval. */
@@ -2245,7 +2358,23 @@ export interface CsvDetectResult {
 }
 
 export interface ImportPreviewResult {
+    check_profile_width?: boolean
+    confirmation?: string
+    series?: CsvSeries[]
+    samples?: Array<{
+        row: number
+        meter_id: string
+        timestamp: string
+        direction: 'in' | 'out'
+        source: string
+        unit: CsvUnit
+        energy_kwh: string
+    }>
+    total_kwh?: Record<'in' | 'out', string>
+    change_kwh?: Record<'in' | 'out', string>
     interval_warning?: { meter_id: string; direction: 'in' | 'out' }
+    /** Set when a file read as starts covers whole days only as ends. */
+    suggested_timestamp_position?: 'end'
     interval_minutes: number | null
     rows_total: number
     preview_rows: ImportPreviewRow[]
@@ -2259,6 +2388,7 @@ export interface ImportPreviewResult {
     missing_meter_ids: string[]
     errors: ImportError[]
     timestamp_timezone: ImportTimestampTimezone
+    timestamp_position: ImportTimestampPosition | ''
     /** Zero-energy rows at a time that does not exist in Swiss time (DST start); skipped, not errors. */
     rows_skipped_dst_gap: number
 }
@@ -2536,6 +2666,11 @@ export type SavingsEstimate = {
 } | { unavailable: 'tariff' | 'allocation' | 'no_readings'; missing_month?: string }
 
 export type MeteringDashboardSummary = ZevOwnerDashboardSummary | ParticipantDashboardSummary
+
+export type AncillaryCostsParams = { zev_id: string } & (
+    | { year: number; period_start?: never; period_end?: never }
+    | { year?: never; period_start: string; period_end: string }
+)
 
 /** A ZEV's energy balance over a period, with the two rates derived from it. Rates are percentages (one decimal), null when undefined. */
 export interface AnnualReportBalance {
@@ -3002,6 +3137,7 @@ export type RestoreConflictKind =
     | 'sent_invoice_reverted'
     | 'contract_issue_deleted'
     | 'delivered_document_deleted'
+    | 'bank_payment_conflict'
     | 'meter_id_owned_by_other_zev'
     | 'referenced_row_missing'
     | 'export_in_progress'
@@ -3144,6 +3280,7 @@ export type NotificationType =
     | 'document.delivered'
     | 'invoice.paid'
     | 'metering.data'
+    | 'metering.gap'
     | 'import.finished'
     | 'import.failed'
     | 'invoices.generated'
@@ -3155,6 +3292,8 @@ export type Notification = OpenApi.Notification
 export type NotificationAudience = Notification['audience']
 export type NotificationPayload = Notification['payload']
 export type NotificationUnreadCount = OpenApi.NotificationsUnreadCountRetrieveResponse
+export type MeteringAlertEmail = OpenApi.MeteringAlertEmail
+export type MeteringAlertEmailRequest = OpenApi.MeteringAlertEmailRequest
 export type NotificationsReadAll = OpenApi.NotificationsReadAllCreateResponse
 
 /** Additive diagnostics on tariff API errors; legacy field/message trees remain present. */

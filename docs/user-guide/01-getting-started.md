@@ -2,14 +2,14 @@
 
 ## Choose an Installation
 
-| You want to… | Use | Section |
-|---|---|---|
-| Try openZEV with sample data | `scripts/start-demo-environment.sh` | [Demo and local development](#demo-and-local-development) |
-| Work on the code | `docker-compose.dev.yml` | [Demo and local development](#demo-and-local-development) |
-| Run it for a real community on one server | `docker-compose.yml` from the release | [Production with Docker Compose](#production-with-docker-compose) |
-| Run it on a Synology NAS | Release `docker-compose.yml` in Container Manager | [Synology NAS](#synology-nas-container-manager) |
-| Build the production stack from source | `docker-compose.yml` or `docker-compose.fullstack.yml` | [Building from source](#building-from-source) |
-| Run it on Kubernetes | Helm chart `charts/openzev` | [Production on Kubernetes (Helm)](#production-on-kubernetes-helm) |
+| Task | Instructions |
+|---|---|
+| Try openZEV with sample data | [Local demo](#demo-and-local-development) |
+| Work on the code | [Development environment](#demo-and-local-development) |
+| Run a community on one server | [Docker Compose](#production-with-docker-compose) |
+| Install on a Synology NAS | [Container Manager](#synology-nas-container-manager) |
+| Build your own images | [Build from source](#building-from-source) |
+| Run on Kubernetes | [Helm](#production-on-kubernetes-helm) |
 
 A production instance starts empty: no accounts, no communities. After
 installing, [create the first admin account](#creating-the-first-admin-account).
@@ -49,8 +49,10 @@ Wait a few seconds for services to start, then access:
 
 - **Frontend (UI):** http://localhost:8080 (dev stack: http://localhost:5173)
 - **Backend API:** http://localhost:8080/api/v1/ (dev stack: http://localhost:8001/api/v1/)
-- **Database:** localhost:5432 (PostgreSQL, dev stack only)
-- **Message Broker:** localhost:6379 (Valkey, dev stack only)
+- **Database:** `127.0.0.1:5432` (PostgreSQL, dev stack only)
+- **Message Broker:** `127.0.0.1:6379` (Valkey, dev stack only)
+
+Both data ports bind to loopback. Use an SSH tunnel to reach them from another machine.
 
 To stop the dev stack:
 
@@ -113,7 +115,7 @@ Fill in every value. The examples below assume the instance is reached at
 | `FRONTEND_URL` | `https://zev.example.ch` | Used for links in emails and for redirects |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | your SMTP account | Needed for invitations, password resets and invoice emails — see [Email Configuration](10-email-configuration.md) |
 | `JOB_FAILURE_ALERT_EMAIL` | *(empty)* | Optional [critical job alerts](10-email-configuration.md#operator-alerts) to one operator mailbox |
-| `SDAT_TRANSPORTS` | *(empty)* | Optional automatic pickup for the [SDAT inbox](05-metering-import.md#sdat-inbox). See the [operator settings](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract) |
+| `SDAT_TRANSPORTS` | `{}` | Optional automatic pickup for the [SDAT inbox](05-metering-import.md#sdat-inbox). See the [operator settings](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract) |
 | `WEBAUTHN_RP_ID` | `zev.example.ch` | Bare domain for passkeys; changing it later invalidates every registered passkey |
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Full origin for passkeys |
 | `MFA_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts two-factor secrets; without it nobody can enrol an authenticator app |
@@ -225,6 +227,14 @@ For delivery failures use `openzev_invoice_emails{status="failed"}`. A
 successful retry clears that invoice's failure. `status="unknown"` counts
 emails that were interrupted and may have arrived. See the
 [metric reference](../specs/2026-09-observability-logging-and-metrics.md#7-private-prometheus-exporter-phase-2a).
+
+#### Security alerts
+
+Load the optional [security rules](https://github.com/splattner/openzev/blob/main/deploy/prometheus/README.md)
+in Prometheus and configure Alertmanager. Test with synthetic data and an
+isolated receiver. Investigate alerts in the [platform audit log](14-admin-console.md#audit-logs).
+Escalate critical alerts to the incident lead immediately. Set an expiry for
+protected external copies separately. The local privacy sweep cannot erase them.
 
 #### Request, task and scheduler metrics
 
@@ -357,6 +367,13 @@ boundary: users share its audit address and per-IP throttle bucket. Increasing
 [proxy reference](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
 before changing this topology.
 
+Preserve openZEV's `Cache-Control: private, no-store` header. If your proxy or
+CDN caches responses, bypass the cache for the API (`/api/`), the optional
+admin site (`/admin/`) and token pages, including redirects and errors.
+Match token pages case-insensitively (`/i/`, `/join/`, `/signin/`, `/verify-email`,
+`/reset-password`, `/confirm-email-change` and `/oauth/callback`).
+Fingerprinted files under `/assets/` can still be cached for a year.
+
 > **Keep media private.** The supplied production configuration does not serve
 > `/media/`. Custom proxies and storage must also prevent direct access to
 > invoice files and export ZIPs. openZEV serves downloads through the API.
@@ -371,6 +388,8 @@ See [Creating the first admin account](#creating-the-first-admin-account) below.
 
 Before upgrading, check [outbound proxy settings](#outbound-proxies) and
 retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back).
+If you use a shared HTTP cache, enable the [cache bypass rules](#4-put-https-in-front-of-it)
+before starting the upgrade.
 
 **Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
@@ -383,6 +402,13 @@ If the latest email log shows a send at or after approval at least 30 minutes
 ago, openZEV marks the approved invoice as sent unless the participant is
 archived. On first delivery this can add the stored PDF to the participant's
 inbox and notify them. The check never emails the invoice again.
+
+**Printed invoice links.** Before `invoices.0040`, pause traffic and scheduled
+jobs, let invoice jobs finish and stop the old web and worker processes.
+An old worker could overwrite a new PDF with a revoked code.
+The upgrade can disable codes even on reprints. A rollback leaves them disabled.
+Search the [audit log](14-admin-console.md#audit-logs) for `invoice_link.legacy_retired`
+to find invoices that may need [replacement PDFs](09-invoice-management.md#revoking-a-link).
 
 > **Credential-provenance upgrade:** when upgrading across `accounts.0028`/`0029`,
 > use the [maintenance rollout](../credential-provenance-upgrade.md) instead of
@@ -399,6 +425,9 @@ inbox and notify them. The check never emails the invoice again.
   docker compose pull
   docker compose up -d
   ```
+
+If your proxy or CDN cached private responses, purge them once all old
+backend and nginx instances have stopped.
 
 **If you maintain your own copy of the compose file**, `OPENZEV_VERSION` updates
 only the images. Take these settings over from the new release's
@@ -725,6 +754,8 @@ pages look the same, just without data.
 3. Managers land on **Overview** and participants on their personal dashboard.
    Unlinked guest accounts see an explanation and a link to **Account settings**.
 
+![Login page](screenshots/01-login.png)
+
 To set up your own community, select **Create account** if
 [self-registration](02-zev-setup.md#option-a-self-registration) is enabled.
 If you received an invitation, open the emailed link and set your password
@@ -742,8 +773,6 @@ the **Language**, open **Account** or choose **Logout**. The menu also shows
 the openZEV version and links to the source code. This browser remembers
 your choice of language. Invoice and contract PDFs use the community’s
 **Invoice language**.
-
-![Login page](screenshots/01-login.png)
 
 Select the community name above the page title to switch communities.
 A check mark identifies the current community. **Viewer (read only)** indicates limited
@@ -772,6 +801,8 @@ If logged in as admin:
 
 ### 3. Explore as a Manager
 
+![Manager Overview](screenshots/02-dashboard.png)
+
 If logged in as a community's manager:
 - Go to **Overview** for setup guidance and billing work grouped by period
 - Go to **Energy balance** to analyse production, consumption, self-consumption, and grid exchange for a period
@@ -782,11 +813,9 @@ If logged in as a community's manager:
 - Go to **Metering** for consumption charts, data quality, and import history
 - Go to **Tariffs** to configure energy pricing
 - Go to **Billing** to generate and manage invoices and inspect/retry email delivery
-- Go to **Reports** for the annual report (self-consumption, self-sufficiency, participant savings), annual statements, and tax overviews
+- Go to **Reports** for the annual report (self-consumption, self-sufficiency, participant savings), [billed electricity costs](09-invoice-management.md#export-billed-electricity-costs-as-excel), annual statements and tax overviews
 - Go to **Documents** to see what has been delivered to participants, and to issue or upload documents
 - If you are also a participant (or hold a metering point yourself), the **Personal** block of the menu has **My metering points** and **My documents**
-
-![Manager Overview](screenshots/02-dashboard.png)
 
 **Overview** lists [billing work by period](09-invoice-management.md#billing-work-by-period-overview),
 oldest first.
@@ -832,13 +861,13 @@ Sign in as Anna or Ben.
 - **My documents** lists delivered documents, including invoices with their amounts and payment status.
 - **Annual statement** shows the yearly statement and financial summary your community issued to you
 
+![Participant Dashboard](screenshots/02b-participant-dashboard.png)
+
 Both receive a tariff overview and a notice. Anna also receives invoice
 PDFs and an annual statement. Ben’s invoices have no PDFs, so they do
 not appear in **My documents**.
 
 If the consumption profile fails to load, select **Retry**.
-
-![Participant Dashboard](screenshots/02b-participant-dashboard.png)
 
 Your consumption cards, chart and energy flow include personal-meter
 consumption and your weighted community-meter share, even without a personal
@@ -920,9 +949,9 @@ Tag variants:
 - `main` — latest build from the `main` branch
 - `main-<short-sha>` — the build of one specific `main` commit
 
-Images tagged `main` are rebuilt on every commit to `main` and may contain
-unfinished changes or breaking behaviour. Use them for previews only; for a
-reproducible deployment pin a release tag such as `v1.2.3`.
+Images tagged `main` skip documentation-only changes and may contain
+unfinished changes or breaking behaviour. Use them for previews only.
+For a specific release, pin a tag such as `v1.2.3`.
 
 ### SBOMs and signatures
 
@@ -932,26 +961,30 @@ release; `main` SBOMs are uploaded as artifacts of the `Container Build Check`
 workflow run. An SBOM is verified through the signed attestation bound to the
 image, not through a detached signature on the raw `.spdx.json` file.
 
-With [`cosign`](https://docs.sigstore.dev/cosign/) installed, verify an image's
-GitHub OIDC keyless signature (for a release image, replace `:main` with the
-release tag, for example `:v1.2.3`):
+With [`cosign`](https://docs.sigstore.dev/cosign/verifying/verify/) installed,
+verify the image signature and the SBOM attestation against the exact GitHub
+workflow and ref that signed them. For the backend preview, run
 
 ```bash
+image=ghcr.io/splattner/openzev-backend:main
+identity=https://github.com/splattner/openzev/.github/workflows/container-build.yml@refs/heads/main
+issuer=https://token.actions.githubusercontent.com
+
 cosign verify \
-  --certificate-identity-regexp "https://github.com/splattner/openzev/.github/workflows/.*" \
-  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/splattner/openzev-backend:main
-```
-
-Verify the signed SBOM attestation the same way:
-
-```bash
+  --certificate-identity "$identity" \
+  --certificate-oidc-issuer "$issuer" "$image"
 cosign verify-attestation \
-  --certificate-identity-regexp "https://github.com/splattner/openzev/.github/workflows/.*" \
-  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --type spdxjson \
-  ghcr.io/splattner/openzev-backend:main
+  --certificate-identity "$identity" \
+  --certificate-oidc-issuer "$issuer" --type spdxjson "$image"
 ```
+
+For a release, change `:main` in `image` to the version tag (for example
+`:v1.2.3`) and replace `container-build.yml@refs/heads/main` in `identity`
+according to the workflow run that published the image.
+
+- For Release Please, use `release-images.yml@refs/heads/main`.
+- For a directly published GitHub release, use `release-images.yml@refs/tags/v1.2.3`
+  with the matching release tag.
 
 To inspect the attested predicate, append `| jq '.payload | @base64d | fromjson'`,
 or download the `.spdx.json` file from the release or workflow run.

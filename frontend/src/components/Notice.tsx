@@ -12,6 +12,8 @@ export type NoticeProps = {
     language?: string
     onRetry?: () => void
     isRetrying?: boolean
+    /** Use when the error removes the control that had focus. */
+    focusRetryIfLost?: boolean
     /** Other actions beside the message (not a retry): an admin's way to undo what the notice reports. */
     actions?: ReactNode
 }
@@ -21,7 +23,11 @@ const NOTICE_CLASS: Record<NoticeTone, string> = {
     warning: 'warning-banner',
 }
 
-export function Notice({ tone, children, role, language, onRetry, isRetrying, actions }: NoticeProps) {
+function focusIfLost(button: HTMLButtonElement | null) {
+    if (document.activeElement === document.body) button?.focus()
+}
+
+export function Notice({ tone, children, role, language, onRetry, isRetrying, focusRetryIfLost, actions }: NoticeProps) {
     const { t } = useTranslation(undefined, { lng: language })
     return (
         <div
@@ -33,6 +39,7 @@ export function Notice({ tone, children, role, language, onRetry, isRetrying, ac
             {onRetry && (
                 <div className="actions-row">
                     <button
+                        ref={focusRetryIfLost ? focusIfLost : undefined}
                         type="button"
                         className="button button-secondary button-compact"
                         onClick={onRetry}
@@ -44,5 +51,24 @@ export function Notice({ tone, children, role, language, onRetry, isRetrying, ac
                 </div>
             )}
         </div>
+    )
+}
+
+/** Keep cached content visible when a refresh fails. */
+export function QueryErrorNotice({ query, messageKey, hasContent = query.data !== undefined, beforeRetry }: {
+    query: { data: unknown; isFetching: boolean; refetch: () => Promise<unknown> }
+    messageKey: string
+    hasContent?: boolean
+    beforeRetry?: () => void
+}) {
+    const { t } = useTranslation()
+    function retry() {
+        beforeRetry?.()
+        void query.refetch()
+    }
+    return (
+        <Notice tone={hasContent ? 'warning' : 'error'} onRetry={retry} isRetrying={query.isFetching}>
+            {t(hasContent ? 'common.refreshError' : messageKey)}
+        </Notice>
     )
 }

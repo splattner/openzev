@@ -534,6 +534,7 @@ class ApiKeyCrudTests(TestCase):
         response = self.create()
 
         self.assertEqual(response.status_code, 201)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
         secret = response.data["key"]
         self.assertTrue(secret.startswith(f"{KEY_NAMESPACE}{SEPARATOR}"))
 

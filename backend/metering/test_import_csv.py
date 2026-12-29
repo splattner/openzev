@@ -17,9 +17,9 @@ from accounts.models import UserRole
 from audit.models import AuditEvent
 from invoices.models import Invoice, InvoiceReadingImpact, InvoiceStatus
 from metering.importers import csv_importer
-from metering.importers.csv_importer import ImportFileError, import_csv
+from metering.importers.csv_importer import ImportFileError
 from metering.models import ImportLog, MeterReading, ReadingDirection, ReadingResolution
-from metering.testing import preview_csv, upload_csv
+from metering.testing import confirmed_import, preview_csv, upload_csv
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
 from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant
 
@@ -127,8 +127,8 @@ class CsvImportTests(TestCase):
         )
         for endpoint in (preview_csv, upload_csv):
             response = endpoint(self.client, "signed.csv", data, zev_id=self.zev_id)
-            self.assertEqual(response.data["errors"][0]["code"], "standard_interval_unsupported")
-        self.assertFalse(MeterReading.objects.exists())
+            self.assertEqual(response.data["errors"], [])
+        self.assertEqual(list(MeterReading.objects.values_list("resolution", flat=True)), ["30min"] * 4)
 
     def test_standard_ambiguous_and_unsupported_files_write_nothing(self):
         self._use_bidirectional_meter()
@@ -141,7 +141,7 @@ class CsvImportTests(TestCase):
             ([first, first], {}, "required"),
             ([first, singleton], {}, "required"),
             ([first, second, singleton], {}, "required"),
-            ([first, (meter, "2026-01-15 00:30", "in"), second], {}, "unsupported"),
+            ([first, (meter, "2026-01-15 00:20", "in"), second], {}, "unsupported"),
             ([first, (meter, "2026-01-15 00:05", "in")], {"standard_interval_minutes": 15}, "unsupported"),
             ([first, (meter, "2026-01-16 00:00", "in")], {}, "unsupported"),
         ):
@@ -163,7 +163,7 @@ class CsvImportTests(TestCase):
     def test_standard_interval_field_is_optional_and_validated(self):
         data = b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-01-15 00:00,1\nCH-IMPORT-1,2026-01-15 01:00,1\n"
         for endpoint in (preview_csv, upload_csv):
-            for invalid in ("30", "1440", "abc"):
+            for invalid in ("20", "1440", "abc"):
                 response = endpoint(self.client, "bad.csv", data, zev_id=self.zev_id, standard_interval_minutes=invalid)
                 self.assertEqual(response.status_code, 400)
         self.assertFalse(ImportLog.objects.exists())
@@ -266,30 +266,27 @@ class CsvImportTests(TestCase):
         reading = MeterReading.objects.get(metering_point=self.metering_point)
         self.assertEqual(reading.timestamp, datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc))
 
-    def test_direct_upload_without_preview_is_valid(self):
-        # Preview is advisory UI aid: the API validates direct uploads itself.
+    def test_direct_upload_without_preview_is_rejected(self):
         csv_bytes = (
             b"meter_id,timestamp,energy_kwh,direction\n"
             b"CH-IMPORT-1,2026-01-05T00:00:00Z,1.0000,in\n"
         )
 
-        resp = upload_csv(self.client, "direct.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
+        resp = upload_csv(self.client, "direct.csv", csv_bytes, confirmation="", standard_interval_minutes=15, zev_id=self.zev_id)
 
-        self.assertEqual(resp.status_code, 201)
-        self.assertEqual(resp.data["rows_imported"], 1)
-        self.assertEqual(MeterReading.objects.filter(metering_point=self.metering_point).count(), 1)
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.data["code"], "unit_confirmation")
+        self.assertFalse(ImportLog.objects.exists())
+        self.assertFalse(MeterReading.objects.exists())
 
-    def test_daily_late_collision_preserves_surviving_slots(self):
-        # A concurrent import winning one slot after the prefetch must not
-        # roll back the row's other new slots: the per-slot retry commits
-        # survivors, and the rolled-back fast path leaks no counter.
+    def test_daily_late_collision_rolls_back_every_slot(self):
         csv_bytes = b"meter_id,date,v1,v2\nCH-IMPORT-1,2026-01-20,1.0000,2.0000\n"
         MeterReading.objects.create(
             metering_point=self.metering_point, energy_kwh=Decimal("9"),
             timestamp=datetime(2026, 1, 20, tzinfo=ZURICH) + timedelta(minutes=15),
         )
 
-        with mock.patch.object(csv_importer, "_prefetch_daily_existing", return_value=set()):
+        with mock.patch.object(csv_importer, "_prefetch_daily_existing", side_effect=lambda *args: {}):
             resp = upload_csv(
                 self.client,
                 "race.csv",
@@ -302,15 +299,12 @@ class CsvImportTests(TestCase):
                 zev_id=self.zev_id,
             )
 
-        self.assertEqual(resp.status_code, 201)
-        self.assertEqual(resp.data["rows_imported"], 1)
-        self.assertEqual(resp.data["rows_skipped"], 0)
-        self.assertEqual(
-            list(MeterReading.objects.order_by("timestamp").values_list("energy_kwh", flat=True)),
-            [Decimal("1"), Decimal("9")],
-        )
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.data["code"], "unit_confirmation")
+        self.assertFalse(ImportLog.objects.exists())
+        self.assertEqual(MeterReading.objects.get().energy_kwh, Decimal("9"))
 
-    def test_standard_late_collision_only_skips_the_colliding_row(self):
+    def test_standard_late_collision_rolls_back_earlier_batches(self):
         MeterReading.objects.create(
             metering_point=self.metering_point, energy_kwh=Decimal("9"),
             timestamp=datetime(2026, 1, 20, 0, 15, tzinfo=timezone.utc),
@@ -322,16 +316,16 @@ class CsvImportTests(TestCase):
             b"CH-IMPORT-1,2026-01-20T00:30:00Z,3.0000,in\n"
         )
 
-        with mock.patch.object(csv_importer, "_prefetch_standard_existing", return_value=set()):
+        with (
+            mock.patch.object(csv_importer, "_CREATE_BATCH", 1),
+            mock.patch.object(csv_importer, "_prefetch_standard_existing", side_effect=lambda *args: {}),
+        ):
             resp = upload_csv(self.client, "race.csv", csv_bytes, zev_id=self.zev_id)
 
-        self.assertEqual(resp.status_code, 201)
-        self.assertEqual((resp.data["rows_imported"], resp.data["rows_skipped"]), (2, 1))
-        self.assertEqual([(err["row"], "Duplicate reading" in err["error"]) for err in resp.data["errors"]], [(3, True)])
-        self.assertEqual(
-            list(MeterReading.objects.order_by("timestamp").values_list("energy_kwh", flat=True)),
-            [Decimal("1"), Decimal("9"), Decimal("3")],
-        )
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.data["code"], "unit_confirmation")
+        self.assertFalse(ImportLog.objects.exists())
+        self.assertEqual(MeterReading.objects.get().energy_kwh, Decimal("9"))
 
     def test_preview_standard_existing_data_flags_overwrites(self):
         MeterReading.objects.create(
@@ -474,7 +468,8 @@ class CsvImportTests(TestCase):
             for q in ctx.captured_queries
             if "meterreading" in q["sql"].lower() and q["sql"].lstrip().lower().startswith("select")
         ]
-        self.assertLessEqual(len(selects), 2)
+        # One prefetch per request (preview and commit), plus the notification lookup.
+        self.assertLessEqual(len(selects), 3)
 
     def test_the_existence_check_reads_only_the_keys_of_the_file(self):
         """Not what another meter of the file has at the same time."""
@@ -487,7 +482,7 @@ class CsvImportTests(TestCase):
         series = {(self.metering_point, "in"): timestamps[:2], (other, "in"): timestamps[2:]}
 
         self.assertEqual(
-            csv_importer._prefetch_standard_existing(series),
+            set(csv_importer._prefetch_standard_existing(series)),
             {(mp.id, ts, direction) for (mp, direction), own in series.items() for ts in own},
         )
 
@@ -781,11 +776,11 @@ class CsvImportTests(TestCase):
         resp = upload_csv(self.client, "mixed-zev.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 201)
-        self.assertEqual(resp.data["rows_imported"], 1)
-        self.assertEqual(resp.data["rows_skipped"], 1)
+        self.assertEqual(resp.data["rows_imported"], 0)
+        self.assertEqual(resp.data["rows_skipped"], 2)
         log = ImportLog.objects.get(id=resp.data["id"])
         self.assertEqual(log.zev, self.zev)
-        self.assertEqual(MeterReading.objects.filter(metering_point=self.metering_point).count(), 1)
+        self.assertEqual(MeterReading.objects.filter(metering_point=self.metering_point).count(), 0)
         self.assertEqual(MeterReading.objects.filter(metering_point=self.other_metering_point).count(), 0)
 
     def test_import_scopes_mixed_file_between_own_zevs(self):
@@ -804,9 +799,9 @@ class CsvImportTests(TestCase):
         resp = upload_csv(self.client, "mixed-own-zevs.csv", csv_bytes, standard_interval_minutes=15, zev_id=self.zev_id)
 
         self.assertEqual(resp.status_code, 201)
-        self.assertEqual(resp.data["rows_imported"], 1)
-        self.assertEqual(resp.data["rows_skipped"], 1)
-        self.assertEqual(MeterReading.objects.filter(metering_point=self.metering_point).count(), 1)
+        self.assertEqual(resp.data["rows_imported"], 0)
+        self.assertEqual(resp.data["rows_skipped"], 2)
+        self.assertEqual(MeterReading.objects.filter(metering_point=self.metering_point).count(), 0)
         self.assertEqual(MeterReading.objects.filter(metering_point=second_meter).count(), 0)
 
     def test_preview_scopes_mixed_file_between_own_zevs(self):
@@ -892,7 +887,7 @@ class CsvImportTests(TestCase):
                 self.assertEqual(preview.data["preview_rows"], [])
                 self.assertEqual(preview.data["errors"], errors)
 
-                upload = upload_csv(self.client, "bad-profile.csv", csv_bytes, **options)
+                upload = upload_csv(self.client, "bad-profile.csv", csv_bytes, confirmation="", **options)
                 self.assertEqual(upload.status_code, 201)
                 self.assertEqual(upload.data["rows_imported"], 0)
                 self.assertEqual(upload.data["rows_skipped"], 2)
@@ -1586,7 +1581,7 @@ class CsvImportTests(TestCase):
         self._use_bidirectional_meter()
         csv_bytes = (
             b"meter_id,timestamp,energy_kwh,obis\n"
-            b"CH-IMPORT-1,2026-02-01T00:00:00Z,1.0000,1-0:2.8.0\n"
+            b"CH-IMPORT-1,2026-02-01T00:00:00Z,1.0000,1-0:2.29.0\n"
         )
 
         resp = upload_csv(
@@ -1864,7 +1859,7 @@ class CsvOverwriteImpactTests(TestCase):
         upload = SimpleUploadedFile("rollback.csv", payload, content_type="text/csv")
         with mock.patch.object(csv_importer, "_create_slots", side_effect=store_then_fail):
             with self.assertRaises(ImportFileError):
-                import_csv(upload, self.owner, zev=self.zev)
+                confirmed_import(upload, self.owner, zev=self.zev)
 
         self.assertEqual(MeterReading.objects.filter(metering_point=self.metering_point).count(), 0)
         self.assertEqual(InvoiceReadingImpact.objects.count(), 0)
@@ -1873,10 +1868,7 @@ class CsvOverwriteImpactTests(TestCase):
         self.assertEqual(failed.reading_changes, [])
         self.assertFalse(InvoiceReadingImpact.objects.filter(invoice=invoice).exists())
 
-    def test_late_collision_records_each_committed_slot_once(self):
-        # The retried fast path records reading_changes only for slots that
-        # actually committed: an aborted first attempt must not leave duplicate
-        # (or phantom) invoice-impact evidence.
+    def test_late_collision_records_no_change_or_impact(self):
         invoice = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
         csv_bytes = b"meter_id,date,v1,v2\nCH-IMPACT-1,2026-01-04,1.0000,2.0000\n"
         MeterReading.objects.create(
@@ -1884,7 +1876,7 @@ class CsvOverwriteImpactTests(TestCase):
             timestamp=datetime(2026, 1, 4, tzinfo=ZURICH) + timedelta(minutes=15),
         )
 
-        with mock.patch.object(csv_importer, "_prefetch_daily_existing", return_value=set()):
+        with mock.patch.object(csv_importer, "_prefetch_daily_existing", side_effect=lambda *args: {}):
             resp = upload_csv(
                 self.client,
                 "late-collision.csv",
@@ -1897,13 +1889,11 @@ class CsvOverwriteImpactTests(TestCase):
                 zev_id=self.zev_id,
             )
 
-        self.assertEqual(resp.status_code, 201)
-        self.assertEqual(resp.data["rows_imported"], 1)
-        changes = resp.data["reading_changes"]
-        self.assertEqual(len(changes), 1)
-        self.assertEqual(changes[0]["kind"], "availability")
-        impact = InvoiceReadingImpact.objects.get(invoice=invoice)
-        self.assertEqual(impact.evidence["change_count"], 1)
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.data["code"], "unit_confirmation")
+        self.assertFalse(ImportLog.objects.exists())
+        self.assertEqual(MeterReading.objects.get().energy_kwh, Decimal("9"))
+        self.assertFalse(InvoiceReadingImpact.objects.filter(invoice=invoice).exists())
 
     def _month_boundary(self, *, first_only=False):
         # Consecutive Swiss quarter-hours on opposite sides of midnight.
@@ -2020,8 +2010,9 @@ class CsvOverwriteImpactTests(TestCase):
             response = upload_csv(self.client, "daily.csv", b"meter_id,date,v1,v2\nCH-IMPACT-1,2026-01-04,1.0000,2.0000\n",
                 format_profile="daily_15min", col_timestamp="date", col_energy_start="2", values_count="2",
                 overwrite_existing="true", zev_id=self.zev_id)
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["reading_changes"], [])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("invalid slot", response.data["error"])
+        self.assertEqual(ImportLog.objects.get().reading_changes, [])
         self.assertFalse(MeterReading.objects.exists())
         self.assertFalse(InvoiceReadingImpact.objects.filter(invoice=invoice).exists())
 

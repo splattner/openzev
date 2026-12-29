@@ -1,3 +1,4 @@
+import axios from 'axios'
 import type { MeteringReadingsDeletionResult } from '../../types/api'
 import type {
   Building,
@@ -21,6 +22,8 @@ import type {
   MeteringPointInput,
   Participant,
   ParticipantAnonymization,
+  ParticipantCsvPreview,
+  ParticipantCsvResult,
   ParticipantHistory,
   ParticipantInput,
   ParticipantOnboardingLinkResult,
@@ -81,7 +84,36 @@ export async function purgeZev(id: string, confirmName: string): Promise<ZevPurg
 }
 
 export async function fetchParticipants(zevId: string): Promise<Participant[]> {
-  return fetchAllPages<Participant>('/zev/participants/', { zev_id: zevId })
+  const load = () => fetchAllPages<Participant>('/zev/participants/', { zev_id: zevId })
+  try {
+    return await load()
+  } catch (error) {
+    // A concurrent deletion can remove the last page between requests.
+    // Restart once, without treating a missing first page as a pagination race.
+    if (axios.isAxiosError(error) && error.response?.status === 404 && /[?&]page=\d+/.test(error.config?.url ?? '')) {
+      return load()
+    }
+    throw error
+  }
+}
+
+export async function previewParticipantCsv(zevId: string, file: File): Promise<ParticipantCsvPreview> {
+  const body = new FormData()
+  body.append('file', file)
+  const { data } = await api.post<ParticipantCsvPreview>('/zev/participants/import-preview/', body, {
+    params: { zev_id: zevId },
+  })
+  return data
+}
+
+export async function confirmParticipantCsv(zevId: string, file: File, token: string): Promise<ParticipantCsvResult> {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('token', token)
+  const { data } = await api.post<ParticipantCsvResult>('/zev/participants/import-confirm/', body, {
+    params: { zev_id: zevId }, skipAuthReplay: true,
+  })
+  return data
 }
 
 export async function fetchParticipantHistory(zevId: string, id: string, signal: AbortSignal): Promise<ParticipantHistory> {

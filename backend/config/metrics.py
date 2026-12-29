@@ -11,7 +11,8 @@ from django.utils import timezone
 from prometheus_client import CollectorRegistry, ProcessCollector
 from prometheus_client.core import GaugeMetricFamily
 
-from audit.models import AuditEvent, AuditEventStatus
+from accounts.models import AppSettings, UserRole
+from audit.models import AuditActionCategory, AuditEvent, AuditEventStatus
 from exports.models import ExportJob, ExportJobStatus
 from invoices.models import EmailLog, Invoice, InvoicePdfStatus
 from invoices.readiness import newest_email_attempts
@@ -23,6 +24,56 @@ from .broker_health import probe_celery
 from .logging import Event
 
 logger = logging.getLogger(__name__)
+
+_AUTH = Q(action_category=AuditActionCategory.AUTH)
+_GOVERNANCE = Q(action_category=AuditActionCategory.GOVERNANCE)
+_CHALLENGE_FAILURE = _AUTH & Q(action_type="auth.mfa.challenge_failed", status=AuditEventStatus.FAILED)
+_SECURITY_SIGNALS = {
+    "login_failure": _AUTH & Q(action_type="auth.login_failed", status=AuditEventStatus.FAILED),
+    "oauth_failure": _AUTH & Q(
+        action_type="oauth.login_failed", status__in=[AuditEventStatus.FAILED, AuditEventStatus.DENIED],
+    ),
+    # Anonymous noise must not mask failures tied to a known account.
+    "mfa_failure": _CHALLENGE_FAILURE & ~Q(target_id=""),
+    "unresolved_challenge": _CHALLENGE_FAILURE & Q(target_id=""),
+    "reauth_failure": _AUTH & Q(
+        action_type="auth.email_change.failed", status=AuditEventStatus.FAILED, metadata_json__reason="bad_password",
+    ),
+    "passkey_regression": _AUTH & Q(action_type="auth.passkey.sign_count_regression", status=AuditEventStatus.DENIED),
+    "account_recovery": _AUTH & Q(status=AuditEventStatus.SUCCESS, action_type__in=[
+        "auth.mfa.reset", "auth.mfa.recovery_used", "auth.password.recovered",
+    ]),
+    "credential_change": _AUTH & Q(status=AuditEventStatus.SUCCESS, action_type__in=[
+        # Passkey registration also records auth.mfa.enrolled. Count it just once.
+        "auth.mfa.enrolled", "auth.mfa.removed", "auth.passkey.removed", "auth.mfa.recovery_regenerated",
+        "password.change", "password.reset", "password.set_initial", "auth.email_change.confirmed",
+        "oauth.link", "oauth.unlink", "api_key.create", "api_key.revoke",
+        "analytics_token.create", "analytics_token.revoke", "price_feed_token.create", "price_feed_token.revoke",
+    ]),
+    "privileged_change": Q(status=AuditEventStatus.SUCCESS) & (
+        (_AUTH & Q(action_type="user.create", metadata_json__role=UserRole.ADMIN))
+        | (_AUTH & Q(action_type="user.update", changes_json__role__after=UserRole.ADMIN))
+        | (_GOVERNANCE & (
+            Q(action_type__in=["oauth_provider.create", "oauth_provider.delete"])
+            | (Q(action_type="oauth_provider.update") & (~Q(changes_json={}) | Q(metadata_json__client_secret_rotated=True)))
+            | Q(action_type="app_settings.update", changes_json__has_any_keys=AppSettings.MFA_POLICY_FIELDS)
+        ))
+    ),
+    "access_denied": Q(status=AuditEventStatus.DENIED) & (
+        _GOVERNANCE
+        | Q(action_category=AuditActionCategory.PARTICIPANT, action_type__in=[
+            "participant.link_account", "participant.unlink_account",
+        ])
+        | Q(action_category=AuditActionCategory.IMPORT, action_type__in=["import.upload", "import.preview_csv"])
+        | Q(action_category=AuditActionCategory.SYSTEM, action_type="mcp.tool.call")
+        # Exclude separately counted denials, enrolment prompts and account maintenance refusals.
+        | (_AUTH & ~Q(action_type__in=[
+            "oauth.login_failed", "auth.passkey.sign_count_regression", "auth.mfa.enrolment_required",
+            "user.delete", "auth.email_change.failed",
+        ]))
+    ),
+}
+_HOURLY_SIGNALS = ("login_failure", "mfa_failure")
 
 
 def _counts(queryset, statuses, field="status", **extra):
@@ -98,8 +149,27 @@ def _database_metrics():
         value=imports["entries"],
     )
 
-    audit = _counts(AuditEvent.objects.filter(created_at__gte=now - timedelta(hours=1)), AuditEventStatus)
+    hour_ago = now - timedelta(hours=1)
+    recent = Q(created_at__gt=now - timedelta(minutes=10), created_at__lte=now)
+    hourly = Q(created_at__gt=hour_ago, created_at__lte=now)
+    audit = _counts(
+        AuditEvent.objects.filter(created_at__gte=hour_ago), AuditEventStatus,
+        **{name: Count("pk", filter=recent & match) for name, match in _SECURITY_SIGNALS.items()},
+        **{f"{name}_hour": Count("pk", filter=hourly & _SECURITY_SIGNALS[name]) for name in _HOURLY_SIGNALS},
+    )
     yield _by_status("openzev_audit_events_last_hour", "Audit events in the last hour.", AuditEventStatus, audit)
+    security = GaugeMetricFamily(
+        "openzev_security_events_last_10m", "Selected security audit events in the last ten minutes.", labels=["signal"],
+    )
+    for name in _SECURITY_SIGNALS:
+        security.add_metric([name], audit[name])
+    yield security
+    failures = GaugeMetricFamily(
+        "openzev_security_events_last_hour", "Password and identified MFA failures in the last hour.", labels=["signal"],
+    )
+    for name in _HOURLY_SIGNALS:
+        failures.add_metric([name], audit[f"{name}_hour"])
+    yield failures
 
 
 class InstanceCollector:

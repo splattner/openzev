@@ -30,10 +30,8 @@ export function publicInvoicePdfUrl(prefix: string, secret: string): string {
 /**
  * Ask for a sign-in link, identified by the invoice link itself.
  *
- * There is deliberately no email parameter: the destination comes from the
- * participant record, never from the caller. That is what makes account
- * enumeration impossible here rather than merely hard — and it is why the
- * response is always 202, whatever the outcome.
+ * The server uses the participant's address. Once past throttling, a parsed
+ * request returns 202 whether or not a message was sent.
  */
 export async function requestMagicLink(prefix: string, secret: string): Promise<void> {
     await api.post('/public/magic-link/request/', { prefix, s: secret })

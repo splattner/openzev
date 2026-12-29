@@ -162,6 +162,9 @@ class Invoice(models.Model):
     # Stamped on approval and never cleared, not even on cancellation: from
     # here on the invoice counts as issued and is never deleted (ADR 0037).
     approved_at = models.DateTimeField(null=True, blank=True)
+    # Printed on the invoice; the payment term counts from it. Both dates are
+    # provisional on a draft and set for good on approval.
+    invoice_date = models.DateField(null=True, blank=True)
     due_date = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True)
     # Who the invoice is from and to, copied like the amounts are: refreshed
@@ -226,6 +229,7 @@ class Payment(models.Model):
         MANUAL = "manual", "Recorded payment"
         MARK_PAID = "mark_paid", "Marked as paid"
         BACKFILL = "backfill", "Backfilled"
+        BANK_FILE = "bank_file", "Matched from a bank file"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     # CASCADE so the ZEV purge still works; the API refuses to delete or
@@ -235,6 +239,11 @@ class Payment(models.Model):
     paid_on = models.DateField()
     note = models.CharField(max_length=500, blank=True)
     source = models.CharField(max_length=20, choices=Source.choices, default=Source.MANUAL)
+    paid_notice_pending = models.BooleanField(default=False, db_default=False, editable=False)
+    # The bank credit this payment was booked from. One credit can fund several payments.
+    bank_transaction = models.ForeignKey(
+        "BankTransaction", on_delete=models.SET_NULL, null=True, blank=True, related_name="payments",
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -559,6 +568,209 @@ class Charge(models.Model):
         return f"{self.description} ({self.amount_chf} CHF, {self.charge_date})"
 
 
+class BankImport(models.Model):
+    """Import history and counts. The file itself is never stored."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="bank_imports")
+    file_name = models.CharField(max_length=255)
+    file_sha256 = models.CharField(max_length=64)
+    booked_count = models.PositiveIntegerField(default=0)
+    review_count = models.PositiveIntegerField(default=0)
+    reversed_count = models.PositiveIntegerField(default=0)
+    duplicate_count = models.PositiveIntegerField(default=0)
+    # Not incoming money of this ZEV: debits, pending entries, payments of another account.
+    skipped_count = models.PositiveIntegerField(default=0)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+
+    def __str__(self):
+        return f"Bank import {self.file_name} ({self.created_at:%Y-%m-%d})"
+
+
+class ItemisedBankEntry(models.Model):
+    """A numbered total whose details were seen, even if all payments were already known."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="itemised_bank_entries")
+    entry_key = models.CharField(max_length=64)
+    detail_key = models.CharField(max_length=64, db_index=True)
+    # The community holding the spent total may not have moved here yet.
+    transferred_cover = models.BooleanField(default=False)
+
+    @classmethod
+    def covered(cls):
+        totals = BankTransaction.objects.filter(dedupe_key=OuterRef("entry_key"))
+        transferred = totals.filter(transferred_total_chf__gt=0)
+        return cls.objects.filter(
+            models.Exists(BankTransaction.used().filter(dedupe_key=OuterRef("entry_key")))
+            | (models.Q(transferred_cover=True) & ~models.Exists(transferred)),
+        )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["entry_key", "detail_key", "zev"], name="unique_itemised_entry_per_zev"),
+        ]
+
+
+class BankPaymentReference(models.Model):
+    """Local invoice candidates, or just the opaque payment key for a foreign payment."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="bank_payment_references")
+    dedupe_key = models.CharField(max_length=64)
+    reference = models.CharField(max_length=35, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["dedupe_key", "zev", "reference"], name="unique_bank_payment_reference"),
+        ]
+
+
+class BankTransaction(models.Model):
+    """One incoming payment from a bank file, or the reversal of one."""
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        BOOKED = "booked", "Booked"
+        REVERSED = "reversed", "Reversed"
+        DISMISSED = "dismissed", "Dismissed"
+
+    class Reason(models.TextChoices):
+        """Why an open transaction was not booked in full."""
+
+        NO_REFERENCE = "no_reference", "No payment reference"
+        UNKNOWN_REFERENCE = "unknown_reference", "No invoice has this reference"
+        BATCH_WITHOUT_DETAILS = "batch_without_details", "Payment details missing or inconsistent"
+        POSSIBLE_DUPLICATE = "possible_duplicate", "Check for a previous payment"
+        FOREIGN_CURRENCY = "foreign_currency", "Not in CHF"
+        INVOICE_NOT_SENT = "invoice_not_sent", "The invoice has not been sent"
+        INVOICE_PAID = "invoice_paid", "The invoice is already paid"
+        INVOICE_CANCELLED = "invoice_cancelled", "The invoice is cancelled"
+        NOTHING_TO_COLLECT = "nothing_to_collect", "The invoice asks for no payment"
+        OVERPAID = "overpaid", "More than the invoice asks for"
+        PARTLY_ASSIGNED = "partly_assigned", "Part of the payment is not assigned yet"
+        USED_ELSEWHERE = "used_elsewhere", "Another ZEV has already booked the payment"
+        FUTURE_DATED = "future_dated", "The booking date is in the future"
+        PAYMENT_REMOVED = "payment_removed", "The payment was removed from its invoice"
+        NOT_BOOKABLE = "not_bookable", "The payment could not be booked"
+        REVERSAL_UNMATCHED = "reversal_unmatched", "No matching payment to take back"
+        REVERSAL_BLOCKED = "reversal_blocked", "The payment to take back cannot be removed"
+        REVERSAL_MANUAL = "reversal_manual", "The payment to take back was entered by hand"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="bank_transactions")
+    # Null for a transaction that arrived with a ZEV archive.
+    bank_import = models.ForeignKey(
+        BankImport, on_delete=models.SET_NULL, null=True, blank=True, related_name="transactions",
+    )
+    # Identifies the payment across files and ZEVs (``camt054._Reader._dedupe_key``).
+    dedupe_key = models.CharField(max_length=64)
+    # Snapshot of shared spending and the part represented by this archive's own payments.
+    # Moving a second community to the same installation must not count those bookings twice.
+    transferred_total_chf = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    transferred_local_chf = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Original row UUID -> reserved CHF. Only a same-instance restore can reclaim it.
+    purged_shares = models.JSONField(default=dict, blank=True, editable=False)
+    account = models.CharField(max_length=34, blank=True)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    is_reversal = models.BooleanField(default=False)
+    # A numbered single detail may have the same identity as its earlier bare total.
+    is_entry_total = models.BooleanField(default=False)
+    has_transaction_id = models.BooleanField(default=False)
+    booked_on = models.DateField()
+    value_date = models.DateField(null=True, blank=True)
+    reference = models.CharField(max_length=35, blank=True)
+    debtor_name = models.CharField(max_length=140, blank=True)
+    remittance = models.CharField(max_length=500, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
+    reason = models.CharField(max_length=30, choices=Reason.choices, blank=True)
+    # The credit a reversal took back.
+    reverses = models.OneToOneField(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="reversed_by",
+    )
+    note = models.CharField(max_length=500, blank=True)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        ordering = ["-booked_on", "-created_at", "id"]
+        indexes = [models.Index(fields=["zev", "status"], name="bank_tx_zev_status_idx")]
+        constraints = [
+            models.UniqueConstraint(fields=["dedupe_key", "zev"], name="unique_bank_transaction_per_zev"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="bank_transaction_amount_positive"),
+            models.CheckConstraint(
+                condition=models.Q(
+                    transferred_local_chf__gte=0, transferred_local_chf__lte=models.F("transferred_total_chf"),
+                    transferred_total_chf__lte=models.F("amount"),
+                ),
+                name="bank_reservation_within_amount",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.amount} {self.currency} on {self.booked_on}"
+
+    @classmethod
+    def with_spending(cls):
+        """Include shared spending without exposing another community's invoices."""
+        spent = Payment.objects.filter(bank_transaction__dedupe_key=OuterRef("dedupe_key")).order_by().values(
+            "bank_transaction__dedupe_key",
+        ).annotate(total=Sum("amount_chf"))
+        copies = cls.objects.filter(dedupe_key=OuterRef("dedupe_key"))
+        # Copies of the shared account carry the same total. Only the part not
+        # represented by imported local payments still needs to be reserved.
+        reservations = copies.order_by().values("dedupe_key").annotate(
+            rest=Round(models.Max("transferred_total_chf") - Sum("transferred_local_chf"), 2),
+        )
+        return cls.objects.annotate(
+            spent=Subquery(spent.values("total")),
+            reserved=Subquery(reservations.values("rest")),
+            foreign_copy=models.Exists(BankPaymentReference.objects.filter(
+                zev_id=OuterRef("zev_id"), dedupe_key=OuterRef("dedupe_key"), reference="",
+            )),
+            reversed_copy=models.Exists(copies.filter(status=cls.Status.REVERSED)),
+        )
+
+    @classmethod
+    def with_usage(cls):
+        """A spent total blocks even separately reported copies of its details."""
+        covered = ItemisedBankEntry.covered().filter(detail_key=OuterRef("dedupe_key"))
+        return cls.with_spending().annotate(
+            itemised=models.Exists(ItemisedBankEntry.objects.filter(entry_key=OuterRef("dedupe_key"))),
+            covered=models.Exists(covered),
+        )
+
+    @classmethod
+    def used(cls):
+        return cls.with_spending().filter(
+            models.Q(spent__gt=0) | models.Q(reserved__gt=0) | models.Q(reversed_copy=True),
+        )
+
+    @property
+    def shared_spending(self) -> Decimal:
+        return ((self.spent or Decimal(0)) + max(Decimal(0), self.reserved)).quantize(Decimal("0.01"))
+
+    def remaining(self) -> Decimal:
+        """Only one side of a total and its details can remain spendable."""
+        zero = Decimal("0.00")
+        if self.is_reversal or self.status in (self.Status.REVERSED, self.Status.DISMISSED):
+            return zero
+        row = self if hasattr(self, "covered") else type(self).with_usage().get(pk=self.pk)
+        if row.foreign_copy or row.reversed_copy or row.covered or (row.itemised and not row.shared_spending):
+            return zero
+        return max(zero, self.amount - row.shared_spending)
+
+
 class PdfTemplate(models.Model):
     """
     Customized PDF template stored in the database.
@@ -782,6 +994,36 @@ DEFAULT_VERIFICATION_EMAIL_BODY = (
     "Best regards,\nopenZEV"
 )
 
+# These two templates follow the initiating request, independent of invoice language.
+REQUEST_EMAIL_DEFAULTS_IT = {
+    "participant_onboarding": {
+        "subject": "Invito a partecipare a {zev_name} su openZEV",
+        "body": (
+            "Buongiorno {participant_name},\n\n"
+            "{inviter_name} ha registrato la sua partecipazione a {zev_name} su openZEV. "
+            "Per accedere al suo account senza password, apra il link seguente.\n\n"
+            "{link_url}\n\n"
+            "Può riutilizzare il link fino al {expiry_date} per consultare i conteggi e i consumi. "
+            "Se preferisce accedere con una password, può impostarla dopo aver aperto il link. "
+            "Non appena imposta una password, il link non è più valido.\n\n"
+            "Cordiali saluti\nopenZEV"
+        ),
+    },
+    "email_verification": {
+        "subject": "Verifichi il suo account openZEV",
+        "body": (
+            "Buongiorno,\n\n"
+            "Grazie per la registrazione a openZEV. Per verificare il suo indirizzo e-mail, "
+            "apra il link seguente.\n\n"
+            "{verify_url}\n\n"
+            "Il link è valido per 24 ore.\n\n"
+            "Se non ha richiesto la registrazione a openZEV, ignori questa e-mail.\n\n"
+            "Cordiali saluti\nopenZEV"
+        ),
+    },
+}
+
+
 DEFAULT_MAGIC_LINK_EMAIL_SUBJECT = "Your openZEV sign-in link"
 DEFAULT_MAGIC_LINK_EMAIL_BODY = (
     "Hello {participant_name},\n\n"
@@ -839,7 +1081,7 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
         ),
     },
     "it": {
-        "subject": "Il suo link di accesso openZEV",
+        "subject": "Il suo link di accesso a openZEV",
         "body": (
             "Buongiorno {participant_name},\n\n"
             "Ecco il suo link di accesso per {zev_name}. Apre i suoi "
@@ -847,7 +1089,7 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "{link_url}\n\n"
             "Il link è valido {valid_minutes} minuti e può essere usato una "
             "sola volta.\n\n"
-            "Se non l'ha richiesto, può ignorare questa e-mail — sul suo "
+            "Se non l’ha richiesto, può ignorare questa e-mail. Sul suo "
             "account non è cambiato nulla.\n\n"
             "Cordiali saluti\nopenZEV"
         ),
@@ -882,7 +1124,7 @@ TEAM_INVITATION_DEFAULTS = {
     },
     "it": {
         "subject": "Invito al team {team_name} su openZEV",
-        "body": "Ti invitiamo a entrare nel team {team_name}. Configura il tuo account entro {valid_days} giorni.\n\n{link_url}",
+        "body": "La invitiamo a far parte del team {team_name}. Configuri il suo account entro {valid_days} giorni.\n\n{link_url}",
     },
 }
 
@@ -939,7 +1181,7 @@ ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "Buongiorno,\n\n"
             "{inviter_name} le ha dato accesso a {zev_name} su openZEV, con "
             "il ruolo {role_name}.\n\n"
-            "Apra questo link per creare il suo account e scegliere una "
+            "Apra questo link per configurare il suo account e scegliere una "
             "password:\n\n"
             "{link_url}\n\n"
             "Il link è valido {valid_days} giorni e può essere usato una sola "
@@ -1127,6 +1369,12 @@ class InvoiceAccessToken(models.Model):
 
     class Meta:
         ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["invoice"], condition=models.Q(revoked_at__isnull=True),
+                name="one_unrevoked_access_token_per_invoice",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.prefix} ({self.invoice.invoice_number})"

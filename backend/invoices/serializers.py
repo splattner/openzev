@@ -199,8 +199,8 @@ class InvoiceListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Invoice
-        # Internal to the recovery sweep; pdf_status is what clients act on.
-        exclude = ["pdf_pending_until"]
+        # Keep the recovery deadline and printed invoice date internal.
+        exclude = ["pdf_pending_until", "invoice_date"]
         read_only_fields = [
             "id",
             "invoice_number",

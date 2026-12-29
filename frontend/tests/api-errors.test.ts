@@ -48,6 +48,32 @@ it.each([
     expect(formatApiError(error)).toBe(message)
 })
 
+it.each([
+    ['en', 'can’t be checked', 'recovery code', 'start the setup again'],
+    ['de', 'nicht geprüft werden', 'Wiederherstellungscode', 'beginnen Sie die Einrichtung neu'],
+    ['fr', 'ne peuvent pas être vérifiés', 'code de récupération', 'recommencez la configuration'],
+    ['it', 'non è possibile verificare', 'codice di recupero', 'Annulli la configurazione e ricominci'],
+])('explains an authenticator the server cannot check in %s', async (language, problem, signIn, setup) => {
+    await i18n.changeLanguage(language)
+    for (const [code, guidance] of [['totp_unavailable', signIn], ['totp_setup_unavailable', setup]]) {
+        const message = requestFailureMessage(failed({ code, detail: 'Cannot be checked.' }), i18n.t)
+        expect(message).toContain(problem)
+        expect(message).toContain(guidance)
+    }
+})
+
+it.each([
+    ['en', 'Add a passkey instead'],
+    ['de', 'Fügen Sie stattdessen einen Passkey hinzu'],
+    ['fr', 'Ajoutez plutôt une clé d’accès'],
+    ['it', 'Aggiunga invece una passkey'],
+])('does not name the server setting when setup cannot start in %s', async (language, guidance) => {
+    await i18n.changeLanguage(language)
+    const message = formatApiError(failed({ code: 'totp_not_configured', detail: 'MFA_ENCRYPTION_KEYS is missing or invalid.' }))
+    expect(message).toContain(guidance)
+    expect(message).not.toContain('MFA_ENCRYPTION_KEYS')
+})
+
 it('translates credential and registration failures ahead of the English detail', async () => {
     await i18n.changeLanguage('de')
     expect(formatApiError(failed({ code: 'invalid_credentials', detail: 'No active account.' })))
@@ -62,6 +88,16 @@ it('says why the server refuses a second email', async () => {
         .toBe('Diese Rechnung wird gerade per E-Mail gesendet. Warten Sie, bis das Ergebnis feststeht.')
     expect(formatApiError(failed({ code: 'email_attempt_outdated', detail: 'This invoice has been emailed again since.' })))
         .toBe('Diese Rechnung wurde seither erneut per E-Mail gesendet. Prüfen Sie zuerst die neueste E-Mail.')
+})
+
+it.each([
+    ['en', 'Check your account email address before enabling these alerts.'],
+    ['de', 'Prüfen Sie zuerst die E-Mail-Adresse in Ihrem Konto.'],
+    ['fr', 'Vérifiez d’abord l’adresse e-mail de votre compte.'],
+    ['it', 'Controlli prima l’indirizzo e-mail del suo account.'],
+])('explains a refused address for metering alerts in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+    expect(formatApiError(failed({ code: 'invalid_metering_alert_email', detail: 'Check your address.' }))).toBe(expected)
 })
 
 it('uses JSON detail for unknown codes and reads legacy error messages', () => {
@@ -110,4 +146,18 @@ it('handles uncoded 429 responses from older servers on the sign-in forms', () =
 it.each([[60, 1], [61, 2], [3412, 57]])('rounds %s seconds up to %s minutes', (wait_seconds, minutes) => {
     const error = failed({ code: 'throttled', detail: 'Throttled.', params: { wait_seconds } })
     expect(formatApiError(error)).toBe(`Too many requests. Try again in ${minutes}\u00a0min.`)
+})
+
+it.each([
+    ['camt_too_large', { limit_mb: 10 }, 'The file is too large. The limit is 10\u00a0MB.'],
+    ['camt_transaction_conflict', {}, 'ask the bank for a corrected file'],
+    ['camt_booking_conflict', {}, 'remove the duplicate booking'],
+    ['camt_invalid_content', { field: 'Amt', entry: 4 }, 'entry 4, field Amt'],
+    ['camt_wrong_message', { found: 'camt.053.001.08' }, '“camt.053.001.08”'],
+])('translates the billing code %s', (code, params, expected) => {
+    expect(formatApiError(failed({ code, detail: 'English detail', params }))).toContain(expected)
+})
+
+it('keeps the server text when a named value is missing', () => {
+    expect(formatApiError(failed({ code: 'camt_account_unknown', detail: 'English detail' }))).toBe('English detail')
 })

@@ -16,6 +16,7 @@ from prometheus_client import generate_latest
 from prometheus_client.parser import text_string_to_metric_families
 
 from accounts.management.commands.run_metrics_server import _init_collector
+from accounts.mfa import issue_challenge
 from audit.models import AuditEvent
 from config.logging import SafeFormatter
 from config.metrics import metrics_registry
@@ -25,9 +26,17 @@ from metering.models import ImportLog
 from metrics_http import MetricsServer
 from tariffs.dynamic.models import DynamicTariffSource
 from testing.factories import InvoiceFactory
+from testing.helpers import authenticate, make_user
 
 CANARY = "PRIVATE_42"
 SERVER = "metrics_http"
+SECURITY = "openzev_security_events_last_10m"
+SECURITY_HOUR = "openzev_security_events_last_hour"
+HOURLY_SIGNALS = {"login_failure", "mfa_failure"}
+SIGNALS = {
+    "login_failure", "oauth_failure", "mfa_failure", "unresolved_challenge", "reauth_failure",
+    "account_recovery", "credential_change", "privileged_change", "access_denied", "passkey_regression",
+}
 
 
 def samples(output):
@@ -35,6 +44,11 @@ def samples(output):
     result = {}
     for family in text_string_to_metric_families(output):
         for sample in family.samples:
+            if sample.name in (SECURITY, SECURITY_HOUR):
+                assert set(sample.labels) == {"signal"}
+                assert sample.labels["signal"] in (SIGNALS if sample.name == SECURITY else HOURLY_SIGNALS)
+                result[sample.name, sample.labels["signal"]] = sample.value
+                continue
             assert set(sample.labels) <= {"status", "collector"}
             assert set(sample.labels.values()) <= {
                 "database", "workers_responding", "queue_depth", "workload", "pending", "failed", "sent",
@@ -65,6 +79,8 @@ def test_fixed_query_budget_and_label_set(django_assert_num_queries, settings, o
         return output, samples(output)
 
     _, empty = scrape()
+    assert all(empty[SECURITY, signal] == 0 for signal in SIGNALS)
+    assert all(empty[SECURITY_HOUR, signal] == 0 for signal in HOURLY_SIGNALS)
     assert empty["openzev_invoice_emails", "pending"] == 0
     assert empty["openzev_import_error_entries_last_24h",] == 0
     assert ("openzev_dynamic_tariff_oldest_fetch_reference_timestamp_seconds",) not in empty
@@ -145,6 +161,128 @@ def test_fixed_query_budget_and_label_set(django_assert_num_queries, settings, o
 
 
 @pytest.mark.django_db
+def test_security_gauges_classify_only_recent_audit_decisions(django_assert_num_queries):
+    now = timezone.now()
+    private = "synthetic@example.invalid"
+
+    def event(action, status, category="auth", *, at=now, target="", reason=CANARY, metadata=None, changes=None):
+        row = AuditEvent.objects.create(
+            action_category=category, action_type=action, status=status, summary=CANARY, reason=CANARY,
+            target_display=private, request_id=CANARY, ip_address="192.0.2.11", user_agent=CANARY,
+            target_id=target, metadata_json={"token_prefix": CANARY, "reason": reason} if metadata is None else metadata,
+            changes_json={"field": CANARY} if changes is None else changes,
+        )
+        AuditEvent.objects.filter(pk=row.pk).update(created_at=at)
+
+    cutoff = now - timedelta(minutes=10)
+    event("auth.login_failed", "failed", at=cutoff + timedelta(microseconds=1))
+    event("auth.login_failed", "failed", at=now - timedelta(hours=1))
+    event("auth.login_failed", "failed", at=now - timedelta(hours=1) + timedelta(microseconds=1))
+    event("oauth.login_failed", "failed")
+    event("oauth.login_failed", "denied")
+    event("auth.mfa.challenge_failed", "failed")
+    event("auth.mfa.challenge_failed", "failed", reason="expired_challenge")
+    event("auth.mfa.challenge_failed", "failed", target=CANARY)
+    event("auth.mfa.challenge_failed", "failed", target=CANARY, at=cutoff)
+    event("auth.mfa.challenge_failed", "failed", target=CANARY, at=now - timedelta(hours=1))
+    event("auth.email_change.failed", "failed", reason="bad_password")
+    event("auth.passkey.sign_count_regression", "denied")
+    for action in ("auth.mfa.reset", "auth.mfa.recovery_used", "auth.password.recovered"):
+        event(action, "success")
+    event("user.create", "success", metadata={"role": "admin"})
+    event("user.update", "success", changes={"role": {"before": "user", "after": "admin"}})
+    event("app_settings.update", "success", "governance", changes={"mfa_required": {"before": True, "after": False}})
+    event("app_settings.update", "success", "governance", changes={"mfa_grace_period_days": {"after": 30}})
+    for action in ("oauth_provider.create", "oauth_provider.update", "oauth_provider.delete"):
+        event(action, "success", "governance")
+    event("oauth_provider.update", "success", "governance", changes={}, metadata={"client_secret_rotated": True})
+    for action in (
+        "auth.mfa.enrolled", "auth.passkey.registered", "auth.mfa.removed", "auth.passkey.removed",
+        "auth.mfa.recovery_regenerated", "password.change", "password.reset", "password.set_initial",
+        "auth.email_change.confirmed", "oauth.link", "oauth.unlink", "api_key.create", "api_key.revoke",
+        "analytics_token.create", "analytics_token.revoke", "price_feed_token.create", "price_feed_token.revoke",
+    ):
+        event(action, "success")
+    event("impersonation.issue_token", "denied")
+    event("password.reset", "denied")
+    event("participant_onboarding.consumed", "denied")
+    event("participant.link_account", "denied", "participant")
+    event("participant.unlink_account", "denied", "participant")
+    event("zev_access.grant", "denied", "governance")
+    event("mcp.tool.call", "denied", "system")
+    event("import.upload", "denied", "import")
+    event("import.preview_csv", "denied", "import")
+
+    # The ten-minute boundary is still inside the hourly login window.
+    event("auth.login_failed", "failed", at=cutoff)
+    event("auth.login_failed", "failed", at=now + timedelta(seconds=1))
+    event("auth.mfa.challenge_failed", "failed", target=CANARY, at=now + timedelta(seconds=1))
+    for _ in range(2):
+        event("auth.email_change.failed", "failed", reason="mail_failed")
+    event("auth.email_change.failed", "failed", metadata={})
+    event("auth.email_change.failed", "failed", reason=None)
+    event("auth.email_change.failed", "denied", reason="address_in_use")
+    event("user.create", "success", metadata={"role": "user"})
+    event("user.update", "success", changes={"role": {"before": "admin", "after": "user"}})
+    event("app_settings.update", "success", "governance", changes={"date_format_short": {"after": "d.m.Y"}})
+    event("oauth_provider.update", "failed", "governance")
+    event("oauth_provider.update", "success", "governance", changes={}, metadata={"client_secret_rotated": False})
+    event("user.delete", "denied")
+    event("import.upload", "failed", "import")
+    event("auth.mfa.enrolment_required", "denied")
+    event("auth.mfa.reset", "failed")
+    event("auth.mfa.challenge_failed", "success")
+    event("auth.login_failed", "failed", "invoice")
+    event("invoice.delete", "denied", "invoice")
+    event("participant.link_account", "success", "participant")
+    event("participant.send_onboarding_link", "denied", "participant")
+    event("password.reset_requested", "success")
+    event(CANARY, "failed")
+
+    with (
+        patch("config.metrics.probe_celery", return_value={}),
+        patch("config.metrics.timezone.now", return_value=now),
+        django_assert_num_queries(6),
+    ):
+        output = generate_latest(metrics_registry()).decode()
+    assert private not in output and "192.0.2.11" not in output and "bad_password" not in output
+    values = samples(output)
+    assert {key[1]: value for key, value in values.items() if key[0] == SECURITY} == {
+        "login_failure": 1, "oauth_failure": 2, "mfa_failure": 1, "unresolved_challenge": 2, "reauth_failure": 1,
+        "passkey_regression": 1, "account_recovery": 3, "credential_change": 16, "privileged_change": 8,
+        "access_denied": 9,
+    }
+    assert values[SECURITY_HOUR, "mfa_failure"] == 2
+    assert values[SECURITY_HOUR, "login_failure"] == 3
+    assert values["openzev_audit_events_last_hour", "denied"] == 16
+
+
+@pytest.mark.django_db
+def test_security_gauges_follow_account_audit_writers(api_client, admin_client):
+    user = make_user("security_metrics")
+    login = api_client.post("/api/v1/auth/token/", {"email": user.email, "password": "incorrect"})
+    assert login.status_code == 401
+    challenge = api_client.post("/api/v1/auth/token/mfa/", {"mfa_token": issue_challenge(user), "code": "000000"})
+    assert challenge.status_code == 400
+    authenticate(api_client, user)
+    change = api_client.post("/api/v1/auth/me/email-change/", {
+        "new_email": "synthetic@example.org", "current_password": "incorrect",
+    })
+    assert change.data["code"] == "bad_password"
+    promotion = admin_client.patch(f"/api/v1/auth/users/{user.pk}/", {"role": "admin"}, format="json")
+    assert promotion.status_code == 200
+    with patch("accounts.management.commands.recover_password.getpass", return_value="Synthetic-Recovery-42!"):
+        call_command("recover_password", user.username)
+
+    with patch("config.metrics.probe_celery", return_value={}):
+        values = samples(generate_latest(metrics_registry()).decode())
+    for signal in ("login_failure", "mfa_failure", "reauth_failure", "privileged_change", "account_recovery"):
+        assert values[SECURITY, signal] == 1
+    assert values[SECURITY, "unresolved_challenge"] == 0
+    assert all(values[SECURITY_HOUR, signal] == 1 for signal in HOURLY_SIGNALS)
+
+
+@pytest.mark.django_db
 def test_partial_failure_omits_unavailable_values_and_recovers(caplog):
     registry = metrics_registry()
     with (
@@ -155,6 +293,8 @@ def test_partial_failure_omits_unavailable_values_and_recovers(caplog):
     ):
         values = samples(generate_latest(registry).decode())
     assert values["openzev_metrics_collection_success", "database"] == 0
+    assert all((SECURITY, signal) not in values for signal in SIGNALS)
+    assert all((SECURITY_HOUR, signal) not in values for signal in HOURLY_SIGNALS)
     assert ("openzev_invoice_emails", "failed") not in values
     assert values["openzev_celery_workers_responding",] == 0
     assert values["openzev_metrics_collection_success", "queue_depth"] == 0
@@ -162,6 +302,8 @@ def test_partial_failure_omits_unavailable_values_and_recovers(caplog):
     with patch("config.metrics.probe_celery", side_effect=RuntimeError(CANARY)):
         values = samples(generate_latest(registry).decode())
     assert values["openzev_metrics_collection_success", "database"] == 1
+    assert all(values[SECURITY, signal] == 0 for signal in SIGNALS)
+    assert all(values[SECURITY_HOUR, signal] == 0 for signal in HOURLY_SIGNALS)
     assert values["openzev_metrics_collection_success", "workers_responding"] == 0
     assert ("openzev_celery_workers_responding",) not in values
     for record in caplog.records:

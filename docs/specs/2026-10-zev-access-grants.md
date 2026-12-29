@@ -263,15 +263,17 @@ with `Zev.owner`.
 `can_manage`/`can_view` treat an admin as allowed everywhere; the id-set
 helpers return only what the account itself holds, so callers filtering by
 them check `user.is_admin` first. An anonymous user is allowed nowhere.
-Results are memoised on the user instance (`user._zev_access_cache`), so one
-request performs at most one grant query and one participant query. The memo
-is keyed by the civil day and by a module generation counter that
-`bump_generation` increments on every `post_save`/`post_delete` of a
-`ZevAccessGrant` or `Participant` (connected in `zev.apps.ZevConfig.ready`), so
-a user object that outlives one request (a test client's forced user, a task)
-never answers from stale rows; `invalidate(user)` drops it outright. Bulk
-`QuerySet.update`/`delete` on those models bypass the signals — call
-`bump_generation()` after them.
+The user instance memo (`user._zev_access_cache`) expires on a change of
+Swiss civil day or process-local generation. The first grant lookup loads
+grants and managing roles in two queries. Participant ID sets are cached
+separately for current and all rows. `invalidate(user)` drops the memo.
+
+`zev.apps.ZevConfig.ready` connects `bump_generation` to `post_save` and
+`post_delete` for `ZevAccessGrant`, `Participant`, `Party`, `ZevPartyRole`,
+`Team` and `TeamMembership`. Call it explicitly after writes that skip
+those signals, such as `QuerySet.update`. Each bump publishes a fresh
+object. Comparing its identity prevents overlapping invalidations from
+reusing a generation held by a cached decision.
 
 | Function | Returns |
 |---|---|
@@ -906,7 +908,7 @@ Other downloads and exports remain available.
 
 | Page / component | Hidden for a viewer | Kept |
 |---|---|---|
-| `ParticipantsPage` → `ParticipantToolbar`, `ParticipantCardsSection` (`readOnly`) | New participant, the name as edit link, the fix controls on missing details, the whole row menu (edit, contract delivery, participant data export, onboarding links, link/unlink account, delete), the empty state's create action | Contract PDF through `downloadIssuedParticipantContractPdf` (GET of the latest issued version, 404 before the first), assignment history and individual issued PDF downloads |
+| `ParticipantsPage` → `ParticipantToolbar`, `ParticipantCardsSection` (`readOnly`) | New participant, [CSV import](2026-03-community-and-access.md#821-participant-csv-import) (also hidden for disabled ZEVs), the name as edit link, the fix controls on missing details, the whole row menu (edit, contract delivery, participant data export, onboarding links, link/unlink account, delete), the empty state's create action | Contract PDF through `downloadIssuedParticipantContractPdf` (GET of the latest issued version, 404 before the first), assignment history and individual issued PDF downloads |
 | `MeteringPointsPage` → `MeteringPointsToolbar`, `MeteringPointsList`, `MeteringPointsEmptyState` (`readOnly`) | New metering point, assign, point and assignment edit/delete menus, selection, bulk activation/deactivation and inventory CSV export | assignment history, summary stats, chart links |
 | `TariffsPage` → `TariffActions`, `TariffEmptyState`, `TariffDetailPane` (`readOnly`; the list rows carry no write actions) | New tariff, VSE import, Edit, new version / rename / duplicate, version edit/delete, add/edit/delete band | tariff overview PDF, version history |
 | `InvoicesPage` | row and batch writes | conflict, correction and draft review, stored PDFs, email history and Download all PDFs |
@@ -1088,8 +1090,8 @@ fails the list, detail and MCP checks, so the suite discriminates.
 
 ### Backend — `zev/test_access.py` (PR 3)
 
-Currently 29 tests (24 shipped with PR 3; plus 2 in
-`backups/test_restore_zev.py`, `AccessGrantRestoreTests`).
+Currently 30 tests. `AccessGrantRestoreTests` in
+`backups/test_restore_zev.py` covers restore separately.
 
 **`ZevAccessGrantModelTests`** (7): one open grant per account and ZEV; a closed
 and an open grant may coexist; the window may not end before it starts; revoke
@@ -1097,11 +1099,11 @@ ends the window yesterday; revoking a grant that never took effect deletes it;
 revoking an ended grant changes nothing; a role change ends one row and opens
 another.
 
-**`AccessHelperTests`** (10): manager/viewer/stranger answers; ids given as
-strings work and garbage is refused; an admin may do everything with no grant;
-anonymous may do nothing; the id sets; inclusive window bounds and inactive
-future grants; `participant_zev_ids` skips ended rows unless asked; future
-participant rows count as current; one query per memoised user; `is_last_manager`.
+**`AccessHelperTests`** (11) covers manager, viewer, stranger, admin and
+anonymous access, string and invalid IDs, ID sets, inclusive date bounds,
+future grants and `is_last_manager`. `participant_zev_ids` skips ended rows
+unless asked and counts future rows as current. Repeated grant checks reuse
+both queries. Overlapping invalidations cannot revive revoked access.
 
 **`ManagerAvailabilityTests`** (5): only active accounts, by grant or role,
 count as managers; pending and future grants of an unmanaged ZEV can go.

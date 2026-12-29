@@ -89,28 +89,24 @@ export function groupMeteringPointsByBuilding(
     .filter((group) => group.points.length > 0 || (!filtersActive && group.building.metering_point_count === 0))
 }
 
-export type NextAssignmentGuidance = {
-  /** Suggested `valid_from` for a new assignment: the day after the latest existing `valid_to`, or today if there is no assignment history. */
-  suggestedValidFrom: string
-  /** Whether an existing assignment on this meter is open-ended (no `valid_to`) and would overlap a new one. */
-  hasOpenEndedAssignment: boolean
+// The discard guard and the PATCH must agree on which fields the operator changed.
+export function assignmentChanges(initial: MeteringPointAssignmentInput, form: MeteringPointAssignmentInput) {
+  const changes: Partial<MeteringPointAssignmentInput> = {}
+  if (form.participant !== initial.participant) changes.participant = form.participant
+  if (form.valid_from !== initial.valid_from) changes.valid_from = form.valid_from
+  if ((form.valid_to ?? null) !== (initial.valid_to ?? null)) changes.valid_to = form.valid_to ?? null
+  if (form.allocation_mode !== initial.allocation_mode) changes.allocation_mode = form.allocation_mode
+  return changes
 }
 
-/**
- * An open-ended assignment blocks a later handover until it is closed.
- */
-export function getNextAssignmentGuidance(assignments: MeteringPointAssignment[], todayIso: string): NextAssignmentGuidance {
-  const hasOpenEndedAssignment = assignments.some((assignment) => !assignment.valid_to)
+export function nextAssignmentStart(assignments: MeteringPointAssignment[], todayIso: string): string {
   const latestValidTo = assignments
     .map((assignment) => assignment.valid_to)
     .filter((value): value is string => !!value)
     .sort()
     .at(-1)
 
-  return {
-    suggestedValidFrom: latestValidTo ? shiftIsoDate(latestValidTo, 1) : todayIso,
-    hasOpenEndedAssignment,
-  }
+  return latestValidTo ? shiftIsoDate(latestValidTo, 1) : todayIso
 }
 
 // ── Data health (#623) ──────────────────────────────────────────────────────

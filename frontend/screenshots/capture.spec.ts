@@ -16,7 +16,9 @@ import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { BFE_RMP_URLS } from '../src/features/tariffs/dynamicSources'
-import type { DynamicTariffSource, MeteringPoint, TariffSeries, ZevAccessGrant } from '../src/types/api'
+import type {
+  BankImport, BankTransaction, DynamicTariffSource, MeteringPoint, TariffSeries, ZevAccessGrant,
+} from '../src/types/api'
 import {
   assertPdfLoaded,
   collectBrowserErrors,
@@ -24,6 +26,7 @@ import {
   findDemoInvoice,
   getAdminToken,
   goToPreviousPeriod,
+  hideScrollbarGutter,
   impersonateDemoParticipant,
   navigateTo,
   pinDemoZev,
@@ -96,6 +99,34 @@ async function showTeam(page: Page) {
       team: { id, name, members: members.map(member => member.user) },
     }] })
   })
+}
+
+/** One page of a list endpoint, whatever its query. */
+const mockList = (page: Page, endpoint: string, results: unknown[]) =>
+  page.route(url => url.pathname === `/api/v1/invoices/${endpoint}/`, route => route.fulfill({
+    json: { count: results.length, next: null, previous: null, results },
+  }))
+
+/** Payments of an imported bank file. The demo invoices have none that need a decision. */
+async function showBankPayments(page: Page, zev: string) {
+  const payment = (values: Partial<BankTransaction>): BankTransaction => ({
+    id: values.debtor_name!, zev, booked_on: '2026-11-05', amount: values.remaining!,
+    currency: 'CHF', is_reversal: false, remaining: '', reference: '', debtor_name: '', remittance: '', status: 'open',
+    reason: 'no_reference', note: '', payments: [], invoice_number: null, resolved_by_name: null,
+    created_at: '2026-11-06T08:00:00Z', ...values,
+  })
+  const bankImport: BankImport = {
+    id: 'demo-import', zev, file_name: 'camt.054_20261105.xml',
+    booked_count: 9, review_count: 3, reversed_count: 0, duplicate_count: 0, skipped_count: 2,
+    created_by_name: 'Paula Producer', created_at: '2026-11-06T08:00:00Z',
+  }
+  await mockList(page, 'bank-imports', [bankImport])
+  await mockList(page, 'bank-transactions', [
+    payment({ debtor_name: 'Anna Consumer', remaining: '285.68', remittance: 'Rechnung OZV-00026' }),
+    payment({ debtor_name: 'Ben Consumer', amount: '260.14', remaining: '4.25', reason: 'overpaid',
+      payments: [{ invoice_id: 'demo-invoice', invoice_number: 'OZV-00027', amount_chf: '255.89' }] }),
+    payment({ debtor_name: 'Garage Muster GmbH', remaining: '80.00', remittance: 'Miete Einstellplatz November' }),
+  ])
 }
 
 const DEMO_DYNAMIC_TARIFF = 'Netznutzung dynamisch'
@@ -178,8 +209,7 @@ test.describe('User Guide Screenshots', () => {
   async function openParticipantDashboard(page: Page, route: string) {
     await impersonateDemoParticipant(page)
     await navigateTo(page, route)
-    // Chromium hides the scrollbar but leaves its gutter beside the impersonation banner.
-    await page.addStyleTag({ content: 'html { scrollbar-width: none; }' })
+    await hideScrollbarGutter(page)
   }
 
   test('02b-participant-dashboard', async ({ page }) => {
@@ -233,7 +263,7 @@ test.describe('User Guide Screenshots', () => {
     await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
     await expect(page.getByRole('table', { name: 'Geschätzte Stromkosten in CHF' })).toBeVisible()
     await expect(page.getByText('Wert des PV-Eigenverbrauchs')).toHaveCount(0)
-    await page.addStyleTag({ content: 'html { scrollbar-width: none; }' })
+    await hideScrollbarGutter(page)
     await screenshotFull(page, '02g-managed-savings')
     expect(errors).toEqual([])
   })
@@ -409,6 +439,14 @@ test.describe('User Guide Screenshots', () => {
     await page.locator('[data-zev-field="email_body_template"] button').click()
     await expect(page.locator('[data-zev-field="email_body_template"] .zev-email-default-preview')).toBeVisible()
     await screenshotFull(page, '06c-zev-documents-settings')
+  })
+
+  test('06e-zev-export', async ({ page }) => {
+    await navigateTo(page, '/zev-settings/export')
+    await page.getByRole('button', { name: 'ZEV exportieren', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('checkbox').first()).toBeVisible()
+    await screenshotViewport(page, '06e-zev-export')
   })
 
   test('07-tariffs', async ({ page }) => {
@@ -632,6 +670,16 @@ test.describe('User Guide Screenshots', () => {
     await screenshotViewport(page, '08h-record-payment-dialog')
   })
 
+  // 08n — bank payments, with prepared rows.
+  test('08n-bank-payments', async ({ page }) => {
+    const zev = await resolveDemoZevId(page)
+    expect(zev, MISSING_DEMO_ZEV).toBeTruthy()
+    await showBankPayments(page, zev!)
+    await navigateTo(page, '/billing/payments')
+    await expect(page.getByText('Ben Consumer').first()).toBeVisible()
+    await screenshotFull(page, '08n-bank-payments')
+  })
+
   // 08i — Correct invoice dialog on a paid invoice that has no credit note yet,
   // with a reason entered for the default "reverse the invoice" choice.
   test('08i-correct-invoice-dialog', async ({ page }) => {
@@ -683,6 +731,7 @@ test.describe('User Guide Screenshots', () => {
     await navigateTo(page, '/me/documents')
     await page.waitForSelector('.table-card tbody tr', { timeout: 10_000 })
     await page.waitForTimeout(400)
+    await hideScrollbarGutter(page)
     await screenshotFull(page, '08l-my-documents')
   })
 
@@ -819,6 +868,43 @@ test.describe('User Guide Screenshots', () => {
     await navigateTo(page, '/admin/dynamic-sources')
     await expect(page.getByRole('row').filter({ hasText: source.label })).toBeVisible()
     await screenshotFull(page, '17b-admin-dynamic-sources')
+  })
+
+  test('18-feasibility-calculator', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1200 })
+    await navigateTo(page, '/feasibility')
+    await expect(page.locator('.stat-card').first()).toBeVisible()
+    await screenshotViewport(page, '18-feasibility-calculator')
+  })
+
+  // Mocked: the seed sends no notifications, and real ones would change other captures.
+  test('19-notifications', async ({ page }) => {
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+    const entry = { audience: 'participant', zev: '1', zev_name: DEMO_ZEV_NAME, target_id: '1' }
+    const results = [
+      {
+        ...entry, id: '1', type: 'document.delivered', target_type: 'document', created_at: hoursAgo(2), read_at: null,
+        payload: { title: `Jahresabrechnung ${new Date().getFullYear() - 1}` },
+      },
+      {
+        ...entry, id: '2', type: 'document.delivered', target_type: 'document', created_at: hoursAgo(3), read_at: null,
+        payload: { title: 'Hausordnung Solaranlage' },
+      },
+      {
+        ...entry, id: '3', type: 'invoice.paid', target_type: 'invoice', created_at: hoursAgo(24 * 9), read_at: hoursAgo(24 * 8),
+        payload: { invoice_number: 'OZV-00020' },
+      },
+    ]
+    await page.route(/\/notifications\/unread-count\/$/, route => route.fulfill({ json: { count: 2 } }))
+    await page.route(/\/notifications\/(\?.*)?$/, route => route.fulfill({
+      json: { count: results.length, next: null, previous: null, results },
+    }))
+    await impersonateDemoParticipant(page)
+    await navigateTo(page, '/me/documents')
+    await hideScrollbarGutter(page)
+    await page.locator('.notification-bell-trigger').click()
+    await expect(page.locator('.notification-item')).toHaveCount(results.length)
+    await screenshotViewport(page, '19-notifications')
   })
 
   // 23 — Reports for the demo ZEV

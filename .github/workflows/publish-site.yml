@@ -12,14 +12,13 @@ on:
             - "scripts/site/**"
             - "docs/user-guide/**"
             - "mkdocs.yml"
+            - "mkdocs.de.yml"
+            - "mkdocs.it.yml"
             - ".github/workflows/publish-site.yml"
     workflow_call:
     workflow_dispatch:
 
-permissions:
-    contents: read
-    pages: write
-    id-token: write
+permissions: {}
 
 # Never cancel a running deployment; a newer one queues behind it.
 concurrency:
@@ -29,18 +28,25 @@ concurrency:
 jobs:
     build:
         name: Build the site
+        if: >-
+            github.event_name == 'workflow_dispatch' ||
+            (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        permissions:
+            contents: read
         runs-on: ubuntu-latest
         steps:
-            - name: Checkout main
+            - name: Check out site source
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   path: source
+                  persist-credentials: false
 
             - name: Checkout the Helm repository files from gh-pages
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   ref: gh-pages
                   path: pages
+                  persist-credentials: false
 
             - name: Check the language pages are up to date
               run: python3 source/scripts/site/build.py --check
@@ -56,6 +62,8 @@ jobs:
                   set -euo pipefail
                   pip install -r scripts/site/requirements-docs.txt
                   mkdocs build --strict
+                  mkdocs build -f mkdocs.de.yml --strict
+                  mkdocs build -f mkdocs.it.yml --strict
 
             - name: Stage the site
               run: |
@@ -63,6 +71,8 @@ jobs:
                   mkdir _site
                   cp -R source/docs/site/. _site/
                   cp -R source/build/site-docs _site/docs
+                  cp -R source/build/site-docs-de _site/docs/de
+                  cp -R source/build/site-docs-it _site/docs/it
                   # The Helm repository: the index and every chart package it lists.
                   cp pages/index.yaml pages/openzev-*.tgz _site/
                   # Keep Jekyll off.
@@ -76,6 +86,9 @@ jobs:
     deploy:
         name: Deploy to GitHub Pages
         needs: build
+        permissions:
+            pages: write
+            id-token: write
         runs-on: ubuntu-latest
         environment:
             name: github-pages

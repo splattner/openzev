@@ -1,48 +1,32 @@
-import { formatIsoDate } from './dates'
+import { getPreviousBillingPeriod, startOfBillingPeriod, type BillingRange } from './billingPeriod'
 
-export type QuickRangePreset =
-    | 'custom'
-    | 'this_month'
-    | 'last_month'
-    | 'this_quarter'
-    | 'last_quarter'
-    | 'this_year'
-    | 'last_year'
+export const QUICK_PRESETS = [
+    { preset: 'this_month', labelKey: 'thisMonth' },
+    { preset: 'last_month', labelKey: 'lastMonth' },
+    { preset: 'this_quarter', labelKey: 'thisQuarter' },
+    { preset: 'last_quarter', labelKey: 'lastQuarter' },
+    { preset: 'this_year', labelKey: 'thisYear' },
+    { preset: 'last_year', labelKey: 'lastYear' },
+] as const
 
-export function quickRangeToDates(preset: Exclude<QuickRangePreset, 'custom'>) {
-    const now = new Date()
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+type QuickRangePreset = typeof QUICK_PRESETS[number]['preset']
 
-    if (preset === 'this_month') {
-        const from = new Date(today.getFullYear(), today.getMonth(), 1)
-        return { from: formatIsoDate(from), to: formatIsoDate(today) }
+/** "This" includes today, while "last" covers the entire previous interval. */
+export function quickRangeToDates(preset: QuickRangePreset, today: string): BillingRange {
+    switch (preset) {
+        case 'this_month': return { from: startOfBillingPeriod(today, 'monthly'), to: today }
+        case 'this_quarter': return { from: startOfBillingPeriod(today, 'quarterly'), to: today }
+        case 'this_year': return { from: startOfBillingPeriod(today, 'annual'), to: today }
+        case 'last_month': return getPreviousBillingPeriod('monthly', today)
+        case 'last_quarter': return getPreviousBillingPeriod('quarterly', today)
+        case 'last_year': return getPreviousBillingPeriod('annual', today)
     }
+}
 
-    if (preset === 'last_month') {
-        const from = new Date(today.getFullYear(), today.getMonth() - 1, 1)
-        const to = new Date(today.getFullYear(), today.getMonth(), 0)
-        return { from: formatIsoDate(from), to: formatIsoDate(to) }
-    }
-
-    if (preset === 'this_quarter') {
-        const qStartMonth = Math.floor(today.getMonth() / 3) * 3
-        const from = new Date(today.getFullYear(), qStartMonth, 1)
-        return { from: formatIsoDate(from), to: formatIsoDate(today) }
-    }
-
-    if (preset === 'last_quarter') {
-        const thisQuarterStartMonth = Math.floor(today.getMonth() / 3) * 3
-        const from = new Date(today.getFullYear(), thisQuarterStartMonth - 3, 1)
-        const to = new Date(today.getFullYear(), thisQuarterStartMonth, 0)
-        return { from: formatIsoDate(from), to: formatIsoDate(to) }
-    }
-
-    if (preset === 'this_year') {
-        const from = new Date(today.getFullYear(), 0, 1)
-        return { from: formatIsoDate(from), to: formatIsoDate(today) }
-    }
-
-    const from = new Date(today.getFullYear() - 1, 0, 1)
-    const to = new Date(today.getFullYear() - 1, 11, 31)
-    return { from: formatIsoDate(from), to: formatIsoDate(to) }
+/** Keep an explicit choice visible even if a New Year moves it outside the usual list. */
+export function reportYears(today: string, count: number, selected?: number): number[] {
+    const year = Number(today.slice(0, 4))
+    const years = Array.from({ length: count }, (_, i) => year - i)
+    if (selected !== undefined && !years.includes(selected)) years.push(selected)
+    return years
 }

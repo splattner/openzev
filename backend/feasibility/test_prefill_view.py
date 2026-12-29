@@ -1,12 +1,15 @@
 """API-level tests for the ZEV -> feasibility prefill endpoint."""
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 from rest_framework.test import APIClient
 
 from accounts.models import FeatureFlag
+from allocation.validity import period_start_dt
 from tariffs.models import EnergyType, TariffCategory
 from testing import factories
+from testing.feed_in import make_source
 from testing.helpers import authenticate
 from zev.models import MeteringPointType
 
@@ -55,6 +58,21 @@ class TestFeasibilityPrefillAuth:
 
 
 class TestFeasibilityPrefillHappyPath:
+    @pytest.mark.parametrize(("price", "retail"), [("999.98999", "999.99999"), ("999.99000", None)])
+    def test_out_of_range_price_is_omitted_independently(self, owner_client, zev, price, retail):
+        source = make_source(url="https://example.invalid/prices", tariff_type="electricity")
+        factories.TariffFactory(zev=zev, energy_type=EnergyType.GRID, dynamic_source=source)
+        start = period_start_dt(date.today())
+        source.points.create(valid_from=start, valid_to=start + timedelta(hours=1), price_chf_per_kwh=Decimal(price))
+        factories.flat_tariff(zev, category=TariffCategory.GRID_FEES, energy_type=EnergyType.GRID, price="0.01")
+        factories.percentage_tariff(zev, category=TariffCategory.ENERGY, percentage="50")
+
+        response = owner_client.get(_url(zev.id))
+
+        assert response.status_code == 200
+        assert response.data["retail_price_chf_per_kwh"] == retail
+        assert response.data["internal_energy_price_chf_per_kwh"] == "500.00000"
+
     def test_owner_prefills_their_own_zev(self):
         owner = factories.OwnerFactory()
         zev = factories.ZevFactory(owner=owner)

@@ -26,6 +26,7 @@ let crud: ReturnType<typeof useTariffCrud>
 let versions: ReturnType<typeof useTariffVersions>
 let zevId: string
 let canWrite: boolean
+let shellRole: string
 let confirmation: { message?: string; onConfirm: () => void }
 const toast = vi.fn()
 const tariffSaved = vi.fn()
@@ -34,7 +35,7 @@ const tariff = { id: 'tariff-A', zev: 'A' } as Tariff
 const series = { zev: 'A' } as TariffSeries
 const source = { id: tariff.id } as TariffVersion
 function Harness() {
-    const shared = { selectedZevId: zevId, canWrite, queryClient: client, pushToast: toast, t: (key: string) => key }
+    const shared = { selectedZevId: zevId, canWrite, shellRole, queryClient: client, pushToast: toast, t: (key: string) => key }
     const currentCrud = useTariffCrud({ ...shared, tariffs: [tariff], periods: [], bandableTariffs: [tariff], tariffNameById: new Map(), confirm: options => { confirmation = options }, onTariffSaved: tariffSaved })
     const currentVersions = useTariffVersions({ ...shared, onSaved: versionSaved })
     useLayoutEffect(() => { crud = currentCrud; versions = currentVersions }, [currentCrud, currentVersions])
@@ -48,6 +49,7 @@ beforeEach(async () => {
     api.userId = 1
     zevId = 'A'
     canWrite = true
+    shellRole = 'admin'
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
@@ -56,7 +58,7 @@ beforeEach(async () => {
 })
 afterEach(() => { act(() => root.unmount()); client.clear(); container.remove() })
 
-it.each(['community', 'permission', 'account'])('resets write dialogs and refuses a captured delete after a %s change', async change => {
+it.each(['community', 'permission', 'account', 'role'])('resets write dialogs and refuses a captured delete after a %s change', async change => {
     act(() => {
         crud.openCreateTariff()
         crud.openCreatePeriod()
@@ -67,6 +69,7 @@ it.each(['community', 'permission', 'account'])('resets write dialogs and refuse
     if (change === 'community') zevId = 'B'
     if (change === 'permission') canWrite = false
     if (change === 'account') api.userId = 2
+    if (change === 'role') shellRole = 'manager'
     await render()
     expect(crud.tariffFormOpen).toBe(false)
     expect(crud.periodFormOpen).toBe(false)
@@ -121,7 +124,7 @@ it('does not save a tariff period without a resolved community, even with admin 
 })
 
 const submissions = ['tariff', 'period', 'version', 'duplicate', 'rename'].map(name => ({ name }))
-for (const change of ['community', 'permission', 'account'] as const) {
+for (const change of ['community', 'permission', 'account', 'role'] as const) {
     it.each(submissions)(`rejects a retained $name submission after a ${change} change`, async ({ name }) => {
         const previousCrud = crud
         const previousVersions = versions
@@ -135,6 +138,7 @@ for (const change of ['community', 'permission', 'account'] as const) {
         if (change === 'community') zevId = 'B'
         if (change === 'permission') canWrite = false
         if (change === 'account') api.userId = 2
+        if (change === 'role') shellRole = 'manager'
         await render()
         await act(async () => submit())
         expect(api.save).not.toHaveBeenCalled()

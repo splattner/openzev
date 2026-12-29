@@ -4,8 +4,8 @@ Participant energy uses all assigned-meter history, extrapolated to 365 days.
 Participants with neither eligible production nor consumption use default
 consumption. Self-consumption is measured per timestamp across all ZEV meters.
 
-Retail includes grid energy, fees and levies; feed-in and local prices use the
-existing tariff approximations. Users should review the estimates.
+Retail includes grid energy, fees and levies. Only energy tariffs contribute
+to local and feed-in prices.
 """
 from __future__ import annotations
 
@@ -22,7 +22,8 @@ from allocation.validity import active_on
 from allocation.split import local_pool_kwh
 from metering.models import MeterReading, ReadingDirection
 from tariffs.display_pricing import fixed_share_summary
-from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory
+from tariffs.dynamic.pricing import summarize_requests
+from tariffs.models import BillingMode, EnergyType, FeedInRole, TariffCategory
 from tariffs.periods import average_percentage
 from tariffs.pricing import invoice_vat_rate, with_input_vat
 from zev.models import MeteringPointAssignment, Participant, VatMode, Zev
@@ -50,138 +51,79 @@ class FeasibilityPrefill:
     internal_energy_price_chf_per_kwh: Decimal | None
 
 
-def _representative_price(tariff: Tariff) -> Decimal | None:
-    """A single per-kWh price standing in for one flat energy tariff.
-
-    TariffPeriod.Meta orders by period_type, and 'flat' sorts before
-    'high'/'low' alphabetically, so ``.first()`` picks the flat rate when one
-    exists and an arbitrary HT/NT band otherwise — a rough approximation.
-    """
-    period = tariff.periods.first()
-    return period.price_chf_per_kwh if period else None
-
-
 def _grid_vat_rate(zev: Zev, today: dt.date) -> Decimal:
-    """The VAT folded into a participant's grid prices: non-zero only for a
-    ZEV on ``VatMode.INCLUSIVE``, the one mode whose invoices bill the grid
-    lines with VAT included (the engine grosses the same lines), at the rate an
-    invoice ending today would use."""
+    """Use today's invoice VAT rate for VAT-inclusive grid prices."""
     return invoice_vat_rate(today) if zev.vat_mode == VatMode.INCLUSIVE else Decimal("0")
 
 
-def _flat_energy_price_sum(
-    zev: Zev,
-    *,
-    energy_type: str,
-    today: dt.date,
-    categories: list[str] | None = None,
-    vat_rate: Decimal = Decimal("0"),
+def _energy_price_sum(
+    zev: Zev, *, energy_type: str, today: dt.date, grid_base: Decimal | None = None,
 ) -> Decimal | None:
-    """Sum of representative per-kWh prices across every currently-active flat
-    (billing_mode=ENERGY) tariff of the given energy type. With ``categories``
-    it restricts to those tariff categories (energy-only); without, it spans
-    all of them (energy + grid fees + levies), matching the invoice engine's
-    ``grid_base_price_sum``. With ``vat_rate`` each tariff the engine would
-    gross is multiplied by ``1 + vat_rate``. None when no such tariff exists
-    at all."""
-    qs = active_on(
-        Tariff.objects.filter(
-            zev=zev,
-            energy_type=energy_type,
-            billing_mode=BillingMode.ENERGY,
-        ),
-        today,
-    )
-    if categories is not None:
-        qs = qs.filter(category__in=categories)
+    """Estimate the grid base, local energy or feed-in price.
 
+    Average only priced intervals. If a required price is missing, withhold the whole sum.
+    """
+    qs = active_on(zev.tariffs.filter(energy_type=energy_type), today)
+    if energy_type == EnergyType.GRID:
+        qs = qs.filter(billing_mode=BillingMode.ENERGY)
+    else:
+        qs = qs.filter(
+            category=TariffCategory.ENERGY,
+            billing_mode__in=[BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY],
+        )
+
+    tariffs = qs.prefetch_related("periods")
+    summaries = summarize_requests({t.pk: (t, today) for t in tariffs if t.dynamic_source_id})
+    vat_rate = _grid_vat_rate(zev, today) if energy_type == EnergyType.GRID else Decimal("0")
+    has_add_on = energy_type == EnergyType.FEED_IN and any(t.feed_in_role == FeedInRole.ADD_ON for t in tariffs)
     total = Decimal("0")
     found = False
-    for tariff in qs:
-        price = _representative_price(tariff)
-        if price is not None:
-            total += with_input_vat(tariff, price, vat_rate)
-            found = True
-    return total if found else None
+    for tariff in tariffs:
+        bands = tariff.periods.all()
+        if tariff.dynamic_source_id:
+            price = summaries[tariff.pk].average_chf_per_kwh
+            if price is None:
+                return None
+        elif not bands:
+            # A supplement alone cannot stand in for an unpriced feed-in base.
+            if has_add_on and tariff.is_feed_in_base():
+                return None
+            continue
+        elif tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
+            # A positive band can round to a 0.00% annual average.
+            if grid_base is None and any(band.percentage for band in bands):
+                return None
+            price = (grid_base or Decimal("0")) * average_percentage(tariff) / Decimal("100")
+        else:
+            # Use the first band in model order for the static HT/NT approximation.
+            price = bands[0].price_chf_per_kwh
+        total += with_input_vat(tariff, price, vat_rate)
+        found = True
+    if not found:
+        return None
+    return total if energy_type == EnergyType.GRID else total.quantize(FIVE_PLACES)
 
 
-def _percentage_of_energy_sum(
-    zev: Zev, *, energy_type: str, today: dt.date, categories: list[str] | None = None
-) -> Decimal:
-    """Summed percentages across active percentage-of-energy tariffs (0 if none).
-
-    Each tariff's own percentage is its time-weighted band average
-    (``tariffs.periods.average_percentage``) rather than a single stored
-    value, since a percentage tariff can now carry several time-of-use bands.
-    """
-    qs = active_on(
-        Tariff.objects.filter(
-            zev=zev,
-            energy_type=energy_type,
-            billing_mode=BillingMode.PERCENTAGE_OF_ENERGY,
-        ),
-        today,
-    ).prefetch_related("periods")
-
-    if categories is not None:
-        qs = qs.filter(category__in=categories)
-    return sum((average_percentage(tariff) for tariff in qs), Decimal("0"))
-
-
-def _all_in_retail_price(zev: Zev, today: dt.date) -> Decimal | None:
-    """Full per-kWh price a consumer pays for grid energy: the flat
-    energy-based GRID tariffs (energy + grid fees + levies) plus every
-    percentage-of-energy GRID tariff applied to that base — exactly how the
-    invoice engine bills grid consumption. None when there's no flat GRID
-    energy tariff to anchor it."""
-    base = _flat_energy_price_sum(
-        zev, energy_type=EnergyType.GRID, today=today, vat_rate=_grid_vat_rate(zev, today)
-    )
+def _all_in_retail_price(zev: Zev, today: dt.date, base: Decimal | None) -> Decimal | None:
+    """Apply grid percentages to the same unrounded base used for local and feed-in prices."""
     if base is None:
         return None
-    total_pct = _percentage_of_energy_sum(zev, energy_type=EnergyType.GRID, today=today)
+    tariffs = active_on(
+        zev.tariffs.filter(energy_type=EnergyType.GRID, billing_mode=BillingMode.PERCENTAGE_OF_ENERGY),
+        today,
+    ).prefetch_related("periods")
+    total_pct = sum((average_percentage(tariff) for tariff in tariffs), Decimal("0"))
     return (base * (1 + total_pct / Decimal("100"))).quantize(FIVE_PLACES)
 
 
-def _internal_energy_price(zev: Zev, today: dt.date) -> Decimal | None:
-    """Per-kWh price a participant pays for locally consumed (LOCAL) energy,
-    energy-only per the vZEV pricing rule.
-
-    Very often this is configured as a *percentage of the grid energy price*
-    ("local = 60% of Netzstrom") rather than a flat rate, so — mirroring the
-    invoice engine — a percentage-of-energy LOCAL tariff is resolved against
-    the grid energy base (percentage × grid_base), and a flat LOCAL energy
-    tariff is added on top. None when neither is configured.
-    """
-    total = Decimal("0")
-    found = False
-
+def _internal_energy_price(zev: Zev, today: dt.date, grid_base: Decimal | None = None) -> Decimal | None:
+    """Use the complete daily mean for fixed shares. Exclude local fees."""
     fixed = active_on(zev.tariffs.filter(billing_mode=BillingMode.FIXED_SHARE), today).first()
     if fixed:
         price = fixed_share_summary(fixed, today)["price_chf_per_kwh"]
         return Decimal(price) if price is not None else None
 
-    flat = _flat_energy_price_sum(
-        zev, energy_type=EnergyType.LOCAL, today=today, categories=[TariffCategory.ENERGY]
-    )
-    if flat is not None:
-        total += flat
-        found = True
-
-    local_pct = _percentage_of_energy_sum(
-        zev, energy_type=EnergyType.LOCAL, today=today, categories=[TariffCategory.ENERGY]
-    )
-    if local_pct > 0:
-        # With VAT folded in for an inclusive ZEV: the share is of what the
-        # participant would otherwise pay, as on the invoice.
-        grid_base = _flat_energy_price_sum(
-            zev, energy_type=EnergyType.GRID, today=today, vat_rate=_grid_vat_rate(zev, today)
-        )
-        if grid_base is not None:
-            total += grid_base * local_pct / Decimal("100")
-            found = True
-
-    return total.quantize(FIVE_PLACES) if found else None
+    return _energy_price_sum(zev, energy_type=EnergyType.LOCAL, today=today, grid_base=grid_base)
 
 
 def _reading_summaries_by_participant(participants: list[Participant]) -> dict:
@@ -290,13 +232,13 @@ def build_prefill(zev: Zev) -> FeasibilityPrefill:
             )
         )
 
+    grid_base = _energy_price_sum(zev, energy_type=EnergyType.GRID, today=today)
     return FeasibilityPrefill(
         participants=participants,
         self_consumption_rate=_measured_self_consumption_rate(zev),
-        retail_price_chf_per_kwh=_all_in_retail_price(zev, today),
-        # Feed-in and internal prices use only the ENERGY category.
-        feed_in_price_chf_per_kwh=_flat_energy_price_sum(
-            zev, energy_type=EnergyType.FEED_IN, today=today, categories=[TariffCategory.ENERGY]
+        retail_price_chf_per_kwh=_all_in_retail_price(zev, today, grid_base),
+        feed_in_price_chf_per_kwh=_energy_price_sum(
+            zev, energy_type=EnergyType.FEED_IN, today=today, grid_base=grid_base
         ),
-        internal_energy_price_chf_per_kwh=_internal_energy_price(zev, today),
+        internal_energy_price_chf_per_kwh=_internal_energy_price(zev, today, grid_base),
     )

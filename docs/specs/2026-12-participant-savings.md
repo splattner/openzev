@@ -46,7 +46,7 @@ and billing. Personal solar history stays in statistics.
 Under `/api/v1/metering/readings/`, GET `savings/` and `managed-savings/`
 validate `SavingsParams` (400 on invalid inputs). The route determines the
 access check. Return `SavingsEstimateSerializer` data with HTTP 200 and
-`Cache-Control: no-store`. Dates are ISO calendar dates in Swiss civil time.
+`Cache-Control: private, no-store`. Dates are ISO calendar dates in Swiss civil time.
 
 | Query parameter | Constraint |
 | --- | --- |
@@ -112,7 +112,7 @@ A similar imported rate cannot establish which standard product applies.
    outside replay. Missing required prices make the comparison unavailable.
    Explicit zero prices count. Mark a month `incomplete` if any selected
    day lacks an assigned consumption meter or has fewer readings than
-   expected across personal and shared meters. Count daily, hourly or
+   expected across personal and shared meters. Count daily, hourly, half-hour or
    quarter-hour slots using the actual length of each Swiss day.
 2. For `more_local` increase hypothetical production at each interval by
    community demand × extra points / 100. The shared allocation split caps
@@ -143,8 +143,9 @@ or the participant name if no meter exists. Disambiguate by start date,
 then meter IDs or short participation ID. Management sees the participant
 name and must explicitly select anyone else's entry. Submit the participation ID.
 
-Keep explicit dates or default to the previous billing period. Offer last
-year, twelve complete Swiss months and custom dates. Suggest H4 when available,
+Keep explicit dates or default to the previous complete Swiss billing period.
+Offer [shortcuts](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts) for last year
+and twelve complete Swiss months, plus custom dates. Suggest H4 when available,
 otherwise manual entry. Explain that extra points apply even at night.
 Show each profile's description, code, annual kWh and rounded CHF/kWh by
 year before and after selection. Explain H and C below the picker. Hide

@@ -4,7 +4,7 @@ import type { FeasibilityParticipantResult } from '../../types/api'
 import { formatChfAmount, formatKwh } from '../../lib/numbers'
 
 type Props = {
-    participants: FeasibilityParticipantResult[]
+    participants: (FeasibilityParticipantResult & { rowId: string })[]
 }
 
 export function ParticipantResultsTable({ participants }: Props) {
@@ -34,7 +34,7 @@ export function ParticipantResultsTable({ participants }: Props) {
                 </thead>
                 <tbody>
                     {sorting.rows.map((p) => (
-                        <tr key={p.name}>
+                        <tr key={p.rowId}>
                             <td>{p.name}</td>
                             <td>{formatKwh(Number(p.annual_production_kwh), { maxDecimals: 0 })} kWh</td>
                             <td>{formatKwh(Number(p.annual_consumption_kwh), { maxDecimals: 0 })} kWh</td>

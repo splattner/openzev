@@ -1,0 +1,16 @@
+/* The filter starts at the left edge, as on the e-mail tab; the import button stays right. */
+.payment-filter .filter-bar-fields {
+  margin-left: 0;
+}
+
+/* Payment rows use the invoice row layout; their middle column holds text. */
+
+.invoice-rows .row-outcome {
+  width: auto;
+  white-space: normal;
+}
+
+.invoice-rows .row-outcome small,
+.invoice-rows .invoice-row-total small {
+  display: block;
+}

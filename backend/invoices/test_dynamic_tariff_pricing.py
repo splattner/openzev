@@ -18,6 +18,7 @@ from tariffs.models import (
     BillingMode, EnergyType, FeedInPricingMode, PeriodType, Tariff, TariffCategory, TariffPeriod,
 )
 from testing import factories
+from testing.feed_in import seed_market_display
 from testing.openapi import openapi_snapshot, snapshot_validator
 
 from .tariff_pricing import grid_base_is_multiband
@@ -411,7 +412,9 @@ Q2_2027 = (Q1_2027[1], datetime(2027, 6, 30, 22, tzinfo=UTC))
 
 
 def publish(source, *quarters):
-    """Store (bounds, price) pairs the way a BFE fetch does, coverage included."""
+    """Seed a synthetic display series, coverage included."""
+    if source.api_version == DynamicApiVersion.BFE_MARKET_PRICE:
+        return seed_market_display(source, *quarters)
     store_points(source, [PricePoint(start, end, Decimal(price)) for (start, end), price in quarters])
 
 

@@ -35,8 +35,8 @@ ZEV-wide picture.
 2. both rates month by month, with the previous year as dashed lines;
 3. a table of each participant's consumption, ZEV coverage, and savings;
 
-followed by **Annual documents**: the tax overview PDF and the
-annual-statement ZIP, which moved here from Billing.
+followed by **Annual documents** with the tax overview PDF, billed
+electricity costs workbook and annual-statement ZIP.
 
 Energy figures use the Energy balance dashboard's definitions, implemented
 through SQL aggregation; savings reuse the annual statement's calculation, so
@@ -77,7 +77,7 @@ the report agrees with both.
   unknown or malformed id → `404 {"error": "ZEV not found."}`, a ZEV outside
   the caller's read access → `403 {"error": "Permission denied."}`.
 - Frontend: `/reports` stays open to any authenticated user. The report and
-  both document cards render on the admin/manager/viewer branch, gated by
+  all three document cards render on the admin/manager/viewer branch, gated by
   the [ScopeGuard contract](2026-04-frontend-management-page-design.md#41-shared-components).
   Participant views render their own document tabs.
 - `/billing/statements` is now `<AliasNavigate to="/reports" />` without a
@@ -239,16 +239,25 @@ Order when `isZevScopedRole && hasValidZev`:
    overview downloads or the ZIP card reports busy (`zipBusy` via
    `onBusyChange`).
 2. `<AnnualReportSection zevId={selectedZevId} year={selectedYear} />`
-3. `<h3>{t('pages.reports.documentsTitle')}</h3>` and a `grid grid-2` holding
-   the tax overview `YearDownloadCard` and `AnnualStatementsExportCard`.
+3. `<h3>{t('pages.reports.documentsTitle')}</h3>` and a `grid grid-3` holding
+   the tax overview `YearDownloadCard`, [`AncillaryCostsCard`](2026-03-invoice-lifecycle-and-communication.md#billed-electricity-costs-workbook)
+   for the selected ZEV with an optional custom period, and `AnnualStatementsExportCard`. Changing
+   the selection cancels a pending workbook download.
 
 The `pages.reports.ownerComing` placeholder card and its keys are gone.
 
-`ReportsPage` supplies the year range/default and reconciles a stale selection
-to the previous year on a later render after rollover. `YearPicker` only
-renders the native control. `ParticipantYearDocuments` uses the same control
-with its associated visible Year label and existing id; changing year still
-aborts/disposes old document state and generates only the active document.
+`ReportsPage` offers the Swiss calendar year and the four preceding years.
+The default is the last completed Swiss year. Keep a selected year even
+outside this five-year window. Starting a ZIP or restoring a queued or
+running ZIP selects its year. On remount look up the latest job for the
+displayed year again. A completed ZIP does not pin the default.
+Tax overview requests retain the selected community and year while offline.
+The filename uses the requested year.
+
+`YearPicker` renders a native select. `ParticipantYearDocuments` uses it
+with a visible Year label and limits the options to years with issued
+documents when available. Changing the year disposes of the old preview
+and loads the issued document for the active tab if present.
 
 ### 7.2 AnnualReportSection
 
@@ -479,7 +488,7 @@ selected-producer exports, mixed personal/community energy and separate ZEV pool
 ### Frontend
 
 - `tests/reports-page.test.ts`: the owner test now asserts the report, the
-  documents heading, and both document cards. The `ReportsPage annual
+  documents heading, and all three document cards. The `ReportsPage annual
   report` block covers the request parameters; rates, previous-year
   hint, savings, table rows, `—` for rows without savings, and the footer
   total; the no-data empty state with documents still available, its
@@ -494,8 +503,8 @@ selected-producer exports, mixed personal/community energy and separate ZEV pool
   precision, name escaping, missing figures, rate sources and negative uplift.
 - `tests/participant-documents.test.ts` checks that participant document tabs
   omit the report downloads.
-- `tests/annual-statements-export.test.ts`: the page-level export tests render
-  `ReportsPage` instead of the deleted `BillingStatementsPage`.
+- `tests/annual-statements-export.test.ts` renders `ReportsPage` and checks
+  active exports at Swiss New Year and completed exports after remount.
 - `tests/billing-hub-order.test.ts`: two tabs.
 - `tests/route-guard-matrix.test.ts`: `/billing/statements` resolves to the
   Reports page for all roles.

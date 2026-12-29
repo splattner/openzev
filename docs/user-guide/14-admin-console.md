@@ -4,6 +4,8 @@ Admins can open **Platform** in the sidebar. These pages apply across communitie
 To resume work in a community, choose **Overview → ZEVs → Manage**.
 openZEV remembers your previous selection.
 
+![Admin dashboard](screenshots/10-admin-dashboard.png)
+
 - **Overview** (`/admin`) — Overview · ZEVs · Invoices · Dynamic prices · Audit Logs · System health
 - **Accounts** (`/admin/accounts`) — Users · Tokens & keys
 - **Templates** (`/admin/templates`) — PDF templates · Email templates
@@ -36,6 +38,8 @@ and the bin is **Delete** where deletion is offered. Use **⋯** for more action
 ### Creating a ZEV (with Responsible Person Wizard)
 
 Create a ZEV and assign a new or existing account to manage it.
+
+![Admin ZEV management](screenshots/15-admin-zevs.png)
 
 1. Click **New ZEV**
 2. **Step 1** — fill in ZEV details (name, start date, type, billing interval, etc.).
@@ -70,8 +74,6 @@ manages it until an admin grants access in **ZEV Settings → People & access**.
 The ZEV list shows each community's **issuer** — whom its invoices and contracts
 are from.
 
-![Admin ZEV management](screenshots/15-admin-zevs.png)
-
 ## Dynamic Price Sources
 
 **Platform → Overview → Dynamic prices** (`/admin/dynamic-sources`) is the
@@ -80,6 +82,8 @@ price series described in [Tariff Configuration](07-tariff-configuration.md#dyna
 A source is **global**: it is not owned by any one ZEV, and any number of
 communities on the same operator product share one fetch, so this console is
 the only place to see and manage all of them at once.
+
+![Admin dynamic price sources](screenshots/17b-admin-dynamic-sources.png)
 
 Use **New source** in the empty list to add the first source. Once a source
 exists, the same action appears above the table. If any fetch failed, a count
@@ -136,8 +140,6 @@ running, and clearing is refused while a non-cancelled invoice was billed
 from a tariff linked to that source — the fetched prices are that invoice's
 supporting evidence and openZEV does not let you remove it out from under
 one.
-
-![Admin dynamic price sources](screenshots/17b-admin-dynamic-sources.png)
 
 <span id="system-settings"></span>
 
@@ -344,7 +346,9 @@ caused it. Those two details are personal data and are not needed once an
 incident can no longer be investigated, so a daily job blanks them after 365
 days. The event itself — who did what, to which record, and when — is kept.
 The same job blanks the recipient address of invoice email attempts after 730
-days (the delivery status stays) and deletes used, revoked or expired sign-in,
+days (the delivery status stays) and the payer's name and message on
+[imported bank payments](09-invoice-management.md#importing-payments-from-the-bank)
+after 730 days (date, amount and reference stay), and deletes used, revoked or expired sign-in,
 verification and onboarding links 30 days after they stopped working.
 
 An operator sets the windows with environment variables; `0` switches a step
@@ -354,6 +358,7 @@ off:
 |---|---|
 | `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS` | Days before an audit event's IP address and user agent are blanked. Default 365. |
 | `PRIVACY_EMAIL_LOG_RETENTION_DAYS` | Days before an invoice email attempt's recipient and error text are blanked. Default 730. |
+| `PRIVACY_BANK_PAYER_RETENTION_DAYS` | Days before the payer's name and message on an imported bank payment are blanked. Default 730. |
 | `PRIVACY_TOKEN_GRACE_DAYS` | Days after a one-time link stopped working before it is deleted. Default 30. |
 | `PRIVACY_NOTIFICATION_READ_RETENTION_DAYS` | Days after a notification was read before it is deleted. Default 30. |
 | `PRIVACY_NOTIFICATION_UNREAD_RETENTION_DAYS` | Days after a notification arrived before an unread one is deleted. Default 180. |
@@ -369,11 +374,15 @@ send the invoice again instead.
 **Platform → Overview → System health** (`/admin/health`) shows a read-only
 snapshot of platform infrastructure:
 
+![System health](screenshots/10b-admin-health.png)
+
 - **Database** — engine (PostgreSQL/SQLite) and size; `degraded` if the probe
   fails
 - **Celery** — workers responding to a ping and messages waiting in the
   default queue. Zero queued means the queue is empty. A missing count means
   the depth could not be read. The status is `unknown` if the ping fails.
+- **Two-factor auth** — whether `MFA_ENCRYPTION_KEYS` is set; `unknown` without a
+  key, `degraded` if a key is malformed
 - **Email** — the configured backend mode (SMTP, console, in-memory, custom)
 - **Energy data** — whether participants' [own energy data](20-energy-data.md) is
   switched on, how many sources are configured (disconnected ones included),
@@ -383,8 +392,6 @@ snapshot of platform infrastructure:
 
 The snapshot is taken when the tab is opened (no auto-refresh). Probes are
 best-effort — a failing probe never breaks the page.
-
-![System health](screenshots/10b-admin-health.png)
 
 ### Critical job alerts
 
@@ -529,8 +536,11 @@ openZEV uses eight email templates.
 
 The sign-in link, the two access emails and the document email are sent in each community's invoice
 language until you save your own text, which then replaces all four languages.
-Team invitations follow the sender’s browser language by default. One custom
-template replaces all four translations.
+Team invitations use the sender’s app language. Participant invitations and registration
+verification emails default to Italian when the sender uses openZEV in Italian and to English
+otherwise. A custom template replaces all translations of that message. The editor shows the
+English default. Password resets, email changes and security notices also use the app language
+of the person making the request (Italian or English fallback). These notices have fixed text.
 
 The **Sign-in Link Email** is the one template whose recipient never sees a copy
 of anything else you send — it exists only to carry `{link_url}`. If your edit
@@ -542,7 +552,7 @@ Administrators can edit the default subject and body for each template. Managers
 ### Accessing Email Templates
 
 1. Navigate to **Platform → Templates → Email templates**
-2. The page displays seven tabs — one per template type
+2. The page displays eight tabs — one per template type
 
 ![Admin Email Templates](screenshots/14b-admin-email-templates.png)
 
@@ -665,7 +675,7 @@ The backend and frontend both read the same feature flag state.
 | Flag name | Default | Purpose |
 | --- | --- | --- |
 | `zev_self_registration_enabled` | `true` | Allows self-registration (setting up one's own ZEV) from the login page |
-| `feasibility_calculator_enabled` | `false` | Shows the [feasibility calculator](13-feasibility-calculator.md) to admins and managers |
+| `feasibility_calculator_enabled` | `false` | Shows the [feasibility calculator](13-feasibility-calculator.md) to admins, managers and viewers |
 | `participant_geocoding_enabled` | `false` | Looks up building outlines on OpenStreetMap for the [participants map](03-participant-management.md#map); sends building addresses to the public Nominatim service |
 | `supplementary_energy_data_enabled` | `true` once `INTEGRATION_ENCRYPTION_KEYS` is set, otherwise `false` | Lets participants with a PV system behind their meter connect their [own energy data](20-energy-data.md) (Solar Manager, push or file) for statistics, never for billing; Solar Manager sources call the vendor's cloud and need `INTEGRATION_ENCRYPTION_KEYS`. Switching it off here stays off, whatever the key |
 | `price_feed_enabled` | `false` | Lets members of every enabled community issue read-only [price feed tokens](23-price-feed.md) for one community. Switching it off blocks creation and use. Existing tokens remain visible and revocable. |

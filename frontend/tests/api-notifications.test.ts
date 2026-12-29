@@ -1,7 +1,7 @@
 import MockAdapter from 'axios-mock-adapter'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { api } from '../src/lib/api/client'
-import { fetchNotifications } from '../src/lib/api/notifications'
+import { fetchMeteringAlertEmail, fetchNotifications, updateMeteringAlertEmail } from '../src/lib/api/notifications'
 
 describe('fetchNotifications', () => {
     let mock: MockAdapter
@@ -9,6 +9,14 @@ describe('fetchNotifications', () => {
         mock = new MockAdapter(api)
     })
     afterEach(() => mock.restore())
+
+    it('only sends the personal opt-in for the requested community', async () => {
+        const url = '/notifications/metering-email/z2/'
+        mock.onGet(url).reply(200, { enabled: false })
+        mock.onPut(url, { enabled: true }).reply(200, { enabled: true })
+        expect(await fetchMeteringAlertEmail('z2')).toEqual({ enabled: false })
+        expect(await updateMeteringAlertEmail('z2', { enabled: true })).toEqual({ enabled: true })
+    })
 
     it.each([true, false, undefined])('sends the requested unread filter (%s)', async unread => {
         mock.onGet('/notifications/').reply(200, { count: 0, results: [], next: null, previous: null })

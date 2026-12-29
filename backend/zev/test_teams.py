@@ -6,20 +6,24 @@ from unittest.mock import patch
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.api_keys import generate_key
 from accounts.models import ApiKey, User, UserRole
+from analytics.testing import enable_tokens
+from audit.middleware import AuditRequestContextMiddleware
 from audit.models import AuditEvent
 from notifications.recipients import manager_accounts
 from tariffs.models import PriceFeedToken
-from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.helpers import authenticate, create_managed_zev, invalidate_during_grant_lookup, make_user
 
 from . import access
 from .models import Participant, Party, Team, TeamAccessOffer, TeamMembership, ZevAccessGrant
 from .parties import assign_role, end_role
 from .services import ensure_participant_account, requires_independent_login
+from .transfer import build_archive
 from .transfer.export import _export_parties
 
 BASE = "/api/v1/zev/teams/"
@@ -63,6 +67,13 @@ class TeamTests(TestCase):
         response = self.lead_api.post(self.offer(role))
         self.assertEqual(response.status_code, 204, response.content)
         return f"{self.access}{self.team.zev_grants.get().pk}/"
+
+    def assert_team_attribution(self, action, role):
+        event = AuditEvent.objects.get(action_type=action, zev=self.zev)
+        self.assertEqual(event.actor_user, self.lead)
+        self.assertEqual(event.metadata_json.get("via_teams"), [
+            {"team": str(self.team.pk), "name": self.team.name, "role": role, "party_role": None},
+        ])
 
     def add(self, email, role="member"):
         response = self.lead_api.post(self.members, {"email": email, "role": role})
@@ -140,6 +151,15 @@ class TeamTests(TestCase):
         self.assertNotIn("API-Schlüssel", mail.outbox[-1].body)
         self.assertEqual(current.get(BASE).status_code, 200)
 
+    def test_italian_team_notice_names_the_team_and_explains_revocation(self):
+        response = self.lead_api.post(self.members, {"email": self.staff.email}, HTTP_ACCEPT_LANGUAGE="it-CH")
+        self.assertTrue(response.data["email_sent"])
+        notice = mail.outbox[-1]
+        self.assertIn("team «Agency»", notice.body)
+        self.assertIn("Le chiavi API", notice.body)
+        self.assertIn("non sono più validi", notice.body)
+        self.assertIn("Account → Team", notice.body)
+
     def test_member_can_leave_only_their_own_membership_with_audit_across_communities(self):
         self.grant()
         other = create_managed_zev(name="East")
@@ -204,6 +224,142 @@ class TeamTests(TestCase):
         self.assertTrue(requires_independent_login(User.objects.get(pk=self.staff.pk)))
         self.assertEqual(client(self.owner).delete(team_grant).status_code, 204)
         self.assertFalse(access.can_manage(self.lead, self.zev))
+
+    def test_revoke_keeps_authorizing_team_when_midnight_precedes_audit(self):
+        ZevAccessGrant.objects.create(
+            team=self.team, zev=self.zev, role="manager", valid_from=self.today, valid_to=self.today,
+        )
+        direct = ZevAccessGrant.objects.create(user=self.staff, zev=self.zev, role="viewer", valid_from=self.today)
+        revoke = access.revoke
+
+        with patch("zev.access._today", return_value=self.today) as today:
+            def revoke_before_midnight(grant):
+                result = revoke(grant)
+                today.return_value = self.today + timedelta(days=1)
+                return result
+
+            with patch("zev.access.revoke", side_effect=revoke_before_midnight):
+                response = self.lead_api.delete(f"{self.access}{direct.pk}/")
+
+            self.assertEqual(response.status_code, 204)
+            self.assertFalse(ZevAccessGrant.objects.filter(pk=direct.pk).exists())
+            self.assert_team_attribution("zev_access.revoke", "manager")
+            self.assertFalse(access.can_manage(response.wsgi_request.user, self.zev))
+            self.assertEqual(self.lead_api.get(self.access).status_code, 404)
+
+    def test_viewer_token_creation_keeps_team_across_midnight(self):
+        enable_tokens()
+        ZevAccessGrant.objects.create(
+            team=self.team, zev=self.zev, role="viewer", valid_from=self.today, valid_to=self.today,
+        )
+        with patch("zev.access._today", return_value=self.today) as today:
+            def issue_after_midnight(namespace):
+                today.return_value = self.today + timedelta(days=1)
+                return generate_key(namespace)
+
+            with patch("analytics.views.generate_key", side_effect=issue_after_midnight):
+                response = self.lead_api.post("/api/v1/analytics/tokens/", {"name": "Energy", "zev": str(self.zev.pk)})
+
+            self.assertEqual(response.status_code, 201)
+            self.assert_team_attribution("analytics_token.create", "viewer")
+            self.assertFalse(access.can_view(response.wsgi_request.user, self.zev))
+
+    def test_export_keeps_viewer_team_revoked_during_archive_build(self):
+        grant = ZevAccessGrant.objects.create(team=self.team, zev=self.zev, role="viewer")
+
+        def build_and_revoke(*args, **kwargs):
+            manifest = build_archive(*args, **kwargs)
+            grant.delete()
+            return manifest
+
+        with patch("zev.views.build_archive", side_effect=build_and_revoke):
+            response = self.lead_api.get(f"/api/v1/zev/zevs/{self.zev.pk}/export/", {"sections": "zev"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(b"".join(response.streaming_content))
+        self.assert_team_attribution("zev.export", "viewer")
+        self.assertFalse(access.can_view(response.wsgi_request.user, self.zev))
+
+    def test_first_audit_lookup_survives_midnight_and_ends_on_exception(self):
+        ZevAccessGrant.objects.create(
+            team=self.team, zev=self.zev, role="viewer", valid_from=self.today, valid_to=self.today,
+        )
+
+        def write(request):
+            paths = access.audit_teams(self.lead, self.zev)
+            self.assertTrue(paths)
+            today.return_value = self.today + timedelta(days=1)
+            self.assertEqual(access.audit_teams(self.lead, self.zev), paths)
+            raise RuntimeError("aborted")
+
+        with patch("zev.access._today", return_value=self.today) as today:
+            with self.assertRaisesRegex(RuntimeError, "aborted"):
+                AuditRequestContextMiddleware(write)(RequestFactory().post(self.access))
+            self.assertEqual(access.audit_teams(self.lead, self.zev), [])
+
+    def test_non_request_audit_keeps_revoked_team_only_within_explicit_scope(self):
+        grant = ZevAccessGrant.objects.create(team=self.team, zev=self.zev, role="manager")
+        with access.audit_access_scope():
+            self.assertTrue(access.can_manage(self.lead, self.zev))
+            grant.delete()
+            self.assertEqual(access.audit_teams(self.lead, self.zev), [
+                {"team": str(self.team.pk), "name": self.team.name, "role": "manager", "party_role": None},
+            ])
+        self.assertEqual(access.audit_teams(self.lead, self.zev), [])
+        self.assertFalse(access.can_manage(self.lead, self.zev))
+
+    def test_management_checks_leave_another_zevs_view_attribution_unchanged(self):
+        other = create_managed_zev(name="East", owner=self.owner)
+        ZevAccessGrant.objects.create(team=self.team, zev=self.zev, role="manager")
+        access.grant_manager(other, self.lead)
+        viewer = ZevAccessGrant.objects.create(team=self.team, zev=other, role="viewer")
+
+        with access.audit_access_scope():
+            self.assertTrue(access.can_manage(self.lead, self.zev))
+            viewer.delete()
+            self.assertTrue(access.can_view(self.lead, other))
+            self.assertEqual(access.audit_teams(self.lead, other), [])
+
+            ZevAccessGrant.objects.create(team=self.team, zev=other, role="viewer")
+            self.assertTrue(access.can_manage(self.lead, self.zev))
+            self.assertEqual(access.audit_teams(self.lead, other), [])
+
+    def test_bulk_management_check_does_not_pin_viewer_only_zevs(self):
+        other = create_managed_zev(name="East", owner=self.owner)
+        manager = ZevAccessGrant.objects.create(team=self.team, zev=self.zev, role="manager")
+        viewer = ZevAccessGrant.objects.create(team=self.team, zev=other, role="viewer")
+        ZevAccessGrant.objects.create(user=self.lead, zev=other, role="viewer")
+
+        with access.audit_access_scope():
+            self.assertIn(self.zev.pk, access.managed_zev_ids(self.lead))
+            manager.delete()
+            viewer.delete()
+            self.assertIn(other.pk, access.viewable_zev_ids(self.lead))
+            self.assertEqual(access.audit_teams(self.lead, other), [])
+            self.assertFalse(access.can_manage(self.lead, self.zev))
+            self.assertEqual(access.audit_teams(self.lead, self.zev), [
+                {"team": str(self.team.pk), "name": self.team.name, "role": "manager", "party_role": None},
+            ])
+
+    def test_write_attribution_uses_final_check_and_ends_with_request(self):
+        grant = ZevAccessGrant.objects.create(team=self.team, zev=self.zev, role="manager")
+        access.grant_manager(self.zev, self.lead)
+
+        def write(request):
+            self.assertTrue(access.can_manage(self.lead, self.zev))
+            grant.delete()
+            access.refresh_write_access(self.lead, self.zev)
+            self.assertTrue(access.can_manage(self.lead, self.zev))  # Direct only after the lock wait.
+            ZevAccessGrant.objects.create(team=self.team, zev=self.zev, role="viewer")
+            self.assertTrue(access.can_view(self.lead, self.zev))
+            self.assertEqual(access.audit_teams(self.lead, self.zev), [])
+
+        def later_request(request):
+            self.assertEqual(access.audit_teams(self.lead, self.zev), [
+                {"team": str(self.team.pk), "name": self.team.name, "role": "viewer", "party_role": None},
+            ])
+
+        for view in (write, later_request):
+            AuditRequestContextMiddleware(view)(RequestFactory().post(self.access, HTTP_X_REQUEST_ID="reused"))
 
     def test_dated_grant_and_team_changes(self):
         url = self.grant("viewer")
@@ -339,6 +495,37 @@ class TeamTests(TestCase):
         self.assertEqual(self.lead_api.delete(member).status_code, 204)
         self.assertTrue(access.can_view(self.staff, self.zev))
         self.assertTrue(ZevAccessGrant.objects.filter(pk=direct.pk).exists())
+
+    def test_audit_keeps_team_on_cache_invalidation(self):
+        self.grant()
+        with invalidate_during_grant_lookup():
+            self.add(self.staff.email)
+
+        event = AuditEvent.objects.get(action_type="team.add", zev=self.zev)
+        self.assertEqual(event.actor_user, self.lead)
+        self.assertEqual([path["team"] for path in event.metadata_json["via_teams"]], [str(self.team.pk)])
+
+    def test_grant_deleted_during_audit_is_absent_on_next_check(self):
+        grant = ZevAccessGrant.objects.create(team=self.team, zev=self.zev, role="viewer")
+        with invalidate_during_grant_lookup(grant.delete):
+            paths = access.audit_teams(self.lead, self.zev)
+
+        self.assertEqual([path["team"] for path in paths], [str(self.team.pk)])
+        self.assertFalse(access.can_view(self.lead, self.zev))
+
+    def test_audit_keeps_team_role_across_midnight(self):
+        party = Party.objects.create(zev=self.zev, kind="organisation", organisation_name="Office", team=self.team)
+        assign_role(self.zev, party, "representative", self.today, valid_to=self.today)
+        with patch("zev.access._today", return_value=self.today) as today:
+            def midnight():
+                today.return_value = self.today + timedelta(days=1)
+
+            with invalidate_during_grant_lookup(midnight):
+                paths = access.audit_teams(self.lead, self.zev)
+            self.assertEqual(
+                [(path["team"], path["party_role"]) for path in paths], [(str(self.team.pk), "representative")],
+            )
+            self.assertFalse(access.can_view(self.lead, self.zev))
 
     def test_audit_failure_rolls_back_membership_and_promotion(self):
         mail.outbox.clear()

@@ -636,6 +636,7 @@ _CREDIT_NOTE_TRANSLATION_KEYS = (
     "source_vat_rate",
     "to",
     "total",
+    "vat",
     "vat_included",
 )
 

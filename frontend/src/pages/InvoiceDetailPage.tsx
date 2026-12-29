@@ -186,7 +186,7 @@ export function InvoiceDetailPage() {
                         {isParticipant
                             ? <InvoicePaymentState invoice={inv} />
                             : <InvoiceStatusBadge status={inv.status} paidChf={inv.paid_chf} variant="plain" />}
-                        <span>{`${inv.participant_name} · ${formatShortDate(inv.period_start, settings)} → ${formatShortDate(inv.period_end, settings)}`}</span>
+                        <span>{`${inv.participant_name} · ${formatShortDate(inv.period_start, settings)} – ${formatShortDate(inv.period_end, settings)}`}</span>
                         {inv.replaced_by ? (
                             <span>
                                 {t('pages.invoiceDetail.replacedBy')}{' '}

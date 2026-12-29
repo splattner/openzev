@@ -16,16 +16,18 @@
   color: inherit;
   font: inherit;
   text-align: left;
+}
+
+.participant-name-button,
+:is(a, button).participant-fix {
   cursor: pointer;
-}
-
-.participant-name-button:hover,
-.participant-name-button:focus-visible {
+  min-block-size: 1.75rem;
   text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
 }
 
-/* A missing detail is the way to fix it: red text, or its icon, that opens
-   the edit dialog or the metering points. */
+/* The underlined warning is the only action for a missing detail. */
 
 .participant-fix {
   display: inline-flex;
@@ -40,24 +42,12 @@
   text-decoration: none;
 }
 
-:is(a, button).participant-fix {
-  cursor: pointer;
-}
-
-:is(a, button).participant-fix:not(.participant-fix--icon):is(:hover, :focus-visible) {
-  text-decoration: underline;
-}
-
-:is(a, button).participant-fix--icon:hover {
-  background: var(--danger-100);
+.participant-rows .invoice-progress {
+  align-items: center;
 }
 
 .participant-fix svg {
   font-size: 0.75em;
-}
-
-.participant-fix--icon svg {
-  font-size: inherit;
 }
 
 .participant-rows .participant-row-badges {

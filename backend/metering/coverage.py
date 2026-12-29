@@ -1,7 +1,7 @@
 """Coverage of accepted readings on Swiss civil days (ADR 0026)."""
 
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 from uuid import UUID
 
 from django.db import connection
@@ -10,7 +10,7 @@ from django.db.models.functions import TruncDate
 
 from allocation.validity import business_tz, day_length, period_window
 
-from .models import MeterReading, ReadingDirection, ReadingResolution
+from .models import READING_DURATIONS, MeterReading, ReadingDirection, ReadingResolution
 
 
 @dataclass
@@ -72,12 +72,11 @@ def reading_days(mp_ids, first: date, last: date) -> dict[UUID, ReadingDays]:
         days = result[mp_id]
         days.counts[day] = rows
         if day not in expected_by_day:
-            hours = day_length(day) // timedelta(hours=1)
+            length = day_length(day)
             expected_by_day[day] = {
-                ReadingResolution.FIFTEEN_MIN: 4 * hours,
-                ReadingResolution.HOURLY: hours,
-                ReadingResolution.DAILY: 1,
+                resolution: length // duration for resolution, duration in READING_DURATIONS.items()
             }
+            expected_by_day[day][ReadingResolution.DAILY] = 1
         expected = expected_by_day[day].get(low)
         # Signed CSV can alternate direction. Only a shared instant indicates two streams.
         slots = instants if rows == instants else min(incoming, rows - incoming)

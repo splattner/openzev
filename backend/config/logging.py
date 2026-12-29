@@ -18,6 +18,7 @@ ERROR_CODES = frozenset({
     "timeout", "proxy_required", "document_size", "import_json", "invalid_response", "price_conflict",
     "destination_unavailable", "encryption_failed", "invalid_archive", "restore_blocked", "restore_requires_review",
     "database_rejected", "unexpected", "restore_failed", "import_url",
+    "mfa_key_missing", "mfa_key_invalid", "mfa_key_mismatch",
 })
 
 
@@ -63,6 +64,8 @@ class Event(StrEnum):
     PDF_QUEUE_FAILED = "Could not queue PDF generation"
     PDF_STATUS_FAILED = "Could not record PDF status"
     PDF_SKIPPED = "Skipped unavailable PDF in invoice archive"
+    PUBLIC_SNAPSHOT_OPEN_FAILED = "Could not open delivered PDF for public access"
+    PUBLIC_INVOICE_PDF_OPEN_FAILED = "Could not open invoice file for public access"
     PDF_FAILED = "Invoice PDF generation failed"
     PDF_SAVED = "Saved invoice PDF"
     QR_FALLBACK = "Moved inline QR to a dedicated payment page"
@@ -93,6 +96,8 @@ class Event(StrEnum):
     RESTORE_READ_FAILED = "Could not read backup data"
     RESTORE_CLEANUP_FAILED = "Could not clean up after failed restore"
     RESTORE_ROLLBACK_FAILED = "Could not restore original file after failed restore"
+    METERING_SCAN_FAILED = "Could not check community metering coverage"
+    METERING_MAIL_FAILED = "Could not deliver metering alert"
     READINGS_REJECTED = "Database rejected archived readings"
     SUPPLEMENTARY_REJECTED = "Database rejected archived supplementary readings"
     SOURCE_SETTINGS_KEPT = "Kept existing tariff source settings during import"
@@ -100,6 +105,8 @@ class Event(StrEnum):
     SOURCE_BUSY = "Skipped busy dynamic tariff source"
     FETCH_FAILED = "Tariff fetch failed"
     OAUTH_EXCHANGE_FAILED = "OAuth provider request failed"
+    TOTP_SECRET_UNREADABLE = "Could not read authenticator secret"
+    TOTP_SETUP_FAILED = "Could not start authenticator setup"
     FETCH_PARTIAL = "Some tariff windows could not be fetched"
     SDAT_PICKUP_FAILED = "SDAT pickup failed"
     SDAT_FAILED = "SDAT processing attempt failed"

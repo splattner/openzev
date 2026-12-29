@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import i18next from 'i18next'
 import { describe, expect, it } from 'vitest'
 import { de } from '../src/i18n/locales/de'
@@ -18,17 +19,21 @@ async function translator(lng: keyof typeof locales) {
     return instance.t.bind(instance)
 }
 
-/** Every action type the backend writes with a literal, so a new one cannot ship without words. */
-function backendActionTypes(): Set<string> {
+function backendActionTypes(root = BACKEND): Set<string> {
     const found = new Set<string>()
     const walk = (dir: string) => {
         for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            if (entry.name.startsWith('.')) continue
             const path = join(dir, entry.name)
             if (entry.isDirectory()) {
-                if (!['migrations', 'tests', '__pycache__', 'management'].includes(entry.name)) walk(path)
+                if (['migrations', 'tests', 'testing', 'testdata', '__pycache__', 'site-packages'].includes(entry.name)) continue
+                // Nested namespaces need no package marker.
+                if (dir === root && !existsSync(join(path, '__init__.py')) && !existsSync(join(path, 'apps.py'))) continue
+                if (!existsSync(join(path, 'pyvenv.cfg'))) walk(path)
                 continue
             }
-            if (!entry.name.endsWith('.py') || /^test|tests\.py$|fixtures\.py$/.test(entry.name)) continue
+            if (!entry.isFile() || !entry.name.endsWith('.py')) continue
+            if (/^test|tests\.py$|fixtures\.py$/.test(entry.name) || ['conftest.py', 'seed_demo.py'].includes(entry.name)) continue
             const source = readFileSync(path, 'utf8')
             // The team helpers use a summary table keyed by the action they pass to the audit writer.
             if (entry.name === 'views_teams.py') {
@@ -46,18 +51,42 @@ function backendActionTypes(): Set<string> {
             }
         }
     }
-    walk(BACKEND)
+    walk(root)
     return found
 }
 
-/** Internal markers that only tests and demo seeding write; no user ever reads them. `revoke` is
- * only a parameter of the analytics-token audit helper, which prefixes it. */
-const INTERNAL = new Set(['demo.seed.test', 'regression.marker', 'test.event', 'test.number_allocation', 'zev.test_event', 'revoke'])
-
 describe('audit event names', () => {
-    it('has a name in every language for every action type the backend writes', () => {
+    it('finds nested project actions and skips virtual environments', ({ onTestFinished }) => {
+        const root = mkdtempSync(join(tmpdir(), 'openzev-audit-'))
+        onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+        const write = (file: string, content = '') => {
+            const path = join(root, file)
+            mkdirSync(dirname(path), { recursive: true })
+            writeFileSync(path, content)
+        }
+        write('metering/__init__.py')
+        write('metering/supplementary/views.py', 'record_audit_event(action_type="supplementary_source.sync")')
+        write('scratch/views.py', 'action_type="unrelated.action"')
+        write('.venv/pyvenv.cfg')
+        write('.venv/lib/python3.15/site-packages/django/contrib/admin/helpers.py', 'ACTION_CHECKBOX_NAME = "_selected_action"')
+        write('metering/.cache/vendor.py', 'action_type="vendor.hidden"')
+        write('metering/Lib/site-packages/vendor.py', 'action_type="vendor.installed"')
+        write('metering/toolchain/pyvenv.cfg')
+        write('metering/toolchain/bin/script.py', 'action_type="vendor.nested"')
+
+        expect(backendActionTypes(root)).toEqual(new Set(['supplementary_source.sync']))
+    })
+
+    it('labels every discovered action in all four languages', () => {
+        // The runtime scan excludes migrations, including the legacy invoice link cleanup.
+        const types = [...backendActionTypes(), 'invoice_link.legacy_retired']
+        expect(types).toEqual(expect.arrayContaining([
+            'audit.export', 'privacy.swept', 'team.create', 'participant.create', 'participant.delete',
+            'auth.password.recovered', 'auth.mfa.key_rotated', 'import.readings_reanchored', 'supplementary_source.key_rotated',
+        ]))
         const missing: string[] = []
-        for (const type of [...backendActionTypes()].filter(type => !INTERNAL.has(type) && !type.startsWith('system.'))) {
+        for (const type of types) {
+            if (type === 'revoke') continue // The analytics token helper adds its own prefix.
             for (const [lng, locale] of Object.entries(locales)) {
                 const label = type.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], (locale.pages as { auditLogs: { events: unknown } }).auditLogs.events)
                 if (typeof label !== 'string' || !label) missing.push(`${lng}: ${type}`)

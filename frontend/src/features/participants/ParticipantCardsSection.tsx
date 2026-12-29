@@ -10,6 +10,7 @@ import {
     faEllipsis,
     faEnvelope,
     faFileZipper,
+    faFileImport,
     faLink,
     faLinkSlash,
     faLocationDot,
@@ -23,6 +24,7 @@ import type { TFunction } from 'i18next'
 import { Fragment, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { ActionTooltip } from '../../components/ActionTooltip'
 import { Badge } from '../../components/Badge'
 import { EmptyState } from '../../components/EmptyState'
 import { NoMatches } from '../../components/ListFilterFeedback'
@@ -54,6 +56,7 @@ type ParticipantCardsSectionProps = {
     filteredParticipants: ParticipantCardEntry[]
     settings: AppSettings
     onOpenCreateModal: () => void
+    onOpenImport?: () => void
     onClearFilters: () => void
     /** Set when the default view is empty only because every participation has ended. */
     onShowEnded?: () => void
@@ -122,25 +125,21 @@ function statusSteps(participant: Participant, issues: ParticipantIssue[], addre
     ]
 }
 
-/** A missing detail as the way to fix it. The icon variant repeats the red text
- * for the mouse, so it stays out of the tab order and the accessibility tree. */
-function IssueControl({ entry, participant, readOnly, onStartEdit, iconOnly = false, children }: {
+function IssueControl({ entry, participant, readOnly, onStartEdit, children }: {
     entry: StatusEntry
     participant: Participant
     readOnly: boolean
     onStartEdit: (participant: Participant) => void
-    iconOnly?: boolean
     children: ReactNode
 }) {
     const { t } = useTranslation()
-    const className = iconOnly ? 'participant-fix participant-fix--icon' : 'participant-fix'
+    const className = 'participant-fix'
     if (readOnly || !entry.fix) return <span className={className}>{children}</span>
     const label = `${entry.label} – ${t(`pages.participants.status.fix.${entry.fix}`)}`
-    const quiet = iconOnly ? { tabIndex: -1, 'aria-hidden': true } : { title: label, 'aria-label': label }
-    if (entry.fix === 'meteringPoints') {
-        return <Link className={className} to="/metering/points" {...quiet}>{children}</Link>
-    }
-    return <button type="button" className={className} onClick={() => onStartEdit(participant)} {...quiet}>{children}</button>
+    const control = entry.fix === 'meteringPoints'
+        ? <Link className={className} to="/metering/points" aria-label={label}>{children}</Link>
+        : <button type="button" className={className} onClick={() => onStartEdit(participant)} aria-label={label}>{children}</button>
+    return <ActionTooltip label={label}>{control}</ActionTooltip>
 }
 
 export function ParticipantCardsSection({
@@ -148,6 +147,7 @@ export function ParticipantCardsSection({
     filteredParticipants,
     settings,
     onOpenCreateModal,
+    onOpenImport,
     onClearFilters,
     onShowEnded,
     showMatches,
@@ -210,6 +210,12 @@ export function ParticipantCardsSection({
                         variant: 'primary' as const,
                         icon: faPlus,
                     }]),
+                    ...(!readOnly && onOpenImport ? [{
+                        labelKey: 'pages.participants.csv.action',
+                        onClick: onOpenImport,
+                        variant: 'secondary' as const,
+                        icon: faFileImport,
+                    }] : []),
                     { labelKey: 'pages.participants.emptyState.meteringPointsAction', to: '/metering/points', variant: 'secondary' },
                 ]}
             />
@@ -441,11 +447,7 @@ export function ParticipantCardsSection({
                                         ) : <ol className="invoice-progress" aria-label={t('pages.participants.col.status')}>
                                             {steps.map((entry) => (
                                                 <li key={entry.step} className="invoice-progress-step" title={entry.label} data-step={entry.step} data-state={entry.state}>
-                                                    {entry.state === 'issue' ? (
-                                                        <IssueControl entry={entry} participant={participant} readOnly={readOnly} onStartEdit={onStartEdit} iconOnly>
-                                                            <ProgressIcon icon={STATUS_ICONS[entry.step]} state={entry.state} />
-                                                        </IssueControl>
-                                                    ) : <ProgressIcon icon={STATUS_ICONS[entry.step]} state={entry.state} />}
+                                                    <ProgressIcon icon={STATUS_ICONS[entry.step]} state={entry.state} />
                                                     <span className="visually-hidden">{entry.label}</span>
                                                 </li>
                                             ))}
@@ -467,7 +469,7 @@ export function ParticipantCardsSection({
                                     <td role="cell" className="invoice-actions-cell">
                                         <div className="invoice-row-actions">
                                             {(!archived || participant.has_issued_contract) && (
-                                                <button className="button button-secondary button-compact" type="button" onClick={() => onDownloadContract(participant)}>
+                                                <button className="button button-outline button-compact" type="button" onClick={() => onDownloadContract(participant)}>
                                                     <FontAwesomeIcon icon={faDownload} fixedWidth />
                                                     {t('pages.participants.downloadContract')}
                                                 </button>
@@ -502,11 +504,18 @@ export function ParticipantCardsSection({
                 </table>
             </div>
             <ProgressLegend
-                steps={(Object.keys(STATUS_ICONS) as StatusStep[]).map((step) => ({
-                    key: step,
-                    icon: STATUS_ICONS[step],
-                    label: t(`pages.participants.status.${step}`),
-                }))}
+                steps={[
+                    ...(Object.keys(STATUS_ICONS) as StatusStep[]).map((step) => ({
+                        key: step,
+                        icon: STATUS_ICONS[step],
+                        label: t(`pages.participants.status.${step}`),
+                    })),
+                    ...(filteredParticipants.some(({ participant }) => participant.kind === 'organisation') ? [{
+                        key: 'organisation',
+                        icon: <FontAwesomeIcon icon={faBuilding} fixedWidth />,
+                        label: t('pages.participants.kind.organisation'),
+                    }] : []),
+                ]}
                 states={[
                     { state: 'done', label: t('pages.participants.status.done') },
                     { state: 'issue', label: t('pages.participants.status.missing') },

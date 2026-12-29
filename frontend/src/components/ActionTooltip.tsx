@@ -1,5 +1,59 @@
-import { cloneElement, useEffect, useState, type HTMLAttributes, type ReactElement } from 'react'
+import { cloneElement, useEffect, useRef, useState, type HTMLAttributes, type ReactElement } from 'react'
 import { Tooltip } from '@mantine/core'
+
+function useTouchLabel(
+    enabled: boolean,
+    props: HTMLAttributes<HTMLElement>,
+    show: (target: HTMLElement | null) => void,
+): HTMLAttributes<HTMLElement> {
+    const hold = useRef<{ pointerId: number; timer: number } | null>(null)
+    const held = useRef(false)
+    useEffect(() => () => {
+        window.clearTimeout(hold.current?.timer)
+        hold.current = null
+        held.current = false
+    }, [enabled])
+
+    function endHold(pointerId: number) {
+        if (hold.current?.pointerId !== pointerId) return
+        window.clearTimeout(hold.current.timer)
+        hold.current = null
+        show(null)
+    }
+
+    return {
+        onPointerDown(event) {
+            props.onPointerDown?.(event)
+            if (!event.isPrimary || hold.current) return
+            held.current = false
+            if (event.pointerType !== 'touch' || event.defaultPrevented) return
+            const element = event.currentTarget
+            const timer = window.setTimeout(() => {
+                held.current = true
+                show(element)
+            }, 450)
+            hold.current = { pointerId: event.pointerId, timer }
+        },
+        onPointerUp(event) {
+            props.onPointerUp?.(event)
+            endHold(event.pointerId)
+        },
+        onPointerCancel(event) {
+            props.onPointerCancel?.(event)
+            endHold(event.pointerId)
+        },
+        onClickCapture(event) {
+            // A hold inspects the label. Consume its click but keep keyboard activation.
+            if (held.current && event.detail > 0) {
+                held.current = false
+                event.preventDefault()
+                event.stopPropagation()
+                return
+            }
+            props.onClickCapture?.(event)
+        },
+    }
+}
 
 /** Only for a visual copy of the action's accessible name. */
 export function ActionTooltip({ label, disabled, children }: {
@@ -11,6 +65,8 @@ export function ActionTooltip({ label, disabled, children }: {
     const [hovered, setHovered] = useState<HTMLElement | null>(null)
     const target = hovered ?? focused
     const enabled = !disabled && !!label
+
+    const touch = useTouchLabel(enabled, children.props, setHovered)
 
     useEffect(() => {
         if (!target) return
@@ -36,6 +92,7 @@ export function ActionTooltip({ label, disabled, children }: {
     return (
         <>
             {cloneElement(children, {
+                ...touch,
                 onFocus(event) {
                     children.props.onFocus?.(event)
                     if (event.currentTarget.matches(':focus-visible')) setFocused(event.currentTarget)
@@ -50,6 +107,7 @@ export function ActionTooltip({ label, disabled, children }: {
                 },
                 onPointerLeave(event) {
                     children.props.onPointerLeave?.(event)
+                    if (event.pointerType === 'touch') return
                     if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.action-tooltip')) return
                     setHovered(null)
                 },
@@ -57,6 +115,7 @@ export function ActionTooltip({ label, disabled, children }: {
             {target && (
                 <Tooltip
                     target={target} label={label} opened multiline interactive
+                    portalProps={{ target: target.closest<HTMLElement>('.dialog-scrim') ?? undefined }}
                     className="action-tooltip" aria-hidden="true" data-hovered={hovered ? true : undefined}
                     onPointerEnter={() => setHovered(target)}
                     onPointerLeave={({ relatedTarget }) => {

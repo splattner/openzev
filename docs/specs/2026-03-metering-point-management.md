@@ -274,6 +274,12 @@ any reading is counted or deleted:
 | `date_from` | `DateField` | When `delete_all=false` | Inclusive civil-date lower bound (Swiss midnight, via `period_window`) |
 | `date_to` | `DateField` | When `delete_all=false` | Inclusive civil-date upper bound (to the next Swiss midnight); must be on or after `date_from` |
 
+The range picker opens on the selected start or today's Swiss date.
+Its [six shortcuts](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts)
+sit above the calendar at widths up to 500px. A date change never replaces
+the selected endpoints.
+The confirmation and bounded deletion request use the same dates.
+
 An omitted `delete_all` value defaults to false. Missing, malformed, or
 reversed date ranges and invalid boolean values return HTTP 400 with field-keyed
 serializer errors and perform no writes. When `delete_all=true`, dates are
@@ -541,6 +547,21 @@ list failures offer retry. Failed list or scope refreshes keep cached content,
 filters and dialogs mounted with a warning. Participant meter lists use the
 selected membership's ID and name; health checks cover all accessible meters.
 
+The assignment dialog lists only non-anonymized participants in the
+selected community. A paused lookup shows an offline notice. Failed
+lookups offer retry and retain cached options. An empty result links to
+Participants. An offline submit keeps the draft open without queuing a
+write. Save errors stay in the dialog.
+
+When a proposed period overlaps an editable open-ended assignment, the
+warning offers to edit it. The discard guard protects a dirty draft. The
+dialog checks the cached assignment's ID, update timestamp and anonymization
+status before switching and again on submit. A stale version keeps the
+draft open. Switching focuses the end date without saving. During a save
+the dialog disables editing and dismissal. Edits PATCH only changed fields.
+The response updates the community assignment cache before refetching so
+the next assignment can start the day after the saved end date.
+
 Write controls and mutation dispatch require management access and an active
 community; admins may write to disabled communities. Account, community or
 effective write-access changes reset create/edit, assignment and deletion
@@ -567,10 +588,9 @@ The data-quality-status endpoint (see `SPEC-2026-metering-import-quality`)
 resolves current participant assignment to display participant names alongside
 gap detection results.
 
-The metering-point health indicators query today minus 30 days through
-yesterday (`getMeteringPointHealthWindow`): today's readings only arrive with
-the next import, so a window ending today would flag every meter with a
-one-day gap.
+The metering-point health indicators query the 30 complete Swiss days
+ending yesterday (`getMeteringPointHealthWindow`). Today's readings arrive with
+the next import, so ending today would flag every meter with a one-day gap.
 Management views wait for a selected community and send its `zev_id`;
 participant views leave scoping to the endpoint.
 
@@ -640,6 +660,13 @@ Archived memberships retain that history but cannot be exported individually.
 
 ### 8.8 Search and empty lists
 
+The participant list follows the [management list rules](2026-04-frontend-management-page-design.md#41-shared-components).
+**Retry** appears in the open form. Refresh updates untouched fields and
+rechecks submitted errors. If a later page returns 404, the client restarts
+pagination once with the same `zev_id`. Confirmed deletions and anonymisations immediately remove
+the cached row. A missing or archived row closes its editor and account-link
+dialog. The latter also closes when its admin scope ends.
+
 `createSearch` matches every term as a substring of one scoped record, in any
 order across fields. `normalizeSearch` folds case and accents, trims and
 collapses whitespace. An empty normalized query applies no search filter.
@@ -667,7 +694,9 @@ meter filters. `NoMatches` provides the reset when no rows match. Reset and
 recovery return focus to search.
 
 Empty inventories omit search and reserve creation guidance and actions for
-writers. The empty participant list links to metering points. Unfiltered
+writers. The empty participant list links to metering points. Both the empty
+list and participant toolbar offer [CSV import](2026-03-community-and-access.md#821-participant-csv-import)
+to writers in an enabled community. Unfiltered
 meter lists keep empty building headers. Without groups, writers can create
 a meter, add a building or open Participants. A filtered bookmark with no
 meters offers only **Clear filters** and focuses the main content on reset.

@@ -3,6 +3,8 @@
 Open **Tariff components** to manage individual tariffs or **Price progression**
 to see their combined prices over time.
 
+![Tariffs page](screenshots/07-tariffs.png)
+
 Select a column heading to sort within each category. **Price** uses the lowest
 listed CHF rate across bands, with unavailable prices last. **Unit** sorts by kWh,
 month or year. **Applies** can show several schedules and does not sort.
@@ -25,8 +27,6 @@ Each tariff has:
   - **Grid** — energy imported from the external grid
   - **Feed-in** — credit for production fed back
 
-![Tariffs page](screenshots/07-tariffs.png)
-
 The list is grouped by what applies when, with one row per tariff. The first
 group, with no heading of its own, shows each tariff's version in force today;
 **Upcoming** shows tariffs that have nothing in force yet but a version that starts later (for
@@ -38,7 +38,7 @@ version, its row says so under the validity — *From 01.01.2027: 0.315 per kWh
 figure per band, in the order of the prices), *Prices and schedule change from
 01.01.2027* when the bands themselves change — and clicking that line opens the
 later version. **Ended tariffs** opens by itself when you follow a link to the past
-version of a tariff that has ended. The headings carry no counts.
+version of a tariff that has ended.
 
 Where the community adds upstream VAT on invoices, a plain note beside the
 actions explains that the displayed prices are net.
@@ -88,15 +88,17 @@ On a narrow screen (a phone, or a small window) the pane takes the whole area
 and the list is hidden until you close it with **X** or the browser's **Back**
 button.
 
-The list waits for the selected community to load. If loading fails, use **Retry**;
-a failed community refresh keeps the loaded scope and your open draft available.
+The list waits for the selected community to load. If loading fails, use **Retry**.
+If a refresh fails while editing, select **Retry** in the warning. Your draft
+stays open. If a save succeeds but the list can’t refresh, select **Retry**
+before editing an existing tariff.
 
 ## Comparing tariff dates for a billing period
 
 On **Tariff components**, scroll below the list to **Validity by billing
-period**. The chart starts with the current billing period. Use the arrows
-to change periods or pick a recent one from the menu. The list above stays
-unchanged.
+period**. The chart follows the current Swiss billing period until you
+choose one. Use the arrows to change periods or pick a recent one from
+the menu. The list above stays unchanged.
 
 Each tariff has its own bar, so you can spot a missing levy even when
 another levy still applies. Stripes and a **Gap** label mark dates between
@@ -209,9 +211,8 @@ Netznutzung Basis (Grundpreis)     CHF 7.00/month
 Netznutzung Basis (Arbeitspreis)   CHF 0.284/kWh
 ```
 
-Those suffixes are your operator's own words, and they appear on invoice lines,
-so a participant comparing an invoice against the published tariff sheet sees
-matching vocabulary.
+During import, openZEV adds “Grundpreis” or “Arbeitspreis” to the tariff name.
+These suffixes also appear on invoice lines.
 
 ### Choosing how a fee is billed
 
@@ -282,6 +283,8 @@ tariff linked to that price source instead of to fixed bands; openZEV fetches
 it on a schedule and bills each reading at whatever the series says for that
 moment, negative prices included.
 
+![A dynamic tariff's detail pane with its source facts](screenshots/07d-tariff-dynamic-source.png)
+
 - The import preview marks a dynamic row with a **Dynamic** badge and shows
   the URL it will fetch from, instead of a list of prices — there is nothing
   to list yet.
@@ -315,15 +318,13 @@ line there.
 Invoice generation stops for a period that needs a missing price, so fetch the
 prices again or wait for them to fill in. Dates in the future are not reported,
 as prices may not be published yet. Change the date range above the chart to look
-further back; **Fetched interval prices** opens the statistics and the interval
-table, twelve rows at a time. Use the arrows below the table or enter a page
-number and press **Go** to jump to a later interval.
+further back. If the period contains prices, **Fetched interval prices** opens
+the statistics and the interval table, twelve rows at a time. Use the arrows
+below the table or enter a page number and press **Go** to jump to a later interval.
 The chart tooltip displays interval prices at five decimals, for example
 `CHF 0.08450/kWh`.
 Administrators can follow **Manage source in platform admin** to its operational
 row; managers create and reuse sources in the tariff form.
-
-![A dynamic tariff's detail pane with its source facts](screenshots/07d-tariff-dynamic-source.png)
 
 ### Reading a dynamic tariff's price
 
@@ -414,8 +415,10 @@ guaranteed minimum.
 
 ### Feed-in with a statutory premium
 
-> **Preview.** Premium pricing will be available once openZEV can import
-> BFE’s 15-minute market prices and the settlement has been verified.
+> **Preview.** Billing with BFE quarter-hour prices remains disabled pending
+> the official import and settlement checks. Restored prices cannot unlock
+> billing or draft approval. Reference averages and forecasts cannot replace
+> the quarter-hour prices.
 
 Use the agreed tariff if the grid operator and producer have set a rate.
 The 2027 statutory fallback uses the market price at export. Existing
@@ -435,6 +438,8 @@ The premium is the statutory minimum minus the quarterly reference price,
 with a lower limit of zero. Keep any agreed supplements separate from the
 statutory minimum.
 
+![Example solar feed-in tariff with a BFE market price, quarterly solar reference and statutory minimum](screenshots/07h-tariff-feed-in-premium.png)
+
 1. In **New Tariff**, choose **By energy (kWh)** and set **Energy type** to
    **Feed-in**. Choose **Market price plus statutory premium** above the source
    picker.
@@ -450,8 +455,6 @@ statutory minimum.
 5. Set the dates and confirm the agreement before each save, including
    edits, copies and new versions. Changing the minimum or a source clears
    the checkbox.
-
-![Example solar feed-in tariff with a BFE market price, quarterly solar reference and statutory minimum](screenshots/07h-tariff-feed-in-premium.png)
 
 **Calculating the minimum.** Check each recognised installation separately
 before applying a common rate. openZEV saves only the minimum, to five
@@ -551,11 +554,9 @@ stays available under **Technical details**.
   retained for an invoice. The original remains stored. Check the operator's
   publication and affected invoices before correcting or cancelling invoices;
   retries cannot reconcile conflicting billing evidence.
-  On a **BFE reference price** source this also stops *newly published*
-  quarters from arriving, because every fetch re-reads the whole federal
-  history and the conflict fails the run as a whole. Resolve the revised
-  quarter — cancel or correct the affected invoice, then clear the source's
-  prices — rather than waiting for the next scheduled refresh.
+  A failed **BFE reference price** refresh can still store other quarters.
+  Check coverage and review the disputed price with the affected invoices.
+  openZEV protects the original prices while an invoice retains them.
 - **PriceIntervalConflict:** a replacement is overlapping or incomplete.
   Backfill the complete unbilled range. A complete replacement can change
   interval resolution atomically while preserving billed historical intervals.
@@ -832,6 +833,8 @@ attributable to a participant's consumption or meters.
 **Split key.** When you pick one of the two shared billing modes, a **Split
 key** selector appears with two options:
 
+![Split key selector on a shared fee tariff](screenshots/07c-tariff-split-key.png)
+
 | Split key | Divides the amount by |
 | --- | --- |
 | **Equally between participants** (default) | Headcount — everybody pays the same share |
@@ -844,8 +847,6 @@ example, billing the caretaker contract by floor area rather than per head.
 
 With every participant left at the default weight of `1`, both keys produce
 exactly the same amounts.
-
-![Split key selector on a shared fee tariff](screenshots/07c-tariff-split-key.png)
 
 > **Switching the key changes what people pay.** The selector only appears for
 > the two shared modes, and the change is recorded in the audit log along with
@@ -971,6 +972,8 @@ At the top of the pane, **Schedule price change**, **Rename** and **Duplicate**
 act on the whole tariff. Under them, each version in force or scheduled has its
 own card, the one in force first:
 
+![A tariff's current version and the scheduled change](screenshots/07e-tariff-scheduled-change.png)
+
 - The card opens with its status — **Current** or **Upcoming** — and its
   validity window, so you can't mistake a future version for the current rate,
   and has its own pencil button (**Edit**). Hover or focus it to see the action
@@ -986,13 +989,13 @@ own card, the one in force first:
 - Next to each band price, a scheduled card shows how that price moves against
   the version it replaces (*−0.005 (−1.7 %)*); a fixed fee shows its amount.
 
-![A tariff's current version and the scheduled change](screenshots/07e-tariff-scheduled-change.png)
-
 **History** is folded away under the cards.
 Open it for the price chart and the list of past versions with their window and
 price; click one to show its card underneath. A tariff
 without ended versions has no history. Switching versions in the pane does not
 change the version shown in the list.
+
+![Tariff version history and price chart](screenshots/07b-tariff-versions.png)
 
 Use the pencil to edit or the trash icon to delete. Hover over an icon or
 tab to it to see the version dates or band name. Press **F2** to hide the
@@ -1009,8 +1012,6 @@ In forced colours an outline marks the selected tariff beside the pane.
 
 While editing, **Escape** closes an open calendar first, then cancels the edit.
 If you made changes, you can keep editing or discard them.
-
-![Tariff version history and price chart](screenshots/07b-tariff-versions.png)
 
 ### Price History
 
@@ -1279,10 +1280,10 @@ for the invoice run, a repair, a one-time fee — is not a tariff. Record it as 
 (**Billing → Invoices**, pick the period) and openZEV puts it on the right
 invoices as its own line, under **Other charges**.
 
+![The Charges section under a period's invoices, with the note that an approved invoice freezes it](screenshots/08j-period-charges.png)
+
 Because the charge lives apart from the invoice, it **survives regeneration**:
 regenerate a draft as often as you like and the line comes back.
-
-![The Charges section under a period's invoices, with the note that an approved invoice freezes it](screenshots/08j-period-charges.png)
 
 ### Adding a charge
 

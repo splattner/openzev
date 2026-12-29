@@ -24,7 +24,8 @@ from inbox.models import DeliveredDocument, DocumentKind
 from inbox.producers import deliver_credit_document, deliver_invoice_document
 from inbox.services import deliver
 from invoices.models import (
-    ContractIssue, Credit, CreditApplication, EmailLog, InvoiceAccessToken, InvoiceItem, InvoiceStatus, Payment,
+    BankTransaction, ContractIssue, Credit, CreditApplication, EmailLog, InvoiceAccessToken, InvoiceItem,
+    InvoiceStatus, Payment,
 )
 from invoices.pdf_origin import rendered_pdf_name
 from invoices.test_helpers import make_invoice, make_participant, make_zev
@@ -401,6 +402,30 @@ class ParticipantDataTests(TestCase):
         self.assertFalse(job.result_file)
         self.assertEqual(job.error_code, "overlap")
 
+    def _final_half_hour(self, minute):
+        point = MeteringPoint.objects.create(zev=self.zev, meter_id="half-hour")
+        MeteringPointAssignment.objects.create(
+            metering_point=point, participant=self.member, valid_from=date(2026, 1, 1), valid_to=date(2026, 1, 5),
+        )
+        MeterReading.objects.create(
+            metering_point=point, timestamp=datetime(2026, 1, 5, 22, minute, tzinfo=tz.utc),
+            energy_kwh=2, resolution="30min",
+        )
+
+    def test_half_hour_ending_at_assignment_boundary_is_exported(self):
+        self._final_half_hour(30)
+        rows = list(csv.DictReader(io.StringIO(self.archive()["readings.csv"].decode())))
+        self.assertEqual([row["resolution"] for row in rows], ["30min"])
+
+    def test_half_hour_straddling_assignment_boundary_is_withheld(self):
+        self._final_half_hour(45)
+        job = self.queue()
+        with self.assertRaises(ExportNotPossibleError):
+            execute_export_job(str(job.pk))
+        job.refresh_from_db()
+        self.assertEqual(job.error_code, "invalid_reading")
+        self.assertFalse(job.result_file)
+
     def test_invalid_daily_timestamp_explains_why_the_job_stopped(self):
         point = MeteringPoint.objects.create(zev=self.zev, meter_id="meter")
         MeteringPointAssignment.objects.create(
@@ -582,6 +607,48 @@ class ParticipantDataTests(TestCase):
     def test_a_pasted_token_of_any_kind_is_recognised(self):
         for namespace in (KEY_NAMESPACE, TOKEN_NAMESPACE, PUSH_TOKEN_NAMESPACE, PRICE_FEED_NAMESPACE):
             self.assertRegex(f"see {namespace}_prefix_example", _CREDENTIAL)
+
+    def test_bank_payments_are_included_and_other_payers_are_not_named(self):
+        self.member.party.title = "dr"
+        self.member.party.save(update_fields=["title"])
+        invoice = make_invoice(self.zev, self.member)
+        other_invoice = make_invoice(self.zev, self.other)
+        today = date(2026, 3, 1)
+
+        def pay(key, payer, text, source=invoice):
+            row = BankTransaction.objects.create(
+                zev=self.zev, dedupe_key=key, amount="5.00", currency="CHF", booked_on=today, status="booked",
+                debtor_name=payer, remittance=text,
+            )
+            Payment.objects.create(invoice=source, amount_chf="5.00", paid_on=today, bank_transaction=row)
+            return str(row.pk)
+
+        own = pay("a", f"{self.member.last_name.upper()} {self.member.first_name}", "Strom Januar")
+        # Each of these contains the participant's name, but somebody else can have paid.
+        others = [
+            pay("b", f"{self.member.full_name} Immobilien AG", "private"),
+            pay("c", f"{self.member.full_name} und Private Person", "private"),
+            pay("d", "", "private"),
+            pay("g", self.member.full_name, "private 210000000003139471430009017"),
+            pay("h", self.member.full_name, "private"),
+            pay("f", f"{self.member.full_name} {self.member.last_name}", "private"),
+        ]
+        self.zev.bank_payment_references.create(dedupe_key="h", reference="another-participant")
+        pay("e", "Private Person", "private", source=other_invoice)
+        BankTransaction.objects.filter(pk=others[0]).update(reference="another-participant")
+
+        files = self.archive()
+
+        payments = {row["id"]: row for row in json.loads(files["bank_payments.json"])}
+        self.assertEqual(set(payments), {own, *others})
+        self.assertEqual(payments[own]["remittance"], "Strom Januar")
+        self.assertIsNone(payments[others[0]]["reference"])
+        self.assertEqual({(payments[pk]["debtor_name"], payments[pk]["remittance"]) for pk in others}, {(None, None)})
+        everything = b"".join(files.values()).lower()
+        for word in (b"immobilien", b"private", b"210000000003139471430009017", b"another-participant"):
+            self.assertNotIn(word, everything)
+        redactions = json.loads(files["manifest.json"])["redactions"]
+        self.assertEqual({row["reason"] for row in redactions}, {"possible_third_party"})
 
     def test_withheld_field_is_visible_even_without_file_omissions(self):
         self.member.notes = "Vertrag: https://cloud.example/x"

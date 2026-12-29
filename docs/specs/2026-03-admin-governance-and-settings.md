@@ -144,7 +144,7 @@ The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_po
 | `invoice_counter` | PositiveIntegerField | `1` | Next invoice sequence value; read-only via API |
 | `contract_counter` | PositiveIntegerField | `1` | Next participation-contract sequence value; read-only via API |
 | `invoice_language` | CharField(2) | `de` | Choices: `de`, `fr`, `it`, `en` (from `InvoiceLanguage` TextChoices). Used for PDF + contract translation lookups. |
-| `payment_term_days` | PositiveIntegerField | `30` | Days after invoice generation (issue date) until payment is due. Validators: min 1, max 365. The engine uses it to set `Invoice.due_date` at generation. |
+| `payment_term_days` | PositiveIntegerField | `30` | Days from the invoice date until payment is due. Validators: min 1, max 365. See the invoice lifecycle spec §3.1. |
 | `scor_enabled` | BooleanField | true for new ZEVs | Generate SCOR references on new invoices using an ordinary CH/LI account. Migration `zev.0051` sets this to false for existing ZEVs. QR-IBANs always use QRR. |
 | `qr_creditor_number` | CharField(6) | blank | Optional six ASCII digits including leading zeros, supplied by the bank for QRR. |
 | `bank_iban` | CharField(34) | blank | For QR-Rechnung generation; model and API validation normalize whitespace/case and validate the ISO 13616 MOD-97 checksum |
@@ -495,7 +495,7 @@ platform-wide scope.
   including in-memory databases), Celery (workers responding, Valkey/Redis
   default-queue depth shown even at zero and hidden when unknown,
   exception-class-only `detail` on broker errors), MFA
-  (whether its encryption key is configured), Backups (latest successful backup,
+  (whether its encryption key is configured and well-formed), Backups (latest successful backup,
   staleness, and whether creation is blocked by a missing required key or a
   rejected key), Energy data (feature and source health), and Email (backend
   mode label). The Backups card shows the
@@ -940,7 +940,7 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
 
 - AdminSystemSettingsPage: tab selector switches between regional settings, feature flags, OAuth providers, and VAT rates. Regional format selector renders all 4 options per format type, preview updates live, and save mutation calls `updateAppSettings`.
 - `frontend/tests/analytics-privacy-section.test.ts` (11 tests): platform default as placeholder and the floor as `min`, a stored value, save payload, clearing sends `null`, six out-of-range inputs refused client-side without a request, disabled until the admin settings load. The card sits under the Security tab below the two-factor policy.
-- `frontend/tests/mfa-policy-section.test.ts` (4 tests): disabled controls before loading, initial fetch-error recovery (including `false` and `0`), preserved local edits and the Save payload after a failed refresh, and a polite missing-key warning with disabled controls.
+- `frontend/tests/mfa-policy-section.test.ts` (5 cases): disabled controls before loading, initial fetch-error recovery (including `false` and `0`), preserved local edits and the Save payload after a failed refresh, and a polite missing-key or malformed-key warning with disabled controls.
 - `frontend/tests/app-settings-provider.test.ts` covers four cases including late admin saves after a session change, initial fetch failure and recovery, retained policy after a failed refresh and in-place retry.
 - VatSettingsSection (VAT tab): the dialog validates percentage 0–100, converts
   to a fraction, and retains the draft on save errors. Edit pre-fills the rate.
@@ -949,15 +949,16 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
   It also covers the two-factor status skeleton and recovery action.
 - `templates-hub.test.ts` covers the two-row hub, all PDF/email template keys, category switching, and fallbacks. `field-reference.test.ts` covers token parsing, whitespace/filter normalization, syntax-aware occurrence counting, and caret insertion; `zev-email-template-fields.test.ts` checks keyboard focusability, example rendering, catalog loading/error states, insertion into the last-focused subject, and the pending per-field inheritance cue. `admin-email-template-source.test.ts` and `admin-pdf-template-source.test.ts` cover dirty refetches, definitive mutation responses after failed refreshes, reset confirmation, single failure reporting, and preservation of server validation messages. `admin-pdf-template-source.test.ts` also verifies that delayed error bodies from older previews cannot overwrite a newer successful or failed render. `zev-email-template-fields.test.ts` also covers clearing and retyping inherited subject/body text without losing focus; `zev-settings-tabs.test.ts` covers returning to the inherited preview after Discard or Save. `email-template-parity.test.ts` checks frontend/backend email-key parity, tabs, and that every backend email/PDF catalog description key has an English translation; `locale-parity.test.ts` covers structural parity across all four locales. The hub tests mock the editor pages; real PDF preview rendering remains outside the unit tests.
 - `frontend/tests/admin-dashboard-page.test.ts` covers status order and counts, shares including cancellations, zero totals, unknown deliveries, both links and cached counts with retry after a failed 30-second poll.
-- `accounts/test_system_health.py` (18 tests, 21 cases): 401 unauthenticated,
+- `accounts/test_system_health.py` (18 tests, 22 cases): 401 unauthenticated,
   403 for owner/participant, response shape for all probes, the `mfa` probe
-  (unconfigured by default, configured key), unknown-broker
+  (unconfigured by default, configured key, malformed key), unknown-broker
   degradation (bounded connection retries and credential-safe diagnostics),
   configured queue selection, empty versus unavailable depth, database and
   zero-worker degradation, Kombu publication failure without reconnect
   retries, and supplementary, live and forecast sources.
 - `system-health-backups.test.ts` checks the difference between a displayed
-  zero queue depth and a hidden unknown reading.
+  zero queue depth and a hidden unknown reading, and the two-factor card for a
+  set, missing and malformed key.
 - `accounts/test_system_health_latency.py` (1 test, 3 cases): with real Kombu
   pidbox nodes on the in-memory transport, the Celery ping returns once every
   bound worker answered and waits out the timeout for a bound worker that does

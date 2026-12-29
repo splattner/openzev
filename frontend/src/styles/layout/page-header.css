@@ -65,7 +65,7 @@
 .page-header .eyebrow-note {
   flex-shrink: 0;
   max-inline-size: 50%;
-  color: var(--text-muted);
+  color: var(--text-body);
 }
 
 .community-switch {

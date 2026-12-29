@@ -4,16 +4,15 @@ Estimate the costs and savings of a proposed vZEV and see how they split
 between producers and consumers. You can start without meter readings.
 The calculator leaves your ZEV unchanged.
 
+![Feasibility calculator with inputs and results](screenshots/18-feasibility-calculator.png)
+
 ## Who can use it and how to open it
 
 - Available in the sidebar to **admins**, **managers** and **viewers**.
-- Open **Feasibility** in the sidebar. It works standalone — you do not need an existing ZEV to use it.
+- Open **Feasibility** in the sidebar. You can enter a scenario without loading an existing ZEV.
 - It is **off by default**. If the sidebar has no entry, an admin turns it on
   under **Platform → Settings → Functions**
   (`feasibility_calculator_enabled`).
-
-If availability cannot be checked, choose **Retry**. A disabled message means
-the calculator is turned off on this instance.
 
 ## What it compares against (the baseline)
 
@@ -24,18 +23,14 @@ compare your vZEV with that baseline.
 
 ## Entering your scenario
 
-On wide screens, inputs sit to the left of the results. On narrow screens,
-results follow the inputs. The three input sections are described below, and
-results update live as you type.
-
 ### System & energy
-
-A toggle at the top switches between **Aggregate** and **Participants**.
 
 - **Aggregate** — one total for the whole community:
   - **Annual PV production** — enter kWh directly, or switch to **from kWp** and enter the system size and a specific yield (roughly 850–1050 kWh/kWp/year in Switzerland, depending on orientation and location).
   - **Annual consumption** — the total across all participants.
-- **Participants** — add a named row for each producer, consumer, or prosumer (a member with both) you want to include. The scenario totals use only the named rows, and the results show a breakdown by member.
+- **Participants** — enter zero if a member only produces or only consumes energy. A blank amount in a named row stops the calculation.
+  - Clearing the last name restores the previous community totals and choice of kWh or kWp.
+  - Duplicate names are numbered in entry order. The numbers stay with their rows when you sort the table.
 - **Self-consumption rate** — the share of production consumed on-site at the same time it is produced. This is the single biggest driver of the result; a typical range is 30–70%. Prefill can measure it from real data — see below.
 
 ### Tariffs
@@ -48,7 +43,10 @@ All prices are in CHF/kWh.
 | **Feed-in tariff** | What the grid pays for exported surplus energy |
 | **Internal energy price** | What consumers pay the producer for local energy inside the vZEV |
 
-The internal energy price can be entered as **CHF/kWh** or as a **% of retail** ("local = 60% of Netzstrom"). Switching between the two modes keeps the effective price the same. Within a vZEV, local energy is priced as energy only — there is no separate internal grid fee.
+Enter the internal energy price in **CHF/kWh** or as a **% of retail**.
+With a positive retail price, switching modes preserves the effective price
+apart from rounding. If retail is zero, check the value after switching.
+The vZEV charges no separate grid fee for local energy.
 
 ### Costs & assumptions
 
@@ -56,21 +54,25 @@ The internal energy price can be entered as **CHF/kWh** or as a **% of retail** 
 - **Setup cost** — the one-time metering/admin cost to form the vZEV.
 - **Horizon (years)** and **Discount rate (%)** — used to compute the NPV.
 
-## Prefill from a real ZEV
+## Prefill from a ZEV
 
-Select a ZEV you can view under **Prefill from a real ZEV** and click **Load**. Check these estimates before relying on the results.
+Prefill requires access to a ZEV. Loading it replaces the participant rows in your scenario.
 
-- **Participants** — one row per active member, with production and consumption extrapolated from whatever metering history exists. Members with no readings yet are flagged and get a rough default.
+- **Participants** — the calculator projects annual production and consumption from each active member’s readings. The load message counts members who received default estimates because they had no readings.
 - **Self-consumption rate** — the calculator confirms the rate when it can derive it from readings.
-- **Tariffs** — from the ZEV's currently active tariffs: retail as the full all-in price (energy + grid fees + levies, including percentage-based levies), the feed-in tariff, and the internal price (including local prices configured as a percentage of the grid price).
+- **Tariffs** — retail includes grid fees and levies. Local and feed-in estimates include energy prices based on a percentage of the grid price.
 
-For fixed-share pricing, the internal price is today’s time average when
-the full day is available. Check the date and price before using it as an
-annual estimate. If a price is negative, the calculator hides the previous
-results. Enter a non-negative planning value to continue. This does not
-change your tariff or invoices.
+Dynamic tariffs use the tariff overview’s time-weighted average of priced
+intervals. Fixed-share pricing uses today’s average only if the full day
+is priced. Check whether these prices suit your annual estimate.
 
-Anything it cannot determine keeps the calculator's own default, so you can fill it in yourself.
+If a price or the self-consumption rate is unavailable, the calculator keeps
+your setting. A retained internal price percentage follows the updated retail
+price. If the ZEV supplies an internal price, even zero, the calculator
+switches to CHF/kWh.
+
+For negative prices or prices of 1,000 CHF/kWh or more, the calculator
+hides results until you adjust the planning value or percentage.
 
 ## Reading the results
 
@@ -91,7 +93,8 @@ Splits the annual value between **consumers** (what they save versus buying from
 
 ### Energy flow
 
-A Sankey diagram showing where the energy goes: producers → total local production → self-consumed versus exported, and grid import → consumers. Shown in Participants mode.
+The chart requires at least one named row with production or consumption above zero.
+It shows how much local energy is used or exported and how much is drawn from the grid.
 
 ### Charts
 

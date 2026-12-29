@@ -69,8 +69,10 @@ completion must not select or reopen anything (`useWriteScope`, reference spec Â
 ## 4. Overview
 
 `TariffsPage` renders `TariffOverview` followed by `TariffTimeline` beside
-`TariffDetailPane`. All three use the same `fetchTariffSeries` result, keyed by
-`queryKeys.tariffs.series(selectedZevId || undefined)`.
+`TariffDetailPane`. All three use the same `fetchTariffSeries` result.
+The [management list rules](2026-04-frontend-management-page-design.md#41-shared-components)
+apply. A rename or removal behind **New tariff** leaves the draft open.
+The page reconciles the selection URL once the creation form closes.
 
 - Show the tariffs in force (the first group carries no visible heading, only an accessible one), then **Upcoming**, with **Ended tariffs** (formerly History) collapsed by default,
   keeping the energy / grid fees / levies / metering category order inside each.
@@ -121,8 +123,10 @@ list and its legend. Give each series its own row so one levy cannot hide
 a gap in another.
 
 - Start with the community's whole billing period containing today in Zurich.
-  Use the same date for recent periods. Stepping or selecting a period leaves
-  the list and PDF unchanged. Opening and closing a version preserves the
+  Use the same date for recent periods and current tariff versions.
+  The list, default and menu share the [Swiss date](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts).
+  Keep selected periods fixed. Stepping or
+  selecting a period leaves the list and PDF unchanged. Opening and closing a version preserves the
   period. Reset to the current period when the account, community, write
   access or billing interval changes.
 - Clip version dates (including open ends) and server-reported gaps to the

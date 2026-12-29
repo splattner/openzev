@@ -108,9 +108,10 @@ empty arrays and the CSV header when no records match.
 | `assignments` | Membership assignments to same-ZEV meters with `id`, `metering_point_id`, exact inclusive `valid_from`, nullable `valid_to`, `allocation_mode`, `created_at`, `updated_at`. Preserve every return to the same meter. |
 | `metering_points` | Once per assigned meter with `id`, `meter_id`, `secondary_meter_id`, `meter_type`, `is_active`, `has_behind_meter_generation`. Exclude descriptions and building data. |
 | `readings.csv` | `assignment_id,id,metering_point_id,timestamp,energy_kwh,direction,resolution` from committed readings. No source identifiers or user-controlled text columns. |
-| `invoices` | Same-ZEV membership invoices in all states. Include ID, number, period, status, energy totals, local sales, subtotal, VAT and base, pass-through, embedded tax, rounding and due rounding, total, credit applied and amount due, PDF status, sent, approved, due, creation and update dates, filtered `recipient` and `pdf`. |
+| `invoices` | Same-ZEV membership invoices in all states. Include ID, number, period, status, energy totals, local sales, subtotal, VAT and base, pass-through, embedded tax, rounding and due rounding, total, credit applied and amount due, PDF status, sent, approved, invoice, due, creation and update dates, filtered `recipient` and `pdf`. |
 | `invoice_items` | Scoped invoice lines with `id`, `invoice_id`, `item_type`, `tariff_category`, `description`, `quantity_kwh`, `unit`, `unit_price_chf`, `total_chf`, `sort_order`. |
 | `payments` | Scoped invoice payments with `id`, `invoice_id`, `amount_chf`, `paid_on`, `source`, `created_at`. |
+| `bank_payments` | [Bank payments](2026-12-bank-reconciliation-camt054.md) booked on a scoped invoice or carrying the reference of one, reversed ones included. Fields `id`, `booked_on`, `value_date`, `amount`, `currency`, `is_reversal`, `reference`, `status`, `created_at`, `debtor_name`, `remittance`. Only include a reference belonging to a scoped invoice. The last two fields are null unless the nonempty payer name matches the participant, ignoring case, word order and an optional personal title. Repeated words count. Withhold both fields when a known reference candidate or a reference in the text is outside the membership. |
 | `credits` | Same membership and ZEV. Require any linked source invoice to be in scope. Include ID, number, kind, source invoice ID, amount, rounding, VAT mode, rate, VAT, embedded tax, refund amount and date, PDF status, creation time and `pdf`. |
 | `credit_applications` | Both credit and invoice in scope. Include `id`, `credit_id`, `invoice_id`, `amount_chf`, `released_at`, `created_at`. |
 | `email_logs` | Scoped invoice AND a nonempty recipient matching the current or that invoice's frozen email after trimming and case folding. Include `id`, `invoice_id`, `recipient`, `status`, `sent_at`, `created_at`. |
@@ -123,7 +124,7 @@ its dates with membership validity. Select interval starts from local
 midnight through, exclusively, midnight after the final day in Europe/Zurich.
 Use UTC timestamps in the CSV, retaining both repeated autumn hours. Fail on
 overlap with any other assignment, invalid direction or resolution, a daily
-start outside local midnight, or a 15-minute or hourly interval crossing the
+start outside local midnight, or a 15-minute, 30-minute or hourly interval crossing the
 upper bound. Exclude gaps and raw community-wide readings.
 
 Exclude party notes, actors, logins, tokens, issuer data, audit payloads,
@@ -132,7 +133,14 @@ phone, plus name, as strings up to 254 characters. Legacy contact values
 without a party ID are allowed. Null text matching web links, access routes,
 openZEV keys or credential patterns. Record suppressed fields in `redactions`
 as `{section, id, field, reason}` with `possible_link_or_credential`,
-`invalid_value` or `unverified_recipient`. Never log the original value.
+`invalid_value`, `unverified_recipient` or `possible_third_party`. Never log the
+original value.
+
+Somebody else can pay an invoice. Mark the name and message as
+`possible_third_party` unless the payer matches the participant under the
+name rules above. For example, “Anna Muster und Beat Muster” does not match
+“Anna Muster”. Use the same redaction reason for a reference outside the
+membership when one payment covers several participants’ invoices.
 
 ### Documents
 
@@ -166,7 +174,10 @@ if a refresh shows the membership has been archived. Restore
 the requester’s latest job on open. Prepare explicitly, then poll by job ID
 every 2.5 seconds while pending. Reject mismatched responses and stale
 downloads. Show expiry, separate omission and redaction warnings, localized
-failure advice and a new preparation action after 410. Closing leaves the job
+failure advice and a new preparation action after 410. For failed jobs, link
+`overlap` to `/metering/points` and `invalid_reading` to `/metering/chart`.
+Neither code identifies the affected meter or dates. Access failures offer
+no recovery links. Closing leaves the job
 running. Verify identity and review original documents before handover.
 
 ## 6. Verification

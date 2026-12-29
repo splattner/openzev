@@ -46,7 +46,7 @@ function UploadForm({ onClose, zevId, participants }: Omit<UploadDocumentDialogP
   const [submitted, setSubmitted] = useState(false)
 
   const mutation = useMutation({
-    mutationFn: () => uploadInboxDocument({ zev: zevId, title: title.trim(), file: file as File, audience, participantIds: selected, notify }),
+    mutationFn: uploadInboxDocument,
     onSuccess: (data) => {
       setResult(data)
       void queryClient.invalidateQueries({ queryKey: queryKeys.inbox.all })
@@ -57,13 +57,12 @@ function UploadForm({ onClose, zevId, participants }: Omit<UploadDocumentDialogP
   const titleMissing = !title.trim()
   const fileMissing = !file
   const audienceMissing = audience === 'selected' && selected.length === 0
-  const invalid = titleMissing || fileMissing || problem !== null || audienceMissing
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     setSubmitted(true)
-    if (invalid || mutation.isPending) return
-    mutation.mutate()
+    if (titleMissing || !file || problem || audienceMissing || mutation.isPending) return
+    mutation.mutate({ zev: zevId, title: title.trim(), file, audience, participantIds: selected, notify })
   }
 
   if (result) {

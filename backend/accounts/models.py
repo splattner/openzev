@@ -1,3 +1,4 @@
+import logging
 import re
 import uuid
 from collections.abc import Callable
@@ -9,7 +10,6 @@ from asgiref.sync import sync_to_async
 import pyotp
 from pyotp.utils import strings_equal
 
-from django.conf import settings
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
@@ -19,7 +19,10 @@ from django.utils import timezone
 
 from allocation.validity import active_during, active_on
 from analytics.policy import AGGREGATE_FLOOR
+from config.logging import Event
 from . import mfa_crypto
+
+logger = logging.getLogger(__name__)
 
 
 class UserRole(models.TextChoices):
@@ -354,8 +357,10 @@ class TotpDevice(models.Model):
 
         Returns ``(True, None)`` on success, or ``(False, reason)`` with
         ``reason`` one of ``"invalid_code"`` (no step in the skew window
-        matched) or ``"replayed_code"`` (a step matched, but it was already
-        accepted) — the distinction the login view's audit trail needs.
+        matched), ``"replayed_code"`` (a step matched, but it was already
+        accepted) or one of ``mfa_crypto.KEY_FAILURE_REASONS`` (the secret
+        cannot be read, so the code was not checked) — the distinction the
+        login view's audit trail needs.
 
         Locks this device's row for the check (mirrors the row-locking
         approach taken for invoice status transitions,
@@ -364,7 +369,11 @@ class TotpDevice(models.Model):
         succeed, and a code already accepted once must not be accepted again
         even though it remains within its skew window for a few more seconds.
         """
-        matched_step = self._matching_step(code)
+        try:
+            matched_step = self._matching_step(code)
+        except mfa_crypto.MfaCryptoError as exc:
+            logger.error(Event.TOTP_SECRET_UNREADABLE, extra={"error_code": exc.reason})
+            return False, exc.reason
         if matched_step is None:
             return False, "invalid_code"
         with transaction.atomic():
@@ -558,13 +567,12 @@ class AppSettings(models.Model):
         """Return ``required``, or raise ``ValidationError``.
 
         A policy that cannot be honoured must not be saveable: a requirement
-        with no ``MFA_ENCRYPTION_KEYS`` would demand a TOTP fallback the
+        without usable ``MFA_ENCRYPTION_KEYS`` would demand a TOTP fallback the
         instance cannot provide (ADR 0021).
         """
-        if required and not settings.MFA_ENCRYPTION_KEYS:
-            raise ValidationError(
-                "Two-factor authentication cannot be required: MFA_ENCRYPTION_KEYS is not configured."
-            )
+        if required and (problem := mfa_crypto.key_problem()):
+            cause = "contains a malformed key" if problem == mfa_crypto.MfaKeyInvalid.reason else "is not configured"
+            raise ValidationError(f"Two-factor authentication cannot be required: MFA_ENCRYPTION_KEYS {cause}.")
         return bool(required)
 
     def clean(self):

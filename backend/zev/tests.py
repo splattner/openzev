@@ -1904,9 +1904,19 @@ class SeedDemoInvoiceSettlementTests(TestCase):
 		self.assertEqual(len(paid), 1)
 		# The cancelled one is the highest invoice number — the one issued last.
 		self.assertEqual(cancelled[0].invoice_number, max(invoice.invoice_number for invoice in invoices))
-		# Settled invoices carry a sent date, like really-sent mail would.
+		# Settled invoices carry a sent date, like really-sent mail would, and their payment
+		# term counts from the printed invoice date.
 		for invoice in invoices:
 			self.assertIsNotNone(invoice.sent_at)
+			self.assertEqual(invoice.invoice_date, self.PERIOD_END)
+			self.assertEqual(invoice.due_date, self.PERIOD_END + timedelta(days=self.zev.payment_term_days))
+
+	def test_open_run_is_billed_today(self):
+		draft, approved = self.command._seed_invoices(self.zev, self.PERIOD_START, self.PERIOD_END)
+		self.assertEqual((draft.status, approved.status), (InvoiceStatus.DRAFT, InvoiceStatus.APPROVED))
+		self.assertIsNone(approved.sent_at)
+		self.assertEqual(approved.due_date, approved.invoice_date + timedelta(days=self.zev.payment_term_days))
+		self.assertGreater(approved.due_date, approved.period_end)
 
 	def test_closed_run_survives_a_reseed(self):
 		self.command._seed_invoices(self.zev, self.PERIOD_START, self.PERIOD_END, closed=True)

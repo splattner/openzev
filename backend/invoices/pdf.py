@@ -22,6 +22,7 @@ from config.logging import Event
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
+from django.db.models import Q
 from django.template import Context, Template
 from django.template.loader import render_to_string
 from tariffs.models import TariffCategory
@@ -432,7 +433,9 @@ def _build_template_context(
         "status_display": tr.get("status_values", {}).get(invoice.status, invoice.status),
         "document_marking": _document_marking(invoice, tr),
         "formatted_dates": {
-            "invoice_date": _format_date_value(invoice.created_at, app_settings.date_format_short),
+            "invoice_date": _format_date_value(
+                invoice.invoice_date or invoice.created_at, app_settings.date_format_short,
+            ),
             "period_start": _format_date_value(invoice.period_start, app_settings.date_format_short),
             "period_end": _format_date_value(invoice.period_end, app_settings.date_format_short),
             "due_date": _format_date_value(invoice.due_date, app_settings.date_format_short),
@@ -546,6 +549,19 @@ def delete_stored_pdf(storage, stored_name) -> None:
         logger.exception(Event.PDF_CLEANUP_FAILED)
 
 
+def _pdf_file_matches(name: str | None) -> Q:
+    """A new invoice can have a file name of None in memory and '' in the database."""
+    if name:
+        return Q(pdf_file=name)
+    return Q(pdf_file="") | Q(pdf_file__isnull=True)
+
+
+def pdf_status_guard(invoice) -> Q:
+    """Only change the render status if the invoice and its PDF are still current."""
+    current = Q(pk=invoice.pk, updated_at=invoice.updated_at, status=invoice.status)
+    return current & _pdf_file_matches(invoice.pdf_file.name)
+
+
 def save_invoice_pdf(
     invoice,
     *,
@@ -553,8 +569,8 @@ def save_invoice_pdf(
 ) -> None:
     """Render and attach a PDF without saving the stale invoice instance.
 
-    Publish only while status and party copies still match; other rendered
-    data is outside this guard. Delete rejected output and retry once.
+    Publish only while status, party copies and the previous PDF still
+    match. Delete rejected output and retry once.
     Repeated conflicts raise InvoicePdfSupersededError; deletion raises
     Invoice.DoesNotExist after cleanup.
     """
@@ -564,6 +580,8 @@ def save_invoice_pdf(
 
     storage = invoice.pdf_file.storage
     for _ in range(2):
+        # A slower render may carry a revoked QR.
+        previous_file = invoice.pdf_file.name
         pdf_bytes = generate_pdf(invoice, period_context=period_context)
         filename = rendered_pdf_name(invoice.pk, pdf_bytes)
         # Write the file without saving the (possibly stale) model instance.
@@ -572,7 +590,7 @@ def save_invoice_pdf(
         saved_at = timezone.now()
         try:
             updated = Invoice.objects.filter(
-                pk=invoice.pk, status=invoice.status,
+                _pdf_file_matches(previous_file), pk=invoice.pk, status=invoice.status,
                 issuer=invoice.issuer, recipient=invoice.recipient,
             ).update(
                 pdf_file=stored_name,

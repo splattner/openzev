@@ -29,6 +29,7 @@ type ConfirmOptions = {
 type TariffCrudParams = {
   selectedZevId?: string
   canWrite?: boolean
+  shellRole: string
   tariffs: Tariff[]
   periods: TariffPeriod[]
   bandableTariffs: Tariff[]
@@ -55,6 +56,7 @@ export function resolvePeriodTariffId(bandableTariffs: Tariff[], tariffId?: stri
 export function useTariffCrud({
   selectedZevId,
   canWrite = true,
+  shellRole,
   tariffs,
   periods,
   bandableTariffs,
@@ -68,7 +70,7 @@ export function useTariffCrud({
 }: TariffCrudParams) {
   const { user } = useAuth()
   const { settings } = useAppSettings()
-  const { scope, isCurrent, assertWritable } = useWriteScope({ selectedZevId, canWrite, accountId: user?.id }, t('common.error'))
+  const { scope, isCurrent, assertWritable } = useWriteScope({ selectedZevId, canWrite, accountId: user?.id, scopeKey: shellRole }, t('common.error'))
   const [editingTariffId, setEditingTariffId] = useState<string | null>(null)
   const [editingPeriodId, setEditingPeriodId] = useState<string | null>(null)
   const [periodTariffId, setPeriodTariffId] = useState<string | undefined>(undefined)

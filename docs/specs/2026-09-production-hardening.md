@@ -45,8 +45,11 @@ known development defaults unless `debug: true`.
   exactly as configured, irrespective of debug or proxy count. Set
   `numProxies: 1` behind an ingress that sanitizes forwarded headers;
   local HTTP needs explicit `secureSslRedirect: false` and `hstsSeconds: 0`.
-- **Dev Compose and direct local use:** `NUM_PROXIES=0`; forwarded headers
-  cannot claim HTTPS.
+- **Dev Compose and direct local use:** With `NUM_PROXIES=0`, forwarded headers
+  cannot claim HTTPS. Dev Compose binds PostgreSQL (`5432`) and Valkey (`6379`)
+  to `127.0.0.1`. The backend, worker and Beat use `db:5432` and `valkey:6379`
+  internally. The API (`8001:8000`) and Vite (`5173:5173`) still publish
+  on all host interfaces by default.
 
 Both entrypoints load `/app/gunicorn.conf.py`, which disables Gunicorn's
 independent scheme inference with `secure_scheme_headers = {}`. Django alone
@@ -66,13 +69,32 @@ copy-on-write. Loading the app opens no cache or broker connection and starts
 no thread, and `config/wsgi.py` closes any database connection before the fork
 (`config/test_worker_warmup.py`), so nothing is shared across it.
 
+### HTTP response caching
+
+The outermost Django middleware, `config.http.private_response_cache`, sets
+`Cache-Control: private, no-store` when the first segment of `request.path_info`
+is `api`, `admin` or `media` ([ASVS 5.0.0 §14.3.2](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x23-V14-Data-Protection.md#v143-client-side-data-protection)).
+This covers anonymous requests, link access, redirects, errors and streams
+without reading the body or changing `Vary`, cookies or download metadata.
+
+The middleware replaces the policy because [`must-understand`](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.3)
+can override `no-store`. It removes `Expires`, [`CDN-Cache-Control`](https://www.rfc-editor.org/rfc/rfc9213.html#section-2.2),
+`Surrogate-Control` and `X-Accel-Expires` to prevent conflicting cache instructions.
+
+Fullstack and Compose nginx replace the upstream API `Cache-Control` header
+and apply the policy to proxy errors. All three nginx configurations protect
+the 413 JSON response and token entry pages listed under Logging, even on 404.
+The default Helm ingress routes the API directly to Django. External proxies
+must preserve the header and [bypass caching](../user-guide/01-getting-started.md#4-put-https-in-front-of-it)
+on these routes, including errors they generate.
+
 ### Frontend asset delivery
 
 All three nginx configurations use `docker/nginx-assets.conf`. JS, CSS and
 WOFF2 files matching Vite's eight-character fingerprint convention under
 `/assets/` are public and immutable for one year. Missing assets return 404.
 Only static JS and CSS negotiate gzip, keeping authenticated responses out
-of compression. SPA entry HTML and token routes revalidate with `no-cache`.
+of compression. Ordinary SPA entry HTML revalidates with `no-cache`.
 
 ### API documentation pages
 
@@ -228,6 +250,10 @@ Regression coverage:
   `config.settings_test` accepts it with debug off. Separate tests cover proxy trust.
 - `config/test_transport_behavior.py`: redirects, HSTS, spoofed headers, and
   real Gunicorn parsing into Django middleware, including legacy conflicts.
+- `config/test_http.py` covers cache header precedence, streamed responses,
+  static assets, HTTPS redirects and unresolved routes. Endpoint tests cover
+  session and API key issuance, private JSON, invoice links, PDFs, export
+  downloads, backups and failures.
 - `config/test_api_docs_routes.py` (5 cases): anonymous requests to both
   documentation pages return 404 with the setting off and 200 with it on.
   `/api/schema/` returns 200 in both cases. Settings loaded in fresh processes
@@ -235,8 +261,12 @@ Regression coverage:
 - `config/test_worker_warmup.py`: Gunicorn preloads the app. With debug off and
   an unused PostgreSQL URL, importing `config.wsgi` loads the views and
   the compiled SDAT schemas without leaving a connection open or starting a thread.
-- `config/test_proxy_trust_boundary.py`: Compose publication, proxy headers,
+- `config/test_proxy_trust_boundary.py` checks Compose port publication,
+  internal database, broker and cache URLs in development, proxy headers,
   CORS precedence, and Helm proxy defaults/schema.
+- `testing/test_compose_postgres_volume.py` checks that the four Compose stacks
+  and backend CI pin the same PostgreSQL major. Variants may differ. Renovate
+  groups major upgrades across Compose and CI.
 - `config/test_compose_recovery.py` (4 cases): restart policy of every production
   service, the worker's grace period, and the health checks against Django with
   production transport settings.
@@ -247,13 +277,17 @@ Regression coverage:
 - `scripts/check-helm-render.py`: structured routing/transport assertions,
   independent negative cases, debug/production, map override/removal, and which
   encryption keys each workload receives.
-- `scripts/check-production-images.py`: production backend and Celery on
-  PostgreSQL, debug fullstack and Celery on SQLite, three images as UID/GID 10001,
-  immutable code/config, fresh and migrated media/PDF writes, buffered uploads,
-  redirects/HSTS, and token-safe success/failure logs for canonical and mixed-case
-  token routes. Each nginx variant checks compressed JS and CSS against their
+- `scripts/check-production-images.py` runs the production backend and Celery
+  with the PostgreSQL image from `deploy/docker-compose.yml`. Debug fullstack
+  and its Celery processes use SQLite. The script checks all three images for
+  UID/GID 10001. It also checks immutable code/config, fresh and migrated
+  media/PDF writes, buffered uploads, redirects/HSTS, and token-safe
+  success/failure logs for canonical and mixed-case token routes.
+  Each nginx variant checks compressed JS and CSS against their
   original bytes, entry and asset cache headers, and 404s for missing assets
-  with and without a fingerprint. Proxy checks cover connection refusal and
+  with and without a fingerprint. API responses, token pages and errors,
+  including over-limit uploads, must carry one `Cache-Control: private, no-store`
+  header. Proxy checks cover connection refusal and
   a truncated body after a 200 header. Both Python images start worker and beat as UID/GID
   10001. A smoke-only task retries once and queues OAuth-token cleanup.
   A separate cleanup task checks that request context was cleared.

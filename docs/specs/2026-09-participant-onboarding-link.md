@@ -360,9 +360,15 @@ The emailed `password-reset/confirm` door also retires both kinds of link, with 
 same audit counts, but signs out every session and schedules `password_reset` after
 commit without issuing cookies. Its signed token is fully revalidated under the user lock.
 
-`zev.onboarding.resolve(prefix, secret)` compares the secret first and returns
-`None` for an expired token exactly as for a revoked one (same 404 on consume —
-see the enumeration comment in `invoices/views_public.py`).
+`zev.onboarding.resolve(prefix, secret)` uses the same
+[credential checks as invoice links](2026-09-participant-invoice-access.md#5-api-contracts)
+before lookup and comparison. It then checks expiry and ZEV status.
+The consume endpoint returns 429 at the per-IP limit and 400 for invalid JSON.
+After parsing and throttling, malformed credentials, non-object JSON bodies
+and unknown, revoked or expired links all return 404 with
+`{"detail": "This link is not valid."}`. These failures create no account,
+issue no cookies and leave `last_used_at` unchanged.
+
 `get_or_create_for_participant`
 revokes an expired active token and mints a fresh one (new secret, never an
 extension), so "copy onboarding link" / "resend" always hands out a live link.
@@ -475,7 +481,9 @@ alongside `onboarding_url`, which the Participants page shows under the link
   username/password pair on the Participants page.
 - Admin console email templates: `participant_invitation` tab replaced by
   `participant_onboarding`, with `{link_url}` instead of
-  `{username}`/`{temporary_password}`.
+  `{username}`/`{temporary_password}`. The default uses Italian for an Italian
+  request and English otherwise. A saved global override takes precedence
+  regardless of the sender’s language or the community’s invoice language.
 
 ## 7. Audit
 
@@ -548,6 +556,9 @@ phase 2 — see `2026-03-community-and-access.md` §7.1a).
 
 `zev/test_onboarding.py` covers token creation, reuse, expiry, revocation, public
 consumption, audit source, unlinking and onboarding-status transitions.
+For participant-only sign-in, the audit records the account and ZEV without `via_teams`.
+`OnboardingTokenServiceTests` covers malformed input and stored secrets.
+`OnboardingConsumeViewTests` checks the generic 404 and absence of side effects.
 `OwnLoginLinkTests` checks that independent accounts cannot receive or consume
 participant links, while participant-only accounts can still sign in.
 

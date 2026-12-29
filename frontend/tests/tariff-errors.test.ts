@@ -355,6 +355,20 @@ it.each(['de', 'en', 'fr', 'it'])('shares fetch codes and parameter rules with t
   expect(formatDynamicFetchError(mixed, t)).not.toContain(t('pages.dynamicSources.fetchFailed'))
 })
 
+it.each(['de', 'en', 'fr', 'it'])('distinguishes BFE publication and import problems in %s', language => {
+  const t = translations.getFixedT(language)
+  const issues = [
+    'bfe_publication_pending', 'bfe_publication_overdue', 'bfe_market_import_failed', 'bfe_reference_import_failed',
+    'bfe_market_billing_unavailable',
+  ]
+  const messages = issues.map(issue => t(`pages.dashboard.cockpit.stepDetails.priceIssues.${issue}`))
+  expect(new Set(messages).size).toBe(issues.length)
+  for (const text of messages) {
+    expect(text).not.toContain('pages.dashboard.')
+    expect(text.trim()).not.toBe('')
+  }
+})
+
 it.each(['de', 'en', 'fr', 'it'])('localizes statutory premium and feed-in role codes in %s', language => {
   const t = translations.getFixedT(language)
   for (const [code, field, key] of [

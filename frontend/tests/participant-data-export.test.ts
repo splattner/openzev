@@ -120,6 +120,7 @@ it.each([403, 404])('removes both actions when access or the membership is lost 
     await waitForCondition(() => !!container.textContent?.includes(label('access')), 'permission loss notice')
     expect(button('download')).toBeUndefined()
     expect(button('prepareAgain')).toBeUndefined()
+    expect(container.querySelector('a')).toBeNull()
     expect(save).not.toHaveBeenCalled()
 })
 
@@ -170,14 +171,15 @@ it.each([
 })
 
 it.each([
-    ['overlap', 'overlap'],
-    ['invalid_reading', 'invalidReading'],
-    ['size_limit', 'sizeLimit'],
-    ['unknown', 'failed'],
-])('gives safe recovery advice for %s', async (code, message) => {
+    ['overlap', 'overlap', '/metering/points'],
+    ['invalid_reading', 'invalidReading', '/metering/chart'],
+    ['size_limit', 'sizeLimit', undefined],
+    ['unknown', 'failed', undefined],
+] as const)('gives safe recovery advice for %s', async (code, message, destination) => {
     get.mockResolvedValue({ data: [{ ...queued, status: 'failed', error_code: code, error_message: 'internal' }] })
     await render()
     await waitForCondition(() => !!button('prepareAgain'), 'failed job')
     expect(container.textContent).toContain(label(message))
+    expect(container.querySelector('[role="alert"] a')?.getAttribute('href')).toBe(destination)
     expect(container.textContent).not.toContain('internal')
 })

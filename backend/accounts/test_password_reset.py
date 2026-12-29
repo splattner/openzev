@@ -3,6 +3,7 @@
 Spec: docs/specs/2026-03-community-and-access.md §5.6d.
 """
 
+import json
 import re
 from datetime import timedelta
 from unittest import mock
@@ -49,7 +50,8 @@ class PasswordResetBase(TestCase):
         return password_reset.issue_token(user or self.user)
 
     def confirm(self, token, password=NEW_PASSWORD):
-        return self.client.post(CONFIRM_URL, {"token": token, "new_password": password}, format="json")
+        body = json.dumps({"token": token, "new_password": password})
+        return self.client.post(CONFIRM_URL, body, content_type="application/json")
 
 
 class VerifyEmailRecoveryTests(TransactionTestCase):
@@ -97,6 +99,14 @@ class VerifyEmailRecoveryTests(TransactionTestCase):
 
 
 class PasswordResetRequestTests(PasswordResetBase):
+    def test_italian_email_keeps_the_one_time_link_and_lifetime(self):
+        self.client.defaults["HTTP_ACCEPT_LANGUAGE"] = "it-CH"
+        self.request_reset()
+        message = mail.outbox[0]
+        self.assertIn("60 minuti", message.body)
+        self.assertIn("una sola volta", message.body)
+        self.assertEqual(password_reset.resolve_token(_token_from_mail(message)), self.user)
+
     def test_sends_a_link_to_an_account_with_a_password(self):
         response = self.request_reset()
 
@@ -260,6 +270,14 @@ class PasswordResetConfirmTests(PasswordResetBase):
 
         self.assertEqual(self.confirm(token).status_code, 200)
 
+    def test_a_password_sign_in_cannot_accept_is_refused(self):
+        token = self.issue()
+        for password in ("Str0ng-pass-\x00-xyz", "Str0ng-pass-\ud800-xyz"):
+            response = self.confirm(token, password)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("not allowed", response.data["detail"])
+        self.assertEqual(self.confirm(token).status_code, 200)
+
     def test_a_missing_password_is_refused(self):
         response = self.client.post(CONFIRM_URL, {"token": self.issue()}, format="json")
 
@@ -268,7 +286,7 @@ class PasswordResetConfirmTests(PasswordResetBase):
     def test_garbage_and_foreign_tokens_are_refused(self):
         from . import email_change
 
-        for token in ("", "garbage", email_change.issue_token(self.user, "new@example.com")):
+        for token in ("", "garbage", "\ud800:a:b", email_change.issue_token(self.user, "new@example.com")):
             self.assertEqual(self.confirm(token).status_code, 400)
 
     def test_an_expired_link_is_refused(self):

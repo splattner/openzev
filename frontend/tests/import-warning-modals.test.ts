@@ -9,7 +9,7 @@ import type { VseTariffImportPreview, VseTariffImportResult, ZevArchiveImportRes
 
 const mutations: Array<{ onSuccess: (result: unknown) => void }> = []
 vi.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn(), setQueriesData: vi.fn() }),
   useQuery: () => ({ data: undefined }),
   useMutation: (options: { onSuccess: (result: unknown) => void }) => {
     mutations.push(options)

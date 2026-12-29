@@ -50,6 +50,8 @@ from config.job_alerts import mark_job_failed
 from config.logging import Event
 from zev.locks import lock_billing_inputs, lock_participant_links, lock_zev_key_share
 from zev.models import AllocationMode, Zev, Participant, MeteringPoint, MeteringPointAssignment, VatMode
+from tariffs.dynamic import protocol
+from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.evidence import fetch_sources, record_invoice_evidence
 from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, FeedInPricingMode, SplitKey, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import resolve_band
@@ -68,7 +70,7 @@ from tariffs.pricing import (
     price_at,
     with_input_vat,
 )
-from metering.models import MeterReading, ReadingDirection, ReadingResolution
+from metering.models import READING_DURATIONS, MeterReading, ReadingDirection, ReadingResolution
 from .band_labels import band_description, translations_for as band_translations_for
 from .document_parties import build_issuer, build_recipient
 from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant
@@ -532,6 +534,10 @@ def _load_tariff_series(tariff, load_series):
     return load(tariff.dynamic_source_id), load(tariff.rmp_source_id) if tariff.rmp_source_id else None
 
 
+class MarketBillingUnavailableError(DynamicTariffError):
+    code = protocol.BFE_BILLING_CODE
+
+
 class PremiumReadingResolutionError(DynamicTariffError):
     code = "premium_reading_resolution"
 
@@ -558,6 +564,11 @@ class QuarterlyRmpMissingError(DynamicTariffError):
 
 
 def _validate_dynamic_tariff(tariff):
+    if (
+        not protocol.BFE_MARKET_BILLING_RELEASED
+        and tariff.dynamic_source.api_version == DynamicApiVersion.BFE_MARKET_PRICE
+    ):
+        raise MarketBillingUnavailableError(tariff=tariff, message=protocol.BFE_BILLING_MESSAGE)
     errors = tariff._dynamic_source_errors() | tariff._feed_in_premium_errors()
     if "feed_in_settlement_confirmed" in errors:
         raise PremiumSettlementRequiredError(
@@ -620,12 +631,6 @@ def _dynamic_price_at(tariff, ts, series, rmp_series=None) -> Decimal:
     return price
 
 
-_READING_DURATIONS = {
-    ReadingResolution.FIFTEEN_MIN: timedelta(minutes=15),
-    ReadingResolution.HOURLY: timedelta(hours=1),
-}
-
-
 def _dynamic_price_for_reading(
     tariff: Tariff, ts: datetime, reading_resolution: str, series: DynamicSeries,
     rmp_series: DynamicSeries | None, billing_end: datetime,
@@ -633,7 +638,7 @@ def _dynamic_price_for_reading(
     if tariff.feed_in_pricing_mode == FeedInPricingMode.STATUTORY_PREMIUM:
         return _dynamic_price_at(tariff, ts, series, rmp_series)
 
-    duration = _READING_DURATIONS.get(reading_resolution)
+    duration = READING_DURATIONS.get(reading_resolution)
     if duration is not None:
         end = ts + duration  # UTC instants, including across a DST transition
     elif reading_resolution == ReadingResolution.DAILY:
@@ -1364,10 +1369,10 @@ DESCRIPTION_TRANSLATIONS: dict[str, dict] = {
         "charge_shared": "quota dei costi comuni",
         "yearly_fee_sg": "rata mensile della tariffa annuale",
         "yearly_fee_pl": "rate mensili della tariffa annuale",
-        "mp_yearly_sg": "rata mensile per punto di misurazione",
-        "mp_yearly_pl": "rate mensili per punto di misurazione",
-        "mp_monthly_sg": "mese-punto di misurazione",
-        "mp_monthly_pl": "mesi-punto di misurazione",
+        "mp_yearly_sg": "rata mensile per un punto di misura",
+        "mp_yearly_pl": "rate mensili complessive per i punti di misura",
+        "mp_monthly_sg": "mensilità per un punto di misura",
+        "mp_monthly_pl": "mensilità complessive per i punti di misura",
         "monthly_sg": "mese",
         "monthly_pl": "mesi",
         "shared_monthly_sg": "mese, quota dei costi comuni",
@@ -1764,13 +1769,15 @@ def generate_invoice(
             "community_production": gaps.community_production.count,
         })
 
+    today = timezone.localdate()
     invoice_values = dict(
         zev=zev,
         participant=participant,
         period_start=period_start,
         period_end=period_end,
         status=InvoiceStatus.DRAFT,
-        due_date=timezone.localdate() + timedelta(days=zev.payment_term_days),
+        invoice_date=today,
+        due_date=today + timedelta(days=zev.payment_term_days),
         issuer=generation_context.issuer(zev),
         recipient=build_recipient(participant),
         **priced.totals._asdict(),

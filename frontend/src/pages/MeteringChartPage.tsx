@@ -7,7 +7,8 @@ import { PageSkeleton } from '../components/PageSkeleton'
 import { StatCard } from '../components/StatCard'
 import { ImportsContent } from './ImportsPage'
 import { useTranslation } from 'react-i18next'
-import { Badge } from '../components/Badge'
+import { Link } from 'react-router-dom'
+import { MeteringAlertPreference } from '../features/meteringPoints/MeteringAlertPreference'
 import { MeteringChart } from '../features/meteringPoints/MeteringChart'
 import { fetchZevs, fetchMeteringPoints } from '../lib/api/zev'
 import { fetchChartData, fetchMeteringDataQualityStatus } from '../lib/api/metering'
@@ -46,6 +47,12 @@ const BUCKET_COUNT_LABEL_KEY: Record<'day' | 'hour' | 'month', string> = {
     hour: 'pages.meteringData.stats.hoursShown',
     month: 'pages.meteringData.stats.monthsShown',
 }
+
+const SEVERITY_LABELS = {
+    green: { tone: 'success', label: 'meteringDataQuality.severityGreen', hint: 'meteringDataQuality.severityGreenHint' },
+    yellow: { tone: 'warning', label: 'meteringDataQuality.severityYellow', hint: 'meteringDataQuality.severityYellowHint' },
+    red: { tone: 'danger', label: 'meteringDataQuality.severityRed', hint: 'meteringDataQuality.severityRedHint' },
+} as const
 
 /** Sortable numeric proxy for severity — worst first, so sorting the Status
  * column ascending brings the red rows to the top (#648). */
@@ -178,10 +185,10 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
     const { searchParams, updateParams } = usePageNavigation()
     const { t } = useTranslation()
     const scopeNote = useScopeNote()
-    const { user } = useAuth()
+    const { user, isImpersonating } = useAuth()
     const { settings } = useAppSettings()
     const { selectedZevId, selectedZev, entries, isLoading: scopeLoading, isError: scopeError } = useManagedZev()
-    const { isZevScope: isManagedScope } = useCommunityAccess()
+    const { isZevScope: isManagedScope, canWriteSelectedCommunity } = useCommunityAccess()
     const interval: BillingInterval = (selectedZev?.billing_interval as BillingInterval) ?? 'monthly'
 
     // The aligned floor only guards whole-period prev/next nav; custom ranges
@@ -381,6 +388,10 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
         }
     }, [qualityQuery.data])
 
+    const severityOptions = (['green', 'yellow', 'red'] as const).filter(severity =>
+        severityCounts[severity] > 0 || severityFilter === severity,
+    )
+
     const qualityColumns = useMemo<ColumnDef<(typeof qualityRows)[number], unknown>[]>(() => [
         {
             accessorKey: 'meter_id',
@@ -426,17 +437,24 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
             header: t('meteringDataQuality.status'),
             cell: (ctx) => {
                 const mp = ctx.row.original
+                const issue = (label: string) => canWriteSelectedCommunity
+                    ? <Link
+                        className="table-inline-link"
+                        to={`/metering/points?search=${encodeURIComponent(mp.meter_id)}`}
+                        aria-label={`${label} (${mp.meter_id})`}
+                    >{label}</Link>
+                    : label
                 return (
                     <>
-                        <Badge status={mp.severity} domain="dataQuality">
-                            {t(`meteringDataQuality.severity${mp.severity.charAt(0).toUpperCase() + mp.severity.slice(1)}`)}
-                        </Badge>
+                        {t(SEVERITY_LABELS[mp.severity].label)}
                         {mp.assignment_overlap && (
-                            <div className="metering-dq-warning">{t('meteringDataQuality.assignmentOverlapWarning')}</div>
+                            <div className="metering-dq-warning">
+                                {issue(t(canWriteSelectedCommunity ? 'meteringDataQuality.assignmentOverlapWarning' : 'meteringDataQuality.assignmentOverlapViewer'))}
+                            </div>
                         )}
                         {mp.unassigned_readings > 0 && (
                             <div className="metering-dq-warning">
-                                {t('meteringDataQuality.unassignedWarning', { readings: mp.unassigned_readings, days: mp.unassigned_days })}
+                                {issue(t('meteringDataQuality.unassignedWarning', { readings: mp.unassigned_readings, days: mp.unassigned_days }))}
                             </div>
                         )}
                     </>
@@ -450,7 +468,12 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
             cell: (ctx) => {
                 const mp = ctx.row.original
                 if (mp.gaps.length === 0) {
-                    return <span style={{ color: 'var(--success-600)' }}>{t('meteringDataQuality.noGaps')}</span>
+                    return (
+                        <span className="metering-dq-complete muted">
+                            <span aria-hidden="true">—</span>
+                            <span className="visually-hidden">{t('meteringDataQuality.noGaps')}</span>
+                        </span>
+                    )
                 }
                 const days = meteringGapDays(t, mp.total_days - mp.days_with_data, mp.partial_days)
                 return (
@@ -466,7 +489,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                 )
             },
         },
-    ], [t, gapsContext, handleJumpToChart, setGapsSelection])
+    ], [t, canWriteSelectedCommunity, gapsContext, handleJumpToChart, setGapsSelection])
 
     return (
         <div className="page-stack">
@@ -586,7 +609,6 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                             isManagedScope ? (
                                 <EmptyState
                                     titleKey="pages.meteringData.noMetersTitle"
-                                    descriptionKey="common.noMeteringPoints"
                                     actions={[{ labelKey: 'nav.meteringPoints', to: '/metering/points' }]}
                                 />
                             ) : (
@@ -646,7 +668,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                 {data.length === 0 ? (
                                     <EmptyState
                                         titleKey="pages.meteringData.noReadingsTitle"
-                                        descriptionKey={selectedMpDataRange ? 'pages.meteringData.noReadingsWithRange' : 'pages.meteringData.noReadings'}
+                                        descriptionKey={selectedMpDataRange ? 'pages.meteringData.noReadingsWithRange' : undefined}
                                         descriptionOptions={selectedMpDataRange ? {
                                             from: formatShortDate(selectedMpDataRange.from, settings),
                                             to: formatShortDate(selectedMpDataRange.to, settings),
@@ -705,39 +727,31 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                 {qualityQuery.data.metering_points.length === 0 ? (
                                     <EmptyState
                                         titleKey="meteringDataQuality.noData"
-                                        descriptionKey="meteringDataQuality.noDataDescription"
-                                        actions={[{ labelKey: 'nav.meteringPoints', to: '/metering/points' }]}
+                                        actions={severityFilter === 'all'
+                                            ? [{ labelKey: 'nav.meteringPoints', to: '/metering/points' }]
+                                            : [{ labelKey: 'common.clearFilter', onClick: () => handleSeverityFilterChange('all') }]}
                                     />
                                 ) : (
                                     <>
-                                        {/* Clickable filters (#648): click a card to narrow the table to
-                                            that severity, click the active one again to clear. */}
-                                        <div className="stat-grid">
-                                            <StatCard
-                                                label={t('meteringDataQuality.severityGreen')}
-                                                hint={t('meteringDataQuality.severityGreenHint')}
-                                                value={severityCounts.green}
-                                                tone="success"
-                                                onPress={() => toggleSeverity('green')}
-                                                pressed={severityFilter === 'green'}
-                                            />
-                                            <StatCard
-                                                label={t('meteringDataQuality.severityYellow')}
-                                                hint={t('meteringDataQuality.severityYellowHint')}
-                                                value={severityCounts.yellow}
-                                                tone="warning"
-                                                onPress={() => toggleSeverity('yellow')}
-                                                pressed={severityFilter === 'yellow'}
-                                            />
-                                            <StatCard
-                                                label={t('meteringDataQuality.severityRed')}
-                                                hint={t('meteringDataQuality.severityRedHint')}
-                                                value={severityCounts.red}
-                                                tone="danger"
-                                                onPress={() => toggleSeverity('red')}
-                                                pressed={severityFilter === 'red'}
-                                            />
-                                        </div>
+                                        {/* Keep a bookmarked filter clearable even if no points still match it. */}
+                                        {(severityOptions.length > 1 || severityFilter !== 'all') && (
+                                            <div className="stat-grid">
+                                                {severityOptions.map(severity => {
+                                                    const { label, hint, tone } = SEVERITY_LABELS[severity]
+                                                    return (
+                                                        <StatCard
+                                                            key={severity}
+                                                            label={t(label)}
+                                                            hint={t(hint)}
+                                                            value={severityCounts[severity]}
+                                                            tone={tone}
+                                                            onPress={() => toggleSeverity(severity)}
+                                                            pressed={severityFilter === severity}
+                                                        />
+                                                    )
+                                                })}
+                                            </div>
+                                        )}
 
                                         <div className="table-card">
                                             <DataTable
@@ -752,6 +766,10 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                             </>
                         )}
                         </>
+                        )}
+                        {tab === 'quality' && selectedZev && !selectedZev.disabled_at && !isImpersonating &&
+                            user?.memberships?.some(m => m.zev === selectedZevId && m.access === 'manager') && (
+                            <MeteringAlertPreference key={`${user.id}:${selectedZevId}`} userId={user.id} zev={selectedZevId} />
                         )}
                     </div>
                 </AppTabs.Panel>

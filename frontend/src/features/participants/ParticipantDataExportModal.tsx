@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
 import { Notice } from '../../components/Notice'
@@ -95,14 +96,21 @@ export function ParticipantDataExportModal({ participant, displayName, accountId
         }
     }
 
-    function failureMessage(code: ParticipantDataExportJob['error_code']) {
+    function failureNotice(code: ParticipantDataExportJob['error_code']) {
+        // A failed job identifies the kind of conflict but no specific meter or date.
         switch (code) {
-            case 'overlap': return t('pages.participants.dataExport.overlap')
-            case 'invalid_reading': return t('pages.participants.dataExport.invalidReading')
-            case 'size_limit': return t('pages.participants.dataExport.sizeLimit')
+            case 'overlap':
+                return <Notice tone="error" actions={
+                    <Link className="button button-secondary button-compact" to="/metering/points">{t('nav.meteringPoints')}</Link>
+                }>{t('pages.participants.dataExport.overlap')}</Notice>
+            case 'invalid_reading':
+                return <Notice tone="error" actions={
+                    <Link className="button button-secondary button-compact" to="/metering/chart">{t('nav.metering')}</Link>
+                }>{t('pages.participants.dataExport.invalidReading')}</Notice>
+            case 'size_limit': return <Notice tone="error">{t('pages.participants.dataExport.sizeLimit')}</Notice>
             case 'access_lost':
-            case 'participant_unavailable': return t('pages.participants.dataExport.access')
-            default: return t('pages.participants.dataExport.failed')
+            case 'participant_unavailable': return <Notice tone="error">{t('pages.participants.dataExport.access')}</Notice>
+            default: return <Notice tone="error">{t('pages.participants.dataExport.failed')}</Notice>
         }
     }
 
@@ -138,9 +146,7 @@ export function ParticipantDataExportModal({ participant, displayName, accountId
                         </>
                     ) : expired ? (
                         <Notice tone="warning">{t('pages.participants.dataExport.expired')}</Notice>
-                    ) : job?.status === 'failed' && !failure && (
-                        <Notice tone="error">{failureMessage(job.error_code)}</Notice>
-                    )}
+                    ) : job?.status === 'failed' && !failure && failureNotice(job.error_code)}
                 </>
             )}
             <div className="dialog-actions actions-row-wrap mt-1">

@@ -15,15 +15,17 @@ copyright: openZEV · AGPL-3.0
 
 docs_dir: docs/user-guide
 site_dir: build/site-docs
+exclude_docs: |
+  /de/
+  /it/
 
 theme:
   name: material
+  custom_dir: scripts/site/overrides
   language: en
   logo: assets/logo.svg
   favicon: assets/favicon.svg
-  font:
-    text: Inter
-    code: IBM Plex Mono
+  font: false
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -50,14 +52,25 @@ theme:
     - toc.follow
 
 extra_css:
+  - assets/brand.css
   - assets/docs.css
 
 extra_javascript:
+  - assets/navigation.js
   - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
 
 extra:
-  homepage: https://www.openzev.ch/
   generator: false
+  alternate:
+    - name: English
+      link: /docs/
+      lang: en
+    - name: Deutsch
+      link: /docs/de/
+      lang: de
+    - name: Italiano
+      link: /docs/it/
+      lang: it
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/splattner/openzev

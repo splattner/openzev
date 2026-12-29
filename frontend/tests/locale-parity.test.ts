@@ -71,6 +71,26 @@ describe('locale parity and integrity', () => {
     }
   })
 
+  it.each([en, de, fr, itLocale])('keeps participant and metering point titles consistent with navigation (%#)', locale => {
+    expect(locale.pages.participants.title).toBe(locale.nav.participants)
+    expect(locale.pages.meteringPoints.title).toBe(locale.nav.meteringPoints)
+  })
+
+  it('uses Swiss Italian community and metering terms consistently', () => {
+    expect(itLocale.pages.backups.restore.sections.import_logs).toBe(itLocale.nav.meteringImportsTab)
+    expect(itLocale.pages.feasibility.title).toContain('RCPv')
+    expect(itLocale.pages.dashboard.cockpit.firstRunTitle).toContain('RCP')
+    const { gross } = itLocale.supplementary
+    expect(gross.selfSufficiency).toBe(itLocale.pages.feasibility.results.autarky)
+    expect(gross.selfConsumptionRate).toBe(itLocale.pages.feasibility.chart.selfConsumptionAxis)
+    const { periodTypes, priceHistory } = itLocale.pages.tariffs
+    for (const band of ['flat', 'high', 'low'] as const) {
+      expect(periodTypes[band]).toBe(priceHistory.bands[band])
+    }
+    expect(periodTypes.high).toBe('Tariffa alta (HT)')
+    expect(periodTypes.low).toBe('Tariffa bassa (NT)')
+  })
+
   it('uses Accounts (not Accounts & Participants) for the admin users page', () => {
     expect(en.nav.adminAccounts).toBe('Accounts')
     expect(de.nav.adminAccounts).toBe('Konten')

@@ -15,7 +15,8 @@ from rest_framework.test import APIClient
 
 from accounts.models import User, UserRole
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
-from testing.helpers import authenticate as auth, make_user, create_managed_zev
+from testing.helpers import authenticate as auth, create_managed_zev, invalidate_during_grant_lookup, make_user
+from testing.public_links import malformed_credentials, malformed_link_bodies, wrong_secret
 
 from . import onboarding
 from invoices.models import EmailTemplate
@@ -46,8 +47,22 @@ class OnboardingTokenServiceTests(TestCase):
     def test_resolve_rejects_wrong_secret(self):
         token = onboarding.get_or_create_for_participant(self.participant)
 
-        self.assertIsNone(onboarding.resolve(token.prefix, "wrong-secret"))
+        self.assertIsNone(onboarding.resolve(token.prefix, wrong_secret(token.secret)))
         self.assertIsNotNone(onboarding.resolve(token.prefix, token.secret))
+
+    def test_malformed_credentials_are_rejected_before_lookup(self):
+        token = onboarding.get_or_create_for_participant(self.participant)
+        with self.assertNumQueries(0):
+            for prefix, secret in malformed_credentials(token.prefix, token.secret):
+                with self.subTest(prefix=prefix, secret=secret):
+                    self.assertIsNone(onboarding.resolve(prefix, secret))
+
+    def test_malformed_stored_secret_is_rejected(self):
+        token = onboarding.get_or_create_for_participant(self.participant)
+        secret = token.secret
+        token.secret = "é" * 43
+        token.save(update_fields=["secret"])
+        self.assertIsNone(onboarding.resolve(token.prefix, secret))
 
     def test_resolve_rejects_a_revoked_token(self):
         token = onboarding.get_or_create_for_participant(self.participant)
@@ -112,6 +127,20 @@ class SendOnboardingLinkServiceTests(TestCase):
         participant.refresh_from_db()
         self.assertFalse(participant.user.has_usable_password())
 
+    def test_italian_invitation_preserves_the_reusable_link_and_expiry(self):
+        participant = Participant.objects.create(
+            zev=self.zev, first_name="Ada", last_name="Rossi",
+            email="ada@example.com", valid_from=date(2026, 1, 1),
+        )
+        url, token = send_participant_onboarding_link(participant, self.owner, language="it")
+        message = mail.outbox[-1]
+        self.assertIn(self.zev.name, message.subject)
+        self.assertIn(participant.full_name, message.body)
+        self.assertIn(url, message.body)
+        self.assertIn("riutilizzare", message.body)
+        self.assertIn("il link non è più valido", message.body)
+        self.assertIn(format_expiry_date(token.expires_at), message.body)
+
     def test_custom_template_uses_every_send_time_field(self):
         participant = Participant.objects.create(
             zev=self.zev, first_name="All", last_name="Fields",
@@ -123,7 +152,7 @@ class SendOnboardingLinkServiceTests(TestCase):
             body="{participant_name}|{inviter_name}|{zev_name}|{link_url}|{expiry_date}",
         )
 
-        url, token = send_participant_onboarding_link(participant, self.owner)
+        url, token = send_participant_onboarding_link(participant, self.owner, language="it")
 
         expected = "|".join(
             [
@@ -227,10 +256,25 @@ class OnboardingConsumeViewTests(TestCase):
 
     def test_wrong_secret_is_a_404(self):
         resp = self.client.post(
-            self.CONSUME_URL, {"prefix": self.token.prefix, "s": "not-it"}, format="json",
+            self.CONSUME_URL, {"prefix": self.token.prefix, "s": wrong_secret(self.token.secret)}, format="json",
         )
 
         self.assertEqual(resp.status_code, 404)
+
+    def test_malformed_links_return_404_without_account_or_session(self):
+        for case, body in malformed_link_bodies(self.token.prefix, self.token.secret):
+            with self.subTest(case=case):
+                response = self.client.post(self.CONSUME_URL, body, format="json")
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(response.json(), {"detail": "This link is not valid."})
+                self.assertNotIn("openzev_access", response.cookies)
+                self.assertNotIn("openzev_refresh", response.cookies)
+
+        self.participant.refresh_from_db()
+        self.token.refresh_from_db()
+        self.assertIsNone(self.participant.user_id)
+        self.assertIsNone(self.token.last_used_at)
+        self.assertFalse(AuditEvent.objects.filter(action_type="participant_onboarding.consumed").exists())
 
     def test_revoked_link_is_a_404(self):
         onboarding.revoke(self.token)
@@ -278,8 +322,25 @@ class OnboardingConsumeViewTests(TestCase):
             self.CONSUME_URL, {"prefix": self.token.prefix, "s": self.token.secret}, format="json",
         )
 
-        event = AuditEvent.objects.filter(action_type="participant_onboarding.consumed").latest("created_at")
+        event = AuditEvent.objects.get(action_type="participant_onboarding.consumed")
         self.assertEqual(event.source, AuditEventSource.ONBOARDING_LINK)
+
+    def test_onboarding_is_audited_on_cache_invalidation(self):
+        with invalidate_during_grant_lookup():
+            response = self.client.post(
+                self.CONSUME_URL, {"prefix": self.token.prefix, "s": self.token.secret}, format="json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("openzev_access", response.cookies)
+        self.participant.refresh_from_db()
+        self.assertIsNotNone(self.participant.user_id)
+        event = AuditEvent.objects.get(action_type="participant_onboarding.consumed")
+        self.assertEqual(event.actor_user_id, self.participant.user_id)
+        self.assertEqual(event.zev_id, self.zev.pk)
+        self.assertEqual(event.status, AuditEventStatus.SUCCESS)
+        self.assertEqual(event.source, AuditEventSource.ONBOARDING_LINK)
+        self.assertNotIn("via_teams", event.metadata_json)
 
     def test_stamps_last_login(self):
         self.client.post(self.CONSUME_URL, {"prefix": self.token.prefix, "s": self.token.secret}, format="json")

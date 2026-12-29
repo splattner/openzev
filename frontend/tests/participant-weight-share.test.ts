@@ -129,7 +129,18 @@ describe('Participant rows', () => {
         expect(container.querySelector('.participant-name-button')).toBeNull()
     })
 
-    it('makes each missing detail a fix for a writer, with one focusable control per issue', () => {
+    it('explains the organisation icon only when the visible list includes one', () => {
+        const anna = card('anna', '1')
+        const company = card('company', '1')
+        company.participant.kind = 'organisation'
+        const label = i18n.t('pages.participants.kind.organisation')
+        render([anna, company])
+        expect(container.querySelector('.invoice-progress-legend')?.textContent).toContain(label)
+        render([anna, company], [anna])
+        expect(container.querySelector('.invoice-progress-legend')?.textContent).not.toContain(label)
+    })
+
+    it('offers one named keyboard action per issue for a writer', () => {
         const onStartEdit = vi.fn()
         const anna = { ...card('anna', '1'), issues: ['noEmail' as const, 'noMeteringPoint' as const] }
         render([anna], [anna], { readOnly: false, onStartEdit })
@@ -138,9 +149,9 @@ describe('Participant rows', () => {
         expect(texts[1].getAttribute('href')).toBe('/metering/points')
         act(() => texts[0].click())
         expect(onStartEdit).toHaveBeenCalledWith(anna.participant)
-        const icons = [...container.querySelectorAll<HTMLElement>('.participant-fix--icon')]
-        expect(icons.map((element) => element.tagName)).toEqual(['BUTTON', 'A'])
-        expect(icons.every((element) => element.tabIndex === -1 && element.getAttribute('aria-hidden') === 'true')).toBe(true)
+        expect(texts.every(control => control.getAttribute('aria-label') && control.tabIndex === 0)).toBe(true)
+        expect(container.querySelectorAll('.invoice-row-progress :is(a, button)')).toHaveLength(0)
+        expect(container.querySelectorAll('.invoice-row-progress [data-state="issue"]')).toHaveLength(2)
     })
 
     it('shows a viewer the missing details without any control', () => {

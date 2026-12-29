@@ -35,6 +35,8 @@ Use only the questions relevant to the diff.
   Does invoice action visibility match the backend's role and state checks?
   For UI changes use the [UI checklist](docs/specs/2026-10-ui-patterns-and-component-catalog.md#review-checklist-pr-template-and-the-pr-review-skill).
   Does every changed guide screenshot illustrate a change in this PR?
+  Apart from a new feature's short entry, does each added or edited user guide
+  sentence tell readers something they can't see on the screen? If not, remove it.
 - **Jobs and stored data** — Can a retry duplicate a write or
   [resend mail after an audit failure](backend/inbox/test_document_email.py)?
   Can a migration run on both an empty database and one with several ZEVs?

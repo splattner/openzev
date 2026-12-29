@@ -1,339 +1,276 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-CH">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>openZEV</title>
-<meta name="description" content="Open-source billing for Swiss ZEV and vZEV energy communities. Import meter readings, allocate solar energy and send Swiss QR-bills.">
+<title>Electricity billing for Swiss ZEVs and vZEVs | openZEV</title>
+<meta name="description" content="openZEV is open-source billing software for Swiss ZEVs and vZEVs. Import readings, set tariffs and issue Swiss QR-bills on your own server.">
+<meta name="robots" content="max-image-preview:large">
 <link rel="canonical" href="https://www.openzev.ch/en/">
 <link rel="alternate" hreflang="de" href="https://www.openzev.ch/">
 <link rel="alternate" hreflang="fr" href="https://www.openzev.ch/fr/">
 <link rel="alternate" hreflang="it" href="https://www.openzev.ch/it/">
 <link rel="alternate" hreflang="en" href="https://www.openzev.ch/en/">
 <link rel="alternate" hreflang="x-default" href="https://www.openzev.ch/">
-<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-<meta property="og:title" content="openZEV">
-<meta property="og:description" content="Open-source billing for Swiss ZEV and vZEV energy communities. Import meter readings, allocate solar energy and send Swiss QR-bills.">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="openZEV">
+<meta property="og:title" content="Electricity billing for Swiss ZEVs and vZEVs | openZEV">
+<meta property="og:description" content="openZEV is open-source billing software for Swiss ZEVs and vZEVs. Import readings, set tariffs and issue Swiss QR-bills on your own server.">
 <meta property="og:url" content="https://www.openzev.ch/en/">
-<meta property="og:locale" content="en_GB">
-<meta property="og:image" content="https://www.openzev.ch/assets/site-energy.png">
+<meta property="og:locale" content="en_CH">
+<meta property="og:locale:alternate" content="de_CH">
+<meta property="og:locale:alternate" content="fr_CH">
+<meta property="og:locale:alternate" content="it_CH">
+<meta property="og:image" content="https://www.openzev.ch/assets/preview-en.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="openZEV — Electricity billing for ZEVs and vZEVs">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Electricity billing for Swiss ZEVs and vZEVs | openZEV">
+<meta name="twitter:description" content="openZEV is open-source billing software for Swiss ZEVs and vZEVs. Import readings, set tariffs and issue Swiss QR-bills on your own server.">
+<meta name="twitter:image" content="https://www.openzev.ch/assets/preview-en.png">
+<meta name="twitter:image:alt" content="openZEV — Electricity billing for ZEVs and vZEVs">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "url": "https://www.openzev.ch/en/",
+  "name": "Electricity billing for Swiss ZEVs and vZEVs | openZEV",
+  "inLanguage": "en-CH",
+  "description": "openZEV is open-source billing software for Swiss ZEVs and vZEVs. Import readings, set tariffs and issue Swiss QR-bills on your own server.",
+  "image": "https://www.openzev.ch/assets/screens/en-bills.png",
+  "isPartOf": {
+    "@type": "WebSite",
+    "@id": "https://www.openzev.ch/#website",
+    "name": "openZEV",
+    "url": "https://www.openzev.ch/"
+  },
+  "about": {
+    "@type": "SoftwareSourceCode",
+    "@id": "https://www.openzev.ch/#openzev",
+    "name": "openZEV",
+    "description": "openZEV is an open-source web app for Swiss self-consumption communities. You import meter readings and set tariffs. The app calculates each household’s solar and grid electricity costs and prepares Swiss QR-bills.",
+    "codeRepository": "https://github.com/splattner/openzev",
+    "license": "https://github.com/splattner/openzev/blob/main/LICENCE.md"
+  },
+  "relatedLink": "https://www.openzev.ch/docs/"
+}
+</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="../assets/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/brand.css">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
-
-<header class="hero">
-  <div class="wrap hero-inner">
-    <nav class="topbar">
-      <img src="../assets/logo.svg" alt="openZEV" width="132" height="132">
-      <div class="toplinks">
-        <a href="#features">Features</a>
-        <a href="#screens">Screenshots</a>
-        <a href="#quickstart">Quick start</a>
-        <a href="../docs/" hreflang="en">Docs</a>
-        <a href="https://github.com/splattner/openzev">GitHub</a>
-        <span class="lang" role="group" aria-label="Language">
-          <a href="../" hreflang="de" lang="de">DE</a>
-          <a href="../fr/" hreflang="fr" lang="fr">FR</a>
-          <a href="../it/" hreflang="it" lang="it">IT</a>
-          <a href="../en/" hreflang="en" lang="en" aria-current="page">EN</a>
-        </span>
-      </div>
-    </nav>
-
-    <div class="hero-grid">
-      <div>
-        <p class="eyebrow">Open source · Swiss ZEV &amp; vZEV · <span class="nowrap">self-hosted</span> · AGPL-3.0</p>
-        <h1>From meter readings to <em>Swiss QR-bills</em>.</h1>
-        <p class="hero-lede">Import meter readings, share solar energy among participants for each metering interval, apply your tariffs and send Swiss QR-bills.</p>
-        <div class="cta-row">
-          <a class="btn btn-primary" href="#quickstart">Start in one command</a>
-          <a class="btn btn-ghost" href="https://github.com/splattner/openzev">View source on GitHub</a>
-        </div>
-        <p class="selfhost"><b>Self-hosted.</b> Run openZEV on your own server. No subscription or project account required.</p>
-      </div>
-
-      <div class="flow-card">
-        <p class="eyebrow">Energy balance · demo community · Q3 2026</p>
-        <!-- Sources (left) split into sinks (right); band heights are to scale,
-             and both sides reconcile: 625.8 + 1263.05 = 1888.85 produced,
-             625.8 + 738.9 = 1364.7 consumed. -->
-        <svg viewBox="0 0 470 220" role="img" aria-label="Energy flow for one quarter. Of 1888.85 kWh produced on site, 625.8 kWh is used locally and 1263.05 kWh is exported to the grid. A further 738.9 kWh is imported from the grid, bringing local consumption to 1364.7 kWh and the self-consumption rate to 33.1 percent.">
-          <defs>
-            <linearGradient id="pvLocal" x1="0" x2="1">
-              <stop offset="0" stop-color="#2f7a4d" stop-opacity=".95"/>
-              <stop offset="1" stop-color="#a7d63a" stop-opacity=".85"/>
-            </linearGradient>
-            <linearGradient id="pvExport" x1="0" x2="1">
-              <stop offset="0" stop-color="#2f7a4d" stop-opacity=".6"/>
-              <stop offset="1" stop-color="#62c8ff" stop-opacity=".45"/>
-            </linearGradient>
-            <linearGradient id="gridLocal" x1="0" x2="1">
-              <stop offset="0" stop-color="#62c8ff" stop-opacity=".42"/>
-              <stop offset="1" stop-color="#f6c213" stop-opacity=".5"/>
-            </linearGradient>
-          </defs>
-
-          <!-- flows, drawn under the bars -->
-          <path d="M17 30 L300 30 L300 65.7 L17 65.7 Z" fill="url(#pvLocal)"/>
-          <path d="M17 65.7 C 160 65.7, 160 118, 300 118 L300 190 C 160 190, 160 138, 17 138 Z" fill="url(#pvExport)"/>
-          <path d="M17 166 C 160 166, 160 65.7, 300 65.7 L300 108 C 160 108, 160 208, 17 208 Z" fill="url(#gridLocal)"/>
-
-          <!-- sources -->
-          <rect x="8" y="30" width="9" height="108" rx="3" fill="#2f7a4d"/>
-          <text x="8" y="22" fill="#cfe3d6" font-family="IBM Plex Mono, monospace" font-size="9.5">PV  1888.85 kWh</text>
-          <rect x="8" y="166" width="9" height="42" rx="3" fill="#62c8ff" opacity=".85"/>
-          <text x="8" y="158" fill="#cfe3d6" font-family="IBM Plex Mono, monospace" font-size="9.5">Grid  738.9 kWh</text>
-
-          <!-- sinks -->
-          <rect x="300" y="30" width="9" height="78" rx="3" fill="#a7d63a"/>
-          <text x="316" y="54" fill="#eaf3ed" font-family="Archivo, sans-serif" font-size="14" font-weight="700">625.8 kWh</text>
-          <text x="316" y="69" fill="#a7d63a" font-family="IBM Plex Mono, monospace" font-size="9.5">used locally</text>
-          <text x="316" y="83" fill="#8fa89a" font-family="IBM Plex Mono, monospace" font-size="9">33.1 % self-consumed</text>
-
-          <rect x="300" y="118" width="9" height="72" rx="3" fill="#62c8ff" opacity=".7"/>
-          <text x="316" y="150" fill="#eaf3ed" font-family="Archivo, sans-serif" font-size="14" font-weight="700">1263.05 kWh</text>
-          <text x="316" y="165" fill="#8fa89a" font-family="IBM Plex Mono, monospace" font-size="9.5">exported to grid</text>
-        </svg>
-        <div class="flow-legend">
-          <span><i class="swatch" style="background:#a7d63a"></i>Local consumption</span>
-          <span><i class="swatch" style="background:#62c8ff"></i>Grid exchange</span>
-          <span><i class="swatch" style="background:#2f7a4d"></i>Production</span>
-        </div>
-        <p class="flow-note">In this example, openZEV calculates local solar consumption for each 15-minute interval using <code class="mono">min(production, consumption)</code>.</p>
-      </div>
-    </div>
-
-    <dl class="stat-strip">
-      <div class="stat"><dt>Resolution</dt><dd>15 min, hourly or daily</dd></div>
-      <div class="stat"><dt>Documents</dt><dd>PDF/A-3b + QR-bill</dd></div>
-      <div class="stat"><dt>Languages</dt><dd>DE · FR · IT · EN</dd></div>
-      <div class="stat"><dt>Deploy</dt><dd>Docker or Kubernetes</dd></div>
-    </dl>
-  </div>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <span class="brand"><img src="../assets/favicon.svg" width="40" height="40" alt="">openZEV</span>
+  <nav class="languages" aria-label="Language">
+    <a lang="de" hreflang="de" href="../" aria-label="Deutsch (DE)">DE</a> <a lang="fr" hreflang="fr" href="../fr/" aria-label="Français (FR)">FR</a> <a lang="it" hreflang="it" href="../it/" aria-label="Italiano (IT)">IT</a> <span lang="en" aria-current="page">EN</span>
+  </nav>
+  <nav class="menu" aria-label="Main navigation">
+    <span aria-current="page">Overview</span> <a href="../docs/">Handbook</a> <a href="../docs/01-getting-started/">Installation</a>
+    <a href="https://github.com/splattner/openzev" aria-label="Source on GitHub">GitHub<span aria-hidden="true"> ↗</span></a>
+  </nav>
 </header>
 
-<main>
-
-<section id="features">
-  <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">What it does</p>
-      <h2>Metering, tariffs, billing, documents</h2>
-      <p>openZEV uses the tariffs and meter assignments in effect during the billing period. Each invoice shows how the charges add up.</p>
+<main id="main" class="wrap">
+  <div class="intro">
+    <div>
+      <h1>Electricity billing <span>for ZEVs and vZEVs</span></h1>
+      <p>openZEV is an open-source web app for Swiss self-consumption communities. You import meter readings and set tariffs. The app calculates each household’s solar and grid electricity costs and prepares Swiss QR-bills.</p>
+      <p class="note">You run openZEV on your own server. There’s no hosted billing service at openzev.ch.</p>
+      <p class="actions"><a href="../docs/01-getting-started/#demo-and-local-development" hreflang="en">Run the demo locally<span aria-hidden="true"> →</span></a></p>
     </div>
-
-    <div class="features">
-      <article class="feature wide">
-        <span class="eyebrow">Metering &amp; imports</span>
-        <h3>CSV, Excel and SDAT-CH</h3>
-        <p>Check readings from your meter or grid operator before importing them.</p>
-        <ul>
-          <li>CSV and Excel with configurable column mapping, plus SDAT-CH for utility workflows</li>
-          <li>Preview-based validation with a per-row import protocol</li>
-          <li>Data-quality checks for gaps, duplicates and implausible readings</li>
-          <li>Consumption and production analysis by period or daily profile</li>
-        </ul>
-      </article>
-
-      <article class="feature wide">
-        <span class="eyebrow">Tariffs &amp; billing</span>
-        <h3>Allocation per metering interval</h3>
-        <p>Each interval is priced with the tariff version that was valid at that timestamp. Nothing is averaged over the month.</p>
-        <ul>
-          <li>Versioned tariffs with high/low bands, seasonal periods and validity windows</li>
-          <li>Dynamic price series, including the BFE reference market price</li>
-          <li>Import a grid operator's machine-readable tariff file (Art. 7b StromVV)</li>
-          <li>Per-timestamp local-pool split across every participant</li>
-        </ul>
-      </article>
-
-      <article class="feature">
-        <span class="eyebrow">Documents</span>
-        <h3>Invoices, statements and contracts</h3>
-        <p>Approve and send PDF/A-3b invoices with Swiss QR payment slips, then record payments. Cancelled invoices keep their number. openZEV also keeps issued annual statements and participation contracts.</p>
-      </article>
-
-      <article class="feature">
-        <span class="eyebrow">Community</span>
-        <h3>Access and moving dates</h3>
-        <p>Each community controls who can manage it, view its data or see their own records. Meter assignments have start and end dates. An assignment ending on 15 March includes that day’s readings.</p>
-      </article>
-
-      <article class="feature">
-        <span class="eyebrow">Planning</span>
-        <h3>Estimate costs and savings</h3>
-        <p>Estimate savings, payback time, return on investment and net present value. For an existing ZEV, start with its participants and measured self-consumption.</p>
-      </article>
-
-      <article class="feature wide">
-        <span class="eyebrow">Operations</span>
-        <h3>Built to be run by one person</h3>
-        <ul>
-          <li>Community audit logs for managers and viewers</li>
-          <li>Asynchronous email delivery with per-invoice history and retry</li>
-          <li>API keys for scripts, with optional read-only access and a separate rate limit</li>
-          <li>Export or move a whole community between instances as a versioned archive</li>
-        </ul>
-      </article>
-    </div>
+    <nav class="guide" aria-label="Handbook">
+      <noscript><a href="../docs/" hreflang="en">Handbook →</a></noscript>
+      <form role="search" action="../docs/" method="get">
+        <input type="search" name="q" aria-label="Search the handbook" placeholder="Search the handbook" required>
+        <button type="submit" aria-label="Search" title="Search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        </button>
+      </form>
+      <ul>
+        <li><a href="../docs/02-zev-setup/" hreflang="en">Set up a ZEV</a></li>
+        <li><a href="../docs/05-metering-import/" hreflang="en">Import meter readings</a></li>
+        <li><a href="../docs/07-tariff-configuration/" hreflang="en">Set tariffs</a></li>
+        <li><a href="../docs/09-invoice-management/" hreflang="en">Create invoices</a></li>
+        <li><a href="../docs/13-feasibility-calculator/" hreflang="en">Estimate feasibility</a></li>
+      </ul>
+    </nav>
   </div>
-</section>
 
-<section id="screens">
-  <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">Screenshots</p>
-      <h2>What it looks like</h2>
-      <p>From the demo community that ships with the project, seeded with one command.</p>
-    </div>
+  <figure class="overview" id="screens">
+    <picture>
+      <source media="(max-width: 52rem)" srcset="../assets/screens/en-sent.png" width="898" height="1038">
+      <img src="../assets/screens/en-bills.png" width="2210" height="1898" alt="July to September 2026 billing overview with three drafts, one approved invoice and two sent invoices" fetchpriority="high">
+    </picture>
+    <figcaption>
+      <strong>Which invoices are still open?</strong>
+      <p>In this example, Sonnenhof has sent two invoices. The resident still owes the full amount for the apartment and part of the bill for the charging station.</p>
+      <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Record a payment</a>
+    </figcaption>
+  </figure>
 
-    <div class="shots">
-      <article class="shot">
-        <div class="shot-text">
-          <span class="eyebrow">Overview</span>
-          <h3>Billing periods, oldest first</h3>
-          <p>Each period shows the action it needs, so you start on the work instead of going looking for it. The period that is still collecting data just says so.</p>
-        </div>
-        <figure>
-          <img src="../assets/site-overview.png" alt="openZEV overview screen listing billing periods by status, each with its next action" width="1440" height="900" loading="lazy">
-        </figure>
-      </article>
-
-      <article class="shot">
-        <div class="shot-text">
-          <span class="eyebrow">Energy balance</span>
-          <h3>Where the solar actually went.</h3>
-          <p>Production, consumption, self-consumption and grid exchange for the selected period, with a Sankey diagram tracing every kWh from producer to participant. Filter by participant or change the resolution down to the interval.</p>
-        </div>
-        <figure>
-          <img src="../assets/site-energy.png" alt="Energy balance screen with KPI tiles and a Sankey diagram of energy flow between producer, participants and the grid" width="1440" height="900" loading="lazy">
-        </figure>
-      </article>
-
-      <article class="shot">
-        <div class="shot-text">
-          <span class="eyebrow">Billing</span>
-          <h3>One row per participant</h3>
-          <p>Every invoice for the period with its metering completeness, status, total and PDF state, plus batch actions for the steps you would otherwise repeat once per household.</p>
-        </div>
-        <figure>
-          <img src="../assets/site-invoices.png" alt="Billing screen listing each participant's invoice with status badges, totals and batch actions" width="1440" height="900" loading="lazy">
-        </figure>
-      </article>
-
-      <article class="shot">
-        <div class="shot-text">
-          <span class="eyebrow">Tariffs</span>
-          <h3>Every tariff change is a new version</h3>
-          <p>A tariff is a series of versions, each with its own bands and validity window. An invoice raised last year still prices at last year's rate, and the chart shows when each change took effect.</p>
-        </div>
-        <figure>
-          <img src="../assets/site-tariffs.png" alt="Tariff details with version history, a price chart and peak and off-peak rates" width="1440" height="900" loading="lazy">
-        </figure>
-      </article>
-    </div>
-  </div>
-</section>
-
-<section id="quickstart" class="quickstart">
-  <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">Quick start</p>
-      <h2>Three ways to run openZEV</h2>
-      <p>The demo builds locally. The release Compose file and the Helm chart use prebuilt images.</p>
-    </div>
-
-    <div class="paths">
-      <article class="path">
-        <span class="eyebrow">Try it</span>
-        <h3>Demo community</h3>
-        <p>Try billing with sample participants, meters, tariffs and readings. Use demo data only.</p>
-<pre><span class="c"># clone, then:</span>
-<span class="p">scripts/start-demo-environment.sh</span>
-
-<span class="c"># → http://localhost:8080</span>
-<span class="c"># admin@openzev.local / admin1234</span></pre>
-      </article>
-
-      <article class="path">
-        <span class="eyebrow">Self-host</span>
-        <h3>Docker Compose</h3>
-        <p>Download <code>docker-compose.yml</code> and <code>env.production.example</code> from the same release into an empty directory. <a href="../docs/01-getting-started/#production-with-docker-compose" hreflang="en">Configure the server before starting.</a></p>
-<pre><span class="p">cp env.production.example .env</span>
-<span class="c"># Fill in .env first</span>
-<span class="p">docker compose up -d</span>
-
-<span class="c"># UI  127.0.0.1:8080/</span>
-<span class="c"># API 127.0.0.1:8080/api/v1/</span></pre>
-      </article>
-
-      <article class="path">
-        <span class="eyebrow">Kubernetes</span>
-        <h3>Kubernetes, via Helm</h3>
-        <p>Helm deploys the frontend, API, worker and Beat with shared media storage and optional Ingress. Supply PostgreSQL and Valkey. <a href="../docs/01-getting-started/#production-on-kubernetes-helm" hreflang="en">Prepare the secrets and values-prod.yaml before installing.</a></p>
-<pre><span class="p">helm repo add openzev \
-  https://splattner.github.io/openzev</span>
-<span class="p">helm repo update</span>
-<span class="p">helm install openzev \
-  openzev/openzev \
-  -n openzev --create-namespace \
-  -f values-prod.yaml</span></pre>
-      </article>
-    </div>
-
-    <div class="after">
-      <span><b>Images</b> ghcr.io/splattner/openzev-{backend,frontend,fullstack}</span>
-      <span><b>Signed</b> release manifests and SBOM attestations</span>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">Under it</p>
-      <h2>The stack</h2>
-    </div>
-
-    <dl class="stack-row">
-      <div class="stack-item"><dt>Backend</dt><dd>Django, Django REST Framework, SimpleJWT</dd></div>
-      <div class="stack-item"><dt>Frontend</dt><dd>React, TypeScript, Vite, React Query, i18next</dd></div>
-      <div class="stack-item"><dt>Async</dt><dd>Celery worker and beat on Valkey</dd></div>
-      <div class="stack-item"><dt>Data</dt><dd>PostgreSQL for production; SQLite for development and tests</dd></div>
-      <div class="stack-item"><dt>API</dt><dd>REST with an OpenAPI schema</dd></div>
-      <div class="stack-item"><dt>Deploy</dt><dd>Docker Compose, or Helm on Kubernetes</dd></div>
-      <div class="stack-item">
-        <dt>Licence</dt>
-        <dd>
-          <a href="https://github.com/splattner/openzev/blob/main/LICENCE.md">AGPL-3.0</a> —
-          run it, change it, host it. If you offer a modified version to others over a network, they get the source too.
-        </dd>
+  <section id="features">
+    <div class="section-intro">
+      <h2>The first billing period</h2>
+      <div>
+        <p>A self-consumption community (ZEV) needs meter readings for solar production and each household’s consumption. In a virtual ZEV (vZEV), the grid operator supplies readings for each metering point. openZEV doesn’t read billing meters directly.</p>
+        <p class="note"></p>
       </div>
-    </dl>
-
-    <div class="note">
-      <h3>Before you send your first invoice</h3>
-      <p>I built openZEV to run my own ZEV and share it as is, without warranty. You’re responsible for checking imports, tariffs and invoices before sending them to participants.</p>
-      <p>I use AI to help write the code, specifications, architecture decisions and user guide. The project gives me a way to learn and experiment while running a real ZEV.</p>
     </div>
-  </div>
-</section>
 
+    <ol class="steps" role="list">
+      <li>
+        <div>
+          <h3>Record move-in and move-out dates</h3>
+          <p>You specify which household uses each metering point and when. If an assignment ends on 31 March, the outgoing household pays for that day. The new household pays from 1 April.</p>
+          <p>The QR payment slip requires an IBAN and the full addresses of the issuer and the recipient.</p>
+          <div class="links">
+            <a href="../docs/03-participant-management/#adding-a-participant" hreflang="en">Add participants</a>
+            <a href="../docs/04-metering-points/#assignment-validity-periods" hreflang="en">Assign metering points</a>
+            <a href="../docs/02-zev-setup/#payment-recipient" hreflang="en">Set up payment details</a>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>Import and check meter readings</h3>
+          <p>Preview CSV and Excel (.xlsx) files before confirming the import. openZEV imports valid SDAT-CH files (E66) as soon as you upload them. For regular deliveries, you can set up an SDAT inbox over FTPES or SFTP.</p>
+          <p>Production and consumption readings need the same interval, for example 15 minutes. openZEV flags gaps for each metering point. It doesn’t estimate missing readings.</p>
+          <div class="links">
+            <a href="../docs/05-metering-import/#file-format" hreflang="en">CSV and Excel formats</a>
+            <a href="../docs/05-metering-import/#sdat-ch-format" hreflang="en">Import SDAT-CH files</a>
+            <a href="../docs/05-metering-import/#sdat-inbox" hreflang="en">Check SDAT deliveries</a>
+            <a href="../docs/06-metering-analysis/#data-quality-view" hreflang="en">Find missing readings</a>
+          </div>
+        </div>
+      </li>
+      <li class="illustrated">
+        <div>
+          <h3>Calculate each household’s share</h3>
+          <p>Set separate prices for solar and grid electricity. In each metering interval, openZEV allocates the available solar electricity in proportion to each household’s consumption. The grid tariff applies to the rest.</p>
+          <p>Suppose the community uses 4 kWh and produces 3 kWh in 15 minutes. A household using 2 kWh accounts for half the demand. It receives 1.5 kWh of solar electricity and draws the remaining 0.5 kWh from the grid.</p>
+          <div class="links">
+            <a href="../docs/08-billing-allocation-explained/" hreflang="en">Follow the calculation</a>
+            <a href="../docs/07-tariff-configuration/#importing-tariffs-from-your-grid-operator" hreflang="en">Import grid-operator tariffs</a>
+            <a href="../docs/07-tariff-configuration/#dynamic-tariffs" hreflang="en">Dynamic tariffs</a>
+            <a href="../docs/07-tariff-configuration/#tariff-versions" hreflang="en">Schedule a tariff change</a>
+          </div>
+        </div>
+        <figure class="flow">
+          <picture>
+            <source media="(width <= 43rem), (52rem < width <= 75rem)" srcset="../assets/screens/en-balance.png" width="706" height="616">
+            <img src="../assets/screens/en-flow.png" width="1650" height="816" alt="Sonnenhof generated 4,954.9 kWh of solar electricity, used 1,929.3 kWh on site and exported 3,025.6 kWh. It drew another 2,188.9 kWh from the grid." loading="lazy">
+          </picture>
+          <figcaption>From July to September 2026, the Sonnenhof demo community used 38.9% of the solar electricity it generated. The rest went to the grid.</figcaption>
+        </figure>
+      </li>
+      <li class="illustrated">
+        <div>
+          <h3>Approve and send invoices</h3>
+          <p>Review the drafts and recalculate them if you correct readings or tariffs. Once you approve an invoice, you can generate the PDF and download it. If you send it by email, openZEV generates the PDF for you.</p>
+          <p>Record payments by hand or upload a camt.054 file from your bank. openZEV matches payments by reference, including partial payments. You review overpayments and possible duplicates.</p>
+          <div class="links">
+            <a href="../docs/09-invoice-management/#reviewing-invoices" hreflang="en">Check draft invoices</a>
+            <a href="../docs/09-invoice-management/#generating-and-managing-pdfs" hreflang="en">Generate a PDF</a>
+            <a href="../docs/09-invoice-management/#sending-invoices-by-email" hreflang="en">Send by email</a>
+            <a href="../docs/09-invoice-management/#importing-payments-from-the-bank" hreflang="en">Import camt.054 payments</a>
+          </div>
+        </div>
+        <figure class="invoice">
+          <a href="../assets/examples/en-invoice.pdf" type="application/pdf" aria-labelledby="invoice-open" aria-describedby="invoice-detail">
+            <img id="invoice-detail" src="../assets/screens/en-invoice.png" width="1588" height="2246" alt="First page of invoice OZV-00028 showing CHF 10.73 for 59.62 kWh of solar electricity." loading="lazy">
+            <span class="detail-label" id="invoice-open">Open the sample invoice (PDF, 3 pages)</span>
+          </a>
+          <figcaption>The CHF 255.89 charging bill shows each charge on page 1, a sample payment slip on page 2 and a daily usage profile with a year-on-year comparison on page 3.</figcaption>
+        </figure>
+      </li>
+    </ol>
+  </section>
+
+  <section class="section-intro participants">
+    <h2>What participants can see</h2>
+    <div>
+      <p>Participants can sign in to check their own readings and download the invoices and annual statements you’ve sent them. They can’t see other households’ invoices.</p>
+      <div class="links">
+        <a href="../docs/03-participant-management/#participant-account-access" hreflang="en">Invite participants</a>
+        <a href="../docs/09-invoice-management/#participant-view-my-documents" hreflang="en">Find your documents</a>
+        <a href="../docs/09-invoice-management/#delivered-documents" hreflang="en">Issue annual statements</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="scope" class="scope">
+    <h2>Scope and limits</h2>
+    <div class="scope-grid">
+      <div>
+        <h3>Billing</h3>
+        <ul>
+          <li>Manage several communities with separate roles, invoice issuers and representatives for each.</li>
+          <li>Split common-area costs, account for generation behind the meter and apply Swiss VAT where applicable.</li>
+          <li>Import grid tariffs published under Art. 7b (VSE/AES), set seasonal or dynamic rates and use the federal reference market price for electricity fed into the grid.</li>
+          <li>Review late meter corrections, issue credit notes or reverse an invoice in full.</li>
+          <li>Generate Swiss QR-bills in PDF/A-3b format (QRR or SCOR), participation contracts and tax summaries for producers.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Hosting and access</h3>
+        <ul>
+          <li>Interface in German, French, Italian and English.</li>
+          <li>Schedule encrypted backups locally or on S3 and move a whole community to another server.</li>
+          <li>Track changes in the audit log. Sign-in options include passkeys and two-factor authentication.</li>
+        </ul>
+        <div class="links">
+          <a href="../docs/18-backups/" hreflang="en">Backups</a>
+          <a href="../docs/17-zev-transfer/" hreflang="en">ZEV transfer archive</a>
+          <a href="../docs/16-api-keys/" hreflang="en">API keys</a>
+          <a href="../docs/19-ai-assistants/" hreflang="en">AI assistants (MCP)</a>
+        </div>
+        <h3>What openZEV doesn’t do</h3>
+        <ul>
+          <li>openZEV doesn’t collect money or fetch bank files via EBICS.</li>
+          <li>Billing for local electricity communities (LEG) isn’t available yet.</li>
+          <li>Demand charges, such as a fee per kW of peak demand, aren’t supported.</li>
+        </ul>
+        <div class="links">
+          <a href="https://github.com/splattner/openzev/blob/main/docs/ROADMAP.md">Roadmap</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="quickstart" class="install">
+    <div>
+      <h2>Install openZEV</h2>
+      <p>openZEV is free software under AGPL-3.0. For public access you need a domain and HTTPS. To send email you also need an SMTP account.</p>
+    </div>
+    <div>
+      <dl>
+        <dt><a href="../docs/01-getting-started/#demo-and-local-development" hreflang="en">Local demo</a></dt>
+        <dd>The demo script in the source repository uses Docker Compose to create a community with sample data. Its passwords are public, so it’s for test data only.</dd>
+        <dt><a href="../docs/01-getting-started/#production-with-docker-compose" hreflang="en">Docker Compose</a></dt>
+        <dd>The Compose file and configuration template from the same release run openZEV, PostgreSQL and Valkey on one server.</dd>
+        <dt><a href="../docs/01-getting-started/#production-on-kubernetes-helm" hreflang="en">Kubernetes (Helm)</a></dt>
+        <dd>The Helm chart requires a Kubernetes cluster with access to PostgreSQL and either Valkey or Redis.</dd>
+      </dl>
+      <a href="../docs/01-getting-started/#creating-the-first-admin-account" hreflang="en">Create the first admin account</a>
+    </div>
+  </section>
 </main>
 
-<footer>
-  <div class="wrap foot">
-    <div class="foot-links">
-      <a href="https://github.com/splattner/openzev">Source</a>
-      <a href="../docs/" hreflang="en">User guide</a>
-      <a href="https://github.com/splattner/openzev/tree/main/charts/openzev">Helm chart</a>
-      <a href="https://github.com/splattner/openzev/releases">Releases</a>
-      <a href="https://github.com/splattner/openzev/blob/main/docs/ROADMAP.md">Roadmap</a>
-      <a href="https://github.com/splattner/openzev/issues">Issues</a>
-      <a href="https://github.com/splattner/openzev/blob/main/LICENCE.md">Licence</a>
-    </div>
-    <p class="foot-meta">Free software under the GNU Affero General Public License v3, for Swiss (v)ZEV energy communities under the Energy Ordinance. Not affiliated with any utility or federal office.</p>
+<footer class="wrap">
+  <div class="footer-note">
+    <p>Built by a Swiss ZEV owner for their own community, developed with AI assistance.</p>
+    <p>openZEV comes without warranty.</p>
+  </div>
+  <div class="links">
+    <a href="https://github.com/splattner/openzev/releases">Releases</a>
+    <a href="https://github.com/splattner/openzev/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/splattner/openzev/issues">Report a bug</a>
+    <a href="https://github.com/splattner/openzev/blob/main/LICENCE.md">Licence AGPL-3.0</a>
   </div>
 </footer>
 

@@ -31,6 +31,15 @@ docker compose -f docker-compose.dev.yml exec backend python manage.py seed_demo
 - Backend API: <http://localhost:8001/api/v1/>, with Swagger UI at `/api/docs/` and ReDoc at `/api/redoc/`
 - Demo admin: `admin@openzev.local` / `admin1234`. The other demo accounts and what the seed creates are listed in the [Getting Started guide](docs/user-guide/01-getting-started.md#demo-accounts).
 
+Dev Compose binds PostgreSQL (`127.0.0.1:5432`) and Valkey (`127.0.0.1:6379`)
+to IPv4 loopback. Rerun the `up` command above to update an existing stack.
+From another machine, forward the ports over SSH, replacing `dev-host` with
+the development host's SSH address.
+
+```bash
+ssh -N -L 127.0.0.1:5432:127.0.0.1:5432 -L 127.0.0.1:6379:127.0.0.1:6379 dev-host
+```
+
 To run the production-like stack (built frontend behind nginx, with demo data)
 use `scripts/start-demo-environment.sh` instead.
 
@@ -100,7 +109,7 @@ python -m pytest -q          # -n 0 runs serially, -m "not slow" skips slow PDF 
 ```
 
 CI also runs the tests on PostgreSQL. To do the same locally, prefix the command
-with `DATABASE_URL=postgres://openzev:openzev@localhost:5432/openzev` (the dev
+with `DATABASE_URL=postgres://openzev:openzev@127.0.0.1:5432/openzev` (the dev
 stack's database).
 
 Parallel tests build a migrated template when the first worker needs a database.
@@ -164,23 +173,75 @@ Link any spec or ADR you touched in the pull request, using the template in
 
 ## Documentation
 
-When a change alters what a user sees or does, update the matching chapter in
-`docs/user-guide/` in the same PR. Preview it with:
+Update the matching chapter in `docs/user-guide/` and its German (`de/`) and
+Italian (`it/`) editions in the same PR when a change makes the guide wrong or
+users need to know something the screen doesn't tell them: prerequisites,
+consequences, limits, reasons or the order of steps across pages. Don't describe
+what a label, hint or message already says. Many UI changes need no guide text.
+Shorten or remove text that the UI has made redundant.
+
+A new feature — not a minor option or button — still needs a short entry (a
+sentence or two): what it does, who it's for and when to use it. Name it in the
+words people would search for.
+
+Finish the English text before translating it. German uses "Sie" and Swiss
+spelling (no "ß"); Italian uses the formal imperative ("Selezioni", "Apra").
+
+Preview the guide with:
 
 ```bash
 pip install -r scripts/site/requirements-docs.txt
-mkdocs serve            # mkdocs build --strict must pass; CI checks it
+mkdocs serve                    # English
+mkdocs serve -f mkdocs.de.yml   # German
+mkdocs serve -f mkdocs.it.yml   # Italian
 ```
+
+`mkdocs build --strict` must pass for all three configurations; CI checks it.
 
 The README collage is composed by `scripts/readme-collage.py`. Its docstring
 lists the captures it needs.
 
-The public landing page in `docs/site/` is generated: edit
-`scripts/site/template.html` and `scripts/site/lang/*.json`, run
-`python scripts/site/build.py`, and commit the output.
+The public landing pages in `docs/site/` use `scripts/site/template.html`
+and plain text in `scripts/site/lang/*.json`. Run `python scripts/site/build.py`
+and commit the four pages, robots file and sitemap. Publishing adds the handbook
+and its own sitemap under `/docs/`. The strict MkDocs builds check the generated
+pages’ handbook links against the rendered chapters and heading IDs. Regenerate
+the landing pages before checking a changed link.
 
-The page self-hosts the Latin subsets of [Archivo v25, Inter v21 and IBM Plex Mono v23](https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap)
-with their OFL licences. Check glyph coverage when adding a language.
+The overview and handbook share the masthead in `scripts/site/site_header.py`
+and styles in `docs/site/assets/brand.css`. The MkDocs hook includes those
+styles and local fonts in each edition. The home search form passes `q` to
+Material’s search in the relevant handbook. When changing the theme or
+upgrading Material, try a query from the overview and switch editions
+on a chapter. The French overview links to the English handbook.
+
+The pages self-host the Latin subsets of [Inter v21](https://fonts.google.com/specimen/Inter)
+and [Newsreader v26](https://fonts.google.com/specimen/Newsreader) with their OFL
+licences. After changing the headline, fonts or wordmark, rebuild the pages,
+then run `python scripts/site/social.py` to capture the four 1200 × 630 link
+previews. Only this capture needs `pip install playwright` and
+`python -m playwright install chromium`.
+
+The root favicon serves browsers opening a screenshot directly. After changing
+the SVG, regenerate it with
+`rsvg-convert docs/site/assets/favicon.svg | magick png:- -define icon:auto-resize=64,48,32,16 docs/site/favicon.ico`.
+
+The product screenshots in `docs/site/assets/screens/` show the Sonnenhof
+demo community with localised meter and tariff names. Use a billing period
+without pending corrections. Pair the invoice list with the phone view
+filtered to sent invoices, and the energy flow chart with the phone balance.
+Capture the app at double pixel density. Check that the dates, figures and
+captions match what visitors can see in each language and at both sizes.
+
+The invoice previews link to three-page examples in `docs/site/assets/examples/`.
+Generate them from the same seeded charging station invoice using the app’s
+PDF renderer in an isolated demo. Use localised line items and a sample label,
+mask the IBAN on both parts of the slip and replace the QR payload with a
+plain-text warning in the invoice language before rendering. Keep participant
+access links off. Check the page count, totals and charts, and scan each QR
+code to confirm it contains only the warning. Render page one of each final
+PDF at 1588 pixels wide for the matching preview.
+
 ### User-guide screenshots
 
 Regenerate only images that would otherwise show outdated UI. Skip captures

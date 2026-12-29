@@ -4,8 +4,9 @@ import {
   convertedInternalPriceForMode,
   defaultFeasibilityFormValues,
   feasibilityFormSchema,
-  hasNegativePrice,
   mapFormValuesToPayload,
+  participantResultRows,
+  priceRangeError,
   resolveAnnualProductionKwh,
   resolveInternalEnergyPriceChf,
   resolveParticipantTotals,
@@ -14,6 +15,50 @@ import {
 import type { FeasibilityPrefill } from '../src/types/api'
 
 describe('feasibility form mapping', () => {
+  it('keeps same-name results distinct in the table and chart without changing submitted names', () => {
+    const rows = [{ name: 'Ben' }, { name: 'Anna' }, { name: 'Ben' }]
+    const results = participantResultRows(rows)
+    expect(results.map(row => row.name)).toEqual(['Ben (1)', 'Anna', 'Ben (2)'])
+    expect(new Set(results.map(row => row.rowId)).size).toBe(3)
+    expect(rows[0].name).toBe('Ben')
+  })
+
+  it('reserves literal participant names before assigning suffixes in response order', () => {
+    const rows = ['Flat', 'Flat  (1)', 'Flat', 'Flat (3)', ' Flat '].map(name => ({ name }))
+    expect(participantResultRows(rows).map(row => row.name)).toEqual([
+      'Flat (2)', 'Flat (1)', 'Flat (4)', 'Flat (3)', 'Flat (5)',
+    ])
+  })
+
+  it('validates only the energy inputs used in the payload, including the unnamed-row fallback', () => {
+    const values: FeasibilityFormValues = { ...defaultFeasibilityFormValues, annual_production_kwh: '' }
+    expect(feasibilityFormSchema.safeParse(values).success).toBe(false)
+    expect(feasibilityFormSchema.safeParse({ ...values, annual_production_mode: 'from_kwp' }).success).toBe(true)
+    const row = { name: 'A', annual_production_kwh: '300', annual_consumption_kwh: '200' }
+    const byPerson = { ...values, energy_input_mode: 'participants', participants: [row] }
+    expect(feasibilityFormSchema.safeParse(byPerson).success).toBe(true)
+    expect(feasibilityFormSchema.safeParse({ ...byPerson, participants: [{ ...row, name: ' ' }] }).success).toBe(false)
+    const invalidRow = { ...row, annual_consumption_kwh: '-1' }
+    expect(feasibilityFormSchema.safeParse({ ...byPerson, participants: [invalidRow] }).success).toBe(false)
+    expect(feasibilityFormSchema.safeParse({ ...defaultFeasibilityFormValues, participants: [invalidRow] }).success).toBe(true)
+  })
+
+  it.each([
+    ['annual_consumption_kwh', '8000.12345'],
+    ['annual_opex_chf', '300.123'],
+    ['capex_chf', '1e-3'],
+    ['retail_price_chf_per_kwh', '0.123456'],
+    ['feed_in_price_chf_per_kwh', '0.100000'],
+  ])('rejects excess precision for %s before submitting', (field, value) => {
+    expect(feasibilityFormSchema.safeParse({ ...defaultFeasibilityFormValues, [field]: value }).success).toBe(false)
+  })
+
+  it('keeps a blank internal price distinct from zero when switching units', () => {
+    const blank = { ...defaultFeasibilityFormValues, internal_energy_price_chf_per_kwh: '' }
+    expect(convertedInternalPriceForMode(blank, 'percentage_of_retail')?.value).toBe('')
+    expect(convertedInternalPriceForMode({ ...blank, internal_energy_price_chf_per_kwh: '0' }, 'percentage_of_retail')?.value).toBe('0')
+  })
+
   it('maps default form values into a payload matching the backend defaults', () => {
     const payload = mapFormValuesToPayload(defaultFeasibilityFormValues)
 
@@ -139,9 +184,7 @@ describe('feasibility form mapping', () => {
     }
 
     it('sums the named rows into the aggregate totals, dropping unnamed rows', () => {
-      const totals = resolveParticipantTotals(participantValues)
-      expect(totals.production).toBe(10000)
-      expect(totals.consumption).toBe(5000)
+      expect(resolveParticipantTotals(participantValues)).toEqual({ production: 10000, consumption: 5000 })
     })
 
     it('sends the aggregate totals and only the named rows in the payload', () => {
@@ -175,11 +218,13 @@ describe('feasibility form mapping', () => {
     })
 
     it('falls back to the aggregate fields when no rows are named yet', () => {
-      const payload = mapFormValuesToPayload({
+      const values: FeasibilityFormValues = {
         ...defaultFeasibilityFormValues,
         energy_input_mode: 'participants',
         participants: [{ name: '', annual_production_kwh: '999', annual_consumption_kwh: '999' }],
-      })
+      }
+      expect(resolveParticipantTotals(values)).toBeNull()
+      const payload = mapFormValuesToPayload(values)
       expect(payload.annual_production_kwh).toBe(
         resolveAnnualProductionKwh(defaultFeasibilityFormValues).toFixed(4),
       )
@@ -209,10 +254,10 @@ describe('feasibility form mapping', () => {
       const values = applyPrefillToFormValues(
         { ...prefill, internal_energy_price_chf_per_kwh: '-0.10000' }, defaultFeasibilityFormValues,
       )
-      expect(hasNegativePrice(values)).toBe(true)
+      expect(priceRangeError(values)).toBe('negativePrice')
       expect(feasibilityFormSchema.safeParse(values).success).toBe(false)
       const zero = { ...values, internal_energy_price_chf_per_kwh: '0.00000' }
-      expect(hasNegativePrice(zero)).toBe(false)
+      expect(priceRangeError(zero)).toBeNull()
       expect(feasibilityFormSchema.safeParse(zero).success).toBe(true)
       expect(mapFormValuesToPayload(zero).internal_energy_price_chf_per_kwh).toBe('0.00000')
     })
@@ -234,12 +279,44 @@ describe('feasibility form mapping', () => {
       expect(result.feed_in_price_chf_per_kwh).toBe(defaultFeasibilityFormValues.feed_in_price_chf_per_kwh)
     })
 
-    it('resets internal energy price mode to absolute so the prefilled CHF value is used as-is', () => {
-      const result = applyPrefillToFormValues(prefill, {
+    it.each([
+      [null, '0.16000'],
+      ['0.40000', '0.20000'],
+    ])('keeps the active percentage with retail %s', (retail, expected) => {
+      const result = applyPrefillToFormValues(
+        { ...prefill, retail_price_chf_per_kwh: retail, internal_energy_price_chf_per_kwh: null },
+        {
+          ...defaultFeasibilityFormValues,
+          internal_energy_price_mode: 'percentage_of_retail',
+          internal_energy_price_pct_of_retail: '50',
+        },
+      )
+      expect(result.internal_energy_price_mode).toBe('percentage_of_retail')
+      expect(mapFormValuesToPayload(result).internal_energy_price_chf_per_kwh).toBe(expected)
+    })
+
+    it('blocks a retained percentage that puts the internal price over the API limit', () => {
+      const result = applyPrefillToFormValues(
+        { ...prefill, retail_price_chf_per_kwh: '900.00000', internal_energy_price_chf_per_kwh: null },
+        {
+          ...defaultFeasibilityFormValues,
+          internal_energy_price_mode: 'percentage_of_retail',
+          internal_energy_price_pct_of_retail: '125',
+        },
+      )
+      expect(priceRangeError(result)).toBe('priceTooHigh')
+      expect(feasibilityFormSchema.safeParse(result).success).toBe(false)
+      const corrected = { ...result, internal_energy_price_pct_of_retail: '100' }
+      expect(feasibilityFormSchema.safeParse(corrected).success).toBe(true)
+    })
+
+    it.each(['0.18000', '0.00000'])('uses a supplied internal price of %s as an absolute amount', (price) => {
+      const result = applyPrefillToFormValues({ ...prefill, internal_energy_price_chf_per_kwh: price }, {
         ...defaultFeasibilityFormValues,
         internal_energy_price_mode: 'percentage_of_retail',
       })
       expect(result.internal_energy_price_mode).toBe('absolute')
+      expect(mapFormValuesToPayload(result).internal_energy_price_chf_per_kwh).toBe(price)
     })
 
     it('applies the measured self-consumption rate as a percentage', () => {

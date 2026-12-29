@@ -5,6 +5,7 @@ from config.client_ip import client_ip
 from config.log_context import LogContext, correlation_key, current_context
 from config.logging import log_access
 from config.workload_metrics import record_response
+from zev.access import audit_access_scope
 
 from .constants import REQUEST_ID_PATTERN
 
@@ -30,7 +31,8 @@ class AuditRequestContextMiddleware:
         token = current_context.set(context)
         start = monotonic()
         try:
-            response = self.get_response(request)
+            with audit_access_scope():
+                response = self.get_response(request)
             seconds = monotonic() - start
             if hasattr(response, "status_code"):
                 record_response(request, response, seconds)

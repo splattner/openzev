@@ -597,6 +597,11 @@ One event per `tools/call` (not for `initialize`, `ping`, `tools/list`):
 | `metadata` | `{"tool": name, "arguments": <validated args>, "api_key_prefix": prefix, "duration_ms": int, "subrequests": int}` — through the existing `redact_metadata` |
 
 Written with `audit.services.record_audit_event(request=outer_request, …)`.
+Each `tools/call` has its own team attribution scope. When calls in a
+batch cross Swiss midnight, the next call cannot inherit `via_teams`
+from a grant that expired after the previous call. The audit rechecks
+ZEV visibility in a separate scope so it can omit a newly inaccessible
+ZEV without replacing the paths used to authorize the tool.
 
 ## 9. Configuration
 
@@ -609,7 +614,7 @@ No new env vars.
 
 ## 10. Tests (`backend/mcp_server/tests/`)
 
-100 tests across four modules (`backend/mcp_server/tests/__init__.py` makes it a package;
+117 tests across five modules (`backend/mcp_server/tests/__init__.py` makes it a package;
 fixtures live in `backend/mcp_server/tests/conftest.py` — an autouse `mcp_server_enabled`
 fixture, `admin_mcp_client`/`owner_mcp_client`, and `rpc`/`call_tool` request helpers built
 on `APIClient`).
@@ -620,7 +625,7 @@ on `APIClient`).
 | `test_dispatch.py` | 16 | `TestAllowList`, `TestForcedAuth`, `TestThrottleSkip`, `TestHostPropagation` | non-allow-listed URL raises `DispatchError`; an allow-listed URL succeeds; a sub-request resolves data as the forced user (proves `_force_auth_user`/`_force_auth_token` took effect); `ApiKeyRateThrottle.get_cache_key` returns `None` when `mcp_subrequest` is set and a real cache key otherwise; `test_failed_page_raises_tool_error` and `test_malformed_page_raises_tool_error` cover first/later-page HTTP failures and malformed responses |
 | `test_tools.py` | 54 | `TestListZevs`, `TestListParticipants`, `TestPeriodReadiness`, `TestFindInvoices`, `TestInvoicesWithPdf`, `TestExplainInvoice`, `TestImportTriage`, `TestConsumptionSummary`, `TestConsumptionProfile`, `TestDataGaps`, `TestAuditQuery` | one class per tool: happy-path shape; owner cannot see another owner's ZEV/invoice (`isError` with the view's own message, e.g. "Permission denied.", no data leaked); admin sees any ZEV; invalid arguments → `-32602`; caps/truncation (`find_invoices`, `import_triage`); `explain_invoice` previous-invoice selection skips a cancelled invoice and picks the correct prior period, and `compare_previous: false` skips the lookup, `by_type` kWh equals the invoice totals (several grid lines over the same kWh, fee lines carry no kWh, producer feed-in + HKN counted once with the local sale as `sold_kwh`), lines carry `unit` and fee lines no `quantity_kwh`, and `kwh_delta` follows the totals; `import_triage` extracts meter ids from error text and respects `only_problems`; `consumption_summary` span > 400 days is a `ToolError` (`isError: true`, not `-32602` — see §6.6), the ZEV-wide call returns a per-participant breakdown sorted by consumption with `local_share_pct` and no contact fields, a `participant_id` call is scoped and has no breakdown, a participant without readings gets zeroed totals and a `note` (not the ZEV's totals), `bucket=hour` works within 7 days and is a `ToolError` beyond, and a net-metered participant gets `has_behind_meter_generation: true`, `local_share_pct: null`, and `totals.has_behind_meter_generation: true` (`test_net_metered_participant_has_null_local_share`, SPEC-2026-behind-the-meter-generation); `data_gaps` distinguishes absent and partial readings; `list_participants` returns assignments and none of the contact fields, filters by `query` and `active_on` (and `include_inactive`), caps with `truncated`/`total`, and gives an owner naming another owner's ZEV a tool error with no participant data; `find_invoices` `participant_id` narrows server-side; `consumption_profile` returns 24 rows with the correct peak hour, daily average and local share, `profile: null` plus a note without readings, `-32602` without `participant_id`, a tool error for a participant of another ZEV or another owner's ZEV, and a `ToolError` for a span over 400 days; `test_audit_budget_is_shared_with_browser_and_reported_as_tool_error` proves the shared browser/MCP budget and explicit throttle errors |
 | `test_live_energy.py` | 9 | `TestLiveEnergy` | `live_energy`: the exact tier in kW with the points, the `production` tier and tier `none` withhold what they may not state, the forecast drops past hours and uses ISO strings, `forecast_hours` caps the rows (`0` keeps the windows, 500 is `-32602`), an admin sees any ZEV, another owner's ZEV and the flag off are tool errors without figures |
-| `test_audit.py` | 6 | `TestToolCallAudit` | successful call recorded with `source = mcp`, `mcp.Tool`/tool-name target, `api_key_prefix`/`duration_ms`/`subrequests` in metadata; `zev_id` argument attaches the `Zev` row only when it is visible to the caller (an owner naming another owner's ZEV gets `zev = null` **and** `status = denied`, not a leak); a failed tool call is recorded `failed` or `denied`; `tools/list` and `initialize` write no `mcp.tool.call` event |
+| `test_audit.py` | 10 | `TestToolCallAudit` | checks MCP source, tool target, key prefix, duration and subrequest count. Only visible ZEVs attach to events. Batch tests cross midnight before the first audit or between calls, with and without continuing direct access. Failures record `failed` or `denied`. `tools/list` and `initialize` write no `mcp.tool.call` event |
 
 `accounts/test_throttling.py` gains `McpSubrequestThrottleTests` (1 test,
 `test_one_mcp_call_costs_one_throttle_hit_regardless_of_fan_out`): with a 2-request budget,

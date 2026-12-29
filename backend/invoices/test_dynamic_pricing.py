@@ -13,8 +13,9 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from accounts.models import VatRate
 from allocation.errors import AllocationError
-from metering.importers.csv_importer import import_csv
+from metering.testing import confirmed_import
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
+from tariffs.dynamic import protocol
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
 from tariffs.dynamic.fetch import BilledPriceChanged, store_points
@@ -38,6 +39,7 @@ from .engine import (
     generate_invoice,
     preflight_invoice_generation,
 )
+from .readiness import compute_readiness
 
 pytestmark = pytest.mark.django_db
 
@@ -476,7 +478,7 @@ def bill(path, participant):
 
 
 @pytest.fixture
-def premium_invoice_inputs():
+def stored_market_inputs():
     """The spec example as stored price series, metered by one producer."""
     participant = factories.ParticipantFactory(valid_from=date(2027, 1, 1))
     mp = factories.MeteringPointFactory(zev=participant.zev, meter_type=MeteringPointType.PRODUCTION)
@@ -487,7 +489,7 @@ def premium_invoice_inputs():
         label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
         api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=True,
     )
-    # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
+    # A full instance restore can insert a reserved source without model validation.
     DynamicTariffSource.objects.bulk_create([market])
     rmp = make_source(
         api_version=DynamicApiVersion.BFE_RMP, tariff_type=EnergyType.FEED_IN,
@@ -516,6 +518,56 @@ def premium_invoice_inputs():
         rmp_source=rmp, minimum_price_chf_per_kwh=Decimal("0.06000"),
     )
     return participant, tariff
+
+
+@pytest.fixture
+def premium_invoice_inputs(stored_market_inputs, monkeypatch):
+    """Exercise the settlement calculation only in tests that explicitly request it."""
+    monkeypatch.setattr(protocol, "BFE_MARKET_BILLING_RELEASED", True)
+    return stored_market_inputs
+
+
+@pytest.mark.parametrize("premium", [True, False])
+def test_restored_market_prices_cannot_enable_billing(stored_market_inputs, admin_client, premium):
+    participant, tariff = stored_market_inputs
+    if not premium:
+        tariff.feed_in_pricing_mode = FeedInPricingMode.FLOOR
+        tariff.rmp_source = None
+        tariff.minimum_price_chf_per_kwh = None
+        tariff.save()
+
+    for error in generation_errors(admin_client, participant, PERIOD):
+        assert error["code"] == "bfe_market_billing_unavailable"
+        assert error["source_id"] == str(tariff.dynamic_source_id)
+    with pytest.raises(DynamicTariffError, match="has not been released"):
+        generate_invoice(participant, *PERIOD, preview=True)
+
+
+def test_restored_draft_with_market_evidence_cannot_be_approved(stored_market_inputs, admin_client, monkeypatch):
+    participant, tariff = stored_market_inputs
+    with monkeypatch.context() as staging:
+        staging.setattr(protocol, "BFE_MARKET_BILLING_RELEASED", True)
+        draft = generate_invoice(participant, *PERIOD)
+    # Even retiring the source and changing the live tariff cannot release a draft.
+    DynamicTariffSource.objects.filter(pk=tariff.dynamic_source_id).update(enabled=False)
+    Tariff.objects.filter(pk=tariff.pk).update(
+        dynamic_source=tariff.rmp_source, rmp_source=None, feed_in_pricing_mode=FeedInPricingMode.FLOOR,
+    )
+    steps = compute_readiness(participant.zev, *PERIOD)["steps"]
+    approval = next(step for step in steps if step["key"] == "approved")
+    assert approval["detail_data"]["price_issues"] == ["bfe_market_billing_unavailable"]
+    url = f"/api/v1/invoices/invoices/{draft.pk}/"
+    assert "approve" not in admin_client.get(url).data["allowed_actions"]
+    response = admin_client.post(url + "approve/")
+    assert response.status_code == 400
+    assert response.data["code"] == "bfe_market_billing_unavailable"
+    batch = admin_client.post("/api/v1/invoices/invoices/approve-all/", {
+        "zev_id": str(participant.zev_id), "period_start": str(PERIOD[0]), "period_end": str(PERIOD[1]),
+    }, format="json")
+    assert batch.data["approved"] == 0
+    assert batch.data["blocked"][0]["code"] == "bfe_market_billing_unavailable"
+    draft.refresh_from_db()
+    assert draft.status == "draft" and draft.approved_at is None
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -677,7 +729,7 @@ def test_premium_rechecks_new_hourly_import_when_reusing_a_batch_context(premium
     generate_invoice(participant, *PERIOD, generation_context=context)
     meter = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.PRODUCTION)
     content = f"meter_id,date,00:00\n{meter.meter_id},{PERIOD[0]},1\n".encode()
-    log = import_csv(
+    log = confirmed_import(
         SimpleUploadedFile("hourly.csv", content), factories.AdminFactory(), zev=zev,
         format_profile="daily_15min", interval_minutes=60, values_count=1,
         column_map={"timestamp": "date", "energy_start": "00:00"},

@@ -582,6 +582,7 @@ class ExportJobDownloadTests(ExportJobApiTestCase):
             auth(self.client, user)
             resp = self.client.get(f"{EXPORTS}jobs/{job.pk}/download/")
             self.assertEqual(resp.status_code, 404)
+            self.assertEqual(resp["Cache-Control"], "private, no-store")
 
     def test_status_shows_counts_and_expiry(self):
         job = self._completed_job()

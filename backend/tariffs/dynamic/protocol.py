@@ -15,7 +15,20 @@ from .vse_v2 import TARIFF_TYPES as V2_TARIFF_TYPES
 from .vse_v2 import parse_tariff_response as parse_v2
 
 BFE_MARKET_PRICE_UNAVAILABLE = ("BFE day-ahead price import is not supported yet.", "bfe_market_price_unavailable")
+# Independent of source creation and refresh. A full restore can already
+# contain prices and drafts. Release only after settlement sign-off (§5.3).
+BFE_MARKET_BILLING_RELEASED = False
+BFE_BILLING_CODE = "bfe_market_billing_unavailable"
+BFE_BILLING_MESSAGE = "Billing with BFE quarter-hour market prices has not been released."
 V2_PRODUCT_REQUIRED = "Version 2 price sources require a product name. Select or enter the operator's product name."
+
+
+def require_available_protocol(api_version: str | None) -> None:
+    """Keep the reserved protocol out of generic probes and downloads."""
+    if api_version == DynamicApiVersion.BFE_MARKET_PRICE:
+        message, code = BFE_MARKET_PRICE_UNAVAILABLE
+        raise DynamicTariffResponseError(message, code=code)
+
 
 @dataclass(frozen=True, order=True)
 class DiscoveredComponent:
@@ -90,6 +103,7 @@ def discover_components(payload: object, api_version: str) -> list[DiscoveredCom
 
 
 def parse_tariff_response(payload: object, *, api_version: str, tariff_type: str, tariff_name: str = ""):
+    require_available_protocol(api_version)
     if api_version == DynamicApiVersion.BFE_RMP:
         # Not a VSE response: ``payload`` is the decoded CSV text, and the
         # technology (not a live-endpoint product) selects the column.

@@ -15,6 +15,7 @@ const problems = {
     fixed_share_feed_in_overlap: { key: 'fixedShareProblem', issue: 'fixed_share_feed_in_overlap', timestamp: 'missing_at', action: 'tariffs' },
     fixed_share_local_overlap: { key: 'fixedShareProblem', issue: 'fixed_share_local_overlap', timestamp: 'missing_at', action: 'tariffs' },
     dynamic_price_gap: { key: 'dynamicPriceGap', timestamp: 'missing_at', action: 'tariffs' },
+    bfe_market_billing_unavailable: { key: 'bfeMarketBillingUnavailable', action: 'tariffs' },
     premium_reading_resolution: { key: 'premiumReadingResolution', action: 'imports' },
     premium_settlement_required: { key: 'premiumSettlementRequired', action: 'tariffs' },
     quarterly_rmp_missing: { key: 'quarterlyRmpMissing', timestamp: 'missing_at', action: 'tariffs' },

@@ -85,6 +85,8 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Async annual-statement ZIP export | `shipped` | — | [ADR 0017](adr/0017-async-export-jobs.md) |
 | vZEV feasibility / profitability calculator (aggregate or per-participant, energy-flow topology, self-consumption & internal-price sensitivity, payback/ROI/NPV, prefill of a real ZEV's participants, measured self-consumption, and all-in tariffs) | `shipped` | — | [guide](user-guide/13-feasibility-calculator.md) |
 | Scheduled invoice auto-generation (cron-triggered, per-ZEV billing interval) | `idea` | `medium` | Would remove the manual "generate all" step each billing period |
+| Bank payments from `camt.054` files matched by payment reference | `shipped` | — | Partial, over- and double payments, reversals and a list for manual decisions. [spec](specs/2026-12-bank-reconciliation-camt054.md), [guide](user-guide/09-invoice-management.md#importing-payments-from-the-bank) |
+| Fetching bank files automatically (EBICS) and `camt.053` statements | `idea` | `low` | Bank files are uploaded by hand today |
 | Payment reference number (QRR / SCOR) on the invoice QR bill | `shipped` | — | QRR for QR-IBANs and optional SCOR for ordinary CH/LI accounts. [Spec](specs/2026-03-invoice-lifecycle-and-communication.md#structured-payment-references-536), #536 |
 | Dynamic tariffs — fetched quarter-hourly price series (VSE-compatible v1.0.5/v2.0.0, provider-neutral capability discovery), engine resolution with a hard refusal on gaps, category-agnostic readiness coverage, VSE import and a manual two-step creation wizard, fetched-price history (chart/stats/gaps), and a global admin operations console (refresh/backfill/recheck/edit/clear/delete, guarded and audited) | `shipped` | — | [spec](specs/2026-09-dynamic-tariffs.md), [ADR 0018](adr/0018-dynamic-tariff-price-series.md), [guide](user-guide/07-tariff-configuration.md#dynamic-tariffs), #530, #702, #703 |
 | BFE reference market price auto-fetch | `shipped` | — | Quarterly and monthly federal reference prices are available as shared price sources, with an optional guaranteed minimum on the feed-in tariff. [spec](specs/2026-09-bfe-reference-market-price.md), #720 |
@@ -97,7 +99,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Invoice run reject + auto-recalculate workflow | `idea` | `medium` | Would rebuild a whole run after an operator corrects its configuration. Individual invoice review and replacement are available for late meter-data corrections. |
 | Vacant unit auto-billing to ZEV responsible | `idea` | `medium` | When no participant assignment exists for a unit in a period, bill the ZEV owner automatically (PVshare parity) |
 | 2027 feed-in remuneration with spot price and minimum-remuneration premium | `in-progress` | `high` | Calculation, tariff forms and safeguards are in place. Activation requires the official BFE market-price importer and a reconciled sample settlement. [Issue #804](https://github.com/splattner/openzev/issues/804), [release criteria](specs/2026-11-feed-in-spot-premium.md#53-release-gate) |
-| LEG (Lokale Elektrizitätsgemeinschaft) billing model | `planned` | `high` | The draft uses reconciled per-member quantities from the grid operator to bill energy exchanged within the LEG. Network charges and external supply are settled separately. Open decisions cover settlement-data conformance and delivery, tax and contract sign-off, and the billing architecture. [spec](specs/2026-06-leg-billing-model.md) |
+| LEG (Lokale Elektrizitätsgemeinschaft) billing model | `planned` | `high` | Pilot monthly VNB allocations with synthetic data first. Require G4 before real approvals and G5 before production. Direct sales use the [internal G1 check](specs/2026-12-leg-supply-decision.md#financial-release-check) in place of October's external review. Invoicing is opt-in. [spec](specs/2026-06-leg-billing-model.md) |
 
 ---
 
@@ -116,7 +118,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Data quality status (green/yellow/red gap detection with gap spans) | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
 | Energy flow Sankey chart (ZEV-level production/consumption overview) | `shipped` | — | — |
 | Metering screens rebuilt around problem-finding (whole-ZEV total, raw-data warnings for missing energy, negative values, and duplicate timestamps, severity filters) | `shipped` | — | [release notes 1.12.0](release-notes/1.12.0.md) |
-| Data completeness alerts — notify ZEV owner when metering gap detected | `idea` | `high` | Proactive; prevents invoice blocking surprises |
+| Data completeness alerts for ZEV managers | `in-progress` | `high` | [Daily gap checks and optional email](specs/2026-11-notification-center.md#61-missing-metering-days) |
 | Flag holder-less readings in data-quality status | `shipped` | — | PR #396; unassigned readings surfaced per metering point |
 | Automatic SDAT-CH reception over FTPES, SFTP or resumable upload | `shipped` | — | LEG settlement (C40) has no consumer yet. [spec](specs/2026-12-sdat-reception.md) |
 | Per-meter daily totals CSV for the selected period | `shipped` | — | Raw Data by Day exports all loaded daily totals for the selected meter and period. The export follows the table's access scope. [PR #1357](https://github.com/splattner/openzev/pull/1357) |
@@ -153,7 +155,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Generation behind the meter on bidirectional / production metering points (excluded from local share) | `shipped` | — | [spec](specs/2026-09-behind-the-meter-generation.md) |
 | Community-allocated metering points (common-area meter split by `allocation_weight`) | `shipped` | — | [spec](specs/2026-08-shared-metering-points.md), #387 |
 | `MeteringPointAssignment` CRUD with overlap/containment validation | `shipped` | — | [spec](specs/2026-03-metering-point-management.md) |
-| Bulk participant import from CSV | `idea` | `medium` | Useful when onboarding large ZEVs; reduces manual data entry |
+| Bulk participant import from CSV | `shipped` | — | [Create-only CSV preview and confirmation](specs/2026-03-community-and-access.md#821-participant-csv-import) |
 | Participant move between ZEVs | `idea` | `low` | Complex; requires data migration of assignments and readings |
 | ZEV merge (combine two ZEVs into one) | `idea` | `low` | Rare edge case; needs dedicated spec |
 | Participant onboarding through an operator-sent sign-in link | `shipped` | — | The link signs the participant in without an initial password. [spec](specs/2026-09-participant-onboarding-link.md), #712 |

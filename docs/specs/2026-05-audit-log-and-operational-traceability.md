@@ -435,7 +435,10 @@ metadata:
 | `request.audit_user_agent` | Request header, truncated to 500 chars before save |
 | `request.audit_source` | `api`; overridden per request by `ApiKeyAuthentication` (`api_key`), `McpApiKeyAuthentication` and MCP sub-requests (`mcp`) |
 
-The middleware runs first and never persists events. It also binds the
+`AuditRequestContextMiddleware` runs immediately inside the
+[response cache middleware](2026-09-production-hardening.md#http-response-caching)
+and before `SecurityMiddleware`, so redirects retain audit context.
+It never persists events. It also binds the
 [operational log context](2026-09-observability-logging-and-metrics.md)
 until the response or exception. Operational logs fingerprint client request
 IDs and preserve server-generated UUIDs. Audit keeps the original validated
@@ -443,6 +446,14 @@ IDs and preserve server-generated UUIDs. Audit keeps the original validated
 With [workload metrics](2026-09-observability-logging-and-metrics.md#73-workload-metrics-phase-2b)
 enabled, the middleware also times the response using only method, status
 and resolved view name as labels.
+
+The middleware uses `zev.access.audit_access_scope` to keep team attribution
+within one request. Each MCP tool call opens its own scope within that
+request. The scope ends on return or exception, even if another request
+reuses the same user object or client request ID.
+Outside HTTP, callers that need authorization-time attribution must wrap
+both the check and the audit in `with zev.access.audit_access_scope():`.
+Without a scope, `audit_teams` uses the current access memo.
 
 IP selection follows DRF's throttle identity hop selection. Empty, invalid, or
 scoped IPv6 addresses are stored as `NULL`; scoped IPv6 is excluded because
@@ -478,8 +489,14 @@ truncated to their column limits); database failures propagate so the
 surrounding transaction rolls back. The audit write is never silently dropped.
 
 **Team attribution.** For a ZEV event the actor remains the individual.
-`record_audit_event` adds `via_teams` with the applicable team paths to
-this community at authorization, even when revoking one's own access.
+`record_audit_event` adds `via_teams` for the actor's applicable team
+paths to this community. Within an audit scope, each actor and ZEV retain
+the paths from the last successful management check or, in its absence,
+the last successful view check. These paths survive Swiss midnight,
+revocation and cache invalidation.
+A post-lock authority refresh discards the preliminary check. Without a
+ZEV access check, the first audit lookup supplies the paths for that actor
+in the scope. Permission checks continue to evaluate current access.
 The usual 20-entry list cap applies to this metadata. Access offers,
 acceptances, withdrawals and departures each have an instance event and
 a copy scoped only to the requesting ZEV. Team and roster changes emit
@@ -517,6 +534,14 @@ record delivery outcomes after committing access/token changes; those audit fail
 cannot roll back the earlier commit. Other manual workflow audit boundaries remain
 follow-up work unless their feature spec defines an atomic transaction.
 
+A confirmed [participant CSV import](2026-03-community-and-access.md#821-participant-csv-import)
+writes `participant.create` for each new participant, as single creation does,
+and one `participant.import` event (category `participant`, target
+`zev.ParticipantImport`, random batch UUID) with the created count. They share
+the request ID and commit with the participants. The batch event holds no file
+name, CSV values, account matches or token. Its UUID stops a confirmed preview
+from being used again.
+
 [Participant anonymisation](2026-12-participant-retention.md) records
 `participant.anonymize` (category `participant`, target `zev.Participant`)
 inside the transaction that removes the contact and revokes access. The target
@@ -537,7 +562,9 @@ The first implementation slices must instrument these existing modules:
 | `backend/accounts/sign_in.py` | [Completed sign-ins](2026-10-account-creation-and-sign-in.md#6-audit-trail) |
 | `backend/zev/views.py` | ZEV create/update/delete, participant CRUD and anonymisation, metering point CRUD, assignment CRUD |
 | `backend/tariffs/views.py` | tariff CRUD, tariff preset import/export |
-| `backend/invoices/views.py` | generate, generate-all, approve, mark-sent, mark-paid, cancel, delete, generate-pdf, send-email, retry-email |
+| `backend/invoices/views.py` | generate, generate-all, approve, mark-sent, mark-paid, cancel, delete, generate-pdf, send-email, retry-email, [revoke-access](2026-09-participant-invoice-access.md#8-audit) |
+| `backend/invoices/views_public.py` | [Invoice link visits](2026-09-participant-invoice-access.md#8-audit) |
+| `invoices.0040` | [Legacy invoice link cleanup](2026-09-participant-invoice-access.md#8-audit) (system) |
 | `backend/metering/views.py` | import preview/import commit/delete-data and import log–adjacent actions |
 | `backend/invoices/job_recovery.py` | `FAILED` outcomes with `metadata.stale = true` for PDFs, emails and `generate-all` batches whose worker was killed; `SUCCESS` for an email that had gone out |
 | `backend/invoices/tasks.py` | send-email queued/success/failure/retry outcome, including a `FAILED` `invoice.email_task` event when pre-send PDF conflicts exhaust all retries |
@@ -571,6 +598,9 @@ target and action, such as:
 
 Ordinary permission denials for generic list/read requests are excluded in v1 to
 avoid noise.
+
+The [private security gauges](2026-09-observability-logging-and-metrics.md#74-security-alerts)
+count selected committed decisions without exporting identifiers or event content.
 
 ---
 
@@ -642,9 +672,7 @@ for the controls, `aria-label`s and an "all …" option on each select):
    period of a batch run from `metadata_json.period_start/period_end`. The
    actor is `actor_display`, else *System* for `system`/`celery`/
    `management_command`, the link kind for `invoice_link`/`onboarding_link`,
-   else *Nicht angemeldet*. A new action type needs its name in all four
-   locales; `frontend/tests/audit-event-text.test.ts` scans the backend's
-   literal `action_type` values and fails when one has none.
+   else *Nicht angemeldet*. Label new actions in all four locales (§10).
 7. Pagination row (page label + Zurück/Weiter buttons) below the table,
    rendered only when the result spans more than one page: DRF
    PageNumberPagination returns `next = previous = null` exactly when
@@ -1065,7 +1093,7 @@ middleware propagation; `AuditIpPersistenceTests` (1) checks
 malformed-address persistence as NULL. `ForwardedForThrottleTests` in
 `backend/accounts/test_throttling.py` (3) covers production zero-hop wiring
 and forwarded-header throttle buckets. `ProxyTrustBoundaryTests` in
-`backend/config/test_proxy_trust_boundary.py` (8) checks deployment
+`backend/config/test_proxy_trust_boundary.py` (10) checks deployment
 configuration invariants, including the Helm schema constraint on
 `backend.numProxies`.
 
@@ -1095,7 +1123,12 @@ configuration invariants, including the Helm schema constraint on
   disabled states, empty or malformed responses, duplicate clicks, account
   and scope switches, late results and inline limit errors.
   `api-errors.test.ts` checks the narrowing guidance in all four languages.
-- `frontend/tests/audit-event-text.test.ts`: every backend action type has a name in de/en/fr/it, the fallback to the stored sentence, actor and target wording.
+- `frontend/tests/audit-event-text.test.ts` fails on missing de/en/fr/it labels
+  for matched literals and actions inferred from mixins. Check names built at
+  runtime separately. The scan covers backend modules and directories marked
+  by `__init__.py` or `apps.py`, including nested namespaces and management
+  commands. It skips virtual environments, tests, migrations and demo data.
+  The test also checks summary fallback and wording for actors and targets.
   `audit-log-scope.test.ts` additionally checks that no code is in the list, only unsuccessful events carry a badge, the code filters exist in the admin scope only and a paused search applies without Enter.
 - `frontend/tests/zev-settings-tabs.test.ts` checks that a community switch from
   audit page 3 resets the scoped view to page 1 and closes the old event pane.

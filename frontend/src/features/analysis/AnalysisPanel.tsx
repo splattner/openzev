@@ -7,7 +7,8 @@ import { PageSkeleton } from '../../components/PageSkeleton'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { useAuth } from '../../lib/auth'
 import { useCommunityAccess } from '../../lib/communityAccess'
-import { daysInPeriod, todayBusinessIso } from '../../lib/dates'
+import { daysInPeriod } from '../../lib/dates'
+import { useBusinessDate } from '../../lib/useBusinessDate'
 import { useManagedZev } from '../../lib/managedZev'
 import type { BillingRange } from '../../lib/billingPeriod'
 import { type ComparisonMode, comparisonPeriod, compareConsumption, lastCompleteDays, MAX_DAYS, trendPeriod } from './consumption'
@@ -27,6 +28,7 @@ interface Props {
 
 export function AnalysisPanel({ period, compare, participantId, onPeriodChange }: Props) {
     const { t } = useTranslation()
+    const today = useBusinessDate()
     const { user } = useAuth()
     const { selectedZevId } = useManagedZev()
     const { isZevScope, shellRole } = useCommunityAccess()
@@ -45,14 +47,14 @@ export function AnalysisPanel({ period, compare, participantId, onPeriodChange }
     const scopeKey = [user.id, selectedZevId, shellRole, ...participants].join(':')
     const trend = (
         <Disclosure key={scopeKey} summary={t('pages.analysis.trend')} lazy>
-            <TrendResults access={access} period={trendPeriod(period.to, todayBusinessIso())} />
+            <TrendResults access={access} period={trendPeriod(period.to, today)} />
         </Disclosure>
     )
     if (daysInPeriod(period.from, period.to) > MAX_DAYS) {
         return (
             <section className="card analysis-card">
                 <Notice tone="warning" actions={
-                    <button className="button button-secondary" onClick={() => onPeriodChange(lastCompleteDays(todayBusinessIso(), 28))}>
+                    <button className="button button-secondary" onClick={() => onPeriodChange(lastCompleteDays(today, 28))}>
                         {t('pages.analysis.lastDays', { days: 28 })}
                     </button>
                 }>{t('pages.analysis.limit', { days: MAX_DAYS })}</Notice>
