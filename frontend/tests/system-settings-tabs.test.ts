@@ -1,9 +1,11 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLocation } from 'react-router-dom'
-import type { QueryClient } from '@tanstack/react-query'
+import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { AdminSystemSettingsPage } from '../src/pages/AdminSystemSettingsPage'
-import { createOAuthProviderConfig, updateAppSettings } from '../src/lib/api/auth'
+import { createOAuthProviderConfig, fetchInstallationStatisticsPreview, updateAppSettings } from '../src/lib/api/auth'
+import { queryKeys } from '../src/lib/api/queryKeys'
+import type { InstallationStatisticsPreview } from '../src/types/api'
 import { renderWithDataRouter, setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
@@ -17,6 +19,7 @@ vi.mock('../src/lib/api/auth', () => ({
     createOAuthProviderConfig: vi.fn(),
     deleteOAuthProviderConfig: vi.fn(),
     fetchFeatureFlags: flagApi.fetchFeatureFlags,
+    fetchInstallationStatisticsPreview: vi.fn(),
     fetchOAuthProviderConfigs: vi.fn().mockResolvedValue([]),
     fetchSystemHealth: vi.fn().mockResolvedValue({ mfa: { status: 'ok', encryption_key_configured: true } }),
     updateAppSettings: vi.fn(),
@@ -270,5 +273,82 @@ describe('the Functions tab', () => {
         ]) {
             expect(keys, expected.join('/')).toContain(JSON.stringify(expected))
         }
+    })
+})
+
+describe('local installation statistics', () => {
+    const payload: InstallationStatisticsPreview = {
+        schema_version: 1, installation_id: 'preview-installation', report_id: 'preview-report',
+        release_version: '1.32.0', zevs_total: 3, zevs_enabled: 2,
+        participations_total: 47, participations_current: 39,
+    }
+    const preview = vi.mocked(fetchInstallationStatisticsPreview)
+    const queryKey = queryKeys.auth.installationStatisticsPreview()
+
+    beforeEach(() => { preview.mockReset() })
+    afterEach(() => { onlineManager.setOnline(true) })
+
+    async function renderPreview() {
+        const container = await render('/admin/system-settings?tab=privacy')
+        const details = activePanel(container).querySelector<HTMLDetailsElement>('[aria-labelledby="installation-statistics-title"] details')!
+        const toggle = () => act(() => {
+            details.open = !details.open
+            details.dispatchEvent(new Event('toggle'))
+        })
+        return { details, toggle }
+    }
+
+    it('loads on demand, retries a failed preview and drops it on close', async () => {
+        preview.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(payload)
+        const { details, toggle } = await renderPreview()
+        expect(preview).not.toHaveBeenCalled()
+        expect(details.closest('form')).toBeNull()
+        toggle()
+        await waitForCondition(() => !!details.querySelector('[role="alert"]'), 'preview load error')
+        expect(details.textContent).toContain('adminSystemSettings.installationStatistics.loadError')
+        await act(async () => details.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+        await waitForCondition(() => !!details.querySelector('code'), 'statistics')
+        expect(preview).toHaveBeenCalledTimes(2)
+        expect(JSON.parse(details.querySelector('code')!.textContent!)).toEqual(payload)
+        expect(Array.from(details.querySelectorAll('.stat-figure'), n => n.textContent)).toEqual(['3', '2', '47', '39'])
+        expect(details.querySelector('button, input, select, textarea, a')).toBeNull()
+        toggle()
+        expect(details.querySelector('code')).toBeNull()
+        await waitForCondition(() => !lastClient.getQueryCache().find({ queryKey }), 'discard preview')
+    })
+
+    it('explains an offline pause and resumes on reconnect only while open', async () => {
+        preview.mockResolvedValue(payload)
+        const { details, toggle } = await renderPreview()
+        onlineManager.setOnline(false)
+        toggle()
+        expect(details.querySelector('[role="status"]')?.textContent).toContain('installationStatistics.offline')
+        expect(preview).not.toHaveBeenCalled()
+        await act(async () => { onlineManager.setOnline(true) })
+        await waitForCondition(() => !!details.querySelector('code'), 'preview after reconnect')
+        toggle()
+        await waitForCondition(() => !lastClient.getQueryCache().find({ queryKey }), 'discard preview')
+        onlineManager.setOnline(false)
+        toggle()
+        toggle()
+        await act(async () => { onlineManager.setOnline(true) })
+        expect(preview).toHaveBeenCalledTimes(1)
+    })
+
+    it('aborts a pending preview and ignores its late response after reopening', async () => {
+        const pending = Promise.withResolvers<InstallationStatisticsPreview>()
+        const fresh = { ...payload, zevs_total: 4 }
+        preview.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(fresh)
+        const { details, toggle } = await renderPreview()
+        toggle()
+        const [signal] = preview.mock.calls[0]
+        expect(signal.aborted).toBe(false)
+        toggle()
+        expect(signal.aborted).toBe(true)
+        toggle()
+        await waitForCondition(() => !!details.querySelector('code'), 'fresh preview')
+        await act(async () => { pending.resolve(payload) })
+        expect(JSON.parse(details.querySelector('code')!.textContent!)).toEqual(fresh)
+        expect(lastClient.getQueryData(queryKey)).toEqual(fresh)
     })
 })

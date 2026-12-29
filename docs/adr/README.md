@@ -70,6 +70,7 @@ This directory captures key architectural decisions for openZEV.
 - [0069: Verify the client address across the trusted proxy chain](0069-trusted-proxy-chain.md)
 - [0074: Evaluate security alerts outside the application](0074-security-alerting.md)
 - [0081: Keep LEG deliveries as scoped blocks and approve months by input digest](0081-leg-quantity-pilot-storage-and-approval.md) (proposed)
+- [0082: Keep the installation statistics preview local](0082-local-installation-statistics-preview.md) (proposed)
 
 ## Conventions
 

@@ -159,6 +159,7 @@ when the capability changes; do not treat them as baselines.
 | Feasibility operating break-even | `2026-12-feasibility-operating-break-even.md` |
 | Participant retention and anonymisation | `2026-12-participant-retention.md` |
 | Operational logging and Prometheus metrics | [2026-09-observability-logging-and-metrics.md](2026-09-observability-logging-and-metrics.md) |
+| Local installation statistics preview | [2026-12-installation-statistics.md](2026-12-installation-statistics.md) |
 
 ## Drafts
 

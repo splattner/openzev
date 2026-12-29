@@ -200,6 +200,12 @@ Django admin can still write counters directly.
 
 **View:** `accounts.views.app_settings` — function-based view decorated with `@api_view(["GET", "PATCH"])` and `@permission_classes([IsAuthenticated])`. GET picks the serializer by `request.user.is_admin`. Admin check for PATCH: `if not request.user.is_admin: raise PermissionDenied(…)` — produces a DRF `{"detail": "…"}` 403 response.
 
+### 5.1a Local installation statistics
+
+`GET /api/v1/auth/installation-statistics/preview/` uses `InstallationStatisticsPreviewView`
+and `IsAdmin`. Its [local counts, sample IDs and runtime version](2026-12-installation-statistics.md)
+are unavailable to API keys and excluded from both settings serializers.
+
 ### 5.2 VAT Rates
 
 | Endpoint | Method | Permission | Behaviour |
@@ -522,13 +528,14 @@ are configured outside AppSettings and the health response.
   `Tabs.Panel` per tab; `keepMounted={false}` unmounts inactive panels. Each
   panel is full-width and carries its own title and description.
 - `TAB_ORDER = ['regional', 'features', 'oauth', 'security', 'privacy', 'vat', 'backup']`. `getValidTab()` falls back to `regional`.
-- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, token URL and map field errors, provider reset, the discard prompt, localized price feed description and query invalidation after toggles.
+- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, [preview loading, cancellation and retry](2026-12-installation-statistics.md#7-acceptance), token URL and map field errors, provider reset, the discard prompt, localized price feed description and query invalidation after toggles.
 - **Regional tab:**
     - Loads current settings from `useAppSettings()`.
     - Form with 3 dropdowns: short date format, long date format, date & time format.
     - Live preview section showing formatted output for a sample date (`2026-03-18`) and datetime (`2026-03-18T14:35:00Z`).
     - Saves via `updateAppSettings` and applies the response through the provider (§9.1).
-- **Privacy tab** (#796)
+- **Privacy tab** (#796, #1034)
+    - `InstallationStatisticsSection` follows the settings form. Opening its lazy `Disclosure` loads `queryKeys.auth.installationStatisticsPreview()` and shows total and enabled ZEVs, total and current participations and the complete JSON. The preview has no save or enable action.
     - `PrivacySettingsSection` edits four public texts, tile template and credit. Explain foreign transfers and tile visibility. Show localized errors beside the affected field. **Use OpenStreetMap** clears both tile inputs in the draft. `useDraftGuard` protects unsaved edits and pending saves. Send changed fields via `updateAppSettings`, apply the response (§9.1) and invalidate the public notice and map configuration.
     - `PrivacyNotice` calls `fetchPrivacyNotice()` without credentials or referrer. Render plain text with line breaks. Prefer the page language (document language on valid invoices), then the first nonblank translation in `APP_LANGUAGES` order (EN, DE, FR, IT). Mark the text's language. Show a localized placeholder if all four fields are blank. Request failures offer a retry in the page language without blocking the document.
     - `PrivacyPage` at `/privacy` is public with a language selector. Both the login footer and the signed-in sidebar account menu link to it. Invitation and invoice links render the notice inline, including invalid links.
@@ -824,6 +831,7 @@ type EmailTemplateMutationResponse = Omit<EmailTemplateResponse, 'fields'> & { d
 | Function | Method | Endpoint |
 |---|---|---|
 | `fetchAppSettings()` | GET | `/auth/app-settings/` |
+| `fetchInstallationStatisticsPreview(signal)` | GET | `/auth/installation-statistics/preview/` |
 | `fetchPrivacyNotice()` in `lib/api/public.ts` | GET | `/auth/privacy-notice/` |
 | `updateAppSettings(payload)` | PATCH | `/auth/app-settings/` |
 | `fetchVatRates()` | GET | `/auth/vat-rates/` |

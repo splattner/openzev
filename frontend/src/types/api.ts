@@ -219,6 +219,17 @@ export interface AppSettingsInput extends PrivacySettings {
     analytics_min_participants_for_aggregate?: number | null
 }
 
+export interface InstallationStatisticsPreview {
+    schema_version: 1
+    installation_id: 'preview-installation'
+    report_id: 'preview-report'
+    release_version: string
+    zevs_total: number
+    zevs_enabled: number
+    participations_total: number
+    participations_current: number
+}
+
 /** An unknown probe result means the check could not run. It does not establish an outage. */
 export type SystemHealthStatus = 'ok' | 'degraded' | 'unknown'
 

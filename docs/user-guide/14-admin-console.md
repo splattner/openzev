@@ -277,6 +277,11 @@ sends the same data even when the map is off. Enter coordinates manually to
 avoid this request. Keep personal and confidential data out of
 [public Nominatim queries](https://operations.osmfoundation.org/policies/nominatim/).
 
+**Installation statistics** counts each billing relationship separately,
+even when several share one party. Close and reopen the preview to refresh it.
+Operators with backend shell access can print the same JSON with
+`python manage.py preview_installation_statistics`.
+
 ### VAT
 
 Configure VAT rates in **Platform → Settings → VAT**. See [VAT Settings](#vat-settings) for validity-window behavior and the workflow.

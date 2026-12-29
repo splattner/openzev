@@ -52,7 +52,11 @@ Pass no additional secrets.
   as `tag_name` and `release_sha` on a call, or uses the [release event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release)
   tag and SHA. Build images and take deployment files from that commit even
   when a later push triggers publication. Set the OCI revision to that SHA.
-  Publish the version tag and `latest`.
+  Publish the version tag and `latest`. Only Release Images publishes images with
+  `OPENZEV_RELEASE=true` alongside `OCI_VERSION` from the tag. The backend and
+  fullstack builds use them to write [runtime release metadata](2026-12-installation-statistics.md).
+  Preview builds leave the marker at its false default. PR Quality tests both
+  marker states in local images without publishing them.
 - Both publishers push to GHCR with provenance and SBOM, run Trivy, then use
   OIDC for keyless cosign signatures and SPDX attestations against the digest.
   [Fulcio](https://github.com/sigstore/fulcio/blob/main/docs/oidc.md#github)

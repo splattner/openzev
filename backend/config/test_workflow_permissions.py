@@ -168,7 +168,12 @@ def test_release_images_and_files_use_the_tagged_commit():
     build = images["jobs"]["build-push-sign"]
     labels = action(build, "docker/metadata-action")["with"]["labels"]
     assert labels == "org.opencontainers.image.revision=${{ env.RELEASE_SHA }}"
-    assert "OCI_REVISION=${{ env.RELEASE_SHA }}" in action(build, "docker/build-push-action")["with"]["build-args"]
+    args = action(build, "docker/build-push-action")["with"]["build-args"].splitlines()
+    assert "OCI_REVISION=${{ env.RELEASE_SHA }}" in args
+    assert "OCI_VERSION=${{ env.TAG_NAME }}" in args
+    assert "OPENZEV_RELEASE=true" in args
+    for job in workflow("container-build")["jobs"].values():
+        assert "OPENZEV_RELEASE" not in action(job, "docker/build-push-action")["with"]["build-args"]
 
 
 def test_release_charts_use_the_tagged_commit():

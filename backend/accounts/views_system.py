@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from django.conf import settings
 from django.db import connection
+from drf_spectacular.utils import extend_schema
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,6 +14,7 @@ from rest_framework.views import APIView
 from config.broker_health import probe_celery
 
 from . import mfa_crypto
+from .installation_statistics import InstallationStatisticsPreviewSerializer, installation_statistics_preview
 from .permissions import IsAdmin
 
 
@@ -190,3 +192,13 @@ class SystemHealthView(APIView):
                 "checked_at": datetime.now(timezone.utc).isoformat(),
             }
         )
+
+
+class InstallationStatisticsPreviewView(APIView):
+    """Preview local installation totals as a signed-in platform administrator. API keys are refused."""
+
+    permission_classes = [IsAdmin]
+
+    @extend_schema(auth=[{"CookieJwtAuth": []}], responses=InstallationStatisticsPreviewSerializer)
+    def get(self, request):
+        return Response(installation_statistics_preview())

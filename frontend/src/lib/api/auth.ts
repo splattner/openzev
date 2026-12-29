@@ -6,6 +6,7 @@ import type {
   FeatureFlag,
   FeatureFlagInput,
   ImpersonationResult,
+  InstallationStatisticsPreview,
   MfaChallenge,
   MfaResetResult,
   MfaStatus,
@@ -137,6 +138,11 @@ export async function resetUserMfa(userId: number): Promise<MfaResetResult> {
 
 export async function fetchAppSettings(): Promise<AppSettings> {
   const { data } = await api.get<AppSettings>('/auth/app-settings/')
+  return data
+}
+
+export async function fetchInstallationStatisticsPreview(signal: AbortSignal): Promise<InstallationStatisticsPreview> {
+  const { data } = await api.get<InstallationStatisticsPreview>('/auth/installation-statistics/preview/', { signal })
   return data
 }
 

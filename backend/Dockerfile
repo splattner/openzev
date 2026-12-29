@@ -60,6 +60,8 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 RUN groupadd --system --gid 10001 openzev \
     && useradd --system --uid 10001 --gid openzev --home /app openzev
 COPY backend /app
+ARG OPENZEV_RELEASE=false
+RUN python -I config/release.py
 COPY docker/start-web.sh /start-web.sh
 RUN chmod +x /start-web.sh && mkdir -p /app/media && chown 10001:10001 /app/media
 USER 10001:10001

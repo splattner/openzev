@@ -264,6 +264,12 @@ ausgeschalteter Karte. Geben Sie Koordinaten manuell ein, um diese Anfrage zu ve
 personenbezogene und vertrauliche Daten aus
 [öffentlichen Nominatim-Abfragen](https://operations.osmfoundation.org/policies/nominatim/) fern.
 
+Die **Installationsstatistik** zählt jedes Abrechnungsverhältnis einzeln,
+auch wenn mehrere zur selben Partei gehören. Schliessen und öffnen Sie die
+Vorschau, um die Zahlen zu aktualisieren. Betreiber mit Shell-Zugriff auf
+das Backend erhalten mit `python manage.py preview_installation_statistics`
+dieselben JSON-Daten.
+
 ### MWST
 
 Konfigurieren Sie MWST-Sätze unter **Plattform → Einstellungen → MWST**. Siehe

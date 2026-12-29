@@ -68,6 +68,8 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 RUN groupadd --system --gid 10001 openzev \
     && useradd --system --uid 10001 --gid openzev --home /app openzev
 COPY backend /app
+ARG OPENZEV_RELEASE=false
+RUN python -I config/release.py
 COPY --from=frontend-build /frontend/dist /usr/share/nginx/html
 COPY docker/nginx-logging.conf /etc/nginx/openzev-logging.conf
 COPY docker/nginx-assets.conf /etc/nginx/openzev-assets.conf
