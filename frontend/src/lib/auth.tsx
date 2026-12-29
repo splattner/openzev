@@ -17,6 +17,7 @@ import { apiErrorPayload, sessionErrorCode } from './api/errors'
 import { api, captureSignIn, sessionEnded } from './api/client'
 import { runSessionExchange } from './linkVisit'
 import { queryKeys } from './api/queryKeys'
+import { consumeOAuthDestination } from './signInDestination'
 import { getPasskey } from './webauthn'
 
 /** Either the session is live (cookies set, `user` is the signed-in
@@ -109,6 +110,8 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             setUser(me)
             setLogoutStatus(null)
             setUserSessionVersion(version)
+            // A successful sign-in can supersede a stalled boot request.
+            setIsLoading(false)
         }
         return me
     }
@@ -325,6 +328,8 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             logout() {
                 invalidateSessionRequests()
                 setIsLoading(false)
+                // An abandoned OAuth flow can leave an email link in this tab.
+                consumeOAuthDestination()
                 setUser(null)
                 void resetQueryCache()
                 setLogoutStatus('pending')

@@ -654,8 +654,8 @@ lowercase and omit the default HTTPS port. Preserve the configured trust list.
 bootstraps a mask for each sign-in and logout POST and for unsafe requests to the
 configured API on a different scheme or hostname. Concurrent callers share the in-flight GET only.
 The client never refreshes or replays bootstrap and sign-in requests on 401.
-The login form renders immediately. `SignInRoute` waits for startup identity before
-the OAuth callback. `LinkEntry` removes public credentials from the address bar
+The login form renders immediately. `OAuthCallbackPage` waits for startup identity before
+exchanging the code. After 15 seconds it offers a return to login without spending the code. `LinkEntry` removes public credentials from the address bar
 immediately. `VerifyEmailPage` and `useLinkSignIn` wait for startup identity before
 exchanging them. If the subsequent profile load fails, `SignInProfile` retries
 only the profile for the current link visit and session.
@@ -2172,7 +2172,14 @@ also need a data router.
 
 `ProtectedRoute({ children, allowedRoles?, allowUnlinked? })`:
 1. If loading → show loading indicator.
-2. If not authenticated → redirect to `/login`.
+2. Redirect signed-out arrivals to `/login`. `signInDestination` keeps only
+   `/me/documents`, `/account?tab=teams` and Data Quality alerts (§9.4).
+   Password, second factor and passkey sign-in use that destination unless
+   a password change is required. Successful sign-in replaces the login
+   history entry so Back cannot reuse it. OAuth consumes a tab-local copy once.
+   It waits up to 15 seconds for the initial identity check before offering
+   a return to sign-in. Signing out also clears any link left in tab storage
+   by an abandoned OAuth flow.
 3. If `must_change_password` and not impersonating and not on `/account`
    (with an optional trailing slash) → redirect to `/account`. On that route render only password setup (§5.8).
 4. Unless `allowUnlinked` is true, if the selected shell role is `none` and

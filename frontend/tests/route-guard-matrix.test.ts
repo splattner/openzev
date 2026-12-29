@@ -544,7 +544,7 @@ describe('metering alert links', () => {
         const page = await renderPath(link)
         try {
             expect(page.location()).toBe('/login')
-            expect(page.state()).toEqual({ meteringAlert: `?zev=target&${dates}` })
+            expect(page.state()).toEqual({ destination: link })
         } finally {
             page.unmount()
         }

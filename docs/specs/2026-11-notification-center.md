@@ -395,8 +395,10 @@ this UI knows how to render (§4.2).
 - `tests/api-notifications.test.ts` checks the query string with `unread` true, false and omitted.
 - `tests/notifications.test.ts`, `tests/route-guard-matrix.test.ts`: translation keys, payloads, date formats, unknown type fallback,
   links, community switching, denied targets and the retry when communities fail to load.
-- `tests/metering-alert-sign-in.test.ts`: a signed-out alert link opens the right community and dates
+- `tests/sign-in-destination.test.ts`: a signed-out alert link opens the right community and dates
   after password and OAuth sign-in without saving the community as the account preference.
+  Document and Teams links survive sign-in, including second-factor, passkey
+  and OAuth error paths. Explicit logout drops the destination.
 - `screenshots/notification-navigation.spec.ts` checks invoice scope on reload
   and opening a new delivery while already in My documents.
 - `tests/metering-alert-preference.test.ts`, `tests/api-notifications.test.ts` and
