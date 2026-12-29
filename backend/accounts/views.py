@@ -466,6 +466,7 @@ class VatRateListCreateView(generics.ListCreateAPIView):
     def perform_create(self, serializer):
         try:
             vat_rate = serializer.save()
+            percentage = f"{vat_rate.rate:.2%}"
             record_audit_event(
                 request=self.request,
                 action_category=AuditActionCategory.GOVERNANCE,
@@ -473,8 +474,8 @@ class VatRateListCreateView(generics.ListCreateAPIView):
                 target_type="accounts.VatRate",
                 target=vat_rate,
                 target_id=str(vat_rate.pk),
-                target_display=f"VAT {vat_rate.rate}%",
-                summary=f"Created VAT rate {vat_rate.rate}%.",
+                target_display=f"VAT {percentage}",
+                summary=f"Created VAT rate {percentage}.",
                 metadata={"valid_from": vat_rate.valid_from, "valid_to": vat_rate.valid_to},
             )
         except DjangoValidationError as exc:
@@ -495,6 +496,7 @@ class VatRateDetailView(generics.RetrieveUpdateDestroyAPIView):
         }
         try:
             vat_rate = serializer.save()
+            percentage = f"{vat_rate.rate:.2%}"
             after = {
                 "rate": str(vat_rate.rate),
                 "valid_from": vat_rate.valid_from,
@@ -507,8 +509,8 @@ class VatRateDetailView(generics.RetrieveUpdateDestroyAPIView):
                 target_type="accounts.VatRate",
                 target=vat_rate,
                 target_id=str(vat_rate.pk),
-                target_display=f"VAT {vat_rate.rate}%",
-                summary=f"Updated VAT rate {vat_rate.rate}%.",
+                target_display=f"VAT {percentage}",
+                summary=f"Updated VAT rate {percentage}.",
                 changes=build_diff(before, after, ["rate", "valid_from", "valid_to"]),
             )
         except DjangoValidationError as exc:
@@ -516,7 +518,7 @@ class VatRateDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def perform_destroy(self, instance):
         vat_id = str(instance.pk)
-        vat_display = f"VAT {instance.rate}%"
+        percentage = f"{instance.rate:.2%}"
         instance.delete()
         record_audit_event(
             request=self.request,
@@ -524,8 +526,8 @@ class VatRateDetailView(generics.RetrieveUpdateDestroyAPIView):
             action_type="vat_rate.delete",
             target_type="accounts.VatRate",
             target_id=vat_id,
-            target_display=vat_display,
-            summary=f"Deleted VAT rate {vat_display}.",
+            target_display=f"VAT {percentage}",
+            summary=f"Deleted VAT rate {percentage}.",
         )
 
 

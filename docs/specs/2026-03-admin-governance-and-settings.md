@@ -927,7 +927,7 @@ Changing date formats does NOT retroactively modify already-generated PDF files 
 **`VatRateSettingsTests`** (4 tests — `setUp` clears the migration-installed defaults so the class owns its VAT fixtures):
 | Test | Asserts |
 |---|---|
-| `test_admin_can_crud_vat_rates` | POST → 201, GET list → 1 result, PATCH rate → 200 with updated value, DELETE → 204 + not exists |
+| `test_admin_can_crud_vat_rates` | POST → 201, GET list → 1 result, PATCH rate → 200 with updated value, DELETE → 204 and row gone. Check audit text and the rate diff. |
 | `test_non_admin_cannot_manage_vat_rates` | ZEV owner GET → 403, POST → 403 |
 | `test_vat_rate_ranges_cannot_overlap` | Pre-existing 2024–2025 rate. POST overlapping 2025-12–2026-12 → 400, error contains "overlap" |
 | `test_vat_rate_valid_to_must_be_after_valid_from` | POST with valid_to < valid_from → 400, error contains "valid_to" |
