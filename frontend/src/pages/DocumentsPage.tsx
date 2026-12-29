@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '../components/EmptyState'
 import { IssueLegend } from '../components/IssueText'
 import { FilterTabs, hasFilterTabControls, type FilterTab } from '../components/FilterTabs'
 import { Notice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
+import { CommunitySwitcher } from '../components/CommunitySwitcher'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { Toolbar } from '../components/Toolbar'
 import {
@@ -17,6 +18,7 @@ import { DocumentsList } from '../features/inbox/DocumentsList'
 import { listInboxDocuments } from '../lib/api/inbox'
 import { queryKeys } from '../lib/api/queryKeys'
 import { useAuth } from '../lib/auth'
+import { useOptionalManagedZev } from '../lib/managedZev'
 import { ownParticipantIds } from '../lib/membership'
 import type { DocumentKind } from '../types/api'
 
@@ -30,6 +32,16 @@ type KindFilter = 'all' | DocumentKind
 export function DocumentsPage() {
   const { t } = useTranslation()
   const { user } = useAuth()
+  const managed = useOptionalManagedZev()
+  const canSwitch = managed?.relation === 'former' && managed.entries.length > 1
+  const wasSwitchable = useRef(canSwitch)
+  useEffect(() => {
+    // The former-only trigger disappears when a selection restores normal navigation.
+    if (wasSwitchable.current && !canSwitch && document.activeElement === document.body) {
+      document.querySelector<HTMLElement>('main h1')?.focus()
+    }
+    wasSwitchable.current = canSwitch
+  }, [canSwitch])
   const [kind, setKind] = useState<KindFilter>('all')
   const [zevId, setZevId] = useState('')
   const [year, setYear] = useState('')
@@ -66,6 +78,7 @@ export function DocumentsPage() {
     <div className="page-stack issue-scope">
       <PageHeader
         eyebrow={showCommunity ? selectedCommunity?.zev_name ?? t('inbox.allCommunities') : memberships[0]?.zev_name}
+        actions={canSwitch && <CommunitySwitcher name={t('nav.switchCommunity')} label={t('nav.switchCommunity')} />}
         title={t('inbox.title')}
         description={t('inbox.description')}
       />

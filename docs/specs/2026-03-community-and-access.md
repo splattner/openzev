@@ -2373,7 +2373,10 @@ Overview, Energy balance and its Analysis tab (`DashboardPage`), Metering chart 
 Metering points, Billing hub and invoices, Reports, Participants, Tariffs, ZEV
 settings, and the owner audit log (not its `/admin` view). The invoice
 detail page (the invoice's own community), My documents and every `/admin/*`
-page keep a plain eyebrow. The sidebar names no scope: it holds the logo, the
+page keep a plain eyebrow. When a former participation is selected and another
+community is available, My documents offers a separate `CommunitySwitcher`
+action. It changes the saved community without changing document filters.
+The sidebar names no scope: it holds the logo, the
 navigation and the account. On mobile, Escape closes the sidebar drawer and
 returns focus to its menu button. Mobile navigation ignores the saved desktop
 collapse preference. Returning to desktop restores it, closes the drawer and
@@ -2440,6 +2443,9 @@ phones only, label `common.close`), the aside gets `role="dialog"`, `aria-modal`
 browsing out of the page behind the scrim. The close button, Escape and the scrim
 return focus to the menu button. A pathname change closes the drawer before
 `useRouteFocus` moves focus to the new page heading or, if absent, `main`.
+If navigation is blocked, the top dialog closes the drawer and receives focus
+even while the pathname stays the same. `setBackgroundInert` keeps the latest
+responsive state for the sidebar, banner and content during stacked dialogs.
 The Manage action on `/admin/zevs` (`setSelectedZevId` + jump to `/`) is
 how an admin enters a ZEV's working scope from platform scope.
 
@@ -3016,6 +3022,9 @@ prior readings for that community, including rows outside the new seed window.
 - `frontend/screenshots/layout-overflow.spec.ts` — the community menu's
   scrolling and placement across viewport sizes, and focus recovery across
   the mobile breakpoint with browser CSS applied.
+- `frontend/screenshots/community-navigation.spec.ts` covers switching back
+  from former participation, blocked drawer navigation, focus restoration and
+  breakpoint changes with nested dialogs.
 - `frontend/tests/nav-labels.test.ts` — distinct labels within community,
   platform and participant navigation plus the charts-tab-vs-hub guard, in
   all four locales.

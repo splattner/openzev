@@ -210,6 +210,7 @@ export const en = {
         participants: 'Participants',
         meteringPoints: 'Metering Points',
         meteringDataQuality: 'Data Quality',
+        switchCommunity: 'Switch community',
         chooseZev: 'Choose (v)ZEV',
         chooseZevCurrent: 'Choose (v)ZEV, current: {{name}}',
         sourceCode: 'Source code on GitHub',

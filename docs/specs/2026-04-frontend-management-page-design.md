@@ -154,8 +154,9 @@ Usage rules:
   Only the top dialog is modal. Background branches are inert; toast feedback
   remains available for announcements. The dialog manager exclusively owns
   the inert attributes it changes while a branch is inactive and restores its
-  prior value when releasing that branch. Other components must not change
-  those attributes until the manager releases them.
+  prior value when releasing that branch. Responsive shell branches use
+  `setBackgroundInert` to update the value to restore while the branch remains
+  inert. Other components must not change those attributes directly.
 - Each `useConfirmDialog` opening has independent async state. Duplicate
   submissions and stale handlers are ignored. Dismissal clears the dialog
   before `onCancel`, which may open a replacement. Stale completions cannot

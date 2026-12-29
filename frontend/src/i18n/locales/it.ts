@@ -201,6 +201,7 @@ export const it = {
         participants: 'Partecipanti',
         meteringPoints: 'Punti di misura',
         meteringDataQuality: 'Qualità dei dati',
+        switchCommunity: 'Cambia comunità',
         chooseZev: 'Scegli RCP o RCPv',
         chooseZevCurrent: 'Scegli RCP o RCPv. Selezione attuale: {{name}}',
         sourceCode: 'Codice sorgente su GitHub',

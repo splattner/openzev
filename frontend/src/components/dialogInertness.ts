@@ -2,6 +2,13 @@ let activeDialog: HTMLElement | null = null
 let observer: MutationObserver | undefined
 const originalInert = new Map<HTMLElement, boolean>()
 
+/** While a dialog owns the branch, update what it should restore on release. */
+export function setBackgroundInert(node: HTMLElement | null, inert: boolean) {
+    if (!node) return
+    if (originalInert.has(node)) originalInert.set(node, inert)
+    else node.toggleAttribute('inert', inert)
+}
+
 export function dialogInteractiveRoots(dialog: HTMLElement) {
     const roots = [dialog]
     // Dropdowns can share a portal host; preserve only the controlled popup.

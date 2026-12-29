@@ -12,13 +12,13 @@ import { ConfirmDialog, useConfirmDialog } from './ConfirmDialog'
  * the title opens the list of the account's communities. With one community
  * (or none) there is nothing to choose, and the name stays plain text.
  */
-export function CommunitySwitcher({ name }: { name: ReactNode }) {
+export function CommunitySwitcher({ name, label }: { name: ReactNode; label?: string }) {
     const managedZev = useOptionalManagedZev()
     if (!managedZev || (managedZev.entries ?? []).length < 2) {
         const entry = managedZev?.entries?.[0]
         return <>{name}{entry?.viaTeams && <Sources entry={entry} compact />}</>
     }
-    return <CommunityMenu name={name} managedZev={managedZev} />
+    return <CommunityMenu name={name} label={label} managedZev={managedZev} />
 }
 
 function Sources({ entry, compact }: { entry: CommunityEntry; compact?: boolean }) {
@@ -31,7 +31,8 @@ function Sources({ entry, compact }: { entry: CommunityEntry; compact?: boolean 
     return <>{compact && ' · '}{[...new Set(labels)].join(' · ')}</>
 }
 
-function CommunityMenu({ name, managedZev }: {
+function CommunityMenu({ name, label, managedZev }: {
+    label?: string
     name: ReactNode
     managedZev: NonNullable<ReturnType<typeof useOptionalManagedZev>>
 }) {
@@ -74,8 +75,8 @@ function CommunityMenu({ name, managedZev }: {
                     <button
                         type="button"
                         className="community-switch"
-                        aria-label={currentName ? t('nav.chooseZevCurrent', { name: currentName }) : t('nav.chooseZev')}
-                        title={t('nav.chooseZev')}
+                        aria-label={label ?? (currentName ? t('nav.chooseZevCurrent', { name: currentName }) : t('nav.chooseZev'))}
+                        title={label ?? t('nav.chooseZev')}
                     >
                         <IconSvg path="M3 21h18M5 21V5l9-2v18m0-13 5 2v11M9 8h1m-1 4h1m-1 4h1" />
                         <span className="community-switch-name">{name}</span>

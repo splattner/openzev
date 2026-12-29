@@ -201,6 +201,7 @@ export const de = {
         participants: 'Teilnehmer',
         meteringPoints: 'Messpunkte',
         meteringDataQuality: 'Datenqualität',
+        switchCommunity: 'Gemeinschaft wechseln',
         chooseZev: '(v)ZEV wählen',
         chooseZevCurrent: '(v)ZEV wählen, aktuell: {{name}}',
         sourceCode: 'Quellcode auf GitHub',
