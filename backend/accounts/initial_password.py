@@ -45,7 +45,7 @@ class InitialPasswordValidator:
     """The issued secret must never become the account holder's chosen password."""
 
     def validate(self, password, user=None):
-        if user is None:
+        if user is None or any("\ud800" <= char <= "\udfff" for char in password):
             return
         # No setter: checking a candidate must never upgrade the login hash
         # (which would also consume a password reset link).
