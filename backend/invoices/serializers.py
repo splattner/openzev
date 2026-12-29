@@ -7,7 +7,10 @@ from allocation.validity import active_on
 from zev import access
 from zev.models import Participant
 from . import charges as charge_rules
-from .models import Charge, ChargeAllocation, Credit, CreditApplication, CreditKind, Invoice, InvoiceItem, InvoiceReadingImpact, InvoiceStatus, EmailLog, Payment
+from .models import (
+    Charge, ChargeAllocation, Credit, CreditApplication, CreditKind, EmailLog, Invoice, InvoiceItem,
+    InvoiceReadingImpact, InvoiceStatus, Payment, period_invoice_order,
+)
 from .description_utils import strip_period_suffix
 from .workflow import allowed_actions, credit_allowed_actions
 
@@ -334,7 +337,7 @@ class InvoiceSerializer(InvoiceListSerializer):
 
     @staticmethod
     def _same_period(obj) -> list:
-        """The participant's other invoices for the exact same period, newest
+        """The participant's other invoices for the exact same period, live
         first. The period overview hands them in (``_same_period_invoices``)
         from the rows it already loaded; a single read queries once."""
         siblings = obj.__dict__.get("_same_period_invoices")
@@ -343,10 +346,18 @@ class InvoiceSerializer(InvoiceListSerializer):
                 Invoice.objects.filter(
                     zev_id=obj.zev_id, participant_id=obj.participant_id,
                     period_start=obj.period_start, period_end=obj.period_end,
-                ).exclude(pk=obj.pk).only("id", "invoice_number", "status", "created_at").order_by("-created_at", "-id")
+                ).exclude(pk=obj.pk).only(
+                    "id", "invoice_number", "status", "created_at", "approved_at",
+                ).order_by(*period_invoice_order())
             )
             obj._same_period_invoices = siblings
         return siblings
+
+    @staticmethod
+    def _cancelled_order(invoice):
+        # Match period_invoice_order without implying a chronology from UUIDs
+        # or refreshed creation times when two approval timestamps are equal.
+        return invoice.approved_at is None, invoice.approved_at or invoice.created_at
 
     def get_replaces(self, obj) -> list[dict]:
         """The cancelled invoices this one took the place of, newest first: a
@@ -354,15 +365,19 @@ class InvoiceSerializer(InvoiceListSerializer):
         return [
             {"id": str(s.pk), "invoice_number": s.invoice_number}
             for s in self._same_period(obj)
-            if s.status == InvoiceStatus.CANCELLED and s.created_at < obj.created_at
+            if s.status == InvoiceStatus.CANCELLED and (
+                obj.status != InvoiceStatus.CANCELLED or self._cancelled_order(s) < self._cancelled_order(obj)
+            )
         ]
 
     def get_replaced_by(self, obj) -> dict | None:
-        """For a cancelled invoice, the newest invoice issued for the same
-        participant and period after it; ``None`` until one exists."""
+        """Prefer the current live invoice, then the newest later cancellation."""
         if obj.status != InvoiceStatus.CANCELLED:
             return None
-        newer = next((s for s in self._same_period(obj) if s.created_at > obj.created_at), None)
+        newer = next((
+            s for s in self._same_period(obj)
+            if s.status != InvoiceStatus.CANCELLED or self._cancelled_order(s) > self._cancelled_order(obj)
+        ), None)
         return {"id": str(newer.pk), "invoice_number": newer.invoice_number} if newer else None
 
     def get_credit_applications(self, obj) -> list[dict]:

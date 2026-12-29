@@ -21,6 +21,16 @@ class InvoiceStatus(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
 
 
+def period_invoice_order():
+    """Live replacements precede cancellations, even after an older transfer
+    assigned creation times in invoice-number order."""
+    cancelled = models.Case(models.When(status=InvoiceStatus.CANCELLED, then=1), default=0)
+    # Regeneration deletes unapproved cancellations, so any surviving one
+    # follows the issued history. Approval times survive a transfer.
+    approved = models.Case(models.When(status=InvoiceStatus.CANCELLED, then="approved_at"))
+    return cancelled, approved.desc(nulls_first=True), "-created_at", "-id"
+
+
 def sent_to_participant() -> models.Q:
     """Invoices that have reached their participant (#861).
 

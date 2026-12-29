@@ -14,13 +14,27 @@ from django.db.models import Count, OuterRef, Prefetch, Subquery
 from allocation.validity import active_during, is_active_during
 from metering.coverage import reading_days
 from zev.models import MeteringPointAssignment
-from .models import Credit, EmailLog, Invoice, InvoiceReadingImpact, InvoiceStatus
+from .models import Credit, EmailLog, Invoice, InvoiceReadingImpact, InvoiceStatus, period_invoice_order
 from .overlap import InvoiceOverlap, covering_invoice, first_replacement_blocker, load_overlaps
 from .readiness import meter_coverage
 from .serializers import InvoiceSerializer
 from .workflow import market_evidence
 
 READING_IMPACT_PREVIEW_LIMIT = 20
+
+
+def period_invoices_by_participant(invoices, *, include_history=False) -> dict[UUID, Invoice]:
+    """Pick the same row for the overview and ZIP, even when it has no PDF yet."""
+    current_by_participant: dict[UUID, Invoice] = {}
+    for invoice in invoices.order_by(*period_invoice_order()):
+        current = current_by_participant.setdefault(invoice.participant_id, invoice)
+        if not include_history:
+            continue
+        # Older rows feed the overview's "replaces" without a query per row.
+        current.__dict__.setdefault("_same_period_invoices", [])
+        if current is not invoice:
+            current._same_period_invoices.append(invoice)
+    return current_by_participant
 
 
 def compute_period_overview(*, zev, period_start: date_type, period_end: date_type, request) -> list[dict]:
@@ -34,12 +48,12 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
     Include every member of the generation batch. An exact-period invoice
     keeps its row even if participation dates have since changed.
     """
-    # Match readiness by taking the newest invoice for each participant.
+    # Match readiness by preferring the newest live invoice for each participant.
     invoice_rows = Invoice.objects.filter(
         zev=zev,
         period_start=period_start,
         period_end=period_end,
-    ).select_related("participant__party", "zev").order_by("-created_at", "-id")
+    ).select_related("participant__party", "zev")
     invoice_rows = invoice_rows.prefetch_related(
         Prefetch("credits", queryset=Credit.objects.select_related("zev")),
         "items", "email_logs", "payments", "credits__applications__invoice", "credit_applications__credit__source_invoice",
@@ -57,14 +71,7 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
         ),
         **EmailLog.latest_invoice_annotations(),
     )
-    invoice_map: dict[UUID, Invoice] = {}
-    for invoice in invoice_rows:
-        current = invoice_map.setdefault(invoice.participant_id, invoice)
-        # The older ones (cancelled, replaced) feed the row invoice's
-        # ``replaces`` without a query per row.
-        current.__dict__.setdefault("_same_period_invoices", [])
-        if current is not invoice:
-            current._same_period_invoices.append(invoice)
+    invoice_map = period_invoices_by_participant(invoice_rows, include_history=True)
 
     # Exact-period invoices are the row's own invoice; only other overlapping periods count here.
     overlap_by_pid: dict[UUID, list[InvoiceOverlap]] = {}

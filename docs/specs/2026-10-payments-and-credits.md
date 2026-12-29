@@ -326,11 +326,12 @@ issued draft/cancelled invoices".
 **Several invoices for one participant/period.** These queries are checked against kept cancelled
 invoices:
 
-- `period_overview.compute_period_overview`: newest invoice first (`-created_at`). The replacement is
-  newer than the cancelled original, so it wins. When no replacement exists yet, the cancelled
-  original is shown with its generation eligibility, as today. **No change needed.** A test pins it.
-- `readiness._bulk_invoice_steps` / `_load_bulk`: ordered `participant_id, -created_at`, and
-  cancelled rows are skipped in the counts. **No change needed.** A test pins it.
+- The period overview and period ZIP use `period_invoice_order()`. A live replacement wins
+  even if a legacy transfer imported the cancellation last. With only cancellations, show
+  a cancelled draft first, then the latest approval and its generation eligibility.
+  Break ties by newest creation time, then highest ID.
+- `readiness._bulk_invoice_steps` / `_load_bulk` use the same order within each participant
+  and skip cancelled rows in the counts.
 - `readiness.resolve_cockpit_period` (`status == CANCELLED: continue`) and `_bulk_generation_steps`: skip
   cancelled already.
 - `financial_summary` overlap deduplication ("newest wins"): it must ignore cancelled invoices

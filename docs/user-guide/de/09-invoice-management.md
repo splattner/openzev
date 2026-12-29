@@ -420,6 +420,11 @@ zählt freigegebene Rechnungen mit E-Mail-Adresse. Es bleibt deaktiviert, solang
 oder geprüft wird. Die Zeilenaktion **E-Mail senden** bleibt während ihrer eigenen Zustellprüfung
 deaktiviert.
 
+**Alle PDFs herunterladen** enthält das verfügbare PDF jeder Periodenzeile.
+Fehlt das PDF einer Ersatzrechnung noch, überspringt die ZIP-Datei diese Zeile.
+Öffnen Sie die ursprüngliche Rechnung über die Zeile der Ersatzrechnung, um ihr
+PDF separat herunterzuladen.
+
 ### Rechnungspositionen als CSV exportieren
 
 Wählen Sie unter **Abrechnung → Rechnungen** eine Periode und klicken Sie auf **Positionen (CSV)**.

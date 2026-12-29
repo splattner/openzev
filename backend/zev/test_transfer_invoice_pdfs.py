@@ -10,14 +10,16 @@ function agreeing with itself on both sides.
 import io
 import json
 import zipfile
+from datetime import timedelta
 
 from django.core.files.base import ContentFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
-from invoices.models import Invoice, InvoicePdfStatus
+from invoices.models import Invoice, InvoicePdfStatus, InvoiceStatus
 from invoices.pdf_origin import is_local_render
+from invoices.workflow import cancel_invoice
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
 from zev.transfer import ImportFailed, import_archive
 from zev.transfer.export import pdf_member_name
@@ -99,6 +101,45 @@ class RoundTripTests(TestCase):
         self.assertFalse(imported.pdf_file)
         self.assertEqual(imported.pdf_status, InvoicePdfStatus.NONE)
         self.assertNotIn("invoice_pdfs", result["counts"])
+
+    def test_cancelling_a_transferred_replacement_keeps_its_pdf_and_links(self):
+        zev, original = self._zev_with_pdf_invoice(meter_prefix="RTO")
+        original.payments.all().delete()
+        original.credits.all().delete()
+        cancel_invoice(original)
+        replacement = Invoice.objects.create(
+            zev=zev, participant=original.participant, invoice_number="AAA-00003",
+            period_start=original.period_start, period_end=original.period_end, status=InvoiceStatus.APPROVED,
+            approved_at=original.approved_at + timedelta(days=1),
+        )
+        _attach_pdf(replacement, content=b"%PDF-1.4 replacement")
+        raw = export_and_clear(zev, ["zev", "participants", "invoices", "invoice_pdfs"])
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            invoices = json.loads(archive.read("invoices.json"))
+        self.assertEqual([row["invoice_number"] for row in invoices], [original.invoice_number, replacement.invoice_number])
+
+        # Older exports sorted by number, reversing this prefix change.
+        legacy = rewrite_archive(raw, replace={"invoices.json": invoices[::-1]})
+        result = import_archive(io.BytesIO(legacy), owner=self.importer)
+        imported = Invoice.objects.filter(zev_id=result["zev_id"])
+        original = imported.get(invoice_number=original.invoice_number)
+        replacement = imported.get(invoice_number=replacement.invoice_number)
+        cancel_invoice(replacement)
+
+        client = APIClient()
+        auth(client, self.importer)
+        url = "/api/v1/invoices/invoices/"
+        period = {"zev_id": str(original.zev_id), "period_start": "2026-01-01", "period_end": "2026-01-31"}
+        self.assertEqual(client.get(f"{url}{original.pk}/").data["replaced_by"]["id"], str(replacement.pk))
+        detail = client.get(f"{url}{replacement.pk}/").data
+        self.assertIsNone(detail["replaced_by"])
+        self.assertEqual([row["id"] for row in detail["replaces"]], [str(original.pk)])
+        rows = client.get(f"{url}period-overview/", period).data["rows"]
+        self.assertEqual([row["invoice"]["id"] for row in rows if row["invoice"]], [str(replacement.pk)])
+        response = client.post(f"{url}download-pdfs/", period, format="json")
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            self.assertEqual(archive.namelist(), ["AAA-00003.pdf"])
+            self.assertEqual(archive.read("AAA-00003.pdf"), b"%PDF-1.4 replacement")
 
     def test_an_invoice_with_no_pdf_contributes_no_member_and_is_unaffected(self):
         zev = build_populated_zev(self.owner, name="No-PDF ZEV", meter_prefix="NOP")

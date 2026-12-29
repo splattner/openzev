@@ -439,6 +439,11 @@ esempio *Approva 4 fatture*. Le altre azioni compaiono accanto o sotto **Altre a
 corso un invio o una verifica. Sulla singola riga **Invia e-mail** resta disattivato durante la
 verifica dell’invio di quella fattura.
 
+**Scarica tutti i PDF** include il PDF disponibile per ciascuna riga del periodo.
+Se manca ancora il PDF di una fattura sostitutiva, lo ZIP omette la riga.
+Per scaricare il PDF originale separatamente, apra la fattura originale dalla
+riga della fattura sostitutiva.
+
 ### Esportazione delle righe di fattura in CSV
 
 In **Fatturazione → Fatture**, scelga un periodo e selezioni **Posizioni di fattura (CSV)**. Il

@@ -438,6 +438,10 @@ actions**. **Send all** counts approved invoices with an email address.
 It stays disabled while any delivery is in progress or being checked.
 The row’s **Send Email** stays disabled during its own delivery check.
 
+**Download all PDFs** includes the available PDF for each period row. If a
+replacement has no PDF yet, the ZIP skips that row. Open the original invoice
+from the replacement row to download its PDF separately.
+
 ### Export invoice lines as CSV
 
 In **Billing → Invoices**, choose a period and select **Invoice lines (CSV)**.
