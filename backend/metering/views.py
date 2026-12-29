@@ -813,6 +813,7 @@ def _csv_options(data):
         "values_count": data.get("values_count", 96),
         "overwrite_existing": data.get("overwrite_existing", False),
         "timestamp_timezone": data.get("timestamp_timezone") or None,
+        "timestamp_position": data.get("timestamp_position"),
         "source_unit": data.get("source_unit"), "series_units": data.get("series_units"),
     }
 
@@ -920,6 +921,7 @@ class ImportView(viewsets.ViewSet):
                 "values_count": int(options["values_count"]),
                 **_unit_audit(payload.get("series", [])),
                 "timestamp_timezone": payload["timestamp_timezone"],
+                "timestamp_position": payload["timestamp_position"],
             },
         )
         return Response(payload)
@@ -1014,6 +1016,7 @@ class ImportView(viewsets.ViewSet):
             "rows_imported": log.rows_imported,
             "rows_skipped": log.rows_skipped,
             "timestamp_timezone": log.timestamp_timezone,
+            "timestamp_position": log.timestamp_position,
         }
         if source == "csv":
             metadata.update(_unit_audit(log.csv_decision.get("series", [])))

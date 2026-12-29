@@ -74,6 +74,10 @@ essere in ordine sparso, tranne quelle dell’ora che si ripete in autunno.
   intervallo.
 - Importi separatamente le serie con intervalli diversi. Per i totali giornalieri scelga **Profilo
   giornaliero**, un valore al giorno e **1 giorno**.
+- Alcuni portali dei gestori di rete indicano per ogni valore la **fine** dell’intervallo. Un giorno
+  va quindi dalle 00:15 alle 00:00 anziché dalle 00:00 alle 23:45. In **Opzioni**
+  imposti **Le marche temporali indicano** su **Fine dell’intervallo**. Si veda
+  [Gestione delle marche temporali](#gestione-delle-marche-temporali).
 
 | Colonna | Obbligatoria | Formato | Esempio |
 | --- | --- | --- | --- |
@@ -116,7 +120,7 @@ tabulazione). Per la tabulazione può anche digitare `\t`.
    - Selezioni un file CSV o Excel oppure più file tenendo premuto Ctrl o Maiusc mentre fa clic.
      Ogni file ha una scheda con il pulsante **Rimuovi**.
    - Scelga **Avanti: Configurazione**. Sul telefono faccia scorrere la tabella di anteprima per
-     vedere tutte e sei le colonne.
+     vedere tutte le colonne.
 
    A tutti i file si applicano **le stesse impostazioni** per l’assegnazione delle colonne, il
    formato della data e la sovrascrittura. Selezioni quindi file con la stessa struttura. Ogni
@@ -179,6 +183,8 @@ tabulazione). Per la tabulazione può anche digitare `\t`.
      automatico segnala se l’ultima lettura salvata ha un intervallo diverso. Se in
      un’esportazione al quarto d’ora mancano tre letture su quattro, i dati possono sembrare
      orari. Se l’intervallo è errato, chieda un’esportazione completa.
+   - Per i file standard confronti **Data/ora**, il valore riportato nel file, con **Intervallo (ora
+     svizzera)**, il periodo per cui openZEV salva la lettura.
    - Verifichi per ogni riga se il punto di misura è presente. Può copiare o scaricare l’elenco
      degli ID mancanti. **Avvia importazione** resta disattivato finché non ha creato i contatori.
    - Verifichi la **Direzione**. I contatori di consumo accettano `in`, quelli di produzione `out`
@@ -199,6 +205,8 @@ tabulazione). Per la tabulazione può anche digitare `\t`.
      importa quelli mancanti.
 
 5. **Verifichi le opzioni di importazione**
+   - **Le marche temporali indicano** (file standard): si veda
+     [Gestione delle marche temporali](#gestione-delle-marche-temporali).
    - **Sovrascrivi le letture esistenti** è disattivato per impostazione predefinita. Se lo
      attiva, una nuova importazione aggiorna le letture modificate per cui coincidono punto di
      misura, marca temporale e direzione. Altrimenti openZEV conserva le letture esistenti e
@@ -475,6 +483,21 @@ All’importazione interpreta le marche temporali come segue.
 - Nel profilo giornaliero ogni riga corrisponde a un giorno civile nel fuso orario selezionato.
   Il primo intervallo inizia alle 00:00 in quel fuso.
 
+**Inizio o fine dell’intervallo.** openZEV salva ogni lettura con l’inizio del suo intervallo. Se un
+file standard indica la fine, scelga **Fine dell’intervallo** in **Le marche temporali indicano**. Per le letture ogni 15 minuti,
+il valore con marca temporale `01.02.2026 00:00` vale allora per l’intervallo 23:45–00:00 del 31 gennaio
+e rientra quindi nella fattura di gennaio. `31.01.2026 24:00` ha lo stesso significato. Una scelta
+errata sposta ogni valore di un intervallo. Il protocollo di importazione registra la scelta.
+
+Per correggere importazioni precedenti, [elimini prima tutte quelle
+interessate](#eliminazione-delle-importazioni) e poi importi di nuovo i file. Un’importazione che ha
+sovrascritto letture non si può eliminare.
+La sovrascrittura aggiorna solo le letture con lo stesso contatore, la stessa marca temporale
+e la stessa direzione. Dopo la correzione possono restare vecchie letture in corrispondenza
+di lacune, cambi di direzione e confini del periodo, anche dopo aver importato il periodo
+successivo. Prima di fatturare, confronti entrambe le direzioni e i periodi adiacenti
+con i dati originali e risolva eventuali discrepanze.
+
 **Passaggio dall’ora solare all’ora legale e viceversa**
 
 Le regole seguenti si applicano agli orari espressi nell’ora locale svizzera. Se il file riporta
@@ -483,6 +506,9 @@ orari in UTC, non elimini le letture delle 02:00 in marzo e non le raddoppi in o
 - L’ultima domenica di **ottobre** l’ora dalle 02:00 alle 02:59 si ripete. Se per un contatore
   compaiono due serie di letture per quell’ora, openZEV importa la prima in ora legale e la
   seconda in ora solare.
+  Se un file al quarto d’ora riporta quell’ora una sola volta, imposti **Intervallo** su **15
+  minuti**. Quattro quarti d’ora restano allora vuoti. I valori riportati possono contenere
+  l’energia di entrambe le ore. Chieda al gestore di rete.
 - L’ultima domenica di **marzo** l’ora dalle 02:00 alle 02:59 non esiste. Per quell’ora openZEV
   salta le righe con energia pari a zero e lo segnala nel protocollo. Una riga con energia diversa
   da zero genera un errore.

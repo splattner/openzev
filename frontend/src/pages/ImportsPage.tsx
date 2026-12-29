@@ -34,7 +34,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
 import { allowNavigation } from '../components/useDraftGuard'
 import { useToast } from '../lib/toast'
-import type { ImportLog, ImportTimestampTimezone } from '../types/api'
+import type { ImportLog, ImportTimestampPosition, ImportTimestampTimezone } from '../types/api'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { BulkDeleteModal } from '../features/imports/BulkDeleteModal'
 import { ImportHistoryTable } from '../features/imports/ImportHistoryTable'
@@ -138,6 +138,7 @@ export function ImportsContent() {
     const [formatProfile, setFormatProfile] = useState<CsvFormatProfile>('daily_15min')
     const [timestampFormat, setTimestampFormat] = useState('%d.%m.%Y')
     const [timestampTimezone, setTimestampTimezone] = useState<ImportTimestampTimezone>('Europe/Zurich')
+    const [timestampPosition, setTimestampPosition] = useState<ImportTimestampPosition>('start')
     const [dailyInterval, setDailyInterval] = useState('15')
     const [standardInterval, setStandardInterval] = useState('')
     const intervalMinutes = formatProfile === 'standard' ? standardInterval : dailyInterval
@@ -209,12 +210,13 @@ export function ImportsContent() {
             formatProfile,
             timestampFormat,
             timestampTimezone,
+            timestampPosition,
             intervalMinutes,
             valuesCount,
             overwriteExisting,
             columnMap,
         }
-    }, [files, fileUnits, source, scopedZevId, hasHeader, delimiter, formatProfile, timestampFormat, timestampTimezone, intervalMinutes, valuesCount, overwriteExisting, columnMap])
+    }, [files, fileUnits, source, scopedZevId, hasHeader, delimiter, formatProfile, timestampFormat, timestampTimezone, timestampPosition, intervalMinutes, valuesCount, overwriteExisting, columnMap])
 
     const previewStampMatches = previewStampsEqual(previewStamp, currentStamp)
 
@@ -251,6 +253,14 @@ export function ImportsContent() {
         : null
     const csvConfigErrors = [intervalMinutesError, valuesCountError, delimiterError, timestampFormatError].filter((entry) => entry !== null)
     const csvConfigValid = csvConfigErrors.length === 0
+
+    const csvSettings = scopedZevId && csvConfigValid && parsedIntervalMinutes !== null && parsedValuesCount !== null
+        ? {
+            files, zevId: scopedZevId, columnMap, hasHeader, delimiter, formatProfile, timestampFormat,
+            timestampTimezone, timestampPosition, intervalMinutes: parsedIntervalMinutes,
+            valuesCount: parsedValuesCount, overwriteExisting,
+        }
+        : null
 
     const previewMutation = useMutation({
         mutationFn: previewCsvImports,
@@ -586,6 +596,7 @@ export function ImportsContent() {
         detectedFor.current = null
         setDetection({ status: 'idle' })
         setStandardInterval('')
+        setTimestampPosition('start')
         setDailyInterval('15')
     }
 
@@ -612,6 +623,8 @@ export function ImportsContent() {
                     setTimestampTimezone(next.timestampTimezone)
                     if (next.formatProfile === 'daily_15min') setDailyInterval(next.intervalMinutes)
                     setStandardInterval('')
+                    // Detection cannot tell the position: keep the user's choice unless they start over.
+                    if (force || next.formatProfile === 'daily_15min') setTimestampPosition('start')
                     setValuesCount(next.valuesCount)
                     setColumnMap(next.columnMap)
                     setPreviewStamp(null)
@@ -693,6 +706,7 @@ export function ImportsContent() {
         resetUnits()
         setFormatProfile(nextProfile)
         setStandardInterval('')
+        setTimestampPosition('start')
         const cfg = csvConfigFor(hasHeader, nextProfile)
         setDelimiter(cfg.delimiter)
         setColumnMap(cfg.columnMap)
@@ -781,7 +795,7 @@ export function ImportsContent() {
             pushToast(t('pages.imports.messages.selectZevForCsv'), 'error')
             return
         }
-        if (!csvConfigValid || parsedIntervalMinutes === null || parsedValuesCount === null) {
+        if (!csvSettings) {
             pushToast(t('pages.imports.messages.fixConfigFirst'), 'error')
             return
         }
@@ -799,24 +813,20 @@ export function ImportsContent() {
         }
         previewMutation.mutate(
             {
+                ...csvSettings,
                 files: refresh.map(i => files[i]),
                 fileUnits: refresh.map(i => fileUnits[i]),
-                zevId: scopedZevId,
-                columnMap,
-                hasHeader,
-                delimiter,
-                formatProfile,
-                timestampFormat,
-                timestampTimezone,
-                intervalMinutes: parsedIntervalMinutes,
-                valuesCount: parsedValuesCount,
-                overwriteExisting,
             },
             {
                 onSuccess: (outcomes) => {
                     if (reqId !== previewReqId.current) return
                     const loaded = [...previews]
+                    const needsEnd = formatProfile === 'standard' && timestampPosition === 'end'
                     outcomes.forEach((outcome, i) => {
+                        if (needsEnd && outcome.value && outcome.value.timestamp_position !== 'end') {
+                            loaded[refresh[i]] = { fileName: outcome.file.name, preview: null, error: t('pages.imports.messages.endUnsupported') }
+                            return
+                        }
                         loaded[refresh[i]] = {
                             fileName: outcome.file.name,
                             preview: outcome.value,
@@ -863,7 +873,7 @@ export function ImportsContent() {
                 pushToast(t('pages.imports.messages.createMissingMetersFirst'), 'error')
                 return
             }
-            if (!csvConfigValid || parsedIntervalMinutes === null || parsedValuesCount === null) {
+            if (!csvSettings) {
                 pushToast(t('pages.imports.messages.fixConfigFirst'), 'error')
                 return
             }
@@ -874,19 +884,9 @@ export function ImportsContent() {
                     scope,
                     generation: wizardGeneration.current,
                     source,
-                    zevId: scopedZevId,
-                    files,
+                    ...csvSettings,
                     fileUnits,
                     confirmations: previews.map(({ preview }) => preview?.confirmation ?? ''),
-                    columnMap,
-                    hasHeader,
-                    delimiter,
-                    formatProfile,
-                    timestampFormat,
-                    timestampTimezone,
-                    intervalMinutes: parsedIntervalMinutes,
-                    valuesCount: parsedValuesCount,
-                    overwriteExisting,
                 })
             }
             if (overwriteExisting) {
@@ -1016,6 +1016,7 @@ export function ImportsContent() {
                 timestampFormat={timestampFormat}
                 timestampFormatError={timestampFormatError}
                 timestampTimezone={timestampTimezone}
+                timestampPosition={timestampPosition}
                 intervalMinutes={intervalMinutes}
                 intervalMinutesError={intervalMinutesError}
                 valuesCount={valuesCount}
@@ -1045,6 +1046,7 @@ export function ImportsContent() {
                 onFormatProfileChange={handleFormatProfileChange}
                 onTimestampFormatChange={setTimestampFormat}
                 onTimestampTimezoneChange={setTimestampTimezone}
+                onTimestampPositionChange={setTimestampPosition}
                 onIntervalMinutesChange={formatProfile === 'standard' ? setStandardInterval : setDailyInterval}
                 onValuesCountChange={setValuesCount}
                 onColumnMapChange={(patch) => {

@@ -278,6 +278,13 @@ class ImportLog(models.Model):
             "Empty for imports before ADR 0026, which read them as UTC."
         ),
     )
+    timestamp_position = models.CharField(
+        max_length=8,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="Interval edge marked by standard CSV timestamps (start or end). Empty for older and other imports.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

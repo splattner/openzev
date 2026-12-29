@@ -130,6 +130,12 @@ function businessOffsetMs(ms: number): number {
     return wall - Math.floor(ms / 60_000) * 60_000
 }
 
+/** Does the Swiss clock repeat this wall time one hour earlier or later? */
+export function isRepeatedHour(ms: number): boolean {
+    const hour = 3_600_000
+    return businessOffsetMs(ms - hour) > businessOffsetMs(ms + hour)
+}
+
 /**
  * Epoch ms of 00:00 in the business timezone on a `YYYY-MM-DD` date.
  *

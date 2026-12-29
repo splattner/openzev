@@ -76,6 +76,10 @@ ungeordnet sein.
   müssen ganze Vielfache dieses Intervalls sein.
 - Importieren Sie unterschiedliche Intervalle getrennt. Für Tagessummen nutzen Sie **Tagesprofil**
   mit einem Wert pro Tag und **1 Tag**.
+- Manche Portale von Netzbetreibern beschriften jeden Wert mit dem **Ende** seines Intervalls: Ein
+  Tag reicht dann von 00:15 bis 00:00 statt von 00:00 bis 23:45. Setzen Sie **Zeitstempel
+  stehen für** unter **Optionen** auf **Intervallende** — siehe
+  [Umgang mit Zeitstempeln](#umgang-mit-zeitstempeln).
 
 | Spalte | Erforderlich | Format | Beispiel |
 | --- | --- | --- | --- |
@@ -117,7 +121,7 @@ erlaubt.
    - Wählen Sie Ihre CSV- oder Excel-Datei aus — oder mehrere auf einmal (Strg-/Shift-Klick im
      Dateidialog). Jede Datei erhält eine eigene Karte mit einer Schaltfläche **Entfernen**
    - Klicken Sie auf **Weiter: Konfiguration**. Auf einem Smartphone scrollen Sie in der
-     Vorschautabelle seitwärts, um alle sechs Spalten zu sehen.
+     Vorschautabelle seitwärts, um alle Spalten zu sehen.
 
    Alle ausgewählten Dateien werden mit **denselben Einstellungen** (Spaltenzuordnung, Datumsformat,
    Überschreibmodus) importiert; wählen Sie daher Dateien mit identischem Layout. Jede Datei erhält
@@ -182,6 +186,8 @@ erlaubt.
      warnt, wenn der zuletzt gespeicherte Messwert ein anderes Intervall verwendet. Ein
      Viertelstundenexport, bei dem drei von vier Messwerten fehlen, wirkt wie stündlich. Ist das
      Intervall falsch, fordern Sie einen vollständigen Export an.
+   - Vergleichen Sie bei Standarddateien **Datum/Zeitstempel** aus Ihrer Datei mit **Intervall
+     (Schweizer Zeit)**, dem Zeitraum, für den openZEV den Wert speichert.
    - Prüfen Sie **Messpunkt vorhanden** pro Zeile; fehlende IDs werden mit Kopier-/Download-Aktionen
      aufgelistet und blockieren **Import starten**, bis die Zähler existieren.
    - Prüfen Sie **Richtung**. Verbrauchszähler akzeptieren `in`, Produktionszähler `out` und
@@ -201,6 +207,8 @@ erlaubt.
      Fehler — vorhandene Slots werden übersprungen und fehlende importiert (Lückenfüllung).
 
 5. **Importoptionen prüfen**
+   - **Zeitstempel stehen für** (Standarddateien): siehe
+     [Umgang mit Zeitstempeln](#umgang-mit-zeitstempeln).
    - **Bestehende Messwerte überschreiben** für denselben Messpunkt + Zeitstempel + Richtung
      (standardmässig deaktiviert). Ist die Option aktiv, ersetzt ein Re-Import geänderte bestehende
      Messwerte; ist sie deaktiviert, bleiben bestehende Messwerte erhalten und Duplikate werden pro
@@ -466,11 +474,28 @@ Zeitstempel in Ihrer Datei gelesen wird:
 - Eine Tagesprofilzeile deckt ihren Schweizer Kalendertag ab: Das erste Intervall beginnt um 00:00
   Schweizer Zeit.
 
+**Beginn oder Ende des Intervalls.** openZEV speichert jeden Messwert mit dem Beginn seines
+Intervalls. Verwendet eine Standarddatei das Ende, wählen Sie unter **Zeitstempel stehen für** die
+Option **Intervallende**. Bei Viertelstundenwerten gilt der Wert bei `01.02.2026 00:00` für 23:45–00:00 am 31. Januar und
+gehört damit zur Januar-Abrechnung. `31.01.2026 24:00` bedeutet dasselbe. Eine falsche Wahl
+verschiebt jeden Wert um ein Intervall. Das Importprotokoll hält die Wahl fest.
+
+Um frühere Importe zu korrigieren, [löschen Sie zuerst alle betroffenen
+Importe](#importe-löschen) und importieren die Dateien danach erneut. Ein Import, der Messwerte
+überschrieben hat, lässt sich nicht löschen.
+Beim Überschreiben müssen Zähler, Zeitstempel und Richtung übereinstimmen. Nach einer
+Korrektur können an Lücken, bei Richtungswechseln und an Periodengrenzen alte Messwerte
+bleiben, auch nach dem Import des Folgezeitraums. Vergleichen Sie vor der Abrechnung
+beide Richtungen und die angrenzenden Zeiträume mit der Quelle und klären Sie Abweichungen.
+
 Die **Sommer-/Winterzeit** wird für Schweizer-Zeit-Dateien korrekt behandelt:
 
 - Am letzten Sonntag im **Oktober** tritt 02:00–02:59 zweimal auf. Listet eine Datei diese Stunde
   für einen Zähler zweimal, wird das erste Auftreten als Sommerzeit und das zweite als Winterzeit
   gelesen — beide werden importiert.
+  Führt eine Viertelstundendatei die Stunde nur einmal auf, setzen Sie **Intervall** auf **15
+  Minuten**. Vier Viertelstunden bleiben dann leer. Die aufgeführten Werte können die Energie beider
+  Stunden enthalten. Fragen Sie Ihren Netzbetreiber.
 - Am letzten Sonntag im **März** existiert 02:00–02:59 nicht. Zeilen zu diesen Zeiten mit Energie 0
   werden mit einer Warnung im Importprotokoll übersprungen; eine Zeile mit Energie wird als Fehler
   gemeldet.

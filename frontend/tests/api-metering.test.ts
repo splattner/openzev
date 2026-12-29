@@ -176,6 +176,16 @@ describe('metering api module', () => {
     await uploadMeteringFile({ ...settings, source: 'csv' })
   })
 
+  it.each([['standard', 'end'], ['daily_15min', null]] as const)('sends the timestamp position only for the standard profile (%s)', async (formatProfile, sent) => {
+    apiMock.onPost(/\/metering\/import\/(preview-)?csv\//).reply((config) => {
+      expect((config.data as FormData).get('timestamp_position')).toBe(sent)
+      return [200, {}]
+    })
+    const settings = { file: new File(['x'], 'readings.csv'), zevId: 'zev-1', formatProfile, timestampPosition: 'end' as const }
+    await previewCsvImport(settings)
+    await uploadMeteringFile({ ...settings, source: 'csv' })
+  })
+
   it.each([false, true])('sends the target and overwrite mode (%s) with the preview', async (overwriteExisting) => {
     apiMock.onPost('/metering/import/preview-csv/').reply((config) => {
       const formData = config.data as FormData
