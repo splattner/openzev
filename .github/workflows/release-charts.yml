@@ -45,5 +45,7 @@ jobs:
                   config: .cr.yaml
                   skip_existing: true
                   packages_with_index: true
+                  # Keep GitHub's "Latest" label on the app release, which has the notes.
+                  mark_as_latest: false
               env:
                   CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
