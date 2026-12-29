@@ -571,10 +571,10 @@ colours are defined separately (§4.3).
 | Primitive | PDF use | Screen alias or use |
 |---|---|---|
 | `--brand-pale` | Status fills | `--sidebar-active`, badges |
-| `--brand-light` | Labels and units on dark amount and KPI cards | Mantine shade 1 |
+| `--brand-light` | Labels and units on dark amount, tariff and KPI cards, plus the contract tariff hint | Mantine shade 1 |
 | `--brand-glow` | Categories and totals | Notice and badge borders |
 | `--brand-muted` | Grid cost comparison and dark KPI hints | Mantine shade 3 |
-| `--brand-accent` | Labels on dark tiles | `--sidebar-text`, secondary text on accent tiles, hover borders on secondary buttons and interactive tiles |
+| `--brand-accent` | — | `--sidebar-text`, secondary text on accent tiles, hover borders on secondary buttons and interactive tiles |
 | `--brand-step-5` | — | Mantine shade 5 |
 | `--brand-mid` | Header rule and labels | `--interactive`, `--focus-ring`, `--accent-rule`, `--sidebar-line`, `--sidebar-hover` |
 | `--brand` | — | `--interactive-hover`, sidebar gradient bottom |
@@ -627,9 +627,12 @@ tax overview defaults include [`shared_pdf_base.html`](../../backend/templates/p
 The invoice amount card, line-item category panels and the contract's
 masked section rule are specific to print.
 
-**A4 print labels.** Shared captions, table headings and running metadata
-use 7.5 pt. Fact captions stay muted so dates stand out. Savings labels may
-wrap to keep CHF amounts on one line. Running headers and footers shorten
+**A4 print labels.** The shared print stylesheet defines `--print-caption-size`
+at 7.5 pt for captions, document status, table headings and running metadata.
+This is the minimum for ordinary text in the default contract and tariff
+overview, including notes and superscript references.
+Fact captions stay muted so dates stand out. Savings labels may wrap to
+keep CHF amounts on one line. Running headers and footers shorten
 community names to 40 characters to fit the 12 mm margin. The first page
 shows the full name. The QR payment slip keeps its own typography and geometry.
 

@@ -18,6 +18,7 @@
 
         /* ══ 6. Numbered clause headings ═══════════════════════ */
         .section-heading {
+            break-after: avoid;
             position: relative;
             color: var(--brand-deep);
             font-size: 11pt;
@@ -102,14 +103,6 @@
             min-width: 0;
         }
 
-        .fact dt {
-            color: var(--muted);
-            font-size: 6.8pt;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-        }
-
         .fact dd {
             font-size: 9.5pt;
             font-weight: 600;
@@ -129,12 +122,10 @@
             padding: 3mm 4mm;
         }
 
-        .tariff-card .eyebrow {
-            color: var(--brand-accent);
-            font-size: 6.5pt;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-            line-height: 1.4;
+        .tariff-card .eyebrow,
+        .tariff-card .card-hint,
+        .tariff-card .amount .unit {
+            color: var(--brand-light);
         }
 
         .tariff-card .amount {
@@ -150,7 +141,6 @@
         .tariff-card .amount .unit {
             font-size: 8pt;
             font-weight: 500;
-            color: var(--brand-accent);
         }
 
         .tariff-card .card-hint {
@@ -158,9 +148,9 @@
             margin-top: 1.5mm;
             padding-top: 1.5mm;
             border-top: 0.5pt solid rgba(255,255,255,0.15);
-            font-size: 6.5pt;
-            line-height: 1.4;
-            color: rgba(255,255,255,0.75);
+            font-size: var(--print-caption-size);
+            line-height: 1.3;
+            overflow-wrap: anywhere;
         }
 
         /* ══ 8. Contracting parties cards ══════════════════════ */
@@ -182,11 +172,6 @@
 
         .party-role {
             color: var(--brand-mid);
-            font-size: 6.8pt;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-            text-transform: uppercase;
-            line-height: 1.5;
             margin-bottom: 2mm;
         }
 
@@ -200,14 +185,6 @@
 
         .party-fact {
             margin-bottom: 1.8mm;
-        }
-
-        .party-fact dt {
-            color: var(--muted);
-            font-size: 6.5pt;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
         }
 
         .party-fact dd {
@@ -245,45 +222,20 @@
 
         .field-hint {
             color: var(--muted);
-            font-size: 7pt;
+            font-size: var(--print-caption-size);
             font-style: italic;
+            overflow-wrap: anywhere;
             margin-top: 0.8mm;
         }
 
         /* ══ 9. Local tariff & freetext ════════════════════════ */
         .field-label {
-            color: var(--muted);
-            font-size: 6.8pt;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
+            break-after: avoid;
             margin-bottom: 1mm;
         }
 
         .tariff-table {
-            border-collapse: separate;
-            border-spacing: 0;
-            width: 100%;
-            margin: 1mm 0 2.5mm;
-        }
-
-        .tariff-table thead th {
-            background: var(--brand-deep);
-            color: var(--white);
-            font-size: 7pt;
-            font-weight: 700;
-            letter-spacing: 0.04em;
-            text-transform: uppercase;
-            padding: 1.5mm 2.5mm;
-            text-align: left;
-        }
-
-        .tariff-table thead th:first-child {
-            border-top-left-radius: 1.5mm;
-        }
-
-        .tariff-table thead th:last-child {
-            border-top-right-radius: 1.5mm;
+            margin-bottom: 2.5mm;
         }
 
         .tariff-table thead th.num {
@@ -291,15 +243,12 @@
         }
 
         .tariff-table tbody td {
-            border-bottom: 0.5pt solid var(--line);
             font-size: 8.5pt;
             padding: 1.3mm 2.5mm;
-            color: var(--ink-soft);
-            vertical-align: top;
         }
 
-        .tariff-table tbody tr:nth-child(even) td {
-            background: var(--zebra);
+        .tariff-table tbody td:first-child {
+            overflow-wrap: anywhere;
         }
 
         .tariff-table td.rate {
@@ -317,7 +266,7 @@
 
         .tariff-rate-note {
             margin-top: 0.7mm;
-            font-size: 7pt;
+            font-size: var(--print-caption-size);
             line-height: 1.3;
             font-style: italic;
         }
@@ -399,7 +348,7 @@
 
         .sig-line-label {
             color: var(--muted);
-            font-size: 7.5pt;
+            font-size: var(--print-caption-size);
             margin-bottom: 3mm;
         }
 
@@ -654,7 +603,7 @@
 
             <div class="field-label">{{ tr.local_tariff_label }} ({{ tr.local_tariff_unit }})</div>
             {% if local_tariff_rows %}
-            <table class="tariff-table">
+            <table class="doc-table tariff-table">
                 <thead>
                     <tr>
                         <th style="width: 35%">{{ tr.tariff_col_name }}</th>
@@ -830,7 +779,7 @@
 
             <div class="info-block">
                 <div class="info-block-title">{{ tr.privacy_retention_title }}</div>
-                <table class="tariff-table">
+                <table class="doc-table tariff-table">
                     <thead>
                         <tr>
                             <th style="width: 55%">{{ tr.privacy_retention_col_data }}</th>

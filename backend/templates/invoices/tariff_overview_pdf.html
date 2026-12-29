@@ -26,14 +26,6 @@
            it takes the width the mode does not need. */
         .overview-meta .meta-item { flex: 0 0 auto; }
 
-        .overview-meta dt {
-            color: var(--muted);
-            font-size: 6.8pt;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-        }
-
         .overview-meta dd {
             font-size: 9.5pt;
             font-weight: 600;
@@ -42,10 +34,9 @@
         }
 
         /* ══ 4. Category groups ══════════════════════════════════ */
-        /* A category may split across pages — forcing a six-levy block to
-           move as one unit left a third of a page blank. What must stay
-           together is a tariff and its bands, which .tariff-table tr and the
-           inline form below already guarantee. */
+        /* Keeping an entire category together can leave a third of a page
+           blank. Allow breaks between tariffs, keeping notes and bands with
+           their tariff whenever it fits. */
         .category-group {
             break-inside: auto;
             margin-top: 3.5mm;
@@ -79,6 +70,7 @@
         .tariff-table td {
             border-bottom: 0.5pt solid var(--line);
             font-size: 8.2pt;
+            overflow-wrap: anywhere;
             padding: 1mm 3mm;
             vertical-align: top;
             color: var(--ink-soft);
@@ -104,18 +96,26 @@
             color: var(--ink);
         }
 
+        .tariff-header-row .tariff-subtitle,
+        .notes-row .tariff-notes {
+            font-size: var(--print-caption-size);
+            font-weight: 400;
+            color: var(--muted);
+        }
+
         .tariff-header-row .tariff-subtitle {
             display: block;
-            font-weight: 400;
-            font-size: 7.5pt;
-            color: var(--muted);
             margin-top: 0.3mm;
         }
 
+        /* Move a short formula to the next line intact. Longer labels can
+           still wrap within the description column. */
+        .inline-price-label {
+            display: inline-block;
+            max-width: 100%;
+        }
+
         .notes-row .tariff-notes {
-            font-weight: 400;
-            font-size: 7pt;
-            color: var(--muted);
             font-style: italic;
             padding-top: 0;
         }
@@ -126,16 +126,12 @@
         .tariff-header-row.inline .price-recurrence { vertical-align: middle; }
         .tariff-header-row.inline .numeric { vertical-align: middle; }
 
-        .price-recurrence {
-            color: var(--muted);
-            font-size: 7.5pt;
-        }
-
         .footnote-marker {
             color: var(--brand-mid);
             font-weight: 700;
             vertical-align: super;
-            font-size: 6.5pt;
+            font-size: var(--print-caption-size);
+            line-height: 1;
         }
 
         .price-amount {
@@ -150,6 +146,8 @@
         }
 
         .tariff-table tr { break-inside: avoid; }
+        .notes-row,
+        .price-row { break-before: avoid; }
 
         .category-group table tbody tr:last-child td {
             border-bottom: none;
@@ -166,7 +164,7 @@
             flex: 1 1 auto;
             margin: 0;
             align-self: center;
-            font-size: 7.2pt;
+            font-size: var(--print-caption-size);
             line-height: 1.45;
             color: var(--ink-soft);
             border-left: 1.2pt solid var(--brand-mid);
@@ -188,7 +186,7 @@
 
         .footnotes {
             margin-top: 4mm;
-            font-size: 7.3pt;
+            font-size: var(--print-caption-size);
             color: var(--muted);
             line-height: 1.5;
         }
@@ -290,7 +288,9 @@
                             <span class="tariff-subtitle">
                                 {{ tariff.billing_mode_label }} · {{ tariff.validity }}
                                 {% if tariff.grid_base_note %}· {{ tariff.grid_base_note }}{% endif %}
-                                {% if tariff.inline_price.label %}· {{ tariff.inline_price.label }}{% endif %}{% if tariff.inline_price.footnote_index %}<span class="footnote-marker">{{ tariff.inline_price.footnote_index }}</span>{% endif %}
+                                {% if tariff.inline_price.label or tariff.inline_price.footnote_index %}
+                                <span class="inline-price-label">{% if tariff.inline_price.label %}· {{ tariff.inline_price.label }}{% endif %}{% if tariff.inline_price.footnote_index %}<span class="footnote-marker">{{ tariff.inline_price.footnote_index }}</span>{% endif %}</span>
+                                {% endif %}
                             </span>
                         </td>
                         {% if tariff.inline_price %}

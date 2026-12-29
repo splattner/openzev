@@ -289,59 +289,28 @@ harm.
 
 ## 8. Layout
 
-Template: `backend/templates/invoices/tariff_overview_pdf.html`, opening with
-`{% include "pdf/shared_pdf_base.html" %}` — the first *new* document on that
-base (the financial summary and annual statement moved onto it later, ADR 0032).
-From it the overview inherits `document-header`, `.eyebrow`,
-`.document-status`, and the running `.page-meta` furniture; the issuer's name
-stands alone (ADR 0032).
-
-```
-                                                  TARIFÜBERSICHT
-ZEV Sonnenhof                                         01.01.2026
-  Anna Muster, Dorfstrasse 12, 8000 Zürich       [ GÜLTIG AM … ]
-════════════════════════════════════════════════════════════▂▂
-
-ERSTELLT AM        TARIFE        MWST
-05.09.2026         7             Inklusive (Preise netto)
-
-┌─────────┬──────────────────────────────┬─────────┬──────────┐
-│         │ Solarstrom ZEV               │         │          │
-│ Energie │   Nach Energie · ab 01.01.26 │         │          │
-│         │   Hochtarif      Mo–Fr 07–20 │   22.50 │ Rp./kWh  │
-│(rowspan)│   Niedertarif    übrige Zeit │   18.00 │ Rp./kWh  │
-│         ├──────────────────────────────┼─────────┼──────────┤
-│         │ Netzstrom · Einheitstarif    │   29.50 │ Rp./kWh  │
-├─────────┼──────────────────────────────┼─────────┼──────────┤
-│ Abgaben │ Netzzuschlag                 │         │          │
-│         │   18.00 % × 29.50 Rp./kWh ¹  │    5.31 │ Rp./kWh  │
-├─────────┼──────────────────────────────┼─────────┼──────────┤
-│ Messung │ Zählermiete · pro Monat      │    8.00 │ CHF/Mt.  │
-└─────────┴──────────────────────────────┴─────────┴──────────┘
-
-¹ Der gezeigte Basispreis …
-```
+The default overview uses the shared document header and running footer.
+The issuer's name stands alone. Captions and notes follow the
+[shared print rules](2026-08-ui-redesign-pdf-style.md#8-shared-pdf-design-language-binding-reference).
+Long names and band labels wrap within their columns. Prices and units stay on one line.
 
 | Element | Detail |
 |---|---|
 | Document label | `tr["document_label"]` — "TARIFÜBERSICHT" |
-| Document number | The `as_of` date in `.document-number` style: light 22 pt with the year in `<strong>`, matching the invoice number's prefix/suffix split |
-| Status chip | `.document-status` — "Alle Versionen", **only** under `scope="all"`. Under `scope="valid"` the document number already says what date the prices are true on, and a chip restating it made the document look like it was about dates |
-| Meta band | One `.eyebrow`-labelled cell — VAT mode — with the VAT note beside it (§7). Generated-on and the tariff count were dropped: the first repeated a date the reader does not act on, the second is a fact they can see |
-| Category column | `rowspan` label cell, the same construction as the invoice's `.category-label-cell` (`backend/templates/invoices/invoice_pdf.html:786`) |
-| Tariff row | Name in `600` weight; second line, muted 7.5 pt: billing mode · validity. **A tariff with exactly one price puts it on this row** and emits no band row — see §8.1 |
-| Band rows | Indented under the tariff; label left, recurrence in muted text right of it, amount right-aligned `tabular-nums` |
+| Document number | The `as_of` date uses the light 22 pt `.document-number` style. |
+| Status chip | Show “Alle Versionen” only for `scope="all"`. |
+| Meta band | The uppercase `.overview-meta dt` labels the VAT mode. The VAT note (§7) takes the remaining width beside it. |
+| Category heading | The 8.4 pt uppercase `.category-title` sits on a dark band above the table. |
+| Tariff row | The 8.6 pt bold name sits above the muted 7.5 pt billing mode and validity. **A tariff with exactly one price puts it on this row** and emits no band row — see §8.1 |
+| Band rows | Indented below the tariff, with the label on the left and the price right-aligned. For both inline and separate prices, current schedules use the same 8.2 pt `--ink-soft` text as the unit. |
 | Superseded rows | `scope="all"` only — `--muted` ink, validity span in place of "ab" |
 | Footnotes | Numbered, below the table, only those actually referenced |
 | Page furniture | Running footer: ZEV name · document label · `N / M`. No date: it is the fourth printing of the same one |
 | `@page` | A4, the invoice's margins; no QR reservation, no named pages |
 
-A **category** may break across pages; a **tariff** may not. `break-inside:
-avoid` on `.category-group` meant a six-levy block moved as one unit and left a
-third of a page blank, which is the opposite of compact. The unit that must
-stay whole is a tariff and its bands (`.tariff-table tr`, plus the inline form
-below), and `.category-title { break-after: avoid }` keeps a category header
-from stranding at the foot of a page.
+A category can span pages. The heading avoids a break before its table.
+Each row uses `break-inside: avoid`. Notes and price bands use
+`break-before: avoid` to stay with the tariff name when the group fits on a page.
 
 ### 8.1 One price folds onto the tariff row
 
@@ -357,8 +326,9 @@ The lone row's label is dropped **only** when it is the flat band's name
 (`_label_is_redundant`): "Einheitstarif" distinguishes a band from HT/NT, and a
 tariff with no other band has nothing to distinguish. A fee's label names its
 split key and a percentage row's label carries its formula, so both are kept
-and render on the subtitle line — in the wide description column, where a
-formula does not wrap mid-unit.
+and render in the subtitle. The label and its footnote marker move to the
+next line together if space runs out. A label wider than the description
+column can still wrap within it.
 
 `Tariff.notes` moves to its own full-width row beneath, for the same reason.
 
@@ -540,7 +510,7 @@ enforces them across all four locales.
 | Overview, contract and invoice name the same band differently | Medium — three documents describing one tariff in three vocabularies | All three go through `band_description()`; a test renders a contract and an overview for the same tariff and compares the labels |
 | Percentage base disagrees with the contract | Medium | One extracted helper, called by both; the engine's per-timestamp resolution is documented as deliberate and footnoted |
 | A missing or partial dynamic series is mistaken for a complete static rate | High | Bounded duration-weighted summary with explicit coverage status; unavailable tariffs and bases remain visible without a numeric claim |
-| A ZEV with many tariffs produces an unreadably long table | Low | `break-inside: avoid` per tariff group and a repeating `thead`; no page cap |
+| A ZEV with many tariffs produces an unreadably long table | Low | Allow page breaks between tariffs within a category (§8). There is no page cap. |
 | Shared fee read as a per-participant amount | Medium — off by the size of the ZEV | Row label states the split and names the `split_key` |
 | Lifting the grid-base helper changes contract output | Low | Verbatim move; existing contract tests are the net |
 
