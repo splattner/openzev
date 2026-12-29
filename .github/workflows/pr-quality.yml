@@ -129,7 +129,7 @@ jobs:
                     docker run --rm --network none --read-only --entrypoint /bin/promtool \
                       --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777 \
                       -v "$PWD/deploy/prometheus:/rules:ro" -w /rules \
-                      prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9 "$@"
+                      prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c "$@"
                   }
                   run_promtool check rules security.rules.yml
                   run_promtool test rules security.test.yml
