@@ -57,8 +57,8 @@ compare un segno di spunta verde se il dato è presente e un simbolo rosso se ma
 compare un segno di spunta quando il partecipante ha utilizzato il link di invito (si veda sotto).
 
 La dicitura **Da verificare** indica che manca un indirizzo e-mail, un indirizzo postale o un punto
-di misura. Faccia clic sul testo rosso che indica il dato mancante. Per gli indirizzi si apre il
-modulo del partecipante, per i punti di misura si apre **Punti di misura**.
+di misura. Se ha diritti di scrittura, selezioni l’avviso sottolineato per aggiungere il dato
+mancante.
 
 Le schede sopra l’elenco indicano il numero di righe e permettono di filtrarle. Può scegliere
 **Attuali e futuri** (impostazione predefinita), **Da verificare**, **Senza punto di misura** o
@@ -130,6 +130,11 @@ contatto](#rimozione-dei-dati-di-contatto-dopo-luscita).
 4. Consulti **manifest.json** per verificare quali campi e documenti sono stati omessi. Verifichi
    l’identità del destinatario e controlli le note e i PDF prima di trasmettere i file in modo
    sicuro.
+
+Se le assegnazioni si sovrappongono, corregga le date in **Punti di misura**. Per le letture
+non valide, in **Misure** selezioni il punto di misura del partecipante e il periodo. Scelga
+**Scarica le letture (CSV)** per controllare le marche temporali, gli intervalli e le direzioni.
+Dopo la correzione torni alla stessa partecipazione e scelga **Prepara nuovo ZIP**.
 
 Lo ZIP esclude i dati dell’account e di accesso. Verifichi separatamente se la richiesta comprende
 anche questi dati. Le letture riguardano solo i periodi di assegnazione personale. Per i dettagli

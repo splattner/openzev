@@ -150,8 +150,21 @@ for (const [path, endpoint, body] of [
 }
 
 test('severity toggles support Tab, Enter and Space', async ({ page }) => {
-  await mockApi(page)
-  await page.goto('/metering/quality')
+  await mockApi(page, { meterCount: 3 })
+  await page.route('**/api/v1/metering/readings/data-quality-status/**', route => route.fulfill({ json: {
+    date_from: '2026-10-01', date_to: '2026-10-04',
+    metering_points: ['red', 'yellow', 'green'].map((severity, index) => ({
+      id: index ? `mp42-${index + 1}` : 'mp42', meter_id: `MP-${42 + index}`, participant_name: 'Review',
+      has_period_assignment: true, severity, data_completeness: [0, 75, 100][index],
+      days_with_data: [0, 3, 4][index], partial_days: 0, total_days: 4,
+      gaps: index === 2 ? [] : [{
+        kind: 'missing', start_date: '2026-10-01', end_date: index === 0 ? '2026-10-04' : '2026-10-01',
+        duration_days: index === 0 ? 4 : 1,
+      }],
+      unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false,
+    })),
+  } }))
+  await page.goto('/metering/quality?from=2026-10-01&to=2026-10-04')
   const meter = page.getByRole('cell', { name: 'MP-42', exact: true })
   await expect(meter).toBeVisible()
   const toggles = page.locator('main .stat-card--interactive')

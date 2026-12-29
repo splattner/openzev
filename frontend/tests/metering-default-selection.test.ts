@@ -174,6 +174,34 @@ describe('metering gap selection', () => {
     }
     const drawer = () => document.querySelector('[role="dialog"]')
 
+    it.each(['manager', 'viewer'] as const)('shows assignment remedies appropriate for a %s and omits ineffective filters', async relation => {
+        state.relation = relation
+        state.meters = [meter('mp1'), meter('mp2')]
+        state.qualityPoints = [
+            { ...point, meter_id: 'CH +1', assignment_overlap: true },
+            { ...point, id: 'mp2', meter_id: 'CH +2', unassigned_readings: 2, unassigned_days: 1 },
+        ]
+        const { container } = await renderChart('/metering/quality', 'quality')
+        expect(container.querySelector('.stat-card--interactive')).toBeNull()
+        const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('.metering-dq-warning a'))
+        expect(links).toHaveLength(relation === 'manager' ? 2 : 0)
+        for (const [index, link] of links.entries()) {
+            expect(link.getAttribute('href')).toBe(`/metering/points?search=CH%20%2B${index + 1}`)
+            expect(link.getAttribute('aria-label')).toContain(`CH +${index + 1}`)
+        }
+        expect(container.textContent).toContain(relation === 'manager'
+            ? 'meteringDataQuality.assignmentOverlapWarning' : 'meteringDataQuality.assignmentOverlapViewer')
+    })
+
+    it('clears a bookmarked severity when the response contains no points', async () => {
+        state.meters = [meter('mp1')]
+        const view = await renderChart('/metering/quality?quality_severity=red', 'quality')
+        const clear = view.container.querySelector<HTMLButtonElement>('.empty-state button')!
+        expect(clear.textContent).toContain('common.clearFilter')
+        act(() => clear.click())
+        expect(view.location()).not.toContain('quality_severity')
+    })
+
     it('sorts status worst severity first on the first click', async () => {
         state.meters = [meter('green'), meter('red'), meter('yellow')]
         state.qualityPoints = (['green', 'red', 'yellow'] as const).map(severity => ({
@@ -221,7 +249,7 @@ describe('metering gap selection', () => {
 
     async function openGaps() {
         state.meters = [meter('mp1'), meter('mp2'), meter('mp3', 'z2')]
-        state.qualityPoints = [point]
+        state.qualityPoints = [point, { ...point, id: 'mp2', meter_id: 'CH-mp2', severity: 'green', gaps: [] }]
         const view = await renderChart('/metering/quality?period_start=2026-10-01&period_end=2026-10-31', 'quality')
         await act(async () => { view.container.querySelector<HTMLButtonElement>('tbody button[aria-haspopup="dialog"]')!.click() })
         expect(drawer()?.textContent).toContain('CH-mp1')

@@ -62,9 +62,8 @@ then four status icons: **Email**, **Address** and **Metering point** carry
 a green check when present and a red mark when missing; **Invitation** is
 checked once the participant has used their onboarding link (see below). A
 row flagged **Needs attention** is missing an email address, a postal
-address or a metering point, and names what is missing in red. Click that
-red text to fix it: a missing email or address opens the participant's
-form, a missing metering point opens **Metering Points**.
+address or a metering point. If you have write access, select the underlined
+warning to correct the missing detail.
 
 The tabs above the list count the rows and narrow the list: **Current &
 upcoming** (the default), **Needs attention**, **No metering point** and
@@ -137,6 +136,12 @@ membership, download it before you [remove contact details](#removing-contact-de
 4. Review **manifest.json** for withheld fields and omitted documents.
    Verify the recipient’s identity and review notes and PDFs before
    sharing the files securely.
+
+For overlapping assignments, correct the dates in **Metering Points**.
+For invalid readings, open **Metering**, select the participant’s meter
+and period, then choose **Download readings (CSV)** to check timestamps,
+intervals and directions. After correcting the data, return to the same
+membership and choose **Prepare new ZIP**.
 
 Account and login data are excluded. Check separately whether the request
 covers those records. Readings cover personal assignment periods only.

@@ -347,21 +347,22 @@ vuoto il campo per vedere tutti i punti a cui ha accesso.
 
 ### Schede di riepilogo
 
-Tre schede riepilogano il periodo selezionato.
+Se i contatori rientrano in più gruppi, la pagina mostra una scheda per ogni gruppo
+che comprende almeno un contatore.
 
 | Scheda | Quota di giorni completi |
 | --- | --- |
-| 🟢 Completo | 100% |
-| 🟡 Parziale | Almeno il 50% ma meno del 100% |
-| 🔴 Gravi lacune | Meno del 50%, compresi i contatori senza letture |
+| Completo | 100% |
+| Parziale | Almeno il 50% ma meno del 100% |
+| Gravi lacune | Meno del 50%, compresi i contatori senza letture |
 
 La percentuale si riferisce ai **giorni completi**. Se un contatore invia ogni giorno solo 95
 delle 96 letture previste, la quota di giorni completi è pari allo 0%. In **Lacune** ogni giorno
 risulta parziale.
 
-Ogni scheda funge anche da filtro. Faccia clic su una scheda per limitare la tabella al livello di
-gravità scelto e di nuovo sulla scheda attiva per togliere il filtro. Il colore del numero indica
-la gravità. Un bordo identifica il filtro attivo. Con la tastiera usi **Tab** per raggiungere una
+Scelga una scheda per vedere solo i contatori del gruppo. Per togliere il filtro selezioni
+di nuovo la scheda attiva, anche se nel frattempo il gruppo è vuoto. Il colore del numero
+indica la gravità. Un bordo identifica il filtro attivo. Con la tastiera usi **Tab** per raggiungere una
 scheda e **Invio** o **Spazio** per attivarla.
 
 Se la selezione non comprende punti di misura, segua il link **Punti di misura** per verificarli.
@@ -380,8 +381,8 @@ ordinamento scompaiono. Quando toglie il filtro, l’ordine resta invariato.
 | **ID contatore** | Identificativo del contatore. Faccia clic per aprire la scheda **Grafico** del contatore per lo stesso periodo. |
 | **Partecipante** | Ultimo titolare nel periodo selezionato o **Nessuna assegnazione** se il punto non era assegnato a nessuno nel periodo. |
 | **Giorni completi** | Percentuale dei giorni con un numero sufficiente di letture, arrotondata per difetto all’intero. |
-| **Stato** | 🟢 Completo, 🟡 Parziale, 🔴 Gravi lacune |
-| **Lacune** | Faccia clic sui conteggi per vedere quali giorni sono mancanti o parziali. |
+| **Stato** | Completo, Parziale, Gravi lacune |
+| **Lacune** | Faccia clic sui conteggi per vedere quali giorni sono mancanti o parziali. Un trattino indica che tutti i giorni sono completi. |
 
 La finestra indica il contatore e il titolare per il periodo scelto e mostra i primi tre
 intervalli con lacune. Scelga **N altre lacune** per vedere gli altri. **Vai alle importazioni**
@@ -389,8 +390,9 @@ apre **Cronologia delle importazioni** mantenendo il periodo e i filtri. I gesto
 importare un file con i dati delle date interessate per più contatori alla volta. Gli utenti con
 accesso in lettura possono consultare la cronologia e chiedere a un gestore di importare i dati.
 
-Sotto lo stato del contatore possono comparire altri due avvisi, indipendentemente dalla
-copertura.
+Sotto **Stato** possono comparire avvisi anche con letture complete. Se ha diritti di scrittura,
+selezioni un avviso per cercare l’ID in **Punti di misura**. Se trova più risultati, verifichi
+l’ID completo.
 
 - **Finestre di assegnazione sovrapposte** — due assegnazioni coincidono in parte o del tutto. Per
   una fatturazione attendibile, corregga prima le assegnazioni del contatore.

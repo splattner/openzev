@@ -692,6 +692,8 @@ describe('ImportsPage wizard gating', () => {
         expect(container.textContent).toContain('pages.imports.delete.visibleImpact')
         const dateInputs = container.querySelectorAll('input[type=date]')
         setInputValue(dateInputs[0] as HTMLInputElement, '2026-03-01')
+        setInputValue(dateInputs[1] as HTMLInputElement, '2026-03-02')
+        expect(buttons('pages.imports.delete.reviewAction')[0].disabled).toBe(true)
         setInputValue(dateInputs[1] as HTMLInputElement, '2026-03-31')
         act(() => {
             buttons('pages.imports.delete.reviewAction')[0].click()
@@ -774,6 +776,13 @@ describe('ImportsPage wizard gating', () => {
         }
     })
 
+    it('omits the source filter when every file has the same format', () => {
+        importLogsData = [logRow(), logRow({ id: 'log-8', filename: 'another.xml' })]
+        renderPage()
+        expect(container.querySelector('input[type=search]')).not.toBeNull()
+        expect(container.querySelector('select[aria-label="pages.imports.history.filterSource"]')).toBeNull()
+    })
+
     it('filters history by filename and source', () => {
         twoLogs()
         const search = container.querySelector('input[type=search]') as HTMLInputElement
@@ -793,6 +802,21 @@ describe('ImportsPage wizard gating', () => {
             select.dispatchEvent(new Event('change', { bubbles: true }))
         })
         expect(container.textContent).not.toContain('alpha.csv')
+        expect(container.textContent).toContain('beta.xml')
+    })
+
+    it('can clear a source filter when the last log disappears', () => {
+        twoLogs()
+        const source = container.querySelector<HTMLSelectElement>('select[aria-label="pages.imports.history.filterSource"]')!
+        act(() => {
+            source.value = 'sdatch'
+            source.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        importLogsData = []
+        renderPage()
+        act(() => buttons('common.clearFilter')[0].click())
+        twoLogs()
+        expect(container.textContent).toContain('alpha.csv')
         expect(container.textContent).toContain('beta.xml')
     })
 

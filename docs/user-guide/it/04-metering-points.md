@@ -227,6 +227,9 @@ partecipante**. Non fanno parte dei dati del punto di misura.
 
 ![Finestra di assegnazione di un punto di misura a un partecipante](../screenshots/04b-metering-points-assign.png)
 
+In caso di cambio di partecipante, scelga **Modifica assegnazione** nell’avviso. Salvi la data
+di fine dell’assegnazione esistente prima di assegnare il punto di misura al nuovo partecipante.
+
 Le date determinano a chi è assegnato il contatore in un dato giorno e se è possibile attribuire
 le letture importate a quel partecipante. Per la fatturazione contano solo i giorni del periodo in
 cui l’assegnazione è valida.

@@ -947,9 +947,12 @@ positive coverage and maintenance-link permissions.
   passes the existing `source` and tariff version (`tariff`) objects from query
   data so the memoized panel can skip rerendering when the delete confirmation
   opens.
-  The source summary lists gaps. The lazy “Fetched interval prices” disclosure
-  contains four flat `StatCard`s in a `.kpi-row.kpi-row--fit` grid with a 9.5rem
-  minimum column width, plus the interval table. On phones the four tiles form
+  The source summary lists gaps. The admin dialog presents a single gap inline.
+  The pane shows a skeleton while fetching an uncached range and an empty range
+  message with statistics when there are no prices. Only ranges with prices
+  offer the lazy “Fetched interval prices” disclosure. It remembers its open
+  state across period changes and contains four flat `StatCard`s in a
+  `.kpi-row.kpi-row--fit` grid with a 9.5rem minimum column width, plus the interval table. On phones the four tiles form
   a 2×2 grid (`screenshots/tariff-price-tiles.spec.ts`). The pane sets `DataTable`'s
   `pageSize` to 12, and the modal uses the default of 100. The table uses the
   [shared paging controls](2026-04-frontend-management-page-design.md#72-information-architecture-rules).

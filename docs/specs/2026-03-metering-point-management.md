@@ -547,6 +547,21 @@ list failures offer retry. Failed list or scope refreshes keep cached content,
 filters and dialogs mounted with a warning. Participant meter lists use the
 selected membership's ID and name; health checks cover all accessible meters.
 
+The assignment dialog lists only non-anonymized participants in the
+selected community. A paused lookup shows an offline notice. Failed
+lookups offer retry and retain cached options. An empty result links to
+Participants. An offline submit keeps the draft open without queuing a
+write. Save errors stay in the dialog.
+
+When a proposed period overlaps an editable open-ended assignment, the
+warning offers to edit it. The discard guard protects a dirty draft. The
+dialog checks the cached assignment's ID, update timestamp and anonymization
+status before switching and again on submit. A stale version keeps the
+draft open. Switching focuses the end date without saving. During a save
+the dialog disables editing and dismissal. Edits PATCH only changed fields.
+The response updates the community assignment cache before refetching so
+the next assignment can start the day after the saved end date.
+
 Write controls and mutation dispatch require management access and an active
 community; admins may write to disabled communities. Account, community or
 effective write-access changes reset create/edit, assignment and deletion

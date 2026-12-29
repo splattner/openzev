@@ -174,7 +174,10 @@ if a refresh shows the membership has been archived. Restore
 the requester’s latest job on open. Prepare explicitly, then poll by job ID
 every 2.5 seconds while pending. Reject mismatched responses and stale
 downloads. Show expiry, separate omission and redaction warnings, localized
-failure advice and a new preparation action after 410. Closing leaves the job
+failure advice and a new preparation action after 410. For failed jobs, link
+`overlap` to `/metering/points` and `invalid_reading` to `/metering/chart`.
+Neither code identifies the affected meter or dates. Access failures offer
+no recovery links. Closing leaves the job
 running. Verify identity and review original documents before handover.
 
 ## 6. Verification

@@ -812,7 +812,7 @@ API contracts unchanged.
 
 ### 15.2 Shell (`frontend/src/components/Layout.tsx`)
 
-- The 14rem sidebar fits the Italian “Punti di misurazione” label. Its forest
+- The 14rem sidebar uses “Punti di misura” in Italian, matching the page heading. Its forest
   gradient uses `--brand-ink` at the top, `--sidebar-bg` at 40% and
   `--brand` at the bottom. It collapses to an icon rail. Hairlines
   and the scrollbar use `--sidebar-line`. The sidebar sets `--focus-ring` to
@@ -1019,10 +1019,9 @@ API contracts unchanged.
     the done/missing marks.
   - Fixing an issue (writers only, `.participant-fix`): the red text is the
     control, a missing email or address opening the edit dialog and a
-    missing metering point linking to `/metering/points`. The red icon does
-    the same for the mouse but is out of the tab order and hidden from
-    assistive technology (`.participant-fix--icon`). A viewer reads both as
-    plain text.
+    missing metering point linking to `/metering/points`. The underlined warning gives
+    the issue and action in its accessible name and tooltip. The status icon
+    repeats the state without adding a second tab stop. Viewers see static text.
   - Empty states: no participants at all offers New participant; when the
     default tab is empty only because every participation has ended,
     "Show ended" selects the Ended tab; otherwise "Clear filters".
@@ -1085,7 +1084,8 @@ API contracts unchanged.
   Inactive accounts and metering points use neutral pills and grey rows with
   readable supporting text; controls and details remain usable. Metering-point
   inventory deactivation does not stop billing.
-  Data-quality labels use success for Complete, quiet warning for Partial and danger for Missing.
+  Data Quality rows show Complete, Some gaps or Major gaps as plain text.
+  Severity filter cards use color on the count.
   Staff invoice tables use success for paid, danger for cancelled and a neutral tag
   for other workflow states; Data review is separate. Plain detail labels retain
   their existing colours. Participants see their payment state; issued PDFs omit workflow status.

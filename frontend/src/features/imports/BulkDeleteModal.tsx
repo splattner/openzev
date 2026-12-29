@@ -41,11 +41,13 @@ export function BulkDeleteModal(props: BulkDeleteModalProps) {
     const formattedDateFrom = formatShortDate(dateFrom, settings)
     const formattedDateTo = formatShortDate(dateTo, settings)
     const blocked = protectedCount > 0
+    const noMatches = visibleCount === 0 && (mode === 'all' || (!!dateFrom && !!dateTo && dateFrom <= dateTo))
+    const deleteDisabled = pending || blocked || noMatches
 
     return (
         <FormModal isOpen={open} title={t('pages.imports.delete.bulkModalTitle')} onClose={props.onClose} navigationBypassRef={props.navigationBypassRef}>
             <div className="page-stack plain-feedback" style={{ gap: '1rem' }}>
-                <p className="muted">{t('pages.imports.delete.overwriteProtected')}</p>
+                {!blocked && <p className="muted">{t('pages.imports.delete.overwriteProtected')}</p>}
                 {!armed ? (
                     <>
                         <p className="muted m-0">
@@ -74,7 +76,7 @@ export function BulkDeleteModal(props: BulkDeleteModalProps) {
                                         <CivilDateInput value={dateTo} onChange={(value) => props.onDateToChange(value ?? '')} />
                                     </label>
                                 </div>
-                                <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+                                <p className="muted m-0">
                                     {t('pages.imports.delete.utcNote')}
                                 </p>
                             </>
@@ -89,11 +91,13 @@ export function BulkDeleteModal(props: BulkDeleteModalProps) {
                                 <p className="muted" style={{ margin: '0 0 0.5rem' }}>
                                     {t('pages.imports.delete.blockedNotice', { count: protectedCount })}
                                 </p>
-                                <ul role="list" style={{ margin: '0 0 0.5rem', marginLeft: protectedExamples.length === 1 ? 0 : '1.25rem' }}>
-                                    {protectedExamples.map((label) => (
-                                        <li key={label} className="muted">{label}</li>
-                                    ))}
-                                </ul>
+                                {protectedExamples.length === 1 ? (
+                                    <p className="muted m-0">{protectedExamples[0]}</p>
+                                ) : (
+                                    <ul className="muted">
+                                        {protectedExamples.map((label, index) => <li key={index}>{label}</li>)}
+                                    </ul>
+                                )}
                                 {protectedCount > protectedExamples.length && (
                                     <p className="muted m-0">
                                         {t('pages.imports.delete.blockedMore', { count: protectedCount - protectedExamples.length })}
@@ -104,7 +108,7 @@ export function BulkDeleteModal(props: BulkDeleteModalProps) {
 
                         <div className="actions-row actions-row-end">
                             <FormModalCancelButton onCancel={props.onClose} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />
-                            <button className="button button-danger" type="button" onClick={props.onReview} disabled={pending || blocked}>
+                            <button className="button button-danger" type="button" onClick={props.onReview} disabled={deleteDisabled}>
                                 <FontAwesomeIcon icon={faTrash} fixedWidth />
                                 {t('pages.imports.delete.reviewAction')}
                             </button>
@@ -136,7 +140,7 @@ export function BulkDeleteModal(props: BulkDeleteModalProps) {
                                 <FontAwesomeIcon icon={faArrowLeft} fixedWidth />
                                 {t('pages.imports.wizard.back')}
                             </button>
-                            <button className="button button-danger" type="button" onClick={props.onConfirm} disabled={pending || blocked}>
+                            <button className="button button-danger" type="button" onClick={props.onConfirm} disabled={deleteDisabled}>
                                 <FontAwesomeIcon icon={faTrash} fixedWidth />
                                 {t('pages.imports.delete.confirmAction')}
                             </button>

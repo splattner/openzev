@@ -25,6 +25,149 @@ async function openDraft(mode: 'create' | 'edit' | 'assignment' | 'delete') {
 }
 
 describe('metering draft context', () => {
+    it('offers participant management when there is nobody available to assign', async () => {
+        await openDraft('assignment')
+        const dialog = document.querySelector('[role="dialog"]')!
+        await waitForCondition(() => !!dialog.querySelector('a[href="/participants"]'), 'manage participants')
+        expect(dialog.querySelector('select, button[type="submit"]')).toBeNull()
+    })
+
+    it('explains an offline participant lookup and resumes when reconnected', async () => {
+        await waitForCondition(() => state.actions!.participantsQuery.isSuccess, 'initial participants')
+        act(() => {
+            onlineManager.setOnline(false)
+            void client.resetQueries({ queryKey: queryKeys.zev.participants('42') })
+        })
+        await openDraft('assignment')
+        const dialog = document.querySelector('[role="dialog"]')!
+        await waitForCondition(() => !!dialog.textContent?.includes('common.offlineSave'), 'offline lookup')
+        expect(dialog.querySelector('a[href="/participants"]')).toBeNull()
+        act(() => onlineManager.setOnline(true))
+        await waitForCondition(() => !!dialog.querySelector('a[href="/participants"]'), 'resumed lookup')
+    })
+
+    it('treats a successful participant retry as clean and a subsequent selection as a draft', async () => {
+        await waitForCondition(() => state.actions!.participantsQuery.isSuccess, 'initial participants')
+        state.participants.mockRejectedValueOnce(new Error('lookup failed'))
+        await act(async () => { await state.actions!.participantsQuery.refetch() })
+        await openDraft('assignment')
+        const dialog = document.querySelector('[role="dialog"]')!
+        await waitForCondition(() => !!dialog.querySelector('.notice--retry button'), 'participant retry')
+        state.participants.mockResolvedValue([{ id: 'p42', zev: '42', first_name: 'Eva' }])
+        const retry = dialog.querySelector<HTMLButtonElement>('.notice--retry button')!
+        act(() => {
+            retry.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+            retry.click()
+        })
+        await waitForCondition(() => !!dialog.querySelector('select'), 'participant options')
+        act(() => dialog.querySelector<HTMLButtonElement>('.form-modal-close')!.click())
+        expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+        await openDraft('assignment')
+        const participant = document.querySelector<HTMLSelectElement>('[role="dialog"] select')!
+        act(() => {
+            participant.value = 'p42'
+            participant.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        act(() => document.querySelector<HTMLButtonElement>('.form-modal-close')!.click())
+        expect(document.body.textContent).toContain('common.unsavedChanges.title')
+        expect(state.write).not.toHaveBeenCalled()
+    })
+
+    const assignmentKey = queryKeys.metering.pointAssignments({ zev_id: '42' })
+    const existing = {
+        id: 'a42', metering_point: 'mp42', participant: 'p42',
+        valid_from: '2020-01-01', valid_to: null, allocation_mode: 'personal',
+        updated_at: '2026-01-01T00:00:00Z',
+    }
+
+    async function openHandover() {
+        act(() => {
+            client.setQueryData(queryKeys.zev.participants('42'), [
+                { id: 'p42', zev: '42', first_name: 'Eva' },
+                { id: 'p43', zev: '43', first_name: 'Other community' },
+                { id: 'archived', zev: '42', anonymized_at: '2025-01-01' },
+            ])
+            client.setQueryData(assignmentKey, [existing])
+        })
+        await waitForCondition(() => state.actions!.assignParticipants.length === 1
+            && !!state.actions!.assignmentsByMeteringPoint.get('mp42'), 'assignment and scoped participants')
+        act(() => {
+            container.querySelector<HTMLButtonElement>('.metering-point-actions [aria-haspopup="menu"]')!.focus()
+            state.actions!.openCreateAssignModal('mp42')
+        })
+        return document.querySelector<HTMLButtonElement>('[role="dialog"] .warning-banner button')!
+    }
+
+    function submitAssignment() {
+        act(() => { document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    }
+
+    it('opens the existing assignment and restores focus without submitting the draft', async () => {
+        const edit = await openHandover()
+        expect(edit.textContent).toBe('pages.meteringPoints.editAssignTitle')
+        act(() => edit.click())
+        expect(state.actions!.editingAssignId).toBe('a42')
+        expect(document.querySelector<HTMLSelectElement>('[role="dialog"] select')?.value).toBe('p42')
+        expect(document.querySelector('[role="dialog"] .warning-banner')).toBeNull()
+        expect(document.activeElement?.closest('label')?.textContent).toContain('pages.meteringPoints.assignForm.validTo')
+        act(() => document.querySelector<HTMLButtonElement>('.form-modal-close')!.click())
+        expect(document.activeElement).toBe(container.querySelector('.metering-point-actions [aria-haspopup="menu"]'))
+        expect(state.write).not.toHaveBeenCalled()
+    })
+
+    it('keeps a dirty handover if the original assignment changes during confirmation', async () => {
+        const edit = await openHandover()
+        act(() => state.actions!.setAssignForm(form => ({ ...form, participant: 'p42' })))
+        act(() => edit.click())
+        act(() => document.querySelector<HTMLButtonElement>('.confirm-dialog .button-secondary')!.click())
+        expect(state.actions!.assignForm.participant).toBe('p42')
+        act(() => edit.click())
+        act(() => { client.setQueryData(assignmentKey, [{ ...existing, allocation_mode: 'community', updated_at: '2026-02-01T00:00:00Z' }]) })
+        act(() => document.querySelector<HTMLButtonElement>('.confirm-dialog .button-danger')!.click())
+        expect(state.actions!.editingAssignId).toBeUndefined()
+        expect(state.actions!.assignForm.participant).toBe('p42')
+        expect(document.body.textContent).toContain('pages.meteringPoints.assignForm.changed')
+        expect(state.write).not.toHaveBeenCalled()
+    })
+
+    it('patches only the end date and suggests the next day before the list refresh finishes', async () => {
+        const edit = await openHandover()
+        act(() => edit.click())
+        act(() => state.actions!.setAssignForm(form => ({ ...form, valid_to: '2026-03-31' })))
+        state.write.mockResolvedValue({ ...existing, valid_to: '2026-03-31' })
+        state.assignments.mockReturnValue(new Promise(() => {}))
+        submitAssignment()
+        await waitForCondition(() => !document.querySelector('[role="dialog"]'), 'assignment saved')
+        expect(state.write).toHaveBeenCalledWith('a42', { valid_to: '2026-03-31' })
+        act(() => state.actions!.openCreateAssignModal('mp42'))
+        expect(state.actions!.assignForm.valid_from).toBe('2026-04-01')
+        expect(document.querySelector('[role="dialog"] .warning-banner')).toBeNull()
+    })
+
+    it('keeps an offline edit and rechecks the version on retry', async () => {
+        const edit = await openHandover()
+        act(() => edit.click())
+        act(() => state.actions!.setAssignForm(form => ({ ...form, valid_to: '2026-03-31' })))
+        onlineManager.setOnline(false)
+        submitAssignment()
+        expect(document.querySelector('[role="dialog"]')?.textContent).toContain('common.offlineSave')
+        act(() => {
+            onlineManager.setOnline(true)
+            client.setQueryData(assignmentKey, [])
+        })
+        submitAssignment()
+        expect(document.body.textContent).toContain('pages.meteringPoints.assignForm.changed')
+        expect(state.actions!.assignForm.valid_to).toBe('2026-03-31')
+        expect(state.write).not.toHaveBeenCalled()
+    })
+
+    it('omits a handover for a backfill ending before the open assignment starts', async () => {
+        await openHandover()
+        act(() => state.actions!.setAssignForm(form => ({ ...form, valid_from: '2019-01-01', valid_to: '2019-12-31' })))
+        expect(document.querySelector('[role="dialog"] .warning-banner')).toBeNull()
+    })
+
     it('connects the counted attention tab to the scoped list and URL state', () => {
         const attention = Array.from(container.querySelectorAll<HTMLButtonElement>('.filter-tab')).find(button => button.textContent?.includes('common.needsAttention'))!
         expect(attention.textContent).toContain('1')

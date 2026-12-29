@@ -71,8 +71,12 @@ describe('locale parity and integrity', () => {
     }
   })
 
+  it.each([en, de, fr, itLocale])('keeps participant and metering point titles consistent with navigation (%#)', locale => {
+    expect(locale.pages.participants.title).toBe(locale.nav.participants)
+    expect(locale.pages.meteringPoints.title).toBe(locale.nav.meteringPoints)
+  })
+
   it('uses Swiss Italian community and metering terms consistently', () => {
-    expect(itLocale.nav.meteringPoints).toBe(itLocale.pages.meteringPoints.title)
     expect(itLocale.pages.backups.restore.sections.import_logs).toBe(itLocale.nav.meteringImportsTab)
     expect(itLocale.pages.feasibility.title).toContain('RCPv')
     expect(itLocale.pages.dashboard.cockpit.firstRunTitle).toContain('RCP')
