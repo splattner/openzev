@@ -187,6 +187,45 @@ describe('payments page', () => {
         expect(api.transactions).toHaveBeenCalledTimes(1)
     })
 
+    it('outlines Assign first and keeps dismissal labelled even when it stands alone', async () => {
+        api.transactions.mockResolvedValue(page([
+            payment(),
+            payment({ id: 'reversal', is_reversal: true, reason: 'reversal_unmatched', remaining: '0.00' }),
+        ]))
+        const container = await mount()
+        await waitForCondition(() => !!container.querySelector('tbody tr'), 'payment rows')
+        const [credit, reversal] = container.querySelectorAll('tbody .invoice-actions-cell')
+        const [assign, dismiss] = credit.querySelectorAll('button')
+        expect(assign.textContent).toBe('Assign')
+        expect(assign.matches('.button-outline.button-compact')).toBe(true)
+        expect(reversal.querySelectorAll('button')).toHaveLength(1)
+        for (const action of [dismiss, reversal.querySelector('button')!]) {
+            expect(action.textContent).toBe('Close without an invoice')
+            expect(action.matches('.button-secondary.button-destructive.button-compact')).toBe(true)
+        }
+    })
+
+    it.each(['Escape', 'Cancel'])('returns focus to each payment action on %s without recording a decision', async (exit) => {
+        const container = await mount()
+        await waitForCondition(() => !!container.querySelector('tbody tr'), 'payment row')
+        for (const label of ['Assign', 'Close without an invoice']) {
+            const opener = button(label)!
+            await act(async () => opener.click())
+            const focused = document.activeElement!
+            expect(focused.closest('[role="dialog"]')).not.toBeNull()
+            if (exit === 'Escape') {
+                act(() => {
+                    focused.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+                })
+            } else {
+                await click('Cancel')
+            }
+            expect(document.activeElement).toBe(opener)
+        }
+        expect(api.assign).not.toHaveBeenCalled()
+        expect(api.dismiss).not.toHaveBeenCalled()
+    })
+
     it('shows why a payment waits and books it on the suggested invoice', async () => {
         api.assign.mockResolvedValue(payment({ status: 'booked', remaining: '0.00' }))
         const container = await mount()
@@ -287,21 +326,25 @@ describe('payments page', () => {
         await waitForCondition(() => document.activeElement?.getAttribute('aria-label') === 'To review', 'focus on the list')
     })
 
-    it('closes a payment with a note', async () => {
+    it('closes a payment with a note and focuses the list when the row disappears', async () => {
         api.dismiss.mockResolvedValue(payment({ status: 'dismissed' }))
         const container = await mount()
         await waitForCondition(() => !!container.querySelector('tbody tr'), 'payment row')
         await click('Close without an invoice')
         const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]')!
         expect(dialog.textContent).toContain('The payment is not assigned to any invoice.')
+        expect(dialog.textContent).toContain('The payer’s name and message are deleted. This cannot be undone.')
+        expect(api.dismiss).not.toHaveBeenCalled()
         const note = dialog.querySelector<HTMLInputElement>('input[type="text"]')!
         await act(async () => {
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(note, ' Rent ')
             note.dispatchEvent(new Event('input', { bubbles: true }))
         })
+        api.transactions.mockResolvedValue(page([]))
         await act(async () => [...dialog.querySelectorAll('button')].find((el) => el.textContent === 'Close without an invoice')!.click())
         await waitForCondition(() => pushToast.mock.calls.length > 0, 'confirmation')
         expect(api.dismiss).toHaveBeenCalledWith('t1', 'Rent', '100.00')
+        await waitForCondition(() => document.activeElement?.getAttribute('aria-label') === 'To review', 'focus on the list')
     })
 
     it('says that only the rest is closed when a part is booked', async () => {
@@ -316,8 +359,10 @@ describe('payments page', () => {
         // Two bookings on one invoice are two lines.
         expect(container.querySelectorAll('tbody a[href="/billing/invoices/a"]')).toHaveLength(2)
         await click('Close remainder')
-        expect(document.querySelector('[role="dialog"], [role="alertdialog"]')!.textContent)
-            .toContain('Close the remaining CHF 30.00?')
+        const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]')!
+        expect(dialog.textContent).toContain('Close the remaining CHF 30.00?')
+        expect(dialog.textContent).toContain('Existing bookings stay. The payer’s name and message will be permanently deleted.')
+        expect(api.dismiss).not.toHaveBeenCalled()
     })
 
     it('keeps the filter in place while another status loads or fails', async () => {
@@ -417,6 +462,7 @@ describe('payments page', () => {
         expect(container.querySelector('thead')?.textContent).not.toContain('CHF')
         expect(container.querySelector('tbody')?.textContent).toContain('EUR 100.00')
         expect(container.querySelector('tbody')?.textContent).toContain('Taken back by the bank')
+        expect(container.querySelector('tbody .invoice-actions-cell')).toBeNull()
     })
 
     it('retains the completed uploads when access changes', async () => {
@@ -445,5 +491,6 @@ describe('payments page', () => {
         await waitForCondition(() => !!container.querySelector('tbody tr'), 'payment row')
         expect(button('Import bank file')).toBeUndefined()
         expect(button('Assign')).toBeUndefined()
+        expect(container.querySelector('tbody .invoice-actions-cell')).toBeNull()
     })
 })

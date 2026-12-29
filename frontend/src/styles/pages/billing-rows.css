@@ -14,3 +14,22 @@
 .invoice-rows .invoice-row-total small {
   display: block;
 }
+
+/* Keep Assign aligned when the closing label varies between rows. */
+.payment-rows .invoice-actions-cell {
+  text-align: start;
+}
+
+.payment-rows .invoice-row-actions {
+  justify-content: flex-start;
+}
+
+/* Each card sizes its own columns, so give the buttons a full row. */
+@container (max-width: 56rem) {
+  .payment-rows tbody tr:has(> .invoice-actions-cell) {
+    grid-template-areas:
+      'who total'
+      'progress progress'
+      'actions actions';
+  }
+}
