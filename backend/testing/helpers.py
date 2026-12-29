@@ -114,7 +114,9 @@ def clear_vat_rates() -> None:
     """Start from an empty VAT table.
 
     Migration 0015 installs an open-ended 8.1% default that overlaps custom
-    fixtures, so test classes owning their VAT history clear it first.
+    fixtures, so test classes owning their VAT history clear it first. Tests
+    that need a rate must create it: an earlier transactional test on the same
+    worker may have flushed the seeded rows.
     """
     VatRate.objects.all().delete()
 

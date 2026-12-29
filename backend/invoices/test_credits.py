@@ -9,7 +9,7 @@ from django.test import TestCase
 from django.utils import timezone as django_timezone
 from rest_framework.test import APIClient
 
-from accounts.models import UserRole
+from accounts.models import UserRole, VatRate
 from audit.models import AuditEvent, AuditEventStatus
 from invoices.annual_statement import generate_annual_statement_pdf
 from invoices.credit_pdf import CREDIT_NOTE_TEMPLATE, build_credit_context
@@ -28,7 +28,7 @@ from invoices.workflow import (
     mark_invoice_sent,
     record_payment,
 )
-from testing.helpers import authenticate as auth
+from testing.helpers import authenticate as auth, clear_vat_rates
 from zev.models import VatMode, ZevAccessGrant, ZevAccessRole
 
 INVOICES = "/api/v1/invoices/invoices"
@@ -316,6 +316,8 @@ class CreditApiTests(TestCase):
         return self.client.post(f"{INVOICES}/{invoice.pk}/correct/", body, format="json")
 
     def _paid_charge_invoice(self, *, taxable_amount=None):
+        clear_vat_rates()
+        VatRate.objects.create(valid_from=date(2026, 1, 1), rate=Decimal("0.081"))
         self.zev.vat_mode = VatMode.REGISTERED
         self.zev.vat_number = "CHE-123.456.789"
         self.zev.save(update_fields=["vat_mode", "vat_number"])
