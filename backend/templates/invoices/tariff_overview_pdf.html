@@ -173,6 +173,19 @@
             padding-left: 3mm;
         }
 
+        /* The owner's note keeps its line breaks and may run over a page. */
+        .overview-note {
+            margin: 0 0 1mm;
+            padding: 2.4mm 3mm;
+            background: var(--zebra);
+            border-radius: 1.5mm;
+            font-size: 8.4pt;
+            line-height: 1.45;
+            color: var(--ink);
+            white-space: pre-wrap;
+            overflow-wrap: break-word;
+        }
+
         .footnotes {
             margin-top: 4mm;
             font-size: 7.3pt;
@@ -249,6 +262,11 @@
             <p class="vat-note">{{ vat_note }}</p>
             {% endif %}
         </dl>
+
+        {% if note %}
+        {% comment %}Before the tables: it is read before prices are compared.{% endcomment %}
+        <p class="overview-note">{{ note }}</p>
+        {% endif %}
 
         {% if groups %}
         {% for group in groups %}

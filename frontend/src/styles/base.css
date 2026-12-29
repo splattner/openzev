@@ -78,7 +78,8 @@ select:where(:not([multiple]):not([class*='mantine-'])) {
 
 .privacy-settings textarea,
 .zev-general-settings-fields textarea,
-.zev-email-field textarea {
+.zev-email-field textarea,
+.overview-note-field textarea {
   width: 100%;
   padding: 0.625rem var(--field-padding-inline);
   border: 1px solid var(--border-strong);
@@ -87,6 +88,10 @@ select:where(:not([multiple]):not([class*='mantine-'])) {
   font: inherit;
   font-size: var(--field-font-size);
   line-height: var(--field-line-height);
+}
+
+.overview-note-field textarea {
+  font-weight: 400;
 }
 
 input:is([type='checkbox'], [type='radio'], [type='range']) {

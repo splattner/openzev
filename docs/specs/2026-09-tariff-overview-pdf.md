@@ -7,7 +7,7 @@
 - Owners: Sebastian Plattner
 - Created: 2026-09-05
 - Target Release: 1.10.0
-- Related Issues: [#566](https://github.com/splattner/openzev/issues/566)
+- Related Issues: [#566](https://github.com/splattner/openzev/issues/566), [#1628](https://github.com/splattner/openzev/issues/1628)
 - Related ADRs: —
 - Impacted Areas: backend | frontend | docs
 
@@ -47,8 +47,6 @@ name it, and the ZEV's VAT treatment stated on the face of the document.
 
 ### Out of scope
 
-- **No model changes and no migration.** Everything the document prints is
-  already stored.
 - **Participant access.** The `/tariffs` route is `admin | zev_owner` only, so
   there is no UI a participant could reach this from, and the participation
   contract already states the tariffs a participant signed up to. Opening the
@@ -80,8 +78,11 @@ another owner's ZEV and 404 for an unknown or malformed id.
 
 ## 4. Data model
 
-**No changes.** The document is a projection of `Tariff` and `TariffPeriod` as
-they stand.
+The document is a projection of `Tariff` and `TariffPeriod`, plus one field:
+
+| Field | Type | Notes |
+|---|---|---|
+| `Zev.tariff_overview_note` | `TextField(blank=True, max_length=1000)` | The owner's explanation for what the prices cannot say, such as tariffs merged by the grid operator (#1628). Migration `zev/0053`. Writable through `ZevSerializer`; travels in the transfer archive (`ZEV_FIELDS`), absent from older archives |
 
 ### 4.1 In-memory display shapes
 
@@ -360,6 +361,15 @@ formula does not wrap mid-unit.
 Measured on a production ZEV (14 active tariffs, 3 carrying notes): 378 mm of
 content over two pages became 263 mm on one.
 
+### 8.2 Owner's note
+
+`_build_template_context` sets `note` to the stripped `Zev.tariff_overview_note`
+under `scope="valid"`, and to `""` under `scope="all"`. It is one note per ZEV,
+whatever `as_of` is chosen. The template prints it in `.overview-note`, between
+the meta band and the first category (or the empty state), escaped, without a
+heading, untranslated, with line breaks kept (`white-space: pre-wrap`). It may
+break across pages. An empty note renders nothing.
+
 ## 9. API contracts
 
 | Endpoint | Method | Permission | Behaviour |
@@ -432,7 +442,14 @@ Reuses `_pdf_response(..., disposition="attachment")`.
   "all" is what also adds every superseded version to the PDF.
 - The "valid" item opens `OverviewDateDialog`
   (`frontend/src/features/tariffs/OverviewDateDialog.tsx`): a `CivilDateInput`
-  preselected with the Swiss business date, whose value is sent as `as_of`.
+  preselected with the Swiss business date, whose value is sent as `as_of`, and
+  an `OverviewNoteField` prefilled with the ZEV's note. On submit
+  `saveOverviewNote` (`overviewNote.ts`) PATCHes `/zev/zevs/{id}/` only when the
+  trimmed note changed, refreshes the ZEV list, and then the download starts. A
+  failed save keeps the dialog open with the error and downloads nothing. For a
+  read-only role the field is disabled, and hidden when there is no note.
+  *Issue documents* on the Documents page shows the same field for a tariff
+  overview and saves it the same way before issuing.
   "All versions" downloads directly and sends no `as_of`.
 - On failure, `pushToast` with the existing error handling used by the import
   flow.
@@ -454,7 +471,7 @@ No TanStack Query key: this is a download, not cached state.
 
 ### i18n
 
-`pages.tariffs.overviewPdf.{action,busy,error,scope.valid,scope.all,dialog.title,dialog.asOf,dialog.submit}` in all four locales
+`pages.tariffs.overviewPdf.{action,busy,error,scope.valid,scope.all,note.label,note.hint,note.saveError,dialog.title,dialog.asOf,dialog.submit}` in all four locales
 (`frontend/src/i18n/locales/{de,fr,it,en}.ts`). The existing dead-key guard
 test covers them.
 
@@ -589,6 +606,12 @@ quarter's reference price), and dynamic-base percentage cases; listed in
 | `test_energy_tariff_without_periods_is_skipped` | No blank row, no crash |
 | `test_output_is_pdfa` | XMP identification present, as `test_pdfa.py` checks |
 
+**`TariffOverviewNoteTests`** (3 tests): the note is printed before the prices
+with its line break and markup as text; `scope="all"` omits it; an owner can
+save up to 1000 characters and no more. `zev/test_transfer.py` covers the archive
+round trip, and `frontend/tests/tariff-overview-note.test.ts` (2 tests) that
+only a changed note is saved.
+
 **`TariffOverviewTranslationParityTests`** (1 test): all four locales carry
 identical keys and identical `billing_modes` subkeys, mirroring
 `ContractPdfTranslationParityTests`.
@@ -625,7 +648,7 @@ writer and none to a viewer; the download is a full-size scope menu
 - [x] Switching the page's validity filter to "all" produces a PDF including
       superseded versions
 - [x] The document is PDF/A-3b and visually a sibling of the invoice
-- [x] No migration is required
+- [x] An owner's saved note is printed on the overview of valid tariffs only
 
 ## 15. Open questions
 

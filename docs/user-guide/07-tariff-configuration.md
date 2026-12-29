@@ -1272,6 +1272,12 @@ For a **date in the future**, a [dynamic tariff](#dynamic-tariffs) shows no pric
 for that date does not exist yet. The document explains how dynamic pricing works instead. This also applies
 to percentage and fixed-share prices that are based on a dynamic tariff.
 
+To explain what the prices alone cannot, for example that your grid operator merged several tariffs into
+one, enter a **Note on the overview** in the same dialog (up to 1000 characters). It is printed above the
+prices, as you wrote it, and saved for the next overview, including one you
+[issue to participants](09-invoice-management.md#delivered-documents). Update or clear it when it no
+longer applies. The "All versions" overview does not carry it.
+
 Only the
 community's managers and viewers, and admins, can download it; there is nothing on this document a
 participant does not already see broken out on their own participation

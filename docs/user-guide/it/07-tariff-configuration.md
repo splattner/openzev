@@ -1262,6 +1262,12 @@ esistono ancora. Il documento spiega invece come funziona il prezzo dinamico. Lo
 percentuali e le quote fisse basati su una tariffa dinamica. Per i prezzi dell’anno prossimo scelga una
 data di quell’anno.
 
+Per spiegare ciò che i prezzi da soli non dicono, ad esempio che il gestore di rete ha unito più tariffe in
+una, inserisca nella stessa finestra una **Nota sulla panoramica** (al massimo 1000 caratteri). Compare
+sopra i prezzi, così come l’ha scritta, ed è salvata per la prossima panoramica, anche per una
+[consegnata ai partecipanti](09-invoice-management.md#documenti-consegnati). La aggiorni o la cancelli quando
+non è più valida. La panoramica con tutte le versioni non la riporta.
+
 Solo i gestori e gli utenti con accesso in lettura della comunità e gli amministratori
 possono scaricarla. I partecipanti trovano già queste informazioni nel contratto di partecipazione
 o nella fattura.

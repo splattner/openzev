@@ -207,6 +207,8 @@ ZEV_FIELDS = (
     "email_body_template",
     "local_tariff_notes",
     "additional_contract_notes",
+    # Optional: an older archive has none.
+    "tariff_overview_note",
 )
 
 # A person or organisation of the ZEV (ADR 0028), with an archive ``id`` that

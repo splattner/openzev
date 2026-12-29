@@ -3191,6 +3191,11 @@ export const en = {
                 },
             },
             overviewPdf: {
+                note: {
+                    label: 'Note on the overview (optional)',
+                    hint: 'Printed above the prices, for example when the grid operator has merged tariffs. Saved for the next overview.',
+                    saveError: 'The note could not be saved.',
+                },
                 dialog: {
                     title: 'Tariff overview (PDF)',
                     asOf: 'Valid on',

@@ -196,6 +196,14 @@ class Zev(models.Model):
         blank=True,
         help_text="Additional agreements shown in the participation contract PDF.",
     )
+    tariff_overview_note = models.TextField(
+        blank=True,
+        max_length=1000,
+        help_text=(
+            "Explanation printed on the tariff overview of the valid tariffs, "
+            "for what the prices alone cannot say."
+        ),
+    )
     # Keep this read-only in ZevSerializer so PATCH cannot bypass the
     # admin check on re-enabling a ZEV. Disabling preserves its records.
     disabled_at = models.DateTimeField(

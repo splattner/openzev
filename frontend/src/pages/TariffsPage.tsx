@@ -525,6 +525,9 @@ export function TariffsPage() {
                             key={`overview-${scopeKey}`}
                             isOpen={showOverviewDate}
                             onClose={() => setShowOverviewDate(false)}
+                            zevId={selectedZevId}
+                            savedNote={selectedZev?.tariff_overview_note ?? ''}
+                            readOnly={readOnly}
                             onSubmit={(asOf) => overviewMutation.mutate(tariffOverviewParams(selectedZevId, 'valid', asOf))}
                         />
                     )}

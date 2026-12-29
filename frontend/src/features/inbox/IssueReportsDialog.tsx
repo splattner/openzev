@@ -12,6 +12,8 @@ import { issueAnnualStatements, issueFinancialSummaries, issueTariffOverview, ty
 import { queryKeys } from '../../lib/api/queryKeys'
 import { reportYears } from '../../lib/dateRangePresets'
 import { useBusinessDate } from '../../lib/useBusinessDate'
+import { OverviewNoteField } from '../tariffs/OverviewNoteField'
+import { saveOverviewNote } from '../tariffs/overviewNote'
 import type { DeliveryResult, Participant } from '../../types/api'
 import { AudienceFields, type Audience } from './AudienceFields'
 import { NotifyField } from './NotifyField'
@@ -26,14 +28,15 @@ type IssueReportsDialogProps = {
   onClose: () => void
   zevId: string
   participants: readonly Participant[]
+  savedNote: string
 }
 
 /** Issue the year's statements or summaries, or the tariff overview, into participants' inboxes (spec §7.2). */
-export function IssueReportsDialog({ isOpen, onClose, zevId, participants }: IssueReportsDialogProps) {
+export function IssueReportsDialog({ isOpen, onClose, zevId, participants, savedNote }: IssueReportsDialogProps) {
   const { t } = useTranslation()
   return (
     <FormModal isOpen={isOpen} title={t('inbox.issue.title')} onClose={onClose} size="md">
-      {isOpen ? <IssueForm onClose={onClose} zevId={zevId} participants={participants} /> : null}
+      {isOpen ? <IssueForm onClose={onClose} zevId={zevId} participants={participants} savedNote={savedNote} /> : null}
     </FormModal>
   )
 }
@@ -43,7 +46,7 @@ export function issueYears(today: string, selected?: number): number[] {
   return reportYears(today, 6, selected)
 }
 
-function IssueForm({ onClose, zevId, participants }: Omit<IssueReportsDialogProps, 'isOpen'>) {
+function IssueForm({ onClose, zevId, participants, savedNote }: Omit<IssueReportsDialogProps, 'isOpen'>) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const today = useBusinessDate()
@@ -51,14 +54,18 @@ function IssueForm({ onClose, zevId, participants }: Omit<IssueReportsDialogProp
   const [year, setYear] = useState(() => issueYears(today)[1])
   const years = issueYears(today, year)
   const [asOf, setAsOf] = useState(today)
+  const [note, setNote] = useState(savedNote)
   const [audience, setAudience] = useState<Audience>('all')
   const [selected, setSelected] = useState<string[]>([])
   const [notify, setNotify] = useState(false)
   const [result, setResult] = useState<DeliveryResult | null>(null)
 
   const mutation = useMutation({
-    mutationFn: ({ kind, ...input }: IssueReportInput & { kind: ReportKind }) => {
-      if (kind === 'tariff_overview') return issueTariffOverview(input)
+    mutationFn: async ({ kind, ...input }: IssueReportInput & { kind: ReportKind }) => {
+      if (kind === 'tariff_overview') {
+        await saveOverviewNote(queryClient, zevId, note, savedNote)
+        return issueTariffOverview(input)
+      }
       return (kind === 'annual_statement' ? issueAnnualStatements : issueFinancialSummaries)(input)
     },
     onSuccess: (data) => {
@@ -101,10 +108,13 @@ function IssueForm({ onClose, zevId, participants }: Omit<IssueReportsDialogProp
         <small className="muted">{t(`inbox.issue.hint.${kind}`)}</small>
       </label>
       {kind === 'tariff_overview' ? (
-        <label className="grid-span-full">
-          <span>{t('inbox.issue.asOf')}</span>
-          <CivilDateInput value={asOf} onChange={(iso) => setAsOf(iso ?? today)} clearable={false} disabled={mutation.isPending} />
-        </label>
+        <>
+          <label className="grid-span-full">
+            <span>{t('inbox.issue.asOf')}</span>
+            <CivilDateInput value={asOf} onChange={(iso) => setAsOf(iso ?? today)} clearable={false} disabled={mutation.isPending} />
+          </label>
+          <OverviewNoteField value={note} onChange={setNote} disabled={mutation.isPending} />
+        </>
       ) : (
         <YearPicker years={years} value={year} onChange={setYear} label={t('inbox.issue.year')} className="grid-span-full" disabled={mutation.isPending} />
       )}

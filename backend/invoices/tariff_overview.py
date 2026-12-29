@@ -443,6 +443,8 @@ def _build_template_context(zev, as_of: date, scope: str) -> dict:
         "vat_display": vat_display,
         "vat_note": vat_note,
         "footnotes": footnotes,
+        # It explains the tariffs in force, so the list of every version omits it.
+        "note": zev.tariff_overview_note.strip() if scope == "valid" else "",
     }
 
 

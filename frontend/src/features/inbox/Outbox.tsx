@@ -39,7 +39,7 @@ export function Outbox() {
   const { settings } = useAppSettings()
   const { pushToast } = useToast()
   const queryClient = useQueryClient()
-  const { selectedZevId } = useManagedZev()
+  const { selectedZevId, selectedZev } = useManagedZev()
   const { canWriteSelectedCommunity } = useCommunityAccess()
   const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
   const download = useDownloadDocument()
@@ -308,7 +308,7 @@ export function Outbox() {
       {selectedZevId && (
         <>
           <UploadDocumentDialog isOpen={dialogOpen?.kind === 'upload'} onClose={() => setDialogOpen(null)} zevId={selectedZevId} participants={current} />
-          <IssueReportsDialog isOpen={dialogOpen?.kind === 'issue'} onClose={() => setDialogOpen(null)} zevId={selectedZevId} participants={current} />
+          <IssueReportsDialog isOpen={dialogOpen?.kind === 'issue'} onClose={() => setDialogOpen(null)} zevId={selectedZevId} participants={current} savedNote={selectedZev?.tariff_overview_note ?? ''} />
         </>
       )}
       {dialog && (

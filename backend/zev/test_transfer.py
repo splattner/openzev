@@ -72,6 +72,7 @@ def build_populated_zev(owner, *, name="Transfer ZEV", meter_prefix="TR"):
         bank_iban="CH9300762011623852957",
         notes="Community notes",
         local_tariff_notes="Local tariff conditions",
+        tariff_overview_note="Two tariffs were merged",
     )
 
     # Two participants sharing a surname: an assignment that survives this is
@@ -394,6 +395,7 @@ class RoundTripTests(TestCase):
         self.assertEqual(imported.name, self.source.name)
         self.assertEqual(imported.grid_operator, "Testwerke AG")
         self.assertEqual(imported.local_tariff_notes, "Local tariff conditions")
+        self.assertEqual(imported.tariff_overview_note, "Two tariffs were merged")
         self.assertEqual(imported.participants.count(), 2)
         self.assertEqual(imported.metering_points.count(), 2)
         self.assertEqual(imported.tariffs.count(), 1)
