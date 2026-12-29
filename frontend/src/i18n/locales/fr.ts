@@ -866,6 +866,7 @@ export const fr = {
         passwordsDoNotMatch: 'Les nouveaux mots de passe ne correspondent pas',
         oldPasswordRequired: 'Le mot de passe actuel est requis',
         profileUpdatedSuccess: 'Profil mis à jour',
+        profileUpdateFailed: 'Votre nom n’a pas pu être enregistré. Veuillez réessayer.',
         setPassword: 'Définir le mot de passe',
         setPasswordHelp: 'Définissez un mot de passe pour vous connecter avec votre e-mail.',
         recoverPassword: 'Réinitialiser le mot de passe',

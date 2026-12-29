@@ -875,6 +875,7 @@ export const en = {
         passwordsDoNotMatch: 'New passwords do not match',
         oldPasswordRequired: 'Current password is required',
         profileUpdatedSuccess: 'Profile updated',
+        profileUpdateFailed: 'Your name could not be saved. Please try again.',
         setPassword: 'Set password',
         setPasswordHelp: 'Set a password to sign in with your email.',
         recoverPassword: 'Reset password',

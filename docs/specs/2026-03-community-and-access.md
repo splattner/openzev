@@ -957,6 +957,15 @@ a failing audit insert rolls back credentials, sessions and links and schedules 
   or past participant row in (`400` "You can only set a community you belong
   to as the default." otherwise).
 
+`ProfileCard` submits only changed name fields. It serializes saves per
+account and displays pending names across remounts. New edits survive a save
+and tab changes. Leaving with edits or a pending save prompts for confirmation.
+Validation errors apply only to unchanged inputs. A failed save after the form
+is hidden or closed shows a toast in the originating session.
+`AuthProvider.saveProfileName` checks the session at dispatch and completion,
+checks the response ID and merges only the returned names, even across a late
+identity refresh. Cancel and invalidate account, team and access list queries.
+
 ### 5.6a Email change
 
 The email is the login identifier and the target of every emailed sign-in link,
@@ -1288,7 +1297,8 @@ fails, local authentication remains cleared and `ProtectedRoute` opens `/login`
 with the normal error toast. On `impersonation_session_expired`, it clears local
 authentication without logout or an identity reload; `ProtectedRoute` opens
 `/login`, and `Layout` shows the translated `auth.adminSessionExpired` toast.
-Other stop-request failures preserve the current identity.
+Other stop-request failures recheck the identity via `/auth/me/` before
+accepting new actions. If verification fails, clear local authentication.
 
 ### 5.7a Frontend query cache lifecycle
 
@@ -1312,7 +1322,10 @@ and MFA completion. `invalidateSessionRequests()` also guards these boundaries
    state, so nothing from the outgoing identity survives for a component
    that stays mounted across the transition to read.
 
-`login` and the impersonation transitions await this before issuing their
+`beginSignIn()` clears the local identity before requesting a new session or
+loading a newly exchanged one. A cancelled passkey prompt precedes this step,
+so the current account can still save edits.
+`login` and the impersonation transitions await the cache reset before issuing their
 network request, so the cache is empty before the new identity's data can
 start loading. `logout` clears synchronously alongside `setUser(null)` and
 fires the reset without awaiting it, matching its existing fire-and-forget
@@ -2151,11 +2164,9 @@ contain overflow and keep the header flush with the sheet.
 
 The app root (`App.tsx`) mounts `AppRoutes` through a data router
 (`createBrowserRouter([{ path: '*', element: <AppRoutes /> }])` +
-`RouterProvider`), not `BrowserRouter`. `ZevSettingsPage` relies on this for
-its in-app dirty-draft guard (`useBlocker`, blocked outside
-`/zev-settings/*`): `useBlocker` throws outside a data router, so tests that
-render `/zev-settings` through `AppRoutes` must use the data-router setup —
-`MemoryRouter` crashes there.
+`RouterProvider`). `ZevSettingsPage` and `AccountProfilePage` use `useBlocker`
+to guard drafts when leaving their pages. Tests that render either page
+also need a data router.
 
 ### 9.1 ProtectedRoute component
 
@@ -3040,14 +3051,13 @@ prior readings for that community, including rows outside the new seed window.
   resolution order (explicit pick → account preference → first managed),
   optimistic switches, failed-save tolerance, and account-switch isolation
   (no cross-account leakage). `frontend/tests/auth-preferred-zev.test.ts`
-  (3 tests) — serialized `updatePreferredZev` saves (latest wins), logout
-  invalidation of late responses, and cancellation of queued dispatches
-  across session transitions. `frontend/tests/auth-preferred-zev.test.ts`'s
-  second suite (15 tests) — the §5.7a query cache reset on login, logout, and
-  each impersonation edge, plus recovery after refused impersonation.
+  covers serialized preference saves, name updates across older identity and
+  account list reads, and the §5.7a query cache reset on login, logout and
+  impersonation transitions. `frontend/screenshots/profile-name.spec.ts`
+  checks dirty drafts, remounts, field errors and saving during navigation.
   In-flight queries from the outgoing account must not repopulate the cache
   after the switch. Expired impersonation clears local account state without calling
-  logout; a network failure leaves the impersonated account signed in.
+  logout. A failed stop requires a fresh identity check.
   Restoration clears the outgoing identity while it reloads, including on
   failure; late identity responses are ignored after logout, restoration, or
   expiry. The route integration test checks `/login`, the translated recovery

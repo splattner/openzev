@@ -16,6 +16,7 @@ import type { User } from '../types/api'
 import { apiErrorPayload, sessionErrorCode } from './api/errors'
 import { api, captureSignIn, sessionEnded } from './api/client'
 import { runSessionExchange } from './linkVisit'
+import { queryKeys } from './api/queryKeys'
 import { getPasskey } from './webauthn'
 
 /** Either the session is live (cookies set, `user` is the signed-in
@@ -43,6 +44,7 @@ interface AuthContextValue {
     /** Adopt the session returned by a public link, including its MFA step. */
     completeLinkSignIn: () => Promise<User | undefined>
     refreshUser: (options?: { newSession?: boolean; isCurrent?: () => boolean }) => Promise<User>
+    saveProfileName: (name: Partial<Pick<User, 'first_name' | 'last_name'>>) => Promise<boolean>
     /** Persist the account's default community and refresh the cached user. */
     updatePreferredZev: (zevId: string | null) => Promise<void>
     startImpersonation: (participantUserId: number) => Promise<void>
@@ -61,6 +63,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
     const [logoutStatus, setLogoutStatus] = useState<AuthContextValue['logoutStatus']>(null)
     const queryClient = useQueryClient()
     const sessionVersion = useRef(0)
+    const lastNameSave = useRef<Pick<User, 'id' | 'first_name' | 'last_name'> | null>(null)
     const [userSessionVersion, setUserSessionVersion] = useState(0)
 
     // Serializes preference saves per user: each PATCH waits for the previous
@@ -74,6 +77,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
     // Discard identity loads and preference saves from the outgoing session.
     function invalidateSessionRequests() {
         sessionVersion.current += 1
+        lastNameSave.current = null
         prefSaveRef.current = { userId: null, seq: 0, tail: Promise.resolve() }
     }
 
@@ -85,11 +89,22 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
         queryClient.clear()
     }, [queryClient])
 
+    // A rejected or unfinished sign-in must not leave a retired user in the shell.
+    const beginSignIn = useCallback(async () => {
+        invalidateSessionRequests()
+        setUser(null)
+        await resetQueryCache()
+    }, [resetQueryCache])
+
     async function loadCurrentUser(request?: Promise<User>, isCurrent?: () => boolean, belongsToSignIn?: () => boolean) {
         const version = sessionVersion.current
         if (belongsToSignIn && !belongsToSignIn()) throw new Error('Sign-in changed')
-        const me = await (request ?? fetchMe())
+        const snapshot = lastNameSave.current
+        const response = await (request ?? fetchMe())
         if (belongsToSignIn && !belongsToSignIn()) throw new Error('Sign-in changed')
+        // An older refresh can still supply memberships, but cannot undo a completed edit.
+        const saved = lastNameSave.current
+        const me = saved && saved !== snapshot && saved.id === response.id ? { ...response, ...saved } : response
         if (version === sessionVersion.current && (!isCurrent || isCurrent())) {
             setUser(me)
             setLogoutStatus(null)
@@ -152,8 +167,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             isImpersonating: Boolean(user?.impersonated_by),
             impersonator: user?.impersonated_by ?? null,
             login: (email, password) => runSessionExchange<LoginOutcome>(async () => {
-                invalidateSessionRequests()
-                await resetQueryCache()
+                await beginSignIn()
                 const result = await loginRequest(email, password)
                 if (result.mfaRequired) {
                     // No session yet — nothing to load. The cache was
@@ -166,16 +180,15 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                 return { status: 'authenticated', user }
             }),
             completeMfaChallenge: (mfaToken, code) => runSessionExchange<User>(async () => {
-                invalidateSessionRequests()
-                await resetQueryCache()
+                await beginSignIn()
                 await submitMfaChallenge(mfaToken, code)
                 return loadSignedInUser()
             }),
             loginWithPasskey: (email) => runSessionExchange<User>(async () => {
-                invalidateSessionRequests()
-                await resetQueryCache()
+                // Dismissing the browser prompt leaves any existing session intact.
                 const options = await passkeyAuthenticateBegin(email)
                 const assertion = await getPasskey(options)
+                await beginSignIn()
                 await passkeyAuthenticateComplete(assertion)
                 return loadSignedInUser()
             }),
@@ -195,12 +208,25 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             },
             async refreshUser(options) {
                 if (options?.newSession) {
-                    invalidateSessionRequests()
-                    setUser(null)
-                    await resetQueryCache()
+                    await beginSignIn()
                     return loadSignedInUser()
                 }
                 return loadCurrentUser(undefined, options?.isCurrent)
+            },
+            async saveProfileName(name) {
+                if (!user || userSessionVersion !== sessionVersion.current) return false
+                const saved = await updateProfile(name)
+                if (saved.id !== user.id || userSessionVersion !== sessionVersion.current) return false
+                // A preference or access change may have completed since this request started.
+                const fields = { id: saved.id, first_name: saved.first_name, last_name: saved.last_name }
+                lastNameSave.current = fields
+                setUser(current => current?.id === saved.id ? { ...current, ...fields } : current)
+                // Invalidation alone can reuse an unfinished first load from before the save.
+                for (const queryKey of [queryKeys.auth.users(), queryKeys.teams(user.id), queryKeys.zev.accessRoot]) {
+                    void queryClient.cancelQueries({ queryKey })
+                    void queryClient.invalidateQueries({ queryKey })
+                }
+                return true
             },
             async updatePreferredZev(zevId: string | null) {
                 const callerId = user?.id ?? null
@@ -263,8 +289,10 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                             setUser(null)
                             await resetQueryCache()
                         } else {
-                            // Keep the identity, but never revive requests from before stop.
-                            setUserSessionVersion(version)
+                            // A lost response may still have changed the session cookies.
+                            await loadCurrentUser().catch(() => {
+                                if (sessionVersion.current === version) setUser(null)
+                            })
                         }
                     }
                     throw error
@@ -306,7 +334,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                 )
             },
         }),
-        [isLoading, logoutStatus, resetQueryCache, user, userSessionVersion],
+        [beginSignIn, isLoading, logoutStatus, queryClient, resetQueryCache, user, userSessionVersion],
     )
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

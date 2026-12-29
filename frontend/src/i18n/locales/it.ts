@@ -866,6 +866,7 @@ export const it = {
         passwordsDoNotMatch: 'Le nuove password non corrispondono',
         oldPasswordRequired: 'La password attuale è obbligatoria',
         profileUpdatedSuccess: 'Profilo aggiornato',
+        profileUpdateFailed: 'Non è stato possibile salvare il nome. Riprovi.',
         setPassword: 'Imposta password',
         setPasswordHelp: 'Imposti una password per accedere con la sua e-mail.',
         recoverPassword: 'Reimposta password',
