@@ -27,6 +27,7 @@ from metrics_http import MetricsServer
 from tariffs.dynamic.models import DynamicTariffSource
 from testing.factories import InvoiceFactory
 from testing.helpers import authenticate, make_user
+from testing.reauth import sensitive
 
 CANARY = "PRIVATE_42"
 SERVER = "metrics_http"
@@ -269,7 +270,7 @@ def test_security_gauges_follow_account_audit_writers(api_client, admin_client):
         "new_email": "synthetic@example.org", "current_password": "incorrect",
     })
     assert change.data["code"] == "bad_password"
-    promotion = admin_client.patch(f"/api/v1/auth/users/{user.pk}/", {"role": "admin"}, format="json")
+    promotion = sensitive(admin_client, f"/api/v1/auth/users/{user.pk}/", {"role": "admin"}, method="patch")
     assert promotion.status_code == 200
     with patch("accounts.management.commands.recover_password.getpass", return_value="Synthetic-Recovery-42!"):
         call_command("recover_password", user.username)
