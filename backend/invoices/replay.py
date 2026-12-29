@@ -21,10 +21,7 @@ class MissingRate(ValueError):
 class _ConsumptionRates(engine.TariffResolver):
     def rates(self, energy_type, ts, day, *, reading_resolution):
         energy, percentage = super().rates(energy_type, ts, day, reading_resolution=reading_resolution)
-        if percentage:
-            if not self.has_energy_price(EnergyType.GRID, ts, day):
-                raise MissingRate
-        elif not self.has_energy_price(energy_type, ts, day):
+        if not percentage and not self.has_energy_price(energy_type, ts, day):
             # The resolver omits 0% lines from its result. They still set a price.
             if not any(self._band(t, ts) for t in self.percentage(energy_type, day)):
                 raise MissingRate

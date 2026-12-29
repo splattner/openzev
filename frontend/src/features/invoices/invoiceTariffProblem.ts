@@ -20,6 +20,7 @@ const problems = {
     premium_settlement_required: { key: 'premiumSettlementRequired', action: 'tariffs' },
     quarterly_rmp_missing: { key: 'quarterlyRmpMissing', timestamp: 'missing_at', action: 'tariffs' },
     dynamic_price_overlap: { key: 'dynamicPriceOverlap', timestamp: 'overlap_at', action: 'tariffs' },
+    missing_percentage_grid_base: { key: 'missingPercentageGridBase', timestamp: 'missing_at', action: 'tariffs' },
     missing_feed_in_grid_base: { key: 'missingFeedInGridBase', timestamp: 'missing_at', action: 'tariffs' },
     premium_base_overlap: { key: 'premiumBaseOverlap', timestamp: 'overlap_from', action: 'tariffs' },
     invalid_dynamic_tariff: { key: 'invalidDynamicTariff', action: 'tariffs' },

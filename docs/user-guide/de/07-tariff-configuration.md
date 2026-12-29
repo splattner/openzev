@@ -744,8 +744,15 @@ Einspeisungen und Ihren Anteil an Gemeinschaftseinspeisungen. Negative Sätze er
 Rechnet die Gemeinschaft die MWST in ihre Preise ein, gilt in der Kategorie **Energie** der
 Netzpreis inklusive MWST.
 
-Legen Sie für jedes Einspeiseintervall mit einem Prozentsatz ungleich null einen Netzpreis fest. Ein
-prozentualer Einspeisetarif kann kein Zuschlag sein und sich nicht mit einem gesetzlichen
+Prüfen Sie alle Bestandteile des Netzpreises. Läuft der Energietarif ab,
+kann eine Netzgebühr weiterhin als Basis dienen. Bei einem Messwert mit
+einem Prozentsatz ungleich null stoppt die Erstellung nur dann wegen
+fehlender Preisbasis, wenn kein Bestandteil einen Preis hat. Ein Netzpreis
+von null ist gültig. Ein Preisband mit 0 % braucht keine Basis. Erstellen
+Sie betroffene Entwürfe nach der Korrektur neu. Die Freigabe übernimmt
+die gespeicherten Beträge.
+
+Ein prozentualer Einspeisetarif kann kein Zuschlag sein und sich nicht mit einem gesetzlichen
 Prämientarif überschneiden. Passen Sie die Gültigkeitsdaten bei einer Überschneidung an.
 
 **Konfiguration:**

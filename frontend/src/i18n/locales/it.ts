@@ -2655,6 +2655,7 @@ export const it = {
                 dynamicPriceOverlap: "I prezzi di «{{tariff}}» si sovrappongono alle {{timestamp}}. Chieda all’amministrazione di verificare la fonte dei prezzi.",
                 importReadings: "Importa letture",
                 fixedShareProblem: "{{tariff}} ({{timestamp}}) · {{problem}}",
+                missingPercentageGridBase: "Imposti un prezzo di rete per «{{tariff}}» il {{timestamp}}.",
                 missingFeedInGridBase: "Per «{{tariff}}» manca il prezzo di rete per l’immissione del {{timestamp}}. Aggiungere una tariffa di rete con un prezzo per questo intervallo.",
                 premiumBaseOverlap: "«{{tariff}}» e «{{other}}» si sovrappongono dal {{timestamp}}. Modificare le date di validità in modo che si applichi una sola tariffa di base per l’immissione.",
                 invalidDynamicTariff: "La fonte dinamica di «{{tariff}}» non è compatibile. Verificare il prodotto e il tipo di energia prima di generare le fatture.",
@@ -5079,6 +5080,7 @@ export const it = {
                     tariffsTodo: 'Nessuna tariffa energetica configurata',
                     tariffPricingWarn: 'Prezzi incompleti per {{days}} giorni su {{total}}.',
                     priceIssues: {
+                        missing_percentage_grid_base: "Imposti un prezzo di rete per i giorni in cui si applica la tariffa percentuale.",
                         tariff_missing: 'Le date o le fasce tariffarie non coprono interamente un tipo di energia.',
                         dynamic_price_gap: 'Mancano prezzi nella fonte dinamica.',
                         quarterly_rmp_missing: 'Manca il prezzo di mercato di riferimento trimestrale dell’UFE.',

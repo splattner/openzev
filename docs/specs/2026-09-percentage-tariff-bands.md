@@ -136,9 +136,15 @@ to the grid base in the [billing spec](2026-03-tariffs-and-billing-engine.md) §
 and accumulates amounts by band for itemisation.
 
 Generation and batch preflight use the same bands for billable readings.
-A non-zero feed-in percentage on an actual export requires at least one
-active direct grid tariff with a static band or a dynamic series. An absent
-base raises `missing_feed_in_grid_base`, even when all tariffs are static.
+A non-zero percentage on local consumption, a local sale, a grid purchase
+or an actual export requires at least one active direct grid tariff with a
+static band or a dynamic series. A missing base raises
+`missing_percentage_grid_base` for local and grid energy and
+`missing_feed_in_grid_base` for exports, even when all tariffs are static.
+Calculation preview and replacement use the same guard. A priced grid fee
+can still supply the base after another component expires. Unused rates do
+not require a base. Within a split, pricing and preflight check local energy
+before grid purchases or exports. Approval never reprices a stored draft.
 An explicit zero price or rates summing to zero are valid. Every active
 dynamic component must cover the reading (§9.2 of the
 [dynamic tariff spec](2026-09-dynamic-tariffs.md#92-the-refusal)).
@@ -172,10 +178,11 @@ and the base rate is known, as today. Percentages are formatted as today, with t
 Single and bulk readiness check full days, including days without exports.
 Each day needs a priced direct rate. Each type configured through an
 Energy-category rate, a dynamic rate or a percentage tariff needs daily
-coverage. All categories can provide direct rates. Every active banded
-percentage tariff needs a priced direct grid rate for that day, even for
-0% or alongside a direct rate of its type.
-A dynamic gap always leaves the day uncovered.
+coverage. All categories can provide direct rates. An active percentage
+tariff with any non-zero band requires a priced grid component for the day.
+An all-zero tariff covers its type without requiring that base. A missing grid base adds
+`missing_percentage_grid_base` to `detail_data.price_issues`. A dynamic gap
+always leaves the day uncovered and retains its specific warning.
 
 A bandless percentage tariff provides no coverage. For feed-in it also
 triggers a warning even alongside a priced rate. Saved

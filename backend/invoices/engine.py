@@ -76,7 +76,7 @@ from .document_parties import build_issuer, build_recipient
 from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant
 from .models import Invoice, InvoiceItem, InvoiceStatus
 from .payment_reference import create_invoice_with_reference
-from .overlap import first_replacement_blocker, load_overlaps
+from .overlap import first_replacement_blocker, load_overlaps, replacement_blockers, spans_cover
 from .pricing import (
     PRODUCER_CREDIT_BUCKETS,
     BillableReading,
@@ -409,17 +409,23 @@ class DynamicTariffError(ValueError):
         }
 
 
-class MissingFeedInGridBaseError(DynamicTariffError):
-    code = "missing_feed_in_grid_base"
+class MissingPercentageGridBaseError(DynamicTariffError):
+    code = "missing_percentage_grid_base"
+    requirement = "a priced grid tariff"
 
     def __init__(self, *, tariff: Tariff, missing_at: datetime):
         self.missing_at = missing_at
         super().__init__(tariff=tariff, message=(
-            f'"{tariff.name}" needs a priced grid tariff for exports at {missing_at.isoformat()}.'
+            f'"{tariff.name}" needs {self.requirement} at {missing_at.isoformat()}.'
         ))
 
     def as_dict(self) -> dict:
         return {**super().as_dict(), "missing_at": self.missing_at.isoformat()}
+
+
+class MissingFeedInGridBaseError(MissingPercentageGridBaseError):
+    code = "missing_feed_in_grid_base"
+    requirement = "a priced grid tariff for exports"
 
 
 class FixedShareInputError(DynamicTariffError):
@@ -676,11 +682,16 @@ def _dynamic_price_for_reading(
 def _billable_energy_types_by_reading(zev, period_start, period_end):
     """Energy types the batch engine can price for each (timestamp, reading resolution)."""
     start, end = period_window(period_start, period_end)
-    # Preflight needs a live recipient. Pricing still counts archived weights in the historical split.
-    participant_rows = list(
-        zev.participants.for_billing_period(period_start, period_end)
-        .values_list("id", "valid_from", "valid_to", "allocation_weight")
-    )
+    # Skip blocked recipients. Their readings still contribute to the pool.
+    overlaps = load_overlaps(Invoice.objects.filter(zev=zev), period_start, period_end)
+    blocked = {i.participant_id for i, _ in replacement_blockers(overlaps, period_start, period_end)}
+    participants = zev.participants.for_billing_period(period_start, period_end)
+    participant_rows = [
+        row for row in participants.values_list("id", "valid_from", "valid_to", "allocation_weight")
+        if row[0] not in blocked
+    ]
+    if not participant_rows:
+        return {}
     participant_ids = {participant_id for participant_id, *_rest in participant_rows}
     weight_sums = _allocation_weight_sum_by_date(
         zev,
@@ -729,7 +740,7 @@ def _billable_energy_types_by_reading(zev, period_start, period_end):
 
 
 def preflight_invoice_generation(zev, period_start, period_end):
-    """Refuse known metering or dynamic-pricing failures before queueing a batch.
+    """Refuse known metering or pricing failures before queueing a batch.
 
     Check only intervals the batch can price. Readiness covers the full window.
     The worker rechecks under source locks because prices can change in the queue.
@@ -739,21 +750,27 @@ def preflight_invoice_generation(zev, period_start, period_end):
     ).select_related("dynamic_source", "rmp_source").prefetch_related("periods"))
     dynamic_tariffs = [tariff for tariff in tariffs if tariff.dynamic_source_id]
     _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs)
-    if not dynamic_tariffs and not any(
-        t.billing_mode == BillingMode.FIXED_SHARE or (
-            t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY and t.energy_type == EnergyType.FEED_IN
-            and any(b.percentage for b in t.periods.all())
-        ) for t in tariffs
-    ):
-        return
+    if not dynamic_tariffs and not any(t.billing_mode == BillingMode.FIXED_SHARE for t in tariffs):
+        # Full static grid coverage needs no per-reading price checks.
+        needs_grid = any(
+            t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY and any(b.percentage for b in t.periods.all())
+            for t in tariffs
+        )
+        grid_spans = (
+            (t.valid_from, min(t.valid_to or period_end, period_end)) for t in tariffs
+            if t.billing_mode == BillingMode.ENERGY and t.energy_type == EnergyType.GRID and t.periods.all()
+        )
+        if not needs_grid or spans_cover(grid_spans, period_start, period_end):
+            return
 
-    # Resolve the same prices as generation, including feed-in when nothing is exported.
     context = InvoiceGenerationContext(scope=(zev.pk, period_start, period_end), weight_windows=[], weight_sum_by_date={})
     resolver, *_ = pricing_inputs(zev, period_end, tariffs, context)
     requirements = _billable_energy_types_by_reading(zev, period_start, period_end)
     for (timestamp, resolution), energy_types in sorted(requirements.items()):
-        for energy_type in sorted(energy_types):
-            resolver.rates(energy_type, timestamp, civil_date(timestamp), reading_resolution=resolution)
+        # As in pricing, check the local part of a split before its grid remainder.
+        for energy_type in (EnergyType.LOCAL, EnergyType.GRID, EnergyType.FEED_IN):
+            if energy_type in energy_types:
+                resolver.rates(energy_type, timestamp, civil_date(timestamp), reading_resolution=resolution)
 
 
 class TariffResolver:
@@ -852,8 +869,9 @@ class TariffResolver:
             band = self._band(tariff, ts)
             if band is not None and band.percentage:
                 bands.append((tariff, band))
-        if bands and energy_type == EnergyType.FEED_IN and not self.has_energy_price(EnergyType.GRID, ts, day):
-            raise MissingFeedInGridBaseError(tariff=bands[0][0], missing_at=ts)
+        if bands and not self.has_energy_price(EnergyType.GRID, ts, day):
+            error = MissingFeedInGridBaseError if energy_type == EnergyType.FEED_IN else MissingPercentageGridBaseError
+            raise error(tariff=bands[0][0], missing_at=ts)
         return bands
 
     def price_at(

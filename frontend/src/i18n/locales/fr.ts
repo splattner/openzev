@@ -2655,6 +2655,7 @@ export const fr = {
                 dynamicPriceOverlap: "Les prix de « {{tariff}} » se chevauchent à {{timestamp}}. Demandez à l’administration de vérifier la source de prix.",
                 importReadings: "Importer les relevés",
                 fixedShareProblem: "{{tariff}} ({{timestamp}}) · {{problem}}",
+                missingPercentageGridBase: "Indiquez un prix du réseau pour « {{tariff}} » le {{timestamp}}.",
                 missingFeedInGridBase: "« {{tariff}} » nécessite un prix du réseau pour l’injection du {{timestamp}}. Ajoutez un tarif réseau avec un prix pour cet intervalle.",
                 premiumBaseOverlap: "« {{tariff}} » et « {{other}} » se chevauchent à partir du {{timestamp}}. Modifiez leurs dates de validité pour qu’un seul tarif de base d’injection s’applique.",
                 invalidDynamicTariff: "La source dynamique de « {{tariff}} » est incompatible. Vérifiez le produit et le type d’énergie avant de générer les factures.",
@@ -5079,6 +5080,7 @@ export const fr = {
                     tariffsTodo: 'Aucun tarif d\'énergie configuré',
                     tariffPricingWarn: 'Prix incomplets pour {{days}} jours sur {{total}}.',
                     priceIssues: {
+                        missing_percentage_grid_base: "Indiquez un prix du réseau pour les jours où le tarif en pourcentage s’applique.",
                         tariff_missing: 'Les dates ou les périodes tarifaires ne couvrent pas entièrement un type d’énergie.',
                         dynamic_price_gap: 'Il manque des prix dans la source dynamique.',
                         quarterly_rmp_missing: 'Le prix de marché de référence trimestriel de l’OFEN manque.',

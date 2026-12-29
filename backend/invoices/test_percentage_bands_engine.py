@@ -5,8 +5,8 @@ band is resolved and itemised exactly as an energy band is; these tests pin
 the numbers the spec's worked examples give.
 """
 from datetime import date, datetime, time, timezone
-
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 
@@ -19,9 +19,14 @@ from testing.helpers import clear_vat_rates
 from zev.models import AllocationMode, VatMode
 
 from .band_labels import band_description, translations_for
-from .engine import DynamicPriceGapError, _build_description, generate_invoice, preflight_invoice_generation
-from .models import InvoiceItem
+from .engine import (
+    DynamicPriceGapError, MissingPercentageGridBaseError, _build_description,
+    generate_invoice, generate_invoices_for_zev, preflight_invoice_generation,
+)
+from .models import Charge, InvoiceGenerationRun, InvoiceItem, InvoiceStatus
+from .readiness import compute_readiness, compute_readiness_many
 from .test_dynamic_pricing import dynamic_tariff, generation_errors, make_source, store
+from .test_helpers import make_invoice
 
 pytestmark = pytest.mark.django_db
 JANUARY = (date(2026, 1, 1), date(2026, 1, 31))
@@ -100,6 +105,151 @@ def _feed_in_percentage(zev, percentage="50"):
     )
 
 
+class TestPercentageGridBase:
+    def test_full_static_grid_coverage_skips_the_reading_scan(self):
+        zev = factories.ZevFactory()
+        factories.flat_tariff(
+            zev, energy_type=EnergyType.GRID, valid_from=date(2025, 12, 1), valid_to=date(2026, 1, 14),
+        )
+        factories.flat_tariff(zev, energy_type=EnergyType.GRID, valid_from=date(2026, 1, 15), price="0")
+        _percentage_tariff(zev)
+        with patch("invoices.engine._billable_energy_types_by_reading") as requirements:
+            preflight_invoice_generation(zev, *JANUARY)
+        requirements.assert_not_called()
+
+    @pytest.mark.parametrize("status,end", [
+        (InvoiceStatus.APPROVED, JANUARY[1]),
+        (InvoiceStatus.DRAFT, date(2026, 2, 1)),
+    ])
+    def test_blocked_recipient_does_not_prevent_a_charge_only_invoice(self, status, end):
+        blocked, consumption, production = _participant_with_meters()
+        zev = blocked.zev
+        eligible = factories.ParticipantFactory(zev=zev)
+        make_invoice(zev, blocked, status, (JANUARY[0], end))
+        factories.flat_tariff(zev, energy_type=EnergyType.GRID, valid_to=date(2026, 1, 14))
+        _flat_percentage_tariff(zev)
+        _read(consumption, 12, "5")
+        _read(production, 12, "5", direction=ReadingDirection.OUT)
+        Charge.objects.create(zev=zev, description="Repair", amount_chf=100, charge_date=JANUARY[0])
+
+        preflight_invoice_generation(zev, *JANUARY)
+        result = generate_invoices_for_zev(zev, *JANUARY)
+        assert [failure["participant_id"] for failure in result.failures] == [str(blocked.pk)]
+        assert [invoice.participant_id for invoice in result.invoices] == [eligible.pk]
+        assert result.invoices[0].items.get().total_chf == 50
+
+    def test_blocked_members_draw_still_makes_shared_production_a_local_sale(self):
+        blocked, consumption, production = _participant_with_meters(production_mode=AllocationMode.COMMUNITY)
+        zev = blocked.zev
+        factories.ParticipantFactory(zev=zev)
+        make_invoice(zev, blocked, InvoiceStatus.APPROVED, JANUARY)
+        _flat_percentage_tariff(zev)
+        _read(consumption, 12, "5")
+        _read(production, 12, "5", direction=ReadingDirection.OUT)
+        with pytest.raises(MissingPercentageGridBaseError):
+            preflight_invoice_generation(zev, *JANUARY)
+
+    @pytest.mark.parametrize("energy_type", [EnergyType.LOCAL, EnergyType.GRID])
+    def test_static_grid_expiry_blocks_single_and_batch_and_warns_in_readiness(self, admin_client, energy_type):
+        participant, consumption, production = _participant_with_meters()
+        zev = participant.zev
+        factories.flat_tariff(zev, energy_type=EnergyType.GRID, valid_to=date(2026, 1, 14))
+        # Neither a bandless successor nor another local price provides the base.
+        factories.TariffFactory(zev=zev, energy_type=EnergyType.GRID, valid_from=date(2026, 1, 15))
+        tariff = _flat_percentage_tariff(zev, energy_type=energy_type)
+        _read(consumption, 12, "10")
+        if energy_type == EnergyType.LOCAL:
+            factories.flat_tariff(zev)
+            _read(production, 12, "10", direction=ReadingDirection.OUT)
+
+        for error in generation_errors(admin_client, participant, JANUARY):
+            assert error["code"] == "missing_percentage_grid_base"
+            assert error["tariff_id"] == str(tariff.pk) and error["tariff_name"] == tariff.name
+            assert datetime.fromisoformat(error["missing_at"]) == datetime(2026, 1, 15, 12, tzinfo=timezone.utc)
+            assert "source_id" not in error
+        assert not InvoiceGenerationRun.objects.filter(zev=zev).exists()
+
+        single = compute_readiness(zev, *JANUARY)
+        bulk = compute_readiness_many(zev, [JANUARY[0]])[0]
+        for result in (single, bulk):
+            step = next(s for s in result["steps"] if s["key"] == "tariffs")
+            assert (step["status"], step["count"], step["link"]) == ("warn", 17, "/tariffs")
+            assert step["detail_data"]["price_issues"] == ["missing_percentage_grid_base"]
+
+    def test_mixed_local_sale_and_export_report_the_same_missing_base(self, admin_client):
+        participant, consumption, production = _participant_with_meters()
+        local = _flat_percentage_tariff(participant.zev)
+        _feed_in_percentage(participant.zev)
+        _read(consumption, 12, "4")
+        _read(production, 12, "10", direction=ReadingDirection.OUT)
+
+        single, batch = generation_errors(admin_client, participant, JANUARY)
+        assert single == batch
+        assert single["code"] == "missing_percentage_grid_base"
+        assert single["tariff_id"] == str(local.pk)
+        draft = make_invoice(participant.zev, participant, period=JANUARY)
+        preview = admin_client.post(f"/api/v1/invoices/invoices/{draft.pk}/calculation-preview/")
+        assert preview.status_code == 409 and preview.json() == single
+
+    def test_a_grid_fee_still_contributes_after_the_energy_price_expires(self):
+        participant, consumption, production = _participant_with_meters()
+        zev = participant.zev
+        factories.flat_tariff(zev, energy_type=EnergyType.GRID, valid_to=date(2026, 1, 14))
+        factories.flat_tariff(zev, energy_type=EnergyType.GRID, category=TariffCategory.GRID_FEES, price="0.05")
+        tariff = _flat_percentage_tariff(zev)
+        _read(consumption, 12, "4")
+        _read(production, 12, "4", direction=ReadingDirection.OUT)
+        preflight_invoice_generation(zev, *JANUARY)
+        invoice = generate_invoice(participant, *JANUARY)
+        assert invoice.items.get(description__startswith=tariff.name, is_local_sale=False).total_chf == Decimal("0.10")
+
+    @pytest.mark.parametrize("prices", [("0",), ("0.20", "-0.20")])
+    def test_explicitly_zero_grid_base_is_priced(self, prices):
+        participant, consumption, production = _participant_with_meters()
+        for price in prices:
+            _grid_tariff(participant.zev, price)
+        _flat_percentage_tariff(participant.zev)
+        _read(consumption, 12, "5")
+        _read(production, 12, "5", direction=ReadingDirection.OUT)
+        preflight_invoice_generation(participant.zev, *JANUARY)
+        invoice = generate_invoice(participant, *JANUARY)
+        assert invoice.total_local_kwh == invoice.total_local_sold_kwh == 5
+        assert invoice.items.filter(description__startswith="Surcharge", total_chf=0).exists()
+
+    @pytest.mark.parametrize("local", [True, False])
+    def test_only_billable_nonzero_bands_need_a_base(self, local):
+        participant, consumption, production = _participant_with_meters()
+        tariff = _percentage_tariff(participant.zev)
+        if local:
+            tariff.periods.filter(period_type=PeriodType.HIGH).update(percentage=0)
+            _read(production, 12, "5", direction=ReadingDirection.OUT)
+        _read(consumption, 12, "5")
+        preflight_invoice_generation(participant.zev, *JANUARY)
+        invoice = generate_invoice(participant, *JANUARY)
+        assert not invoice.items.filter(description__startswith=tariff.name).exists()
+
+    def test_preview_and_replacement_keep_the_issued_invoice_on_a_missing_base(self, admin_client):
+        participant, consumption, production = _participant_with_meters()
+        grid = _grid_tariff(participant.zev)
+        _flat_percentage_tariff(participant.zev)
+        _read(consumption, 12, "5")
+        _read(production, 12, "5", direction=ReadingDirection.OUT)
+        invoice = generate_invoice(participant, *JANUARY)
+        invoice.status = InvoiceStatus.APPROVED
+        invoice.save(update_fields=["status"])
+        items = list(invoice.items.order_by("id").values_list("id", "total_chf"))
+        grid.valid_to = date(2026, 1, 14)
+        grid.save(update_fields=["valid_to"])
+
+        for action in ("calculation-preview", "replace"):
+            response = admin_client.post(f"/api/v1/invoices/invoices/{invoice.pk}/{action}/")
+            assert response.status_code == 409
+            assert response.data["code"] == "missing_percentage_grid_base"
+            invoice.refresh_from_db()
+            assert invoice.status == InvoiceStatus.APPROVED and participant.invoices.count() == 1
+            assert list(invoice.items.order_by("id").values_list("id", "total_chf")) == items
+
+
 class TestPercentageFeedInBilling:
     @pytest.mark.parametrize("mode", [AllocationMode.PERSONAL, AllocationMode.COMMUNITY])
     @pytest.mark.parametrize("bandless_grid", [False, True])
@@ -112,6 +262,7 @@ class TestPercentageFeedInBilling:
 
         for error in generation_errors(admin_client, participant, JANUARY):
             assert error["code"] == "missing_feed_in_grid_base"
+            assert "needs a priced grid tariff for exports" in error["error"]
             assert error["tariff_name"] == tariff.name
             assert datetime.fromisoformat(error["missing_at"]) == datetime(2026, 1, 15, 12, tzinfo=timezone.utc)
             assert "source_id" not in error
@@ -417,6 +568,8 @@ class TestZeroPercentBand:
 
         with pytest.raises(DynamicPriceGapError):
             preflight_invoice_generation(participant.zev, date(2026, 1, 1), date(2026, 1, 31))
+        step = next(s for s in compute_readiness(participant.zev, *JANUARY)["steps"] if s["key"] == "tariffs")
+        assert step["detail_data"]["price_issues"] == ["dynamic_price_gap"]
 
 
 class TestBandItemisation:

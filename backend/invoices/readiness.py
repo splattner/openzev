@@ -316,9 +316,8 @@ def _uncovered_tariff_days(
     day: a priced tariff of one type must not mask a missing one of another.
     Nor may it mask an unpriced dynamic tariff of its own type (an HKN add-on
     beside a premium tariff, say): the engine bills every active tariff and
-    refuses a dynamic one it cannot price. A percentage tariff prices its own
-    energy type through the grid rate, so it needs a priced grid tariff on the
-    days it applies.
+    refuses a dynamic one it cannot price. A percentage tariff with any
+    non-zero band needs a priced grid tariff on the days it applies.
     """
     dynamic_uncovered = dynamic_uncovered or {}
     reference_missing = reference_missing or {}
@@ -336,6 +335,7 @@ def _uncovered_tariff_days(
     as_of = now()
     # Once per call, not per day: ``periods.all()`` clones a queryset each time.
     banded = {t.pk for t in tariffs if len(t.periods.all()) > 0}
+    needs_grid = {t.pk for t in pct_tariffs if any(b.percentage for b in t.periods.all())}
     bases = [t for t in tariffs if t.is_feed_in_base()]
     uncovered: list[date] = []
     day = start
@@ -371,20 +371,26 @@ def _uncovered_tariff_days(
                 continue
             covered.add(t.energy_type)
         pct_types = set()
+        missing_base = False
         for t in pct_tariffs:
             if not is_active(t, day):
                 continue
             if t.pk in banded:
                 pct_types.add(t.energy_type)
+                if t.pk in needs_grid and EnergyType.GRID not in covered:
+                    missing_base = True
             elif t.energy_type == EnergyType.FEED_IN:
                 problems.setdefault("missing_feed_in_bands", t.name)
                 invalid = True
-        missing_base = bool(pct_types) and EnergyType.GRID not in covered
         missing_types = needed_types - (covered | pct_types)
         if not covered or invalid or missing_base or missing_types:
             uncovered.append(day)
             # A dynamic series gap is distinct from an absent tariff.
-            if missing_types - unpriced_dynamic or (missing_base and EnergyType.GRID not in unpriced_dynamic):
+            missing = missing_types - unpriced_dynamic
+            if missing_base and EnergyType.GRID not in unpriced_dynamic:
+                issues.add("missing_percentage_grid_base")
+                missing.discard(EnergyType.GRID)
+            if missing:
                 missing_tariff = True
         day += timedelta(days=1)
     if issues and missing_tariff:
