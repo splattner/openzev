@@ -2,7 +2,7 @@ import { formatDynamicFetchError } from './errors'
 import { useTariffSources } from './useTariffSources'
 import { useTranslation } from 'react-i18next'
 import { formatShortDate } from '../../lib/appSettings'
-import { finiteDecimal, formatChf, formatChfAmount, PERCENT_SUFFIX } from '../../lib/numbers'
+import { CHF_PREFIX, finiteDecimal, formatChf, formatChfAmount, parseChf, PERCENT_SUFFIX } from '../../lib/numbers'
 import type { AppSettings, DynamicTariffSource, Tariff, TariffSeries, TariffVersion } from '../../types/api'
 import { validityState } from './validity'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
@@ -76,13 +76,13 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
         if (series.billing_mode === 'demand') return `${version.price_chf_per_kw} CHF/kW/M`
         if (series.billing_mode === 'fixed_share') {
             const [line] = rateLines(series, version)
-            return line.price === '—' ? line.applies : `${line.applies} ≈ ${formatChf(line.price)} ${line.unit}`
+            return line.price === '—' ? line.applies : `${line.applies} ≈ ${CHF_PREFIX + line.price} ${line.unit}`
         }
         if (series.billing_mode === 'energy') return formatBandPrices(version.periods, t)
         if (series.billing_mode === 'percentage_of_energy') {
             return percentageRangeLabel(percentageValues(version)) ?? t('pages.tariffs.noPeriods')
         }
-        return formatChf(Number(version.fixed_price_chf || 0))
+        return formatChf(version.fixed_price_chf)
     }
 
     /** Display rows for tariff bands, dynamic averages, or fixed fees. */
@@ -108,8 +108,8 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
         if (!values.length) return undefined
         const base = version.percentage_base_summary
         if (base?.dynamic_status === 'unavailable') return t('pages.tariffs.dynamicBaseUnavailableTooltip')
-        if (base?.price_chf_per_kwh != null) {
-            const basePrice = Number(base.price_chf_per_kwh)
+        const basePrice = parseChf(base?.price_chf_per_kwh)
+        if (base && basePrice !== null) {
             const min = Math.min(...values)
             const max = Math.max(...values)
             const explanation = min === max

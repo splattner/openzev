@@ -8,7 +8,7 @@ import { Badge } from './Badge'
 import { openInvoicePdf } from '../lib/api/invoices'
 import { CHF_PREFIX, formatChfAmount } from '../lib/numbers'
 import type { Invoice } from '../types/api'
-import { amountDueChf, hasCreditApplied } from '../features/invoices/invoiceCredits'
+import { hasCreditApplied } from '../features/invoices/invoiceCredits'
 import { isPartlyPaid, paymentState } from '../features/invoices/invoiceStatus'
 import { IssueText } from './IssueText'
 
@@ -65,13 +65,10 @@ export function InvoicePaymentState({ invoice }: {
 }
 
 /** `currency={false}` drops "CHF" where the column header already names it. */
-export function InvoiceAmount({ value, currency = true }: { value: Invoice['total_chf'] | null; currency?: boolean }) {
-    if (value === null) return <span className="muted">-</span>
-    return <InvoiceMoney value={Number(value)} currency={currency} />
-}
-
-function InvoiceMoney({ value, currency }: { value: number; currency: boolean }) {
-    return <>{currency && <span className="invoice-currency-prefix">{CHF_PREFIX}</span>}{formatChfAmount(value)}</>
+export function InvoiceAmount({ value, currency = true }: { value: Invoice['total_chf'] | null | undefined; currency?: boolean }) {
+    const figure = formatChfAmount(value)
+    if (figure === '—') return <span className="muted">{figure}</span>
+    return <>{currency && <span className="invoice-currency-prefix">{CHF_PREFIX}</span>}{figure}</>
 }
 
 /**
@@ -83,13 +80,12 @@ export function InvoiceTotal({ invoice, currency = true }: {
     currency?: boolean
 }) {
     const { t } = useTranslation()
-    const due = amountDueChf(invoice)
     return (
         <>
             <InvoiceAmount value={invoice.total_chf} currency={currency} />
             {hasCreditApplied(invoice) && (
                 <small className="muted invoice-amount-due" style={{ display: 'block' }}>
-                    {t('invoice.amountDue')}: <InvoiceMoney value={due} currency={currency} />
+                    {t('invoice.amountDue')}: <InvoiceAmount value={invoice.amount_due_chf} currency={currency} />
                 </small>
             )}
         </>

@@ -81,15 +81,28 @@ describe('formatChf', () => {
     expect(formatChf(-0.005)).toBe('CHF \u22120.01')
   })
 
-  it('returns CHF 0.00 for non-finite values', () => {
-    expect(formatChf(NaN)).toBe('CHF 0.00')
-    expect(formatChf(Infinity)).toBe('CHF 0.00')
-    expect(formatChf(-Infinity)).toBe('CHF 0.00')
+  it.each([
+    null, undefined, '', '  \t', NaN, Infinity, -Infinity, 'NaN', 'Infinity', '1e999',
+    '0x10', '1.2.3', '12 CHF', 'CHF 0.00', '—',
+  ])('shows only an em dash for an unavailable amount (%# · %s)', value => {
+    expect(formatChf(value)).toBe('—')
+    expect(formatChfAmount(value)).toBe('—')
+    expect(formatChf(value, { minDecimals: 3 })).toBe('—')
   })
 
-  it('preserves source decimal digits without a floating-point conversion', () => {
-    expect(formatChf('0.1234567890123456789')).toBe('CHF 0.1234567890123456789')
-    expect(formatChf('1E-20')).toBe('CHF 1E-20')
+  it('accepts decimal strings and keeps real zeros distinct from missing amounts', () => {
+    expect(formatChf(' 0 ')).toBe('CHF 0.00')
+    expect(formatChf('-0.00')).toBe('CHF 0.00')
+    expect(formatChfAmount(0)).toBe('0.00')
+    expect(formatChfAmount('0.00')).toBe('0.00')
+    expect(formatChfAmount('  -12.5 ')).toBe('−12.50')
+    expect(formatChf('12.5')).toBe('CHF 12.50')
+    expect(formatChfAmount('1.25e2')).toBe('125.00')
+  })
+
+  it('formats ordinary amounts consistently regardless of input type', () => {
+    expect(formatChf('-0.000')).toBe('CHF 0.00')
+    expect(formatChf('0.295')).toBe(formatChf(0.295))
   })
 })
 
@@ -101,6 +114,8 @@ describe('formatChfAmount', () => {
   it('keeps the precision of a tariff rate and omits the currency', () => {
     const ratePrecision = { minDecimals: 3, maxDecimals: 5 }
     expect(formatChfAmount(0.28, ratePrecision)).toBe('0.280')
+    expect(formatChfAmount('0', ratePrecision)).toBe('0.000')
+    expect(formatChf('0.08450', ratePrecision)).toBe('CHF 0.0845')
     expect(formatChf(-0.00455, ratePrecision)).toBe('CHF −0.00455')
     expect(formatChfAmount(-0.000001, ratePrecision)).toBe('0.000')
   })

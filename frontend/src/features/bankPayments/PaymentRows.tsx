@@ -7,11 +7,9 @@ import { PageSkeleton } from '../../components/PageSkeleton'
 import { ResponsiveTableHead, ResponsiveTableSheet, SortableHeader } from '../../components/tableSorting'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import type { PaymentOrder } from '../../lib/api/bankPayments'
-import { formatChf, formatChfAmount } from '../../lib/numbers'
+import { formatChf } from '../../lib/numbers'
 import type { BankTransaction } from '../../types/api'
-import { canAssign, hasRemainder } from './bankPayments'
-
-const signedAmount = (payment: BankTransaction) => Number(payment.amount) * (payment.is_reversal ? -1 : 1)
+import { canAssign, formatBankAmount, hasRemainder } from './bankPayments'
 
 function dialogOpener(payment: BankTransaction, open: (payment: BankTransaction) => void) {
     return (event: MouseEvent<HTMLButtonElement>) => {
@@ -70,9 +68,9 @@ export function PaymentRows({ payments, canWrite, onAssign, onDismiss, ordering,
                             </td>
                             <td role="cell" className="invoice-row-progress row-outcome"><PaymentOutcome payment={payment} /></td>
                             <td role="cell" className="numeric invoice-row-total">
-                                {payment.currency} {formatChfAmount(signedAmount(payment))}
+                                {formatBankAmount(payment.amount, payment.currency, payment.is_reversal)}
                                 {payment.status === 'open' && !payment.is_reversal && Number(payment.remaining) < Number(payment.amount) && (
-                                    <small className="muted">{t('pages.bankPayments.remaining', { amount: payment.currency + ' ' + formatChfAmount(Number(payment.remaining)) })}</small>
+                                    <small className="muted">{t('pages.bankPayments.remaining', { amount: formatBankAmount(payment.remaining, payment.currency) })}</small>
                                 )}
                             </td>
                             {canAct && (
@@ -121,7 +119,7 @@ function PaymentOutcome({ payment }: { payment: BankTransaction }) {
             {payment.payments.map((booking, index) => (
                 <small key={index}>
                     <Link to={`/billing/invoices/${booking.invoice_id}`}>{booking.invoice_number}</Link>
-                    {` ${formatChf(Number(booking.amount_chf))}`}
+                    {` ${formatChf(booking.amount_chf)}`}
                 </small>
             ))}
             {payment.status !== 'open' && payment.resolved_by_name && (

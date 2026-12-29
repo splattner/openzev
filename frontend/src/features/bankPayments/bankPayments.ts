@@ -1,5 +1,13 @@
 import { todayBusinessIso } from '../../lib/dates'
+import { formatChfAmount, parseChf } from '../../lib/numbers'
 import type { BankImportResult, BankTransaction, Invoice } from '../../types/api'
+
+/** A bank row can carry a foreign currency, and reversals have their own sign. */
+export function formatBankAmount(value: string, currency: string, reversal = false): string {
+  const amount = parseChf(value)
+  if (amount === null) return '—'
+  return `${currency} ${formatChfAmount(reversal ? -amount : amount)}`
+}
 
 /** The server refuses everything else: a reversal, a foreign currency, a closed payment. */
 export function canAssign(payment: BankTransaction): boolean {

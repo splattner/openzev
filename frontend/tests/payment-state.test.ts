@@ -13,6 +13,11 @@ describe('paymentState (what a participant sees)', () => {
     expect(paymentState({ status: 'sent', due_date: null, total_chf: '100.00' }, TODAY)).toBe('due')
   })
 
+  it('requires a known balance to infer payment', () => {
+    expect(paymentState({ status: 'sent', total_chf: '100', outstanding_chf: '  ' }, TODAY)).toBe('due')
+    expect(paymentState({ status: 'paid', outstanding_chf: 'bad' }, TODAY)).toBe('paid')
+  })
+
   it('is overdue the day after the due date', () => {
     expect(paymentState({ status: 'sent', due_date: '2026-11-01', total_chf: '100.00' }, TODAY)).toBe('overdue')
   })

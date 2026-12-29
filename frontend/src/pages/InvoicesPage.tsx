@@ -422,7 +422,7 @@ export function InvoicesContent() {
             <RecordPaymentModal
                 isOpen={recordPaymentInvoice !== null}
                 isPending={paymentPending}
-                outstandingChf={recordPaymentInvoice?.outstanding_chf ?? '0.00'}
+                outstandingChf={recordPaymentInvoice?.outstanding_chf}
                 invoiceNumber={recordPaymentInvoice?.invoice_number}
                 onClose={() => setRecordPaymentInvoiceId(null)}
                 onSubmit={handleRecordPaymentSubmit}

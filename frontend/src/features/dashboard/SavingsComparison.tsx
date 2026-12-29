@@ -4,21 +4,26 @@ import { Notice } from '../../components/Notice'
 import { StatCard } from '../../components/StatCard'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { formatMonthName, formatMonthYear } from '../../lib/dates'
-import { formatChf, formatChfAmount, formatKwh, formatNumber, formatPercent } from '../../lib/numbers'
+import { formatChf, formatChfAmount, formatKwh, formatNumber, formatPercent, parseChf } from '../../lib/numbers'
 import { useMinWidth } from '../../lib/useMinWidth'
 import type { SavingsEstimate, SavingsParams, SavingsScenarios } from '../../types/api'
 import { savingsMonth, savingsUnitPrice } from './dashboardShared'
 
 type Estimate = Extract<SavingsEstimate, { unavailable: null }>
 
+// The API returns costs relative to the ZEV. Only the higher-share comparison reverses that sign.
+function additionalSavings(scenarios: SavingsScenarios) {
+    const delta = parseChf(scenarios.more_local?.delta_chf)
+    return delta === null ? null : -delta
+}
+
 export function SavingsComparison({ result, params }: { result: Estimate; params: SavingsParams }) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const [ref, wide] = useMinWidth<HTMLElement>(42)
     const { totals, months, behind_meter: hasSolar } = result
-    const saved = totals.without_zev.delta_chf
-    // The API returns costs relative to the ZEV. Only the higher-share comparison reverses that sign.
-    const additional = totals.more_local ? -totals.more_local.delta_chf : null
+    const saved = parseChf(totals.without_zev.delta_chf)
+    const additional = additionalSavings(totals)
     const compareLocal = params.extra_local_pct > 0
     const separate = !wide && compareLocal
     const layout = wide && compareLocal ? 'combined' : 'zev'
@@ -31,12 +36,13 @@ export function SavingsComparison({ result, params }: { result: Estimate; params
         result.includes_shared && t('savings.shared'),
         hasSolar && t('savings.keepSolar'),
     ].filter(Boolean)
+    const gridPrice = formatChfAmount(params.grid_chf_per_kwh, { maxDecimals: 5 })
     const priceHint = result.reference
         ? [
             t('savings.elcom', { code: result.reference.source }),
             result.reference.prices.map(({ year, chf_per_kwh }) => `${year} · ${savingsUnitPrice(chf_per_kwh)}`).join(' / '),
         ].join(' · ')
-        : t('savings.atPrice', { price: formatNumber(Number(params.grid_chf_per_kwh), { minDecimals: 2, maxDecimals: 5 }) })
+        : gridPrice === '—' ? gridPrice : t('savings.atPrice', { price: gridPrice })
 
     return (
         <section ref={ref} className="page-stack savings-comparison">
@@ -45,8 +51,8 @@ export function SavingsComparison({ result, params }: { result: Estimate; params
                 <span className="muted">{formatShortDate(params.date_from, settings)} – {formatShortDate(params.date_to, settings)}</span>
             </div>
             <div className="stat-grid" aria-live="polite">
-                <StatCard accent label={t(saved < 0 ? 'savings.extraCost' : 'savings.saved')} currency="CHF"
-                    value={formatChfAmount(Math.abs(saved))} hint={priceHint} />
+                <StatCard accent label={t(saved !== null && saved < 0 ? 'savings.extraCost' : 'savings.saved')} currency="CHF"
+                    value={saved === null ? null : formatChfAmount(Math.abs(saved))} hint={priceHint} />
                 {compareLocal && (
                     <StatCard label={t(additional !== null && additional < 0 ? 'savings.additionalCost' : 'savings.possible')} currency="CHF"
                         value={additional === null ? null : formatChfAmount(Math.abs(additional))}
@@ -122,7 +128,7 @@ function ComparisonTable({ result, layout, energy = false }: {
                     {energy ? <>
                         <td className="numeric">{more ? kwh(more.local_kwh) : '—'}</td>
                         <td className="numeric">{more ? kwh(-more.delta_grid_kwh || 0) : '—'}</td>
-                    </> : <Saving amount={more ? -more.delta_chf : null} highlight={!zev} />}
+                    </> : <Saving amount={additionalSavings(data)} highlight={!zev} />}
                 </>}
             </tr>
         )

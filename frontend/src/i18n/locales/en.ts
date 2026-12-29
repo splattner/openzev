@@ -4950,6 +4950,7 @@ export const en = {
                 removeFailed: 'The payment could not be removed.',
                 amountPositive: 'Enter an amount above zero.',
                 amountTooHigh: 'At most the outstanding {{amount}}.',
+                outstandingUnavailable: 'Outstanding balance unavailable. Reload the invoice before recording a payment.',
                 outstandingHint: 'Outstanding: {{amount}}. A smaller amount leaves the invoice partly paid.',
                 source: {
                     manual: 'Recorded payment',

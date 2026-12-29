@@ -11,6 +11,15 @@ const version = (periods: TariffPeriod[], overrides: Partial<TariffVersion> = {}
 const series = (billing_mode: string) => ({ billing_mode }) as unknown as TariffSeries
 
 describe('versionDeltas', () => {
+    it('compares against a real zero fee but skips missing or malformed prices', () => {
+        const fee = (fixed_price_chf: string | null) => version([], { fixed_price_chf })
+        const monthly = series('monthly_fee')
+        expect(versionDeltas(monthly, fee(null), fee('10.00')).version).toBeNull()
+        expect(versionDeltas(monthly, fee('10.00'), fee(' ')).version).toBeNull()
+        expect(versionDeltas(monthly, fee('0'), fee('10.00')).version?.diff).toBe(10)
+        expect(versionDeltas(series('energy'), version([band('a', 'bad')]), version([band('b', '0.2')])).bands.size).toBe(0)
+    })
+
     it('matches flat prices by season even with legacy hours, unless the old price is ambiguous', () => {
         const old = band('old', '0.20', { period_type: 'flat', weekdays: '0', months: '1' })
         const next = version([band('new', '0.30', { period_type: 'flat', time_from: null, time_to: null, months: '1' })])
@@ -109,5 +118,9 @@ describe('versionDeltas', () => {
         const points = (diff: number) => `${diff} pts`
         expect(deltaSummary(series('energy'), from, to, points)).toBe('+5\u00a0% / \u00b10')
         expect(deltaSummary(series('energy'), from, from, points)).toBeNull()
+
+        const incomplete = version([band('e', '0.210'), band('f', ' ', { period_type: 'low' })])
+        expect(deltaSummary(series('energy'), from, incomplete, points)).toBeNull()
+        expect(deltaSummary(series('energy'), incomplete, from, points)).toBeNull()
     })
 })

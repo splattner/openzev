@@ -46,7 +46,7 @@ function RefundCreditForm({ isPending, creditNumber, remainingChf, onClose, onSu
     return (
         <form className="inline-form grid" onSubmit={handleSubmit} noValidate>
             <p className="muted m-0 grid-span-full">
-                {t('pages.invoiceDetail.credits.refundHint', { number: creditNumber, amount: formatChf(Number(remainingChf)) })}
+                {t('pages.invoiceDetail.credits.refundHint', { number: creditNumber, amount: formatChf(remainingChf) })}
             </p>
             <label className="grid-span-full">
                 <span>{t('pages.invoiceDetail.credits.refundDate')}</span>

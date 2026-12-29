@@ -56,6 +56,14 @@ it.each(['de', 'en', 'fr', 'it'])('formats band assignment prices in %s', langua
   expect(text).toContain('CHF 0.123451/kWh')
 })
 
+it('quotes short and exponent prices without reformatting their source digits', () => {
+  const text = formatImportDiagnostic({ code: 'bands_assigned', params: {
+    high: '0.1', low: '1E-400', months: '',
+  } }, translations.getFixedT('en'))
+  expect(text).toContain('CHF 0.1/kWh')
+  expect(text).toContain('CHF 1E-400/kWh')
+})
+
 it.each(['de', 'en', 'fr', 'it'])('shows the source and stored prices in rounding warnings in %s', language => {
   const text = formatImportDiagnostic({ code: 'price_rounded', params: {
     value: '0.1234567890123456789', rounded: '0.12346',

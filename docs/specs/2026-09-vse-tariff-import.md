@@ -566,7 +566,8 @@ Three steps in one `FormModal` (`size="xl"`):
    `Standard` badge for `standard_basegroup`, and every warning inline), the
    price (right-aligned figures under **Price (CHF)**, with the billing unit
    and any band schedule alongside), the validity window, and
-   a status badge with its explanation. Non-applicable rows are disabled.
+   a status badge with its explanation. A missing or malformed price shows
+   `—` without a price unit. Non-applicable rows are disabled.
    "Select standard tariffs" / "Clear selection", and a "remember this address"
    checkbox. When the candidates span more than one calendar year, a year
    `<select>` ("All years" plus each year from `candidateYears`) narrows the

@@ -165,6 +165,9 @@ a gap in another.
   laptop and a phone. Do not require a squeezed two-pane layout.
 - In price bands, version summaries, and overview cards, emphasize the CHF
   figures and keep the currency prefix, separators, and unit in regular weight.
+  Use `—` for an unavailable fee or band price. In a list of band prices
+  with a shared currency, put CHF before the first available price. Omit
+  both currency and unit if every band price is missing.
 
 ### 5.2 Navigation
 

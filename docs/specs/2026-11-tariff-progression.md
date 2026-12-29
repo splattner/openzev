@@ -497,7 +497,9 @@ no cache. Fetched dynamic prices are read, not written (§5.4a).
 - **Chart** (`TariffProgressionChart.tsx`): stepped lines, one per `lines[]`, built
   by `buildChartData` in `progression.ts` (same step assembly as `priceHistory.ts`:
   a point at every interval boundary and one at the end; `null` before a line's
-  first appearance and during a gap so the line breaks). Intervals with
+  first appearance and during a gap so the line breaks). When a price
+  becomes unavailable, both charts close the preceding step on its last day.
+  Intervals with
   `missing_categories`, `incomplete` or no slots are shaded red like the existing
   chart's gaps, with separate dark-gold plain-text warnings below listing what is missing
   and from when (`progressionIssues` merges consecutive intervals). A hairline

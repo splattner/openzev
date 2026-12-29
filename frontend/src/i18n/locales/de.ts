@@ -4939,6 +4939,7 @@ export const de = {
                 removeFailed: 'Die Zahlung konnte nicht entfernt werden.',
                 amountPositive: 'Betrag über null eingeben.',
                 amountTooHigh: 'Höchstens der offene Betrag von {{amount}}.',
+                outstandingUnavailable: 'Offener Betrag nicht verfügbar. Laden Sie die Rechnung neu, bevor Sie eine Zahlung erfassen.',
                 outstandingHint: 'Offen: {{amount}}. Ein kleinerer Betrag lässt die Rechnung teilweise bezahlt.',
                 source: {
                     manual: 'Erfasste Zahlung',

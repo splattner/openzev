@@ -13,7 +13,7 @@ import {
 import type { FeasibilityFairPriceRange, FeasibilityPriceSensitivityPoint } from '../../types/api'
 import { ANNOTATION_COLOR, AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, CHART_MUTED, PROD_COLORS } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE, CHF_Y_AXIS_LABEL, ChartLegendSwatch, chartAxisLabel } from '../../lib/chartTheme'
-import { formatChf, formatChfAmount, formatPercent } from '../../lib/numbers'
+import { formatChf, formatChfAmount, formatPercent, parseChf } from '../../lib/numbers'
 
 // Categorical pair (two distinct parties, not a polarity).
 const PRODUCER_COLOR = PROD_COLORS[0]
@@ -32,15 +32,16 @@ function CustomTooltip({
     payload,
 }: {
     active?: boolean
-    payload?: Array<{ payload: { pricePct: number; priceChf: number; producerGain: number; consumerSavings: number } }>
+    payload?: Array<{ payload: { pricePct: number; priceChf: number | null; producerGain: number | null; consumerSavings: number | null } }>
 }) {
     const { t } = useTranslation()
     if (!active || !payload?.length) return null
     const point = payload[0].payload
+    const price = formatChf(point.priceChf, { minDecimals: 3 })
     return (
         <div style={CHART_TOOLTIP_STYLE}>
             <p style={{ margin: 0, fontWeight: 600 }}>
-                {formatPercent(point.pricePct, { maxDecimals: 0 })} ({t('pages.tariffs.pricePerKwh', { price: formatChf(point.priceChf, { minDecimals: 3 }) })})
+                {formatPercent(point.pricePct, { maxDecimals: 0 })} ({price === '—' ? price : t('pages.tariffs.pricePerKwh', { price })})
             </p>
             <p style={{ margin: 0 }}><ChartLegendSwatch color={PRODUCER_COLOR} />{t('pages.feasibility.chart.producerGain')}: {formatChf(point.producerGain)}</p>
             <p style={{ margin: 0 }}><ChartLegendSwatch color={CONSUMER_COLOR} />{t('pages.feasibility.chart.consumerSavingsShort')}: {formatChf(point.consumerSavings)}</p>
@@ -58,9 +59,9 @@ export function FeasibilityPriceSensitivityChart({
 
     const data = priceSensitivity.map((point) => ({
         pricePct: Number(point.internal_price_pct_of_retail) * 100,
-        priceChf: Number(point.internal_price_chf_per_kwh),
-        producerGain: Number(point.producer_gain_chf),
-        consumerSavings: Number(point.consumer_savings_chf),
+        priceChf: parseChf(point.internal_price_chf_per_kwh),
+        producerGain: parseChf(point.producer_gain_chf),
+        consumerSavings: parseChf(point.consumer_savings_chf),
     }))
 
     const toPct = (chf: number) => (retailPriceChfPerKwh > 0 ? (chf / retailPriceChfPerKwh) * 100 : 0)

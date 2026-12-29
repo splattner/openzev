@@ -30,7 +30,7 @@ import {
 } from '../features/feasibility/useFeasibilityForm'
 import { calculateFeasibility, fetchFeasibilityCalculatorEnabled } from '../lib/api/feasibility'
 import { formatApiError } from '../lib/api/errors'
-import { formatChf, formatChfAmount, formatKwh, formatNumber, formatPercentFigure } from '../lib/numbers'
+import { formatChf, formatChfAmount, formatKwh, formatNumber, formatPercentFigure, parseChf } from '../lib/numbers'
 import { retryTransient } from '../lib/api/retryTransient'
 import { queryKeys } from '../lib/api/queryKeys'
 import { PageHeader } from '../components/PageHeader'
@@ -295,7 +295,7 @@ function FeasibilityCalculator() {
                     {result && (
                         <>
                             <section className="stat-grid feasibility-results">
-                                <StatCard label={t('pages.feasibility.results.annualNetBenefit')} value={formatChfAmount(Number(result.annual_net_benefit_chf))} currency="CHF" />
+                                <StatCard label={t('pages.feasibility.results.annualNetBenefit')} value={formatChfAmount(result.annual_net_benefit_chf)} currency="CHF" />
                                 <StatCard
                                     label={t('pages.feasibility.results.payback')}
                                     value={result.payback_years !== null ? t('pages.feasibility.results.years', { count: formatNumber(Number(result.payback_years), { minDecimals: 1, maxDecimals: 1 }) }) : t('pages.feasibility.results.never')}
@@ -305,7 +305,7 @@ function FeasibilityCalculator() {
                                     value={result.roi !== null ? formatPercentFigure(Number(result.roi) * 100) : null}
                                     unit="%"
                                 />
-                                <StatCard label={t('pages.feasibility.results.npv')} value={formatChfAmount(Number(result.npv_chf))} currency="CHF" hint={t('pages.feasibility.results.npvHint')} />
+                                <StatCard label={t('pages.feasibility.results.npv')} value={formatChfAmount(result.npv_chf)} currency="CHF" hint={t('pages.feasibility.results.npvHint')} />
                                 <StatCard label={t('pages.feasibility.results.selfConsumed')} value={formatKwh(Number(result.self_consumed_kwh), { maxDecimals: 0 })} unit="kWh" />
                                 <StatCard label={t('pages.feasibility.results.autarky')} value={formatPercentFigure(Number(result.autarky_rate) * 100, { maxDecimals: 0 })} unit="%" />
                             </section>
@@ -315,15 +315,15 @@ function FeasibilityCalculator() {
                                 <div className="feasibility-split">
                                     <div>
                                         <p className="eyebrow">{t('pages.feasibility.results.consumers')}</p>
-                                        <p className="m-0">{t('pages.feasibility.results.baselineCost')}: {formatChf(Number(result.baseline_consumer_cost_chf))}</p>
-                                        <p className="m-0">{t('pages.feasibility.results.vzevCost')}: {formatChf(Number(result.vzev_consumer_cost_chf))}</p>
-                                        <p className="feasibility-split-total">{t('pages.feasibility.results.savings')}: {formatChf(Number(result.consumer_savings_chf))}</p>
+                                        <p className="m-0">{t('pages.feasibility.results.baselineCost')}: {formatChf(result.baseline_consumer_cost_chf)}</p>
+                                        <p className="m-0">{t('pages.feasibility.results.vzevCost')}: {formatChf(result.vzev_consumer_cost_chf)}</p>
+                                        <p className="feasibility-split-total">{t('pages.feasibility.results.savings')}: {formatChf(result.consumer_savings_chf)}</p>
                                     </div>
                                     <div>
                                         <p className="eyebrow">{t('pages.feasibility.results.producer')}</p>
-                                        <p className="m-0">{t('pages.feasibility.results.baselineRevenue')}: {formatChf(Number(result.baseline_producer_revenue_chf))}</p>
-                                        <p className="m-0">{t('pages.feasibility.results.vzevRevenue')}: {formatChf(Number(result.vzev_producer_revenue_chf))}</p>
-                                        <p className="feasibility-split-total">{t('pages.feasibility.results.gain')}: {formatChf(Number(result.producer_gain_chf))}</p>
+                                        <p className="m-0">{t('pages.feasibility.results.baselineRevenue')}: {formatChf(result.baseline_producer_revenue_chf)}</p>
+                                        <p className="m-0">{t('pages.feasibility.results.vzevRevenue')}: {formatChf(result.vzev_producer_revenue_chf)}</p>
+                                        <p className="feasibility-split-total">{t('pages.feasibility.results.gain')}: {formatChf(result.producer_gain_chf)}</p>
                                     </div>
                                 </div>
                             </section>
@@ -361,7 +361,7 @@ function FeasibilityCalculator() {
                                 <FeasibilitySensitivityChart
                                     sensitivity={result.sensitivity}
                                     currentRatePct={currentRatePct}
-                                    currentNetBenefitChf={Number(result.annual_net_benefit_chf)}
+                                    currentNetBenefitChf={parseChf(result.annual_net_benefit_chf)}
                                     breakEvenRatePct={result.break_even_self_consumption_rate !== null ? Number(result.break_even_self_consumption_rate) * 100 : null}
                                 />
                             </section>

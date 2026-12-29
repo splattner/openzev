@@ -1,7 +1,7 @@
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { useTranslation } from 'react-i18next'
 import type { FeasibilityParticipantResult } from '../../types/api'
-import { formatChfAmount, formatKwh } from '../../lib/numbers'
+import { formatChfAmount, formatKwh, parseChf } from '../../lib/numbers'
 
 type Props = {
     participants: (FeasibilityParticipantResult & { rowId: string })[]
@@ -13,9 +13,9 @@ export function ParticipantResultsTable({ participants }: Props) {
         participantName: row => row.name,
         participantProduction: row => Number(row.annual_production_kwh),
         participantConsumption: row => Number(row.annual_consumption_kwh),
-        producerGain: row => Number(row.producer_gain_chf),
-        consumerSavingsShort: row => Number(row.consumer_savings_chf),
-        netBenefit: row => Number(row.net_benefit_chf),
+        producerGain: row => parseChf(row.producer_gain_chf),
+        consumerSavingsShort: row => parseChf(row.consumer_savings_chf),
+        netBenefit: row => parseChf(row.net_benefit_chf),
     })
     if (participants.length === 0) return null
 
@@ -38,9 +38,9 @@ export function ParticipantResultsTable({ participants }: Props) {
                             <td>{p.name}</td>
                             <td>{formatKwh(p.annual_production_kwh, { maxDecimals: 0, withUnit: true })}</td>
                             <td>{formatKwh(p.annual_consumption_kwh, { maxDecimals: 0, withUnit: true })}</td>
-                            <td className="numeric">{formatChfAmount(Number(p.producer_gain_chf))}</td>
-                            <td className="numeric">{formatChfAmount(Number(p.consumer_savings_chf))}</td>
-                            <td className="numeric">{formatChfAmount(Number(p.net_benefit_chf))}</td>
+                            <td className="numeric">{formatChfAmount(p.producer_gain_chf)}</td>
+                            <td className="numeric">{formatChfAmount(p.consumer_savings_chf)}</td>
+                            <td className="numeric">{formatChfAmount(p.net_benefit_chf)}</td>
                         </tr>
                     ))}
                 </tbody>

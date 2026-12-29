@@ -104,6 +104,5 @@ export function toggleKey(selected: Set<string>, key: string): Set<string> {
 
 /** Show up to five decimals without trailing zeros. */
 export function trimPrice(value: string): string {
-    const parsed = Number(value)
-    return Number.isFinite(parsed) ? formatChfAmount(parsed, { minDecimals: 0, maxDecimals: 5 }) : value
+    return formatChfAmount(value, { minDecimals: 0, maxDecimals: 5 })
 }

@@ -1650,6 +1650,10 @@ present, even after switching versions. See the split-view spec for the layout c
 The toolbar is the sole **New Tariff** opener for writers even on an empty
 list. Cancelling creation returns focus to it even if the previous row vanished.
 
+The overview and pane follow the [money rule](2026-10-ui-patterns-and-component-catalog.md#104-money).
+Fee and band price changes require both prices. The lowest rate ignores
+unavailable bands and keeps a real zero.
+
 [Validity by billing period](2026-10-tariff-split-view.md#41-validity-by-billing-period)
 compares each tariff's versions and gaps below the list.
 

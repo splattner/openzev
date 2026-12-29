@@ -205,6 +205,8 @@ Usage rules:
   permissions enforce access.
 - Use `StatCard` for KPI tiles. Interactive contents use phrasing elements;
   other values remain `h3`. Tones color values and selection uses an outline.
+  Both `StatCard` and `InvoiceAmount` omit the currency for an unavailable
+  figure, following the [money rule](2026-10-ui-patterns-and-component-catalog.md#104-money).
   Tile rows use `.stat-grid` plus optional `.stat-grid--wide`; form grids,
   legends and compact pill counters retain their feature layouts.
 

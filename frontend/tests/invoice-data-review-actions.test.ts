@@ -95,6 +95,15 @@ describe('invoice correction resolution', () => {
         expect(api.generate).not.toHaveBeenCalled()
     })
 
+    it('omits the difference when an unavailable total is compared with zero', async () => {
+        api.preview.mockResolvedValue({ ...base, total_chf: '0.00' })
+        const { container } = await mount({ ...base, total_chf: ' ' })
+        const comparison = container.querySelector('[role="status"]')!
+        expect(comparison.textContent).toContain('— → CHF 0.00')
+        expect(comparison.textContent).not.toContain('pages.invoices.dataReview.previewUnchanged')
+        expect(comparison.textContent).not.toContain('pages.invoices.dataReview.previewDifference')
+    })
+
     it('shows changed amounts and individual quantities when energy is added', async () => {
         api.preview.mockResolvedValue({ total_chf: '101.00', total_local_kwh: '503.8933', total_grid_kwh: base.total_grid_kwh, total_feed_in_kwh: '1.0000' })
         const { container } = await mount()

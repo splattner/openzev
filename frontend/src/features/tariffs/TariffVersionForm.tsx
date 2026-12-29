@@ -285,14 +285,13 @@ export function TariffVersionForm({
   }
 
   const hint = scheduleHint()
-  const fixedAmount = Number(fixedPrice)
   const resultingPrices = series.billing_mode === 'demand'
     ? `${fixedPrice} CHF/kW/M`
     : isFixedShare
       ? fixedShareText(t, producerShare, localFloor, includeAddOns, Number(priceCap))
     : isPercentage
     ? periods.map(period => formatPercent(period.percentage)).join(' / ') || '—'
-    : usesPeriods ? formatBandPrices(periods, t) : (fixedPrice.trim() && Number.isFinite(fixedAmount) ? formatChf(fixedAmount) : '—')
+    : usesPeriods ? formatBandPrices(periods, t) : formatChf(fixedPrice)
   const submitDisabled = isPending
     || (kind === 'rename' && (!name.trim() || name.trim() === series.name))
     || (kind === 'duplicate' && (!name.trim() || !validFrom))

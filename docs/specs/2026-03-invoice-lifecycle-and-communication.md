@@ -2033,7 +2033,11 @@ updates the invoice lists, period overviews and billing cockpit (readiness, read
 drops the deleted invoice's cached detail. Invoice numbers link to detail;
 period links carry their exact return period, own links carry `/me/documents`,
 and platform links return admins to `/admin/invoices`. Money columns name CHF
-in the header and cells use `formatChfAmount`. Narrow cards use `formatChf`.
+in the header. Lists, cards and invoice detail follow the
+[money rule](2026-10-ui-patterns-and-component-catalog.md#104-money).
+Recalculation previews omit the difference if either total is unavailable.
+The detail notice and regeneration toast use `recalculatedTotalText` and
+report an unchanged total only when both amounts are available and equal.
 Delivery cells prefer `last_email_status` and otherwise use the
 latest nested log, without embedding history controls. Shared PDF cells retain
 pending (including local inline generation), failed-without-file, missing and

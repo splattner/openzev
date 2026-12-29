@@ -167,10 +167,10 @@ export function TariffCategorySections({
                                         {lines.map((line, index) => <div key={index} title={line.applies}>{line.applies}</div>)}
                                     </td>
                                     <td className="tariff-table-lines numeric" title={pricingExplanation}>
-                                        {lines.map((line, index) => <div key={index}>{line.approximate && '≈ '}{line.price}</div>)}
+                                        {lines.map((line, index) => <div key={index}>{line.approximate && line.price !== '—' && '≈ '}{line.price}</div>)}
                                     </td>
                                     <td className="tariff-table-lines tariff-table-unit">
-                                        {lines.map((line, index) => <div key={index} title={line.unit}>{line.unit}</div>)}
+                                        {lines.map((line, index) => <div key={index} title={line.price === '—' ? undefined : line.unit}>{line.price === '—' ? null : line.unit}</div>)}
                                     </td>
                                     <td className="tariff-table-bands" headers={`tariff-bands-${kind}-${section.category}`}>
                                         {lines.map((line, index) => (

@@ -162,7 +162,7 @@ describe('invoice period row layout', () => {
         expect(sent.querySelectorAll('ol .visually-hidden')).toHaveLength(5)
 
         expect(stepStates(none).invoice).toBe('open')
-        expect(none.children[2].textContent).toBe('-')
+        expect(none.children[2].textContent).toBe('—')
     })
 
     it('reports a row\'s own render as pending rather than failed', () => {
@@ -239,7 +239,7 @@ describe('invoice period row layout', () => {
         const row = rowsOf(container)[0]
         expect(row.children[0].textContent).toContain('INV-1 (invoice.status.cancelled)')
         expect(stepStates(row).invoice).toBe('open')
-        expect(row.children[2].textContent).toBe('-')
+        expect(row.children[2].textContent).toBe('—')
     })
 
     it('names the cancelled invoice the current one replaces, and links to it', () => {

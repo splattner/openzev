@@ -1,4 +1,5 @@
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
+import { parseChf } from '../../lib/numbers'
 import { bandName, bandWindow } from './bands'
 import { parseMonths } from './recurrence'
 
@@ -44,7 +45,7 @@ function isoFromMs(value: number): string {
 }
 
 function num(value: string | null | undefined): number | null {
-    if (value === null || value === undefined || value === '') return null
+    if (value === null || value === undefined || !value.trim()) return null
     const parsed = Number(value)
     return Number.isFinite(parsed) ? parsed : null
 }
@@ -64,7 +65,7 @@ function representativePrice(periods: TariffPeriod[]): number | null {
     if (periods.length === 0) return null
     const flat = periods.find((period) => period.period_type === 'flat')
     const high = periods.find((period) => period.period_type === 'high')
-    return num((flat ?? high ?? periods[0]).price_chf_per_kwh)
+    return parseChf((flat ?? high ?? periods[0]).price_chf_per_kwh)
 }
 
 /** Version of `versions` in force on `day`, or `undefined` inside a gap. */
@@ -80,13 +81,17 @@ function versionOn<T extends { valid_from: string, valid_to?: string | null }>(
  * Sum of the representative prices of every grid-energy tariff in force on
  * `day` — the base a percentage-of-energy tariff is a fraction of.
  */
-function gridBaseOn(allSeries: TariffSeries[], day: string): number {
-    return allSeries
-        .filter((series) => series.billing_mode === 'energy' && series.energy_type === 'grid')
-        .reduce((total, series) => {
-            const version = versionOn(series.versions, day)
-            return total + (version ? representativePrice(version.periods) ?? 0 : 0)
-        }, 0)
+function gridBaseOn(gridSeries: TariffSeries[], day: string): number | null {
+    let total = 0
+    for (const series of gridSeries) {
+        const version = versionOn(series.versions, day)
+        if (!version) continue
+        // An absent tariff contributes nothing. An unpriced active one makes the sum unknown.
+        const price = representativePrice(version.periods)
+        if (price === null) return null
+        total += price
+    }
+    return total
 }
 
 /** Where the last step should be drawn to, so an open-ended version is visible. */
@@ -139,7 +144,7 @@ export function buildPriceHistory(
             derived: false,
             gaps,
             points: assemble(versions, ['amount'], today,
-                (version) => ({ amount: num(series.billing_mode === 'demand' ? version.price_chf_per_kw : version.fixed_price_chf) })),
+                (version) => ({ amount: parseChf(series.billing_mode === 'demand' ? version.price_chf_per_kw : version.fixed_price_chf) })),
         }
     }
 
@@ -155,11 +160,11 @@ export function buildPriceHistory(
         const values: Partial<Record<BandKey, number | null>> = {}
         named.forEach((band) => {
             const period = version.periods.find((entry) => entry.period_type === band)
-            values[band] = period ? num(period.price_chf_per_kwh) : null
+            values[band] = parseChf(period?.price_chf_per_kwh)
         })
         positional.forEach((key, index) => {
             const period = plainBands(version)[index]
-            values[key] = period ? num(period.price_chf_per_kwh) : null
+            values[key] = parseChf(period?.price_chf_per_kwh)
         })
         return values
     })
@@ -331,7 +336,23 @@ function assemble(
         }
     })
 
-    return points
+    return closePriceSteps(points)
+}
+
+/** A contiguous version can lose just one band. Close its last step before the null. */
+function closePriceSteps(points: PriceHistoryPoint[]): PriceHistoryPoint[] {
+    const result: PriceHistoryPoint[] = []
+    for (const point of points) {
+        const previous = result.at(-1)
+        const end = point.t - DAY_MS
+        if (previous && previous.t < end && (Object.keys(previous.values) as BandKey[]).some(
+            band => previous.values[band] != null && point.values[band] == null,
+        )) {
+            result.push({ ...previous, t: end, date: isoFromMs(end) })
+        }
+        result.push(point)
+    }
+    return result
 }
 
 /**
@@ -374,13 +395,14 @@ function percentagePoints(
         if (!segment) {
             return { t: ms(day), date: day, values: Object.fromEntries(bands.map((band) => [band, null])) }
         }
-        const base = gridBaseOn(allSeries, day)
+        const base = gridBaseOn(gridSeries, day)
         const values: Partial<Record<BandKey, number | null>> = Object.fromEntries(
             bands.map((band) => [band, null]),
         )
         const valueOf = (period: TariffPeriod | undefined): number | null => {
             if (!period) return null
-            const pct = num(period.percentage) ?? 0
+            const pct = num(period.percentage)
+            if (base === null || pct === null) return null
             return Number(((base * pct) / 100).toFixed(5))
         }
         named.forEach((band) => {
@@ -392,5 +414,5 @@ function percentagePoints(
         return { t: ms(day), date: day, values }
     })
 
-    return { bands, bandLabels, points }
+    return { bands, bandLabels, points: closePriceSteps(points) }
 }

@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { formatMeteringBucketLabel } from '../../lib/meteringLabels'
 import { useAppSettings } from '../../lib/appSettings'
 import { trendPeriod } from '../analysis/consumption'
-import { formatNumber } from '../../lib/numbers'
+import { formatChfAmount } from '../../lib/numbers'
 import { formatMonthYear } from '../../lib/dates'
 import { getPreviousBillingPeriod, type BillingInterval, type BillingRange } from '../../lib/billingPeriod'
 import type { HourlyProfileEntry, MembershipParticipant } from '../../types/api'
@@ -12,7 +12,8 @@ export function savingsMonth(iso: string) {
 }
 
 export function savingsUnitPrice(price: string) {
-    return `${formatNumber(Number(price), { minDecimals: 2, maxDecimals: 5 })} CHF/kWh`
+    const figure = formatChfAmount(price, { maxDecimals: 5 })
+    return figure === '—' ? figure : `${figure} CHF/kWh`
 }
 
 export function savingsPeriods(today: string, interval: BillingInterval) {

@@ -173,6 +173,19 @@ describe('PublicInvoicePage language', () => {
         }
     })
 
+    it('omits the currency when the total is unavailable and retains a real zero line', async () => {
+        const item = invoice().items[0]
+        detailRequest.mockResolvedValueOnce(Response.json(invoice({
+            language: 'de', total_chf: ' ',
+            items: [{ ...item, total_chf: 'bad' }, { ...item, total_chf: '0' }, { ...item, total_chf: '-7.354' }],
+        })))
+        const { container, unmount } = await renderPage()
+        expect(container.querySelector('.public-invoice-amount')?.textContent).toBe('—')
+        expect(container.querySelector('.public-invoice-currency')).toBeNull()
+        expect([...container.querySelectorAll('tbody td:last-child')].map(cell => cell.textContent)).toEqual(['—', '0.00', '−7.35'])
+        unmount()
+    })
+
     it('marks up the page with the document language, not the document root', async () => {
         const { container, unmount } = await renderPage()
 

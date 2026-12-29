@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { formatApiError } from '../../lib/api/errors'
 import { generateCreditPdf, openCreditPdf, refundCredit } from '../../lib/api/invoices'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
-import { formatChf, formatChfAmount } from '../../lib/numbers'
+import { formatChf, formatChfAmount, parseChf } from '../../lib/numbers'
 import { useToast } from '../../lib/toast'
 import type { Credit, Invoice } from '../../types/api'
 import { InvoiceCorrectionButton } from './InvoiceCorrectionButton'
@@ -42,8 +42,8 @@ export function InvoiceCreditsCard({
         number: row => row.credit_number,
         date: row => row.created_at,
         type: row => row.kind,
-        amount: row => Number(row.amount_chf),
-        remaining: row => Number(row.remaining_chf),
+        amount: row => parseChf(row.amount_chf),
+        remaining: row => parseChf(row.remaining_chf),
         statusCol: row => row.status,
         reasonCol: row => row.reason,
     })
@@ -106,8 +106,8 @@ export function InvoiceCreditsCard({
                                     <td>{credit.credit_number}</td>
                                     <td>{formatShortDate(credit.created_at.slice(0, 10), settings)}</td>
                                     <td>{t(`pages.invoiceDetail.credits.kind.${credit.kind}`)}</td>
-                                    <td className="numeric">{formatChfAmount(Number(credit.amount_chf))}</td>
-                                    <td className="numeric">{formatChfAmount(Number(credit.remaining_chf))}</td>
+                                    <td className="numeric">{formatChfAmount(credit.amount_chf)}</td>
+                                    <td className="numeric">{formatChfAmount(credit.remaining_chf)}</td>
                                     <td>
                                         <Badge status={credit.status} domain="credit">
                                             {t(`pages.invoiceDetail.credits.status.${credit.status}`)}
@@ -116,7 +116,7 @@ export function InvoiceCreditsCard({
                                             <small key={application.id} className="muted" style={{ display: 'block' }}>
                                                 {t('pages.invoiceDetail.credits.appliedTo', {
                                                     invoice: application.invoice_number,
-                                                    amount: formatChf(Number(application.amount_chf)),
+                                                    amount: formatChf(application.amount_chf),
                                                 })}
                                             </small>
                                         ))}
@@ -172,7 +172,7 @@ export function InvoiceCreditsCard({
                 isOpen={refunding !== null}
                 isPending={refundMutation.isPending}
                 creditNumber={refunding?.credit_number ?? ''}
-                remainingChf={refunding?.remaining_chf ?? '0.00'}
+                remainingChf={refunding?.remaining_chf ?? ''}
                 onClose={() => setRefunding(null)}
                 onSubmit={(values) => refundMutation.mutate(values)}
             />

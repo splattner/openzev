@@ -15,8 +15,8 @@ import { formatShortDate } from '../../../lib/appSettings'
 import { AXIS_COLOR, CHART_GRID, CHART_GRIDLINE, CHART_INK, CHART_LOCAL, CHART_MUTED, FLOW_GRID_EXP, FLOW_LOCAL_CONS, NEGATIVE_COLOR } from '../../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../../lib/chartTheme'
 import { formatUtcIsoDate } from '../../../lib/dates'
-import { formatChf, formatChfAmount } from '../../../lib/numbers'
-import { kwhPricePrecision } from '../rateLines'
+import { formatChfAmount, parseChf } from '../../../lib/numbers'
+import { kwhPriceLabel } from '../rateLines'
 import type { AppSettings, TariffProgression } from '../../../types/api'
 import { dayMs, type ProgressionChartData } from './progression'
 
@@ -85,7 +85,7 @@ export function TariffProgressionChart({ progression, data, lineNames, settings,
                         formatter={(value, name) => [
                             value === null || value === undefined
                                 ? t('pages.tariffs.priceHistory.noPrice')
-                                : t('pages.tariffs.pricePerKwh', { price: formatChf(Number(value), kwhPricePrecision) }),
+                                : kwhPriceLabel(parseChf(value), t),
                             lineNames[String(name)] ?? String(name),
                         ]}
                         contentStyle={CHART_TOOLTIP_STYLE}

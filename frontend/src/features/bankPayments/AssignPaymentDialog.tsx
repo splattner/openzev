@@ -78,7 +78,7 @@ function AssignPaymentForm({ payment, isPending, onSubmit, onClose }: AssignPaym
     <form className="inline-form grid" onSubmit={submit} noValidate>
       <p className="m-0 grid-span-full">
         {t('pages.bankPayments.assign.payment', {
-          amount: formatChf(Number(payment.remaining)),
+          amount: formatChf(payment.remaining),
           date: formatShortDate(payment.booked_on, settings),
           payer: payment.debtor_name || t('pages.bankPayments.unknownPayer'),
         })}
@@ -107,7 +107,7 @@ function AssignPaymentForm({ payment, isPending, onSubmit, onClose }: AssignPaym
         </select>
         {chosen && (
           <small id="assign-outstanding" className="muted">
-            {t('pages.bankPayments.assign.outstanding', { amount: formatChf(Number(chosen.outstanding_chf)) })}
+            {t('pages.bankPayments.assign.outstanding', { amount: formatChf(chosen.outstanding_chf) })}
           </small>
         )}
         {invoiceMissing && <small id="assign-invoice-error" className="text-error">{t('pages.bankPayments.assign.invoiceMissing')}</small>}

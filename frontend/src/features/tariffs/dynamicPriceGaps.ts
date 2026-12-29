@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 import { formatShortDate } from '../../lib/appSettings'
 import { businessDayStartMs, formatBusinessIsoDate, nextIsoDate } from '../../lib/dates'
+import { parseChf } from '../../lib/numbers'
 import type { AppSettings, DynamicPriceHistory, DynamicPricePoint } from '../../types/api'
 
 type PriceGap = DynamicPriceHistory['gaps'][number]
@@ -75,7 +76,7 @@ export function dynamicChartData(
         const from = Math.max(start, Date.parse(point.valid_from))
         const to = Math.min(end, Date.parse(point.valid_to))
         if (from >= to) continue
-        const price = Number(point.price_chf_per_kwh)
+        const price = parseChf(point.price_chf_per_kwh)
         rows.push({ timestamp: from, price }, { timestamp: to - 1, price })
     }
     for (const gap of gaps) {

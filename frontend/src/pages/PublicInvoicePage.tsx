@@ -7,7 +7,7 @@ import { useCurrentLinkVisit } from '../lib/linkVisit'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { appLocale } from '../lib/dates'
 import { downloadBlob } from '../lib/downloadBlob'
-import { PERCENT_SUFFIX } from '../lib/numbers'
+import { parseChf, PERCENT_SUFFIX } from '../lib/numbers'
 import { Notice } from '../components/Notice'
 import { PrivacyNotice } from '../components/PrivacyNotice'
 import { requestFailureMessage, throttleMessage } from '../lib/api/errors'
@@ -111,8 +111,13 @@ export function PublicInvoicePage() {
     // are punctuated the way the printed ones are.
     const locale = language ? `${language}-CH` : appLocale()
 
-    const formatMoney = (value: string) =>
-        new Intl.NumberFormat(locale, { minimumFractionDigits: 2 }).format(Number(value))
+    const money = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    const formatMoney = (value: string) => {
+        const amount = parseChf(value)
+        if (amount === null) return '—'
+        const figure = money.format(Math.abs(amount))
+        return amount < 0 && figure !== money.format(0) ? `−${figure}` : figure
+    }
 
     // Format period dates in UTC so the viewer's time zone cannot shift the day.
     const formatPeriodDate = (value: string) =>
@@ -157,6 +162,7 @@ export function PublicInvoicePage() {
 
     // Payment information only: the recipient never sees workflow status.
     const paymentLabel = data.status === 'cancelled' ? 'cancelled' : (paymentState(data) ?? 'due')
+    const total = formatMoney(data.total_chf)
 
     return (
         // Scoped rather than set on <html>: this page speaks the document's
@@ -188,10 +194,10 @@ export function PublicInvoicePage() {
                                 : t(`invoice.payment.${paymentLabel}`)}
                         </span>
                         <div className="public-invoice-amount">
-                            <span className="public-invoice-currency">{data.currency}</span>
-                            {formatMoney(data.total_chf)}
+                            {total !== '—' && <span className="public-invoice-currency">{data.currency}</span>}
+                            {total}
                         </div>
-                        {data.status !== 'cancelled' && Number(data.credit_applied_chf) > 0 && Number(data.amount_due_chf) !== Number(data.total_chf) && (
+                        {data.status !== 'cancelled' && (parseChf(data.credit_applied_chf) ?? 0) > 0 && parseChf(data.amount_due_chf) !== parseChf(data.total_chf) && (
                             <p className="public-invoice-credit">
                                 {t('pages.publicInvoice.amountDue', { amount: formatMoney(data.amount_due_chf) })}
                             </p>

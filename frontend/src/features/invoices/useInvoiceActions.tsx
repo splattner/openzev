@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { formatChf } from '../../lib/numbers'
 import { useNavigate } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -44,6 +43,7 @@ import { getLatestEmailLog } from './emailLogs'
 import { useEmailDelivery } from './useEmailDelivery'
 import { refreshAfterInvoiceApproval, refreshAfterInvoiceDelete } from './refreshInvoiceViews'
 import { invoiceRowCounts } from './invoiceRowFilters'
+import { recalculatedTotalText } from './invoiceRowText'
 import { formatInvoiceTariffProblem, invoiceTariffProblem, type InvoiceTariffProblem } from './invoiceTariffProblem'
 import { isAllowed, isPartlyPaid, nextInvoiceWorkflowAction } from './invoiceStatus'
 import { useInvoiceApproval, useInvoicePayment } from './useInvoiceWrite'
@@ -160,9 +160,7 @@ export function useInvoiceActions({
             if (submitted && !isCurrent(submitted.scope)) return
             setTariffProblem(null)
             const previous = submitted?.previous
-            pushToast(previous ? t(`pages.invoices.dataReview.${Number(previous.total_chf) === Number(result.total_chf) ? 'recalculatedUnchanged' : 'recalculatedChanged'}`, {
-                number: previous.invoice_number, from: formatChf(Number(previous.total_chf)), to: formatChf(Number(result.total_chf)),
-            }) : t('pages.invoices.messages.generated'), 'success')
+            pushToast(previous ? recalculatedTotalText(t, previous, result.total_chf) : t('pages.invoices.messages.generated'), 'success')
             invalidateInvoicesList()
             // The invoice is saved; its PDF is queued and arrives later.
             onPdfQueued(new Map([[variables.participant_id, previous?.id ?? null]]))

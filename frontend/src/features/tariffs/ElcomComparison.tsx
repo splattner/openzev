@@ -182,7 +182,7 @@ function PriceDetails({ data, profile }: { data: ElcomAdvisory, profile: ElcomAd
             <dl className="elcom-prices">
                 <div><dt>{t('elcom.total')}</dt><dd>{rp(profile.total_net_rp)}</dd></div>
                 <div><dt>{t('elcom.meter')}</dt><dd>{rp(profile.meter_net_rp)}</dd></div>
-                <div><dt>{t('elcom.fixed')}</dt><dd>{formatChf(Number(profile.annual_net_chf), { maxDecimals: 3 })}</dd></div>
+                <div><dt>{t('elcom.fixed')}</dt><dd>{formatChf(profile.annual_net_chf, { maxDecimals: 3 })}</dd></div>
                 <div><dt>{t('elcom.variable')}</dt><dd>{rp(profile.variable_net_rp)}</dd></div>
                 {vat !== null && <>
                     <div><dt>{t('elcom.gross', { percent: percent(vat) })}</dt><dd>{rp(profile.total_rp)}</dd></div>

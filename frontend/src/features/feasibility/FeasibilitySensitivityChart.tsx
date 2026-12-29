@@ -13,7 +13,7 @@ import {
 import type { FeasibilitySensitivityPoint } from '../../types/api'
 import { ANNOTATION_COLOR, AXIS_COLOR, CHART_GRIDLINE, CHART_INK, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE, CHF_Y_AXIS_LABEL, chartAxisLabel } from '../../lib/chartTheme'
-import { formatChf, formatChfAmount, formatNumber, formatPercent } from '../../lib/numbers'
+import { formatChf, formatChfAmount, formatNumber, formatPercent, parseChf } from '../../lib/numbers'
 
 // Blue/red diverging pair — validated colorblind-safe (worst adjacent CVD deltaE
 // 29.9, normal-vision 38.2; see dataviz skill's validate_palette.js). Green/red
@@ -24,7 +24,7 @@ const LINE_COLOR = DIVERGING_POSITIVE
 type Props = {
     sensitivity: FeasibilitySensitivityPoint[]
     currentRatePct: number
-    currentNetBenefitChf: number
+    currentNetBenefitChf: number | null
     breakEvenRatePct: number | null
 }
 
@@ -47,7 +47,7 @@ export function FeasibilitySensitivityChart({ sensitivity, currentRatePct, curre
 
     const data = sensitivity.map((point) => ({
         ratePct: Number(point.self_consumption_rate) * 100,
-        value: Number(point.annual_net_benefit_chf),
+        value: parseChf(point.annual_net_benefit_chf),
     }))
 
     return (
@@ -85,7 +85,7 @@ export function FeasibilitySensitivityChart({ sensitivity, currentRatePct, curre
                         />
                     )}
                     <Line type="monotone" dataKey="value" stroke={LINE_COLOR} strokeWidth={2} dot={false} isAnimationActive={false} />
-                    <ReferenceDot
+                    {currentNetBenefitChf !== null && <ReferenceDot
                         x={currentRatePct}
                         y={currentNetBenefitChf}
                         r={5}
@@ -93,7 +93,7 @@ export function FeasibilitySensitivityChart({ sensitivity, currentRatePct, curre
                         stroke="var(--surface-card)"
                         strokeWidth={2}
                         label={{ value: t('pages.feasibility.chart.yourScenario'), position: 'top', fontSize: 11, fontWeight: 600, fill: CHART_INK }}
-                    />
+                    />}
                 </LineChart>
             </ResponsiveContainer>
         </div>

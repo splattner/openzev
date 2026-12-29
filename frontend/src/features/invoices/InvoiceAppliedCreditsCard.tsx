@@ -1,8 +1,13 @@
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { formatChfAmount } from '../../lib/numbers'
+import { formatChfAmount, parseChf } from '../../lib/numbers'
 import type { Invoice } from '../../types/api'
-import { amountDueChf, hasCreditApplied } from './invoiceCredits'
+import { hasCreditApplied } from './invoiceCredits'
+
+function formatDeduction(value: string) {
+    const amount = parseChf(value)
+    return formatChfAmount(amount === null ? null : -amount)
+}
 
 /**
  * How the amount due comes about (#388): the invoice total, each credit note
@@ -33,7 +38,7 @@ export function InvoiceAppliedCreditsCard({ invoice }: {
                     <tbody>
                         <tr>
                             <td>{t('pages.invoiceDetail.appliedCredits.invoiceTotal')}</td>
-                            <td className="numeric">{formatChfAmount(Number(invoice.total_chf))}</td>
+                            <td className="numeric">{formatChfAmount(invoice.total_chf)}</td>
                         </tr>
                         {applications.map((application) => (
                             <tr key={application.id}>
@@ -48,14 +53,14 @@ export function InvoiceAppliedCreditsCard({ invoice }: {
                                         </small>
                                     ) : null}
                                 </td>
-                                <td className="numeric">{formatChfAmount(-Number(application.amount_chf))}</td>
+                                <td className="numeric">{formatDeduction(application.amount_chf)}</td>
                             </tr>
                         ))}
                     </tbody>
                     <tfoot>
                         <tr>
                             <td>{t('pages.invoiceDetail.appliedCredits.amountDue')}</td>
-                            <td className="numeric">{formatChfAmount(amountDueChf(invoice))}</td>
+                            <td className="numeric">{formatChfAmount(invoice.amount_due_chf)}</td>
                         </tr>
                     </tfoot>
                 </table>

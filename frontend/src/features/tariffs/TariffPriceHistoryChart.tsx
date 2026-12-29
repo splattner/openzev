@@ -17,8 +17,8 @@ import type { AppSettings, TariffSeries } from '../../types/api'
 import { buildPriceHistory, type BandKey, type PriceUnit } from './priceHistory'
 import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRID, CHART_GRIDLINE, CHART_LOCAL, CONS_COLORS, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
-import { formatChf, formatChfAmount, formatNumber, formatPercent } from '../../lib/numbers'
-import { kwhPricePrecision } from './rateLines'
+import { finiteDecimal, formatChf, formatChfAmount, formatNumber, formatPercent, parseChf } from '../../lib/numbers'
+import { kwhPriceLabel, kwhPricePrecision } from './rateLines'
 
 // Flat never shares a version with HT/NT in practice, so it reuses the
 // consumption green.
@@ -131,13 +131,12 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
                                 ?? t(`pages.tariffs.priceHistory.bands.${name}` as Parameters<typeof t>[0], { defaultValue: String(name) })
                             if (value == null) return [t('pages.tariffs.priceHistory.noPrice'), band]
 
-                            const amount = Number(value)
                             if (usesKwh) {
-                                const precision = history.derived ? { minDecimals: decimals } : kwhPricePrecision
-                                return [t('pages.tariffs.pricePerKwh', { price: formatChf(amount, precision) }), band]
+                                const precision = history.derived ? { minDecimals: decimals, maxDecimals: decimals } : kwhPricePrecision
+                                return [kwhPriceLabel(parseChf(value), t, precision), band]
                             }
-                            if (history.unit === 'chf') return [formatChf(amount), band]
-                            return [formatPercent(amount, { minDecimals: decimals, maxDecimals: decimals }), band]
+                            if (history.unit === 'chf') return [formatChf(parseChf(value)), band]
+                            return [formatPercent(finiteDecimal(value), { minDecimals: decimals, maxDecimals: decimals }), band]
                         }}
                         contentStyle={CHART_TOOLTIP_STYLE}
                     />

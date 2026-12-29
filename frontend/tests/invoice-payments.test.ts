@@ -14,7 +14,8 @@ vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isCurrentSession: () => tr
 
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
-        t: (k: string) => k,
+        t: (k: string, values?: { paid: string, outstanding: string }) => k === 'pages.invoiceDetail.payments.summary'
+            ? `${k} ${values?.paid} / ${values?.outstanding}` : k,
         i18n: { language: 'en', changeLanguage: vi.fn() },
     }),
 }))
@@ -56,6 +57,7 @@ describe('partly paid invoices', () => {
         expect(isPartlyPaid({ status: 'sent', paid_chf: '0.00' })).toBe(false)
         expect(isPartlyPaid({ status: 'paid', paid_chf: '100.00' })).toBe(false)
         expect(isPartlyPaid({ status: 'sent' })).toBe(false)
+        expect(isPartlyPaid({ status: 'sent', paid_chf: 'bad' })).toBe(false)
     })
 
     it('shows the paid step under way rather than open', () => {
@@ -87,6 +89,17 @@ const buttons = (container: HTMLElement) => Array.from(container.querySelectorAl
 const byText = (container: HTMLElement, text: string) => buttons(container).find((b) => b.textContent?.includes(text))
 
 describe('InvoicePaymentsCard', () => {
+    it.each([
+        [undefined, undefined, '— / —'],
+        ['0.00', '  ', 'CHF 0.00 / —'],
+        ['invalid', '0', '— / CHF 0.00'],
+    ] as const)('distinguishes missing balances from zero (%s paid, %s outstanding)', async (paid_chf, outstanding_chf, expected) => {
+        const { container, root } = await renderCard({ ...invoice, paid_chf, outstanding_chf })
+        expect(container.textContent).toContain(`pages.invoiceDetail.payments.summary ${expected}`)
+        act(() => root.unmount())
+        container.remove()
+    })
+
     it('lists payments with the received and outstanding amounts', async () => {
         const { container, root } = await renderCard({
             ...invoice, paid_chf: '40.00', outstanding_chf: '60.00',
@@ -99,6 +112,25 @@ describe('InvoicePaymentsCard', () => {
         expect(container.textContent).toContain('E-Banking')
         expect(container.querySelector('[aria-label="pages.invoiceDetail.payments.remove"]')?.classList.contains('button-danger')).toBe(true)
         expect(byText(container, 'pages.invoices.markRestPaid')).toBeTruthy()
+        act(() => root.unmount())
+        container.remove()
+    })
+
+    it.each([undefined, ' ', 'bad'])('does not accept a payment without a known limit (%s)', async (outstanding_chf) => {
+        const { container, root } = await renderCard({ ...invoice, outstanding_chf })
+        await act(async () => { byText(container, 'pages.invoiceDetail.payments.record')?.click() })
+        const form = document.querySelector('form')!
+        const input = form.querySelector<HTMLInputElement>('input[type="number"]')!
+        expect(input.value).toBe('')
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '10')
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        expect(form.textContent).toContain('pages.invoiceDetail.payments.outstandingUnavailable')
+        expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+        recordPayment.mockClear()
+        await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+        expect(recordPayment).not.toHaveBeenCalled()
         act(() => root.unmount())
         container.remove()
     })

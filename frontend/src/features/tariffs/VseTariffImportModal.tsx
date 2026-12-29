@@ -541,13 +541,12 @@ function CandidatePrice({ candidate }: { candidate: VseTariffCandidate }) {
         </span>
     }
     if (candidate.billing_mode !== 'energy') {
-        const price = candidate.fixed_price_chf?.trim()
-        const fee = price ? Number(price) : NaN
-        if (!Number.isFinite(fee)) return <span className="vse-import-rate-amount">—</span>
+        const fee = formatChfAmount(candidate.fixed_price_chf)
+        if (fee === '—') return <span className="vse-import-rate-amount">{fee}</span>
         return (
             <span className="vse-import-rate">
                 <small className="muted">{t('pages.tariffs.rateCard.perMonth')}</small>
-                <span className="vse-import-rate-amount">{formatChfAmount(fee)}</span>
+                <span className="vse-import-rate-amount">{fee}</span>
             </span>
         )
     }
@@ -555,15 +554,18 @@ function CandidatePrice({ candidate }: { candidate: VseTariffCandidate }) {
     const dayNames = WEEKDAY_KEYS.map(key => t(`pages.tariffs.weekdaysShort.${key}`))
     return (
         <span>
-            {bandsForDisplay(candidate.periods).map((period, index) => (
-                <span key={`${period.period_type}-${period.time_from}-${index}`} className="vse-import-rate">
-                    <span>
-                        {formatBandApplies({ ...period, label: '' }, t, dayNames, monthNames)}
-                        <small className="muted vse-import-rate-unit">{t('pages.tariffs.rateCard.perKwh')}</small>
+            {bandsForDisplay(candidate.periods).map((period, index) => {
+                const price = trimPrice(period.price_chf_per_kwh)
+                return (
+                    <span key={`${period.period_type}-${period.time_from}-${index}`} className="vse-import-rate">
+                        <span>
+                            {formatBandApplies({ ...period, label: '' }, t, dayNames, monthNames)}
+                            {price !== '—' && <small className="muted vse-import-rate-unit">{t('pages.tariffs.rateCard.perKwh')}</small>}
+                        </span>
+                        <span className="vse-import-rate-amount">{price}</span>
                     </span>
-                    <span className="vse-import-rate-amount">{trimPrice(period.price_chf_per_kwh)}</span>
-                </span>
-            ))}
+                )
+            })}
         </span>
     )
 }

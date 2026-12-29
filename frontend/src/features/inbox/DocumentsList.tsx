@@ -6,7 +6,7 @@ import { Badge } from '../../components/Badge'
 import { IssueText } from '../../components/IssueText'
 import { InvoicePaymentState, InvoiceTotal } from '../../components/InvoicePresentation'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
-import { formatBytes, formatChf, formatChfAmount } from '../../lib/numbers'
+import { formatBytes, formatChf, formatChfAmount, parseChf } from '../../lib/numbers'
 import { downloadInboxDocument } from '../../lib/api/inbox'
 import { downloadBlob } from '../../lib/downloadBlob'
 import { useToast } from '../../lib/toast'
@@ -44,8 +44,8 @@ function AmountCell({ document, currency = true }: { document: DeliveredDocument
   const format = currency ? formatChf : formatChfAmount
   return (
     <>
-      {format(Number(credit.amount_chf))}
-      <small className="muted doc-note">{t('inbox.credit.remaining', { amount: format(Number(credit.remaining_chf)) })}</small>
+      {format(credit.amount_chf)}
+      <small className="muted doc-note">{t('inbox.credit.remaining', { amount: format(credit.remaining_chf) })}</small>
     </>
   )
 }
@@ -82,7 +82,7 @@ function StatusCell({ document }: { document: DeliveredDocument }) {
           <small key={application.invoice_number} className="muted doc-note">
             {t('pages.invoiceDetail.credits.appliedTo', {
               invoice: application.invoice_number,
-              amount: formatChf(Number(application.amount_chf)),
+              amount: formatChf(application.amount_chf),
             })}
           </small>
         ))}
@@ -110,7 +110,7 @@ export function DocumentsList({ documents, showCommunity }: { documents: readonl
     document: row => row.title,
     community: row => row.zev_name,
     delivered: row => row.delivered_at,
-    amount: row => row.invoice_figures || row.credit_figures ? Number(row.invoice_figures?.total_chf ?? row.credit_figures?.amount_chf) : null,
+    amount: row => parseChf(row.invoice_figures?.total_chf ?? row.credit_figures?.amount_chf),
     status: row => row.invoice_figures?.status ?? row.credit_figures?.status ?? documentStanding(row),
   })
   const meta = (document: DeliveredDocument) =>

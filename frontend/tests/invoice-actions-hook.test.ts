@@ -614,9 +614,13 @@ describe('recommendedBatchAction ordering', () => {
     return { update, submit, getResult }
   }
 
-  it.each([['11.00', 'recalculatedChanged'], ['10.00', 'recalculatedUnchanged']])('reports regeneration from a previous total of %s', (total, message) => {
+  it.each([
+    ['11.00', '10.00', 'recalculatedChanged'],
+    ['10.00', '10.00', 'recalculatedUnchanged'],
+    [' ', '0.00', 'recalculatedChanged'],
+  ])('reports regeneration from a previous total of %s to %s', (total, nextTotal, message) => {
     const hook = mountInstance([{ ...noInvoice('p1'), invoice: { id: 'old', invoice_number: 'OLD', status: 'draft', total_chf: total } }])
-    hook.submit('generateMutation', { id: 'new', total_chf: '10.00' }, { participant_id: 'p1' }).accept()
+    hook.submit('generateMutation', { id: 'new', total_chf: nextTotal }, { participant_id: 'p1' }).accept()
     expect(pushToast).toHaveBeenCalledWith(`pages.invoices.dataReview.${message}`, 'success')
   })
 

@@ -58,27 +58,37 @@ export function formatPercentFigure(
 }
 
 type ChfPrecision = { minDecimals?: number; maxDecimals?: number }
+type ChfValue = number | string | null | undefined
 
 export const CHF_PREFIX = 'CHF '
 
-/** Pass a decimal string when quoting a source price at its original precision. */
-export function formatChf(value: string): string
-export function formatChf(value: number, precision?: ChfPrecision): string
-export function formatChf(value: number | string, precision?: ChfPrecision): string {
-    const figure = typeof value === 'string' ? value.replace(/^-/, '\u2212') : formatChfAmount(value, precision)
-    return CHF_PREFIX + figure
+/** Return null for a missing or invalid amount. */
+export function parseChf(value: unknown): number | null {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null
+    if (typeof value !== 'string') return null
+    const decimal = value.trim().replace(/^−/, '-')
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(decimal)) return null
+    const amount = Number(decimal)
+    return Number.isFinite(amount) ? amount : null
+}
+
+/** Currency and amount are one display value. An unavailable amount has no prefix. */
+export function formatChf(value: ChfValue, precision?: ChfPrecision): string {
+    const figure = formatChfAmount(value, precision)
+    return figure === '—' ? figure : CHF_PREFIX + figure
 }
 
 /** A CHF figure with two decimals by default and a typographic minus on negative amounts. */
 export function formatChfAmount(
-    value: number,
+    value: ChfValue,
     precision: ChfPrecision = {},
 ): string {
+    const amount = parseChf(value)
+    if (amount === null) return '—'
     const minDecimals = precision.minDecimals ?? Math.min(2, precision.maxDecimals ?? 2)
     const maxDecimals = precision.maxDecimals ?? minDecimals
-    const absolute = Number.isFinite(value) ? Math.abs(value) : 0
-    const figure = formatNumber(absolute, { minDecimals, maxDecimals })
-    return value < 0 && Number(figure) !== 0 ? `\u2212${figure}` : figure
+    const figure = formatNumber(Math.abs(amount), { minDecimals, maxDecimals })
+    return amount < 0 && Number(figure) !== 0 ? `\u2212${figure}` : figure
 }
 
 /** Use binary prefixes and one decimal place, except for exact byte counts. */

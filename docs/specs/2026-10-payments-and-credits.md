@@ -513,8 +513,9 @@ SPEC-2026-04. All text goes through i18n (de, fr, it, en).
 - **Payments card.** Managers can record and settle payments from detail when allowed.
   A partly paid invoice uses the label "Mark rest as paid". The card shows the received and
   outstanding amounts (or the cancelled status) and each payment's date, amount, note or
-  source, and recorder. Managers can confirm removal on a sent or paid invoice without
-  credit notes. The card is hidden for participants and when there are no payments or
+  source, and recorder. Balances follow the [money rule](2026-10-ui-patterns-and-component-catalog.md#104-money).
+  Managers can confirm removal on a
+  sent or paid invoice without credit notes. The card is hidden for participants and when there are no payments or
   settlement actions. A change refreshes the invoice lists (including mine), credits,
   period overviews, readiness, readiness list and attention views.
 - **Payment updates.** Recording, settling or removing a payment applies the full returned invoice
@@ -528,7 +529,9 @@ SPEC-2026-04. All text goes through i18n (de, fr, it, en).
   (`CivilDateInput`, defaults to today, `maxDate` today) and an optional note, submitted through
   `FormModalFooter`. Mounted by the detail Payments card and by `InvoicesPage` for the row menu,
   which passes the optional `invoiceNumber` for a line naming the invoice.
-- **Partly paid** (`invoiceStatus.ts` `isPartlyPaid`): a `sent` invoice with `paid_chf ≠ 0`.
+  Without a valid outstanding amount the dialog blocks submission and asks the
+  operator to reload. An unknown balance never implies payment.
+- **Partly paid** (`invoiceStatus.ts` `isPartlyPaid`): a `sent` invoice with a valid, nonzero `paid_chf`.
   `InvoiceStatusBadge` takes an optional `paidChf` and then reads "Partly paid" (detail page, admin
   invoice list, My documents). In the period table's progress
   (`invoiceRowState.ts`), the paid step is `active` with reason `partlyPaid`.
@@ -644,9 +647,10 @@ Also changed: `test_participant_invoice_visibility.py::ParticipantAnnualStatemen
 `RoundTripTests::test_an_archive_from_before_payments_settles_its_paid_invoices`, and
 `SchemaParityTests` covers `PAYMENT_FIELDS`.
 
-### Phase 1 — frontend, `frontend/tests/invoice-payments.test.ts` (6 tests)
+### Phase 1 — frontend, `frontend/tests/invoice-payments.test.ts` (12 tests)
 
-The card tests cover payment progress, action visibility, the dialog and the saved balance.
+The card tests cover payment progress, action visibility, the dialog, the saved balance
+and the distinction between missing and zero amounts.
 `invoice-actions-hook.test.ts` covers row eligibility and write access.
 `invoices-page-writes.test.ts` covers both entry points, response ordering, navigation and session changes.
 
