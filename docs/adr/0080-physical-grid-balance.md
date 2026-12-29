@@ -1,4 +1,4 @@
-# ADR 0061: Keep operator readings separate from participant energy
+# ADR 0080: Keep operator readings separate from participant energy
 
 - Status: Accepted
 - Date: 2026-12-26

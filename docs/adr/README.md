@@ -65,7 +65,6 @@ This directory captures key architectural decisions for openZEV.
 - [0059: Recover interrupted invoice jobs with deadlines, never with a resend](0059-recover-interrupted-invoice-jobs.md) (amends 0004 and 0011)
 - [0060: Separate SDAT custody, tenant delivery and consumption](0060-private-sdat-reception.md)
 - [0061: Price local energy from the allocation pool](0061-supply-demand-local-pricing.md) (proposed)
-- [0061: Keep operator readings separate from participant energy](0061-physical-grid-balance.md)
 - [0062: One spendable balance per shared bank credit](0062-shared-bank-credits.md)
 - [0066: Protect stored OAuth and link credentials by use](0066-stored-credentials.md) (amends 0024)
 - [0067: Bind OAuth authorization codes to one browser transaction with S256 PKCE](0067-oauth-s256-pkce.md)
@@ -73,6 +72,7 @@ This directory captures key architectural decisions for openZEV.
 - [0073: Limit password checks across sign-in aliases](0073-password-sign-in-limits.md)
 - [0074: Evaluate security alerts outside the application](0074-security-alerting.md)
 - [0075: Sign session JWTs with an independent key](0075-independent-jwt-signing.md)
+- [0080: Keep operator readings separate from participant energy](0080-physical-grid-balance.md)
 - [0081: Keep LEG deliveries as scoped blocks and approve months by input digest](0081-leg-quantity-pilot-storage-and-approval.md) (proposed)
 - [0082: Keep the installation statistics preview local](0082-local-installation-statistics-preview.md) (proposed)
 

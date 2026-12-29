@@ -3,7 +3,7 @@
 - Spec ID: SPEC-2026-physical-zev-reconciliation
 - Status: Completed
 - Created: 2026-12-26
-- Decision: [ADR 0061](../adr/0061-physical-grid-balance.md)
+- Decision: [ADR 0080](../adr/0080-physical-grid-balance.md)
 
 ## 1. Scope
 
