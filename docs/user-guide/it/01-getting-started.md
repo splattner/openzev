@@ -680,7 +680,7 @@ potrebbe servire un [nuovo PDF](09-invoice-management.md#revoca-di-un-link).
 > Mantenga la versione principale di PostgreSQL.
 > Il passaggio dalla 18 alla 19 richiede un [aggiornamento separato della banca dati](https://www.postgresql.org/docs/current/upgrading.html).
 
-> **Sessioni del browser.** Per `accounts.0033_browser_session`, [arresti tutti i vecchi processi
+> **Sessioni del browser.** Per `accounts.0040_browser_session`, [arresti tutti i vecchi processi
 > prima dell’aggiornamento e revochi le sessioni prima di tornare alla versione precedente](../../browser-session-upgrade.md).
 > Tutti dovranno accedere di nuovo.
 
@@ -912,7 +912,7 @@ Per `accounts.0037_protect_login_credentials` configuri lo stesso Secret per
 migrazione, backend e worker e segua la
 [procedura per OAuth e link](18-backups.md#protezione-di-oauth-e-dei-link-riutilizzabili).
 
-Anche con Helm, per `accounts.0033_browser_session` segua la
+Anche con Helm, per `accounts.0040_browser_session` segua la
 [procedura di manutenzione delle sessioni](../../browser-session-upgrade.md).
 
 Anche l’Ingress richiede TLS per i cookie `Secure`. All’avvio il backend esegue lo stesso controllo

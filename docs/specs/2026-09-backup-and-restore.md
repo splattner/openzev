@@ -56,7 +56,7 @@ only adds tables, so older archives restore with no grid rows in the target
 scope. Rolling back this migration would drop other communities' grid history
 and leave the restore without tables it must clear and verify.
 
-Both modes also require `accounts.0033_browser_session` on the destination.
+Both modes also require `accounts.0040_browser_session` on the destination.
 It affects only excluded login state. It may be absent from the archive if its
 prerequisites are present. Restoring users deletes any existing browser sessions
 via cascade, so never recommend rolling back the table or its prerequisites.

@@ -147,7 +147,7 @@ first identity read.
 
 ## Deployment and integration
 
-Apply `accounts.0033_browser_session` after `0037_protect_login_credentials`.
+Apply `accounts.0040_browser_session` after `0039_merge_login_credentials_and_recovery_codes`.
 The table starts empty. Legacy access, refresh and parked cookies have no
 trusted start time or rotation history and require fresh login. Drain stateless
 readers before upgrading. Follow the [maintenance and rollback steps](../browser-session-upgrade.md)

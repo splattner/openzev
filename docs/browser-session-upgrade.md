@@ -1,6 +1,6 @@
 # Browser session upgrade and rollback
 
-Crossing `accounts.0033_browser_session` requires downtime, including on Kubernetes.
+Crossing `accounts.0040_browser_session` requires downtime, including on Kubernetes.
 An older web replica can accept an individually revoked or expired login and renew it
 without recording the rotation. All users must sign in again after this upgrade.
 The default idle limit is 30 minutes. The maximum lifetime is 12 hours.

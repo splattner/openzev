@@ -72,7 +72,7 @@ _TIMESTAMP_MIGRATION = "0016_importlog_timestamp_position"
 _GRID_MIGRATION = "0017_grid_boundary"
 _RECOVERY_MIGRATIONS = {"0035_recovery_code_slots", "0036_wrap_recovery_codes"}
 # Only excluded auth state changes, but deleting users follows the session FK.
-_SESSION_MIGRATION = "0033_browser_session"
+_SESSION_MIGRATION = "0040_browser_session"
 
 _CREDENTIAL_MIGRATIONS = {
     "accounts": "0037_protect_login_credentials",
