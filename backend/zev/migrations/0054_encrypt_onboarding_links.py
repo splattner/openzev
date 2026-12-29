@@ -18,7 +18,7 @@ def reverse_empty_only(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("zev", "0052_access_teams"), ("accounts", "0033_protect_login_credentials")]
+    dependencies = [("zev", "0053_zev_tariff_overview_note"), ("accounts", "0037_protect_login_credentials")]
 
     operations = [
         migrations.RenameField("participantonboardingtoken", "secret", "secret_encrypted"),

@@ -42,9 +42,9 @@ def reverse_empty_only(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("accounts", "0032_appsettings_map_and_privacy"),
+        ("accounts", "0034_initial_password_deadline"),
         ("invoices", "0040_one_unrevoked_access_token_per_invoice"),
-        ("zev", "0052_access_teams"),
+        ("zev", "0053_zev_tariff_overview_note"),
     ]
 
     operations = [

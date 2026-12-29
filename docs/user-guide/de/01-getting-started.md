@@ -554,8 +554,8 @@ nach `invoice_link.legacy_retired`, um zu prüfen, wer ein [Ersatz-PDF](09-invoi
 
 > **Wartungsfenster erforderlich.** Stoppen Sie alte Schreibprozesse und Worker
 > vor der automatischen Compose-Migration. Folgen Sie statt des normalen Neustarts
-> für `accounts.0028` und `0029` der [Anleitung zur Herkunft der Zugangsdaten](../../credential-provenance-upgrade.md)
-> und für `accounts.0033_protect_login_credentials` der
+> für `accounts.0028`, `0029` und `0034` der [Anleitung zur Herkunft der Zugangsdaten](../../credential-provenance-upgrade.md)
+> und für `accounts.0037_protect_login_credentials` der
 > [Anleitung für OAuth und Links](18-backups.md#oauth-und-wiederverwendbare-links-schützen).
 
 - Richten Sie Sicherungen der Datenbank **und** des Volumes `backend_media` (Rechnungs-PDFs) ein,
@@ -750,10 +750,10 @@ separates Chart).
 4. [Legen Sie das erste Admin-Konto an](#erstes-admin-konto-anlegen).
 
 Prüfen Sie vor einem Upgrade die [Signaturschlüssel](#signaturschlüssel-wechseln).
-Stoppen Sie vor beiden Migrationen die alten Pods. Bei einem rollenden
+Stoppen Sie vor den Migrationen die alten Pods. Bei einem rollenden
 Upgrade können sie auf umbenannte Spalten zugreifen. Folgen Sie für
-`accounts.0028` und `0029` der [Anleitung zur Herkunft der Zugangsdaten](../../credential-provenance-upgrade.md).
-Setzen Sie für `accounts.0033_protect_login_credentials` dasselbe Secret für
+`accounts.0028`, `0029` und `0034` der [Anleitung zur Herkunft der Zugangsdaten](../../credential-provenance-upgrade.md).
+Setzen Sie für `accounts.0037_protect_login_credentials` dasselbe Secret für
 Migration, Backend und Worker und folgen Sie der
 [Anleitung für OAuth und Links](18-backups.md#oauth-und-wiederverwendbare-links-schützen).
 

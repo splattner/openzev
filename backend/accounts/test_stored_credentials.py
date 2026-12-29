@@ -362,9 +362,9 @@ class StoredCredentialTests(TestCase):
 
 class CredentialMigrationTests(MigrationTestCase):
     before = [
-        ("accounts", "0032_appsettings_map_and_privacy"),
+        ("accounts", "0034_initial_password_deadline"),
         ("invoices", "0040_one_unrevoked_access_token_per_invoice"),
-        ("zev", "0052_access_teams"),
+        ("zev", "0053_zev_tariff_overview_note"),
     ]
 
     def test_links_without_providers_require_a_key_before_the_login_schema_changes(self):

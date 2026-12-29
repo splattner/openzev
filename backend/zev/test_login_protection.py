@@ -37,7 +37,7 @@ class LoginProtectionUpgradeTests(MigrationTestCase):
     def setUp(self):
         super().setUp()
         executor = MigrationExecutor(connection)
-        # The credential migrations in other apps depend on accounts.0033.
+        # The credential migrations in other apps depend on accounts.0037.
         # Use the actual state after Django has rolled back those dependants.
         self.apps = executor.migrate([("accounts", "0023_featureflag_follows_default")]).apps
         self.old_user = self.apps.get_model("accounts", "User")

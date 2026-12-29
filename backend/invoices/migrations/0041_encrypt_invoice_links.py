@@ -18,7 +18,7 @@ def reverse_empty_only(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("invoices", "0040_one_unrevoked_access_token_per_invoice"), ("accounts", "0033_protect_login_credentials")]
+    dependencies = [("invoices", "0040_one_unrevoked_access_token_per_invoice"), ("accounts", "0037_protect_login_credentials")]
 
     operations = [
         migrations.RenameField("invoiceaccesstoken", "secret", "secret_encrypted"),

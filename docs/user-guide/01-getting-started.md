@@ -544,9 +544,9 @@ to find invoices that may need [replacement PDFs](09-invoice-management.md#revok
 
 > **Maintenance required.** Stop old writers and workers before automatic
 > Compose migration. Follow the [credential provenance steps](../credential-provenance-upgrade.md)
-> for `accounts.0028` and `0029` and the
+> for `accounts.0028`, `0029` and `0034` and the
 > [OAuth and link upgrade](18-backups.md#protecting-oauth-and-reusable-links)
-> for `accounts.0033_protect_login_credentials`. Skip the ordinary restart below.
+> for `accounts.0037_protect_login_credentials`. Skip the ordinary restart below.
 
 - Set up backups of the database **and** the `backend_media` volume (invoice
   PDFs) before billing real participants — see [Backups](18-backups.md).
@@ -745,10 +745,10 @@ chart).
 
 For an existing installation, check [signing key upgrades and rotation](#signing-key-upgrades-and-rotation)
 before deploying.
-Stop old pods before migrating across either credential change. Rolling
+Stop old pods before migrating across these credential changes. Rolling
 updates can leave old pods reading renamed columns. Follow the
 [credential provenance rollout](../credential-provenance-upgrade.md) for
-`accounts.0028` and `0029`. For `accounts.0033_protect_login_credentials`,
+`accounts.0028`, `0029` and `0034`. For `accounts.0037_protect_login_credentials`,
 configure the same Secret for migration, backend and worker and follow
 the [OAuth and link upgrade](18-backups.md#protecting-oauth-and-reusable-links).
 

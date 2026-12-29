@@ -62,9 +62,9 @@ _SDAT_MIGRATION = "0014_sdat_reception"
 _INVOICE_LINK_MIGRATION = "0040_one_unrevoked_access_token_per_invoice"
 
 _CREDENTIAL_MIGRATIONS = {
-    "accounts": "0033_protect_login_credentials",
-    "invoices": "0040_encrypt_invoice_links",
-    "zev": "0053_encrypt_onboarding_links",
+    "accounts": "0037_protect_login_credentials",
+    "invoices": "0041_encrypt_invoice_links",
+    "zev": "0054_encrypt_onboarding_links",
 }
 
 

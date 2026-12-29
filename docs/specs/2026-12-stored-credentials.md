@@ -109,9 +109,9 @@ Retain independent eligibility, expiry, revocation and usage checks.
 
 | Migration | Depends on |
 |---|---|
-| `accounts.0033_protect_login_credentials` | `accounts.0032_appsettings_map_and_privacy`, `invoices.0040_one_unrevoked_access_token_per_invoice`, `zev.0052_access_teams` |
-| `invoices.0040_encrypt_invoice_links` | `invoices.0040_one_unrevoked_access_token_per_invoice`, `accounts.0033_protect_login_credentials` |
-| `zev.0053_encrypt_onboarding_links` | `zev.0052_access_teams`, `accounts.0033_protect_login_credentials` |
+| `accounts.0037_protect_login_credentials` | `accounts.0034_initial_password_deadline`, `invoices.0040_one_unrevoked_access_token_per_invoice`, `zev.0053_zev_tariff_overview_note` |
+| `invoices.0041_encrypt_invoice_links` | `invoices.0040_one_unrevoked_access_token_per_invoice`, `accounts.0037_protect_login_credentials` |
+| `zev.0054_encrypt_onboarding_links` | `zev.0053_zev_tariff_overview_note`, `accounts.0037_protect_login_credentials` |
 
 The first migration checks the shared keyring before any credential schema
 change if a nonblank provider secret or any reusable link exists. Each atomic
