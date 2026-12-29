@@ -9,6 +9,10 @@ import type { DeliveryResult, Participant } from '../src/types/api'
 import type { Recipients } from '../src/features/inbox/AudienceFields'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('../src/lib/appSettings', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../src/lib/appSettings')>()),
+    useAppSettings: () => ({ settings: { date_format_short: 'DD.MM.YYYY' }, isLoading: false, isError: false }),
+}))
 vi.mock('../src/lib/api/inbox', () => ({ uploadInboxDocument: vi.fn(), issueAnnualStatements: vi.fn() }))
 
 import { UploadDocumentDialog } from '../src/features/inbox/UploadDocumentDialog'
