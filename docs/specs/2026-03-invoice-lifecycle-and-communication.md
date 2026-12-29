@@ -1036,7 +1036,16 @@ recipient and the period-end issuer in one bulk lookup. The following fields app
 - `missing_recipient_addresses` — up to three sorted names.
   `more_recipient_addresses` counts any beyond those three.
 
-The `charges` step (#924, between `generated` and `approved`, `next_action: generate`) is `todo` while a draft was created before a charge dated in the period was last changed or no longer holds the charge lines that apply to it (a charge deleted, re-dated or taken off the participant), `warn` for a charge nobody bears, and otherwise `ok`/hidden when the period has no charges; `detail_data` carries `stale_drafts`, `unbilled_charges`, `more_unbilled`. The `generation_conflicts` step is `warn` for uncovered billable participants with an overlapping invoice `replacement_blocker` refuses (§4.4); they leave the `generated` step's missing set, and `detail_data` carries `conflict_count`, `conflicts` (first three, by name: `participant_id`, `participant_name`, `invoices: [{id, number, status, start, end}]`) and `more_conflicts`.
+The [`charges` step](2026-10-variable-charges.md#45-freezing-regeneration-readiness)
+between `generated` and `approved` is `todo` when any overlapping draft has
+stale charges. Compare revisions, amounts and titles independent of invoice
+language. Legacy lines also use charge timestamps and recorded pass-through VAT
+exclusions. The action is `generate`, with the existing approval
+permissions unchanged. Otherwise it is `warn` for charges nobody bears or
+`done`, hidden on an empty period. The details carry `stale_drafts`,
+`unbilled_charges` and `more_unbilled`.
+
+The `generation_conflicts` step is `warn` for uncovered billable participants with an overlapping invoice `replacement_blocker` refuses (§4.4); they leave the `generated` step's missing set, and `detail_data` carries `conflict_count`, `conflicts` (first three, by name: `participant_id`, `participant_name`, `invoices: [{id, number, status, start, end}]`) and `more_conflicts`.
 
 The `tariffs` warning counts each day with missing coverage or incomplete
 pricing once. In `detail_data`, `ranges` lists the first four runs of consecutive

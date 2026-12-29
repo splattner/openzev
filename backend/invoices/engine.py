@@ -1326,7 +1326,6 @@ def _get_item_type(tariff: Tariff) -> str:
 # Each language maps singular/plural forms for each billing mode.
 DESCRIPTION_TRANSLATIONS: dict[str, dict] = {
     "de": {
-        "charge_shared": "Anteil Gemeinschaftskosten",
         "yearly_fee_sg": "monatliche Rate der Jahresgebühr",
         "yearly_fee_pl": "monatliche Raten der Jahresgebühr",
         "mp_yearly_sg": "monatliche Rate pro Messpunkt",
@@ -1347,7 +1346,6 @@ DESCRIPTION_TRANSLATIONS: dict[str, dict] = {
         "pct_average_prefix": "Ø",
     },
     "fr": {
-        "charge_shared": "quote-part des frais communs",
         "yearly_fee_sg": "mensualité de la redevance annuelle",
         "yearly_fee_pl": "mensualités de la redevance annuelle",
         "mp_yearly_sg": "mensualité par point de mesure",
@@ -1368,7 +1366,6 @@ DESCRIPTION_TRANSLATIONS: dict[str, dict] = {
         "pct_average_prefix": "Ø",
     },
     "it": {
-        "charge_shared": "quota dei costi comuni",
         "yearly_fee_sg": "rata mensile della tariffa annuale",
         "yearly_fee_pl": "rate mensili della tariffa annuale",
         "mp_yearly_sg": "rata mensile per un punto di misura",
@@ -1389,7 +1386,6 @@ DESCRIPTION_TRANSLATIONS: dict[str, dict] = {
         "pct_average_prefix": "Ø",
     },
     "en": {
-        "charge_shared": "share of community costs",
         "yearly_fee_sg": "monthly installment of annual fee",
         "yearly_fee_pl": "monthly installments of annual fee",
         "mp_yearly_sg": "monthly installment per metering point",
@@ -1821,15 +1817,11 @@ def generate_invoice(
             sort_order=_build_sort_order(tariff),
         ))
     for line in generation_context.charge_lines(zev, participant.pk):
-        description = line.charge.description
-        if line.shared:
-            marker = DESCRIPTION_TRANSLATIONS.get(lang, DESCRIPTION_TRANSLATIONS["de"])["charge_shared"]
-            description = f"{description} ({marker})"
         items.append(InvoiceItem(
             invoice=invoice,
             item_type=InvoiceItem.ItemType.FEE,
             tariff_category=TariffCategory.OTHER,
-            description=description,
+            description=line.description(lang),
             quantity_kwh=Decimal("1"),
             unit="flat",
             unit_price_chf=line.total_chf,

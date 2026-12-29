@@ -151,7 +151,7 @@ No bearer (`n == 0`, or `Σw == 0`) yields no line for anybody and is reported b
 |---|---|
 | `item_type` | `FEE` |
 | `tariff_category` | `other` |
-| `description` | charge description, plus a translated suffix when more than one participant bears it (`charge_shared` in de/fr/it/en) |
+| `description` | charge description, plus a translated suffix when more than one participant bears it (`ChargeLine.description(lang)`) |
 | `charge_revision` | Snapshot of `Charge.billing_revision`, null on tariff and legacy lines |
 | `quantity_kwh` | `1` |
 | `unit` | `flat` |
@@ -201,40 +201,50 @@ Swiss VAT rules / the owner's tax adviser before release.**
 
 **Freezing without a link.** A charge is *locked* when **any** invoice of its ZEV covering
 `charge_date` is approved, sent or paid (not `draft` or `cancelled`), whoever the invoice is for.
-A period is therefore billed from one set of charges: once the first invoice is approved, nothing
-is added, edited or deleted in it.
+Once the first invoice is approved, the API prevents adding, editing or deleting
+charges for the covered dates.
 `charges.locked_invoice_for(zev, day)` answers it for a date, `charges.charge_lock(charge)` for one
 charge and `charges.locked_charge_ids(charges)` for a list in one query. A locked charge refuses
 `PATCH` and `DELETE` with 409, `{"code": "charge_locked", "detail", "invoice_number"}`, and a
 `DENIED` audit event. The same predicate refuses a `POST`/`PATCH` that would put a charge on a locked
 date (400 on `charge_date`, message naming the invoice number and telling the owner to pick a date in
-a later period). This guarantees a charge is never silently missing from an issued invoice, and that
-shares are never half-issued.
+a later period). The lock leaves existing draft lines untouched.
 
-**Stale drafts.** A draft is created before a charge is added and approved without it unless
-regenerated. `compute_readiness` therefore gains a `charges` step:
+**Stale drafts.** A draft created before a charge was added can still be approved
+without it. Both `compute_readiness` and `compute_readiness_many` include a `charges` step.
 
 | Condition | `StepResult` |
 |---|---|
-| No charge dated in the period | `done`, count 0 |
+| No charge dated in the period and no stale draft | `done`, count 0 |
 | Every charge in the period has bearers and every draft bills exactly the charges that apply to it | `done`, count = charges |
 | At least one draft invoice of the period is stale (below), counted once per draft | `todo`, `detail_data = {"stale_drafts": N}`, link to the invoice list |
-| A charge in the period has no bearer | `warn`, `detail_data = {"unbilled_charges": [descriptions]}` |
+| A charge in the period has no bearer | `warn` unless already `todo`. In either case add `unbilled_charges` (first three descriptions) and `more_unbilled` (remaining count) to `detail_data`. |
 
-A draft is stale when the charge lines it holds (the items with `sort_order == CHARGE_SORT_ORDER`: their
-count and total) differ from the charges that apply to its participant now (those dated in the draft's own
-period, split by `bearers_among`/`split_charge`), or when it was created before the `updated_at` of one of
-those charges. The first test is what catches a charge that was deleted, re-dated out of the period or
-taken off the participant after the draft was generated, none of which leaves a charge to compare
-`updated_at` with.
+Readiness is advisory. It makes regeneration the next action before approval
+when the earlier steps are clear. It does not change the approval permissions
+or transition. Issued invoices never participate in the comparison.
 
-A locked charge never changes, so it only produces `todo` for a draft generated before it was
-added. The step is added in `_bulk_period_readiness` (`BulkData.charges` and `BulkData.drafts`,
-loaded in `_load_bulk`: one query for the draft invoices of the span, one for the charges over the span
-widened to the drafts' own periods, and, when there are drafts, one for the charge lines the drafts hold
-(`BulkData.draft_charge_lines`)), between `generated` and `approved`: `_select_next_action` returns the first
-`todo`/`warn` step. The API maps `charges` to `generate`. The period card links
-stale drafts to **Review invoices**. Regenerate eligible drafts before approval.
+`_load_bulk` loads the overlapping drafts and the charges over the span widened
+to their own periods, prefetching selected participants. `_charge_review` runs
+once for the span. It computes shares with `lines_for_charge` and reads the
+drafts' `CHARGE_SORT_ORDER` items in one query. Compare the multiset of
+`(charge_revision, total_chf, description)` with each participant's current lines
+within the draft's own inclusive dates. Accept any supported invoice language for the shared
+marker so a language change alone never invalidates a draft. A changed revision, membership swap or
+redistributed share can leave the same line count and total. A title edit
+keeps the revision but changes the rendered line. A timestamp change alone
+does not invalidate a matching revision.
+
+For legacy drafts with only null charge revisions, compare rendered lines and
+amounts and also flag a due charge updated after draft creation. Such lines
+cannot prove identity. On these legacy drafts a membership swap may change
+only the pass-through amount, so also compare `pass_through_chf` when
+`vat_base_chf` is set.
+`_bulk_charges` counts overlapping drafts in `BulkData.stale_charge_drafts`
+and reports charges dated in the requested period from `unbilled_charge_ids`.
+The step follows `generated` and precedes `approved`. The API maps `charges` to `generate`. The period card links
+stale drafts to **Review invoices** and names any charges without a bearer
+alongside the stale count. Regenerate eligible drafts before approval.
 If a membership edit excludes a draft from the batch, review the dates and
 correct them or delete the obsolete draft.
 
@@ -316,9 +326,9 @@ The ZEV lock serialises contact removal with charge saves.
 A batch shares one charge snapshot. The first invoice to finish tariff
 pricing loads it, including edits committed while pricing its readings.
 Later edits can miss the snapshot because charge writes do not take the
-generation lock. Readiness checks line counts, amounts and timestamps
-(§4.5). A VAT-only edit made after the snapshot but before draft creation
-can escape those checks. Issued invoices require correction (ADR 0037).
+generation lock. Readiness compares the saved lines to the current shares
+(§4.5), including a VAT-only revision made before the draft was saved.
+Issued invoices require correction (ADR 0037).
 
 **Transfer archive.** New section `charges` (`SECTION_CHARGES`, file `charges.json`), ordered after
 `tariffs`, depending on `participants`. Row: `{"id", <CHARGE_FIELDS>, "participant_ids": [...]}`,
@@ -386,8 +396,8 @@ period overview has loaded (also when the period has no invoice rows). Props: `z
 ### 7.2 Readiness and invoice cockpit
 
 `readinessPresentation.ts` shows the number of drafts with outdated charges
-(`detail_data.stale_drafts`) for `todo`. A `warn` step names unbilled
-charges (`unbilled_charges`, `more_unbilled`). Keys
+(`detail_data.stale_drafts`) for `todo`. Both `warn` and `todo` name any
+unbilled charges (`unbilled_charges`, `more_unbilled`). Keys
 `pages.dashboard.cockpit.stepLabels.charges` and `stepDetails.chargesTodo/chargesWarn` in all four
 locales. `BillingPeriodCard` hides a verified `charges` step whose count is 0.
 
@@ -459,7 +469,8 @@ stays the four values. `ReadinessStep` key union gains `'charges'`.
 - API: ZEV scoping, role matrix (owner/manager/participant/guest), disabled ZEV writes refused,
   audit events written, `preview` matches the engine, malformed participant filter returns 400.
 - Readiness: stale draft → `todo`; a draft whose charge was deleted, re-dated out of the period or taken
-  off its participant → `todo`; no bearer → `warn`; clean → `done`.
+  off its participant → `todo`; no bearer → `warn`; clean → `done`. Check equal-value
+  swaps, legacy VAT, language changes and constant queries in `test_charges.py`.
 - A share of CHF 1,000 or more is invoiced (the PostgreSQL leg of CI is what exercises the column width).
 - `tariffs/tests.py`: `Tariff` rejects category `other`.
 - PDF: `other` group rendered last with `flat` label in all four languages; guard test over all

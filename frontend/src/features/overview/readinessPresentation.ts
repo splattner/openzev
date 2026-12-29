@@ -70,12 +70,16 @@ export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date
             })
         }
         case 'charges': {
-            if (step.status === 'todo') return d('chargesTodo', { count: step.detail_data?.stale_drafts ?? 0 })
-            if (step.status !== 'warn') return null
-            return d('chargesWarn', {
-                count: (step.detail_data?.unbilled_charges ?? []).length + (step.detail_data?.more_unbilled ?? 0),
-                names: (step.detail_data?.unbilled_charges ?? []).join(', '),
-            })
+            const messages: string[] = []
+            if (step.status === 'todo') messages.push(d('chargesTodo', { count: step.detail_data?.stale_drafts ?? 0 }))
+            const names = step.detail_data?.unbilled_charges ?? []
+            if (names.length) {
+                messages.push(d('chargesWarn', {
+                    count: names.length + (step.detail_data?.more_unbilled ?? 0),
+                    names: names.join(', '),
+                }))
+            }
+            return messages.join(' · ') || null
         }
         case 'data_corrections': {
             if (step.status !== 'warn') return null

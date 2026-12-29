@@ -141,6 +141,14 @@ describe('readiness charges step', () => {
             .toBe('pages.dashboard.cockpit.stepDetails.chargesTodo:{"count":2}')
     })
 
+    it('shows both the stale draft and the unbilled charge after a membership change', () => {
+        const detail = stepDetailText(step({ status: 'todo', count: 1, detail_data: {
+            stale_drafts: 1, unbilled_charges: ['Porto'],
+        } }), t)
+        expect(detail).toContain('chargesTodo:{"count":1}')
+        expect(detail).toContain('chargesWarn:{"count":1,"names":"Porto"}')
+    })
+
     it('names charges nobody can be billed for', () => {
         expect(stepDetailText(step({ status: 'warn', count: 1, detail_data: { unbilled_charges: ['Porto'], more_unbilled: 1 } }), t))
             .toBe('pages.dashboard.cockpit.stepDetails.chargesWarn:{"count":2,"names":"Porto"}')

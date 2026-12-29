@@ -224,6 +224,7 @@ describe('Overview period cards', () => {
     ])('applies severity to primary and non-primary %s steps (%s)', (key, status, tone, action) => {
         const readiness = period()
         const step: ReadinessStep = { key, status, count: 2, link: '/fix' }
+        if (key === 'charges' && status === 'warn') step.detail_data = { unbilled_charges: ['Porto'] }
         readiness.steps = [step]
         readiness.next_action = action
         const primary = render({ period: readiness.period, readiness, alerts: [] })
