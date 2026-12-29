@@ -1539,15 +1539,24 @@ The `participant_magic_link`, `zev_access_invitation`, `zev_access_granted` and 
    and `updated_at` still match, preserving a newer publication or transition.
 
 `_render_pdfs()` groups invoices by `(zev_id, period_start, period_end)` and
-builds one `InvoicePdfPeriodContext` per group. The context explicitly
-carries the daily participant-share map, participant statistics, per-timestamp
-community totals, and assignment windows. The totals and windows are passed
-directly to `_compute_period_participant_stats()`. The context records its
-ZEV and period and is rejected if used for another invoice scope. A shared
+builds one `InvoicePdfPeriodContext` per group. It records the ZEV and period
+and rejects a different invoice scope. `live_chart_stats` calls
+`_compute_period_participant_stats` once to read the pool, assignment windows
+and daily shares. Both live diagrams reuse the resulting participant totals
+and hourly sums. On PostgreSQL the standalone calculation uses a repeatable-read
+transaction. An enclosing transaction retains its own isolation level.
+If corrected readings or overlapping assignments prevent allocation,
+`participant_stats` is `None` and the invoice keeps its recorded figures.
+A shared
 context failure marks every invoice in that ZEV-period failed, while
 individual render failures stay isolated. Invoice batches always render
 serially in the Celery worker process, as do the annual-statement export jobs
 (ADR 0017).
+
+**Annual statements.** Use `analysis_totals_by_timestamp` with daily granularity.
+If the pool fails the [metering split rules](2026-03-metering-import-and-quality.md#54-dashboard-summary),
+the single statement request returns 422 `inconsistent_readings`. A ZIP job
+fails before rendering any statement because the entire batch shares the pool.
 
 **Annual-statement exports (async export jobs).** Whole-ZEV annual-statement
 ZIPs are no longer rendered inside a web request. They run as Celery export
@@ -1773,14 +1782,19 @@ An SVG Sankey-style diagram shows the period energy flow from producers to
 total production, then to local consumption / grid export, and finally to the
 billed participant plus aggregated other consumers. It is rendered on the
 supplemental invoice information page when production or consumption data is
-available.
+available. `InvoicePdfPeriodContext.live_charts` omits both live diagrams
+when assignments overlap or the pool fails the [metering split rules](2026-03-metering-import-and-quality.md#54-dashboard-summary).
+The public invoice page uses the same method. Historical comparisons use
+saved invoice figures.
 
 ### 8.7 Hourly consumption profile chart
 
 An SVG stacked bar chart (one bar per hour, local ZEV energy below grid
 energy) showing the average hourly consumption profile over
-the billing period. Only rendered when sub-daily metering data is available
-(15-min or hourly resolution). Returns `None` for daily-only data.
+the billing period. Omit this chart when any eligible reading is daily.
+For shorter intervals, add each participant’s local and grid shares to
+24 Swiss hour buckets during the same pass as the flow diagram. Divide
+by the number of civil days in the period. No chart needs another reading query.
 
 Readings are attributed per timestamp (ADR 0013): a reading only counts while
 the participant held the metering point on the reading's civil date (Europe/Zurich, ADR 0026); the chart's hours are Swiss hours.
@@ -2206,7 +2220,7 @@ visibility, restored access, and strict selection with a second membership.
 
 | Test class | Validates |
 |---|---|
-| `InvoicePdfQrTests` | §8.4: QR skip on missing debtor data, success path, text/binary writer compatibility, skip on `qrbill` rejection, QR built in all four languages. §8.2: context uses AppSettings date formats, invoice-number prefix/suffix split (hyphen, long prefix, no hyphen), translation dict is not mutated by context building, period-suffix stripping from item descriptions (§8.9), `status_display` translation, empty `due_date` formatting, `inline_qr_payment` enabled for small invoices and disabled for long invoices / invoices with notes / missing IBAN, sample invoice context exposes every key the default template uses. §8.5: energy comparison rendered with and without a prior period. §8.6: energy-flow SVG returns `None` without readings and renders with valid data; energy summary local-share computation and `None` case. §8.7: hourly profile buckets by local time (not UTC), returns `None` for daily-only resolution, and skips readings outside the participant's assignment window (ADR 0013). §8.8: savings `None` cases (no local energy, local rate ≥ grid rate) and bar-percentage computation. Default template structural layout checks (dedicated invoice/payment layouts) |
+| `InvoicePdfQrTests` | §8.4: QR skip on missing debtor data, success path, text/binary writer compatibility, skip on `qrbill` rejection, QR built in all four languages. §8.2: context uses AppSettings date formats, invoice-number prefix/suffix split (hyphen, long prefix, no hyphen), translation dict is not mutated by context building, period-suffix stripping from item descriptions (§8.9), `status_display` translation, empty `due_date` formatting, `inline_qr_payment` enabled for small invoices and disabled for long invoices / invoices with notes / missing IBAN, sample invoice context exposes every key the default template uses. §8.5: energy comparison rendered with and without a prior period. §8.6: energy-flow SVG returns `None` without readings and renders with valid data; energy summary local-share computation and `None` case. §8.7: hourly profile buckets by local time (not UTC), returns `None` for daily and mixed resolutions, and skips readings outside the participant's assignment window (ADR 0013). §8.8: savings `None` cases (no local energy, local rate ≥ grid rate) and bar-percentage computation. Default template structural layout checks (dedicated invoice/payment layouts) |
 | `PeriodParticipantStatsTests` | §8.6: per-timestamp participant stats — mid-period transfer splits readings between both holders, gap readings appear on no participant, stats reconcile with engine invoice totals |
 | `SaveInvoicePdfConcurrencyTests` | §8.1: concurrent workflow changes survive the PDF save (only `pdf_file`/`pdf_status`/`updated_at` written back); concurrent delete raises instead of resurrecting the row; database-update failure cleans up the output, and cleanup errors preserve the original failure |
 | `AnnualStatementMonthlyDataTests` | Annual-statement monthly data: per-timestamp attribution across assignment changes, gap readings excluded |

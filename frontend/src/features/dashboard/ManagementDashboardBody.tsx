@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { useAppSettings } from '../../lib/appSettings'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
+import { readingErrorKey } from '../../lib/api/errors'
+import { useReadingData } from '../../lib/useReadingData'
 import { fetchHourlyProfile, fetchMeteringDashboardSummary } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatKwh, formatPercentFigure } from '../../lib/numbers'
@@ -47,6 +49,8 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
     const selectedParticipantId = selectedSite?.id ?? ''
     const { formatBucketLabel, formatBucketTooltipLabel } = useBucketLabelFormatters(bucket)
 
+    // Analysis needs the participant list even when Balance was set to hours.
+    const summaryBucket = tab === 'analysis' ? 'day' : bucket
     const summaryQuery = useQuery({
         queryKey: queryKeys.metering.dashboardSummary({
             role: user?.role,
@@ -54,13 +58,13 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
             participantId: selectedParticipantId,
             from: period.from,
             to: period.to,
-            bucket,
+            bucket: summaryBucket,
         }),
         queryFn: () =>
             fetchMeteringDashboardSummary({
                 dateFrom: period.from,
                 dateTo: period.to,
-                bucket,
+                bucket: summaryBucket,
                 zevId: selectedZevId,
                 participantId: selectedParticipantId || undefined,
             }),
@@ -80,7 +84,8 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
         enabled: periodReady && tab === 'balance' && !!selectedParticipantId,
     })
 
-    const summary = summaryQuery.data
+    const readingError = readingErrorKey(summaryQuery.error)
+    const summary = useReadingData(summaryQuery)
     // A manager is usually a participant too: their own rows in this community, marked in the table.
     const ownParticipantIds = useMemo(
         () =>
@@ -146,7 +151,8 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
             return { ...entry, locally_consumed, locally_produced, self_consumption_rate, from_zev_rate }
         })
     }, [summary, selectedParticipantHasGeneration])
-    const hourlyProfileData = useHourlyProfileRows(hourlyProfileQuery.data?.hourly_profile)
+    const profile = useReadingData(hourlyProfileQuery, readingError ? summaryQuery.errorUpdatedAt : undefined)
+    const hourlyProfileData = useHourlyProfileRows(profile?.hourly_profile)
     const ownerSelfConsumption = useMemo(() => {
         if (summary?.summary_kind !== 'zev') return null
         const { produced_kwh, exported_kwh } = summary.zev_totals
@@ -178,7 +184,7 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
             resolution={<ResolutionSelect value={bucket} onChange={setBucket} />}
         >
             {summaryQuery.isLoading && <PageSkeleton variant="kpiRow" />}
-            {summaryQuery.isError && (
+            {readingError ? <Notice tone="warning">{t(readingError)}</Notice> : summaryQuery.isError && (
                 <Notice tone="error" onRetry={() => void summaryQuery.refetch()} isRetrying={summaryQuery.isFetching}>
                     {t('pages.dashboard.failedAnalytics')}
                 </Notice>
@@ -235,7 +241,7 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
                     />
                 </>
             )}
-            {selectedParticipantId && (
+            {!readingError && selectedParticipantId && (
                 <HourlyProfileSection
                     query={hourlyProfileQuery}
                     data={hourlyProfileData}

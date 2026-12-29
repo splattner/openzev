@@ -20,13 +20,14 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from allocation.read_model import community_totals_by_timestamp, eligible_participant_shares
+from allocation.read_model import eligible_participant_shares
 from allocation.validity import period_window
 from invoices.annual_statement import ANNUAL_TRANSLATIONS, generate_annual_statement_pdf
 from invoices.financial_summary import FINANCIAL_SUMMARY_TRANSLATIONS, generate_financial_summary_pdf
 from invoices.models import InvoiceItem, billed_invoices, sent_to_participant
 from invoices.tariff_overview import generate_tariff_overview_pdf
 from invoices.tariff_overview_translations import TARIFF_OVERVIEW_TRANSLATIONS
+from metering.analysis_inputs import analysis_totals_by_timestamp
 from zev.access import live_participant_q
 from zev.models import Participant
 
@@ -137,7 +138,7 @@ def issue_per_participant(zev, participants, *, kind, year, render, user) -> Del
 def issue_annual_statements(zev, participants, year: int, user) -> Delivery:
     period = (date(year, 1, 1), date(year, 12, 31))
     shares_by_date = eligible_participant_shares(zev, *period)
-    zev_totals_by_ts = community_totals_by_timestamp(zev, *period_window(*period))
+    zev_totals_by_ts = analysis_totals_by_timestamp(zev, *period_window(*period), granularity="day")
     return issue_per_participant(
         zev, participants, kind=DocumentKind.ANNUAL_STATEMENT, year=year, user=user,
         render=lambda participant: generate_annual_statement_pdf(

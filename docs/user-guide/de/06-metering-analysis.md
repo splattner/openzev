@@ -48,7 +48,8 @@ zusätzlicher Bedarf gedeckt werden könnte oder was er kosten würde.
 Die **Lastdauerlinie** ordnet erfasste Stunden nach der mittleren Leistung.
 Steht bei Stunde 100 der Wert 3 kW, betrug das Stundenmittel in mindestens
 100 Stunden 3 kW oder mehr. Beide Herbststunden um 02:00 zählen. Fehlende und
-unvollständige Stunden sowie Tage mit Tagessummen entfallen. Fehlt ein Zähler,
+unvollständige Stunden entfallen. Bei Tagessummen wählen Sie einen anderen
+Zeitraum oder den Monatsverlauf. Fehlt ein Zähler,
 kann die Leistung zu tief erscheinen. Für die Abrechnung können kürzere
 Intervalle massgebend sein.
 

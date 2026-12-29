@@ -12,13 +12,13 @@ from decimal import Decimal
 from django.db import connection
 from django.db.models import Exists, OuterRef
 
-from allocation.errors import InvalidAllocationInputError
 from allocation.read_model import CONSUMPTION_METER_TYPES, PRODUCTION_METER_TYPES
 from allocation.validity import business_tz, period_end_exclusive_dt, period_start_dt
 from allocation.windows import AssignmentWindows
 from zev.models import MeteringPointAssignment
 
-from .models import MeterReading
+from .analysis_inputs import IncompatibleIntervals, NegativeReading
+from .models import MeterReading, ReadingResolution
 
 _SHARED_SQL = """
 -- 'in'/'out' and 'personal'/'community' are persisted TextChoices values.
@@ -32,7 +32,7 @@ WITH zmp AS (
 -- One index scan over all the ZEV's points: a join to zmp would loop per
 -- point and revisit the same heap pages.
 readings AS (
-    SELECT mr.metering_point_id, mr.timestamp, mr.direction, mr.energy_kwh
+    SELECT mr.metering_point_id, mr.timestamp, mr.direction, mr.energy_kwh, mr.resolution
     FROM metering_meterreading mr
     WHERE mr.metering_point_id {in_zmp}
       AND mr.timestamp >= %s AND mr.timestamp < %s
@@ -48,6 +48,7 @@ physical AS (
            SUM(CASE WHEN mr.direction = 'in' THEN mr.energy_kwh ELSE 0 END) AS consumed,
            SUM(CASE WHEN mr.direction = 'out' THEN mr.energy_kwh ELSE 0 END) AS produced,
            MIN(mr.energy_kwh) AS min_reading,
+           MIN(mr.resolution) AS low_resolution, MAX(mr.resolution) AS high_resolution,
            MAX(CASE WHEN mr.metering_point_id IN (SELECT id FROM zmp WHERE has_behind_meter_generation)
                     THEN 1 ELSE 0 END) AS flagged
     FROM readings mr
@@ -60,6 +61,12 @@ monthly AS (
            SUM(CASE WHEN consumed > produced THEN consumed - produced ELSE 0 END) AS imported,
            SUM(CASE WHEN produced > consumed THEN produced - consumed ELSE 0 END) AS exported,
            MIN(min_reading) AS min_reading,
+           EXISTS (
+               SELECT 1 FROM physical GROUP BY day
+               HAVING MIN(low_resolution) <> MAX(high_resolution)
+                  OR MIN(low_resolution) NOT IN ({intervals})
+                  OR (MIN(low_resolution) = %s AND MIN(ts) <> MAX(ts))
+           ) AS incompatible,
            MAX(flagged) AS flagged
     FROM physical
     GROUP BY 1
@@ -68,7 +75,7 @@ monthly AS (
 
 _MONTH_TAIL = """
 SELECT 'month' AS kind, month, NULL AS participant_id,
-       consumed, produced, imported, exported, NULL AS from_zev, flagged, min_reading
+       consumed, produced, imported, exported, NULL AS from_zev, flagged, min_reading, incompatible
 FROM monthly
 """
 
@@ -153,11 +160,11 @@ participant_totals AS (
     GROUP BY participant_id
 )
 SELECT 'month' AS kind, m.month, NULL AS participant_id,
-       m.consumed, m.produced, m.imported, m.exported, NULL AS from_zev, m.flagged, m.min_reading
+       m.consumed, m.produced, m.imported, m.exported, NULL AS from_zev, m.flagged, m.min_reading, m.incompatible
 FROM monthly m
 UNION ALL
 SELECT 'participant', NULL, CAST(p.participant_id AS TEXT),
-       p.consumed, p.produced, 0, 0, p.from_zev, p.flagged, NULL
+       p.consumed, p.produced, 0, 0, p.from_zev, p.flagged, NULL, NULL
 FROM participant_totals p
 """
 
@@ -207,9 +214,11 @@ def year_energy(zev, year: int, *, with_participants: bool = False) -> YearEnerg
     end = connection.ops.adapt_datetimefield_value(period_end_exclusive_dt(date(year, 12, 31)))
     zev_id = _uuid_param(zev.pk)
     # Placeholder order: zmp meter types and zev_id, readings start/end, physical day tz,
-    # monthly tz, community_totals zev_id.
+    # monthly tz, supported intervals, community_totals zev_id.
     params = [*CONSUMPTION_METER_TYPES, *PRODUCTION_METER_TYPES, zev_id, start, end, *day_params, *month_params]
 
+    params.extend(ReadingResolution.values)
+    params.append(ReadingResolution.DAILY)
     if with_participants:
         _ensure_assignments_do_not_overlap(zev, year)
         sql = _WITH_PARTICIPANTS_SQL
@@ -218,7 +227,8 @@ def year_energy(zev, year: int, *, with_participants: bool = False) -> YearEnerg
         sql = _MONTHLY_ONLY_SQL
     # PostgreSQL turns ``IN (SELECT ...)`` into a per-point loop; an array is one scan.
     in_zmp = "= ANY(ARRAY(SELECT id FROM zmp))" if connection.vendor == "postgresql" else "IN (SELECT id FROM zmp)"
-    sql = sql.format(month_sql=month_sql, day_sql=day_sql, in_zmp=in_zmp)
+    intervals = ", ".join(["%s"] * len(ReadingResolution.values))
+    sql = sql.format(month_sql=month_sql, day_sql=day_sql, in_zmp=in_zmp, intervals=intervals)
 
     with connection.cursor() as cursor:
         cursor.execute(sql, params)
@@ -235,10 +245,12 @@ def year_energy(zev, year: int, *, with_participants: bool = False) -> YearEnerg
     participants: dict[str, ParticipantEnergy] = {}
     has_behind_meter_generation = False
 
-    for kind, month, participant_id, consumed, produced, imported, exported, from_zev, flagged, min_reading in rows:
+    for kind, month, participant_id, consumed, produced, imported, exported, from_zev, flagged, min_reading, incompatible in rows:
         if kind == "month":
             if min_reading < 0:
-                raise InvalidAllocationInputError(f"energy_kwh must be non-negative, got {min_reading}")
+                raise NegativeReading("energy_kwh must be non-negative")
+            if incompatible:
+                raise IncompatibleIntervals()
             months[int(month)] = {
                 "produced_kwh": float(produced),
                 "consumed_kwh": float(consumed),

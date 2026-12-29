@@ -128,7 +128,7 @@ it.each(['2026-10-01', '2026-11-01'])('keeps both quality links with no data in 
     await waitForCondition(() => !!container.querySelector('.analysis-periods'), 'missing earlier period')
     const summary = container.querySelector('.analysis-periods')!
     const emptyEarlier = missing === '2026-10-01'
-    expect(container.textContent).toContain('pages.analysis.dailyReadings')
+    expect(container.textContent).toContain('pages.analysis.dailyLoadCoverage')
     expect(summary.textContent).toContain(emptyEarlier ? '24/720' : '0/720')
     expect(summary.textContent).toContain(emptyEarlier ? '0/745' : '24/745')
     expect(summary.querySelector('.analysis-stats')).toBeNull()
@@ -269,6 +269,33 @@ it('keeps the heatmap on comparison failure, retries just that range and handles
     act(() => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
     await waitForCondition(() => !!container.textContent?.includes('pages.analysis.noComparison'), 'empty comparison')
     expect(mock.history.get.map(r => r.params.from)).toEqual(['2026-06-08', '2026-06-07', '2026-06-07'])
+})
+
+it('withdraws stale hourly advice after daily readings arrive and keeps the daily trend accessible', async () => {
+    state.relation = 'participant'
+    series()
+    const { container, client } = await render()
+    await waitForCondition(() => !!container.querySelector('[role="grid"]'), 'hourly data')
+    mock.onGet(endpoint).reply(({ params: { granularity, from } }) => granularity === 'hour'
+        ? [422, { code: 'insufficient_resolution', detail: 'Too coarse' }]
+        : [200, { meta: { zev: 'a', group_by: 'participant', scope: 'participant' }, results: [row(from, 3, 'alice')] }])
+    await act(async () => { await client.refetchQueries() })
+    await waitForCondition(() => !!container.textContent?.includes('pages.analysis.dailyReadings'), 'daily readings')
+    expect(container.querySelector('[role="grid"]')).toBeNull()
+    expect(container.textContent).not.toContain('pages.analysis.personalProfile')
+    act(() => container.querySelector<HTMLElement>('.analysis-explore summary')!.click())
+    await waitForCondition(() => !!container.querySelector('.analysis-month'), 'daily trend')
+    const openTrend = container.querySelector('.analysis-month')
+    mock.onGet(endpoint).reply(500)
+    await act(async () => { await client.refetchQueries({ queryKey: ['metering', 'analysis', 'a', { granularity: 'hour' }] }) })
+    await waitForCondition(() => !!container.textContent?.includes('pages.dashboard.failedAnalytics'), 'failed refresh')
+    expect(container.querySelector('.analysis-month')).toBe(openTrend)
+    expect(container.querySelector('[role="alert"] button')).toBeTruthy()
+    expect(container.querySelector('[role="grid"]')).toBeNull()
+    expect(container.textContent).not.toContain('pages.analysis.personalProfile')
+    series()
+    await act(async () => { await client.refetchQueries() })
+    await waitForCondition(() => !!container.querySelector('[role="grid"]'), 'valid readings again')
 })
 
 it('explains the scan cap without retrying and drops cached data when access expires', async () => {

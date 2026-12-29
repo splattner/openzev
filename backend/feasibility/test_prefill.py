@@ -7,7 +7,6 @@ from unittest.mock import patch
 import pytest
 
 from accounts.models import VatRate
-from allocation.errors import InvalidAllocationInputError
 from allocation.split import local_pool_kwh
 from allocation.validity import period_start_dt, period_window
 from metering.models import MeterReading, ReadingDirection
@@ -236,14 +235,14 @@ class TestSelfConsumptionRatePrefill:
         assert build_prefill(zev).self_consumption_rate == expected
 
     @pytest.mark.parametrize("direction", [ReadingDirection.IN, ReadingDirection.OUT])
-    def test_rejects_negative_timestamp_totals_even_when_period_total_is_positive(self, direction):
+    def test_omits_rate_for_negative_readings_even_when_period_total_is_positive(self, direction):
         zev = factories.ZevFactory()
         meter = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.BIDIRECTIONAL)
         _reading(meter, 0, "-1", direction)
         _reading(meter, 1, "10", direction)
 
-        with pytest.raises(InvalidAllocationInputError):
-            build_prefill(zev)
+        _reading(meter, 1, "5", "out" if direction == "in" else "in")
+        assert build_prefill(zev).self_consumption_rate is None
 
     def test_disjoint_production_and_consumption_have_no_local_pool(self):
         zev = factories.ZevFactory()

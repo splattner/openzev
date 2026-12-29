@@ -36,11 +36,7 @@ from audit.services import record_audit_event
 from . import access_tokens
 from .emails import send_magic_link_email
 from .pdf import build_invoice_pdf_period_context
-from .pdf_charts import (
-    _build_energy_chart_svg,
-    _build_energy_flow_svg,
-    _build_hourly_profile_chart_svg,
-)
+from .pdf_charts import _build_energy_chart_svg
 from .models import InvoiceStatus
 from .pdf_translations import INVOICE_TRANSLATIONS
 from .pdf_stats import _build_energy_summary
@@ -315,11 +311,8 @@ def magic_link_consume(request):
     )
 
 
-# Charts are minutes of allocation work away from the figures beside them:
-# building them reads every meter reading in the period
-# (``community_totals_by_timestamp``). They therefore live behind their own
-# route, so the invoice itself renders without waiting, and behind a cache, so
-# an unauthenticated caller cannot make the server redo that work per request.
+# Chart generation reads the whole period. Cache it separately so the invoice
+# opens immediately and repeated public requests reuse the same charts.
 #
 # Keyed on the invoice's ``updated_at`` as well as its id: a regenerated
 # invoice must not keep serving the previous period's picture.
@@ -390,17 +383,8 @@ def public_invoice_charts(request, prefix):
     tr = dict(INVOICE_TRANSLATIONS.get(lang, INVOICE_TRANSLATIONS["de"]))
     try:
         period_context = build_invoice_pdf_period_context(invoice)
-        svgs = {
-            "energy": _build_energy_chart_svg(invoice, tr),
-            "hourly": _build_hourly_profile_chart_svg(
-                invoice, tr, shares_by_date=period_context.shares_by_date,
-                zev_totals_by_ts=period_context.zev_totals_by_ts,
-                assignment_windows=period_context.assignment_windows,
-            ),
-            "flow": _build_energy_flow_svg(
-                invoice, tr, period_stats=period_context.participant_stats,
-            ),
-        }
+        flow, hourly = period_context.live_charts(invoice, tr)
+        svgs = {"energy": _build_energy_chart_svg(invoice, tr), "hourly": hourly, "flow": flow}
     except Exception:
         # The invoice already rendered without these. Failing the whole page
         # for a missing picture would be the wrong trade.

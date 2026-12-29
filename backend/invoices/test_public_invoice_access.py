@@ -1000,9 +1000,17 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
             keys = [c["key"] for c in self._charts().json()["charts"]]
 
         self.assertIn("hourly", keys)
-        totals = [q["sql"] for q in ctx.captured_queries if "GROUP BY" in q["sql"] and '"total_kwh"' in q["sql"]]
-        self.assertTrue(totals)
-        self.assertEqual(len(totals), len(set(totals)), "the community totals were read twice")
+        totals = [q["sql"] for q in ctx.captured_queries if "GROUP BY" in q["sql"] and '"consumed_kwh"' in q["sql"]]
+        self.assertEqual(len(totals), 1, "the community totals must be read once")
+
+        # A later import on another meter makes only the two live splits unavailable.
+        production = MeteringPoint.objects.create(zev=self.zev, meter_id="CH-CHARTS-2", meter_type="production")
+        MeterReading.objects.create(
+            metering_point=production, timestamp=datetime(2026, 1, 5, 12, 0, tzinfo=dt_timezone.utc),
+            energy_kwh=Decimal("4"), direction=ReadingDirection.OUT, resolution="hourly",
+        )
+        cache.clear()
+        self.assertEqual([c["key"] for c in self._charts().json()["charts"]], ["energy"])
 
     def test_each_chart_carries_its_heading_and_description(self):
         charts = self._charts().json()["charts"]

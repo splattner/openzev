@@ -1214,6 +1214,12 @@ export type InboxIssueAnnualStatementCreateData = {
     url: '/api/v1/inbox/issue/annual-statement/';
 };
 
+export type InboxIssueAnnualStatementCreateErrors = {
+    422: ApiError;
+};
+
+export type InboxIssueAnnualStatementCreateError = InboxIssueAnnualStatementCreateErrors[keyof InboxIssueAnnualStatementCreateErrors];
+
 export type InboxIssueAnnualStatementCreateResponses = {
     /**
      * Delivery created.

@@ -189,13 +189,7 @@ class ReadModelTests(TestCase):
         self.assertEqual(prod.split.exported_kwh, D(0))
 
     def test_production_with_split_false_skips_fail_fast_on_negative(self):
-        """A negative production reading (a meter correction or bad import —
-        ``energy_kwh`` has no ``MinValueValidator``) must not break the PDF
-        stats production loop, which only wants holder-attributed totals. With
-        ``with_split=False`` the reading is attributed to its holder and
-        ``split`` is ``None``; the default (``with_split=True``) still fails
-        fast per ``allocation.split``'s non-negative contract.
-        """
+        """Attribution alone preserves signed readings. Splitting rejects them."""
         from allocation.errors import InvalidAllocationInputError
 
         neg_mp = self._mp(MeteringPointType.PRODUCTION, "CH-RM-PROD-NEG")

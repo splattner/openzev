@@ -46,7 +46,7 @@ you how much extra demand could be covered or what it would cost.
 **Hourly load duration** ranks recorded hours by average consumption load.
 For example, 3 kW at hour 100 means that at least 100 recorded hours averaged
 3 kW or more. Both autumn 02:00 hours count. The chart skips gaps, incomplete
-hours and days with daily totals. A missing meter can understate the load.
+hours. If the range includes daily totals, choose another range or use the monthly trend. A missing meter can understate the load.
 Billing may use shorter intervals.
 
 ### What changed in my grid use?

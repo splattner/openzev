@@ -764,11 +764,9 @@ class AnnualStatementExportBuilderTests(ExportJobApiTestCase):
             self.assertTrue(all(name.startswith("annual-statement-2026-") for name in names))
 
     def test_zip_builds_shared_data_once(self):
-        from allocation.read_model import (
-            community_totals_by_timestamp,
-            eligible_participant_shares,
-        )
+        from allocation.read_model import eligible_participant_shares
         from invoices.annual_statement_export import build_annual_statements_zip
+        from metering.analysis_inputs import analysis_totals_by_timestamp
 
         with ExitStack() as stack:
             stack.enter_context(mock.patch(
@@ -780,8 +778,8 @@ class AnnualStatementExportBuilderTests(ExportJobApiTestCase):
                 wraps=eligible_participant_shares,
             ))
             build_totals = stack.enter_context(mock.patch(
-                "invoices.annual_statement_export.community_totals_by_timestamp",
-                wraps=community_totals_by_timestamp,
+                "invoices.annual_statement_export.analysis_totals_by_timestamp",
+                wraps=analysis_totals_by_timestamp,
             ))
             build_annual_statements_zip(self.zev, 2026)
 

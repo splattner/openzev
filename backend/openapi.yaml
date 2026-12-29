@@ -286,6 +286,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/DeliveryResult'
           description: Delivery created.
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: ''
   /api/v1/inbox/issue/financial-summary/:
     post:
       operationId: inbox_issue_financial_summary_create

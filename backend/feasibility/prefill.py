@@ -15,12 +15,12 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db.models import Max, Min, Q, Sum
-from django.db.models.functions import Least
+from django.db.models.functions import Least, TruncDate
 
 from allocation.read_model import CONSUMPTION_METER_TYPES, METER_DIRECTION_Q, PRODUCTION_METER_TYPES
-from allocation.validity import active_on
-from allocation.split import local_pool_kwh
-from metering.models import MeterReading, ReadingDirection
+from allocation.validity import active_on, business_tz
+from metering.analysis_inputs import DailyIntervals, IncompatibleIntervals, reading_snapshot
+from metering.models import READING_DURATIONS, MeterReading, ReadingDirection
 from tariffs.display_pricing import fixed_share_summary
 from tariffs.dynamic.pricing import summarize_requests
 from tariffs.models import BillingMode, EnergyType, FeedInRole, TariffCategory
@@ -155,14 +155,14 @@ def _extrapolated_annual_kwh(
 ) -> tuple[Decimal, bool]:
     """Return (annual_kwh, found) from the combined eligible meter histories.
 
-    ``found`` means the eligible readings have a nonzero total.
+    ``found`` means the eligible readings have a positive total.
     """
     rows = [
         row for row in summaries
         if row["direction"] == direction and row["metering_point__meter_type"] in meter_types
     ]
     total = sum((row["total"] for row in rows), Decimal("0"))
-    if not total:
+    if total <= 0:
         return Decimal("0"), False
 
     first = min(row["first"] for row in rows)
@@ -171,16 +171,19 @@ def _extrapolated_annual_kwh(
     return total * Decimal(365) / Decimal(span_days), True
 
 
+@reading_snapshot()
 def _measured_self_consumption_rate(zev: Zev) -> Decimal | None:
     """Return Σ min(production_ts, consumption_ts) / Σ production_ts.
 
-    Uses all available history, including unassigned meters. Rejects negative
-    timestamp totals; returns None if production or consumption totals are zero.
+    Use all available history, including unassigned meters. The annual
+    estimates remain usable even when intervals cannot be matched.
     """
+    readings = MeterReading.objects.filter(METER_DIRECTION_Q, metering_point__zev=zev)
     totals = (
-        MeterReading.objects.filter(METER_DIRECTION_Q, metering_point__zev=zev)
-        .values("timestamp")
+        readings.values("timestamp")
         .annotate(
+            minimum=Min("energy_kwh"),
+            first_resolution=Min("resolution"), last_resolution=Max("resolution"),
             produced=Sum("energy_kwh", filter=Q(direction=ReadingDirection.OUT), default=Decimal("0")),
             consumed=Sum("energy_kwh", filter=Q(direction=ReadingDirection.IN), default=Decimal("0")),
         )
@@ -188,13 +191,26 @@ def _measured_self_consumption_rate(zev: Zev) -> Decimal | None:
         .aggregate(
             total_produced=Sum("produced"), total_consumed=Sum("consumed"),
             self_consumed=Sum(Least("produced", "consumed")),
-            min_produced=Min("produced"), min_consumed=Min("consumed"),
+            min_reading=Min("minimum"),
+            min_resolution=Min("first_resolution"), max_resolution=Max("last_resolution"),
         )
     )
-    if totals["min_produced"] is None:
+    if totals["min_reading"] is None or totals["min_reading"] < 0:
         return None
-    # Reject negative timestamp totals, even when period totals are positive.
-    local_pool_kwh(totals["min_produced"], totals["min_consumed"])
+    # Daily sums cannot establish that production and consumption coincided.
+    if totals["min_resolution"] not in READING_DURATIONS:
+        return None
+    if totals["min_resolution"] != totals["max_resolution"]:
+        # Only histories with several intervals need a check at Swiss midnight.
+        days = readings.annotate(day=TruncDate("timestamp", tzinfo=business_tz())).order_by()
+        intervals = DailyIntervals()
+        try:
+            for day, resolution in days.values_list("day", "resolution").distinct():
+                if resolution not in READING_DURATIONS:
+                    return None
+                intervals.add(day, resolution)
+        except IncompatibleIntervals:
+            return None
     if totals["total_produced"] <= 0 or totals["total_consumed"] <= 0:
         return None
 

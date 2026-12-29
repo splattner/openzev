@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -86,6 +86,8 @@ function FeasibilityCalculator() {
         defaultValues: defaultFeasibilityFormValues,
     })
 
+    const [rateRetained, setRateRetained] = useState(false)
+    const rateEdited = form.formState.dirtyFields.self_consumption_rate_pct
     const mutation = useMutation({ mutationFn: calculateFeasibility })
     const { mutate } = mutation
     const watchedValues = useWatch({ control: form.control }) as FeasibilityFormValues
@@ -126,6 +128,7 @@ function FeasibilityCalculator() {
             <PrefillFromZevCard
                 onPrefillLoaded={(prefill) => {
                     form.reset(applyPrefillToFormValues(prefill, form.getValues()))
+                    setRateRetained(prefill.self_consumption_rate === null)
                 }}
             />
 
@@ -214,6 +217,10 @@ function FeasibilityCalculator() {
                         <FeasibilityNumberInput form={form} name="self_consumption_rate_pct" />
                         <span className="muted feasibility-hint">{t('pages.feasibility.form.selfConsumptionHint')}</span>
                     </label>
+
+                    {rateRetained && !rateEdited && (
+                        <Notice tone="warning">{t('pages.feasibility.prefill.selfConsumptionRetained')}</Notice>
+                    )}
 
                     <h3>{t('pages.feasibility.form.tariffsTitle')}</h3>
                     <label>

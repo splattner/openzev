@@ -63,6 +63,7 @@ const PLAIN_CODES: Record<string, string> = {
   inbox_pdf_blocked: 'inbox.upload.problem.blocked',
   inbox_pdf_too_large: 'inbox.upload.problem.serverLimit',
   inbox_check_unavailable: 'inbox.upload.problem.unavailable',
+  insufficient_resolution: 'apiErrors.insufficientResolution',
   registration_unavailable: 'apiErrors.registrationUnavailable',
   credentials_unavailable: 'apiErrors.credentialsUnavailable',
   onboarding_delivery_failed: 'apiErrors.onboardingDeliveryFailed',
@@ -115,6 +116,8 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       }
       return
     }
+    case 'inconsistent_readings':
+      return t(inconsistentReadingKey(data.params?.reason))
     case 'camt_invalid_content': {
       const { entry, field } = data.params ?? {}
       if (typeof entry === 'number' && typeof field === 'string') return t('apiErrors.camtInvalidContent', { entry, field })
@@ -304,6 +307,22 @@ export function onAuthError(report: (error: unknown) => void) {
   return (error: unknown) => {
     if (apiErrorPayload(error)?.code !== 'reauth_cancelled') report(error)
   }
+}
+
+function inconsistentReadingKey(reason: unknown) {
+  switch (reason) {
+    case 'interval': return 'apiErrors.meterIntervals'
+    case 'negative': return 'apiErrors.negativeReading'
+    case 'assignment': return 'apiErrors.overlappingAssignments'
+    default: return 'apiErrors.inconsistentReadings'
+  }
+}
+
+/** A rejected split or granularity invalidates previously cached charts. */
+export function readingErrorKey(error: unknown): string | undefined {
+  const data = apiErrorPayload(error)
+  if (data?.code === 'inconsistent_readings') return inconsistentReadingKey(isRecord(data.params) && data.params.reason)
+  if (data?.code === 'insufficient_resolution') return PLAIN_CODES.insufficient_resolution
 }
 
 /** The server no longer shows this to the caller, so a copy loaded earlier must not stay on screen. */

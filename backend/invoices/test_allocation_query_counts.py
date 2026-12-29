@@ -13,10 +13,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from accounts.models import UserRole
-from allocation.read_model import (
-    community_totals_by_timestamp,
-    eligible_participant_shares,
-)
+from allocation.read_model import eligible_participant_shares
 from allocation.windows import AssignmentWindows
 from invoices.annual_statement import ANNUAL_TRANSLATIONS, _compute_monthly_data
 from invoices.engine import (
@@ -36,6 +33,7 @@ from invoices.test_allocation_reconciliation import (
     PERIOD_START,
     _ReconciliationBase,
 )
+from metering.analysis_inputs import analysis_totals_by_timestamp
 from tariffs.models import BillingMode, SplitKey, TariffCategory
 from testing import factories
 from testing.helpers import make_named_participant, create_managed_zev
@@ -226,15 +224,15 @@ class AllocationQueryCountTests(_ReconciliationBase):
 
         with (
             mock.patch(
-                "invoices.pdf.eligible_participant_shares",
+                "invoices.pdf_stats.eligible_participant_shares",
                 wraps=eligible_participant_shares,
             ) as build_shares,
             mock.patch(
-                "invoices.pdf.community_totals_by_timestamp",
-                wraps=community_totals_by_timestamp,
+                "invoices.pdf_stats.analysis_totals_by_timestamp",
+                wraps=analysis_totals_by_timestamp,
             ) as build_totals,
             mock.patch(
-                "invoices.pdf.AssignmentWindows.for_zev",
+                "invoices.pdf_stats.AssignmentWindows.for_zev",
                 wraps=AssignmentWindows.for_zev,
             ) as build_windows,
             mock.patch("invoices.pdf.save_invoice_pdf"),
@@ -254,10 +252,7 @@ class AllocationQueryCountTests(_ReconciliationBase):
         self._call_at_most(7, _compute_period_participant_stats, invoice)
 
     def test_pdf_charts_hourly_profile_query_count(self):
-        # 4 -> 7: shared metering points (#387) adds the personal/community
-        # metering-point-id split (two queries, replacing one) plus
-        # eligible_participant_shares (one query) — all still single
-        # fetches, not per-reading.
+        # A standalone chart uses the same period stats as the energy flow.
         invoice = generate_invoice(self.alice, PERIOD_START, PERIOD_END)
         self._call_at_most(
             7, _build_hourly_profile_chart_svg, invoice, INVOICE_TRANSLATIONS["de"]

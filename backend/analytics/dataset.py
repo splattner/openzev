@@ -17,17 +17,17 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 
-from allocation.errors import AllocationError, InvalidAllocationInputError
+from allocation.errors import AllocationError
 from allocation.read_model import (
     CONSUMPTION,
     PRODUCTION,
     community_allocation_readings,
-    community_totals_by_timestamp,
     eligible_participant_shares,
     iter_allocated_readings,
 )
 from allocation.validity import business_tz, civil_date, period_window
 from allocation.windows import AssignmentWindows
+from metering.analysis_inputs import DailyIntervals, analysis_error, analysis_totals_by_timestamp, reading_snapshot
 from metering.models import READING_DURATIONS, MeterReading, ReadingResolution
 from zev.models import AllocationMode, MeteringPoint, Participant
 
@@ -64,10 +64,11 @@ class DatasetError(Exception):
 
     status = 400
 
-    def __init__(self, message: str, code: str, status: int | None = None):
+    def __init__(self, message: str, code: str, status: int | None = None, params: dict | None = None):
         super().__init__(message)
         self.message = message
         self.code = code
+        self.params = params
         if status is not None:
             self.status = status
 
@@ -218,6 +219,7 @@ def _participant_names(participant_ids) -> dict:
 # The series
 # ---------------------------------------------------------------------------
 
+@reading_snapshot()
 def build_series(query: SeriesQuery, visibility: Visibility) -> Series:
     zev = query.zev
     check_span(query.start, query.end, query.granularity)
@@ -233,12 +235,8 @@ def build_series(query: SeriesQuery, visibility: Visibility) -> Series:
         else:
             rows = _attributed_rows(query, visibility, start_dt, end_dt)
     except AllocationError as exc:
-        raise DatasetError(
-            "The readings of this range are inconsistent, so they cannot be split reliably "
-            f"({exc}). Check the data quality page.",
-            "inconsistent_readings",
-            422,
-        ) from exc
+        error = analysis_error(exc)
+        raise DatasetError(error["detail"], error["code"], 422, error.get("params")) from exc
 
     if len(rows) > settings.ANALYTICS_MAX_ROWS:
         raise DatasetError(
@@ -347,19 +345,21 @@ def _zev_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_dt) -> l
     if query.granularity == "hour" and "in" in query.directions:
         # Retain resolution before aggregating by timestamp, without a second scan.
         coverage = _LoadCoverage()
+        intervals = DailyIntervals()
         cons_by_ts, prod_by_ts = {}, {}
         readings = community_allocation_readings(query.zev, start_dt, end_dt).order_by().values_list(
             "timestamp", "metering_point_id", "direction", "resolution", "energy_kwh",
         )
         for ts, meter, direction, resolution, energy in readings.iterator(chunk_size=5000):
-            if energy < 0:
-                raise InvalidAllocationInputError("a reading is negative")
+            intervals.add(civil_date(ts), resolution, energy, timestamp=ts)
             if direction == "in":
                 coverage.add(None, meter, ts, resolution)
             totals = cons_by_ts if direction == "in" else prod_by_ts
             totals[ts] = totals.get(ts, _ZERO) + energy
+        intervals.check(query.granularity)
     else:
-        cons_by_ts, prod_by_ts = community_totals_by_timestamp(query.zev, start_dt, end_dt)
+        pool = analysis_totals_by_timestamp(query.zev, start_dt, end_dt, query.granularity)
+        cons_by_ts, prod_by_ts = pool.consumption, pool.production
     acc: dict = {}
     for ts in cons_by_ts.keys() | prod_by_ts.keys():
         consumed = cons_by_ts.get(ts, _ZERO)
@@ -398,9 +398,7 @@ def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_d
     metering_point_ids = _metering_points_needed(query, visibility, windows)
     shares_by_date = eligible_participant_shares(zev, query.start, query.end)
     # Every reading counts in the totals below, also one of a meter that is not split here.
-    if community_allocation_readings(zev, start_dt, end_dt).filter(energy_kwh__lt=0).exists():
-        raise InvalidAllocationInputError("a reading is negative")
-    cons_by_ts, prod_by_ts = community_totals_by_timestamp(zev, start_dt, end_dt)
+    pool = analysis_totals_by_timestamp(zev, start_dt, end_dt, query.granularity)
     by_meter = query.group_by == "metering_point"
     coverage = _LoadCoverage() if query.granularity == "hour" and not by_meter and "in" in query.directions else None
 
@@ -415,7 +413,7 @@ def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_d
     for kind, direction in kinds:
         for reading in iter_allocated_readings(
             zev, start_dt, end_dt, kind=kind, windows=windows,
-            consumption_by_ts=cons_by_ts, production_by_ts=prod_by_ts,
+            consumption_by_ts=pool.consumption, production_by_ts=pool.production,
             metering_point_ids=metering_point_ids,
         ):
             if kind == CONSUMPTION:

@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
+import { readingErrorKey } from '../../lib/api/errors'
+import { useReadingData } from '../../lib/useReadingData'
 import { fetchHourlyProfile, fetchMeteringDashboardSummary } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatKwh, formatPercentFigure } from '../../lib/numbers'
@@ -61,7 +63,8 @@ export function ParticipantDashboardBody(props: DashboardBodyProps) {
         enabled: periodReady && tab === 'balance',
     })
 
-    const summary = summaryQuery.data
+    const readingError = readingErrorKey(summaryQuery.error)
+    const summary = useReadingData(summaryQuery)
     const currentParticipantId = summary?.summary_kind === 'participant' ? summary.current_participant_id : null
     const highlightParticipantIds = useMemo(() => {
         const ids = (user?.memberships ?? []).flatMap(membership =>
@@ -88,7 +91,8 @@ export function ParticipantDashboardBody(props: DashboardBodyProps) {
         const pct = fromZevRate(consumed_from_zev_kwh, total_consumed_kwh)
         return pct === null ? null : { pct, zevKwh: consumed_from_zev_kwh, totalKwh: total_consumed_kwh }
     }, [summary])
-    const hourlyProfileData = useHourlyProfileRows(hourlyProfileQuery.data?.hourly_profile)
+    const profile = useReadingData(hourlyProfileQuery, readingError ? summaryQuery.errorUpdatedAt : undefined)
+    const hourlyProfileData = useHourlyProfileRows(profile?.hourly_profile)
 
     return (
         <DashboardViews
@@ -96,7 +100,7 @@ export function ParticipantDashboardBody(props: DashboardBodyProps) {
             resolution={<ResolutionSelect value={bucket} onChange={setBucket} />}
         >
             {summaryQuery.isLoading && <PageSkeleton variant="kpiRow" />}
-            {summaryQuery.isError && (
+            {readingError ? <Notice tone="warning">{t(readingError)}</Notice> : summaryQuery.isError && (
                 <Notice tone="error" onRetry={() => void summaryQuery.refetch()} isRetrying={summaryQuery.isFetching}>
                     {t('pages.dashboard.failedAnalytics')}
                 </Notice>
@@ -147,7 +151,7 @@ export function ParticipantDashboardBody(props: DashboardBodyProps) {
                     />
                 </>
             )}
-            <HourlyProfileSection query={hourlyProfileQuery} data={hourlyProfileData} />
+            {!readingError && <HourlyProfileSection query={hourlyProfileQuery} data={hourlyProfileData} />}
         </DashboardViews>
     )
 }

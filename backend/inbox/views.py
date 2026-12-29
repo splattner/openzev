@@ -17,11 +17,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.throttling import InboxUploadThrottle
+from allocation.errors import AllocationError
 from config.api_errors import ApiErrorSerializer
 from config.http import sanitize_filename
 from config.pagination import ContractPageNumberPagination
 from config.query_params import parse_optional_uuid
 from invoices.models import ContractIssue, InvoiceReadingImpact
+from metering.analysis_inputs import analysis_error
 from notifications import producers as notification_producers
 from zev.access import can_manage, refresh_write_access
 from zev.models import Participant, Zev
@@ -351,6 +353,13 @@ class IssueAnnualStatementView(IssueView):
     """Issue annual statements for the selected year."""
 
     serializer_class = IssueYearSerializer
+
+    @extend_schema(responses={201: CREATED_DELIVERY, 422: ApiErrorSerializer})
+    def post(self, request):
+        try:
+            return super().post(request)
+        except AllocationError as exc:
+            return Response(analysis_error(exc), status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
     def issue(self, zev, data, user):
         year = data["year"]

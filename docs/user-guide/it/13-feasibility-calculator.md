@@ -83,6 +83,7 @@ ponderata in base alla durata degli intervalli per i quali è disponibile un pre
 fissa del produttore usa il prezzo medio di oggi solo se i prezzi coprono l’intera giornata.
 Verifichi se questi prezzi sono adatti alla sua stima annua.
 
+I totali giornalieri non indicano quando produzione e consumo coincidono.
 Se non riesce a determinare il tasso di autoconsumo o un prezzo, il calcolatore mantiene il valore
 già presente nel relativo campo. Se il prezzo interno resta espresso in percentuale, si adegua
 al nuovo prezzo di prelievo dalla rete. Se il RCP fornisce un prezzo interno, anche pari a zero,

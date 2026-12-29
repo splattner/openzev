@@ -160,6 +160,13 @@ repair (`backup_destination_changed`), an outdated preview
 A 503 with `backup_restore_enqueue_failed` confirms that the restore cannot run.
 The client translates these codes through `PLAIN_CODES`.
 
+The [metering split rules](2026-03-metering-import-and-quality.md#54-dashboard-summary) use HTTP 422.
+`inconsistent_readings` rejects an unsupported split, including in analytics,
+annual reports, statement downloads and issuing annual statements. Optional `params.reason`
+is `interval`, `negative` or `assignment`. The client gives a matching
+correction hint without exposing meter or holder details.
+`insufficient_resolution` means the requested buckets are too short.
+
 A readable, otherwise valid `POST /api/v1/metering/import/csv/` without a
 confirmation returns 400 `unit_confirmation`. A stale or invalid confirmation
 or a late collision returns 409 with the same code. The wizard prompts for a

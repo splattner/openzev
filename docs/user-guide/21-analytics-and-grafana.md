@@ -29,8 +29,8 @@ participant or ZEV.
 
 Hourly consumption in JSON grouped by participant or ZEV also includes
 `hourly_load_coverage`. For hourly mean load, use only `complete` rows.
-`partial` flags incomplete or overlapping intervals. `daily` flags a Swiss
-day with daily totals. A meter missing entirely can still understate load.
+`partial` flags incomplete or overlapping intervals. For daily totals,
+request daily or coarser buckets. A meter missing entirely can still understate load.
 
 Days, weeks, months and years follow the Swiss calendar, so the days the clocks
 change are 23 or 25 hours long. A meter shared by the whole community (a common-area
@@ -55,6 +55,12 @@ Data from your own system behind the meter (see [Your Own Energy Data](20-energy
 is not part of the dataset.
 
 ## Limits
+
+- `insufficient_resolution` (422) means the time step is shorter than a
+  reading. Choose a longer step, such as a day for daily readings.
+- `inconsistent_readings` (422) means the split is unreliable. Check negative
+  values and assignments. All meters must use the same interval on a Swiss
+  calendar day. Daily readings must also start at the same instant.
 
 Numbers are computed when you ask, so a request is bounded:
 

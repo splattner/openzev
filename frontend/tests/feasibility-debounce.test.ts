@@ -183,12 +183,15 @@ describe('FeasibilityCalculatorPage debounce effect', () => {
 
     fetchFeasibilityPrefill.mockResolvedValue(prefill)
     await loadPrefill()
+    expect(container.textContent).toContain('pages.feasibility.prefill.selfConsumptionRetained')
     expectCalculating()
     await advance(DEBOUNCE_MS - 1)
     expect(calculateFeasibility).toHaveBeenCalledTimes(1)
     await advance(10)
     expect(calculateFeasibility).toHaveBeenCalledTimes(2)
     expect(calculateFeasibility.mock.lastCall?.[0].annual_production_kwh).toBe('300.0000')
+    enter('self_consumption_rate_pct', '37')
+    expect(container.textContent).not.toContain('pages.feasibility.prefill.selfConsumptionRetained')
   })
 
   it('hides the computed price for an empty retail price and restores it for zero', async () => {

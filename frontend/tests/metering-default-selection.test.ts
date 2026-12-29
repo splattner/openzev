@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
     meters: [] as Array<{ id: string; zev: string; meter_id: string }>,
     chartCalls: [] as Array<Record<string, unknown>>,
     chartData: [] as ChartDataPoint[],
+    chartError: null as unknown,
     meterCalls: [] as Array<string | undefined>,
     assignmentCalls: [] as string[],
     /** Holds the meter list back until released (default: answered at once). */
@@ -82,7 +83,7 @@ vi.mock('../src/lib/api/zev', () => ({
 vi.mock('../src/lib/api/metering', () => ({
     fetchChartData: (params: Record<string, unknown>) => {
         state.chartCalls.push(params)
-        return Promise.resolve(state.chartData)
+        return state.chartError ? Promise.reject(state.chartError) : Promise.resolve(state.chartData)
     },
     fetchMeteringDataQualityStatus: () => Promise.resolve({ date_from: '2026-01-01', date_to: '2026-01-31', metering_points: state.qualityPoints }),
     fetchRawMeteringData: () => Promise.resolve([]),
@@ -160,9 +161,24 @@ afterEach(() => {
     state.meters = []
     state.chartCalls = []
     state.chartData = []
+    state.chartError = null
     state.meterCalls = []
     state.assignmentCalls = []
     state.qualityPoints = []
+})
+
+it('keeps the raw day table mounted when a failed chart retry follows a 422', async () => {
+    state.meters = [meter('mp1')]
+    state.chartError = { isAxiosError: true, response: { status: 422, data: { code: 'insufficient_resolution' } } }
+    const { client, container, settle } = await renderChart('/metering/chart?metering_point=mp1')
+    expect(container.textContent).toContain('apiErrors.insufficientResolution')
+    const raw = container.querySelector('.raw-metering')
+    expect(raw).toBeTruthy()
+    state.chartError = new Error('Chart offline')
+    await act(async () => { await client.refetchQueries({ type: 'active' }) })
+    await settle()
+    expect(container.querySelector('.raw-metering')).toBe(raw)
+    expect(container.querySelector('[role="alert"] button')).toBeTruthy()
 })
 
 describe('metering gap selection', () => {

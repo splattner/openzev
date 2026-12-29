@@ -868,6 +868,18 @@ class TestConsumptionProfile:
         assert result["profile"] is None
         assert "note" in result
 
+    def test_daily_total_has_no_peak_hour(self, owner_mcp_client, owner_user):
+        zev = ZevFactory(owner=owner_user)
+        participant = self._participant_with_reading(zev)
+        MeterReading.objects.filter(metering_point__zev=zev).update(
+            resolution=ReadingResolution.DAILY, timestamp=datetime(2026, 1, 10, tzinfo=ZoneInfo("Europe/Zurich")),
+        )
+
+        result = _structured(call_tool(owner_mcp_client, "consumption_profile", self._args(zev, participant)))
+        assert result["profile"] is None
+        assert "peak_hour" not in result
+        assert "daily" in result["note"]
+
     def test_participant_is_required(self, owner_mcp_client, owner_user):
         zev = ZevFactory(owner=owner_user)
         response = call_tool(owner_mcp_client, "consumption_profile", {

@@ -49,8 +49,8 @@ fabbisogno si potrebbe coprire né a quale costo.
 La **Curva di durata del carico** ordina le ore registrate per potenza media.
 Un valore di 3 kW alla centesima ora significa che in almeno 100 ore la
 potenza media è stata di almeno 3 kW. In autunno contano entrambe le ore
-delle 02:00. Sono escluse le ore mancanti o incomplete e le giornate con
-totali giornalieri. Se manca un contatore, la potenza può risultare sottostimata.
+delle 02:00. Sono escluse le ore mancanti o incomplete. In presenza di totali
+giornalieri scelga un altro periodo o consulti l’andamento mensile. Se manca un contatore, la potenza può risultare sottostimata.
 La fatturazione può usare intervalli più brevi.
 
 ### Che cosa è cambiato nei miei prelievi dalla rete?

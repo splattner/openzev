@@ -7,6 +7,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import FeatureFlag
 from allocation.validity import period_start_dt
+from metering.models import MeterReading
 from tariffs.models import EnergyType, TariffCategory
 from testing import factories
 from testing.feed_in import make_source
@@ -58,6 +59,45 @@ class TestFeasibilityPrefillAuth:
 
 
 class TestFeasibilityPrefillHappyPath:
+    @pytest.mark.parametrize(("output", "consumption"), [("hourly", "15min"), ("daily", "daily")])
+    def test_keep_estimates_without_claiming_a_measured_rate(self, owner_client, zev, output, consumption):
+        meter = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.BIDIRECTIONAL)
+        factories.MeteringPointAssignmentFactory(metering_point=meter, participant=factories.ParticipantFactory(zev=zev))
+        start = period_start_dt(date.today())
+        MeterReading.objects.create(metering_point=meter, timestamp=start, direction="out", resolution=output, energy_kwh=4)
+        MeterReading.objects.create(metering_point=meter, timestamp=start, direction="in", resolution=consumption, energy_kwh=1)
+
+        response = owner_client.get(_url(zev.id))
+        assert response.status_code == 200
+        assert response.data["self_consumption_rate"] is None
+        assert response.data["participants"][0]["annual_production_kwh"] == "1460.0000"
+
+    def test_negative_reading_omits_rate_but_keeps_tariff_and_participant(self, owner_client, zev):
+        meter = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.BIDIRECTIONAL)
+        factories.MeteringPointAssignmentFactory(metering_point=meter, participant=factories.ParticipantFactory(zev=zev))
+        factories.flat_tariff(zev, category=TariffCategory.ENERGY, energy_type=EnergyType.GRID, price="0.30")
+        start = period_start_dt(date.today())
+        MeterReading.objects.create(metering_point=meter, timestamp=start, direction="out", energy_kwh=2)
+        MeterReading.objects.create(metering_point=meter, timestamp=start, energy_kwh=-1)
+        other = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.CONSUMPTION)
+        MeterReading.objects.create(metering_point=other, timestamp=start, energy_kwh=3)
+
+        response = owner_client.get(_url(zev.id))
+
+        assert response.status_code == 200
+        assert response.data["self_consumption_rate"] is None
+        assert response.data["retail_price_chf_per_kwh"] == "0.30000"
+        assert response.data["participants"][0]["annual_consumption_kwh"] == "0.0000"
+
+    def test_rate_includes_both_sides_of_a_community_interval_change(self, owner_client, zev):
+        meter = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.BIDIRECTIONAL)
+        midnight = period_start_dt(date(2026, 10, 26))
+        for ts, resolution in [(midnight - timedelta(hours=1), "hourly"), (midnight, "15min")]:
+            MeterReading.objects.create(metering_point=meter, timestamp=ts, direction="out", resolution=resolution, energy_kwh=4)
+            MeterReading.objects.create(metering_point=meter, timestamp=ts, resolution=resolution, energy_kwh=1)
+
+        assert owner_client.get(_url(zev.id)).data["self_consumption_rate"] == "0.2500"
+
     @pytest.mark.parametrize(("price", "retail"), [("999.98999", "999.99999"), ("999.99000", None)])
     def test_out_of_range_price_is_omitted_independently(self, owner_client, zev, price, retail):
         source = make_source(url="https://example.invalid/prices", tariff_type="electricity")

@@ -29,8 +29,8 @@ partecipante o RCP, a seconda del raggruppamento scelto.
 
 Per i consumi orari per partecipante o RCP, il formato JSON include anche
 `hourly_load_coverage`. Per la potenza media oraria usi solo le righe con
-`complete`. `partial` indica intervalli incompleti o sovrapposti e `daily`
-un giorno del calendario svizzero con totali giornalieri. Se manca un
+`complete`. `partial` indica intervalli incompleti o sovrapposti. Per i totali
+giornalieri scelga intervalli di un giorno o più. Se manca un
 contatore, la potenza può comunque risultare sottostimata.
 
 Giorni, settimane, mesi e anni seguono il calendario svizzero. I giorni del cambio dell’ora durano
@@ -56,6 +56,13 @@ Sono esclusi i dati del proprio impianto a valle del contatore (si veda [Dati en
 personali](20-energy-data.md)).
 
 ## Limiti
+
+- `insufficient_resolution` (422) indica che il periodo di aggregazione è più
+  breve dell’intervallo di misura. Per i totali giornalieri scelga almeno un giorno.
+- `inconsistent_readings` (422) indica che la ripartizione non è affidabile.
+  Verifichi i valori negativi e le assegnazioni. Tutti i contatori devono usare
+  lo stesso intervallo per ogni giorno civile svizzero. Per i totali giornalieri
+  deve coincidere anche l’istante di inizio.
 
 Poiché i dati sono calcolati al momento della richiesta, si applicano i limiti seguenti.
 
