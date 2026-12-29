@@ -5,7 +5,7 @@ import screenshots, { browserSpecs } from './screenshots.config'
 const seeded = [
   'action-menu.spec.ts', // Demo meter and assignment actions.
   'app-shell.spec.ts', // Admin settings, VAT and email templates.
-  'field-geometry.spec.ts', // Community and admin forms, plus the field-states TSX fixture.
+  'field-geometry.spec.ts', // Community and admin forms.
   'layout-overflow.spec.ts', // Demo communities, participant impersonation and delivered invoices.
   'metering-points.spec.ts', // Assigned meters, participant impersonation and live list responses.
   'row-actions.spec.ts', // Admin accounts and communities.
@@ -17,6 +17,7 @@ const seeded = [
 const dev = [
   'dialog-behavior.spec.ts', // Mounts fixtures/confirmation.tsx.
   'dialog-modality.spec.ts', // Mounts fixtures/confirmation.tsx.
+  'field-states.spec.ts', // Mounts fixtures/field-states.tsx.
   'page-layout.spec.ts', // Mounts fixtures/page-layout.tsx.
 ]
 

@@ -805,13 +805,14 @@ These pages define the current management-page reference set.
 - Browser checks cover read-only checkbox alignment (`page-anatomy.spec.ts`),
   row selection and select-all (`metering-points.spec.ts`), and tariff import
   targets (`import-language.spec.ts`).
-- `frontend/screenshots/field-geometry.spec.ts`: real-browser geometry, neutral
-  border and label/helper spacing parity, native checkbox sizing, VAT and modal
-  fields, calendar/autocomplete interaction above modals, keyboard focus,
-  error/success/disabled states, icon insets, multiline height, and 400px layouts
-  in English and German. The test-only `fixtures/field-states.tsx` mounts real
-  Mantine components with state props and adds no product route. This spec
-  needs a seeded development stack and runs locally via `npm run test:browser`.
+- `frontend/screenshots/field-geometry.spec.ts` checks native and Mantine field
+  geometry, neutral borders, label and helper spacing, checkbox sizing, VAT and
+  modal fields, calendar and autocomplete interactions, and 400px layouts in
+  English and German. It needs a seeded development stack.
+- Browser CI runs `field-states.spec.ts` against Vite with a mocked API.
+  The `fixtures/field-states.tsx` fixture mounts real native and Mantine controls
+  to check keyboard focus, validation and disabled states, icon spacing,
+  multiline sizing and field dimensions while saving.
 - Locale parity: `npx vitest run tests/locale-parity.test.ts` — en/de/fr/it key-structure equality, no empty values, all leaves are strings, interpolation placeholders match
 - Dead i18n keys: `npx vitest run tests/dead-i18n-keys.test.ts` — every locale leaf is still referenced by source or tests
 - Retired scope copy: `npx vitest run tests/retired-scope-copy.test.ts` — prevents retired selection advice from returning.
