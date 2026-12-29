@@ -27,11 +27,11 @@ vi.mock('@tanstack/react-query', () => ({
             importLogsData = update(importLogsData)
         },
     }),
-    useQuery: () => ({ data: importLogsData, isLoading: false, isFetching: logsFetching, isError: !!logsError, error: logsError, refetch: refetchLogs }),
+    useQuery: () => ({ data: importLogsData, isLoading: false, isFetching: logsFetching, isPaused: logsPaused, isError: !!logsError, error: logsError, refetch: refetchLogs }),
     useMutation: (options: any) => {
         mutationOptions.push(options)
         return {
-            isPending: false,
+            isPending: options.networkMode === 'always' && bulkPending,
             mutate: (vars: unknown, opts?: any) => {
                 if (options.mutationFn?.name === 'detectCsvSettings') {
                     detectCalls.push({ vars })
@@ -50,11 +50,16 @@ let selectedZevId = 'zev-1'
 let importLogsData: any[] = []
 let logsError: unknown = null
 let logsFetching = false
+let logsPaused = false
+let bulkPending = false
 let scopeLoading = false
 // Exercise date selection without depending on the shared calendar's DOM.
 vi.mock('../src/components/CivilDateInput', () => ({
-    CivilDateInput: ({ value, onChange }: { value: string; onChange: (value: string) => void }) =>
-        createElement('input', { type: 'date', value, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(event.target.value) }),
+    CivilDateInput: ({ value, onChange, error }: { value: string; onChange: (value: string) => void; error?: string }) =>
+        createElement('div', null,
+            createElement('input', { type: 'date', value, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(event.target.value) }),
+            error,
+        ),
 }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: 1, role: 'admin' } }) }))
 
@@ -218,6 +223,8 @@ beforeEach(() => {
     importLogsData = []
     logsError = null
     logsFetching = false
+    logsPaused = false
+    bulkPending = false
     scopeLoading = false
     Object.defineProperty(window, 'matchMedia', {
         writable: true,
@@ -584,6 +591,21 @@ describe('ImportsPage wizard gating', () => {
         expect(buttons('pages.imports.loadPreview')[0].disabled).toBe(false)
     })
 
+    it('ignores a blank daily count for standard preview and upload, and restores it on return', () => {
+        goToStep2()
+        setInputValue(container.querySelector<HTMLInputElement>('input[type=number]')!, '')
+        selectRowFormat('standard')
+        expect(buttons('pages.imports.loadPreview')[0].disabled).toBe(false)
+        loadPreview()
+        expect(mutateCalls[0].vars.valuesCount).toBeUndefined()
+        succeedPreview(cleanPreview())
+        act(() => startButton().click())
+        expect(mutateCalls[1].vars.valuesCount).toBeUndefined()
+        selectRowFormat('daily_15min')
+        expect(container.textContent).toContain('pages.imports.wizard.valuesCountInvalid')
+        expect(buttons('pages.imports.loadPreview')[0].disabled).toBe(true)
+    })
+
     it('blocks preview on year-less timestamp formats like the backend', () => {
         goToStep2()
         const formatInput = container.querySelector('input[placeholder="%d.%m.%Y"]') as HTMLInputElement
@@ -687,6 +709,7 @@ describe('ImportsPage wizard gating', () => {
         importLogsData = [
             {
                 id: 'log-1',
+                batch_id: 'batch-1',
                 zev: 'zev-1',
                 created_at: '2026-03-10T09:00:00Z',
                 source: 'csv',
@@ -726,29 +749,119 @@ describe('ImportsPage wizard gating', () => {
             dateFrom: '2026-03-01',
             dateTo: '2026-03-31',
             zevId: 'zev-1',
+            reviewedImports: [{ id: 'log-1', batch_id: 'batch-1' }],
         })
     })
 
-    it('bulk delete copy covers all visible ZEVs without a selection', () => {
-        selectedZevId = ''
-        importLogsData = [
-            {
-                id: 'log-1',
-                zev: 'zev-9',
-                created_at: '2026-03-10T09:00:00Z',
-                source: 'csv',
-                filename: 'f.csv',
-                rows_total: 1,
-                rows_imported: 1,
-                rows_skipped: 0,
-            },
-        ]
+    it('requires review again after a background change or a server conflict', async () => {
+        twoLogs()
+        act(() => buttons('pages.imports.actions.deleteImports')[0].click())
+        selectRowFormat('all')
+        act(() => buttons('pages.imports.delete.reviewAction')[0].click())
+        expect(buttons('pages.imports.delete.confirmAction')).toHaveLength(1)
+        expect(container.querySelector('[role=dialog]')?.contains(document.activeElement)).toBe(true)
+        importLogsData = [importLogsData[0], logRow()]
         renderPage()
-        act(() => {
-            buttons('pages.imports.actions.deleteImports')[0].click()
-        })
-        expect(container.textContent).toContain('pages.imports.delete.bulkDescriptionAll')
-        expect(container.textContent ?? '').not.toMatch(/bulkDescription(?!All)/)
+        expect(buttons('pages.imports.delete.confirmAction')).toHaveLength(0)
+        expect(container.querySelector('[role=alert]')?.textContent).toContain('pages.imports.delete.selectionChanged')
+        const list = container.querySelector<HTMLDetailsElement>('[role=dialog] details')!
+        act(() => list.querySelector('summary')!.click())
+        await waitForCondition(() => !!list.textContent?.includes('delivery.xml'), 'the refreshed import list')
+        expect(list.textContent).not.toContain('beta.xml')
+        act(() => buttons('pages.imports.delete.reviewAction')[0].click())
+        act(() => buttons('pages.imports.delete.confirmAction')[0].click())
+        expect(mutateCalls[0].vars.reviewedImports).toEqual([
+            { id: 'log-1', batch_id: 'batch-1' }, { id: 'log-7', batch_id: 'batch-7' },
+        ])
+        const error = { isAxiosError: true, response: { status: 409, data: { code: 'import_selection_changed', detail: 'Review again.' } } }
+        act(() => mutationOptions[3].onError(error, mutateCalls[0].vars))
+        expect(refetchLogs).toHaveBeenCalledOnce()
+        expect(buttons('pages.imports.delete.confirmAction')).toHaveLength(0)
+        expect(container.querySelector('[role=alert]')?.textContent).toContain('pages.imports.delete.selectionChanged')
+        expect(mutateCalls).toHaveLength(1)
+    })
+
+    it('explains reversed dates and enables review after the range is fixed', () => {
+        twoLogs()
+        act(() => buttons('pages.imports.actions.deleteImports')[0].click())
+        const dates = container.querySelectorAll<HTMLInputElement>('input[type=date]')
+        setInputValue(dates[0], '2026-03-10')
+        setInputValue(dates[1], '2026-03-09')
+        expect(container.textContent).toContain('pages.imports.messages.deleteDateOrder')
+        expect(buttons('pages.imports.delete.reviewAction')[0].disabled).toBe(true)
+        setInputValue(dates[1], '2026-03-10')
+        expect(container.textContent).not.toContain('pages.imports.messages.deleteDateOrder')
+        expect(buttons('pages.imports.delete.reviewAction')[0].disabled).toBe(false)
+    })
+
+    it.each(['missing batch', 'duplicate log'])('refreshes a history with a %s before review', problem => {
+        twoLogs()
+        // Table filters do not narrow deletion, including duplicate pages outside the filter.
+        setInputValue(container.querySelector<HTMLInputElement>('input[type=search]')!, 'alpha')
+        importLogsData = problem === 'missing batch' ? [logRow({ batch_id: undefined })] : [logRow(), logRow()]
+        renderPage()
+        act(() => buttons('pages.imports.actions.deleteImports')[0].click())
+        selectRowFormat('all')
+        act(() => buttons('pages.imports.delete.reviewAction')[0].click())
+        expect(refetchLogs).toHaveBeenCalledOnce()
+        expect(container.querySelector('[role=alert]')?.textContent).toContain('pages.imports.delete.reviewRequired')
+        importLogsData = [logRow()]
+        renderPage()
+        act(() => buttons('pages.imports.delete.reviewAction')[0].click())
+        expect(buttons('pages.imports.delete.confirmAction')).toHaveLength(1)
+    })
+
+    it('hides bulk deletion until a community is selected', () => {
+        selectedZevId = ''
+        importLogsData = [logRow()]
+        renderPage()
+        expect(buttons('pages.imports.actions.deleteImports')).toHaveLength(0)
+    })
+
+    it('keeps the range and conflict visible if history fails to refresh and blocks another stale review', async () => {
+        twoLogs()
+        const variables = await startDeletion('bulk')
+        const error = { isAxiosError: true, response: { status: 409, data: { code: 'import_selection_changed', detail: 'Review again.' } } }
+        act(() => mutationOptions[3].onError(error, variables))
+        logsError = new Error('History unavailable')
+        renderPage()
+        const dialog = container.querySelector('[role=dialog]')!
+        expect(dialog.textContent).toContain('pages.imports.delete.selectionChanged')
+        expect(dialog.textContent).toContain('common.refreshError')
+        expect(Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type=date]'), el => el.value))
+            .toEqual(['2026-03-01', '2026-03-31'])
+        expect(buttons('pages.imports.delete.reviewAction')[0].disabled).toBe(true)
+        act(() => buttons('common.retry')[0].click())
+        expect(refetchLogs).toHaveBeenCalledTimes(2)
+        logsError = null
+        logsFetching = true
+        renderPage()
+        expect(buttons('pages.imports.delete.reviewAction')[0].disabled).toBe(true)
+        logsFetching = false
+        renderPage()
+        expect(buttons('pages.imports.delete.reviewAction')[0].disabled).toBe(false)
+        selectRowFormat('all')
+        expect(dialog.textContent).not.toContain('pages.imports.delete.selectionChanged')
+    })
+
+    it('blocks a paused review, keeps the submitted scope frozen, and recovers after a lost response', async () => {
+        twoLogs()
+        const variables = await startDeletion('bulk')
+        const mutation = mutationOptions[3]
+        expect(mutation).toMatchObject({ networkMode: 'always', retry: false })
+        bulkPending = true
+        importLogsData = [logRow()]
+        renderPage()
+        expect(buttons('common.processing')[0].disabled).toBe(true)
+        expect(buttons('pages.imports.wizard.back')[0].disabled).toBe(true)
+        expect(container.querySelector('[role=dialog] select')).toBeNull()
+        bulkPending = false
+        logsPaused = true
+        act(() => mutation.onError({ isAxiosError: true }, variables))
+        renderPage()
+        expect(container.textContent).toContain('apiErrors.requestFailed')
+        expect(buttons('pages.imports.delete.reviewAction')[0].disabled).toBe(true)
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['metering'] })
     })
 
     it('shows load-error details with a retry action', () => {
@@ -776,15 +889,13 @@ describe('ImportsPage wizard gating', () => {
         expect(container.textContent).toContain('pages.imports.delete.overwriteProtected')
     })
 
-    it('explains server rejection of single and bulk overwrite deletion', () => {
-        goToStep2()
-        loadPreview()
-        succeedPreview(cleanPreview())
-        act(() => startButton().click())
-        for (const mutation of [mutationOptions[2], mutationOptions[3]]) {
-            act(() => mutation.onError({ response: { data: { code: 'overwrite_import_protected' } } }, mutateCalls.at(-1)!.vars))
-            expect(pushToast).toHaveBeenLastCalledWith('pages.imports.delete.overwriteProtected', 'error')
-        }
+    it.each(['single', 'bulk'])('explains server rejection of %s overwrite deletion', async mode => {
+        twoLogs()
+        const variables = await startDeletion(mode)
+        const mutation = mutationOptions[mode === 'single' ? 2 : 3]
+        act(() => mutation.onError({ response: { data: { code: 'overwrite_import_protected' } } }, variables))
+        if (mode === 'single') expect(pushToast).toHaveBeenLastCalledWith('pages.imports.delete.overwriteProtected', 'error')
+        else expect(container.querySelector('[role=alert]')?.textContent).toContain('pages.imports.delete.overwriteProtected')
     })
 
     it('omits the source filter when every file has the same format', () => {
@@ -994,6 +1105,7 @@ function twoLogs() {
     importLogsData = [
         {
             id: 'log-1',
+            batch_id: 'batch-1',
             zev: 'zev-1',
             created_at: '2026-03-10T09:00:00Z',
             source: 'csv',
@@ -1004,6 +1116,7 @@ function twoLogs() {
         },
         {
             id: 'log-2',
+            batch_id: 'batch-2',
             zev: 'zev-1',
             created_at: '2026-03-11T09:00:00Z',
             source: 'sdatch',
@@ -1714,6 +1827,7 @@ describe('import deletion completion ownership', () => {
         act(() => mutation.onSuccess({ deleted_logs: 1, deleted_readings: 10 }, variables))
         expect(container.textContent).toContain('B-alpha.csv')
         expect(container.textContent).toContain('pages.imports.delete.modeLabel')
+        expect(container.textContent).not.toContain('pages.imports.delete.selectionChanged')
         expect(container.querySelector<HTMLInputElement>('input[type=date]')!.value).toBe('2026-03-05')
         expect(pushToast).not.toHaveBeenCalled()
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['metering'] })

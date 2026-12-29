@@ -8,16 +8,17 @@ from django.db import connection, transaction
 from django.db.models import Case, Count, DateTimeField, Exists, F, Func, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.functions import TruncDate, TruncDay, TruncHour, TruncMonth
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import mixins, viewsets, status
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.response import Response
 from accounts.permissions import HasZevAccess
 from accounts.throttling import ApiKeyRateThrottle, ImportThrottle
+from config.api_errors import ApiErrorSerializer
 from config.query_params import parse_optional_date, parse_optional_uuid
 from zev.models import Zev, Participant, MeteringPoint, MeteringPointAssignment
 from notifications import producers as notification_producers
@@ -39,6 +40,7 @@ from zev import access
 from zev.scoping import ZevScopedQuerySetMixin, assert_zev_not_disabled
 from zev.locks import lock_billing_inputs, lock_zev_key_share
 from .serializers import (
+    BulkDeleteImportsSerializer,
     ImportLogListSerializer,
     ImportLogSerializer,
     MeterReadingSerializer,
@@ -617,6 +619,14 @@ class QuarantinedReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelVi
         return qs.order_by("metering_point_id", "timestamp", "direction", "id")
 
 
+class ImportSelectionChanged(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = {
+        "code": "import_selection_changed",
+        "detail": "The selected imports changed. Nothing was deleted. Refresh the history and review again.",
+    }
+
+
 class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
     serializer_class = ImportLogSerializer
     permission_classes = [IsAuthenticated, HasZevAccess]
@@ -639,7 +649,7 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
             Q(zev_id__in=access.managed_zev_ids(user)) | Q(imported_by=user, zev__isnull=True)
         ).distinct()
 
-    def _delete_import_logs(self, queryset):
+    def _delete_import_logs(self, filters, *, reviewed=None):
         """Delete the selected logs and their billable and held readings.
 
         Returns ``(result, by_zev)``: ``result`` is the response payload and
@@ -651,7 +661,10 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
         """
         with transaction.atomic():
             # Freeze the visible selection, then lock parents before logs as restore does.
+            queryset = self.get_queryset().filter(**filters)
             selected = list(queryset.select_related(None).only("batch_id", "zev", "imported_by"))
+            if reviewed is not None and {log.pk: log.batch_id for log in selected} != reviewed:
+                raise ImportSelectionChanged
             _, affected_zev_ids = deletion_scope(selected)
             user = self.request.user
 
@@ -672,6 +685,8 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
                 .only("batch_id", "zev", "imported_by", "rows_overwritten", "result_counts")
                 .order_by("pk").select_for_update()
             )
+            if reviewed is not None and {log.pk: log.batch_id for log in logs} != reviewed:
+                raise ImportSelectionChanged
             codes = {protection_code(log) for log in logs}
             if OVERWRITE_PROTECTED in codes:
                 raise ValidationError({
@@ -694,6 +709,11 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
             zevs = Zev.objects.in_bulk(ordered_zev_ids)
             for zev in zevs.values():
                 assert_zev_not_disabled(user, zev)
+            if reviewed is not None:
+                # Imports or grants may have changed during a lock wait.
+                current = self.get_queryset().filter(**filters).order_by().values_list("pk", "batch_id")
+                if dict(current) != reviewed:
+                    raise ImportSelectionChanged
             by_zev = {}
 
             def counts_for(zev):
@@ -732,7 +752,7 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
     @transaction.atomic
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
-        result, by_zev = self._delete_import_logs(self.get_queryset().filter(pk=instance.pk))
+        result, by_zev = self._delete_import_logs({"pk": instance.pk})
         for zev, counts in by_zev.items():
             record_audit_event(
                 request=request,
@@ -746,44 +766,58 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
             )
         return Response(result, status=status.HTTP_200_OK)
 
+    @extend_schema(request=BulkDeleteImportsSerializer, responses={
+        200: OpenApiTypes.OBJECT,
+        400: OpenApiResponse(OpenApiTypes.OBJECT, description="Invalid review or filters, disabled ZEV or protected import."),
+        409: ApiErrorSerializer,
+    })
     @action(detail=False, methods=["post"], url_path="bulk-delete")
     @transaction.atomic
     def bulk_delete(self, request):
-        """Delete import logs (and their readings) by creation date.
+        """Delete exactly the reviewed imports and their readings.
 
-        Period bounds are Swiss civil days, matching the visible history.
-        Deletion and its audit events commit together.
+        Use reviewed_all or reviewed_period. Period bounds are inclusive Swiss civil days.
+        Never fall back to a legacy mode if a server rejects the request.
         """
-        mode = request.data.get("mode", "all")
-        queryset = self.get_queryset()
-
-        zev_id = _validated_uuid(request.data.get("zev_id"), "zev_id")
+        serializer = BulkDeleteImportsSerializer(data=request.data)
+        if not serializer.is_valid():
+            if not isinstance(request.data, dict) or "reviewed_imports" in serializer.errors:
+                return Response({
+                    "code": "import_review_required",
+                    "detail": "Provide the reviewed import IDs and batch IDs. Refresh the history and review again.",
+                }, status=status.HTTP_400_BAD_REQUEST)
+            if "mode" in serializer.errors:
+                return Response({"error": "Unsupported deletion mode."}, status=status.HTTP_400_BAD_REQUEST)
+            raise ValidationError(serializer.errors)
+        data = serializer.validated_data
+        mode = data["mode"].removeprefix("reviewed_")
+        filters = {}
+        zev_id = data.get("zev_id")
         if zev_id:
-            queryset = queryset.filter(zev_id=zev_id)
+            filters["zev_id"] = zev_id
 
         if mode == "period":
-            date_from = parse_optional_date(request.data.get("date_from"), "date_from")
-            date_to = parse_optional_date(request.data.get("date_to"), "date_to")
+            date_from = data.get("date_from")
+            date_to = data.get("date_to")
             if not date_from or not date_to:
                 return Response({"error": "date_from and date_to are required for period deletion."}, status=status.HTTP_400_BAD_REQUEST)
             if date_to < date_from:
                 return Response({"error": "date_to must be on or after date_from."}, status=status.HTTP_400_BAD_REQUEST)
-            if date_to == date_type.max:
-                return Response({"error": "date_to must be before 9999-12-31."}, status=status.HTTP_400_BAD_REQUEST)
             # Civil days, matching the frontend visible-count computation.
-            start, end = period_window(date_from, date_to)
-            queryset = queryset.filter(created_at__gte=start, created_at__lt=end)
-        elif mode != "all":
-            return Response({"error": "Unsupported deletion mode."}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                start, end = period_window(date_from, date_to)
+            except OverflowError:
+                return Response({"error": "The period is outside the supported date range."}, status=status.HTTP_400_BAD_REQUEST)
+            filters.update(created_at__gte=start, created_at__lt=end)
 
-        result, by_zev = self._delete_import_logs(queryset)
+        result, by_zev = self._delete_import_logs(filters, reviewed=data["reviewed_imports"])
         result["mode"] = mode
         result["timezone"] = str(business_tz())
         request_metadata = {
             "mode": mode,
-            "zev_id": zev_id,
-            "date_from": str(request.data.get("date_from") or ""),
-            "date_to": str(request.data.get("date_to") or ""),
+            "zev_id": str(zev_id) if zev_id else None,
+            "date_from": date_from.isoformat() if mode == "period" else "",
+            "date_to": date_to.isoformat() if mode == "period" else "",
             "timezone": str(business_tz()),
         }
         # Audit each affected ZEV separately. Logs belong to their original ZEV,

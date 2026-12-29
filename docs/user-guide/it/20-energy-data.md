@@ -218,8 +218,10 @@ timestamp,consumption_kwh,production_kwh,import_kwh,export_kwh
 2026-07-01T10:00:00+02:00,0.42,1.31,0.05,0.94
 ```
 
-Può separare le colonne con il punto e virgola e usare la virgola decimale, come nei file
-esportati da Excel in Svizzera. Scelga prima **Verifica il file** per individuare gli errori riga
+Assegni un nome univoco a ogni colonna e inserisca tutti e cinque i valori in ogni riga.
+Se usa la virgola decimale, separi le colonne con il punto e virgola oppure racchiuda il valore
+tra virgolette (`"0,25"`) in un file separato da virgole.
+Scelga prima **Verifica il file** per individuare gli errori riga
 per riga senza importare i dati. Con **Importa** openZEV salva i dati solo se **tutte le righe**
 sono valide.
 

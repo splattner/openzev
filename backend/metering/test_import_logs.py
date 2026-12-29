@@ -22,8 +22,7 @@ from invoices.models import Invoice, InvoiceReadingImpact, InvoiceStatus
 from metering.importers import csv_importer
 from metering.deletion import collect_deleted_slots
 from metering.models import ImportLog, ImportSource, MeterReading, QuarantinedReading, ReadingDirection, ReadingResolution
-from metering.testing import upload_csv
-from metering.testing import confirmed_import
+from metering.testing import BULK_DELETE_URL, bulk_delete_imports, confirmed_import, reviewed_imports, upload_csv
 from metering.importers.csv_importer import ImportFileError, _upsert_reading
 from testing.postgres import blocked_call
 from testing.sdat import build_block, build_e66, quarter_block
@@ -223,7 +222,7 @@ class ImportLogDeletionTests(TestCase):
         ImportLog.objects.filter(pk=overwritten.pk).update(created_at=original.created_at)
         for payload in ({"mode": "all"}, {"mode": "period", "date_from": "2026-02-10", "date_to": "2026-02-10"}):
             with self.subTest(payload=payload):
-                response = self.client.post("/api/v1/metering/import-logs/bulk-delete/", payload, format="json")
+                response = bulk_delete_imports(self.client, original, overwritten, **payload)
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.data["code"], "overwrite_import_protected")
                 self.assertEqual(ImportLog.objects.count(), 2)
@@ -299,13 +298,61 @@ class ImportLogDeletionTests(TestCase):
                 self.assertEqual(response.status_code, 400)
 
     def test_bulk_delete_rejects_impossible_and_unbounded_dates(self):
-        for value in ("2026-02-30", "9999-12-31", 123):
-            with self.subTest(value=value):
-                response = self.client.post(
-                    "/api/v1/metering/import-logs/bulk-delete/",
-                    {"mode": "period", "date_from": "2026-01-01", "date_to": value}, format="json",
-                )
+        for start, end in (("2026-01-01", "2026-02-30"), ("2026-01-01", "9999-12-31"),
+                           ("0001-01-01", "2026-01-01"), ("2026-01-01", 123), (None, "2026-01-01")):
+            with self.subTest(start=start, end=end):
+                response = bulk_delete_imports(self.client, mode="period", date_from=start, date_to=end)
                 self.assertEqual(response.status_code, 400)
+
+    def test_bulk_delete_requires_explicit_distinct_reviewed_imports(self):
+        log = self._create_correction_log()
+        review = reviewed_imports(log)
+        for payload in ([], {}, {"reviewed_imports": None}, {"reviewed_imports": [{"id": str(log.pk)}]},
+                        {"reviewed_imports": review * 2}, {"reviewed_imports": [dict(review[0], id=1)]},
+                        {"reviewed_imports": [dict(review[0], batch_id=True)]}):
+            with self.subTest(payload=payload):
+                if isinstance(payload, dict):
+                    payload["mode"] = "reviewed_all"
+                response = self.client.post(BULK_DELETE_URL, payload, format="json")
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data["code"], "import_review_required")
+        for mode in (None, "all", "period"):
+            with self.subTest(mode=mode):
+                payload = {"mode": mode, "reviewed_imports": review}
+                response = self.client.post(BULK_DELETE_URL, payload, format="json")
+                self.assertEqual(response.status_code, 400)
+        self.assertTrue(ImportLog.objects.filter(pk=log.pk).exists())
+        self.assertTrue(MeterReading.objects.filter(import_batch=log.batch_id).exists())
+        self.assertFalse(AuditEvent.objects.filter(action_type="import_log.bulk_delete").exists())
+
+    def test_bulk_delete_all_ignores_unused_dates_and_accepts_empty_optional_scope(self):
+        for zev_id in ("", None):
+            with self.subTest(zev_id=zev_id):
+                result = bulk_delete_imports(self.client, zev_id=zev_id, date_from="", date_to="unused")
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.data["mode"], "all")
+        for event in AuditEvent.objects.filter(action_type="import_log.bulk_delete"):
+            self.assertEqual(event.metadata_json["date_from"], "")
+            self.assertEqual(event.metadata_json["date_to"], "")
+
+    def test_bulk_delete_rejects_an_arrival_or_replacement_even_with_the_same_count(self):
+        log = self._create_correction_log()
+        new = self._create_import_log_with_reading(
+            zev=self.zev, metering_point=self.metering_point,
+            created_at=datetime(2026, 2, 11, tzinfo=timezone.utc),
+        )
+        payload = {"mode": "period", "zev_id": str(self.zev.pk), "date_from": "2026-02-10", "date_to": "2026-02-11"}
+        for reviewed in ([], reviewed_imports(log), reviewed_imports(log, new) + reviewed_imports(ImportLog()),
+                         reviewed_imports(log, ImportLog()), reviewed_imports(log, ImportLog(id=new.pk))):
+            with self.subTest(reviewed=reviewed):
+                response = bulk_delete_imports(self.client, reviewed_imports=reviewed, **payload)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.data["code"], "import_selection_changed")
+                self.assertEqual(ImportLog.objects.count(), 2)
+                self.assertEqual(MeterReading.objects.count(), 2)
+        self.assertFalse(AuditEvent.objects.filter(action_type="import_log.bulk_delete").exists())
+        response = bulk_delete_imports(self.client, new, log, **payload)
+        self.assertEqual(response.data["deleted_logs"], 2)
 
     def test_bulk_delete_period_only_removes_logs_in_selected_created_at_range(self):
         log_in_range = self._create_import_log_with_reading(
@@ -319,15 +366,7 @@ class ImportLogDeletionTests(TestCase):
             created_at=datetime(2026, 4, 2, 9, 0, tzinfo=timezone.utc),
         )
 
-        resp = self.client.post(
-            "/api/v1/metering/import-logs/bulk-delete/",
-            {
-                "mode": "period",
-                "date_from": "2026-03-01",
-                "date_to": "2026-03-31",
-            },
-            format="json",
-        )
+        resp = bulk_delete_imports(self.client, log_in_range, mode="period", date_from="2026-03-01", date_to="2026-03-31")
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["deleted_logs"], 1)
@@ -359,11 +398,7 @@ class ImportLogDeletionTests(TestCase):
             imported_by=self.other_owner,
         )
 
-        resp = self.client.post(
-            "/api/v1/metering/import-logs/bulk-delete/",
-            {"mode": "all"},
-            format="json",
-        )
+        resp = bulk_delete_imports(self.client, own_log, second_log)
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["deleted_logs"], 2)
@@ -383,14 +418,7 @@ class ImportLogDeletionTests(TestCase):
             created_at=datetime(2026, 5, 2, 10, 0, tzinfo=timezone.utc),
         )
 
-        resp = self.client.post(
-            "/api/v1/metering/import-logs/bulk-delete/",
-            {
-                "mode": "all",
-                "zev_id": str(self.zev.id),
-            },
-            format="json",
-        )
+        resp = bulk_delete_imports(self.client, own_log, zev_id=str(self.zev.id))
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["deleted_logs"], 1)
@@ -434,7 +462,7 @@ class ImportLogDeletionTests(TestCase):
             created_at=datetime(2026, 5, 3, 10, 0, tzinfo=timezone.utc),
         )
 
-        resp = self.client.post("/api/v1/metering/import-logs/bulk-delete/", {"mode": "all"}, format="json")
+        resp = bulk_delete_imports(self.client, *ImportLog.objects.all())
 
         self.assertEqual(resp.data["deleted_logs"], 3)
         self.assertEqual(resp.data["deleted_readings"], 3)
@@ -445,12 +473,13 @@ class ImportLogDeletionTests(TestCase):
         self.assertEqual(events[second_zev.id].metadata_json["deleted_readings"], 2)
 
     def test_bulk_delete_audit_event_hidden_from_other_zev_owner(self):
-        self._create_import_log_with_reading(
+        log = self._create_import_log_with_reading(
             zev=self.zev,
             metering_point=self.metering_point,
             created_at=datetime(2026, 5, 1, 10, 0, tzinfo=timezone.utc),
         )
-        self.client.post("/api/v1/metering/import-logs/bulk-delete/", {"mode": "all"}, format="json")
+        response = bulk_delete_imports(self.client, log)
+        self.assertEqual(response.data["deleted_logs"], 1)
 
         other_client = APIClient()
         auth(other_client, self.other_owner)
@@ -465,46 +494,31 @@ class ImportLogDeletionTests(TestCase):
             created_at=datetime(2026, 5, 1, 10, 0, tzinfo=timezone.utc),
         )
 
-        self.client.post(
-            "/api/v1/metering/import-logs/bulk-delete/",
-            {"mode": "all", "zev_id": str(self.other_zev.id)},
-            format="json",
-        )
+        bulk_delete_imports(self.client, zev_id=str(self.other_zev.id))
 
         event = AuditEvent.objects.get(action_type="import_log.bulk_delete")
         self.assertIsNone(event.zev_id)
         self.assertEqual(event.metadata_json["deleted_logs"], 0)
 
     def test_bulk_delete_rejects_malformed_zev_id(self):
-        resp = self.client.post(
-            "/api/v1/metering/import-logs/bulk-delete/",
-            {"mode": "all", "zev_id": "not-a-uuid"},
-            format="json",
-        )
+        for zev_id in ("not-a-uuid", 1):
+            with self.subTest(zev_id=zev_id):
+                resp = bulk_delete_imports(self.client, zev_id=zev_id)
+                self.assertEqual(resp.status_code, 400)
 
-        self.assertEqual(resp.status_code, 400)
-
-    def test_bulk_delete_period_uses_utc_boundaries(self):
+    def test_bulk_delete_period_uses_swiss_boundaries(self):
         log_before = self._create_import_log_with_reading(
             zev=self.zev,
             metering_point=self.metering_point,
-            created_at=datetime(2026, 3, 1, 23, 30, tzinfo=timezone.utc),
+            created_at=datetime(2026, 2, 28, 23, 30, tzinfo=timezone.utc),
         )
         log_after = self._create_import_log_with_reading(
             zev=self.zev,
             metering_point=self.metering_point,
-            created_at=datetime(2026, 4, 1, 0, 0, tzinfo=timezone.utc),
+            created_at=datetime(2026, 3, 31, 22, 0, tzinfo=timezone.utc),
         )
 
-        resp = self.client.post(
-            "/api/v1/metering/import-logs/bulk-delete/",
-            {
-                "mode": "period",
-                "date_from": "2026-03-01",
-                "date_to": "2026-03-31",
-            },
-            format="json",
-        )
+        resp = bulk_delete_imports(self.client, log_before, mode="period", date_from="2026-03-01", date_to="2026-03-31")
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["deleted_logs"], 1)
@@ -512,15 +526,7 @@ class ImportLogDeletionTests(TestCase):
         self.assertTrue(ImportLog.objects.filter(pk=log_after.id).exists())
 
     def test_bulk_delete_rejects_invalid_period_payload(self):
-        resp = self.client.post(
-            "/api/v1/metering/import-logs/bulk-delete/",
-            {
-                "mode": "period",
-                "date_from": "2026-06-10",
-                "date_to": "2026-06-01",
-            },
-            format="json",
-        )
+        resp = bulk_delete_imports(self.client, mode="period", date_from="2026-06-10", date_to="2026-06-01")
 
         self.assertEqual(resp.status_code, 400)
 
@@ -613,6 +619,27 @@ class ImportLogCommitVisibilityTests(TransactionTestCase):
             return client.delete(f"/api/v1/metering/import-logs/{log.pk}/")
 
         return blocked_call(pool, delete, "FOR KEY SHARE")
+
+    @skipUnless(connection.vendor == "postgresql", "requires cross-connection transaction locks")
+    def test_bulk_delete_detects_an_import_committed_during_the_billing_lock_wait(self):
+        from zev.locks import lock_billing_inputs
+
+        log = self._log_with_reading()
+
+        def delete():
+            client = APIClient()
+            client.force_authenticate(user=self.owner)
+            return bulk_delete_imports(client, log)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                lock_billing_inputs(self.zev.pk)
+                pending = blocked_call(pool, delete, "pg_advisory_xact_lock")
+                new = ImportLog.objects.create(zev=self.zev, source=ImportSource.CSV)
+            response = pending.result(timeout=15)
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(set(ImportLog.objects.values_list("pk", flat=True)), {log.pk, new.pk})
+        self.assertTrue(MeterReading.objects.filter(import_batch=log.batch_id).exists())
 
     @skipUnless(connection.vendor == "postgresql", "requires cross-connection row locks")
     def test_deletion_waits_for_live_restore_before_locking_import_logs(self):
@@ -891,7 +918,7 @@ class SdatHeldDeletionTests(TestCase):
         for bulk in (False, True):
             with self.subTest(bulk=bulk):
                 response = (
-                    self.client.post("/api/v1/metering/import-logs/bulk-delete/", {"mode": "all"}, format="json")
+                    bulk_delete_imports(self.client, log)
                     if bulk else self.client.delete(f"/api/v1/metering/import-logs/{log.id}/")
                 )
                 self.assertEqual(response.status_code, 400)
@@ -911,7 +938,7 @@ class SdatHeldDeletionTests(TestCase):
             with self.subTest(bulk=bulk), patch("metering.views.record_audit_event", side_effect=RuntimeError("audit failed")):
                 with self.assertRaisesRegex(RuntimeError, "audit failed"):
                     if bulk:
-                        self.client.post("/api/v1/metering/import-logs/bulk-delete/", {"mode": "all"}, format="json")
+                        bulk_delete_imports(self.client, log)
                     else:
                         self.client.delete(f"/api/v1/metering/import-logs/{log.id}/")
                 self.assertTrue(ImportLog.objects.filter(pk=log.pk).exists())
@@ -956,7 +983,7 @@ class SdatHeldDeletionTests(TestCase):
         protected = self._sdat_log(filename="replacer.xml", quarantine_overwritten=1)
         self._add_rows(protected.batch_id, held=1, day=12)
 
-        resp = self.client.post("/api/v1/metering/import-logs/bulk-delete/", {"mode": "all"}, format="json")
+        resp = bulk_delete_imports(self.client, additive, protected)
 
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.data["code"], "quarantine_replace_protected")
@@ -1061,7 +1088,7 @@ class SdatHeldDeletionTests(TestCase):
     def test_bulk_audit_marks_evidence_limited_by_audit_redaction(self):
         log = self._sdat_log()
         self._add_rows(log.batch_id, held=21)
-        response = self.client.post("/api/v1/metering/import-logs/bulk-delete/", {"mode": "all"}, format="json")
+        response = bulk_delete_imports(self.client, log)
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data["deleted_slots_truncated"])
         event = AuditEvent.objects.get(action_type="import_log.bulk_delete")

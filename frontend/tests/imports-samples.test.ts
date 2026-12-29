@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { MAX_UPLOAD_BYTES, csvConfigFor, isValidDelimiter, isValidTimestampFormat, normalizeDelimiter, previewStampsEqual } from '../src/features/imports/importUtils'
+import { MAX_UPLOAD_BYTES, csvConfigFor, isValidDelimiter, isValidTimestampFormat, normalizeDelimiter, previewStampsEqual, type PreviewStamp } from '../src/features/imports/importUtils'
 
 const SAMPLES = resolve(__dirname, '..', 'public', 'samples')
 
@@ -75,40 +75,36 @@ describe('import sample files', () => {
         expect(standard.columnMap.energy_start).not.toBe(daily.columnMap.energy_start)
     })
 
+    const dailyStamp: PreviewStamp = {
+        files: [{ name: 'a.csv', size: 10, lastModified: 1 }],
+        source: 'csv',
+        zevId: 'z1',
+        hasHeader: true,
+        delimiter: ',',
+        formatProfile: 'daily_15min',
+        timestampFormat: '%d.%m.%Y',
+        timestampTimezone: 'Europe/Zurich',
+        timestampPosition: 'start',
+        intervalMinutes: '15',
+        valuesCount: '96',
+        overwriteExisting: false,
+        columnMap: csvConfigFor(true, 'daily_15min').columnMap,
+    }
+
     it('preview stamp ignores numeric string padding ("096" vs "96")', () => {
-        const base = {
-            files: [{ name: 'a.csv', size: 10, lastModified: 1 }],
-            source: 'csv',
-            zevId: 'z1',
-            hasHeader: true,
-            delimiter: ',',
-            formatProfile: 'daily_15min',
-            timestampFormat: '%d.%m.%Y',
-            intervalMinutes: '15',
-            valuesCount: '96',
-            overwriteExisting: false,
-            columnMap: csvConfigFor(true, 'daily_15min').columnMap,
-        }
-        expect(previewStampsEqual({ ...base }, { ...base, valuesCount: '096' })).toBe(true)
-        expect(previewStampsEqual({ ...base }, { ...base, valuesCount: '97' })).toBe(false)
+        expect(previewStampsEqual(dailyStamp, { ...dailyStamp, valuesCount: '096' })).toBe(true)
+        expect(previewStampsEqual(dailyStamp, { ...dailyStamp, valuesCount: '97' })).toBe(false)
     })
 
     it('preview stamp invalidates on non-numeric config ("96foo" vs "96")', () => {
-        const base = {
-            files: [{ name: 'a.csv', size: 10, lastModified: 1 }],
-            source: 'csv',
-            zevId: 'z1',
-            hasHeader: true,
-            delimiter: ',',
-            formatProfile: 'daily_15min',
-            timestampFormat: '%d.%m.%Y',
-            intervalMinutes: '15',
-            valuesCount: '96',
-            overwriteExisting: false,
-            columnMap: csvConfigFor(true, 'daily_15min').columnMap,
-        }
-        expect(previewStampsEqual({ ...base }, { ...base, valuesCount: '96foo' })).toBe(false)
-        expect(previewStampsEqual({ ...base }, { ...base, intervalMinutes: '' })).toBe(false)
+        expect(previewStampsEqual(dailyStamp, { ...dailyStamp, valuesCount: '96foo' })).toBe(false)
+        expect(previewStampsEqual(dailyStamp, { ...dailyStamp, intervalMinutes: '' })).toBe(false)
+    })
+
+    it('standard preview only compares settings that apply to the profile', () => {
+        const standard = { ...dailyStamp, formatProfile: 'standard', columnMap: csvConfigFor(true, 'standard').columnMap }
+        expect(previewStampsEqual(standard, { ...standard, valuesCount: '' })).toBe(true)
+        expect(previewStampsEqual(standard, { ...standard, timestampPosition: 'end' })).toBe(false)
     })
 
     it('requires a weekday and matching year in week-based timestamp formats', () => {
@@ -142,21 +138,8 @@ describe('import sample files', () => {
     })
 
     it('preview stamp treats tab escape and literal tab as equal', () => {
-        const base = {
-            files: [{ name: 'a.csv', size: 10, lastModified: 1 }],
-            source: 'csv',
-            zevId: 'z1',
-            hasHeader: true,
-            delimiter: ',',
-            formatProfile: 'daily_15min',
-            timestampFormat: '%d.%m.%Y',
-            intervalMinutes: '15',
-            valuesCount: '96',
-            overwriteExisting: false,
-            columnMap: csvConfigFor(true, 'daily_15min').columnMap,
-        }
-        expect(previewStampsEqual({ ...base }, { ...base, delimiter: '\\t' })).toBe(false)
-        expect(previewStampsEqual({ ...base, delimiter: '\\t' }, { ...base, delimiter: '\t' })).toBe(true)
+        expect(previewStampsEqual(dailyStamp, { ...dailyStamp, delimiter: '\\t' })).toBe(false)
+        expect(previewStampsEqual({ ...dailyStamp, delimiter: '\\t' }, { ...dailyStamp, delimiter: '\t' })).toBe(true)
     })
 
     it('frontend upload cap mirrors the backend 50MB limit', () => {

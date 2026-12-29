@@ -196,8 +196,10 @@ timestamp,consumption_kwh,production_kwh,import_kwh,export_kwh
 2026-07-01T10:00:00+02:00,0.42,1.31,0.05,0.94
 ```
 
-Semicolons and decimal commas (as in a Swiss Excel export) are accepted. Choose
-**Check file** first: it reports the problems row by row and imports nothing.
+Give each column a unique name and include all five values in each row.
+For decimal commas, separate columns with semicolons or quote the value
+(`"0,25"`) in a comma-separated file. Choose **Check file** first to see
+which lines need correction without importing anything.
 **Import** stores the file only if **every** row is valid.
 
 ## Send live power (push)

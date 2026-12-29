@@ -25,15 +25,17 @@ describe('metering api module', () => {
   })
 
   it('maps bulk delete payload fields to backend shape', async () => {
+    const reviewedImports = [{ id: 'log-1', batch_id: 'batch-1' }]
     apiMock.onPost('/metering/import-logs/bulk-delete/').reply((config) => {
       const payload = JSON.parse(config.data as string)
       expect(payload).toEqual({
-        mode: 'period',
+        mode: 'reviewed_period',
         date_from: '2026-01-01',
         date_to: '2026-01-31',
         zev_id: 'zev-1',
+        reviewed_imports: reviewedImports,
       })
-      return [200, { deleted_logs: 4, deleted_readings: 120 }]
+      return [200, { deleted_logs: 1, deleted_readings: 120 }]
     })
 
     const result = await bulkDeleteImportLogs({
@@ -41,9 +43,24 @@ describe('metering api module', () => {
       dateFrom: '2026-01-01',
       dateTo: '2026-01-31',
       zevId: 'zev-1',
+      reviewedImports,
     })
 
-    expect(result).toEqual({ deleted_logs: 4, deleted_readings: 120 })
+    expect(result).toEqual({ deleted_logs: 1, deleted_readings: 120 })
+  })
+
+  it.each(['period', 'all'] as const)('never falls back to an unreviewed %s deletion on an older server', async mode => {
+    apiMock.onPost('/metering/import-logs/bulk-delete/').reply(config => {
+      expect(config.timeout).toBe(60_000)
+      expect(config.skipAuthReplay).toBe(true)
+      const payload = JSON.parse(config.data)
+      expect(payload.mode).toBe(`reviewed_${mode}`)
+      return [400, { error: 'Unsupported deletion mode.' }]
+    })
+    await expect(bulkDeleteImportLogs({
+      mode, dateFrom: '2026-01-01', dateTo: '2026-01-31', reviewedImports: [{ id: 'a', batch_id: 'b' }],
+    })).rejects.toMatchObject({ response: { status: 400 } })
+    expect(apiMock.history.post).toHaveLength(1)
   })
 
   it('builds quality-status query string with optional filters', async () => {
@@ -130,7 +147,8 @@ describe('metering api module', () => {
       expect(formData.get('zev_id')).toBe('zev-1')
       expect(formData.get('col_meter_id')).toBe('meter')
       expect(formData.get('col_timestamp')).toBe('time')
-      expect(formData.get('col_energy_kwh')).toBe('value')
+      expect(formData.has('col_energy_kwh')).toBe(false)
+      expect(formData.get('col_energy_start')).toBe('first')
       expect(formData.get('delimiter')).toBe(';')
       expect(formData.get('has_header')).toBe('true')
       expect(formData.get('format_profile')).toBe('daily_15min')
@@ -149,6 +167,7 @@ describe('metering api module', () => {
         meter_id: 'meter',
         timestamp: 'time',
         energy_kwh: 'value',
+        energy_start: 'first',
       },
       delimiter: ';',
       hasHeader: true,
@@ -167,10 +186,14 @@ describe('metering api module', () => {
       expect(data.get('format_profile')).toBe('standard')
       expect(data.get('standard_interval_minutes')).toBe(intervalMinutes ? String(intervalMinutes) : null)
       expect(data.has('interval_minutes')).toBe(false)
+      expect(data.has('values_count')).toBe(false)
+      expect(data.has('col_energy_start')).toBe(false)
+      expect(data.get('col_energy_kwh')).toBe('value')
       return [200, {}]
     })
     const settings = {
       file: new File(['x'], 'readings.csv'), zevId: 'zev-1', intervalMinutes,
+      valuesCount: 96, columnMap: { energy_kwh: 'value', energy_start: 'first' },
     }
     await previewCsvImport(settings)
     await uploadMeteringFile({ ...settings, source: 'csv' })

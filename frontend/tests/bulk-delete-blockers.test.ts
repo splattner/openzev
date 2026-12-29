@@ -39,6 +39,11 @@ function renderModal(overrides: Partial<React.ComponentProps<typeof BulkDeleteMo
         dateTo: '2026-02-28',
         armed: false,
         visibleCount: 3,
+        matchingLogs: [],
+        refreshing: false,
+        refreshFailed: false,
+        onRetry: vi.fn(),
+        error: null,
         protectedCount: 0,
         protectedExamples: [] as string[],
         pending: false,
@@ -76,6 +81,13 @@ describe('BulkDeleteModal protected blockers', () => {
         expect(container.textContent).toContain('a.csv — 2026-02-10')
         expect(container.textContent).toContain('pages.imports.delete.blockedMore')
         expect(findButton('pages.imports.delete.reviewAction').disabled).toBe(true)
+    })
+
+    it('blocks confirmation during a history refresh and keeps the review label stable', () => {
+        renderModal({ refreshing: true })
+        expect(findButton('pages.imports.delete.reviewAction').disabled).toBe(true)
+        renderModal({ refreshing: true, armed: true })
+        expect(findButton('pages.imports.delete.confirmAction').disabled).toBe(true)
     })
 
     it('disables the armed confirmation while blockers are included', () => {

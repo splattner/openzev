@@ -104,6 +104,16 @@ Billing endpoints document their codes where they are defined:
 (409). `PLAIN_CODES` and `VALUE_CODES` in `errors.ts` map them to translations. If a named value is missing, the client
 shows `detail`.
 
+[Bulk import deletion](2026-03-metering-import-and-quality.md#57-import-logs)
+returns 400 `import_review_required` for a missing or malformed review and
+409 `import_selection_changed` for a stale selection. Both require another review.
+
+[Supplementary CSV](2026-10-supplementary-energy-data.md#5-api-contracts)
+returns 400 `supplementary_csv_header`, `supplementary_csv_width` or
+`supplementary_csv_syntax`. Parameters are strings. `line` identifies the
+one-based starting line. Missing headers include comma-separated field names
+in `columns`. Width errors include `expected` and `actual` field counts.
+
 A readable, otherwise valid `POST /api/v1/metering/import/csv/` without a
 confirmation returns 400 `unit_confirmation`. A stale or invalid confirmation
 or a late collision returns 409 with the same code. The wizard prompts for a
@@ -162,6 +172,6 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `config/test_api_errors.py` (8 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate` and `test_openapi_documents_coded_auth_errors` check the exception boundary and schema. |
 | `invoices/test_batch_actions.py` · `TestInvoiceSendEmailAction` | `test_send_email_waits_while_an_attempt_is_at_the_mail_server` checks the 409 code of both email endpoints. |
 | `invoices/test_batch_actions.py` · `TestInvoiceRetryEmailAction` | `test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest` checks `email_attempt_outdated`. |
-| `api-errors.test.ts` (45 cases), `login-errors.test.ts` (17 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `api-errors.test.ts` (53 cases), `login-errors.test.ts` (17 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, import review errors, supplementary CSV line diagnostics, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `notifications/test_metering_alerts.py` · `MeteringAlertTests` | `test_invalid_email_and_invalid_request_are_coded` checks the 400 code and schema. |
 | `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog, password 401, 429 and 503 messages with recovery access at 1440 and 400 pixels. |

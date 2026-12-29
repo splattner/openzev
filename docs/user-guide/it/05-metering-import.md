@@ -40,8 +40,7 @@ dimensione massima è di 50 MB.
 - Scelga **kW (media dell’intervallo)** solo se il fornitore dei dati conferma che si tratta di
   valori medi. Selezioni l’intervallo effettivo. Una media di 4 kW, ad esempio, corrisponde a
   1 kWh in 15 minuti o a 2 kWh in 30 minuti. Le lacune non aggiungono energia.
-- Nei file standard verifichi che le marche temporali indichino l’**inizio** di ogni intervallo.
-  Se il file contiene potenze istantanee o letture cumulative del contatore, chieda
+- Se il file contiene potenze istantanee o letture cumulative del contatore, chieda
   un’esportazione dei valori per intervallo. La sola indicazione kW non dimostra che si tratti di
   una media.
 - Importi separatamente le diverse colonne di valori e i diversi intervalli. Ogni blocco
@@ -245,6 +244,9 @@ se per lo stesso giorno (ora svizzera), contatore e direzione esiste una lettura
 diverso che non trova corrispondenza nel file, l’importazione si blocca. Ad esempio, un file
 orario non può rimuovere una lettura salvata alle 00:15. Controlli il lotto originale e corregga
 separatamente queste letture.
+
+Per lo stesso contatore e la stessa direzione, una lettura oraria delle 10:30
+si sovrappone a quella delle 10:00 anche se i formati delle righe sono diversi.
 
 Prima di ripetere la fatturazione verifichi se nell’intero periodo di fatturazione vi sono
 intervalli di durata diversa. L’importazione segnala le [fatture da

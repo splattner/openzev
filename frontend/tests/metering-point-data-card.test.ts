@@ -837,11 +837,11 @@ describe('a live-only Solar Manager source', () => {
 })
 
 describe('CSV import', () => {
-    it('checks the file first and imports only on request, listing bad rows', async () => {
+    it.each([[undefined, 5], [8, 8]])('lists CSV errors at the physical line (%s) with a legacy fallback', async (line, displayed) => {
         api.importSupplementaryCsv.mockResolvedValueOnce({ accepted: 96, updated: 0, rejected: [], dropped_outside_assignment: 0 })
         api.importSupplementaryCsv.mockRejectedValueOnce({
             isAxiosError: true,
-            response: { status: 400, data: { detail: 'The file has invalid rows; nothing was imported.', rejected: [{ index: 3, reason: 'import_kwh is negative' }] } },
+            response: { status: 400, data: { detail: 'The file has invalid rows; nothing was imported.', rejected: [{ index: 3, line, reason: 'import_kwh is negative' }] } },
         })
         const { container } = await mount([push()])
         const modal = await openSource(container)
@@ -862,6 +862,6 @@ describe('CSV import', () => {
         await waitForCondition(() => (modal.textContent ?? '').includes('invalid rows'), 'the error')
         expect(api.importSupplementaryCsv).toHaveBeenLastCalledWith('src-1', file, { dryRun: false })
         expect(modal.textContent).toContain('import_kwh is negative')
-        expect(modal.textContent).toContain('"row":5')
+        expect(modal.textContent).toContain(`"row":${displayed}`)
     })
 })

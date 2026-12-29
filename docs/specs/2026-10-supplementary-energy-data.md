@@ -343,10 +343,24 @@ an omitted or empty `zev_id` returns 400 with `{"zev_id": ["This field is requir
 A malformed UUID returns 400 with `{"zev_id": ["Must be a valid UUID."]}`.
 An unknown UUID returns 404.
 
+**CSV structure.** Both paths accept a binary multipart `file` in UTF-8 with
+optional BOM. Parse the complete header with comma and semicolon. Require one
+interpretation with all five fields and unique trimmed, lowercased names.
+Allow reordered columns, named extras and one empty final spare. Skip blank records.
+Reject extra cells, missing required positions and malformed quoting. Only trailing
+optional cells may be omitted. Quote decimal commas or use semicolon separators.
+See [structural errors](2026-12-api-error-codes.md) for line diagnostics.
+
+Validate once per request and reject the whole file on any bad row (400).
+Rejections include zero-based record `index` and one-based physical start `line`.
+The client falls back to `index + 2` for older servers. Only commit locks and
+rechecks the source and writes readings and audit together. Push and sync retain
+partial acceptance. All writers lock the latest coverage before extending it.
+
 **Ingest/CSV validation and response.** A reading is rejected, not coerced, if: the timestamp
 is naive, not aligned to a 15-minute boundary, in the future, or older than
 `SUPPLEMENTARY_BACKFILL_MAX_DAYS`; any value is missing, negative, non-numeric, not finite or
-implausibly large; or the same timestamp appears twice in the request. Values are **rounded
+above `99999999.9999` kWh after rounding, or the same timestamp appears twice in the request. Values are **rounded
 half-up to four decimals** rather than refused: a Home Assistant sensor reports `0.0933500001`,
 and a Solar Manager Wh value divided by 1000 has five. Offsets are normalised to UTC. A reading is
 dropped (counted separately as `dropped_outside_assignment`, not an error) when its interval lies
@@ -959,17 +973,16 @@ rejects a backwards range; delete cascades; rotate is owner-only; a disabled ZEV
 replacing the key verifies it, resets the status and is audited; a new Solar Manager id needs the
 key again) and `ClearingTheFlagTests` (1).
 
-**`metering/test_supplementary_ingest.py`** (31): `PushIngestTests` (12: stored and coverage
-advanced; redelivery updates; coverage never shrinks; four-decimal rounding; offsets to UTC;
-eleven kinds of bad row rejected individually with their reasons; row limit; empty or malformed
-body; tenancy clipping with the dropped count; community holders drop everything; `MeterReading`
-untouched; no per-push audit), `PushAuthenticationTests` (11: no token `401`; wrong secret, prefix
-and garbage are one message; rotation takes effect at once; first use is recorded once per window; disabled `403`; a disabled ZEV
-accepts nothing; disconnected `401`; a
-user session and a push token each cannot use the other's endpoints; flag off `404`; per-token
-throttle) and `CsvImportTests` (8: valid and audited; semicolons, BOM and decimal commas;
-`dry_run`; all-or-nothing; missing columns, empty and too many rows; not UTF-8; owner or admin
-only; disabled source).
+**`metering/test_supplementary_ingest.py`** (31 tests in this section).
+`PushIngestTests` (12) covers validation, clipping, upserts and coverage.
+`PushAuthenticationTests` (11) covers token isolation, rotation and throttling.
+`CsvImportTests` (8) covers dry run, authorization, file limits and atomic imports.
+
+### Backend — CSV integrity (11 tests)
+
+**`metering/test_supplementary_ingest.py::CsvIntegrityTests`** covers the binary
+upload contract, quoting, delimiters, field counts, physical line diagnostics,
+precision limits, source changes, coverage and audit rollback.
 
 ### Backend — Solar Manager, sync and reconciliation (131 tests)
 

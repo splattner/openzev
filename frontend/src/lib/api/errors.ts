@@ -47,10 +47,13 @@ const PLAIN_CODES: Record<string, string> = {
   bank_transaction_amount_exceeded: 'apiErrors.bankTransactionAmountExceeded',
   invoice_takes_no_payment: 'apiErrors.invoiceTakesNoPayment',
   unit_confirmation: 'pages.imports.units.unit_confirmation',
+  import_selection_changed: 'pages.imports.delete.selectionChanged',
+  import_review_required: 'pages.imports.delete.reviewRequired',
 }
 
 /** Codes whose text names one value of the response. */
 const VALUE_CODES: Record<string, { param: string; key: string }> = {
+  supplementary_csv_syntax: { param: 'line', key: 'supplementary.csv.syntaxError' },
   camt_too_large: { param: 'limit_mb', key: 'apiErrors.camtTooLarge' },
   camt_wrong_message: { param: 'found', key: 'apiErrors.camtWrongMessage' },
   camt_unsupported_version: { param: 'found', key: 'apiErrors.camtUnsupportedVersion' },
@@ -67,6 +70,19 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
     return typeof value === 'string' || typeof value === 'number' ? t(key, { value }) : undefined
   }
   switch (data.code) {
+    case 'supplementary_csv_header': {
+      const { line, columns } = data.params ?? {}
+      if (typeof columns === 'string') return t('supplementary.csv.missingColumns', { columns })
+      if (typeof line === 'string') return t('supplementary.csv.headerError', { line })
+      return
+    }
+    case 'supplementary_csv_width': {
+      const { line, expected, actual } = data.params ?? {}
+      if (typeof line === 'string' && typeof expected === 'string' && typeof actual === 'string') {
+        return t('supplementary.csv.widthError', { line, expected, actual })
+      }
+      return
+    }
     case 'camt_invalid_content': {
       const { entry, field } = data.params ?? {}
       if (typeof entry === 'number' && typeof field === 'string') return t('apiErrors.camtInvalidContent', { entry, field })

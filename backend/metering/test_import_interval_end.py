@@ -331,6 +331,20 @@ class IntervalEndImportTests(TestCase):
             [("2026-01-31T22:45:00+00:00", "9.0000", "1.0000")],
         )
 
+    def test_overlap_uses_the_start_of_an_end_labelled_hour(self):
+        # 10:00–11:00 Swiss time. The file's 11:30 label stands for 10:30–11:30.
+        start = _utc(2026, 1, 31, 9)
+        self._store(start, resolution=ReadingResolution.HOURLY)
+        fields = {"standard_interval_minutes": 60, "overwrite_existing": "true"}
+        for send in (self._preview, self._upload):
+            result = send(_rows(["2026-01-31 11:30"]), **fields)
+            self.assertEqual(result["errors"][0]["code"], "standard_interval_collision")
+        self.assertEqual(self._stored(), [(start, Decimal(9))])
+
+        result = self._upload(_rows(["2026-01-31 12:00"]), **fields)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(self._timestamps(), [start, start + timedelta(hours=1)])
+
     def test_a_different_stored_interval_is_checked_on_the_day_of_the_interval_start(self):
         self._store(_utc(2026, 1, 31, 10), resolution=ReadingResolution.HOURLY)
         rows = _rows(["2026-02-01 00:00"])

@@ -449,9 +449,15 @@ return HTTP 400 before creating a log. Ignore the legacy daily setting
 `interval_minutes` for this decision. Older clients send 15 even for hourly
 files. Daily imports ignore `standard_interval_minutes`.
 
-Check stored intervals by **destination** meter and direction, after splitting
-signed readings. Query only affected Swiss days in batches of up to 100
-contiguous ranges. Reject unrepresentable days (`standard_interval_date`).
+For both layouts, check half-open intervals by **destination** meter and direction
+after splitting signed readings and converting end labels to UTC starts. Reject
+overlap at different starts (`standard_interval_collision`), even across midnight
+or when signed and explicit streams converge. Adjacent intervals are valid.
+Daily totals end at the next midnight in their source zone (UTC or Swiss time).
+Apply the selected skip or overwrite policy at an exact start. Daily checks use
+the planned changes and compare them to all retained neighbouring readings.
+
+For Standard, reject unrepresentable Swiss days (`standard_interval_date`).
 A different interval on an affected day requires an exact incoming key for
 each conflicting reading (`standard_interval_unmatched`), explicit selection
 and overwrite (`standard_interval_overlap`). Never delete unmatched slots.
@@ -1844,7 +1850,7 @@ timestamp formats produce preview errors with `row: null` and empty
 | `GET` | `/import-logs/` | `IsAuthenticated, HasZevAccess` | List import logs |
 | `GET` | `/import-logs/{id}/` | `IsAuthenticated, HasZevAccess` | Retrieve single import log |
 | `DELETE` | `/import-logs/{id}/` | `IsAuthenticated, HasZevAccess` | Delete a single import log and all readings in its `batch_id` |
-| `POST` | `/import-logs/bulk-delete/` | `IsAuthenticated, HasZevAccess` | Delete all visible import logs in a selected created-at period or delete all visible logs |
+| `POST` | `/import-logs/bulk-delete/` | `IsAuthenticated, HasZevAccess` | Delete the exact reviewed set in the writable scope, optionally by creation period |
 
 **List payload:** `reading_changes` and `csv_decision` are omitted and deferred from the database
 query; upload responses and detail retrieval retain the bounded evidence array.
@@ -1895,10 +1901,9 @@ Deletion eligibility is computed directly from persisted counters.
   (`import_log.delete`, `import_log.bulk_delete`) carry the per-ZEV counts
   plus `deleted_slots` — the removed slots as `{metering_point, meter_id,
   timestamp, direction, energy_kwh, stream: billable|held}`. The collector
-  locks captured reading rows and retains at most 500 slots
-  (`DELETION_EVIDENCE_CAP`); audit redaction retains the first 20 plus an
-  overflow marker (`MAX_AUDIT_LIST_ITEMS`). Each audit event and the response
-  mark `deleted_slots_truncated` if either limit is exceeded. Deletion and
+  locks captured reading rows and retains up to 20 slots per community
+  (`DELETION_EVIDENCE_CAP = MAX_AUDIT_LIST_ITEMS`). The community event and
+  the response mark `deleted_slots_truncated` when more slots exist. Deletion and
   its audit events commit together, so an audit failure rolls back the deletion.
   `metering/deletion.py:collect_deleted_slots` collects the evidence;
   `protection_code` defines replacement protection.
@@ -1906,11 +1911,24 @@ Deletion eligibility is computed directly from persisted counters.
 - Migration `0005_importlog_rows_overwritten` backfills the count from exact `Overwrote N existing readings.` notes in both legacy `errors` and newer `warnings`; other logs keep zero. The field is exposed by the import-log serializer and represented by `ImportLog.rows_overwritten: number` in TypeScript. Counts include repeated energy or resolution changes within the same file, so those overwrite imports are protected too. Identical reimports leave existing batch ownership intact.
 - The frontend disables the protected row's delete action, explains the policy in its protocol and bulk-delete dialog, and maps server rejections to the same localized message. The bulk dialog additionally lists the blocking protected imports (filename + creation time) and disables review/confirmation while any is in scope; the server stays authoritative. Correct a protected import by uploading corrected readings with overwrite enabled. (`quarantine_replace_protected` is mapped to its own localized message in the protocol and bulk-delete dialogs, in all four languages.)
 - `ImportLog` is read-only in Django admin (no add/change/delete): deletion, with its overwrite protection and batch cleanup, happens only through the application's protected workflow. Whole-ZEV deletion still removes the community's meters, readings and logs together.
-- Bulk delete uses the same manager/importer write scope as single deletion.
-- Bulk delete accepts `mode = all | period`.
-- `mode = period` requires `date_from` and `date_to` and filters `ImportLog.created_at` with `period_window(date_from, date_to)` — Swiss calendar days, the same days the history shows.
-- Bulk delete validates an optional `zev_id` as a UUID before filtering. Invalid calendar dates, non-string dates, reversed ranges, and `date_to=9999-12-31` return 400 rather than overflowing the exclusive end bound.
-- History table filename/source filters are client-side only and never narrow bulk delete: the UI copy names the selected ZEV (or "all visible ZEVs" when none is selected), and the count uses the same instants as the backend (`businessDayStartMs(from)` to `businessDayStartMs(nextIsoDate(to))`).
+- Bulk deletion requires `mode` (`reviewed_all` or `reviewed_period`) and
+  `reviewed_imports`, an unordered array of `{id, batch_id}` UUID strings with distinct
+  log IDs. An empty list matches only an empty selection. Missing or invalid reviews
+  return 400 `import_review_required`. Older servers reject these modes. Never retry
+  with `all` or `period`, which remain the response and audit values only.
+- An absent, null or empty `zev_id` selects the caller's writable scope. Otherwise it
+  must be a UUID string. `reviewed_period` requires inclusive Swiss creation dates
+  `date_from` and `date_to` via `period_window`. Invalid or overflowing dates and
+  reversed ranges return 400. `reviewed_all` ignores dates.
+- Match the complete selection before locking, on the locked logs and after billing
+  locks and access refresh. A changed set returns 409 `import_selection_changed`
+  without deletion or audit, even if only a batch ID changed.
+- The UI requires a selected ZEV. Table filters do not narrow the selection.
+  Show matching filenames and times. Refresh incomplete or duplicate history.
+  Disable review and confirmation for protected or empty selections, reversed dates,
+  or a pending, paused or failed refresh. Freeze the reviewed pairs and scope during
+  submission. Never queue or replay deletion. A conflict preserves dates, invalidates
+  the review and refreshes history, with inline retry on failure.
 - Both endpoints write an audit event (`import_log.delete`, `import_log.bulk_delete`) per affected ZEV. Log counts follow the original log's ZEV; reading/held counts and sampled `deleted_slots` follow the point's current ZEV, including legacy moved history. Before locking, deletion checks management access to every affected community. After the billing locks, it refreshes the caller's role and active status, discards cached grants, rechecks access and reloads the communities. Lost management access returns 403. A disabled community blocks non-admin deletion with 400. Each event carries only its community's evidence. Samples are capped at the audit list limit (20), with `deleted_slots_truncated`; invoice attribution uses complete distinct slots independently. The request's `zev_id` never supplies audit attribution; no-op bulk deletes and unscoped logs produce unscoped metadata without another ZEV's reading details.
 - Delete responses return counts for deleted logs, billable readings and held readings (`deleted_logs`, `deleted_readings`, `deleted_quarantined_readings`); bulk deletion also returns `timezone: "Europe/Zurich"` (also in its audit metadata); the frontend invalidates both import-log and metering queries so charts/quality refresh.
 
@@ -2382,7 +2400,7 @@ and participant versus grant-based quality visibility.
 |---|---|
 | `metering/test_import_units.py` | CSV/XLSX, both profiles, precision, gaps, Swiss days, conflicting units, per-series overrides, confirmation expiry, altered input, replay, overwrite delta and provenance |
 | `metering/test_import_csv.py::CsvImportTests` | §4.1/4.3/5.6/8.3. CSV configuration, parsing, preview, upload and ZEV scoping |
-| ↳ Standard intervals | §4.1.2: unsorted, interleaved meters and directions, late conflicts, sparse and signed data, unsupported steps, daily totals, Swiss clock changes, conflicting history and unmatched slots. `test_import_csv_detect.py` covers quarter-hour CSV and hourly native Excel cells. `invoices/test_dynamic_reading_coverage.py::test_standard_import_cannot_bill_only_the_first_quarter` checks the 96 kWh case against changing prices |
+| ↳ Standard intervals | §4.1.2: detection, clock changes, corrections, sparse history, both import orders and the 24 kWh invoice regression. `test_import_csv_detect.py` covers CSV and Excel detection. |
 | ↳ Configuration and parsing | `test_invalid_format_profile_is_rejected_by_preview_and_upload` covers unknown, blank and control-character profiles, safe preview audit metadata, and zero readings on upload. `test_whitespace_only_required_column_mapping_is_rejected` covers file-level errors at both endpoints. Further cases cover malformed CSV, headerless positions, blank and missing values, numeric errors, timestamp offsets and `%z`, invalid and year-less formats, `daily_15min` interval settings, OBIS direction overrides, unsupported reactive codes and invalid direction cells |
 | ↳ ZEV scoping | Both endpoints require a ZEV. Missing or malformed ID returns 400, unknown returns 404 and foreign returns 403 with an audit event. Owners can preview disabled ZEVs. Upload to a disabled ZEV returns 400 for owners and succeeds for admins. Mixed-ZEV files are refused even if the same account manages both ZEVs |
 | ↳ Preview | Read-only preview validates unknown-meter rows, reports unique whole-file meter counts and caps displayed rows and missing IDs. `test_preview_stops_validating_past_the_error_cap` covers whole-file meter counts and excludes later duplicates. Cases also cover exactly 50 missing IDs, row-specific meter IDs in errors, direction-aware same-day hints without an exact match, and skip/overwrite parity through upload |
@@ -2392,13 +2410,13 @@ and participant versus grant-based quality visibility.
 | `metering/test_import_csv_characterization.py` | §4.1/4.3 parsing semantics (BOM, blank lines, ragged rows, Excel first-sheet and blank rows, empty-vs-missing, comma decimals, etc.), plus ZEV-required calls (every `upload_csv`/`preview_csv` passes `zev_id`; helper injects it by default), the unique preview summary (`"existing_metering_points" == 1` not 30), atomic daily validation (truncated/invalid rows write nothing: one error, one skip, zero readings) with per-slot gap-fill for partial duplicates, overwrite of repeated slots (standard and daily) compared against the current value with only real changes recorded, native Excel datetimes bypassing `timestamp_format` (standard and daily), `meter_id` on CSV errors, and `direction` column resolution (an explicitly mapped but unresolvable reference is a column error; the default reference stays lenient and falls back to meter-type inference) |
 | `metering/test_import_limits.py::CsvLimitTests` / `XlsxZipLimitTests` / `BackendUploadCapTests` | §4.4/§8.3: size/row/col caps, `values_count`/`interval_minutes` bounds on both import and preview (with `zev_id`), error truncation with sentinel; overwrite note lives in `warnings`, XLSX ZIP limits; characterization also exercises preview with `zev_id` |
 | `metering/test_import_csv.py::CsvImportTests::test_preview_standard_parses_each_row_once` | §4.3. Standard preview interprets each fixture row once and preserves duplicate and validation counts |
-| `metering/testing.py` | Shared `upload_csv`/`preview_csv`/`detect_csv` helpers used by the import modules (the upload/preview helpers always exercise the required-`zev_id` path) |
+| `metering/testing.py` | Shared CSV preview, detection, confirmed upload and reviewed bulk deletion requests. |
 | `metering/test_import_csv_detect.py` | §4.3.1 detection and preview round-trips across CSV/Excel layouts, hourly fall-back totals, ambiguous spring-day widths, clock sequences in both zones, spring gaps and sparse numeric suffixes, bounded sampling, undetected settings and role gating |
 | `invoices/test_dynamic_reading_coverage.py` | Hourly CSV and Excel uploads retain their interval through [dynamic grid pricing](2026-09-dynamic-tariffs.md#121-backend). |
-| `metering/test_import_logs.py::ImportLogDeletionTests` | §3.3/§5.7/§8.2: deletion/rollback plus list-payload identity (`zev_name`, `imported_by_display`, `batch_id` alongside the raw IDs); bulk delete without `zev_id` covers all visible ZEVs but never foreign ones; delete/bulk-delete audit events are ZEV-scoped (one per ZEV for bulk), hidden from other owners, and never scoped from an unowned `zev_id` |
-| `metering/test_import_logs.py::ImportLogCommitVisibilityTests` | §4.1 PostgreSQL concurrent uploads share one receipt. Independently approved overlapping writes invalidate the second preview. |
+| `metering/test_import_logs.py::ImportLogDeletionTests` | §5.7: reviewed selection, incompatible clients, Swiss periods, permissions, protection, rollback and scoped evidence. |
+| `metering/test_import_logs.py::ImportLogCommitVisibilityTests` | §4.1 PostgreSQL concurrent uploads share one receipt. Independently approved overlapping writes invalidate the second preview. A batch committed during the billing-lock wait invalidates bulk deletion. |
 | `metering/test_import_timezone.py::ImportTimezoneTests` (33) / `SdatTimestampTests` (2) | §4.1.1/§5.6 covers Swiss defaults, UTC, explicit offsets, repeated autumn readings by source series including changes of sign, spring gaps, half-hour ranges across both clock changes, invalid zones, civil-day existing checks, 92/96/100-slot days, and daily totals at the declared midnight. Fall-back cases exercise ordered headings, ambiguous widths, missing fields and Excel blanks. SDAT cases cover rejected offset-less timestamps and retained explicit offsets. |
-| `metering/test_import_interval_end.py::IntervalEndImportTests` (25) | §4.1.3: first 30 preview starts and all stored starts, month and year boundaries, DST and merged autumn hours, descending files with offsets, midnight parsing and rejection, Excel, gaps, overwrite, interval conflicts, whole-day hints, validation, audit, defaults and daily profiles |
+| `metering/test_import_interval_end.py::IntervalEndImportTests` (26) | §4.1.3: first 30 preview starts and all stored starts, month and year boundaries, DST and merged autumn hours, descending files with offsets, midnight parsing and rejection, Excel, gaps, overwrite, interval conflicts, overlap and adjacency after shifting end labels, whole-day hints, validation, audit, defaults and daily profiles |
 | `metering/test_reanchor_readings.py` (12) | §7 legacy data: `reanchor_readings` list, dry run, apply, idempotency, refusals (SDAT, collisions outside the selection, spring-gap readings with energy, invoiced periods without `--allow-invoiced`), adjacent batches planned together, audit event |
 
 ### Backend (`metering/test_reading_visibility.py`)
@@ -2479,10 +2497,12 @@ both streams stay locked until the transaction commits.
   submitting scope may close dialogs/protocols, reset fields or receive success
   or error toasts.
 - Import wizard: ZEV taken from the global header selector for both CSV and SDAT-CH (step 2 shows it as a read-only line; the wizard cannot advance past step 1 or load a preview without one — `selectZevFirst` hint names the header selector), file summary card with size/extension feedback (legacy `.xls` rejected with the backend guidance, 50 MB cap; Remove clears the native file input so the same file can be re-picked; switching source clears file/preview and resets to step 1).
-- Inline validation blocks preview and import until fixed. Numeric fields use strings (`valuesCount` 1–1440, `intervalMinutes` selected from the supported intervals for the layout or left blank for automatic standard detection). Validate the tab-aware delimiter (`\t` escape accepted, mirroring the backend) and full-date timestamp formats including `%Y-%j` and week formats with a weekday plus matching calendar/ISO year. The backend round-trip probe remains authoritative.
+- Inline validation blocks preview and import until fixed. Numeric fields use strings (`valuesCount` 1–1440 for daily profiles only, `intervalMinutes` selected from the supported intervals for the layout or left blank for automatic standard detection). Validate the tab-aware delimiter (`\t` escape accepted, mirroring the backend) and full-date timestamp formats including `%Y-%j` and week formats with a weekday plus matching calendar/ISO year. The backend round-trip probe remains authoritative. Switching to Standard preserves the daily count for a return to the daily layout and excludes it from validation, preview comparison and both requests. Send only the active value mapping (`col_energy_kwh` or `col_energy_start`).
 - The preview stamp includes overwrite mode; every file selection clears the preview even for identical metadata, and closing the wizard or replacing a file invalidates in-flight preview callbacks; stale preview table, banners, and error list are suppressed while `previewOutdated`; the stamp normalizes numeric strings so "096" equals "96" but strictly rejects non-numeric input like "96foo".
-- A bounded `missing_meter_ids` list with a pluralized +N overflow (`andMore_one`/`andMore_other`, hidden when the count is exact) plus copy/download and a Metering Points CTA, profile-aware defaults factory `csvConfigFor(hasHeader, profile)` (headed daily resolves `meter_id/date/00:00` against the daily sample; headed standard resolves `meter_id/timestamp/energy_kwh`; switching profile or header re-derives mappings and clears the preview), error- and missing-gated Start Import, overwrite confirmation dialog (stacked above the wizard: Escape/Tab belong only to the top-most dialog; confirmation has its own dialog semantics and focus trap, and cancellation restores focus to its opener), full wizard reset on success, protocol auto-open on errors or warnings (warnings alone stay success with a success toast), single-state bulk-delete modal with an armed confirmation step, shared `CivilDateInput` selectors with explicit UTC day labels plus a UTC note, and a backend-scoped count (0 until both period dates parse; table search never narrows deletion; count uses the half-open UTC range; copy names the selected ZEV or "all visible ZEVs" when none is selected), and metering + import-log query invalidation on success and after deletion — `frontend/src/pages/ImportsPage.tsx`, covered by `frontend/tests/imports-wizard.test.ts`.
-- Import history shows localized source labels plus serializer `zev_name`/`imported_by_display`; the protocol shows ZEV, imported-by, batch ID, and per-error meter IDs. Sample files live in `frontend/public/samples/` and are linked from wizard step 1. History offers filename search. The source filter uses the API values `csv` and `sdatch`. Bulk deletion disables review and confirmation for a complete date range with no matching logs or an empty all-logs selection. History uses raw-value sorting (`created_at`, `filename`, `rows_total` accessors + display cells, `created_at` desc default); row actions use a compact Protocol button plus an `ActionMenu` delete. The protocol renders errors in a `DataTable` (row/meter/reason). Upload and preview show `importTooLarge` for HTTP 413 and a localized retry delay for coded 429 responses. Uncoded 429s retain `importThrottled`. `previewLoadedWithIssues` and `deleteSuccess` use `_one`/`_other` plural pairs (the latter keyed on the log count).
+- `csvConfigFor(hasHeader, profile)` re-derives mappings and clears the preview when the header or profile changes. Headed defaults are `meter_id/date/00:00` for daily files and `meter_id/timestamp/energy_kwh` for Standard.
+- Preview bounds `missing_meter_ids`, shows a pluralized overflow, and offers copy, download and a Metering Points link. Errors or missing meters block Start Import.
+- The overwrite confirmation owns Escape and Tab above the wizard. Cancellation restores focus. Success resets the wizard. Errors and warnings open the protocol, with a success toast for warnings alone. See [§5.7](#57-import-logs) for bulk deletion. Covered by `frontend/tests/imports-wizard.test.ts`.
+- Import history shows localized source labels plus serializer `zev_name`/`imported_by_display`; the protocol shows ZEV, imported-by, batch ID, and per-error meter IDs. Sample files live in `frontend/public/samples/` and are linked from wizard step 1. History offers filename search. The source filter uses the API values `csv` and `sdatch`. History uses raw-value sorting (`created_at`, `filename`, `rows_total` accessors + display cells, `created_at` desc default); row actions use a compact Protocol button plus an `ActionMenu` delete. The protocol renders errors in a `DataTable` (row/meter/reason). Upload and preview show `importTooLarge` for HTTP 413 and a localized retry delay for coded 429 responses. Uncoded 429s retain `importThrottled`. `previewLoadedWithIssues` and `deleteSuccess` use `_one`/`_other` plural pairs (the latter keyed on the log count).
 - SDAT-CH protocol and deletion UI (§8.4): outcome badge, nonzero counters, delivery identity and per-issue rows from the structured contract; deletion gating on both protection codes with protocol explanations and all-or-nothing bulk gating; delete toasts name held values when `deleted_quarantined_readings > 0` (`deleteSuccessWithHeld_one`/`_other`). Covered by `frontend/tests/import-protocol-sdat.test.ts` (mixed/held-only/correction-only/replay/rejected/unsupported-profile/legacy rendering), `frontend/tests/sdat-outcome.test.ts` (protection, outcome kinds, retry partition, issue params) and `frontend/tests/imports-sdat-batch.test.ts` (gzip picker, mixed batch retry, quarantine bulk gating).
   SDAT batches also open the first structured protocol when no file reports
   errors or notes, including held-only and unchanged results without legacy

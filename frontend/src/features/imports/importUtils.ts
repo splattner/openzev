@@ -217,7 +217,7 @@ export function previewStampsEqual(a: PreviewStamp | null, b: PreviewStamp | nul
         // Strict parsing (not parseInt): "96foo" is invalid input and must
         // invalidate the stamp just like the config validators reject it.
         intervalMinutes: normalizePositiveInt(stamp.intervalMinutes),
-        valuesCount: normalizePositiveInt(stamp.valuesCount),
+        valuesCount: stamp.formatProfile === 'daily_15min' ? normalizePositiveInt(stamp.valuesCount) : undefined,
         // "\t" (escape) and a literal tab are the same delimiter backend-side.
         delimiter: normalizeDelimiter(stamp.delimiter),
     })

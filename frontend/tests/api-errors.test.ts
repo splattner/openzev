@@ -16,6 +16,24 @@ afterEach(async () => {
     await i18n.changeLanguage('en')
 })
 
+it.each(['en', 'de', 'fr', 'it'])('localizes import conflicts and supplementary CSV line numbers in %s', async language => {
+    await i18n.changeLanguage(language)
+    for (const code of ['import_selection_changed', 'import_review_required']) {
+        expect(formatApiError(failed({ code, detail: 'fallback' }))).not.toBe('fallback')
+    }
+    for (const reason of ['header', 'width', 'syntax']) {
+        const data = { code: `supplementary_csv_${reason}`, params: { line: '17', expected: '5', actual: '6' }, detail: 'fallback' }
+        const message = formatApiError(failed(data))
+        expect(message).toContain('17')
+        if (reason === 'width') {
+            expect(message).toContain('6')
+            expect(message).toContain('5')
+        }
+    }
+    const missing = { code: 'supplementary_csv_header', detail: 'fallback', params: { line: '1', columns: 'export_kwh' } }
+    expect(formatApiError(failed(missing))).toContain('export_kwh')
+})
+
 it.each([
     ['en', 'Too many requests. Try again in 30\u00a0s.'],
     ['de', 'Zu viele Anfragen. Versuchen Sie es in 30\u00a0s erneut.'],

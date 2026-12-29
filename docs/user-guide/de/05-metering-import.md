@@ -44,8 +44,7 @@ Dateigrösse beträgt 50 MB.
 - Wählen Sie **kW (Intervallmittel)** nur, wenn der Datenlieferant bestätigt, dass es sich um
   Mittelwerte handelt. Wählen Sie das tatsächliche Intervall. Ein Mittelwert von 4 kW ergibt zum
   Beispiel 1 kWh in 15 Minuten oder 2 kWh in 30 Minuten. Lücken fügen keine Energie hinzu.
-- Prüfen Sie bei Standarddateien, ob die Zeitstempel den **Beginn** jedes Intervalls angeben.
-  Enthält die Datei Momentanleistungen oder Zählerstände, fordern Sie einen Export mit
+- Enthält die Datei Momentanleistungen oder Zählerstände, fordern Sie einen Export mit
   Intervallwerten an. Die Angabe kW allein belegt keinen Mittelwert.
 - Importieren Sie verschiedene Wertespalten und Intervalle getrennt. Jeder Tagesblock muss eine
   einzige Einheit verwenden. In einer Reihe mit Vorzeichen gilt für positive und negative Werte
@@ -248,6 +247,9 @@ Bestätigen.
 passender Messwert mit anderem Intervall am selben Schweizer Tag, Zähler und in derselben Richtung
 den Import. Eine stündliche Datei kann beispielsweise keinen gespeicherten 00:15-Messwert entfernen.
 Prüfen Sie den ursprünglichen Batch und bereinigen Sie diese Messwerte separat.
+
+Beim selben Zähler und in derselben Richtung überschneidet sich ein Stundenwert
+ab 10:30 Uhr mit einem ab 10:00 Uhr, auch bei unterschiedlichen Zeilenformaten.
 
 Prüfen Sie vor dem erneuten Abrechnen die gesamte Abrechnungsperiode auf gemischte Intervalle. Der
 Import markiert betroffene Rechnungen zur

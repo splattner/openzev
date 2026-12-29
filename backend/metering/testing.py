@@ -7,6 +7,17 @@ consolidated here.
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+BULK_DELETE_URL = "/api/v1/metering/import-logs/bulk-delete/"
+
+
+def reviewed_imports(*logs):
+    return [{"id": str(log.pk), "batch_id": str(log.batch_id)} for log in logs]
+
+
+def bulk_delete_imports(client, *logs, mode="all", **fields):
+    payload = {"mode": f"reviewed_{mode}", "reviewed_imports": reviewed_imports(*logs), **fields}
+    return client.post(BULK_DELETE_URL, payload, format="json")
+
 
 def upload_csv(client, name, content, **fields):
     """Exercise the normal kWh workflow unless the caller supplies its own confirmation."""
