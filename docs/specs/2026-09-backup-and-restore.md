@@ -46,10 +46,12 @@ its dependency on `zev.0048_production_forecast`. Rolling back either would also
 drop the inbox. For such archives the command directs the operator to restore
 in a separate installation of the original release and then upgrade it.
 
-Both modes also require `metering.0015_csv_units` and `metering.0016_grid_boundary`
+Both modes also require `metering.0015_csv_units`,
+`metering.0016_importlog_timestamp_position` and `metering.0017_grid_boundary`
 in the database. The first adds `ImportLog.csv_decision`, which defaults to an
 empty object for older archives as it did for existing rows, and a receipt table
-that is never archived. The second
+that is never archived. The second adds `ImportLog.timestamp_position`, which
+defaults to an empty string for older archives. The grid migration
 only adds tables, so older archives restore with no grid rows in the target
 scope. Rolling back this migration would drop other communities' grid history
 and leave the restore without tables it must clear and verify.

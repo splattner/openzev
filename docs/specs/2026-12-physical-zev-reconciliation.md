@@ -20,7 +20,7 @@ covers interval end labels (§4.4.6(2)), clock changes (§6.2.3.2) and quality
 
 ## 2. Storage and recovery
 
-Migration `metering.0016_grid_boundary` adds three tables with UUID primary
+Migration `metering.0017_grid_boundary` adds three tables with UUID primary
 keys and cascading parent relations.
 
 - `BoundaryMeter` has a ZEV and an immutable, printable, trimmed `meter_id`

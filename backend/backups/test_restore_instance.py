@@ -122,13 +122,14 @@ def before_grid(members, manifest):
 
 def before_sdat_reception(members, manifest):
     before_grid(members, manifest)
-    for name in (restore._SDAT_MIGRATION, restore._CSV_MIGRATION):
+    for name in (restore._SDAT_MIGRATION, restore._CSV_MIGRATION, restore._TIMESTAMP_MIGRATION):
         manifest["migrations"]["metering"].remove(name)
     for name in members:
         if name.endswith("import_logs.jsonl"):
             rows = lines(members, name)
             for row in rows:
                 del row["fields"]["csv_decision"]
+                del row["fields"]["timestamp_position"]
             put_lines(members, name, rows)
 
 

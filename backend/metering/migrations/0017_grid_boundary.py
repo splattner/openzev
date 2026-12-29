@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('metering', '0015_csv_units'),
+        ('metering', '0016_importlog_timestamp_position'),
         # Both FK targets already exist. Rolling back teams must not drop grid history.
         ('zev', '0001_initial'),
     ]

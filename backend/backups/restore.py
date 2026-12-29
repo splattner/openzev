@@ -66,8 +66,9 @@ _SDAT_MIGRATION = "0014_sdat_reception"
 _INVOICE_LINK_MIGRATION = "0040_one_unrevoked_access_token_per_invoice"
 # Older import logs get the empty default the migration also gave existing rows. Receipts are never archived.
 _CSV_MIGRATION = "0015_csv_units"
+_TIMESTAMP_MIGRATION = "0016_importlog_timestamp_position"
 # Only adds tables. Older archives contain no grid rows, but restore still clears and counts them.
-_GRID_MIGRATION = "0016_grid_boundary"
+_GRID_MIGRATION = "0017_grid_boundary"
 
 _CREDENTIAL_MIGRATIONS = {
     "accounts": "0037_protect_login_credentials",
@@ -132,7 +133,7 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
 
     required = {
         **archived,
-        "metering": archived.get("metering", set()) | {_SDAT_MIGRATION, _CSV_MIGRATION, _GRID_MIGRATION},
+        "metering": archived.get("metering", set()) | {_SDAT_MIGRATION, _CSV_MIGRATION, _TIMESTAMP_MIGRATION, _GRID_MIGRATION},
     }
     # Rolling back a prerequisite would also remove a required table or column.
     for migration, feature in (
