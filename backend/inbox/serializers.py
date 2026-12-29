@@ -204,5 +204,16 @@ class IssueSerializer(serializers.Serializer):
     notify = serializers.BooleanField(default=False)
 
 
+class IssueTariffOverviewSerializer(IssueSerializer):
+    as_of = serializers.DateField(
+        required=False, help_text="The date the prices are valid on. Today if omitted.",
+    )
+
+    def validate_as_of(self, value):
+        if not 1900 <= value.year <= 9998:
+            raise serializers.ValidationError("Enter a year between 1900 and 9998.")
+        return value
+
+
 class IssueYearSerializer(IssueSerializer):
     year = serializers.IntegerField(min_value=1900, max_value=9998)

@@ -37,6 +37,11 @@ describe('the notify flag', () => {
         expect((post.mock.calls[1][1] as FormData).get('notify')).toBe('true')
     })
 
+    it('sends the chosen date with a tariff overview', async () => {
+        await issueTariffOverview({ zev: 'z', asOf: '2027-01-01' })
+        expect(post.mock.calls[0][1].as_of).toBe('2027-01-01')
+    })
+
     it('is sent with an issue only when it is set', async () => {
         await issueAnnualStatements({ zev: 'z', year: 2025 })
         await issueTariffOverview({ zev: 'z', notify: true })

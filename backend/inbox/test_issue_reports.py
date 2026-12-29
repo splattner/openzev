@@ -257,7 +257,7 @@ class TariffOverviewTests(IssueBase):
     def setUp(self):
         super().setUp()
         patch = mock.patch("inbox.issuing.generate_tariff_overview_pdf", return_value=b"%PDF-1.4 tariffs")
-        patch.start()
+        self.render = patch.start()
         self.addCleanup(patch.stop)
 
     def test_delivers_one_shared_file_to_every_current_participant(self):
@@ -275,7 +275,30 @@ class TariffOverviewTests(IssueBase):
         self.assertEqual({row.participant_id for row in rows}, {self.anna.pk, self.ben.pk})
         self.assertEqual({row.kind for row in rows}, {DocumentKind.TARIFF_OVERVIEW})
         self.assertEqual(len({row.file.name for row in rows}), 1)
-        self.assertIsNone(rows[0].period_start)
+        today = timezone.localdate()
+        self.assertEqual({(row.period_start, row.period_end) for row in rows}, {(today, today)})
+
+    def test_issues_the_overview_valid_on_the_chosen_date(self):
+        response = self.post(TARIFFS, as_of="2027-01-01")
+
+        self.assertEqual(response.status_code, 201, response.content)
+        self.render.assert_called_once_with(self.zev, date(2027, 1, 1), "valid")
+        row = DeliveredDocument.objects.filter(participant=self.anna).get()
+        self.assertEqual(row.period_start, date(2027, 1, 1))
+        self.assertIn("01.01.2027", row.title)
+        self.assertEqual(row.file_name, "tariff-overview-2027-01-01.pdf")
+
+    def test_an_overview_for_another_date_keeps_the_earlier_one(self):
+        self.post(TARIFFS)
+        self.post(TARIFFS, as_of="2099-01-01")
+
+        self.assertEqual(DeliveredDocument.objects.filter(superseded_at__isnull=True).count(), 4)
+
+    def test_an_unusable_date_is_refused(self):
+        for value in ("next year", "0001-01-01"):
+            response = self.post(TARIFFS, as_of=value)
+            self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(DeliveredDocument.objects.exists())
 
     def test_a_person_with_two_participant_rows_gets_one_overview(self):
         make_participant(self.zev, user=self.anna.user, first="Anna", last="Second")

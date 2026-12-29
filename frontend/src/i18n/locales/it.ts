@@ -1087,7 +1087,7 @@ export const it = {
             hint: {
                 annual_statement: 'Un conteggio per ogni partecipante con almeno una fattura inviata e non annullata il cui periodo di fatturazione rientra interamente nell’anno selezionato.',
                 financial_summary: 'Una panoramica per ogni produttore con immissioni in rete o accrediti per energia locale nell’anno selezionato.',
-                tariff_overview: 'Le tariffe valide oggi, per tutti i partecipanti attuali.',
+                tariff_overview: 'Le tariffe valide alla data scelta, per tutti i partecipanti attuali.',
             },
             audienceAll: {
                 annual_statement: 'Tutti i partecipanti con un conteggio da emettere',
@@ -1095,6 +1095,8 @@ export const it = {
                 tariff_overview: 'Tutti i partecipanti attuali',
             },
             reissueNote: 'Emettere di nuovo sostituisce il documento precedente nell\'elenco del partecipante; quello precedente resta visibile come sostituito.',
+            reissueNoteOverview: 'Emettere di nuovo per la stessa data sostituisce la panoramica precedente. Le panoramiche per altre date restano attuali.',
+            asOf: 'Valide il',
             submit: 'Emetti',
         },
         result: {
@@ -3173,11 +3175,16 @@ export const it = {
                 },
             },
             overviewPdf: {
+                dialog: {
+                    title: 'Panoramica tariffe (PDF)',
+                    asOf: 'Valide il',
+                    submit: 'Scarica PDF',
+                },
                 action: 'Panoramica tariffe (PDF)',
                 busy: 'Generazione\u2026',
                 error: 'Non \u00e8 stato possibile creare la panoramica delle tariffe.',
                 scope: {
-                    valid: 'Tariffe in vigore',
+                    valid: 'Valide a una data…',
                     all: 'Tutte le versioni, anche sostituite e future',
                 },
             },

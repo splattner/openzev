@@ -1236,8 +1236,8 @@ Quando openZEV genera una fattura:
 
 ## Stampa della panoramica delle tariffe
 
-Nella barra degli strumenti di **Tariffe**, scelga **Panoramica tariffe (PDF)** e poi **Tariffe in
-vigore**. Scaricherà le tariffe valide oggi, raggruppate per categoria (Energia, Costi di rete,
+Nella barra degli strumenti di **Tariffe**, scelga **Panoramica tariffe (PDF)** e poi **Valide a una
+data…**. Scelga la data (è preselezionata quella odierna) per scaricare le tariffe valide quel giorno, raggruppate per categoria (Energia, Costi di rete,
 Tributi, Tariffa di misura) nello stesso ordine delle posizioni in fattura.
 
 - Ogni fascia occupa una riga. Le diciture coincidono con quelle del contratto di partecipazione,
@@ -1257,8 +1257,12 @@ Tributi, Tariffa di misura) nello stesso ordine delle posizioni in fattura.
   percentuali scadute o future, i prezzi indicativi si basano sulle tariffe di rete alla data del
   documento.
 
-La panoramica si riferisce sempre alla data odierna. Non è ancora possibile scegliere un’altra
-data. Solo i gestori e gli utenti con accesso in lettura della comunità e gli amministratori
+Per una **data futura**, una tariffa dinamica non riporta alcun prezzo, perché i dati per quel giorno non
+esistono ancora. Il documento spiega invece come funziona il prezzo dinamico. Lo stesso vale per i prezzi
+percentuali e le quote fisse basati su una tariffa dinamica. Per i prezzi dell’anno prossimo scelga una
+data di quell’anno.
+
+Solo i gestori e gli utenti con accesso in lettura della comunità e gli amministratori
 possono scaricarla. I partecipanti trovano già queste informazioni nel contratto di partecipazione
 o nella fattura.
 

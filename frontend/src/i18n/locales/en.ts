@@ -1096,7 +1096,7 @@ export const en = {
             hint: {
                 annual_statement: 'One statement per participant who was sent an invoice that year.',
                 financial_summary: 'One summary per producer: participants with feed-in or local energy credits that year.',
-                tariff_overview: 'The tariffs valid today, for every current participant.',
+                tariff_overview: 'The tariffs valid on the chosen date, for every current participant.',
             },
             audienceAll: {
                 annual_statement: 'Every participant with a statement to issue',
@@ -1104,6 +1104,8 @@ export const en = {
                 tariff_overview: 'Every current participant',
             },
             reissueNote: 'Issuing again replaces the earlier document in the participant\'s list; the earlier one stays visible as superseded.',
+            reissueNoteOverview: 'Issuing again for the same date replaces the earlier overview. Overviews for other dates stay current.',
+            asOf: 'Valid on',
             submit: 'Issue',
         },
         result: {
@@ -3184,11 +3186,16 @@ export const en = {
                 },
             },
             overviewPdf: {
+                dialog: {
+                    title: 'Tariff overview (PDF)',
+                    asOf: 'Valid on',
+                    submit: 'Download PDF',
+                },
                 action: 'Tariff overview (PDF)',
                 busy: 'Generating…',
                 error: 'The tariff overview could not be created.',
                 scope: {
-                    valid: 'Valid tariffs',
+                    valid: 'Valid on a date…',
                     all: 'All versions, including superseded and future ones',
                 },
             },

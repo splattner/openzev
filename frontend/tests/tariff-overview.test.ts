@@ -13,6 +13,11 @@ describe('tariffOverviewParams', () => {
     it('maps the "all" validity filter to scope=all', () => {
         expect(tariffOverviewParams('zev-1', 'all')).toEqual({ zev_id: 'zev-1', scope: 'all' })
     })
+
+    it('sends the chosen date with the valid overview only', () => {
+        expect(tariffOverviewParams('zev-1', 'valid', '2027-01-01')).toEqual({ zev_id: 'zev-1', scope: 'valid', as_of: '2027-01-01' })
+        expect(tariffOverviewParams('zev-1', 'all', '2027-01-01')).toEqual({ zev_id: 'zev-1', scope: 'all' })
+    })
 })
 
 it('uses the PDF effective date from the server even after Swiss midnight', async () => {

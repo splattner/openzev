@@ -154,9 +154,9 @@ def issue_financial_summaries(zev, participants, year: int, user) -> Delivery:
     )
 
 
-def issue_tariff_overview(zev, participants, user) -> Delivery:
-    """The tariff overview as of today, rendered once and shared by every row."""
-    as_of = timezone.localdate()
+def issue_tariff_overview(zev, participants, user, as_of: date | None = None) -> Delivery:
+    """The tariff overview valid on ``as_of`` (today by default), rendered once and shared by every row."""
+    as_of = as_of or timezone.localdate()
     body = generate_tariff_overview_pdf(zev, as_of, "valid")
     title = _title(TARIFF_OVERVIEW_TRANSLATIONS, zev, "document_label", as_of.strftime("%d.%m.%Y"))
     stored: StoredFile = store_file(zev, body, f"tariff-overview-{as_of.isoformat()}.pdf")
@@ -167,6 +167,7 @@ def issue_tariff_overview(zev, participants, user) -> Delivery:
                 deliver(
                     participant=participant, kind=DocumentKind.TARIFF_OVERVIEW, title=title,
                     stored=stored, file_name=stored.file_name, delivered_by=user, batch_id=batch_id,
+                    period=(as_of, as_of),
                 )
                 for participant in participants
             ]

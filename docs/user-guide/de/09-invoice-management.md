@@ -248,9 +248,11 @@ Alles andere stellen Sie gezielt zu:
   Ergebnis nennt die Anzahl Empfänger und wie viele noch kein Konto haben.
 - **Dokumente ausstellen** — die **Jahresabrechnung** für ein Jahr (eine pro Teilnehmer mit
   versandter Rechnung in diesem Jahr), die **Steuerübersicht** (eine pro
-  Produzent) oder die **Tarifübersicht** (die heute gültigen Tarife für alle aktuellen Teilnehmer).
-  Erneutes Ausstellen ersetzt das frühere Dokument in der Liste der Teilnehmer; das frühere bleibt
-  als ersetzt sichtbar. Abrechnungen und Übersichten werden beim Ausstellen gerendert; stellen Sie
+  Produzent) oder die **Tarifübersicht** (die am gewählten Datum gültigen Tarife, standardmässig heute, für alle aktuellen
+  Teilnehmer). Erneutes Ausstellen für dasselbe Jahr bzw. dasselbe Datum ersetzt das frühere Dokument
+  in der Liste der Teilnehmer; das frühere bleibt als ersetzt sichtbar. Übersichten für verschiedene
+  Daten bleiben nebeneinander gültig, sodass Sie die Preise des nächsten Jahres ausstellen können,
+  ohne die diesjährigen zu ersetzen. Abrechnungen und Übersichten werden beim Ausstellen gerendert; stellen Sie
   sie erst aus, wenn alle Rechnungen für das betreffende Jahr endgültig sind.
 
 Jahr und Empfänger in einem offenen Formular bleiben auch über Mitternacht hinaus ausgewählt.

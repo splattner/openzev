@@ -260,9 +260,10 @@ inviata**. Per gli altri documenti è lei a decidere quando effettuare la conseg
 - Con **Emetti documenti** può emettere il **conteggio annuale** per chi ha ricevuto almeno una
   fattura non annullata il cui periodo di fatturazione rientra interamente nell’anno scelto.
   Può anche emettere la **panoramica fiscale** per i produttori con immissioni in rete o accrediti
-  per energia locale nell’anno scelto e la **panoramica delle tariffe** in vigore oggi per tutti
-  i partecipanti attuali. Se emette di nuovo un documento, la versione precedente resta visibile
-  al partecipante con la dicitura **Sostituito**. I conteggi e le panoramiche vengono generati
+  per energia locale nell’anno scelto e la **panoramica delle tariffe** in vigore alla data scelta
+  (di default oggi) per tutti i partecipanti attuali. Se emette di nuovo un conteggio per lo stesso
+  anno, o una panoramica per la stessa data, la versione precedente resta visibile al partecipante
+  con la dicitura **Sostituito**. Le panoramiche per date diverse restano attuali in parallelo. I conteggi e le panoramiche vengono generati
   al momento dell’emissione. Attenda quindi che le fatture dell’anno siano definitive.
 
 L’anno e i destinatari scelti in un modulo aperto restano selezionati anche dopo la mezzanotte.

@@ -25,14 +25,13 @@ class DocumentKind(models.TextChoices):
 
 
 # Kinds that exist once per participant and period: delivering one again
-# supersedes the earlier one instead of adding a duplicate.
+# supersedes the earlier one instead of adding a duplicate. A statement's period
+# is its year; a tariff overview's is the single day its prices are valid on.
 REPORT_KINDS = (
     DocumentKind.ANNUAL_STATEMENT,
     DocumentKind.FINANCIAL_SUMMARY,
     DocumentKind.TARIFF_OVERVIEW,
 )
-# The ones keyed by a period (a year); the tariff overview is keyed by participant alone.
-PERIOD_REPORT_KINDS = (DocumentKind.ANNUAL_STATEMENT, DocumentKind.FINANCIAL_SUMMARY)
 
 
 def inbox_upload_to(instance, filename):
@@ -119,14 +118,8 @@ class DeliveredDocument(models.Model):
             ),
             models.UniqueConstraint(
                 fields=["participant", "kind", "period_start", "period_end"],
-                condition=Q(kind__in=[k.value for k in PERIOD_REPORT_KINDS], superseded_at__isnull=True),
+                condition=Q(kind__in=[k.value for k in REPORT_KINDS], superseded_at__isnull=True),
                 name="inbox_one_current_report",
-            ),
-            # NULL periods compare as distinct, so the overview needs its own key.
-            models.UniqueConstraint(
-                fields=["participant", "kind"],
-                condition=Q(kind=DocumentKind.TARIFF_OVERVIEW, superseded_at__isnull=True),
-                name="inbox_one_current_tariff_overview",
             ),
         ]
 

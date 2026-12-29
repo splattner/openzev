@@ -57,10 +57,12 @@ class DeliveredDocumentModelTests(TestCase):
         self._row(kind=DocumentKind.FINANCIAL_SUMMARY, **period)
         self._row(kind=DocumentKind.ANNUAL_STATEMENT, period_start=date(2025, 1, 1), period_end=date(2025, 12, 31))
 
-    def test_one_current_tariff_overview_per_participant(self):
-        self._row(kind=DocumentKind.TARIFF_OVERVIEW)
+    def test_one_current_tariff_overview_per_participant_and_date(self):
+        today = {"period_start": date(2026, 6, 1), "period_end": date(2026, 6, 1)}
+        self._row(kind=DocumentKind.TARIFF_OVERVIEW, **today)
         with self.assertRaises(IntegrityError), transaction.atomic():
-            self._row(kind=DocumentKind.TARIFF_OVERVIEW)
+            self._row(kind=DocumentKind.TARIFF_OVERVIEW, **today)
+        self._row(kind=DocumentKind.TARIFF_OVERVIEW, period_start=date(2027, 1, 1), period_end=date(2027, 1, 1))
 
     def test_zev_is_derived_from_participant(self):
         other_zev = make_zev(make_user("inbox_model_other", UserRole.USER), "Other")

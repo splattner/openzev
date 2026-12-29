@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from accounts.models import AppSettings
 from tariffs.display_pricing import GridBaseSummary, build_tariff_display_summaries, display_grid_base_summary
-from tariffs.models import BillingMode, SplitKey, TariffCategory
+from tariffs.models import BillingMode, EnergyType, SplitKey, TariffCategory
 from tariffs.pricing import is_active, is_statutory_premium
 from zev.models import VatMode
 
@@ -54,6 +54,7 @@ DYNAMIC_FOOTNOTE = {
     "complete": "dynamic_average",
     "partial": "dynamic_partial",
     "unavailable": "dynamic_unavailable",
+    "future": "dynamic_future",
 }
 
 # A premium tariff's average covers part of one quarter, not 30 days, and includes its premium.
@@ -61,6 +62,7 @@ PREMIUM_FOOTNOTE = {
     "complete": "premium_average",
     "partial": "premium_partial",
     "unavailable": "premium_unavailable",
+    "future": "premium_future",
 }
 
 
@@ -85,9 +87,29 @@ def _validity_display(tariff, tr: dict, date_pattern: str) -> str:
     return tr["valid_open"].format(date=valid_from)
 
 
+def _minimum_display(tariff, tr: dict, premium: bool) -> str:
+    """The floor or premium formula of a dynamic tariff, knowable without a price series."""
+    if tariff.minimum_price_chf_per_kwh is None:
+        return ""
+    return tr["premium_formula" if premium else "dynamic_minimum"].format(
+        price=f"{float(tariff.minimum_price_chf_per_kwh) * 100:.2f}",
+        unit=tr["unit_rp"],
+    )
+
+
 def _price_rows_for_energy_tariff(
-    tariff, tr: dict, band_tr: dict, summary, date_pattern: str
+    tariff, tr: dict, band_tr: dict, summary, date_pattern: str, future: bool
 ) -> list[dict]:
+    if tariff.dynamic_source_id and future:
+        # A date ahead has no complete price data, so no average is quoted.
+        premium = is_statutory_premium(tariff)
+        return [{
+            "label": f"{tr['dynamic_future_label']}{_minimum_display(tariff, tr, premium)}",
+            "recurrence": "",
+            "amount": tr["tariff_none"],
+            "unit": "",
+            "footnote": (PREMIUM_FOOTNOTE if premium else DYNAMIC_FOOTNOTE)["future"],
+        }]
     if tariff.dynamic_source_id:
         # Always show one row, including an explicit unavailable state.
         premium = is_statutory_premium(tariff)
@@ -108,12 +130,7 @@ def _price_rows_for_energy_tariff(
         # when the series is not — so it is stated beside the figure rather
         # than left for the reader to infer from a flat-looking average. A
         # statutory minimum is no floor: the premium formula states it instead.
-        minimum = ""
-        if tariff.minimum_price_chf_per_kwh is not None:
-            minimum = tr["premium_formula" if premium else "dynamic_minimum"].format(
-                price=f"{float(tariff.minimum_price_chf_per_kwh) * 100:.2f}",
-                unit=tr["unit_rp"],
-            )
+        minimum = _minimum_display(tariff, tr, premium)
         return [{
             "label": f"{tr[label_key]}{dates}{minimum}",
             "recurrence": "",
@@ -238,13 +255,13 @@ def _label_is_redundant(tariff, price_row: dict, band_tr: dict) -> bool:
 
 def _build_tariff_row(
     tariff, tr: dict, band_tr: dict, date_pattern: str, as_of: date,
-    grid_base: GridBaseSummary, multiband_base: bool, summaries,
+    grid_base: GridBaseSummary, multiband_base: bool, summaries, future: bool, dynamic_fixed_share: bool,
 ) -> dict | None:
     is_current = is_active(tariff, as_of)
     grid_base_note = ""
     if tariff.billing_mode == BillingMode.ENERGY:
         price_rows = _price_rows_for_energy_tariff(
-            tariff, tr, band_tr, summaries.dynamic_prices.get(tariff.pk), date_pattern
+            tariff, tr, band_tr, summaries.dynamic_prices.get(tariff.pk), date_pattern, future
         )
         if not price_rows:
             # A tariff with no bands has nothing to print — skip it rather
@@ -252,9 +269,12 @@ def _build_tariff_row(
             return None
     elif tariff.billing_mode == BillingMode.FIXED_SHARE:
         label, note, amount = fixed_share_row(tariff, summaries.fixed_shares[tariff.pk], date_pattern)
+        footnote = None
+        if dynamic_fixed_share:
+            note, amount, footnote = "", None, DYNAMIC_FOOTNOTE["future"]
         price_rows = [{
             "label": label, "recurrence": note, "amount": amount or tr["tariff_none"],
-            "unit": tr["unit_rp"] if amount else "", "footnote": None,
+            "unit": tr["unit_rp"] if amount else "", "footnote": footnote,
         }]
     elif tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
         if not is_current:
@@ -294,7 +314,7 @@ def _build_tariff_row(
     }
 
 
-def _grid_base(tariffs: list, as_of: date, summaries) -> tuple[GridBaseSummary, bool]:
+def _grid_base(tariffs: list, as_of: date, summaries, future: bool) -> tuple[GridBaseSummary, bool]:
     """The display base for percentage-of-energy tariffs, and whether it
     approximates a static multi-band grid tariff (see ``tariff_pricing``).
 
@@ -317,6 +337,8 @@ def _grid_base(tariffs: list, as_of: date, summaries) -> tuple[GridBaseSummary, 
         t for t in tariffs
         if t.is_grid_component() and is_active(t, as_of)
     ]
+    if future and any(t.dynamic_source_id for t in grid_tariffs):
+        return GridBaseSummary(None, "future", as_of), False
     return (
         display_grid_base_summary(grid_tariffs, as_of=as_of, dynamic_summaries=summaries),
         grid_base_is_multiband(grid_tariffs),
@@ -353,7 +375,14 @@ def _build_template_context(zev, as_of: date, scope: str) -> dict:
     date_pattern = AppSettings.load().date_format_short
     tariffs = _select_tariffs(zev, as_of, scope)
     summaries = build_tariff_display_summaries(tariffs, as_of=as_of)
-    grid_base, multiband_base = _grid_base(tariffs, as_of, summaries.dynamic_prices)
+    future = as_of > timezone.localdate()
+    grid_base, multiband_base = _grid_base(tariffs, as_of, summaries.dynamic_prices, future)
+    # A fixed-share price built on any dynamic price is no more quotable than that price.
+    dynamic_inputs = future and any(
+        (t.dynamic_source_id or t.rmp_source_id) and is_active(t, as_of)
+        for t in tariffs
+        if t.is_local_energy_base() or t.is_grid_component() or t.energy_type == EnergyType.FEED_IN
+    )
     if summaries.fixed_shares:
         tr["vat_note_inclusive"] = tr["fixed_share_vat"]
 
@@ -371,7 +400,7 @@ def _build_template_context(zev, as_of: date, scope: str) -> dict:
         rows = [
             row for row in (
                 _build_tariff_row(
-                    t, tr, band_tr, date_pattern, as_of, grid_base, multiband_base, summaries,
+                    t, tr, band_tr, date_pattern, as_of, grid_base, multiband_base, summaries, future, dynamic_inputs,
                 )
                 for t in ordered
                 if t.category == category
