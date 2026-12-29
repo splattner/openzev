@@ -157,6 +157,7 @@ The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_po
 | `email_body_template` | TextField | `""` (blank) | Per-ZEV bare-placeholder template, rendered with `config.safe_format.safe_format`. Resolution is ZEV value → global `EmailTemplate(template_key="invoice_email")` override → shipped default in the ZEV's `invoice_language`. |
 | `local_tariff_notes` | TextField | blank | Free-text shown on contract PDF |
 | `additional_contract_notes` | TextField | blank | Additional agreements on contract PDF |
+| `tariff_overview_note` | TextField(1000) | blank | Printed on the tariff overview of valid tariffs; edited in the overview dialogs ([spec](2026-09-tariff-overview-pdf.md) §8.2) |
 | `notes` | TextField | blank | General notes |
 
 **Shipped invoice email (`invoices.models`):** `INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE` holds subject and body for `de`, `fr`, `it` and `en`; `invoice_email_defaults(language)` returns the English text for an unknown language. The former `zev.models.DEFAULT_EMAIL_*` constants are gone. A per-ZEV or global override is one text for every language.

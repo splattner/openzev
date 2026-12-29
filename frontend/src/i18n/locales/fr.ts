@@ -3180,6 +3180,11 @@ export const fr = {
                 },
             },
             overviewPdf: {
+                note: {
+                    label: 'Remarque sur l’aperçu (facultatif)',
+                    hint: 'Imprimée au-dessus des prix, par exemple si le gestionnaire de réseau a regroupé des tarifs. Enregistrée pour le prochain aperçu.',
+                    saveError: 'La remarque n’a pas pu être enregistrée.',
+                },
                 dialog: {
                     title: 'Aperçu des tarifs (PDF)',
                     asOf: 'En vigueur le',

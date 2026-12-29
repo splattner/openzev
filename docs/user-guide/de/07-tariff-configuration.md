@@ -1254,6 +1254,13 @@ diesen Tag noch nicht existieren. Stattdessen erklärt das Dokument, wie die dyn
 funktioniert. Das gilt auch für Prozentpreise und Produzentenanteile, die auf einem dynamischen Tarif
 beruhen.
 
+Um zu erklären, was die Preise allein nicht zeigen, etwa dass Ihr Netzbetreiber mehrere Tarife
+zusammengelegt hat, erfassen Sie im selben Dialog einen **Hinweis zur Übersicht** (höchstens 1000
+Zeichen). Er steht so, wie Sie ihn geschrieben haben, über den Preisen und wird für die nächste Übersicht
+gespeichert, auch für eine, die Sie [den Teilnehmenden
+zustellen](09-invoice-management.md#zugestellte-dokumente). Passen Sie ihn an oder leeren Sie ihn, wenn er
+nicht mehr zutrifft. Die Übersicht «Alle Versionen» enthält ihn nicht.
+
 Nur
 Verwaltung, Einsicht und Admins können sie herunterladen; sie enthält nichts, was Teilnehmer nicht
 schon auf ihrem eigenen Teilnahmevertrag oder ihrer Rechnung aufgeschlüsselt sehen.

@@ -3180,6 +3180,11 @@ export const it = {
                 },
             },
             overviewPdf: {
+                note: {
+                    label: 'Nota sulla panoramica (facoltativa)',
+                    hint: 'Stampata sopra i prezzi, ad esempio se il gestore di rete ha unito delle tariffe. Salvata per la prossima panoramica.',
+                    saveError: 'Impossibile salvare la nota.',
+                },
                 dialog: {
                     title: 'Panoramica tariffe (PDF)',
                     asOf: 'Valide il',

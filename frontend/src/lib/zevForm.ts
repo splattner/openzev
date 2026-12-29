@@ -129,6 +129,7 @@ export const ZEV_FIELD_TABS: Record<ZevFormField, ZevSettingsTab> = {
     email_body_template: 'documents',
     local_tariff_notes: 'documents',
     additional_contract_notes: 'documents',
+    tariff_overview_note: 'documents',
 }
 
 export interface ZevFormViolation {

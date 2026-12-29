@@ -3180,6 +3180,11 @@ export const de = {
                 },
             },
             overviewPdf: {
+                note: {
+                    label: 'Hinweis zur Übersicht (optional)',
+                    hint: 'Steht über den Preisen, zum Beispiel wenn der Netzbetreiber Tarife zusammengelegt hat. Wird für die nächste Übersicht gespeichert.',
+                    saveError: 'Der Hinweis konnte nicht gespeichert werden.',
+                },
                 dialog: {
                     title: 'Tarifübersicht (PDF)',
                     asOf: 'Gültig am',

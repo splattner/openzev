@@ -830,6 +830,38 @@ class TariffOverviewEdgeTests(TariffOverviewTestCase):
         assert_is_pdfa(self, pdf_bytes)
 
 
+class TariffOverviewNoteTests(TariffOverviewTestCase):
+    NOTE = "The grid operator merged two tariffs.\n<b>Nothing</b> was dropped."
+
+    def setUp(self):
+        super().setUp()
+        _flat_period(self._energy_tariff(name="Solar"))
+        self.zev.tariff_overview_note = f"  {self.NOTE}\n"
+        self.zev.save(update_fields=["tariff_overview_note"])
+
+    def test_note_is_printed_before_the_prices_as_written(self):
+        text = _pdf_text(generate_tariff_overview_pdf(self.zev, date(2026, 6, 1)))
+
+        first, second = self.NOTE.split("\n")
+        self.assertLess(text.index(first), text.index("Solar"))
+        # Markup is text, and the line break survives.
+        self.assertIn(f"{first}\n{second}", text)
+
+    def test_all_versions_overview_has_no_note(self):
+        self.assertEqual(_build_template_context(self.zev, date(2026, 6, 1), "all")["note"], "")
+
+    def test_owner_saves_the_note_up_to_the_limit(self):
+        auth(self.client, self.owner)
+        url = f"/api/v1/zev/zevs/{self.zev.pk}/"
+
+        too_long = self.client.patch(url, {"tariff_overview_note": "x" * 1001}, format="json")
+        saved = self.client.patch(url, {"tariff_overview_note": "x" * 1000}, format="json")
+
+        self.assertEqual(too_long.status_code, 400)
+        self.assertIn("tariff_overview_note", too_long.data)
+        self.assertEqual(saved.status_code, 200)
+
+
 class TariffOverviewTranslationParityTests(TestCase):
     def test_all_locales_have_identical_keys_and_structure(self):
         reference = TARIFF_OVERVIEW_TRANSLATIONS["de"]
