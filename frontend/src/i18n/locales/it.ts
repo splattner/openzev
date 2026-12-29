@@ -2172,6 +2172,7 @@ export const it = {
                     magic_link_requested: 'Link alla fattura richiesto',
                     magic_link_consumed: 'Accesso con un link alla fattura',
                     viewed: 'Fattura consultata tramite link',
+                    legacy_retired: 'Vecchi link alla fattura disattivati durante l’aggiornamento',
                     revoked: 'Link alla fattura revocato',
                 },
                 inbox: {
@@ -4733,7 +4734,7 @@ export const it = {
                 revoke: 'Revoca il link',
                 revokeTitle: 'Revocare questo link di accesso?',
                 revokeWarning:
-                    'Il codice QR sulla fattura già inviata smetterà di funzionare definitivamente. Alla prossima generazione di questo PDF verrà creato un nuovo codice — le fatture ristampate non corrisponderanno più a quelle già spedite.',
+                    'Il codice QR di accesso del partecipante verrà disattivato definitivamente su tutte le copie esistenti. Per inviare un nuovo codice, rigeneri il PDF prima di reinviare la fattura.',
             },
         },
         guest: {

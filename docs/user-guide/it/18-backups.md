@@ -434,6 +434,14 @@ blocco eseguita per errore. Il ripristino conserva il registro di audit e lascia
 delle altre comunità. Se la comunità ha un emittente o un rappresentante, consulti prima
 [Gestione degli account](#gestione-degli-account).
 
+Per i backup precedenti a `invoices.0040`, usi un’installazione separata della versione
+originale. Riportare la banca dati condivisa alla versione precedente può disattivare
+i link stampati di altre comunità. Nell’anteprima risolva le corrispondenze degli
+account mancanti o ambigue e aggiunga le fonti di prezzi mancanti con gli ID originali.
+Ripristini la comunità, aggiorni l’installazione e crei un nuovo backup della comunità.
+Verifichi le corrispondenze anche sul sistema di destinazione affinché i partecipanti
+mantengano l’accesso a **I miei documenti**.
+
 Il ripristino svuota la casella SDAT della comunità e ne revoca i mandati. Le caselle e i
 mandati delle altre comunità restano invariati. Chieda al gestore dell’istanza di rinnovare i
 mandati e di richiedere nuovamente le consegne che mancano tra le letture ripristinate.
@@ -532,6 +540,7 @@ che *richiedono conferma*. Come per il [ripristino di un’istanza](#ripristino-
 | Testo del messaggio | Significato | Come procedere |
 |---|---|---|
 | *does not contain that community* | Il backup riguarda altre comunità. | Scelga un altro backup. |
+| *predates invoice link cleanup* | Ripetendo la pulizia si possono disattivare i link stampati di altre comunità. | [Aggiorni il backup separatamente](#ripristino-di-una-singola-comunità) e verifichi le corrispondenze degli account prima di creare un nuovo backup. |
 | *would delete or roll back N issued record(s)* | Fatture inviate o pagate, contratti emessi o documenti consegnati andrebbero persi o tornerebbero allo stato precedente. | Verifichi l’elenco nell’anteprima e proceda solo se accetta le conseguenze. |
 | *cannot be overridden* | Vi è un impedimento al ripristino (passo 2). | Risolva il problema e apra di nuovo l’anteprima. |
 | *safety backup failed* | Non è stato possibile scrivere la copia di sicurezza. | Corregga la destinazione e usi **Verifica** in **Destinazioni**. Non è stato ripristinato nulla. |

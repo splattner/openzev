@@ -78,7 +78,8 @@ describe('audit event names', () => {
     })
 
     it('labels every discovered action in all four languages', () => {
-        const types = [...backendActionTypes()]
+        // The runtime scan excludes migrations, including the legacy invoice link cleanup.
+        const types = [...backendActionTypes(), 'invoice_link.legacy_retired']
         expect(types).toEqual(expect.arrayContaining([
             'audit.export', 'privacy.swept', 'team.create', 'participant.create', 'participant.delete',
             'auth.password.recovered', 'auth.mfa.key_rotated', 'import.readings_reanchored', 'supplementary_source.key_rotated',

@@ -3,6 +3,7 @@
 import io
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from threading import Event
 from time import monotonic, sleep
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from django.test.utils import CaptureQueriesContext
 from pypdf import PdfReader
 
 from invoices.document_parties import copy_for_render
+from invoices.engine import generate_invoices_for_zev
 from invoices.models import Invoice, InvoicePdfStatus, InvoiceStatus
 from invoices.pdf import InvoicePdfSupersededError, save_invoice_pdf
 from invoices.tasks import _render_pdfs, send_invoice_email_task
@@ -25,6 +27,27 @@ from zev.parties import ensure_initial_roles
 def _render_copy(invoice, **_kwargs):
     issuer, recipient = copy_for_render(invoice)
     return json.dumps({"issuer": issuer, "recipient": recipient}).encode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("failure", [False, True], ids=["ready", "failed"])
+def test_first_batch_render_of_an_unreloaded_invoice(participant, failure):
+    result = generate_invoices_for_zev(participant.zev, date(2026, 1, 1), date(2026, 1, 31))
+    assert not result.failures
+    invoice, = result.invoices
+    with patch("invoices.pdf.generate_pdf", return_value=b"%PDF-1.7 new") as render:
+        if failure:
+            render.side_effect = ValueError("render failed")
+        assert _render_pdfs(result.invoices) == int(failure)
+
+    render.assert_called_once()
+    invoice.refresh_from_db()
+    if failure:
+        assert invoice.pdf_status == InvoicePdfStatus.FAILED
+        assert not invoice.pdf_file
+    else:
+        assert invoice.pdf_status == InvoicePdfStatus.READY
+        assert invoice.pdf_file.read() == b"%PDF-1.7 new"
 
 
 @pytest.mark.django_db

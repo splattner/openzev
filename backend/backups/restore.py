@@ -58,6 +58,7 @@ _COPY_BLOCK = 1024 * 1024
 _AUTO_PK_TYPES = {"AutoField", "BigAutoField", "SmallAutoField"}
 # Creates only excluded tables, so older backups still fit. A restore needs them to clear the inbox.
 _SDAT_MIGRATION = "0014_sdat_reception"
+_INVOICE_LINK_MIGRATION = "0040_one_unrevoked_access_token_per_invoice"
 
 
 class RestoreError(Exception):
@@ -89,7 +90,7 @@ def _relevant_apps() -> set[str]:
     return {label.split(".")[0] for label in backed_up_labels()}
 
 
-def check_migrations(manifest: dict) -> None:
+def check_migrations(manifest: dict, *, single_community=False) -> None:
     """Refuse unless the database schema is the one the archive was written from.
 
     Rows are loaded through the *current* models, so a column the archive has but
@@ -134,6 +135,15 @@ def check_migrations(manifest: dict) -> None:
     ahead = {app: sorted(names - required.get(app, set())) for app, names in current.items()}
     ahead = {app: names for app, names in ahead.items() if names}
     if ahead:
+        # A scoped restore leaves the destination's audit history in place.
+        # It may lack the source's evidence of which printed link survived.
+        if single_community and _INVOICE_LINK_MIGRATION in ahead.get("invoices", ()):
+            raise RestoreError(
+                "This backup predates invoice link cleanup. Repeating it could disable printed links in "
+                "other communities. Use a separate installation of the original version with matching "
+                "accounts and price sources. Resolve any missing or ambiguous matches in the preview "
+                "before restoring, then upgrade and back up this community again."
+            )
         # The newest state with nothing the backup lacks before it.
         targets = {
             app: list(takewhile(required[app].__contains__, sorted(current[app])))[-1]

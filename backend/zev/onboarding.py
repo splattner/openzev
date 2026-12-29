@@ -139,7 +139,7 @@ def note_use(token: ParticipantOnboardingToken) -> bool:
     """Stamp ``last_used_at``, at most once per :data:`USE_RECORD_INTERVAL`.
 
     Returns whether the stamp was written, which doubles as the caller's audit
-    signal — see ``access_tokens.note_use``, which this mirrors exactly.
+    signal.
     """
     now = timezone.now()
     if token.last_used_at is not None and now - token.last_used_at < USE_RECORD_INTERVAL:

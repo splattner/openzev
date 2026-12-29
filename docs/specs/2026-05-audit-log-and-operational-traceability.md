@@ -562,7 +562,9 @@ The first implementation slices must instrument these existing modules:
 | `backend/accounts/sign_in.py` | [Completed sign-ins](2026-10-account-creation-and-sign-in.md#6-audit-trail) |
 | `backend/zev/views.py` | ZEV create/update/delete, participant CRUD and anonymisation, metering point CRUD, assignment CRUD |
 | `backend/tariffs/views.py` | tariff CRUD, tariff preset import/export |
-| `backend/invoices/views.py` | generate, generate-all, approve, mark-sent, mark-paid, cancel, delete, generate-pdf, send-email, retry-email |
+| `backend/invoices/views.py` | generate, generate-all, approve, mark-sent, mark-paid, cancel, delete, generate-pdf, send-email, retry-email, [revoke-access](2026-09-participant-invoice-access.md#8-audit) |
+| `backend/invoices/views_public.py` | [Invoice link visits](2026-09-participant-invoice-access.md#8-audit) |
+| `invoices.0040` | [Legacy invoice link cleanup](2026-09-participant-invoice-access.md#8-audit) (system) |
 | `backend/metering/views.py` | import preview/import commit/delete-data and import log–adjacent actions |
 | `backend/invoices/job_recovery.py` | `FAILED` outcomes with `metadata.stale = true` for PDFs, emails and `generate-all` batches whose worker was killed; `SUCCESS` for an email that had gone out |
 | `backend/invoices/tasks.py` | send-email queued/success/failure/retry outcome, including a `FAILED` `invoice.email_task` event when pre-send PDF conflicts exhaust all retries |

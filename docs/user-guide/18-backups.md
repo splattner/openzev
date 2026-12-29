@@ -432,6 +432,14 @@ The restore preserves audit history and leaves other communities’ records
 in place. Check [how accounts are handled](#how-accounts-are-handled) before
 restoring a community with an issuer or representative.
 
+If the backup predates `invoices.0040`, use a separate installation of the
+original version. Rolling back a shared database could disable other
+communities’ printed links. Check the preview for missing or ambiguous
+account matches and add missing price sources with their original IDs.
+Resolve all matches before restoring the community, then upgrade and back
+it up again. Check the matches on the destination too, so participants
+keep access to **My documents**.
+
 A community restore empties the community’s SDAT inbox and revokes its SDAT
 mandates. Other communities keep theirs. Ask the operator to renew the mandates and
 to request again any delivery that is missing from the restored readings.
@@ -532,6 +540,7 @@ saved destination instead of `--path`. `--force` goes ahead past the
 | Message says | What it means | What to do |
 |---|---|---|
 | *does not contain that community* | The backup was taken of other communities | Pick another backup |
+| *predates invoice link cleanup* | Repeating cleanup could disable other communities’ printed links | [Upgrade the backup separately](#restoring-one-community) and verify account matches before re-exporting. |
 | *would delete or roll back N issued record(s)* | Sent or paid invoices, issued contracts or delivered documents would be lost | Read them in the plan; go ahead only if you mean it |
 | *cannot be overridden* | See step 2 above | Resolve it and preview again |
 | *safety backup failed* | The safety backup could not be written | Fix the destination (**Test** it under Destinations); nothing was restored |

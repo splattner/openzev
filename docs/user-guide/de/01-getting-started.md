@@ -395,6 +395,13 @@ der Teilnehmer ist archiviert. Bei der ersten Zustellung kann dabei das gespeich
 Dokumente** erscheinen und der Teilnehmer benachrichtigt werden. Die Prüfung sendet die Rechnung nie
 erneut.
 
+**Gedruckte Rechnungslinks.** Sperren Sie vor `invoices.0040` neue Anfragen und pausieren
+Sie geplante Jobs. Lassen Sie Rechnungs-Jobs fertig laufen und stoppen Sie die alten
+Webprozesse und Worker. Ein alter Worker könnte ein neues PDF durch eine Kopie ersetzen,
+deren Code bereits widerrufen wurde. Das Upgrade kann auch Codes auf Nachdrucken deaktivieren.
+Ein Zurücksetzen aktiviert sie nicht wieder. Suchen Sie im [Audit-Log](14-admin-console.md#audit-logs)
+nach `invoice_link.legacy_retired`, um zu prüfen, wer ein [Ersatz-PDF](09-invoice-management.md#link-widerrufen) braucht.
+
 > **Upgrade der Zugangsdaten-Herkunft (Credential Provenance):** Bei einem Upgrade über
 > `accounts.0028`/`0029` hinweg verwenden Sie das
 > [Wartungs-Rollout](../../credential-provenance-upgrade.md) statt der normalen Neustart-Befehle

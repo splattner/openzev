@@ -14,6 +14,7 @@ from django.apps import apps
 from django.core.files.storage import default_storage
 from django.db import IntegrityError
 from django.test import TestCase
+from rest_framework.test import APIClient
 
 from accounts.models import User, UserRole
 from audit.models import AuditEvent
@@ -93,6 +94,19 @@ class ZevRestoreTestCase(TestCase):
 
 
 class ReplaceInPlaceTests(ZevRestoreTestCase):
+    def test_older_backup_does_not_recommend_rerunning_invoice_link_cleanup_for_other_communities(self):
+        def edit(members, manifest):
+            manifest["migrations"]["invoices"].remove(restore._INVOICE_LINK_MIGRATION)
+
+        raw = tamper(self.raw, edit)
+        before = rows_outside(self.alpha_id)
+        for dry_run in (True, False):
+            with self.assertRaisesMessage(restore.RestoreError, "separate installation") as caught:
+                restore_from(raw, self.alpha_id, dry_run=dry_run, force=True)
+            self.assertNotIn("manage.py migrate", str(caught.exception))
+            self.assertIn("matching accounts and price sources", str(caught.exception))
+        self.assertEqual(rows_outside(self.alpha_id), before)
+
     def test_backup_from_before_sdat_restores_and_invalidates_live_authority(self):
         raw = tamper(self.raw, before_sdat_reception)
         mandate = create_sdat_mandate(self.world.alpha)
@@ -216,6 +230,35 @@ class LockTests(ZevRestoreTestCase):
 
 
 class AccountRelinkTests(ZevRestoreTestCase):
+    def test_invoice_inbox_access_survives_staging_and_reexport_with_matching_accounts(self):
+        from inbox.producers import deliver_invoice_document
+        from invoices.access_tokens import revoke_active_for_invoice
+
+        invoice = self.world.alpha_invoice
+        document, _ = deliver_invoice_document(invoice, PDF_BYTES)
+        revoke_active_for_invoice(invoice)
+        member = self.world.member
+        email = member.email
+        # The staging and destination installations need the same account
+        # identities. Their database ids can differ on each restore.
+        for name in ("staging-member", "destination-member"):
+            raw, _ = build("zev", self.world.alpha)
+            member.delete()
+            member = make_user(name)
+            User.objects.filter(pk=member.pk).update(email=email)
+            member.refresh_from_db()
+            plan = restore_from(raw, self.alpha_id, dry_run=True).plan
+            self.assertFalse(plan["blocked"])
+            self.assertEqual(plan["accounts"]["missing"], [])
+            restore_from(raw, self.alpha_id)
+
+            self.assertIsNotNone(invoice.access_tokens.get().revoked_at)
+            client = APIClient()
+            client.force_authenticate(member)
+            response = client.get(f"/api/v1/inbox/documents/{document.pk}/file/")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(b"".join(response.streaming_content), PDF_BYTES)
+
     def test_a_participants_account_is_found_again_by_email_even_under_a_new_id(self):
         member = self.world.member
         email = member.email

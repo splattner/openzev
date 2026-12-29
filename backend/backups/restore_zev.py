@@ -461,7 +461,7 @@ def restore_zev(
         entry = next((z for z in manifest["zevs"] if z["id"] == zev_id), None)
         if entry is None:
             raise RestoreError("This backup does not contain that community.")
-        check_migrations(manifest)
+        check_migrations(manifest, single_community=True)
 
         progress("Planning…")
         facts = read_facts(zf, manifest, entry)

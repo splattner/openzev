@@ -2181,6 +2181,7 @@ export const en = {
                     magic_link_requested: 'Invoice link requested',
                     magic_link_consumed: 'Sign-in with an invoice link',
                     viewed: 'Invoice viewed through link',
+                    legacy_retired: 'Legacy invoice links disabled during upgrade',
                     revoked: 'Invoice link revoked',
                 },
                 inbox: {
@@ -4744,7 +4745,7 @@ export const en = {
                 revoke: 'Revoke link',
                 revokeTitle: 'Revoke this access link?',
                 revokeWarning:
-                    'The QR code on the invoice already sent stops working for good. The next time you generate this PDF it gets a new code — but reprinted invoices will not match the ones already posted.',
+                    'The participant QR code will stop working permanently on all existing copies. To send a new code, generate the PDF again before resending the invoice.',
             },
         },
         guest: {

@@ -306,6 +306,13 @@ under `backend.extraEnv`. This is potentially unsafe: both pages run the latest
 scripts from a public CDN, which could act as any signed-in user who opens them.
 The OpenAPI schema at `/api/schema/` is always available.
 
+## Printed invoice links
+
+When crossing `invoices.0040`, pause traffic and Beat, drain invoice jobs
+and stop old backend and worker pods before the new backend runs migrations.
+Follow the [upgrade guide](../../docs/user-guide/01-getting-started.md#6-back-up-and-update)
+to identify invoices that need replacement QR codes.
+
 ## OAuth upgrades
 
 After upgrading, new OAuth accounts require `email_verified: true`. For a trusted
