@@ -267,11 +267,12 @@ Intervalle werden übersprungen und unterbrechen die Linie. Bewegen Sie den Maus
 tippen Sie, um exakte Werte zu sehen. Zoomen Sie hinein, um mehr Messwerte zu sehen.
 
 - **Grün** zeigt Verbrauch (`IN`).
-- **Gold** zeigt Produktion oder Einspeisung (`OUT`), wenn der Zähler im Zeitraum Energie exportiert
-  hat. Ein Produktionszähler nutzt die Bezeichnung «Produktion», ein bidirektionaler Zähler
-  «Einspeisung».
+- **Gold** zeigt die Rücklieferung (`OUT`). Ein bidirektionaler Zähler
+  erfasst unter Umständen nur den Überschuss nach dem Verbrauch vor Ort.
 
-Die Zusammenfassung zeigt den gesamten Verbrauch sowie allfällige Produktion oder Einspeisung.
+Die Produktion des ZEV umfasst auch lokal genutzte Energie. Als Netzeinspeisung
+zählt die Energiebilanz nur den verbleibenden Überschuss je Messintervall.
+
 Anzahl, Durchschnitt und höchster Verbrauch umfassen nur Stunden, Tage oder Monate mit Messwerten.
 
 ### Zoom
@@ -289,17 +290,17 @@ Zeitraum oder Auflösung setzt den Zoom zurück.
 ### Rohdatentabelle
 
 Wählen Sie einen einzelnen Zähler, um **Rohdaten nach Tag** zu sehen. Jede Zeile zeigt Verbrauch,
-allfällige Produktion oder Einspeisung sowie die Anzahl Messwerte. Balken vergleichen jede Summe mit
+allfällige Produktion oder Rücklieferung sowie die Anzahl Messwerte. Balken vergleichen jede Summe mit
 dem Periodenmaximum dieser Richtung. Jede Seite umfasst bis zu 31 Tage.
 
 Beide CSV-Downloads umfassen alle Seiten für den gewählten Zähler und Zeitraum. Teilnehmer sehen nur
 Messwerte aus ihren Zuweisungszeiträumen.
 
-- **Tageswerte als CSV herunterladen** speichert Datum, Verbrauch, Einspeisung oder Produktion und
+- **Tageswerte als CSV herunterladen** speichert Datum, Verbrauch, Rücklieferung oder Produktion und
   Messwertanzahl für jeden Tag mit Messwerten.
 - **Messwerte als CSV herunterladen** speichert eine Zeile pro akzeptiertem Messwert für bis zu
   3'660 Tage am Stück. Jede Zeile enthält den Intervallbeginn in Schweizer Zeit mit UTC-Offset,
-  Richtung (`in` für Verbrauch, `out` für Einspeisung oder Produktion), kWh, ursprüngliche
+  Richtung (`in` für Verbrauch, `out` für Rücklieferung oder Produktion), kWh, ursprüngliche
   Auflösung, Importquelle und Bedingung. Bedingung `56` bedeutet geschätzt; leer bedeutet ohne
   Kennzeichnung. [Zurückgehaltene Werte](#zurückgehaltene-werte) sind ausgeschlossen.
 
@@ -315,7 +316,7 @@ Neben dem Datum eines Tages können zwei Markierungen erscheinen:
   Energieverbrauch, was meist auf ein Zähler- oder Importproblem hindeutet. Nur Admins, Verwalter
   und Einsicht-Rollen sehen diese Markierung: Zuweisungsinhaber werden Teilnehmern nicht angezeigt.
   Produktionszähler zeigen sie nie.
-- **Negativer Wert** — die Tages-Verbrauchs- oder Einspeisesumme liegt unter null, was bei normalen
+- **Negativer Wert** — die Tagessumme für Verbrauch oder Rücklieferung liegt unter null, was bei normalen
   Messwerten nicht vorkommen sollte.
 
 Summen weit ausserhalb des üblichen Zählerbereichs erscheinen **fett**. Auf Smartphones steht **Hoch**
@@ -323,18 +324,18 @@ oder **Tief** statt des Balkens unter der Summe. Die Liste über der Tabelle dec
 Fallen mehr als drei Tage auf, klappen Sie die Anzahl aus, um alle zu sehen. Wählen Sie ein Datum,
 um zu seinen Messwerten zu springen und den Median jedes markierten Werts zu sehen.
 
-Verbrauch und Einspeisung (oder Produktion) werden getrennt verglichen. Die Markierungen ändern
+Verbrauch und Rücklieferung (oder Produktion) werden getrennt verglichen. Die Markierungen ändern
 weder die Abrechnung noch CSV-Downloads. Jeder Vergleich benötigt mindestens 14 Tage mit positiven
 Summen und ähnlicher Messwertanzahl. Null- und negative Summen werden übersprungen. Die Anzahl
 Messwerte kann nicht jede Lücke aufdecken. Eine Änderung des Zeitraums kann die Markierungen
 verändern, insbesondere über Jahreszeiten hinweg.
 
-Klicken Sie auf ein Datum, um diesen Tag aufzuklappen; mehrere Tage können gleichzeitig offen sein.
-Ein offener Tag zeigt ein Tagesdiagramm und eine Messwerttabelle mit einer Zeile pro Stunde. Bei
+Sie können mehrere Tage gleichzeitig öffnen. Tageswerte lassen sich nicht nach Stunden aufschlüsseln.
+Bei kürzeren Messintervallen sehen Sie ein Diagramm und eine Tabelle mit einer Zeile pro Stunde. Bei
 15-Minuten-Daten hat die Tabelle eine Spalte pro Viertelstunde plus die Stundensumme (Σ).
 Halbstundenwerte haben Spalten für :00 und :30. Eine leere Zelle bedeutet kein Messwert. So erkennen
 Sie einzelne Ausreisser, die das aggregierte Diagramm verbirgt. Erfasst der Zähler sowohl Verbrauch
-als auch Produktion/Einspeisung, erscheinen beide Tagessummen oben, und zwei Schaltflächen über der
+als auch Produktion oder Rücklieferung, erscheinen beide Tagessummen oben, und zwei Schaltflächen über der
 Tabelle wählen die angezeigte Richtung. Der offene Tag markiert zudem allfällige negative
 Einzelmesswerte und Duplikate (Zeitstempel, Richtung).
 
@@ -370,7 +371,7 @@ bei leerer Liste ausgeblendet:
 | Spalte | Bedeutung |
 | --- | --- |
 | **Intervallbeginn** | Zähler und Schweizer Zeitstempel mit UTC-Offset, damit wiederholte Herbstintervalle unterscheidbar bleiben |
-| **Richtung** | Verbrauch (IN) oder Produktion / Einspeisung (OUT) |
+| **Richtung** | Verbrauch (IN) oder Rücklieferung (OUT) |
 | **Zurückgehalten (kWh)** | Der zurückgehaltene Wert |
 | **Qualität** | Die gespeicherte Bedingung und ihre Bedeutung |
 | **Aktuell anerkannter Messwert** | Der aktuell anerkannte Wert für dasselbe Intervall oder **Kein anerkannter Messwert**. Ein anerkanntes `0.0000` wird als null angezeigt, nicht als fehlend |

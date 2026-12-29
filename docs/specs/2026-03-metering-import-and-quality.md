@@ -1085,6 +1085,12 @@ visible readings using the billing direction rules (§4.1). With `metering_point
 show all stored directions for that meter, including historical mismatches.
 An additional `zev_id` narrows the single-meter request.
 
+Label OUT as production for the ZEV aggregate and production meters. For
+other individual meters use meter output, including surplus measured by
+a bidirectional meter. Use meter output for the OUT direction in import
+mapping, previews, correction history and held observations. Grid export
+counts only the surplus after local use.
+
 A raw sum can include signed corrections or mixed intervals. For an hour
 bucket, a visible daily reading yields HTTP 422 `insufficient_resolution`.
 An unknown interval yields HTTP 422 `inconsistent_readings`. Day and month
@@ -1229,7 +1235,7 @@ chart rejects a coarse interval.
 An open day with sub-daily data shows the anomaly banners, an intraday sparkline labelled at
 00:00/06:00/12:00/18:00 where those intervals exist, and, for a day with both
 directions, each direction's day total and a `role="group"` of `aria-pressed`
-buttons choosing the direction the table shows (production/feed-in first on a
+buttons choosing the direction the table shows (production first on a
 production meter, otherwise consumption). The value table (`buildHourTable`)
 has one row per Swiss hour, split 00–11 and 12–23 side by side when there is
 room. For aligned half-hour data, show two columns (:00 and :30). Quarter-hour
@@ -1783,7 +1789,7 @@ Hourly details include the Swiss UTC offset to distinguish repeated hours.
 
 **Chart density.** Grouped bars switch to lines when the bars would be too
 narrow. The chart flags missing intervals, omits them from the axis and breaks
-lines at gaps. Production or feed-in stays visible if nonzero anywhere in the
+lines at gaps. Production or meter output stays visible if nonzero anywhere in the
 period. The initial request still fetches every bucket. To support long hourly
 periods beyond the former 31-day limit, the chart limits tick labels and
 retains the extremes of both series where multiple readings share a pixel.

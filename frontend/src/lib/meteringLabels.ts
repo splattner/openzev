@@ -121,15 +121,15 @@ export function conditionLabel(
 }
 
 /**
- * On a production meter OUT measures total production. On a bidirectional meter it measures
- * surplus fed into the grid (allocation/read_model.py).
+ * The community sums eligible OUT as production. A bidirectional meter can
+ * measure only surplus. Either can supply neighbours before any grid export.
  */
 export function outReadingLabelKey(
-    meterType: MeteringPoint['meter_type'] | undefined,
+    meterType: MeteringPoint['meter_type'] | 'zev' | undefined,
     whenProduction: string,
     otherwise: string,
 ): string {
-    return meterType === 'production' ? whenProduction : otherwise
+    return meterType === 'production' || meterType === 'zev' ? whenProduction : otherwise
 }
 
 /** Include type, active state and community to distinguish similar meter IDs (#643). */

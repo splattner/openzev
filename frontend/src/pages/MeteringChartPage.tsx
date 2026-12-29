@@ -363,6 +363,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
     }
 
     const selectedMp = meteringPoints.find((m) => m.id === chartMpId)
+    const chartScope = isZevTotal ? 'zev' : selectedMp?.meter_type
     const selectedMpDataRange = meteringPointDataRange(selectedMp)
 
     useEffect(() => {
@@ -657,7 +658,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                     )}
                                     {hasOut && (
                                         <StatCard
-                                            label={t(outReadingLabelKey(selectedMp?.meter_type, 'pages.meteringData.stats.totalProduction', 'pages.meteringData.stats.totalFeedIn'))}
+                                            label={t(outReadingLabelKey(chartScope, 'pages.meteringData.stats.totalProduction', 'pages.meteringData.stats.totalOutput'))}
                                             value={formatKwh(totalOut, { maxDecimals: 2 })}
                                             unit="kWh"
                                         />
@@ -687,7 +688,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                         data={data}
                                         bucket={bucket}
                                         hasOut={hasOut}
-                                        meterType={selectedMp?.meter_type}
+                                        meterType={chartScope}
                                         settings={settings}
                                     />
                                 )}

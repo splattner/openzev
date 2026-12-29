@@ -273,7 +273,7 @@ describe('raw metering reading quality', () => {
         // shown as such rather than as "no accepted reading".
         expect(container.textContent).toContain('0.0000 kWh')
         expect(container.textContent).toContain('No accepted reading')
-        expect(container.textContent).toContain('Production / feed-in (out)')
+        expect(container.textContent).toContain('Meter output (out)')
         expect(container.textContent).toContain('Billing energy (E88)')
         expect(container.textContent).toContain('Information-only delivery (C38)')
     })
@@ -292,7 +292,7 @@ describe('raw metering reading quality', () => {
         expect(summary.querySelectorAll('button')).toHaveLength(1)
         const jump = summary.querySelector('button')!
         expect(jump.textContent).toContain('2026-02-01')
-        expect(jump.textContent).toContain('High consumption · Low feed-in')
+        expect(jump.textContent).toContain('High consumption · Low meter output')
         expect(container.querySelector('.raw-metering-outlier')).toBeNull()
         expect(api.fetchRawMeteringDay).not.toHaveBeenCalled()
 
@@ -304,7 +304,7 @@ describe('raw metering reading quality', () => {
         expect(row.cells[2].querySelector('.raw-metering-outlier')?.textContent).toBe('Low')
         expect(row.textContent).not.toContain('median')
         expect(row.nextElementSibling?.textContent).toContain('Consumption median 10.86 kWh')
-        expect(row.nextElementSibling?.textContent).toContain('Feed-in median 20 kWh')
+        expect(row.nextElementSibling?.textContent).toContain('Median meter output 20 kWh')
         await act(async () => jump.click())
         expect(row.querySelector('button')?.getAttribute('aria-expanded')).toBe('true')
         expect(api.fetchRawMeteringDay).toHaveBeenCalledExactlyOnceWith({ meteringPoint: 'mp1', date: '2026-02-01' })
@@ -491,7 +491,7 @@ describe('raw metering day detail', () => {
         await openDay(container)
         await vi.waitFor(() => expect(container.querySelector('.raw-metering-grid')).not.toBeNull())
         const output = Array.from(container.querySelectorAll<HTMLButtonElement>('.raw-metering-direction button'))
-            .find(button => button.textContent === 'Feed-in (OUT)')
+            .find(button => button.textContent === 'Meter output (OUT)')
         await act(async () => output!.click())
         expect(container.querySelector('.raw-metering-grid')).toBeNull()
         expect(container.textContent).toContain('Daily total · 10.0000 kWh · Estimated (56)')

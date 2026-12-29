@@ -465,7 +465,7 @@ function RawDayDetail({
                         {inFlag && <span>{t('pages.meteringData.rawTable.consumptionMedian', { value: medianValue(inFlag) })}</span>}
                         {outFlag && <span>{t(outReadingLabelKey(meterType,
                             'pages.meteringData.rawTable.productionMedian',
-                            'pages.meteringData.rawTable.feedInMedian',
+                            'pages.meteringData.rawTable.outputMedian',
                         ), { value: medianValue(outFlag) })}</span>}
                     </p>
                 )}
@@ -512,7 +512,7 @@ function RawDayBody({
     const { negativeCount, duplicateCount } = readingAnomalies(readings)
     const labels = {
         in: t('pages.meteringData.series.consumption'),
-        out: t(outReadingLabelKey(meterType, 'pages.meteringData.series.production', 'pages.meteringData.series.feedIn')),
+        out: t(outReadingLabelKey(meterType, 'pages.meteringData.series.production', 'pages.meteringData.series.output')),
     }
     const totalOf = (dir: 'in' | 'out') =>
         readings.filter((r) => r.direction === dir).reduce((sum, r) => sum + r.energy_kwh, 0)
@@ -591,8 +591,8 @@ function UnusualDays({ inFlags, outFlags, meterType, onOpen }: {
         low: t('pages.meteringData.rawTable.lowConsumption'),
     }
     const output = {
-        high: t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.highProduction', 'pages.meteringData.rawTable.highFeedIn')),
-        low: t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.lowProduction', 'pages.meteringData.rawTable.lowFeedIn')),
+        high: t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.highProduction', 'pages.meteringData.rawTable.highOutput')),
+        low: t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.lowProduction', 'pages.meteringData.rawTable.lowOutput')),
     }
     const content = (
         <>

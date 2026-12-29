@@ -272,11 +272,14 @@ che si interrompono in corrispondenza degli intervalli mancanti. Passi il puntat
 tocchi per vedere i valori esatti. Ingrandisca il grafico per vedere le singole letture.
 
 - Il **verde** indica il consumo (`IN`).
-- Il **giallo oro** indica l’energia in uscita (`OUT`), se presente nel periodo. Per un contatore
-  di produzione la dicitura è «Produzione», per uno bidirezionale «Immissione in rete».
+- Il **giallo oro** indica l’energia immessa (`OUT`). Un contatore bidirezionale
+  può misurare solo l’eccedenza dopo il consumo sul posto.
 
-Il riepilogo mostra il consumo totale e l’eventuale produzione o immissione in rete. Il conteggio,
-la media e il consumo massimo considerano solo le ore, i giorni o i mesi con letture.
+La produzione dell’RCP comprende anche l’energia utilizzata localmente. Nel
+bilancio energetico l’immissione in rete corrisponde alla sola eccedenza di
+ogni intervallo.
+
+Il conteggio, la media e il consumo massimo considerano solo le ore, i giorni o i mesi con letture.
 
 ### Zoom
 
@@ -293,7 +296,7 @@ Lo zoom si azzera quando cambia contatore, periodo o risoluzione.
 ### Tabella delle letture originali
 
 Selezioni un contatore per vedere **Dati grezzi per giorno**. Ogni riga indica il consumo,
-l’eventuale produzione o immissione in rete e il numero di letture. Le barre confrontano ogni
+l’eventuale produzione o immissione e il numero di letture. Le barre confrontano ogni
 totale con il valore massimo del periodo nella stessa direzione. Ogni pagina comprende al massimo
 31 giorni.
 
@@ -301,10 +304,10 @@ Entrambi i file CSV includono tutte le pagine per il contatore e le date selezio
 partecipanti vedono solo le letture dei periodi in cui il contatore era assegnato a loro.
 
 - **Scarica i totali giornalieri (CSV)** salva per ogni giorno con letture la data, il consumo,
-  l’immissione in rete o la produzione e il numero di letture.
+  l’immissione o la produzione e il numero di letture.
 - **Scarica le letture (CSV)** salva una riga per lettura accettata, per un massimo di 3’660
   giorni alla volta. Ogni riga indica l’inizio dell’intervallo in ora svizzera con lo scarto
-  rispetto all’UTC, la direzione (`in` per il consumo, `out` per l’immissione in rete o la
+  rispetto all’UTC, la direzione (`in` per il consumo, `out` per l’immissione o la
   produzione), i kWh, la risoluzione originale, la fonte e la condizione all’importazione. Il
   codice `56` indica una stima. Un campo vuoto indica l’assenza di segnalazioni. Le [osservazioni
   trattenute](#valori-trattenuti) sono escluse.
@@ -321,7 +324,7 @@ Due indicatori possono apparire accanto alla data di un giorno:
   consumo. Spesso la causa è un problema del contatore o dell’importazione. L’avviso è visibile
   solo agli amministratori, ai gestori e agli utenti con accesso in lettura, perché i partecipanti
   non vedono i titolari delle assegnazioni. Per i contatori di produzione non compare mai.
-- **Valore negativo** — il totale giornaliero del consumo o dell’immissione in rete è inferiore a
+- **Valore negativo** — il totale giornaliero del consumo o dell’immissione è inferiore a
   zero, un’anomalia per una lettura ordinaria.
 
 I totali che si discostano molto dai valori abituali del contatore appaiono in **grassetto**. Sui
@@ -330,21 +333,21 @@ tabella comprende tutte le pagine. Se i giorni insoliti sono più di tre, selezi
 espandere l’elenco. Scelga una data per passare alle letture e vedere la mediana di riferimento di
 ogni valore segnalato.
 
-Il confronto avviene separatamente per il consumo e per l’immissione in rete o la produzione. Le
+Il confronto avviene separatamente per il consumo e per l’immissione o la produzione. Le
 segnalazioni non incidono sulla fatturazione né sui file CSV. Per ogni confronto servono almeno 14
 giorni con totali positivi e un numero simile di letture. I totali nulli e negativi sono esclusi.
 Il solo conteggio non permette di individuare tutte le lacune. Cambiando le date possono cambiare
 anche le segnalazioni, soprattutto se il periodo comprende stagioni con consumi o produzione
 diversi.
 
-Faccia clic su una data per aprire il dettaglio del giorno. Può aprire più giorni
-contemporaneamente. Per ogni giorno vede un grafico dell’andamento giornaliero e una tabella con una
+Può aprire più giorni contemporaneamente. I totali giornalieri non indicano i valori delle singole ore.
+Per intervalli più brevi vede un grafico e una tabella con una
 riga per ora. Se i dati sono rilevati ogni 15 minuti, la tabella comprende una colonna per quarto
 d’ora e il totale orario (Σ). Per le letture ogni mezz’ora le colonne sono :00 e :30. Una cella
 vuota indica una lettura mancante. La tabella permette di individuare singole anomalie che
 potrebbero sfuggire nel grafico aggregato.
 
-Se il contatore registra sia il consumo sia la produzione o l’immissione in rete, in alto
+Se il contatore registra sia il consumo sia la produzione o l’immissione, in alto
 compaiono entrambi i totali giornalieri. Usi i due pulsanti sopra la tabella per scegliere la
 direzione da visualizzare. Il dettaglio segnala anche eventuali letture negative o doppie (stessa
 indicazione temporale e stessa direzione). L’avviso conta le singole letture negative, mentre
@@ -383,7 +386,7 @@ periodo selezionati. Se non ci sono valori trattenuti, la sezione chiusa non com
 | Colonna | Significato |
 | --- | --- |
 | **Inizio dell’intervallo** | Contatore, data e ora svizzere con lo scarto rispetto all’UTC per distinguere gli intervalli ripetuti in autunno |
-| **Direzione** | Consumo (IN) oppure produzione o immissione in rete (OUT) |
+| **Direzione** | Consumo (IN) oppure immissione (OUT) |
 | **Trattenuto (kWh)** | Il valore che è stato trattenuto |
 | **Qualità** | La condizione memorizzata e il suo significato |
 | **Lettura attualmente accettata** | Il valore corrente accettato per lo stesso intervallo, o **Nessuna lettura accettata**. Un `0.0000` accettato viene visualizzato come zero, non come mancante |
