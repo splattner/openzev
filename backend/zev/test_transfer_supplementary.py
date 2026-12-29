@@ -8,6 +8,7 @@ import json
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
@@ -20,12 +21,13 @@ from testing.helpers import authenticate as auth, make_user
 from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant, Zev
 from zev.test_transfer import (
     ZEV_URL,
+    as_format_version,
     build_populated_zev,
     export_and_clear,
     export_to_bytes,
     rewrite_archive,
 )
-from zev.transfer import ImportFailed, import_archive
+from zev.transfer import ArchiveError, ImportFailed, import_archive
 from zev.transfer.export import _supplementary_csv_name
 from zev.transfer.schema import (
     FORMAT_VERSION,
@@ -206,6 +208,52 @@ class RoundTripTests(SupplementaryArchiveTestCase):
         self.assertEqual(SupplementarySource.objects.filter(metering_point__zev=zev).count(), 2)
         self.assertEqual(SupplementaryReading.objects.filter(metering_point__zev=zev).count(), 6)
 
+    def test_stopping_history_keeps_recorded_intervals_on_the_disconnected_live_source(self):
+        self.push.provides_live = True
+        self.push.provides_history = False
+        self.push.save()
+        self.push_point.has_behind_meter_generation = False  # allowed after stopping history
+        self.push_point.is_active = False
+        self.push_point.save()
+
+        result, raw = self.roundtrip()
+
+        self.assertEqual(result["counts"]["supplementary_readings"], 6)
+        for payload in self.members(raw).values():
+            self.assertNotIn(self.push.push_token_hash.encode(), payload)
+        source = SupplementarySource.objects.get(zev_id=result["zev_id"], provider="push")
+        self.assertFalse(source.enabled or source.provides_history or source.push_token_hash)
+        self.assertTrue(source.provides_live)
+        self.assertFalse(source.metering_point.is_active)
+        self.assertFalse(source.metering_point.has_behind_meter_generation)
+        self.assertEqual(source.readings.filter(metering_point=source.metering_point).count(), 2)
+
+    def test_retained_and_current_readings_on_one_meter_keep_their_sources(self):
+        self.solar.provides_live = True
+        self.solar.provides_history = False
+        self.solar.save()
+        current = SupplementarySource.objects.create(
+            metering_point=self.solar_point, participant=self.alice, provider="push", label="Replacement",
+        )
+        latest = START + timedelta(hours=1)
+        SupplementaryReading.objects.create(
+            source=current, metering_point=self.solar_point, timestamp=latest,
+            consumption_kwh=2, production_kwh=1, import_kwh=1, export_kwh=0,
+        )
+
+        with patch("zev.transfer.export.READING_CHUNK_SIZE", 2):
+            result, raw = self.roundtrip()
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            self.assertEqual(archive.namelist().count(_supplementary_csv_name("SX-NET-1")), 1)
+        self.assertEqual(result["counts"]["supplementary_readings"], 7)
+        point = MeteringPoint.objects.get(zev_id=result["zev_id"], meter_id="SX-NET-1")
+        self.assertEqual(point.history_source().readings.get().timestamp, latest)
+        previous = point.live_source()
+        self.assertEqual(previous.provider, "solar_manager")
+        self.assertFalse(previous.enabled or previous.has_credential or previous.provides_history)
+        self.assertEqual(previous.readings.count(), 4)
+        self.assertEqual(previous.readings.get(timestamp=START).production_kwh, Decimal("1.2000"))
+
     def test_a_source_arrives_disconnected_and_without_any_secret(self):
         zev, _ = self.imported()
         solar = SupplementarySource.objects.get(metering_point__zev=zev, provider="solar_manager")
@@ -381,13 +429,27 @@ class RejectedSupplementaryArchiveTests(SupplementaryArchiveTestCase):
         push["external_id"] = "ABC123"
         self.assert_rejected(rewrite_archive(raw, replace={SOURCES_FILE: entries}), "external_id")
 
-    def test_two_sources_for_one_meter_are_rejected(self):
+    def test_two_history_sources_for_one_meter_are_rejected(self):
         raw = self.full()
         entries = self.sources(raw)
-        entries.append({**entries[0]})
+        entries.append({**entries[0], "id": "another-history-source"})
         manifest = json.loads(self.members(raw)["manifest.json"])
         manifest["counts"][SECTION_SUPPLEMENTARY] = 3
         self.assert_rejected(rewrite_archive(raw, replace={SOURCES_FILE: entries, "manifest.json": manifest}), "metering_point")
+
+    def test_missing_or_duplicate_source_id_is_rejected(self):
+        raw = self.full()
+        entries = self.sources(raw)
+        for bad_id in ("", entries[0]["id"]):
+            entries[1]["id"] = bad_id
+            self.assert_rejected(rewrite_archive(raw, replace={SOURCES_FILE: entries}), "Missing or duplicate source id")
+
+    def test_missing_supplementary_count_is_rejected(self):
+        raw = self.full()
+        manifest = json.loads(self.members(raw)["manifest.json"])
+        del manifest["counts"]["supplementary_readings"]
+        with self.assertRaisesRegex(ArchiveError, "supplementary_readings"):
+            self.import_(rewrite_archive(raw, replace={"manifest.json": manifest}))
 
     def csv_with(self, mutate):
         raw = self.full()
@@ -408,8 +470,13 @@ class RejectedSupplementaryArchiveTests(SupplementaryArchiveTestCase):
         self.assert_rejected(raw, "Duplicate")
 
     def test_a_missing_column_is_rejected(self):
-        raw = self.csv_with(lambda lines: [lines[0].replace(",export_kwh", ""), *[line.rsplit(",", 1)[0] for line in lines[1:]]])
+        raw = self.csv_with(lambda lines: [line.rsplit(",", 1)[0] for line in lines])
         self.assert_rejected(raw, "Missing column")
+
+    def test_a_source_from_another_meter_or_an_unknown_source_cannot_own_a_row(self):
+        for source_id in (str(self.push.id), "unknown", ""):
+            raw = self.csv_with(lambda lines: [lines[0], lines[1].rsplit(",", 1)[0] + "," + source_id, *lines[2:]])
+            self.assert_rejected(raw, "No imported energy data source")
 
     def test_a_reading_for_an_unknown_meter_is_rejected(self):
         raw = self.csv_with(lambda lines: [lines[0], lines[1].replace("SX-NET-1", "NOPE-1"), *lines[2:]])
@@ -476,6 +543,25 @@ class CapabilityArchiveTests(SupplementaryArchiveTestCase):
         self.assertEqual(solar_point.history_source().provider, "solar_manager")
         self.assertEqual(solar_point.live_source().label, "live")
 
+    def test_grid_connection_restores_a_physical_zev_even_without_the_settings_section(self):
+        result, _ = self.roundtrip(["participants", "metering_points", SECTION_SUPPLEMENTARY])
+        source = SupplementarySource.objects.get(zev_id=result["zev_id"], target="connection_point")
+        self.assertEqual(source.zev.zev_type, "zev")
+        self.assertFalse(source.enabled)
+        self.assertIn({"code": "physical_zev_for_grid", "params": {}}, result["warning_diagnostics"])
+
+    def test_inconsistent_ownership_stops_export_instead_of_losing_intervals(self):
+        # A live-only community source cannot hold participant history. Nor
+        # can an interval belong to a source on a different metering point.
+        for source, meter in ((self.unheld.live_source(), self.unheld), (self.solar, self.push_point)):
+            reading = SupplementaryReading.objects.create(
+                source=source, metering_point=meter, timestamp=START + timedelta(days=1),
+                consumption_kwh=100, production_kwh=0, import_kwh=100, export_kwh=0,
+            )
+            with self.assertRaisesRegex(ValueError, "do not match their source"):
+                self.full()
+            reading.delete()
+
     def test_live_state_does_not_travel(self):
         SupplementarySource.objects.filter(target="connection_point").update(live_last_seen_at=START)
         entries = json.loads(self.members(self.full())[SOURCES_FILE])
@@ -486,6 +572,26 @@ class CapabilityArchiveTests(SupplementaryArchiveTestCase):
         connection = next(entry for entry in entries if entry["target"] == "connection_point")
         self.assertIsNone(connection["meter_id"])
         self.assertIsNone(connection["participant_id"])
+
+    def test_legacy_meter_only_rows_use_the_history_source_even_with_a_live_neighbour(self):
+        raw = export_and_clear(self.zev, ["zev", "participants", "metering_points", SECTION_SUPPLEMENTARY])
+        legacy = {
+            name: b"\n".join(line.rsplit(b",", 1)[0] for line in payload.splitlines()) + b"\n"
+            for name, payload in self.members(raw).items() if name.startswith("supplementary_readings/")
+        }
+        for version in (19, 20, 21):
+            with self.subTest(version=version):
+                # Relabelling a format 22 CSV must not silently reassign readings.
+                with self.assertRaises(ImportFailed) as error:
+                    self.import_(as_format_version(raw, version))
+                self.assertIn("source_id", str(error.exception.errors))
+                self.assertFalse(Zev.objects.exists())
+
+                result = self.import_(as_format_version(raw, version, replace=legacy))
+                point = MeteringPoint.objects.get(zev_id=result["zev_id"], meter_id="SX-NET-1")
+                self.assertEqual(point.history_source().readings.count(), 4)
+                self.assertFalse(point.live_source().readings.exists())
+                point.zev.delete()  # Release the meter IDs for the next version.
 
     def test_an_archive_without_the_capability_fields_imports_as_history_sources(self):
         raw = export_and_clear(self.zev, ALL)

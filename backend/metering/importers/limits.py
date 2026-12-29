@@ -30,6 +30,10 @@ def add_error(errors: list, payload: dict):
         errors.append({"row": None, "error": TRUNCATION_NOTE})
 
 
+def exceeds_compression_ratio(info, max_ratio):
+    return info.file_size > ZIP_RATIO_FLOOR_BYTES and info.compress_size > 0 and info.file_size > max_ratio * info.compress_size
+
+
 def validate_zip(zf, *, label, max_members, max_total_bytes, max_ratio, error_cls):
     """Reject a ZIP structured to exhaust memory or CPU when inflated.
 
@@ -48,12 +52,11 @@ def validate_zip(zf, *, label, max_members, max_total_bytes, max_ratio, error_cl
             f"{label} too large when decompressed ({mb(total)} > {mb(max_total_bytes)})."
         )
     for info in infos:
-        if info.file_size and info.compress_size:
+        if exceeds_compression_ratio(info, max_ratio):
             ratio = info.file_size / info.compress_size
-            if ratio > max_ratio and info.file_size > ZIP_RATIO_FLOOR_BYTES:
-                raise error_cls(
-                    f"{label} member {info.filename!r} has suspicious compression ratio ({ratio:.1f}:1)."
-                )
+            raise error_cls(
+                f"{label} member {info.filename!r} has suspicious compression ratio ({ratio:.1f}:1)."
+            )
     return infos
 
 

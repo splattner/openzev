@@ -1472,9 +1472,9 @@ class DynamicTariffTransferTests(TestCase):
             grid_price_cap_percent=Decimal("80"),
         )
         raw = export_and_clear(zev)
-        for version in (18, 19, 20, 21):
+        for version in (18, 19, 20, 21, FORMAT_VERSION):
             with self.subTest(version=version):
-                archive = raw if version == 21 else as_format_version(raw, version)
+                archive = raw if version == FORMAT_VERSION else as_format_version(raw, version)
                 result = import_archive(io.BytesIO(archive), owner=self.importer)
                 restored = Tariff.objects.get(zev_id=result["zev_id"])
                 self.assertEqual(restored.producer_share_percent, Decimal("12.34"))
@@ -1996,7 +1996,7 @@ class SchemaParityTests(TestCase):
         from metering.models import SupplementaryReading
         from zev.transfer import schema
 
-        model_fields = {field.name for field in SupplementaryReading._meta.fields}
+        model_fields = {field.attname for field in SupplementaryReading._meta.fields}
         for name in schema.SUPPLEMENTARY_READING_CSV_COLUMNS:
             if name == "meter_id":
                 continue

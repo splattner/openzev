@@ -37,6 +37,16 @@ it.each(['en', 'de', 'fr', 'it'])('translates normal import notices in %s withou
     expect(text, code).not.toContain('{{')
     expect(text, code).not.toContain('(s)')
   }
+  for (const reason of ['pdfs', 'members', 'total', 'compressed_mb', 'expanded_mb', 'compression_ratio']) {
+    const message = formatImportDiagnostic({ code: 'transfer_archive_limit', params: { reason, limit: 500, member: 'meter.csv' } }, t)
+    expect(message).toContain('500')
+    if (reason === 'compression_ratio') expect(message).toContain('meter.csv')
+  }
+  const ratio = formatImportDiagnostic({ code: 'transfer_archive_limit', params: {
+    reason: 'compression_ratio', limit: 500, section: 'delivered_documents', member: 'document.pdf',
+  } }, t)
+  expect(ratio).toContain(t('zevTransfer.sections.delivered_documents'))
+  expect(ratio).toContain('500:1')
   const sourceFailure = formatImportDiagnostic({ code: 'source_fetch_failed', params: {
     name: 'Demo', diagnostics: [null, { code: 'http_status', params: { status: 502 } }],
   } }, t)

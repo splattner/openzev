@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBan, faDownload, faPlay } from '@fortawesome/free-solid-svg-icons'
 import { AppTabs } from '../components/AppTabs'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
 import { Notice } from '../components/Notice'
 import { PageSkeleton } from '../components/PageSkeleton'
@@ -127,6 +127,12 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
     const [error, setError] = useState<string | null>(null)
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
     const [showExportModal, setShowExportModal] = useState(false)
+    const { key: locationKey } = useLocation()
+
+    // A confirmed Back navigation can keep this page mounted.
+    useEffect(() => {
+        setShowExportModal(false)
+    }, [locationKey, selectedZevId])
 
     const isAdmin = user?.role === 'admin'
     const isDisabled = Boolean(selectedZev?.disabled_at)
@@ -626,7 +632,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
 
             <DraftNavigationContext.Provider value={registerTabDraft}>
                 <ZevExportModal
-                    isOpen={showExportModal}
+                    isOpen={tab === 'export' && showExportModal}
                     zevId={selectedZevId}
                     zevName={selectedZev.name}
                     onClose={() => setShowExportModal(false)}

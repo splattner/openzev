@@ -16,7 +16,7 @@ from contextlib import nullcontext
 from django.core.cache import cache
 from django.db import transaction
 from django.http import Http404
-from rest_framework import mixins, status, viewsets
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.generics import get_object_or_404
@@ -25,7 +25,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.conf import settings
-from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, OpenApiTypes, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, OpenApiTypes, extend_schema, inline_serializer
 
 from allocation.read_model import PRODUCTION_METER_TYPES
 from allocation.validity import active_on, period_end_exclusive_dt, period_start_dt
@@ -56,9 +56,12 @@ from .permissions import SupplementarySourcePermission, require_feature
 from .providers import PROVIDERS, ProviderAuthError, ProviderError
 from .serializers import (
     CsvUploadSerializer,
+    InactiveSourceMeter,
     IngestResultSerializer,
     IngestSerializer,
     PurgeSerializer,
+    SupplementarySourceCreatedSerializer,
+    SupplementarySourceErrorSerializer,
     SupplementarySourceSerializer,
 )
 
@@ -146,6 +149,7 @@ class SupplementarySourceViewSet(
 
     # ---- create / update / delete ----
 
+    @extend_schema(responses={201: SupplementarySourceCreatedSerializer, 400: SupplementarySourceErrorSerializer})
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -171,6 +175,7 @@ class SupplementarySourceViewSet(
         body = {**data, **({"push_token": push_token} if push_token else {})}
         return Response(body, status=status.HTTP_201_CREATED)
 
+    @extend_schema(responses={200: SupplementarySourceSerializer, 400: SupplementarySourceErrorSerializer})
     def partial_update(self, request, *args, **kwargs):
         with transaction.atomic():
             source = self._locked_connection()
@@ -454,6 +459,12 @@ class SupplementarySourceViewSet(
         self._require_history(source)
         return Response(reconcile_service.reconcile(source, days=14, include_days=True))
 
+    @extend_schema(request=None, responses={
+        200: inline_serializer("RotatedPushToken", fields={
+            "push_token": serializers.CharField(), "push_token_prefix": serializers.CharField(),
+        }),
+        400: SupplementarySourceErrorSerializer,
+    })
     @action(detail=True, methods=["post"], url_path="rotate-push-token")
     def rotate_push_token(self, request, pk=None):
         """Issue a new push token, returned once. The old one stops working at once."""
@@ -462,6 +473,10 @@ class SupplementarySourceViewSet(
             source = self._locked_connection()
             if source.provider != "push":
                 raise ValidationError({"detail": "Only push sources have a push token."})
+            if source.blocks_inactive_meter(
+                source.metering_point, live=source.provides_live, forecast=source.provides_forecast,
+            ):
+                raise InactiveSourceMeter()
             token = source.issue_push_token()
             if not source.enabled:
                 # Asking for a fresh token is asking to receive again.

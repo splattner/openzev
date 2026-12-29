@@ -7,6 +7,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { MantineProvider } from '@mantine/core'
 import { AppRoutes } from '../src/components/AppRoutes'
 import { disableZev, enableZev } from '../src/lib/api/zev'
+import { exportZevArchive } from '../src/lib/api/zevTransfer'
 import { hasUnsavedZevSettingsDraft } from '../src/lib/zevUnsavedGuard'
 import type { Zev, ZevInput } from '../src/types/api'
 
@@ -115,7 +116,10 @@ vi.mock('../src/lib/api/zev', () => ({
 vi.mock('../src/lib/api/invoices', () => ({
     fetchEmailTemplate: (...args: unknown[]) => emailSpy(...args),
 }))
-vi.mock('../src/features/zev/ZevExportModal', () => ({ ZevExportModal: () => null }))
+vi.mock('../src/lib/api/zevTransfer', async () => {
+    const { DEFAULT_SECTIONS } = await import('../src/features/zev/transferSections')
+    return { fetchTransferSections: async () => DEFAULT_SECTIONS, exportZevArchive: vi.fn() }
+})
 const auditSpy = vi.hoisted(() => vi.fn())
 const sampleEvent = {
     id: 'e1', created_at: '2026-01-01', summary: 'Did something', zev: 'z1', action_category: 'metering',
@@ -834,6 +838,32 @@ describe('ZEV settings routed form', () => {
         expect(headings).not.toContain('zevTransfer.exportTitle')
         expect(container.textContent).toContain('zevTransfer.importNote')
         expect(container.querySelector('a[href="/admin/zevs"]')).toBeNull()
+    })
+
+    it('protects the settings draft with the export dialog open and aborts a discarded download', async () => {
+        const { container, router } = await renderAt('/zev-settings/general')
+        const click = async (label: string) => {
+            const button = Array.from(container.querySelectorAll('button')).find(item => item.textContent === label)!
+            await act(async () => { button.click() })
+        }
+        setField(generalInput(container)!, 'Unsaved name')
+        await clickTab(container, 'exportTransfer')
+        await click('zevTransfer.exportAction')
+        await act(async () => { void router.navigate('/participants') })
+        expect(container.textContent).toContain('pages.zevSettings.unsavedGuardLeaveMessage')
+        await click('common.unsavedChanges.keepEditing')
+
+        vi.mocked(exportZevArchive).mockReturnValueOnce(new Promise(() => {}))
+        await click('zevTransfer.download')
+        await waitForCondition(() => !!container.querySelector('[aria-busy="true"][role="dialog"]'), 'busy export')
+        const signal = vi.mocked(exportZevArchive).mock.lastCall?.[2]
+        await act(async () => { void router.navigate('/zev-settings/general') })
+        expect(container.textContent).toContain('common.unsavedChanges.messageSaving')
+        await click('common.unsavedChanges.discard')
+        await waitForCondition(() => !!generalInput(container), 'returned to settings')
+        expect(signal?.aborted).toBe(true)
+        expect(container.querySelector('[role="dialog"]')).toBeNull()
+        expect(generalInput(container)?.value).toBe('Unsaved name')
     })
 
     it('associates the save action with the active form', async () => {

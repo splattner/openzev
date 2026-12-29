@@ -10,6 +10,8 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
+# Version 22 identifies the source of each supplementary reading. A meter's
+# current history source need not be the one that supplied its older readings.
 # Version 21 carries demand tariffs, operator statements and historical invoice evidence.
 # Version 20 carries physical grid meter identities, profiles and all revisions.
 # Version 19 carries the payments of imported bank files. Without them, a bank
@@ -43,7 +45,7 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-FORMAT_VERSION = 21
+FORMAT_VERSION = 22
 SUPPORTED_FORMAT_VERSIONS = frozenset(range(1, FORMAT_VERSION + 1))
 
 MANIFEST_NAME = "manifest.json"
@@ -151,6 +153,21 @@ BOUNDARY_COUNTS = ("boundary_meters", "boundary_profiles", "boundary_readings")
 BOUNDARY_READING_CSV_COLUMNS = (
     "meter_id", "timestamp", "import_kwh", "export_kwh", "quality", "batch_id", "filename", "created_at", "current",
 )
+# Use the section label for a file-specific error, including files kept in directories.
+MEMBER_SECTIONS = {
+    **{filename: section for section, filename in SECTION_FILES.items()},
+    PARTIES_FILE: SECTION_PARTICIPANTS,
+    PARTY_ROLES_FILE: SECTION_PARTICIPANTS,
+    BUILDINGS_FILE: SECTION_METERING_POINTS,
+    BANK_TRANSACTIONS_FILE: SECTION_INVOICES,
+    BOUNDARY_CONFIG_FILE: SECTION_READINGS,
+    BOUNDARY_READINGS_FILE: SECTION_READINGS,
+    READINGS_DIR: SECTION_READINGS,
+    QUARANTINE_DIR: SECTION_READINGS,
+    SUPPLEMENTARY_READINGS_DIR: SECTION_SUPPLEMENTARY,
+    INVOICE_PDFS_DIR: SECTION_INVOICE_PDFS,
+    DELIVERED_DOCUMENTS_DIR: SECTION_DELIVERED_DOCUMENTS,
+}
 
 # Manifest counts that belong to a section without being one.
 SUBCOUNT_SECTIONS = {
@@ -340,9 +357,10 @@ SUPPLEMENTARY_SOURCE_FIELDS = (
     "synced_through",
 )
 
-# One CSV per source, like the metering readings. ``meter_id`` names the
-# metering point (and so the source: one source per point).
-SUPPLEMENTARY_READING_CSV_COLUMNS = (
+# One CSV per meter. Through version 21 only its current history source
+# contributed rows, so the meter alone identified their source.
+SUPPLEMENTARY_READING_PROVIDERS = ("push", "solar_manager")
+LEGACY_SUPPLEMENTARY_READING_CSV_COLUMNS = (
     "meter_id",
     "timestamp",
     "consumption_kwh",
@@ -350,6 +368,7 @@ SUPPLEMENTARY_READING_CSV_COLUMNS = (
     "import_kwh",
     "export_kwh",
 )
+SUPPLEMENTARY_READING_CSV_COLUMNS = (*LEGACY_SUPPLEMENTARY_READING_CSV_COLUMNS, "source_id")
 
 ASSIGNMENT_FIELDS = (
     "valid_from",

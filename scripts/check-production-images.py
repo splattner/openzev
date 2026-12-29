@@ -4,6 +4,7 @@ import gzip
 import json
 import re
 import secrets
+import socket
 import subprocess
 import time
 import uuid
@@ -22,7 +23,7 @@ from compose_postgres_smoke import prepare_database
 
 ROOT = Path(__file__).resolve().parents[1]
 CANARY = "OPENZEV_LOG_SECRET_6b22f11d"
-IMPORT_PATHS = ("/api/v1/metering/import/csv/", "/api/v1/zev/zevs/import-archive/")
+IMPORT_PATHS = ("/api/v1/metering/import/csv/", "/api/v1/zev/zevs/import-archive/", "/api/v1/zev/zevs/inspect-archive/")
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -101,6 +102,22 @@ def request(container, path="/", body=None, https=True, referer=False, request_i
         response = error
     with response:
         return response.status, response.headers, response.read()
+
+
+def check_upload_limit(name, path):
+    # Ask nginx to accept the maximum body without sending it to an unauthenticated view.
+    port = docker("port", name, "8080").rsplit(":", 1)[1]
+    limit = 50 * 1024**2
+    with socket.create_connection(("127.0.0.1", int(port)), timeout=5) as conn:
+        conn.sendall((
+            f"POST {path} HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-Proto: https\r\n"
+            f"X-Forwarded-For: 192.0.2.1\r\nExpect: 100-continue\r\nContent-Length: {limit}\r\n\r\n"
+        ).encode())
+        with conn.makefile("rb") as response:
+            assert response.readline().startswith(b"HTTP/1.1 100 "), (name, path)
+    check_private_response(name, path, 413, body=b"",
+                           extra_headers={"Expect": "100-continue", "Content-Length": str(limit + 1)},
+                           expected_json={"detail": "File too large."})
 
 
 def check_private_response(name, path, expected, expected_json=None, *, return_json=False, **kwargs):
@@ -510,6 +527,10 @@ def main():
                         check_browser_headers(headers)
                 finally:
                     docker("exec", "--user", "root", name, "mv", "/tmp/smoke-index.html", "/usr/share/nginx/html/index.html")
+            if component in ("fullstack", "compose"):
+                for path in IMPORT_PATHS:
+                    check_upload_limit(name, path)
+                    check_private_response(name, path, 401, body=b"")
             if component in ("backend", "fullstack", "compose"):
                 check_api_headers(check_private_response(name, "/api/v1/auth/oauth/providers/", 200))
                 headers = check_private_response(name, "/api/v1/auth/token/", 301, https=False)
@@ -561,8 +582,6 @@ def main():
                        "pdf = ContentFile(render_pdf('<p>Smoke</p>'), name='smoke.pdf'); "
                        "default_storage.save('smoke.pdf', ContentFile(validated_upload(pdf, zev_id=None)))")
                 if component == "fullstack":
-                    for path in IMPORT_PATHS:
-                        check_private_response(name, path, 401, body=b"")
                     assert docker("exec", name, "cat", "/app/media/existing.txt") == "existing"
                     docker("exec", name, "python", "-c",
                            "import socket; s = socket.socket(); assert s.connect_ex(('127.0.0.1', 9100)) != 0")

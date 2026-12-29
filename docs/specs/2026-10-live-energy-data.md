@@ -201,7 +201,12 @@ history capability only.
 **Eligibility (`clean()`):**
 - `provides_history` requires `metering_point.has_behind_meter_generation` (unchanged) and
   `held_by = participant` (history describes a household).
-- `provides_live` on a metering point: any `meter_type`, `metering_point.is_active`.
+- `provides_live` supports any `meter_type`. Enabling live or forecast data requires
+  `metering_point.is_active`. A disabled source can retain those capabilities on a
+  retired meter during [archive transfer](2026-08-zev-transfer-archive.md). The API
+  also checks creation (even disabled), adding either capability, enabling the
+  source and rotating its push token. A retired meter returns HTTP 400
+  [`supplementary_meter_inactive`](2026-12-api-error-codes.md).
 - `provides_forecast` requires `meter_type` in `production` / `bidirectional`, and for
   `forecast_solar` at least one `PvPlane` and building coordinates (§4.3).
 - `target = connection_point` requires `zev.zev_type = zev` (a vZEV has no shared main meter).
@@ -1273,6 +1278,10 @@ PR 1 landed `metering/test_supplementary_capabilities.py` with 77 tests in the c
 status checks); `zev/test_transfer_supplementary.py` gained the capability fields and a
 `CapabilityArchiveTests` class (3 tests: live and ZEV-held round trip, no live state in the archive,
 older archives import as history sources).
+
+Format 22 adds transfer coverage for a separate live source beside legacy history
+and a grid connection without settings. `SourceCreationRightsTests` also verifies
+that neither PATCH nor push-token rotation can reactivate live data on a retired meter.
 
 PR 2 landed the live package tests, 132 in `metering/live/` (store 13, ingest 32, snapshot 57,
 curve 17, `me` 10, W002 3), the live keys of the system-health probe (1) and the two billing-isolation

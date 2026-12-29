@@ -11,18 +11,29 @@ import io
 import json
 import zipfile
 from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from django.core.files.base import ContentFile
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import transaction
+from django.db.models.query import QuerySet
+from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
-from invoices.models import Invoice, InvoicePdfStatus, InvoiceStatus
+from audit.models import AuditEvent, AuditEventStatus
+from inbox.models import DocumentKind
+from inbox.services import deliver
+from inbox.test_helpers import PDF
+from invoices.models import Credit, Invoice, InvoicePdfStatus, InvoiceStatus
 from invoices.pdf_origin import is_local_render
 from invoices.workflow import cancel_invoice
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
 from zev.transfer import ImportFailed, import_archive
-from zev.transfer.export import pdf_member_name
+from zev.models import Zev
+from zev.transfer.export import credit_pdf_member_name, delivered_document_member_name, pdf_member_name
 from zev.transfer.schema import FORMAT_VERSION, SECTIONS, SUPPORTED_FORMAT_VERSIONS
 
 from .test_transfer import as_format_version, build_populated_zev, export_and_clear, export_to_bytes, rewrite_archive
@@ -40,11 +51,11 @@ def _attach_pdf(invoice, content=b"%PDF-1.4 fake invoice"):
 
 
 class FormatVersionTests(TestCase):
-    def test_format_version_is_21(self):
-        self.assertEqual(FORMAT_VERSION, 21)
+    def test_format_version_is_22(self):
+        self.assertEqual(FORMAT_VERSION, 22)
 
-    def test_versions_1_through_21_are_supported(self):
-        self.assertEqual(SUPPORTED_FORMAT_VERSIONS, frozenset(range(1, 22)))
+    def test_versions_1_through_22_are_supported(self):
+        self.assertEqual(SUPPORTED_FORMAT_VERSIONS, frozenset(range(1, 23)))
 
     def test_invoice_pdfs_is_a_known_section_depending_on_invoices(self):
         from zev.transfer.schema import SECTION_DEPENDENCIES, SECTION_INVOICE_PDFS, SECTION_INVOICES
@@ -141,6 +152,30 @@ class RoundTripTests(TestCase):
             self.assertEqual(archive.namelist(), ["AAA-00003.pdf"])
             self.assertEqual(archive.read("AAA-00003.pdf"), b"%PDF-1.4 replacement")
 
+    def test_replacement_order_survives_a_change_of_invoice_prefix(self):
+        zev, original = self._zev_with_pdf_invoice(meter_prefix="RTO")
+        # The shared fixture is partially paid. Use an unpaid original that
+        # can be cancelled and replaced without a credit-note reversal.
+        original.payments.all().delete()
+        original.credits.all().delete()
+        original.status = InvoiceStatus.CANCELLED
+        original.save(update_fields=["status"])
+        replacement = Invoice.objects.create(
+            zev=zev, participant=original.participant, invoice_number="AAA-00003",
+            period_start=original.period_start, period_end=original.period_end, status=InvoiceStatus.APPROVED,
+        )
+        _attach_pdf(replacement, content=b"%PDF-1.4 replacement")
+        raw = export_and_clear(zev, ["zev", "participants", "invoices", "invoice_pdfs"])
+        result = import_archive(io.BytesIO(raw), owner=self.importer)
+        rows = list(Invoice.objects.filter(zev_id=result["zev_id"]).order_by("created_at", "id"))
+        self.assertEqual([row.invoice_number for row in rows], [
+            original.invoice_number, replacement.invoice_number,
+        ])
+        self.assertEqual(result["counts"]["invoice_pdfs"], 2)
+        for row, expected in zip(rows, (b"%PDF-1.4 the real bytes", b"%PDF-1.4 replacement"), strict=True):
+            with row.pdf_file.open("rb") as handle:
+                self.assertEqual(handle.read(), expected)
+
     def test_an_invoice_with_no_pdf_contributes_no_member_and_is_unaffected(self):
         zev = build_populated_zev(self.owner, name="No-PDF ZEV", meter_prefix="NOP")
         invoice = Invoice.objects.get(zev=zev)
@@ -192,6 +227,138 @@ class ManifestVerificationTests(TestCase):
         matches = [e for e in ctx.exception.errors if e["section"] == "invoice_pdfs"]
         self.assertEqual(len(matches), 1)
         self.assertIn("declares 1 invoice_pdf", json.dumps(matches[0]["errors"]))
+
+
+class PdfRollbackTests(TestCase):
+    def setUp(self):
+        self.media = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(self.settings(MEDIA_ROOT=str(self.media)))
+        owner = make_user("pdf_rollback_owner", UserRole.USER)
+        self.admin = make_user("pdf_rollback_admin", UserRole.ADMIN)
+        zev = build_populated_zev(owner, meter_prefix="ROLLBACK")
+        invoice = _attach_pdf(Invoice.objects.get(zev=zev), PDF + b"invoice")
+        credit = Credit.objects.get(zev=zev)
+        credit.pdf_file.save(f"credit_{credit.credit_number}.pdf", ContentFile(PDF + b"credit"), save=False)
+        Credit.objects.filter(pk=credit.pk).update(pdf_file=credit.pdf_file.name, pdf_status=InvoicePdfStatus.READY)
+        self.document, _ = deliver(
+            participant=invoice.participant, kind=DocumentKind.OPERATOR, title="Notice", body=PDF + b"notice",
+        )
+        self.credit_member = credit_pdf_member_name(credit.credit_number)
+        self.raw = export_and_clear(zev, ["participants", "invoices", "invoice_pdfs", "delivered_documents"])
+        # Leave unrelated, identically numbered files in place during every import.
+        for name in (invoice.pdf_file.name, credit.pdf_file.name):
+            (self.media / name).write_bytes(b"pre-existing PDF")
+        self.before = self.stored_files()
+
+    def stored_files(self):
+        return {path: path.read_bytes() for path in self.media.rglob("*") if path.is_file()}
+
+    def assert_rolled_back(self):
+        self.assertFalse(Zev.objects.exists())
+        self.assertEqual(self.stored_files(), self.before)
+
+    def test_later_invalid_delivery_rolls_back_invoice_and_credit_files(self):
+        bad = rewrite_archive(self.raw, replace={delivered_document_member_name(self.document.pk): PDF + b"changed"})
+        with self.assertRaises(ImportFailed) as caught:
+            import_archive(io.BytesIO(bad), owner=self.admin)
+        self.assertIn("sha256", caught.exception.errors[0]["errors"])
+        self.assert_rolled_back()
+
+    def test_manifest_failure_rolls_back_all_three_kinds_of_file(self):
+        with zipfile.ZipFile(io.BytesIO(self.raw)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+        manifest["counts"]["invoice_pdfs"] = 3
+        with self.assertRaises(ImportFailed):
+            import_archive(io.BytesIO(rewrite_archive(self.raw, replace={"manifest.json": manifest})), owner=self.admin)
+        self.assert_rolled_back()
+
+    def test_exception_after_storing_credit_cleans_up_both_writes(self):
+        update = QuerySet.update
+
+        def fail_credit_update(queryset, **kwargs):
+            if queryset.model is Credit and "pdf_file" in kwargs:
+                self.assertEqual(len(self.stored_files()) - len(self.before), 2)
+                raise RuntimeError("failed to attach credit")
+            return update(queryset, **kwargs)
+
+        with patch.object(QuerySet, "update", fail_credit_update), self.assertRaisesRegex(RuntimeError, "attach credit"):
+            import_archive(io.BytesIO(self.raw), owner=self.admin)
+        self.assert_rolled_back()
+
+    def test_failure_after_creating_a_credit_file_removes_both_new_files(self):
+        chmod = Path.chmod
+
+        def fail_credit(path, *args, **kwargs):
+            if path.parent.name == "credits":
+                self.assertEqual(path.read_bytes(), PDF + b"credit")
+                raise OSError("credit storage unavailable")
+            return chmod(path, *args, **kwargs)
+
+        with patch.object(Path, "chmod", fail_credit), self.assertRaisesRegex(OSError, "storage"):
+            import_archive(io.BytesIO(self.raw), owner=self.admin)
+        self.assert_rolled_back()
+
+    def test_collision_cannot_overwrite_or_remove_an_existing_pdf(self):
+        field = Credit._meta.get_field("pdf_file")
+        existing = next(name for name in self.before if name.parent.name == "credits")
+        with patch.object(field, "generate_filename", return_value=str(existing.relative_to(self.media))):
+            with self.assertRaises(FileExistsError):
+                import_archive(io.BytesIO(self.raw), owner=self.admin)
+        self.assert_rolled_back()
+
+    def test_corrupt_deflate_stream_after_invoice_is_audited_and_rolled_back(self):
+        with zipfile.ZipFile(io.BytesIO(self.raw)) as archive:
+            info = archive.getinfo(self.credit_member)
+        # Set the first deflate block type to the reserved value 3, before CRC verification.
+        damaged = bytearray(self.raw)
+        start = info.header_offset + 30
+        payload = start + len(info.filename.encode()) + len(info.extra)
+        damaged[payload] |= 0b110
+        client = APIClient()
+        auth(client, self.admin)
+        response = client.post(f"{ZEV_URL}/import-archive/", {
+            "file": SimpleUploadedFile("damaged.zip", bytes(damaged), content_type="application/zip"),
+        }, format="multipart")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["diagnostic"], {"code": "archive_corrupt", "params": {"member": self.credit_member}})
+        self.assertTrue(AuditEvent.objects.filter(action_type="zev.import", status=AuditEventStatus.FAILED).exists())
+        self.assert_rolled_back()
+
+    def test_rollback_cannot_be_deferred_to_an_outer_transaction(self):
+        with transaction.atomic(), self.assertRaises(RuntimeError):
+            import_archive(io.BytesIO(self.raw), owner=self.admin)
+        self.assert_rolled_back()
+
+    def test_success_keeps_both_new_pdfs_and_the_originals(self):
+        result = import_archive(io.BytesIO(self.raw), owner=self.admin)
+        self.assertEqual(result["counts"]["invoice_pdfs"], 2)
+        for model, suffix in ((Invoice, b"invoice"), (Credit, b"credit")):
+            record = model.objects.get(zev_id=result["zev_id"])
+            self.assertEqual(record.pdf_status, InvoicePdfStatus.READY)
+            with record.pdf_file.open("rb") as handle:
+                self.assertEqual(handle.read(), PDF + suffix)
+        self.assertEqual(len(self.stored_files()) - len(self.before), 3)
+        for path, body in self.before.items():
+            self.assertEqual(path.read_bytes(), body)
+
+
+class PdfCommitTests(TransactionTestCase):
+    def test_a_failed_post_commit_callback_does_not_delete_committed_pdfs(self):
+        media = self.enterContext(TemporaryDirectory())
+        self.enterContext(self.settings(MEDIA_ROOT=media))
+        owner = make_user("pdf_callback_owner", UserRole.ADMIN)
+        zev = build_populated_zev(owner, meter_prefix="CALLBACK")
+        _attach_pdf(Invoice.objects.get(zev=zev), PDF)
+        raw = export_and_clear(zev, ["participants", "invoices", "invoice_pdfs"])
+
+        def fail():
+            raise RuntimeError("after commit")
+
+        with patch("zev.transfer.importer.trigger_building_geocode_if_address_present", lambda _: transaction.on_commit(fail)):
+            with self.assertRaisesRegex(RuntimeError, "after commit"):
+                import_archive(io.BytesIO(raw), owner=owner)
+        with Invoice.objects.get().pdf_file.open("rb") as handle:
+            self.assertEqual(handle.read(), PDF)
 
 
 class TransferEndpointInvoicePdfTests(TestCase):

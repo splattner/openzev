@@ -7,7 +7,7 @@ import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
 import { allowNavigation } from '../../components/useDraftGuard'
 import { createSupplementarySource, updateSupplementarySource } from '../../lib/api/supplementary'
-import { formatApiError, apiErrorPayload } from '../../lib/api/errors'
+import { formatApiError, apiErrorPayload, translateApiError } from '../../lib/api/errors'
 import { invalidateSourceQueries } from '../../lib/supplementary'
 import { useToast } from '../../lib/toast'
 import type { EligibleMeteringPoint, SupplementarySource, SupplementarySourceInput, SupplementarySourceUpdate } from '../../types/api'
@@ -138,6 +138,12 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
 
     function showErrors(error: unknown) {
         const body = apiErrorPayload(error)
+        const translated = translateApiError(body, t)
+        if (translated) {
+            setErrors({})
+            setFormError(translated)
+            return
+        }
         const next: FieldErrors = {}
         for (const key of FIELD_KEYS) {
             const message = firstMessage(body, key)

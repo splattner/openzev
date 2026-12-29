@@ -3,7 +3,7 @@ import { dynamicFetchMessages, formatDynamicFetchError, formatTariffDiagnostic, 
 import type { AppSettings, ApiDiagnostic } from '../types/api'
 import type { Translate } from './translate'
 import { formatShortDate } from './appSettings'
-import { apiErrorPayload, formatApiError, formatApiErrorRest, requestFailureMessage } from './api/errors'
+import { apiErrorPayload, archiveLimitMessage, formatApiError, formatApiErrorRest, requestFailureMessage } from './api/errors'
 import { CHF_PREFIX } from './numbers'
 
 export const importNoticeParameters: Record<string, string[]> = {
@@ -19,7 +19,7 @@ export const importNoticeParameters: Record<string, string[]> = {
   source_settings_kept: ['name'], source_disabled: ['name'], source_fetch_failed: ['name'],
   source_not_fetched: ['name'], percentage_bands_replaced: ['name'],
   duplicate_payment_reference: [],
-  charge_participant_omitted: ['name'], successor_omitted: [], sources_disconnected: ['count'],
+  charge_participant_omitted: ['name'], successor_omitted: [], physical_zev_for_grid: [], sources_disconnected: ['count'],
   tariff_new: [], tariff_duplicate: ['date'],
   tariff_conflict: ['name', 'field', 'existing', 'requested'], tariff_mode_conflict: ['name', 'existing', 'requested'],
   tariff_new_version: ['name'],
@@ -49,6 +49,7 @@ export function formatImportDiagnostic(value: unknown, t: Translate, settings?: 
   if (value === null || typeof value !== 'object') return ''
   const { code, params } = value as Partial<ApiDiagnostic>
   if (typeof code !== 'string' || params === null || typeof params !== 'object' || Array.isArray(params)) return ''
+  if (code === 'transfer_archive_limit') return archiveLimitMessage(params, t)
   if (!Object.hasOwn(importNoticeParameters, code)) return formatTariffDiagnostic(value, t, settings)
   const options: Record<string, string | number> = {}
   const priceParams = SOURCE_PRICE_PARAMS[code]

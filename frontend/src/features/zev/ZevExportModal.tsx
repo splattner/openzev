@@ -1,12 +1,13 @@
 import { faDownload, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormModal } from '../../components/FormModal'
+import { Notice } from '../../components/Notice'
 import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
-import { exportZevArchive, fetchTransferSections, readBlobError } from '../../lib/api/zevTransfer'
+import { exportZevArchive, fetchTransferSections } from '../../lib/api/zevTransfer'
 import { downloadBlob } from '../../lib/downloadBlob'
 import { useToast } from '../../lib/toast'
 import { TransferSectionPicker } from './TransferSectionPicker'
@@ -30,11 +31,8 @@ export function ZevExportModal({ isOpen, zevId, zevName, onClose }: ZevExportMod
   const { t } = useTranslation()
   const { pushToast } = useToast()
   const [selected, setSelected] = useState<TransferSectionName[]>(INITIAL_SELECTION)
-
-  // Reset to the structure-only default each time the dialog opens.
-  useEffect(() => {
-    if (isOpen) setSelected(INITIAL_SELECTION)
-  }, [isOpen])
+  const actions = useRef<HTMLDivElement>(null)
+  const request = useRef<AbortController | null>(null)
 
   const sectionsQuery = useQuery({
     queryKey: queryKeys.zev.transferSections(),
@@ -43,23 +41,32 @@ export function ZevExportModal({ isOpen, zevId, zevName, onClose }: ZevExportMod
   })
   const sections = sectionsQuery.data ?? DEFAULT_SECTIONS
 
-  const exportMutation = useMutation({
-    mutationFn: () => exportZevArchive(zevId, selected),
-    onSuccess: ({ blob, filename }) => {
-      downloadBlob(blob, filename)
-      pushToast(t('zevTransfer.exportSuccess'), 'success')
-      onClose()
-    },
-    onError: async (error) => {
-      // The request asked for a Blob, so a 400's JSON body arrives as one too.
-      const response = (error as { response?: { data?: unknown } }).response
-      const detail = await readBlobError(response?.data)
-      pushToast(detail ?? formatApiError(error, t('zevTransfer.exportFailed')), 'error')
-    },
+  const { mutate, reset, isPending, isError, error } = useMutation({
+    mutationFn: (signal: AbortSignal) => exportZevArchive(zevId, selected, signal),
   })
+  useEffect(() => {
+    reset()
+    if (isOpen) setSelected(INITIAL_SELECTION)
+    return () => request.current?.abort()
+  }, [isOpen, zevId, reset])
+  useEffect(() => {
+    if (isError) actions.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [isError])
+
+  function download() {
+    request.current = new AbortController()
+    mutate(request.current.signal, {
+      onSuccess: ({ blob, filename }, signal) => {
+        if (signal.aborted) return
+        downloadBlob(blob, filename)
+        pushToast(t('zevTransfer.exportSuccess'), 'success')
+        onClose()
+      },
+    })
+  }
 
   return (
-    <FormModal isOpen={isOpen} title={t('zevTransfer.exportTitle')} onClose={onClose}>
+    <FormModal isOpen={isOpen} title={t('zevTransfer.exportTitle')} onClose={onClose} saving={isPending}>
       <div style={{ display: 'grid', gap: '1.25rem' }}>
         <p className="muted m-0">
           {t('zevTransfer.exportDescription', { name: zevName })}
@@ -70,25 +77,36 @@ export function ZevExportModal({ isOpen, zevId, zevName, onClose }: ZevExportMod
         <TransferSectionPicker
           sections={sections}
           selected={selected}
-          onChange={setSelected}
-          disabled={exportMutation.isPending}
+          onChange={next => {
+            if (isError) reset()
+            setSelected(next)
+          }}
+          disabled={isPending}
         />
 
         {selected.includes('supplementary_data') && (
           <div className="warning-banner">{t('zevTransfer.supplementaryNote')}</div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-          <FormModalCancelButton onCancel={onClose} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />
-          <button
-            className="button button-primary"
-            type="button"
-            disabled={selected.length === 0 || exportMutation.isPending}
-            onClick={() => exportMutation.mutate()}
-          >
-            <FontAwesomeIcon icon={faDownload} fixedWidth />
-            {exportMutation.isPending ? t('zevTransfer.exporting') : t('zevTransfer.download')}
-          </button>
+        <div ref={actions} style={{ display: 'grid', gap: '1rem', scrollMarginBottom: '1rem' }}>
+          {isError && (
+            <Notice tone="error">
+              <span style={{ overflowWrap: 'anywhere' }}>{formatApiError(error, t('zevTransfer.exportFailed'))}</span>
+            </Notice>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+            <FormModalCancelButton onCancel={onClose} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />
+            <button
+              className="button button-primary"
+              type="button"
+              disabled={selected.length === 0 || isPending}
+              onClick={download}
+            >
+              <FontAwesomeIcon icon={faDownload} fixedWidth />
+              {isPending ? t('zevTransfer.exporting') : t('zevTransfer.download')}
+            </button>
+          </div>
         </div>
       </div>
     </FormModal>

@@ -45,17 +45,17 @@ copy, not an in-place restore (see `docs/user-guide/17-zev-transfer.md`).
 
 | Actor | Capability |
 |---|---|
-| `admin` | `import-archive` (creates a ZEV — admin-only), `inspect-archive` |
-| `zev_owner` | `transfer-sections`, `export` on owned ZEVs only (ZEV-scoped queryset) |
-| `participant` | nothing — neither endpoint is exposed to participants |
+| Admin | All four actions, including inspection and import |
+| Manager or viewer | Section list and export of communities they can view, including disabled communities |
+| Participant access alone | No transfer actions |
 
 Backend: `ZevViewSet` in `backend/zev/views.py` has `permission_classes =
 [IsAuthenticated, ZevManagementPermission]`. `export_archive` is a detail action
 so `get_object()` scopes it via `ZevScopedQuerySetMixin` — an admin exports any
-ZEV, an owner only their own. `import_archive_action` and
+ZEV, a manager or viewer only those in scope. `import_archive_action` and
 `inspect_archive_action` are POST actions, which `ZevManagementPermission`
-restricts to admins — the same rule as `create()`. Frontend shows the transfer
-UI under ProtectedRoute roles `admin` / `zev_owner` on `ZevSettingsPage.tsx`.
+restricts to admins — the same rule as `create()`. The export dialog opens from
+`ZevSettingsPage.tsx` and the import dialog from the admin ZEV list.
 
 ## 4. Data model
 
@@ -97,10 +97,10 @@ All under `ZevViewSet` (`/api/v1/zev/zevs/...`):
 
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
-| `GET /api/v1/zev/zevs/transfer-sections/` | GET | any authenticated | `{"sections": [{"name": str, "requires": [str]}]}` — the section list and dependency graph, ordered as `SECTIONS`. Served so the rule lives in one place. |
-| `GET /api/v1/zev/zevs/{pk}/export/?sections=zev,participants,...` | GET | Admin, manager or viewer | Builds the archive into a `SpooledTemporaryFile(max_size=8 MiB)`, returns it as `FileResponse` (`application/zip`, `as_attachment`, filename from `archive_filename(zev, today)` in `export.py`: `openzev-export-<community>-<date>.zip`). `sections` query param is a comma-separated list; absent = all sections. Errors (`ValueError` from `build_archive`) → 400 `{"detail": str}` with a FAILED audit event. |
-| `POST /api/v1/zev/zevs/inspect-archive/` | POST multipart | admin | Reads the manifest only (`inspect_archive`); `ArchiveError`/`ValueError` → 400. Creates nothing. |
-| `POST /api/v1/zev/zevs/import-archive/` | POST multipart | admin | Fields: `file` (required, else 400 `{"detail": "A ZIP archive is required."}`), `sections` (repeated form field, comma-separated values, or absent = all), `name` (optional override). On failure: 400 with `{"detail", "errors", "total_errors"}` (ImportFailed) or `{"detail"}` (ArchiveError/ValueError) plus a FAILED audit event. On success: 201 with `{"zev_id", "zev_name", "sections", "counts", "warnings"}` and a SUCCESS audit event. |
+| `GET /api/v1/zev/zevs/transfer-sections/` | GET | Admin, manager or viewer | `{"sections": [{"name": str, "requires": [str]}]}` gives the section list and dependency graph in `SECTIONS` order. |
+| `GET /api/v1/zev/zevs/{pk}/export/?sections=zev,participants,...` | GET | Admin, manager or viewer | Builds into a `SpooledTemporaryFile(max_size=8 MiB)` and returns a `FileResponse` ZIP attachment named `openzev-export-<community>-<date>.zip`. Omitting `sections` includes all sections except `supplementary_data`. A `ValueError` returns 400 with English `detail` and a FAILED audit event. OpenAPI documents `ZevExportErrorSerializer` with required `detail` and optional `code` and `params`. Known [codes](2026-12-api-error-codes.md) are `transfer_archive_limit` and `transfer_invalid_source`. |
+| `POST /api/v1/zev/zevs/inspect-archive/` | POST multipart | admin | Checks ZIP limits and reads the manifest only (`inspect_archive`). A missing file or invalid archive returns 400 with `detail` and nullable `diagnostic`. Creates nothing. |
+| `POST /api/v1/zev/zevs/import-archive/` | POST multipart | admin | Accepts `file` (required), `sections` (repeated, comma-separated or omitted for all) and optional `name`. Missing files and archive errors return 400 with `detail` and nullable `diagnostic`. `ImportFailed` returns 400 with `detail`, `errors` and `total_errors`. A successful import returns 201 with `zev_id`, `zev_name`, `sections`, `counts`, `warnings` and `warning_diagnostics`. Record FAILED or SUCCESS after receiving a file. |
 
 Normal archive warnings and actionable failures use frontend translations.
 Responses retain English strings and add optional `{code, params}` metadata:
@@ -110,14 +110,20 @@ and unreadable UTF-8/CSV files have distinct codes (`archive_corrupt` and
 `archive_csv_invalid`). Unclassified detail is shown only after opening
 “Technical details”. See the [import UI contract](2026-09-dynamic-tariffs.md#101-vse-importer).
 
-All audit events via `_record_transfer_audit(request, **kwargs)`: a try/except
+Export and import use `_record_audit_best_effort(request, **kwargs)`, a try/except
 wrapper that logs `logger.exception` and never lets an audit failure fail the
 operation (export audit fires before the streamed response, import audit after
 commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 21`. Read versions 1–21.
+`FORMAT_VERSION = 22`. Read versions 1–22.
+
+Version 22 appends `source_id` to the supplementary CSV and requires the
+`supplementary_readings` count when `supplementary_data` is present. Source
+records require distinct nonblank string IDs. A meter can have readings from
+both a former and a current history source. Older readers would associate both
+sets with the current provider, so they must reject this format.
 
 Version 21 includes `price_chf_per_kw`, `published_power` and `demand_months`
 in `TARIFF_FIELDS` and `demand_evidence` in `INVOICE_ITEM_FIELDS`. Absent fields
@@ -260,18 +266,39 @@ an export that names no sections leaves it out, because it is a participant's ow
 profile, shared with managers as statistics under that participant's consent and not as raw data).
 It is two parts: `supplementary_sources.json` (one entry per energy data source,
 `{"id", "meter_id", "participant_id", <SUPPLEMENTARY_SOURCE_FIELDS>}`, `SUPPLEMENTARY_SOURCE_FIELDS =
-(provider, label, external_id, consented_at, covers_from, synced_through)`) and
-`supplementary_readings/<meter>-<hash>.csv` (one file per source, even when empty, columns
-`SUPPLEMENTARY_READING_CSV_COLUMNS = (meter_id, timestamp, consumption_kwh, production_kwh,
-import_kwh, export_kwh)`). Nothing that holds a secret or describes a live connection travels: no
-credential, push token or its hash, no `enabled`, `status`, `last_*`, `reconciliation` or
+(target, held_by, provides_history, provides_live, provides_forecast, provider, label,
+external_id, consented_at, covers_from, synced_through)`) and
+`supplementary_readings/<meter>-<hash>.csv` (one file per meter with retained rows
+or a current history source, even if that source has no readings).
+`SUPPLEMENTARY_READING_CSV_COLUMNS` contains `meter_id`, `timestamp`, `consumption_kwh`,
+`production_kwh`, `import_kwh`, `export_kwh` and, from version 22, `source_id`.
+The export omits credentials, push tokens and their hashes, `enabled`,
+`status`, `last_*`, `live_last_seen_at`, `reconciliation` and
 `created_by`. The manifest counts `supplementary_data` (sources) and `supplementary_readings`
 (`SUBCOUNT_SECTIONS` maps the latter to the section). An import recreates each source **disconnected**
 (`enabled = False`, so `status = disabled`; no key, no token), validates every entry and row (known
-meter and participant, flagged meter, provider and id rules from the model, non-negative values,
+meter and participant where applicable, provider and capability rules from the model, non-negative values,
 15-minute alignment, no duplicates), rolls the whole import back on one error, and adds a warning
-to the summary that the participants have to connect again. The importing account is not asked to
-consent for anyone: reconnecting is the participant's act. Version 6
+to the summary that sources arrived disconnected. Participants reconnect their
+own sources and managers reconnect community sources.
+
+In version 22, match each row by `(meter_id, source_id)` to an imported
+participant-held push or Solar Manager source on that meter. Refuse to export
+inconsistent source ownership. Reject duplicate source columns and a legacy
+manifest paired with a CSV that includes `source_id`. Keep intervals
+when the source has stopped providing history, including on a meter whose
+generation flag was subsequently cleared or which has been retired. Preserve the
+capabilities as recorded. Live and forecast sources on inactive meters remain
+disconnected until the meter is reactivated. When importing a grid connection
+without the settings section, create a physical ZEV and report this in the import
+summary (`physical_zev_for_grid`). When settings are selected,
+validate the source against their explicit community type.
+The meter and timestamp together must still be unique across all sources.
+Versions 7–21 identify readings by meter alone. Assign them to the source
+that provides history for that meter. Without capability fields a source
+defaults to participant-held history on a metering point.
+
+Version 6
 (#890, SPEC-2026-10-buildings-and-sites §8) carries the ZEV's buildings in the `metering_points`
 section: `buildings.json` (`{"id", <BUILDING_FIELDS>}`, `BUILDING_FIELDS = (name, address_line1,
 address_line2, postal_code, city, egid, notes)`), each metering-point entry names its building by
@@ -318,7 +345,7 @@ refused outright (`ArchiveError`, a `ValueError` subclass).
 Sections (order = write and import order, a correctness constraint):
 
 ```python
-SECTIONS = ("zev", "participants", "metering_points", "tariffs", "charges", "readings", "invoices", "invoice_pdfs", "delivered_documents")  # plus opt-in supplementary_data
+SECTIONS = ("zev", "participants", "metering_points", "tariffs", "charges", "readings", "supplementary_data", "invoices", "invoice_pdfs", "delivered_documents")
 SECTION_DEPENDENCIES = {
     "zev": (),
     "participants": (),
@@ -326,6 +353,7 @@ SECTION_DEPENDENCIES = {
     "tariffs": (),
     "charges": ("participants",),           # a charge may name its bearers
     "readings": ("metering_points",),
+    "supplementary_data": ("metering_points", "participants"),  # opt-in
     "invoices": ("participants",),          # deliberately NOT tariffs
     "invoice_pdfs": ("invoices",),          # a PDF means nothing without its invoice
     "delivered_documents": ("participants",),  # addressed to a participant; NOT invoices
@@ -336,8 +364,8 @@ File layout:
 
 ```
 openzev-export-<community>-<date>.zip
-  manifest.json          format_version, exported_at, instance_name, sections, counts
-  zev.json               {"id", <ZEV_FIELDS>}  (a single object, not a list)
+  manifest.json          format_version, exported_at, source_instance, source_zev, sections, counts
+  zev.json               {<ZEV_FIELDS>}  (a single object, not a list)
   parties.json           [{"id", <PARTY_FIELDS>}]                    (format 5)
   party_roles.json       [{"party_id", "building_id", <PARTY_ROLE_FIELDS>}] (format 5; building_id from 6)
   participants.json      [{"id", "party_id", <PARTICIPANT_FIELDS>}]  (format 1–4: {"id", <LEGACY_PARTICIPANT_FIELDS>})
@@ -362,8 +390,10 @@ openzev-export-<community>-<date>.zip
   quarantine/<meter>.csv   one file per meter with held observations (format 9+)
   boundary_config.json      grid meter IDs and internal point profiles (format 20+)
   boundary_readings.csv    grid register pairs and their revision history (format 20+)
-  invoices/pdf/<invoice_number>.pdf   one file per invoice that has a rendered PDF
-  invoices/pdf/credit-<credit_number>-<hash>.pdf   one per credit note that has one
+  supplementary_sources.json   opt-in energy data sources (format 7+)
+  supplementary_readings/<meter>.csv   one CSV per meter with history, source_id from format 22
+  invoices/pdf/<sanitised>-<8 hex digits>.pdf   one per stored invoice PDF
+  invoices/pdf/credit-<sanitised>-<8 hex digits>.pdf   one per stored credit PDF
   delivered_documents.json     [{"id", "participant_id", "invoice_number", "superseded_by_id", <DELIVERED_DOCUMENT_FIELDS>}]  (format 11)
   delivered_documents/<id>.pdf one file per delivered document, named by its archive id
 ```
@@ -389,8 +419,9 @@ additive, with model defaults, so an older archive imports with zero sales and a
 benchmark, and no format-version bump is needed.
 Export invoices in ascending `period_start, created_at, id` order. Import assigns
 fresh creation timestamps in file order, so a prefix change must not reorder
-a replacement and its cancelled original. For archives written in invoice-number
-order, the [period overview and PDF ZIP](2026-03-invoice-lifecycle-and-communication.md#55-period-overview)
+a replacement and its cancelled original. Older archives sorted by invoice
+number omit the original creation times, so their sequence cannot be reconstructed;
+for them, the [period overview and PDF ZIP](2026-03-invoice-lifecycle-and-communication.md#55-period-overview)
 use the live replacement first, then approval times for issued cancellations.
 
 `INVOICE_FIELDS` carries the printed `invoice_date`, optional with no format-version bump: an older
@@ -562,23 +593,25 @@ re-checked — the errors speak for themselves.
    defeated by the per-tariff `order_by` in the loop, so the Prefetch pins the
    ordering and avoids one query per tariff (N+1).
 
-Reading export streams `queryset.iterator()` in `_write_readings`, chunked rows
-of `READING_CSV_COLUMNS`, one member per meter (header-only file when a meter
-has no readings).
+`_TransferZip.write_csv` streams rows from `queryset.iterator()` in batches
+of up to 5,000 CSV records, including the header. Billable readings have one
+member per meter even if empty. Held and supplementary data have separate
+members as described in §6. `_write_invoice_pdfs` writes stored invoices and
+credits by document number, skipping empty file fields. `_TransferZip.write_pdf`
+streams all PDF types in 128 KiB chunks. Read referenced contract PDFs in
+batches of ten documents.
 
-`_write_invoice_pdfs` (invoices with a non-empty `pdf_file`, ordered by
-`invoice_number`) reads each stored file and writes its bytes to
-`pdf_member_name(invoice.invoice_number)`, one at a time — individually small
-compared to a reading CSV, so no chunked/streaming treatment is needed the
-way readings require.
+Export, inspection and import share [archive limits](2026-03-metering-import-and-quality.md#44-hardening-and-limits-c-2026-08).
+Export counts PDFs before opening files, checks counts and sizes while writing,
+checks ratios as members close and checks the completed ZIP including its central directory.
 
 ## 8. Import behavior (`backend/zev/transfer/importer.py`)
 
 - `open_archive` → `read_manifest` (member read through `_read_member`, which
-  turns `BadZipFile`/CRC failures into `ArchiveError` instead of a 500), then
+  turns bad CRCs, corrupt deflate streams and short reads into `ArchiveError`), then
   `check_format_version`, then per-section `_load_json`.
-- The whole import runs in one transaction — nothing is created unless
-  everything validates. Failures are collected in a `_Collector` (the first
+- The import owns a durable transaction so a caller cannot roll back its
+  database writes after file cleanup has ended. Failures are collected in a `_Collector` (the first
   `MAX_REPORTED_ERRORS = 50` — shared with the metering importer via
   `metering/importers/limits.py` — stored, the true total counted alongside) and
   raised as `ImportFailed(errors, total_errors=...)`; the response lists every
@@ -638,14 +671,15 @@ way readings require.
   quarantine manifest count before accepting the restored state.
 - `_import_invoices` returns the highest numeric tail (`_trailing_number`) of
   imported invoice numbers; the ZEV counter is set past it.
-- `_import_invoice_pdfs` runs as a second pass after `_import_invoices`, once
-  every invoice row (and its now-known `invoice_number`) is committed — a PDF
-  has no field of its own to validate against, so it is simply looked up by
-  `pdf_member_name(invoice.invoice_number)` and attached, or skipped if that
-  member is absent. An invoice that failed validation in the first pass is
-  absent from this query entirely, so it is silently skipped here rather than
-  double-reported. `_verify_manifest_counts` still catches a member the
-  manifest declared but the archive does not actually contain (§6).
+- `_import_invoice_pdfs` looks up each new invoice and credit by its document
+  number using `pdf_member_name` and `credit_pdf_member_name`. Missing PDFs
+  contribute nothing to the count verified against the manifest. Store each
+  present file using `invoice_<new UUID>.pdf` or `credit_<new UUID>.pdf`.
+  For local storage, create exclusively and register the name in `written_files`
+  before writing any bytes. For other backends, register the name returned by
+  storage before updating `pdf_file` and `pdf_status`. Inbox files share this list. On rollback,
+  remove these files using `discard_file` (best effort). Clear the list on
+  commit before later callbacks. Existing PDFs remain untouched.
 - The importing account becomes the new ZEV's manager (`zev.access.grant_manager`:
   an active `manager` grant); the ZEV has no owner field since #761 phase 2.
   Its parties and roles come from a format-5 archive; a format 1–4 archive gives
@@ -672,7 +706,8 @@ The route/history policy is described in `2026-03-community-and-access.md` §9.2
 
 ### `frontend/src/features/zev/ZevExportModal.tsx`
 
-- The settings page keeps the dialog mounted. Opening it from
+- The dialog shares the settings page's navigation guard. Leaving with edits
+  in another tab must still ask before discarding them. Opening the dialog from
   `/zev-settings/export` resets `selected` to `INITIAL_SELECTION` and enables
   `queryKeys.zev.transferSections()`. Without query data, `TransferSectionPicker`
   uses `DEFAULT_SECTIONS`, even after a failed request. Loading the server list
@@ -683,9 +718,12 @@ The route/history policy is described in `2026-03-community-and-access.md` §9.2
 - `toggleSection` adds prerequisites and removes dependents. Selecting
   `supplementary_data` shows `zevTransfer.supplementaryNote`. Clearing either
   `metering_points` or `participants` clears and disables `supplementary_data`.
-- `exportZevArchive(zevId, selected)` → blob download
-  `t('zevTransfer.exportSuccess')` toast; 400 bodies arrive as blobs and are
-  read with `readBlobError`.
+- `exportZevArchive(zevId, selected, signal)` downloads a blob. The dialog
+  blocks dismissal and duplicate submissions while pending. Confirming navigation
+  away, changing community or unmounting aborts the request. Ignore late results.
+  Success in the open dialog downloads the ZIP and shows a toast.
+  `decodeExportError` decodes JSON blobs for `formatApiError`. Show the translated
+  error and actions together, keeping the selection until edited.
 
 ### `frontend/src/features/zev/ZevImportModal.tsx`
 
@@ -701,10 +739,11 @@ The route/history policy is described in `2026-03-community-and-access.md` §9.2
 
 ### Types and API client
 
-- No `frontend/src/types/api.ts` changes: the transfer endpoints consume
-  `FormData` and return shapes typed inside the modal files / `zevTransfer.ts`.
+- `ApiErrorResponse` covers coded export failures. `ZevArchiveImportResult`
+  describes successful imports. Both are defined in `frontend/src/types/api.ts`.
+  `ArchiveManifest` and `ImportEntryError` live in `zevTransfer.ts`.
 - `frontend/src/lib/api/zevTransfer.ts`: `fetchTransferSections`,
-  `exportZevArchive`, `inspectArchive`, `importZevArchive`.
+  `exportZevArchive`, `inspectZevArchive`, `importZevArchive`.
 
 ## 10. Risks and mitigations
 
@@ -724,9 +763,11 @@ The route/history policy is described in `2026-03-community-and-access.md` §9.2
 `BoundaryTransferTests` covers round trips with a meter change, profile links,
 section selection, versions 17 and 19, bank payments with grid evidence in version 20, missing counts, invalid rows,
 overlapping current readings, alias conflicts, release flags and reversed service dates.
-The fixed-share transfer test verifies the tariff cap with formats 18, 19 and 20.
 
 ### Backend — `backend/zev/test_transfer.py`
+
+`DynamicTariffTransferTests.test_fixed_share_settings_survive_transfer` verifies
+the tariff cap with formats 18–22.
 
 **`SectionDependencyTests`**: readings require metering points, assignments
 require participants, complete selections have no gaps, export refuses
@@ -856,42 +897,46 @@ collector warning that any archived periods on it were dropped; a
 format-version-3 percentage tariff with no `percentage` at all imports with no
 band.
 
-### Backend — `backend/zev/test_transfer_supplementary.py` (format version 7, 38 tests)
+### Backend — `backend/zev/test_transfer_supplementary.py` (formats 7–22)
 
-`OptInTests` (7: the section is known and opt-in; it needs metering points and participants; a default export
-and a default endpoint call leave it out and an explicit request includes it; the section list offers it with
-its prerequisites; it does not depend on the feature flag), `SecretsNeverTravelTests` (3: no member contains
-the credential, its ciphertext, the push token, its prefix or hash, `last_error` or `reconciliation`; a source
-entry has exactly the documented keys; no account reference), `RoundTripTests` (13: sources and readings come
-back; a source arrives disconnected without any secret or live state; what describes the data is kept; sources
-point at the imported participants and meters; readings are identical; the metering data and its import log
-are untouched; a source can be reconnected afterwards; a second export matches; leaving the section out imports
-none; importing without naming sections takes what the archive has; an empty source travels as an empty file;
-invoices are the same with and without the section; the import warns that sources are disconnected) and
-`RejectedSupplementaryArchiveTests` (15: unknown meter, participant and provider; an unflagged meter; an invalid
-Solar Manager id; an external id on a push source; two sources for one meter; a negative, unaligned, duplicate,
-garbled, missing-column and unknown-meter reading; a dropped readings file caught by the manifest counts; one
-bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_FIELDS` against
-`SupplementarySource` with its excluded set.
+| Format | Scenario | Expected result |
+| --- | --- | --- |
+| 7–22 | Select own energy data with participants and meters | Transfer disconnected sources without credentials, accounts or live state. Leave billable data untouched. |
+| 7–21 (fixtures for 19, 20 and 21) | History and live sources on one meter | Meter-only rows belong to the history provider. Reject a CSV with `source_id`. |
+| 22 | Changed provider, stopped history or retired meter | Intervals retain their original source, including on re-export. |
+| 22 | Unknown, duplicate or mismatched sources, missing counts or invalid rows | Reject the archive and roll back the import. |
+| 22 | Grid connection without settings | Restore a physical ZEV and warn the importer. |
 
-### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
+### Backend — `backend/zev/test_transfer_invoice_pdfs.py`, `test_transfer_limits.py` and `test_transfer_notices.py`
 
-`FormatVersionTests` checks that exports use version 21, that imports support
-versions 1–21, and that `invoice_pdfs` is a known section depending on `invoices`.
-`MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
-(same construction as reading member names), stays under `invoices/pdf/`.
-`RoundTripTests` checks replacement links, overview and ZIP bytes after
-cancelling a transferred replacement. A PDF travels when `invoice_pdfs` is selected and does not
-when it is not (with `pdf_status` reflecting each case); an invoice with no
-PDF contributes no member and is unaffected; selecting `invoice_pdfs` without
-`invoices` is refused by `check_dependencies`; a version-1/2-shaped archive
-(no `invoices/pdf/` members) still imports cleanly — the backward-compatibility
-case the whole opt-in design exists to preserve. `ManifestVerificationTests`:
-a PDF member dropped from an otherwise-correct archive is caught by
-`_verify_manifest_counts` as a declared-vs-produced mismatch, not silently
-imported as zero. `TransferEndpointInvoicePdfTests`: `transfer-sections` lists
-`invoice_pdfs`; a real export request with it selected contains the PDF
-member, exercised through the view, not just the library functions.
+| Scenario | Expected result |
+| --- | --- |
+| Billing PDFs selected with invoices | Restore original bytes by document number, preserving replacement order across a prefix change. |
+| PDF section omitted or format 1–2 | Import invoices without PDF members. |
+| Damaged payload, missing file, wrong count, failed write or database update | Roll back rows and new files. Leave existing files untouched even on name collision. |
+| Nested transaction or failed callback after commit | Refuse nesting. Keep files once committed. |
+| 500 inbox PDFs plus metadata | Export, inspect and import successfully within byte limits. |
+| 2,000 PDFs plus an uppercase UUID or legacy inbox PDF | Reject the 2,001st PDF even if the general limit still has room. |
+| Count, size or compression limit exceeded | Reject with a coded diagnostic, including when the ZIP directory alone puts the upload over budget. |
+
+`FormatVersionTests` checks that exports use version 22, that imports support
+versions 1–22, and that `invoice_pdfs` is a known section depending on
+`invoices`. `MemberNamingTests`: `pdf_member_name` is deterministic and
+collision-safe (same construction as reading member names), stays under
+`invoices/pdf/`. `RoundTripTests` checks replacement links, overview and ZIP
+bytes after cancelling a transferred replacement, and that a replacement keeps
+its order and PDF across a prefix change. A PDF travels when `invoice_pdfs` is
+selected and does not when it is not (with `pdf_status` reflecting each case);
+an invoice with no PDF contributes no member and is unaffected; selecting
+`invoice_pdfs` without `invoices` is refused by `check_dependencies`; a
+version-1/2-shaped archive (no `invoices/pdf/` members) still imports cleanly —
+the backward-compatibility case the whole opt-in design exists to preserve.
+`ManifestVerificationTests`: a PDF member dropped from an otherwise-correct
+archive is caught by `_verify_manifest_counts` as a declared-vs-produced
+mismatch, not silently imported as zero. `TransferEndpointInvoicePdfTests`:
+`transfer-sections` lists `invoice_pdfs`; a real export request with it selected
+contains the PDF member, exercised through the view, not just the library
+functions.
 
 ### Backend — `backend/zev/test_transfer_delivered_documents.py` (format version 11)
 
@@ -914,7 +959,10 @@ files behind. `as_format_version(raw, 10)` drops the section from the manifest.
 - Build and type checks: `npm run build`
 - Unit tests: `npm run test:unit`
 - `frontend/tests/zev-export-supplementary.test.ts` covers supplementary data
-  opt-in and its notice, a server list without it and fallback rules on error.
+  opt-in, fallback rules, pending dismissal, late results and a translated
+  JSON blob error that preserves the selection. `api-zev.test.ts` covers
+  detail-only errors. `zev-settings-tabs.test.ts` checks the shared draft
+  guard and cancelling an export when navigating within settings.
 
 ### Acceptance criteria
 

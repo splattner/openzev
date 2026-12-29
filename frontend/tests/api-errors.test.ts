@@ -186,6 +186,17 @@ it.each([
     }
 })
 
+it.each([
+    ['en', 'Reactivate the metering point'],
+    ['de', 'Aktivieren Sie den Messpunkt wieder'],
+    ['fr', 'Réactivez le point de mesure'],
+    ['it', 'Riattivi il punto di misura'],
+])('translates a retired meter refusal ahead of field errors in %s', async (language, guidance) => {
+    await i18n.changeLanguage(language)
+    const error = failed({ code: 'supplementary_meter_inactive', detail: 'Inactive.', metering_point: ['Inactive.'] })
+    expect(formatApiError(error)).toContain(guidance)
+})
+
 it('uses JSON detail for unknown codes and reads legacy error messages', () => {
     const unknown = failed({ code: 'future_code', detail: 'Specific failure.' })
     expect(requestFailureMessage(unknown, i18n.t)).toBeUndefined()

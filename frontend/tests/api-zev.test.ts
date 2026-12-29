@@ -9,6 +9,7 @@ import {
   updateMeteringPointStatus,
 } from '../src/lib/api/zev'
 import { api } from '../src/lib/api/client'
+import { exportZevArchive } from '../src/lib/api/zevTransfer'
 
 describe('zev api module', () => {
   let apiMock: MockAdapter
@@ -20,6 +21,13 @@ describe('zev api module', () => {
   afterEach(() => {
     apiMock.restore()
     vi.restoreAllMocks()
+  })
+
+  it('keeps the English detail from legacy ZIP errors', async () => {
+    const body = { detail: 'Invalid section.' }
+    const data = new Blob([JSON.stringify(body)], { type: 'application/json' })
+    vi.spyOn(api, 'get').mockRejectedValueOnce({ isAxiosError: true, response: { data } })
+    await expect(exportZevArchive('zev-1', ['participants'])).rejects.toMatchObject({ response: { data: body } })
   })
 
   it('fetches the participants of one community', async () => {

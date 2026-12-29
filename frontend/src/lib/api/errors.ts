@@ -63,6 +63,8 @@ const PLAIN_CODES: Record<string, string> = {
   inbox_pdf_blocked: 'inbox.upload.problem.blocked',
   inbox_pdf_too_large: 'inbox.upload.problem.serverLimit',
   inbox_check_unavailable: 'inbox.upload.problem.unavailable',
+  transfer_invalid_source: 'zevTransfer.invalidSource',
+  supplementary_meter_inactive: 'apiErrors.supplementaryMeterInactive',
   registration_unavailable: 'apiErrors.registrationUnavailable',
   credentials_unavailable: 'apiErrors.credentialsUnavailable',
   onboarding_delivery_failed: 'apiErrors.onboardingDeliveryFailed',
@@ -92,6 +94,24 @@ const VALUE_CODES: Record<string, { param: string; key: string }> = {
   camt_account_unknown: { param: 'account', key: 'apiErrors.camtAccountUnknown' },
 }
 
+export function archiveLimitMessage({ reason, limit, member, section }: Record<string, unknown>, t: Translate): string {
+  if (typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0) {
+    switch (reason) {
+      case 'pdfs': return t('zevTransfer.exportPdfLimit', { limit })
+      case 'members': return t('zevTransfer.exportFileLimit', { limit })
+      case 'total': return t('zevTransfer.archiveTotalLimit', { limit })
+      case 'compressed_mb': return t('zevTransfer.exportUploadLimit', { limit })
+      case 'expanded_mb': return t('zevTransfer.exportExpandedLimit', { limit })
+      case 'compression_ratio':
+        if (typeof section === 'string' && Object.hasOwn(en.zevTransfer.sections, section)) {
+          return t('zevTransfer.archiveRatioSection', { limit, section: t(`zevTransfer.sections.${section}`) })
+        }
+        if (typeof member === 'string' && member) return t('zevTransfer.archiveRatioLimit', { limit, member })
+    }
+  }
+  return t('zevTransfer.exportLimit')
+}
+
 /** Recognized codes only. Each caller owns its legacy fallback. */
 export function translateApiError(data: unknown, t: Translate): string | undefined {
   if (!isApiError(data)) return
@@ -115,6 +135,8 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       }
       return
     }
+    case 'transfer_archive_limit':
+      return archiveLimitMessage(data.params ?? {}, t)
     case 'camt_invalid_content': {
       const { entry, field } = data.params ?? {}
       if (typeof entry === 'number' && typeof field === 'string') return t('apiErrors.camtInvalidContent', { entry, field })

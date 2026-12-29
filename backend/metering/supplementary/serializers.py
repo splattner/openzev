@@ -15,6 +15,7 @@ from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, P
 from zev.parties import participant_name
 from allocation.read_model import PRODUCTION_METER_TYPES
 from allocation.validity import active_on
+from config.api_errors import ApiErrorSerializer
 
 from ..models import (
     SOLAR_MANAGER_ID_RE,
@@ -33,6 +34,24 @@ class IntegrationNotConfiguredError(APIException):
     status_code = 503
     default_detail = "INTEGRATION_ENCRYPTION_KEYS is not configured, so a Solar Manager key cannot be stored."
     default_code = "integration_not_configured"
+
+
+class SupplementarySourceErrorSerializer(ApiErrorSerializer):
+    """Coded failures and existing field-level validation errors."""
+
+    code = serializers.CharField(required=False)
+    detail = serializers.CharField(required=False)
+    metering_point = serializers.ListField(child=serializers.CharField(), required=False)
+
+
+class InactiveSourceMeter(APIException):
+    status_code = 400
+    default_code = "supplementary_meter_inactive"
+    default_detail = {
+        "code": default_code,
+        "detail": "Reactivate the metering point before connecting live data or forecasts.",
+        "metering_point": ["The metering point is not active."],
+    }
 
 
 class ForecastSetupMissing(APIException):
@@ -300,15 +319,15 @@ class SupplementarySourceSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"metering_point": ["Only metering points with generation behind the meter can have an energy data source."]}
                 )
-        if attrs["provides_live"] and not metering_point.is_active:
-            raise serializers.ValidationError({"metering_point": ["The metering point is not active."]})
+        if SupplementarySource.blocks_inactive_meter(
+            metering_point, live=attrs["provides_live"], forecast=attrs["provides_forecast"],
+        ):
+            raise InactiveSourceMeter()
         if attrs["provides_forecast"]:
             if metering_point.meter_type not in PRODUCTION_METER_TYPES:
                 raise serializers.ValidationError(
                     {"metering_point": ["Only a producing metering point can have a forecast."]}
                 )
-            if not metering_point.is_active:
-                raise serializers.ValidationError({"metering_point": ["The metering point is not active."]})
             self._check_forecast_setup(metering_point, attrs["provider"])
         self._check_conflicts(
             metering_point, history=history, live=attrs["provides_live"], forecast=attrs["provides_forecast"]
@@ -352,14 +371,21 @@ class SupplementarySourceSerializer(serializers.ModelSerializer):
             extra = set(attrs) - {"enabled"}
             if extra:
                 raise PermissionDenied("A ZEV manager can only switch an energy data source on or off.")
+
+        live = attrs.get("provides_live", instance.provides_live)
+        forecast = attrs.get("provides_forecast", instance.provides_forecast)
+        adds_live = live and not instance.provides_live
+        adds_forecast = forecast and not instance.provides_forecast
+        if (
+            (attrs.get("enabled", instance.enabled) or adds_live or adds_forecast)
+            and instance.blocks_inactive_meter(instance.metering_point, live=live, forecast=forecast)
+        ):
+            raise InactiveSourceMeter()
+        if role == "manager":
             return attrs
 
         if any(name in attrs for name in CAPABILITY_FIELDS):
             history = attrs.get("provides_history", instance.provides_history)
-            live = attrs.get("provides_live", instance.provides_live)
-            forecast = attrs.get("provides_forecast", instance.provides_forecast)
-            adds_live = live and not instance.provides_live
-            adds_forecast = forecast and not instance.provides_forecast
             self._check_rollout(
                 provider=instance.provider, forecast=forecast, adds_live=adds_live, adds_forecast=adds_forecast,
                 history=history, live=live,
@@ -474,6 +500,15 @@ class SupplementarySourceSerializer(serializers.ModelSerializer):
         instance.full_clean(exclude=["credential_encrypted", "push_token_prefix", "push_token_hash"])
         instance.save()
         return instance
+
+
+class SupplementarySourceCreatedSerializer(SupplementarySourceSerializer):
+    """Only the creation response can include the one-time push token."""
+
+    push_token = serializers.CharField(required=False)
+
+    class Meta(SupplementarySourceSerializer.Meta):
+        fields = [*SupplementarySourceSerializer.Meta.fields, "push_token"]
 
 
 class PurgeSerializer(serializers.Serializer):

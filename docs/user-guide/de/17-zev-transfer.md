@@ -61,7 +61,7 @@ Sie erhalten eine Datei namens `openzev-export-<community>-<date>.zip`.
 | **Zählerstände** | Abrechenbare und zurückgehaltene SDAT-CH-Messwerte mit Herkunft der Lieferung und Qualität, als CSV-Dateien pro Zähler. Enthält auch Netzmesswerte und Einstellungen für den Netzabgleich. |
 | **Eigene Energiedaten (Statistik)** | Persönliche und von der Gemeinschaft betriebene Quellen sowie vorhandene 15-Minuten-Verläufe — nur auf ausdrückliche Auswahl, siehe unten |
 | **Rechnungen** | Rechnungen, Rechnungspositionen, Zahlungen (auch aus [Bankdateien](09-invoice-management.md#zahlungen-von-der-bank-importieren)) und Prüfmarkierungen wegen Messwertkorrekturen samt Nachweis der Quelle |
-| **Rechnungs-PDFs** | Das ursprünglich erzeugte Dokument jeder Rechnung, die eines hat — benötigt «Rechnungen» |
+| **Rechnungs-PDFs** | Die Original-PDFs von Rechnungen und Gutschriften, soweit vorhanden — benötigt «Rechnungen» |
 | **Teilnehmerdokumente** | Alles aus den Dokumentablagen der Teilnehmer — Rechnungen, Verträge, Abrechnungen und Dokumente der Verwaltung, mit genau den zugestellten Dateien — benötigt «Teilnehmer» |
 
 ### Bankzahlungen auf einem gemeinsamen Konto
@@ -87,6 +87,11 @@ Bereichsliste lässt sie weg.
 
 Das Archiv enthält Angaben zur Quelle wie die Solar-Manager-ID oder den Namen. Es enthält keine
 Schlüssel, Push-Tokens oder aktiven Verbindungen. Importierte Quellen sind zunächst getrennt.
+
+Gespeicherte Messwerte bleiben auch nach einem Quellenwechsel oder der
+Stilllegung des Messpunkts ihrer ursprünglichen Quelle zugeordnet.
+Aktivieren Sie den Messpunkt wieder, bevor Sie Live-Daten oder Prognosen neu verbinden.
+Mit einem Netzanschlusspunkt entsteht auch ohne ZEV-Einstellungen ein physischer ZEV.
 
 - Teilnehmer verbinden ihre eigenen Quellen unter **Meine Messpunkte** neu.
 - Verwalter verbinden die von der Gemeinschaft betriebenen Quellen, einschliesslich des
@@ -254,14 +259,18 @@ auch mit dem normalen Messdatenimport einlesen, wenn Sie nur die Daten eines Zä
 ## Grösse und Dauer
 
 Archive lassen sich gut komprimieren, weil sich Messwerte stark wiederholen. Als Anhaltspunkt: Eine
-Gemeinschaft mit drei Zählern und vier Monaten 15-Minuten-Daten (34'848 Messwerte) ergibt in etwa
+Gemeinschaft mit drei Zählern und vier Monaten 15-Minuten-Daten (34’848 Messwerte) ergibt in etwa
 einer Sekunde ein Archiv von 180 KB; der Import dauert rund sieben Sekunden.
 
-Eine grosse Gemeinschaft mit mehreren Jahren Daten braucht entsprechend länger, und Ihr Browser
-wartet, solange der Export läuft. Läuft die Anfrage bei sehr grossen Datenmengen in eine
-Zeitüberschreitung, teilen Sie den Export in mehrere Archive auf — die Strukturbereiche sind der
-Standard, Messwerte können Sie danach exportieren — und importieren Sie diese in getrennten
-Schritten.
+Ein Archiv kann bis zu 2’000 PDFs und 500 weitere Dateien enthalten. Eine ausgestellte
+Rechnung und ihre Kopie in der Dokumentablage zählen einzeln. Für den Upload gelten
+50 MiB, nach dem Entpacken standardmässig 500 MiB.
+
+Überschreitet der Export eine Grenze oder dauert er zu lange, wählen Sie entbehrliche
+Bereiche ab. **Jeder Import erstellt eine neue Gemeinschaft.** Übertragen Sie alles,
+was Sie brauchen, in einem Archiv. Mit einem zweiten Import können Sie keine Dateien
+ergänzen. Passt der vollständige Datenbestand nicht in ein Archiv, halten Sie die
+ursprüngliche Instanz weiterhin verfügbar.
 
 ## Verwandte Themen
 

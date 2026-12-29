@@ -418,6 +418,29 @@ class SourceCreationRightsTests(CapabilityTestCase):
         self.assertEqual(client.post(url + "disconnect/").status_code, 200)
         self.assertEqual(client.delete(url).status_code, 204)
 
+    def test_a_disconnected_live_source_on_a_retired_meter_cannot_be_reactivated(self):
+        source = self.make_zev_source()
+        source.disconnect()
+        source.save()
+        self.unheld.is_active = False
+        self.unheld.save()
+        client = client_for(self.manager)
+        url = f"{SOURCES_URL}{source.pk}/"
+        for response in (
+            self.post(self.manager, self.unheld, held_by="zev", enabled=False, **LIVE_ONLY),
+            client.patch(url, {"enabled": True}, format="json"),
+            client.post(url + "rotate-push-token/"),
+        ):
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json()["code"], "supplementary_meter_inactive")
+            self.assertIn("Reactivate", response.json()["detail"])
+            self.assertIn("metering_point", response.json())
+        # Even an invalid legacy capability combination must not bypass the guard.
+        SupplementarySource.objects.filter(pk=source.pk).update(provides_live=False, provides_forecast=True)
+        self.assertEqual(client.post(url + "rotate-push-token/").status_code, 400)
+        source.refresh_from_db()
+        self.assertFalse(source.enabled or source.push_token_hash)
+
     def test_other_roles_do_not_operate_a_zev_held_source(self):
         source = self.make_zev_source()
         url = f"{SOURCES_URL}{source.pk}/"

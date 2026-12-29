@@ -543,6 +543,10 @@ class SupplementarySource(models.Model):
 
     # ---- validation ----
 
+    @staticmethod
+    def blocks_inactive_meter(point, *, live, forecast):
+        return point is not None and (live or forecast) and not point.is_active
+
     def clean_fields(self, exclude=None):
         # ``zev`` is denormalised from the metering point; fill it in when the caller did not.
         if self.zev_id is None and self.metering_point_id:
@@ -573,7 +577,9 @@ class SupplementarySource(models.Model):
                     )
                 if self.provides_history and self.held_by != SourceHolder.PARTICIPANT:
                     errors["provides_history"] = "History is only available for participant-held sources."
-                if (self.provides_live or self.provides_forecast) and not point.is_active:
+                # A retired meter can still have a disconnected source and
+                # retained intervals, including after an archive transfer.
+                if self.enabled and self.blocks_inactive_meter(point, live=self.provides_live, forecast=self.provides_forecast):
                     errors["metering_point"] = "The metering point is not active."
         if not (self.provides_history or self.provides_live or self.provides_forecast):
             errors["provides_history"] = "A source must provide at least one kind of data."
