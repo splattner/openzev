@@ -169,8 +169,14 @@ export function AdminSystemSettingsPage() {
     const previewDateTime = '2026-03-18T14:35:00Z'
     const flags = featureFlagsQuery.data ?? []
     const flagDescriptions: Record<string, string> = {
+        analytics_tokens_enabled: t('features.analyticsTokens'),
+        feasibility_calculator_enabled: t('features.feasibilityCalculator'),
+        live_energy_data_enabled: t('features.liveEnergyData'),
+        mcp_server_enabled: t('features.mcpServer'),
         participant_geocoding_enabled: t('features.geocoding'),
         price_feed_enabled: t('features.priceFeed'),
+        supplementary_energy_data_enabled: t('features.supplementaryEnergyData'),
+        zev_self_registration_enabled: t('features.selfRegistration'),
     }
     const providers = oauthProvidersQuery.data ?? []
     const providerSort = useTableSorting(providers, {
@@ -388,11 +394,8 @@ export function AdminSystemSettingsPage() {
                 </AppTabs.Panel>
 
                 <AppTabs.Panel value="features">
-                <section className="card">
-                    <div className="settings-intro mb-1">
-                        <h3>{t('features.title')}</h3>
-                        <p className="muted m-0">{t('features.description')}</p>
-                    </div>
+                <section className="card feature-flags">
+                    <h3 className="mt-0">{t('features.title')}</h3>
 
                     {featureFlagsQuery.isLoading && <PageSkeleton variant="tableRows" />}
                     {featureFlagsQuery.isError && !featureFlagsQuery.data && (
@@ -416,8 +419,10 @@ export function AdminSystemSettingsPage() {
                                     {flags.map((flag) => (
                                         <tr key={flag.id}>
                                             <td><code>{flag.name}</code></td>
-                                            <td>
-                                                {flagDescriptions[flag.name] || flag.description || <span className="muted">—</span>}
+                                            <td id={`feature-description-${flag.id}`}>
+                                                {Object.hasOwn(flagDescriptions, flag.name)
+                                                    ? flagDescriptions[flag.name]
+                                                    : flag.description || <span className="muted">—</span>}
                                                 {flag.controlled_by_env ? (
                                                     <small className="muted feature-flag-note">
                                                         {t('features.controlledByEnv', { variable: `FEATURE_${flag.name.toUpperCase()}` })}
@@ -433,7 +438,8 @@ export function AdminSystemSettingsPage() {
                                                     disabled={featureToggleMutation.isPending || flag.controlled_by_env}
                                                     onChange={() => featureToggleMutation.mutate({ id: flag.id, enabled: !flag.enabled })}
                                                     label={flag.enabled ? t('features.on') : t('features.off')}
-                                                    aria-label={`${flag.name}: ${flag.enabled ? t('features.on') : t('features.off')}`}
+                                                    aria-label={flag.name}
+                                                    aria-describedby={`feature-description-${flag.id}`}
                                                 />
                                             </td>
                                         </tr>

@@ -18,6 +18,59 @@ small.feature-flag-note {
   display: block;
 }
 
+.feature-flags {
+  container: feature-flags / inline-size;
+}
+
+.feature-flags td {
+  overflow-wrap: anywhere;
+}
+
+.feature-flags td code {
+  white-space: normal;
+}
+
+/* Keep built-in keys on one line in the table and let longer custom keys wrap. */
+@container feature-flags (width > 48rem) {
+  .feature-flags th:first-child {
+    width: 20rem;
+  }
+}
+
+@container feature-flags (max-width: 48rem) {
+  .feature-flags .table-scroll {
+    overflow: visible;
+    max-height: none;
+    margin-inline: 0;
+  }
+
+  .feature-flags :is(table, tbody) {
+    display: block;
+  }
+
+  .feature-flags thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .feature-flags tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    gap: var(--space-8);
+    padding-block: var(--space-16);
+    border-top: 1px solid var(--border-default);
+  }
+
+  .feature-flags td {
+    padding: 0;
+    border: none;
+  }
+}
+
 .oauth-toolbar {
   align-items: flex-start;
   gap: var(--space-16);

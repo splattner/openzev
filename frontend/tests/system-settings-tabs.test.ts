@@ -273,9 +273,27 @@ describe('the Functions tab', () => {
         expect(switchOf(container).disabled).toBe(true)
     })
 
-    it('explains the instance-wide price feed in the selected language', async () => {
-        const container = await renderFeatures([flag({ name: 'price_feed_enabled' })])
-        expect(container.textContent).toContain('features.priceFeed')
+    it('uses localized descriptions for all built-ins and preserves unknown flags', async () => {
+        const descriptions = {
+            analytics_tokens_enabled: 'analyticsTokens',
+            feasibility_calculator_enabled: 'feasibilityCalculator',
+            live_energy_data_enabled: 'liveEnergyData',
+            mcp_server_enabled: 'mcpServer',
+            participant_geocoding_enabled: 'geocoding',
+            price_feed_enabled: 'priceFeed',
+            supplementary_energy_data_enabled: 'supplementaryEnergyData',
+            zev_self_registration_enabled: 'selfRegistration',
+        }
+        const flags = Object.keys(descriptions).map((name, id) => flag({ id, name, description: 'Registry text' }))
+        const container = await renderFeatures([...flags, flag({ id: 9, name: 'custom', description: 'Custom description' })])
+        expect(container.textContent).not.toContain('Registry text')
+        const rows = Array.from(container.querySelectorAll('tbody tr'))
+        expect(rows.map(row => row.children[1].textContent))
+            .toEqual([...Object.values(descriptions).map(key => `features.${key}`), 'Custom description'])
+        for (const row of rows) {
+            expect(switchOf(row).getAttribute('aria-label')).toBe(row.children[0].textContent)
+            expect(switchOf(row).getAttribute('aria-describedby')).toBe(row.children[1].id)
+        }
     })
 
     it('invalidates dependent queries after a flag toggle', async () => {
