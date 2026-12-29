@@ -1130,7 +1130,7 @@ the flag clears the deadline.
 
 **Deployment.** Follow the [maintenance rollout and recovery procedure](../credential-provenance-upgrade.md#initial-password-setup).
 Resolve parallel accounts migration leaves before deploying.
-`accounts.0033_initial_password_deadline` follows `0032_appsettings_map_and_privacy`,
+`accounts.0034_initial_password_deadline` follows `0032_appsettings_map_and_privacy`,
 `analytics.0001_initial` and `tariffs.0025_price_feed_token`. For flagged users
 with a usable hash it saves the verifier, sets the deadline to 24 hours after
 the earlier of date joined and migration time, bumps `session_version`, deletes

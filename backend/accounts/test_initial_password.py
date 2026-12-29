@@ -356,7 +356,7 @@ class InitialPasswordMigrationTests(MigrationTestCase):
                 old.get_model(*model).objects.create(
                     created_by_id=owner.pk, zev_id=zev.pk, name=owner.username, prefix=owner.username, hashed_key="unused",
                 )
-        new = self.migrate([("accounts", "0033_initial_password_deadline")])
+        new = self.migrate([("accounts", "0034_initial_password_deadline")])
         users = new.get_model("accounts", "User").objects
         issued = users.get(pk=pending.pk)
         self.assertEqual(issued.initial_password_hash, pending.password)

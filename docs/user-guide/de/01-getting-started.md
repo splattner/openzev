@@ -410,7 +410,7 @@ Ein Zurücksetzen aktiviert sie nicht wieder. Suchen Sie im [Audit-Log](14-admin
 nach `invoice_link.legacy_retired`, um zu prüfen, wer ein [Ersatz-PDF](09-invoice-management.md#link-widerrufen) braucht.
 
 > **Anmeldung aktualisieren** — Wenn das Upgrade `accounts.0028`/`0029` oder
-> `accounts.0033` umfasst, verwenden Sie das
+> `accounts.0034` umfasst, verwenden Sie das
 > [Wartungs-Rollout](../../credential-provenance-upgrade.md) statt der normalen Neustart-Befehle
 > unten. Alte und neue Authentifizierungs-Worker dürfen sich nicht überschneiden.
 
@@ -595,7 +595,7 @@ separates Chart).
 
 4. [Legen Sie das erste Admin-Konto an](#erstes-admin-konto-anlegen).
 
-Für Upgrades über `accounts.0028`/`0029` oder `accounts.0033` ist das
+Für Upgrades über `accounts.0028`/`0029` oder `accounts.0034` ist das
 [Wartungs-Rollout](../../credential-provenance-upgrade.md) erforderlich.
 Ein normales rollendes Helm-Upgrade reicht nicht aus.
 

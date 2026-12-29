@@ -410,7 +410,7 @@ The upgrade can disable codes even on reprints. A rollback leaves them disabled.
 Search the [audit log](14-admin-console.md#audit-logs) for `invoice_link.legacy_retired`
 to find invoices that may need [replacement PDFs](09-invoice-management.md#revoking-a-link).
 
-> **Authentication upgrades** crossing `accounts.0028`/`0029` or `accounts.0033` must
+> **Authentication upgrades** crossing `accounts.0028`/`0029` or `accounts.0034` must
 > use the [maintenance rollout](../credential-provenance-upgrade.md) instead of
 > the ordinary restart commands below. Old and new authentication workers must not overlap.
 
@@ -599,7 +599,7 @@ chart).
 
 4. [Create the first admin account](#creating-the-first-admin-account).
 
-For upgrades across `accounts.0028`/`0029` or `accounts.0033`, follow
+For upgrades across `accounts.0028`/`0029` or `accounts.0034`, follow
 the [maintenance rollout](../credential-provenance-upgrade.md); a normal rolling
 Helm upgrade is insufficient.
 

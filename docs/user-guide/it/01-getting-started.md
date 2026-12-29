@@ -421,7 +421,7 @@ Annullare la migrazione non li riattiva. Cerchi `invoice_link.legacy_retired` ne
 potrebbe servire un [nuovo PDF](09-invoice-management.md#revoca-di-un-link).
 
 > **Aggiornamenti dell’autenticazione.** Se l’aggiornamento include
-> `accounts.0028`/`0029` o `accounts.0033`, segua la [procedura di
+> `accounts.0028`/`0029` o `accounts.0034`, segua la [procedura di
 > manutenzione](../../credential-provenance-upgrade.md) al posto dei normali comandi di riavvio
 > riportati sotto. I processi di autenticazione della vecchia versione e quelli della nuova non
 > devono mai essere attivi contemporaneamente.
@@ -604,7 +604,7 @@ chart dedicati.
 
 4. [Crei il primo account amministratore](#creazione-del-primo-account-amministratore).
 
-Se l’aggiornamento include `accounts.0028`/`0029` o `accounts.0033`,
+Se l’aggiornamento include `accounts.0028`/`0029` o `accounts.0034`,
 segua la [procedura di manutenzione](../../credential-provenance-upgrade.md). Un
 normale aggiornamento Helm non è sufficiente.
 

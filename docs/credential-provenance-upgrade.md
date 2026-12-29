@@ -4,7 +4,7 @@ Use a maintenance window when crossing either of these boundaries.
 
 - Participant credentials in `accounts.0028_participant_link_provenance` and
   `accounts.0029_mark_legacy_participant_credentials`.
-- Initial password setup in `accounts.0033_initial_password_deadline`.
+- Initial password setup in `accounts.0034_initial_password_deadline`.
   Review the [account recovery steps](#initial-password-setup) before starting.
 
 Old and new authentication code must not run together after the backfill.
@@ -92,7 +92,7 @@ Rotate any unconfirmed push tokens. These tokens remain bound to a single
 source and are independent of browser sessions.
 Treat backups as sensitive. They include a salted verifier for reuse prevention.
 
-Migration `0033` follows `accounts.0032`, `analytics.0001` and `tariffs.0025`.
+Migration `0034` follows `accounts.0032`, `analytics.0001` and `tariffs.0025`.
 It expires affected passwords 24 hours after account creation at the latest.
 It revokes their browser sessions, OAuth exchange codes, API keys, analytics
 tokens and price feed tokens. Existing impersonation sessions across the
