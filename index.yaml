@@ -2,6 +2,16 @@ apiVersion: v1
 entries:
   openzev:
   - apiVersion: v2
+    appVersion: 1.33.0
+    created: "2026-12-29T15:31:48.771764897Z"
+    description: Helm chart for deploying openZEV frontend, backend, and worker.
+    digest: 6f22b0249770640ce24ae7960c2bab59cf92bc58f134b20c6819a25f2d5e69ab
+    name: openzev
+    type: application
+    urls:
+    - openzev-1.33.0.tgz
+    version: 1.33.0
+  - apiVersion: v2
     appVersion: 1.32.0
     created: "2026-11-24T20:53:47.013557264Z"
     description: Helm chart for deploying OpenZEV frontend, backend, and worker.
@@ -471,4 +481,4 @@ entries:
     urls:
     - openzev-1.0.2.tgz
     version: 1.0.2
-generated: "2026-11-24T20:53:47.013992305Z"
+generated: "2026-12-29T15:31:48.771950151Z"
