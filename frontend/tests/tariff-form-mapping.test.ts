@@ -6,7 +6,9 @@ import {
   mapTariffPeriodFormValuesToInput,
   mapTariffPeriodToFormValues,
   mapTariffToFormValues,
+  tariffBandDraftSchema,
   tariffFormSchema,
+  tariffPeriodFormSchema,
   type TariffFormValues,
 } from '../src/features/tariffs/useTariffForms'
 import type { Tariff, TariffPeriod } from '../src/types/api'
@@ -245,6 +247,34 @@ describe('tariff form mapping', () => {
       weekdays: '',
       months: '',
     })
+  })
+
+  it('ignores an unfinished window on flat bands in both forms, retaining validation for timed bands', () => {
+    const partial = { ...defaultTariffPeriodFormValues, tariff: 't', price_chf_per_kwh: '0.22', time_from: '07:00', weekdays: '1' }
+    for (const schema of [tariffPeriodFormSchema, tariffBandDraftSchema]) {
+      expect(schema.safeParse({ ...partial, period_type: 'low' }).success).toBe(false)
+      expect(schema.safeParse(partial).success).toBe(true)
+    }
+    expect(tariffBandDraftSchema.parse(partial)).toMatchObject({ time_from: '', time_to: '', weekdays: '' })
+    expect(mapTariffPeriodFormValuesToInput(tariffPeriodFormSchema.parse(partial)))
+      .toMatchObject({ time_from: null, time_to: null, weekdays: '' })
+  })
+
+  it('clears hidden restrictions for a new flat band and leaves legacy start times untouched on PATCH', () => {
+    const legacy: TariffPeriod = {
+      id: 'period', tariff: 't', period_type: 'flat', label: '', price_chf_per_kwh: '0.45', percentage: null,
+      time_from: '06:00', time_to: '22:00', weekdays: '0,1', months: '1,2',
+    }
+    const values = mapTariffPeriodToFormValues(legacy, 'energy')
+    expect(values).toMatchObject({ time_from: '', time_to: '', weekdays: '', months: '1,2' })
+    const edit = mapTariffPeriodFormValuesToInput({ ...values, price_chf_per_kwh: '0.50' }, legacy)
+    expect(edit).toMatchObject({ months: '1,2', price_chf_per_kwh: '0.50' })
+    for (const field of ['weekdays', 'time_from', 'time_to']) expect(edit).not.toHaveProperty(field)
+    const flat = { ...values, time_from: '07:00', time_to: '20:00', weekdays: '0' }
+    const expected = { time_from: null, time_to: null, weekdays: '', months: '1,2' }
+    expect(mapTariffPeriodFormValuesToInput(flat)).toMatchObject(expected)
+    expect(mapTariffFormValuesToInput({ ...defaultTariffFormValues, initial_periods: [flat] }, 'z').initial_periods)
+      .toMatchObject([expected])
   })
 
   it('maps a percentage tariff period by percentage instead of price', () => {

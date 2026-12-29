@@ -67,6 +67,10 @@ def band_recurrence(period, tr: dict) -> str:
     the contract states the band inline in prose — this is for the tariff
     overview, which lists a band with nothing else to say when it applies.
     """
+    # Older flat bands can have stored times and weekdays. Only their
+    # season (already in band_description) limits when they apply.
+    if period.period_type == PeriodType.FLAT:
+        return ""
     weekdays = weekdays_of(period)
     if weekdays == ALL_WEEKDAYS:
         days = ""

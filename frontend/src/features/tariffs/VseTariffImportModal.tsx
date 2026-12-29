@@ -1,6 +1,6 @@
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { formatChfAmount } from '../../lib/numbers'
-import { lowestTariffRate } from './rateLines'
+import { formatBandApplies, lowestTariffRate } from './rateLines'
 import { ImportDiagnostic } from '../../components/ImportDiagnostic'
 import { importRequestFailure } from '../../lib/importDiagnostics'
 import { useAppSettings } from '../../lib/appSettings'
@@ -15,8 +15,7 @@ import { applyVseTariffImport, previewVseTariffImport } from '../../lib/api/tari
 import { useToast } from '../../lib/toast'
 import { invalidateTariffQueries } from './invalidate'
 import { VseComparison } from './VseComparison'
-import { bandName } from './bands'
-import { MONTH_KEYS, bandsForDisplay, formatSeason } from './recurrence'
+import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
 import {
     candidateEnd,
     candidateYears,
@@ -511,9 +510,6 @@ function CandidateRow({
 
 function CandidatePrice({ candidate }: { candidate: VseTariffCandidate }) {
     const { t } = useTranslation()
-    const monthNames = MONTH_KEYS.map(
-        (key) => t(`pages.tariffs.monthsShort.${key}` as Parameters<typeof t>[0]),
-    )
 
     if (candidate.dynamic_url) {
         // No periods to list at all — the price lives in a time series
@@ -537,24 +533,19 @@ function CandidatePrice({ candidate }: { candidate: VseTariffCandidate }) {
             </span>
         )
     }
+    const monthNames = MONTH_KEYS.map(key => t(`pages.tariffs.monthsShort.${key}`))
+    const dayNames = WEEKDAY_KEYS.map(key => t(`pages.tariffs.weekdaysShort.${key}`))
     return (
         <span>
-            {bandsForDisplay(candidate.periods).map((period, index) => {
-                const season = formatSeason(period.months, monthNames)
-                return (
-                    <span key={`${period.period_type}-${period.time_from}-${index}`} className="vse-import-rate">
-                        <span>
-                            {bandName(period, t(`pages.tariffs.periodTypes.${period.period_type}`))}
-                            {period.time_from && period.time_to
-                                ? ` (${period.time_from.slice(0, 5)}–${period.time_to.slice(0, 5)})`
-                                : ''}
-                            {season && ` · ${season}`}
-                            <small className="muted vse-import-rate-unit">{t('pages.tariffs.rateCard.perKwh')}</small>
-                        </span>
-                        <span className="vse-import-rate-amount">{trimPrice(period.price_chf_per_kwh)}</span>
+            {bandsForDisplay(candidate.periods).map((period, index) => (
+                <span key={`${period.period_type}-${period.time_from}-${index}`} className="vse-import-rate">
+                    <span>
+                        {formatBandApplies({ ...period, label: '' }, t, dayNames, monthNames)}
+                        <small className="muted vse-import-rate-unit">{t('pages.tariffs.rateCard.perKwh')}</small>
                     </span>
-                )
-            })}
+                    <span className="vse-import-rate-amount">{trimPrice(period.price_chf_per_kwh)}</span>
+                </span>
+            ))}
         </span>
     )
 }

@@ -12,6 +12,7 @@ import type { BandSeed } from './bandCoverage'
 import { TariffBandCoverage } from './TariffBandCoverage'
 import { TariffBandFields, toCoverageBand, useWatchedBand } from './TariffBandFields'
 import {
+  bandSchedule,
   defaultTariffPeriodFormValues,
   tariffBandDraftSchema,
   type TariffPeriodFormValues,
@@ -94,7 +95,7 @@ export function TariffDraftBands({
   }
 
   function describe(band: TariffPeriodFormValues) {
-    return formatBandSchedule({ ...band, time_from: band.time_from || null, time_to: band.time_to || null }, t, dayNames, monthNames)
+    return formatBandSchedule({ period_type: band.period_type, ...bandSchedule(band) }, t, dayNames, monthNames)
   }
 
   function rowErrors(index: number) {

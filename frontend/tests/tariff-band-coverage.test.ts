@@ -74,6 +74,17 @@ describe('bandCoverage', () => {
         expect(coverage.overlaps).toBe(false)
     })
 
+    it('does not guess the fallback when the deciding ID has not been assigned', () => {
+        const jan = flat({ months: '1' })
+        const feb = flat({ months: '2', price_chf_per_kwh: '0.40' })
+        const fallback = (...bands: CoverageBand[]) => bandCoverage(bands).fallbacks[0].band
+        expect(fallback(jan, feb)).toBeNull()
+        expect(fallback({ ...jan, id: 'a' }, feb)).toBeNull()
+        expect(fallback({ ...jan, id: 'b' }, { ...feb, id: 'a' })?.months).toBe('2')
+        expect(fallback({ ...jan, id: 'a' }, { ...feb, id: 'b' })?.months).toBe('1')
+        expect(fallback(jan, { ...feb, time_from: '06:00' })).toBe(jan)
+    })
+
     it('reports bands that match the same hour; the first one prices it', () => {
         expect(bandCoverage([high(), high({ id: 'b', time_from: '12:00:00', time_to: '14:00:00' }), low()]).overlaps).toBe(true)
     })

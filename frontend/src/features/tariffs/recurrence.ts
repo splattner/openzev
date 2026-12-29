@@ -13,13 +13,40 @@ export const MONTH_KEYS = [
     'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
 ] as const
 
+function maskNumber(part: string): number {
+    if (/^\d+$/.test(part)) return Number(part)
+    // Python's isdecimal() accepts other scripts too. Unicode decimal digits
+    // come in contiguous sets of 0–9, sometimes several sets back to back.
+    if (!/^\p{Nd}+$/u.test(part)) return NaN
+    return Number(part.replace(/\p{Nd}/gu, digit => {
+        const code = digit.codePointAt(0)!
+        let start = code
+        while (/\p{Nd}/u.test(String.fromCodePoint(start - 1))) start--
+        return String((code - start) % 10)
+    }))
+}
+
+function maskValues(raw?: string | null) {
+    return new Set(raw?.trim() ? raw.split(',').map(part => maskNumber(part.trim())) : [])
+}
+
+function parseMask(raw: string | undefined | null, first: number, last: number) {
+    const parsed = maskValues(raw)
+    const values = [...parsed].filter(n => n >= first && n <= last).sort((a, b) => a - b)
+    return { values, valid: values.length === parsed.size }
+}
+
+/** Price comparisons need to distinguish an unreadable season from a blank, all-year mask. */
+export function parseMonthMask(raw?: string | null) {
+    return parseMask(raw, 1, 12)
+}
+
 export function parseMonths(raw?: string | null): number[] {
-    if (!raw) return []
-    return raw
-        .split(',')
-        .map((part) => Number(part.trim()))
-        .filter((month) => Number.isInteger(month) && month >= 1 && month <= 12)
-        .sort((left, right) => left - right)
+    return parseMonthMask(raw).values
+}
+
+export function parseWeekdays(raw?: string | null): number[] {
+    return parseMask(raw, 0, 6).values
 }
 
 /**
@@ -68,9 +95,7 @@ export function formatSeason(raw: string | undefined | null, monthNames: string[
  * of how the tariff overview PDF names a band (`Mo–Fr, 07:00–21:00`).
  */
 export function formatWeekdays(raw: string | undefined | null, dayNames: string[]): string {
-    const days = [...new Set((raw ?? '').split(',').map((part) => part.trim()).filter(Boolean).map(Number))]
-        .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
-        .sort((left, right) => left - right)
+    const days = parseWeekdays(raw)
     if (days.length === 0 || days.length === 7) return ''
     const runs: number[][] = []
     days.forEach((day) => {
@@ -114,8 +139,8 @@ export function bandsForDisplay<T extends BandSchedule>(bands: readonly T[]): T[
  * "not this one" instead of "now only this one".
  */
 export function selectedRecurrence(value: string | undefined | null, allValues: number[]): string[] {
-    const parsed = (value ?? '').split(',').map((part) => part.trim()).filter(Boolean)
-    return parsed.length > 0 ? parsed : allValues.map(String)
+    const selected = maskValues(value)
+    return allValues.filter(option => !selected.size || selected.has(option)).map(String)
 }
 
 /** Store all options selected as a blank restriction. Return null to reject an empty selection. */

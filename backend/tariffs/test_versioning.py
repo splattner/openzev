@@ -255,6 +255,66 @@ def test_a_new_version_can_set_new_prices_in_one_call(owner_client):
     assert [p.price_chf_per_kwh for p in original.periods.all()] == [Decimal("0.10000")]
 
 
+@pytest.mark.parametrize("action", ["new-version", "duplicate"])
+@pytest.mark.parametrize("masks", [
+    {},
+    {"months": "03,2,1", "weekdays": "1,0,1"},
+    {"months": "０３,٢,1", "weekdays": "１,٠"},
+])
+def test_copy_round_trips_a_legacy_flat_schedule_but_rejects_new_restrictions(owner_client, action, masks):
+    client, zev = owner_client
+    original = energy_version(zev, valid_from="2026-01-01")
+    schedule = {"months": " 1,2,3 ", "weekdays": " 0,1 ", "time_from": "07:00", "time_to": "09:00"}
+    original.periods.update(**schedule)
+    band = {**schedule, "period_type": "flat", "price_chf_per_kwh": "0.12500"}
+    payload = {"valid_from": "2027-01-01"}
+    if action == "duplicate":
+        payload["name"] = "Copied"
+
+    submitted = {**band, **masks}
+    for invalid in [
+        [{**band, "weekdays": "1"}],
+        [{**band, "months": "2"}],
+        [submitted, {**band, "price_chf_per_kwh": "0.99"}],
+    ]:
+        response = client.post(url(original, action), {**payload, "periods": invalid}, format="json")
+        assert response.status_code == 400, response.data
+        error, = response.json()["validation_errors"]
+        assert error["code"] == "flat_band_schedule"
+        assert error["path"] == ["periods", len(invalid) - 1, "period_type"]
+        original.refresh_from_db()
+        assert original.valid_to is None
+        assert Tariff.objects.filter(zev=zev).count() == 1
+
+    response = client.post(url(original, action), {**payload, "periods": [submitted]}, format="json")
+    assert response.status_code == 201, response.data
+    assert Tariff.objects.get(pk=response.data["id"]).periods.filter(**band).exists()
+
+
+@pytest.mark.parametrize("action", ["new-version", "duplicate"])
+def test_copy_restores_repeated_flat_masks_in_source_order(owner_client, action):
+    client, zev = owner_client
+    original = energy_version(zev, valid_from="2026-01-01")
+    factories.TariffPeriodFactory(tariff=original, period_type=PeriodType.FLAT)
+    masks = [(" 1,2", "0 "), ("1,2 ", " 0")]
+    periods = []
+    for period, (months, weekdays), price in zip(original.periods.all(), masks, ("0.20", "0.30"), strict=True):
+        period.months, period.weekdays = months, weekdays
+        period.save(update_fields=["months", "weekdays"])
+        periods.append({
+            "period_type": "flat", "price_chf_per_kwh": price,
+            "months": months.strip(), "weekdays": weekdays.strip(),
+        })
+
+    payload = {"valid_from": "2027-01-01", "periods": periods}
+    if action == "duplicate":
+        payload["name"] = "Copied"
+    response = client.post(url(original, action), payload, format="json")
+    assert response.status_code == 201, response.data
+    copied = Tariff.objects.get(pk=response.data["id"]).periods.order_by("price_chf_per_kwh")
+    assert list(copied.values_list("months", "weekdays")) == masks
+
+
 def test_a_new_version_of_a_fixed_fee_can_override_the_amount(owner_client):
     client, zev = owner_client
     original = factories.TariffFactory(

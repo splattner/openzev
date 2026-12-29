@@ -83,8 +83,9 @@ the tariff if no season matches). The detail
 pane and the band form say which hours are affected and which band they are
 billed as — for example *No band covers 00:00–07:00, 21:00–24:00; 07:00–21:00 · Sat–Sun.
 Those hours are billed as High (HT) 07:00–21:00 at CHF 0.295/kWh* — and warn
-when more than one band matches the same hour (the first match applies). Managers
-can select **Add a band for these hours** under the uncovered-hours warning, then
+when more than one band matches the same hour (the first match applies).
+If the order is still unknown, check the fallback price after saving.
+Managers can select **Add a band for these hours** under the uncovered-hours warning, then
 enter a price: the form preselects the weekdays and months with a gap and leaves the
 times blank, so the band prices all other hours. The button is not offered when
 such a band would clash with another band without times; add or change a band
@@ -158,10 +159,10 @@ and the selection as they were.
    per-kWh tariff — a [dynamic price source](#dynamic-tariffs) if it has one
 
 5. For a **By energy** tariff without a dynamic source, add its **Price bands** right in
-   the form: **Add price band**, enter price, times, weekdays and months, then
-   **Keep price band**. You can edit or remove a band before saving, and the form
-   warns about hours without a band while you build the list (see
-   [Price bands](#tariff-periods))
+   the form. Choose **Add price band**, enter the price and select the months.
+   For any band type except **Flat**, you can also choose weekdays and times.
+   Choose **Keep price band**. The form warns about hours without a band
+   (see [Price bands](#tariff-periods))
 
    ![The create form with an HT and an NT band entered before saving](screenshots/07f-tariff-create-bands.png)
 
@@ -893,7 +894,7 @@ price. Each band has a type:
 
 | Band type | Use for |
 | --- | --- |
-| **Flat** | One price around the clock |
+| **Flat** | One price around the clock on every day of the selected months |
 | **High (HT)** / **Low (NT)** | The usual two-rate tariff, e.g. HT 06:00–22:00 and NT for the rest |
 | **Time band** | Any further price — a weekend rate, a winter price — named with its own **Band name** |
 
@@ -903,13 +904,15 @@ To add one:
 2. Click **Add price band** under the version's bands
 3. Enter:
    - **Band type** (see above) and, for a time band, a **Band name**
-   - **Time from** / **Time to** — HH:MM (24-hour format), in Swiss time
-     (CET/CEST): 06:00 means 06:00 on the clock in Switzerland in winter and
-     summer alike, whatever format the readings were imported in
-   - **Weekdays** and **Months** the band applies to (all selected means
-     every day / all year)
+   - **Months** (all selected means all year)
+   - For all types except **Flat**, **Weekdays** and optionally **Time from** / **Time to**
+     in HH:MM (24-hour format), in Swiss time (CET/CEST). 06:00 means 06:00
+     on the clock in Switzerland in winter and summer alike, whatever format
+     the readings were imported in
    - **CHF/kWh** (per-kWh tariff), or **Percentage** (percentage tariff)
 4. Click **Save price band**
+
+Older flat bands may have saved times or weekdays. These never limited billing.
 
 > **Crossing midnight:** If the end time is not after the start time, the
 > band wraps past midnight: 22:00–06:00 covers the night, and an end time of
@@ -954,8 +957,7 @@ Local Energy                                    ← one tariff, three versions
 
 1. Click the tariff to open its detail pane, then click **Schedule price change**
 2. Enter the date the new prices take effect (defaults to today)
-3. Adjust the prices pre-filled from the current version. Each one shows the
-   band's hours, weekdays and season. If you switch to
+3. Adjust the prices pre-filled from the current version. If you switch to
    [feed-in with a statutory premium](#feed-in-with-a-statutory-premium),
    choose the BFE sources and enter the applicable minimum.
 4. Click **Schedule price change**

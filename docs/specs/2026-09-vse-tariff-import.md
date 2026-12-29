@@ -578,6 +578,8 @@ Three steps in one `FormModal` (`size="xl"`):
    stays within categories and retains candidate keys, ticks and edited billing modes.
    Price uses the lowest raw numeric band/fixed rate; unavailable prices stay last.
    Bands follow the [tariff page's order](2026-03-tariffs-and-billing-engine.md#32-tariffperiod-price-bands-within-a-tariff).
+   `formatBandApplies` shows the time window once, weekdays and season for
+   non-flat prices, and only the applicable season alongside a flat price.
 3. **Result** — created, skipped and failed, then Close. Created tariffs
    retain their apply-time dynamic-source warnings under the corresponding row.
 

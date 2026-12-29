@@ -15,7 +15,7 @@ from .dynamic.models import DynamicTariffSource
 from .dynamic.adapters import DynamicApiVersion
 from .dynamic.bfe_rmp import PREMIUM_TECHNOLOGIES, is_quarterly_publication
 from .dynamic.protocol import V2_PRODUCT_REQUIRED
-from .periods import ALL_MONTHS, format_number_list, hhmm, parse_number_list
+from .periods import ALL_MONTHS, ALL_WEEKDAYS, format_number_list, hhmm, parse_number_list
 from .series import SERIES_FIELDS
 from .model_errors import model_error
 
@@ -612,10 +612,8 @@ class Tariff(models.Model):
 class TariffPeriod(models.Model):
     """A price band within a tariff.
 
-    A band recurs: it applies in certain months, on certain weekdays, between
-    certain hours. All three are stored as "blank means every one of them", so
-    an unrestricted band is the empty string on every axis and the common case
-    stays cheap to read.
+    A flat band covers its months in full. Other bands can also be
+    restricted to certain weekdays and hours.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -656,7 +654,7 @@ class TariffPeriod(models.Model):
 
     class Meta:
         # Ordered by start time within a period type, so a tariff with several
-        # bands reads down the day. `time_from` is null for flat bands, and
+        # bands reads down the day. `time_from` is usually null for flat bands, and
         # SQLite and Postgres disagree on where nulls sort, so the expression
         # says which end explicitly rather than inheriting the backend's
         # opinion — the engine's fallback reads periods[0] and must not depend
@@ -731,6 +729,36 @@ class TariffPeriod(models.Model):
                     )
                 if errors:
                     raise ValidationError(errors)
+
+    def flat_schedule_key(self):
+        """Compare the season separately from legacy hours and weekdays."""
+        def mask(raw, all_values):
+            try:
+                return parse_number_list(raw) or all_values
+            except ValueError:
+                # A malformed historical mask should not block an unrelated replacement.
+                return raw
+
+        return mask(self.months, ALL_MONTHS), (self.time_from, self.time_to, mask(self.weekdays, ALL_WEEKDAYS))
+
+    def validate_flat_schedule(self):
+        """Reject new flat restrictions at editor boundaries, leaving stored rows and archives intact."""
+        if self.period_type != PeriodType.FLAT:
+            return
+        # A PATCH can inherit a weekday mask from before field validation.
+        try:
+            validate_weekday_list(self.weekdays)
+        except ValidationError as exc:
+            raise ValidationError({"weekdays": exc}) from exc
+        days = parse_number_list(self.weekdays)
+        if self.time_from != self.time_to or (days and days != ALL_WEEKDAYS):
+            raise ValidationError({
+                "period_type": model_error(
+                    "A flat price band applies all day, every day of the selected months. "
+                    "Choose another band type to set hours or weekdays.",
+                    "flat_band_schedule",
+                ),
+            })
 
     def validate_flat_timed_conflict(self, siblings):
         """Reject overlap between flat and timed bands against saved or unsaved siblings."""

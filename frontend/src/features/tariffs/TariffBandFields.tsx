@@ -5,7 +5,7 @@ import type { ItemFieldErrors } from '../../lib/api/errors'
 import type { CoverageBand } from './bandCoverage'
 import { RecurrenceChips } from './RecurrenceChips'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
-import type { TariffPeriodFormValues } from './useTariffForms'
+import { bandSchedule, type TariffPeriodFormValues } from './useTariffForms'
 
 type TariffBandFieldsProps = {
   form: UseFormReturn<TariffPeriodFormValues>
@@ -48,8 +48,9 @@ export function TariffBandFields({ form, serverErrors }: TariffBandFieldsProps) 
           <option value="band">{t('pages.tariffs.periodTypes.band')}</option>
         </select>
         <span className="field-messages">
-          <small className="muted">{t('pages.tariffs.form.periodTypeHint')}</small>
-          {serverError('period_type')}
+          {serverError('period_type') ?? (
+            <small className="muted">{t(periodType === 'flat' ? 'pages.tariffs.form.flatBandHint' : 'pages.tariffs.form.periodTypeHint')}</small>
+          )}
         </span>
       </label>
       {periodType === 'band' && (
@@ -81,31 +82,35 @@ export function TariffBandFields({ form, serverErrors }: TariffBandFieldsProps) 
           </span>
         </label>
       )}
-      <label>
-        <span>{t('pages.tariffs.form.timeFrom')}</span>
-        <Controller control={form.control} name="time_from" render={({ field }) => <CivilTimeInput value={field.value} onChange={field.onChange} />} />
-        {serverError('time_from')}
-      </label>
-      <label>
-        <span>{t('pages.tariffs.form.timeTo')}</span>
-        <Controller control={form.control} name="time_to" render={({ field }) => <CivilTimeInput value={field.value} onChange={field.onChange} />} />
-        <span className="field-messages">
-          {periodType !== 'flat' && <small className="muted">{t('pages.tariffs.form.timeWindowHint')}</small>}
-          {(errors.time_from || errors.time_to) && <small className="field-error" role="alert">{t('pages.tariffs.form.errorTimeWindow')}</small>}
-          {serverError('time_to')}
-        </span>
-      </label>
-      <RecurrenceChips
-        label={t('pages.tariffs.form.weekdays')}
-        hint={t('pages.tariffs.form.weekdaysHint')}
-        value={weekdays}
-        onChange={(next) => form.setValue('weekdays', next, { shouldDirty: true })}
-        options={WEEKDAY_KEYS.map((key, index) => ({
-          value: index,
-          label: t(`pages.tariffs.weekdaysShort.${key}` as Parameters<typeof t>[0]),
-        }))}
-        columns={7}
-      />
+      {periodType !== 'flat' && (
+        <>
+          <label>
+            <span>{t('pages.tariffs.form.timeFrom')}</span>
+            <Controller control={form.control} name="time_from" render={({ field }) => <CivilTimeInput value={field.value} onChange={field.onChange} />} />
+            {serverError('time_from')}
+          </label>
+          <label>
+            <span>{t('pages.tariffs.form.timeTo')}</span>
+            <Controller control={form.control} name="time_to" render={({ field }) => <CivilTimeInput value={field.value} onChange={field.onChange} />} />
+            <span className="field-messages">
+              <small className="muted">{t('pages.tariffs.form.timeWindowHint')}</small>
+              {(errors.time_from || errors.time_to) && <small className="field-error" role="alert">{t('pages.tariffs.form.errorTimeWindow')}</small>}
+              {serverError('time_to')}
+            </span>
+          </label>
+          <RecurrenceChips
+            label={t('pages.tariffs.form.weekdays')}
+            hint={t('pages.tariffs.form.weekdaysHint')}
+            value={weekdays}
+            onChange={(next) => form.setValue('weekdays', next, { shouldDirty: true })}
+            options={WEEKDAY_KEYS.map((key, index) => ({
+              value: index,
+              label: t(`pages.tariffs.weekdaysShort.${key}` as Parameters<typeof t>[0]),
+            }))}
+            columns={7}
+          />
+        </>
+      )}
       <RecurrenceChips
         label={t('pages.tariffs.form.months')}
         hint={t('pages.tariffs.form.monthsHint')}
@@ -117,6 +122,7 @@ export function TariffBandFields({ form, serverErrors }: TariffBandFieldsProps) 
         }))}
         columns={6}
       />
+      {periodType === 'flat' && serverError('time_from', 'time_to')}
       {serverError('weekdays', 'months', 'non_field_errors')}
     </>
   )
@@ -129,10 +135,7 @@ export function toCoverageBand(values: Omit<TariffPeriodFormValues, 'tariff' | '
     label: values.label,
     price_chf_per_kwh: values.price_chf_per_kwh || null,
     percentage: values.percentage || null,
-    time_from: values.time_from || null,
-    time_to: values.time_to || null,
-    weekdays: values.weekdays,
-    months: values.months,
+    ...bandSchedule(values),
   }
 }
 

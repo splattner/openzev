@@ -186,6 +186,15 @@ describe('buildRateLines', () => {
         }
     })
 
+    it.each(['energy', 'percentage_of_energy'] as const)('omits legacy flat hours and weekdays (%s)', billing_mode => {
+        const legacy = { weekdays: '0', time_from: '07:00', time_to: '20:00', percentage: '60' }
+        const applies = (months: string) => buildRateLines(
+            energySeries({ billing_mode }), energyVersion([period('flat', { ...legacy, months })]), t, DAY_NAMES, MONTH_NAMES, formatDate,
+        )[0].applies.split(' · ')[0]
+        expect(applies('')).toBe('All hours')
+        expect(applies('1,2,3,10,11,12')).toBe('Flat Oct–Mar')
+    })
+
     it('keeps prices and changes together by season', () => {
         const summer = '4,5,6,7,8,9'
         const winter = '1,2,3,10,11,12'
@@ -453,7 +462,8 @@ describe('formatBandSchedule', () => {
 
     it('says all day for a flat band and keeps its season', () => {
         expect(schedule({ period_type: 'flat' })).toBe('All day · every day')
-        expect(schedule({ period_type: 'flat', months: '10,11,12,1,2,3' })).toBe('All day · every day · Oct–Mar')
+        expect(schedule({ period_type: 'flat', weekdays: '0', time_from: '07:00', time_to: '08:00', months: '10,11,12,1,2,3' }))
+            .toBe('All day · every day · Oct–Mar')
     })
 
     it('groups non-adjacent weekdays and names a season', () => {

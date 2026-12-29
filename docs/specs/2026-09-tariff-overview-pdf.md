@@ -517,10 +517,12 @@ def band_recurrence(period, tr: dict) -> str:
     """``Mo–Fr, 07:00–20:00``. Empty when the band is unrestricted."""
 ```
 
-Weekdays collapse into contiguous runs the way `month_ranges` collapses months,
-and are omitted when the band covers all seven. Hours are omitted when
-`time_from`/`time_to` are unset. Both blank yields `""`, and the template then
-prints nothing rather than an empty parenthesis.
+Flat bands always return `""` here, including older bands with saved times
+or weekdays. Their season stays in `band_description`.
+For other bands, weekdays collapse into contiguous runs the way `month_ranges` collapses months,
+and are omitted when the band covers all seven. A timed band shows its window.
+A catch-all shows “all other hours” unless an unlabelled `band` already has
+that name. An empty recurrence prints no parentheses.
 
 Requires three new keys in `CONTRACT_TRANSLATIONS` (its docstring already says
 the band vocabulary lives there because the contract needed it first):

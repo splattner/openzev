@@ -61,6 +61,17 @@ describe('the weekday and month toggle groups', () => {
 
     it('shows exactly what a restricted band stored', () => {
         expect(selectedRecurrence('0,1,2,3,4', WEEKDAY_VALUES)).toEqual(['0', '1', '2', '3', '4'])
+        expect(selectedRecurrence('02, 01,1', MONTH_VALUES)).toEqual(['1', '2'])
+        expect(selectedRecurrence('06, 00,0', WEEKDAY_VALUES)).toEqual(['0', '6'])
+        expect(parseMonths('02, 01,1')).toEqual([1, 2])
+    })
+
+    it('reads the same decimal digits as the billing engine across scripts', () => {
+        const winter = '０１,٢,３,10,11,12'
+        expect(selectedRecurrence(winter, MONTH_VALUES)).toEqual(['1', '2', '3', '10', '11', '12'])
+        expect(formatSeason(winter, MONTH_NAMES)).toBe('Oct–Mar')
+        expect(selectedRecurrence('٠,６', WEEKDAY_VALUES)).toEqual(['0', '6'])
+        expect(selectedRecurrence('²', MONTH_VALUES)).toEqual([])
     })
 
     it('stores nothing when everything is selected', () => {

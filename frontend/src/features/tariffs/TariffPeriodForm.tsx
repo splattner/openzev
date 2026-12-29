@@ -74,13 +74,16 @@ export function TariffPeriodForm({
   useEffect(() => { onDirtyChange(isDirty) }, [isDirty, onDirtyChange])
 
   function submit(values: TariffPeriodFormValues) {
-    onSubmit(mapTariffPeriodFormValuesToInput(values))
+    onSubmit(mapTariffPeriodFormValuesToInput(values, initialPeriod))
   }
 
   // The version's bands as they would be if this one were saved now.
   const { band, complete: draftComplete } = useWatchedBand(form.control)
   const siblings = periods.filter((period) => period.tariff === owner?.id && period.id !== initialPeriod?.id)
-  const versionBands = [...siblings, { ...band, id: initialPeriod?.id }]
+  // Coverage uses the same fallback order as billing, including legacy flat start times.
+  const time_from = band.period_type === 'flat' && initialPeriod?.period_type === 'flat'
+    ? initialPeriod.time_from : band.time_from
+  const versionBands = [...siblings, { ...band, time_from, id: initialPeriod?.id }]
 
   return (
     <div className="tariff-pane-form">

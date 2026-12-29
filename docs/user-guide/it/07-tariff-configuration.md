@@ -83,6 +83,7 @@ stagione o, se nessuna stagione corrisponde, della tariffa. Il dettaglio e il mo
 interessate e la fascia applicata. Ad esempio, *Nessuna fascia copre 00:00–07:00, 21:00–24:00 e
 07:00–21:00 sab–dom. Per queste ore si applica la tariffa alta (HT) 07:00–21:00 a CHF 0.295/kWh*. Se
 più fasce coprono la stessa ora compare un avviso e si applica la prima.
+Se l’ordine non è ancora definito, verifichi il prezzo di riserva dopo il salvataggio.
 
 Sotto l’avviso i gestori possono scegliere **Aggiungi una fascia tariffaria per queste ore** e
 inserire il prezzo. Il modulo preseleziona giorni e mesi con lacune e lascia vuoti gli orari. Se ciò
@@ -154,9 +155,9 @@ le modifiche. **Continua a modificare** mantiene sia i dati inseriti sia la sele
    specifichi la [fonte di prezzi dinamici](#tariffe-dinamiche).
 
 5. Per una tariffa **Per energia (kWh)** senza fonte dinamica, configuri le **Fasce tariffarie**
-   direttamente nel modulo. Scelga **Aggiungi fascia tariffaria**, inserisca il prezzo, gli orari,
-   i giorni della settimana e i mesi, poi scelga **Conferma fascia tariffaria**. Prima di salvare
-   può modificare o eliminare le fasce. Il modulo segnala eventuali ore scoperte (si veda [Fasce
+   direttamente nel modulo. Scelga **Aggiungi fascia tariffaria** e indichi il prezzo e i mesi.
+   Tranne che per la **Tariffa unica**, può scegliere anche i giorni della settimana e gli orari.
+   Scelga **Conferma fascia tariffaria**. Il modulo segnala eventuali ore scoperte (si veda [Fasce
    tariffarie](#fasce-tariffarie)).
 
    ![Modulo di creazione con le fasce HT e NT prima del
@@ -899,7 +900,7 @@ posto del prezzo in **CHF/kWh**.
 
 | Tipo di fascia | Quando usarla |
 | --- | --- |
-| **Tariffa unica** | Un solo prezzo per tutta la giornata |
+| **Tariffa unica** | Un solo prezzo 24 ore su 24, ogni giorno dei mesi selezionati |
 | **Tariffa alta (HT)** / **Tariffa bassa (NT)** | Doppia tariffa, ad esempio HT dalle 06:00 alle 22:00 e NT nelle altre ore |
 | **Fascia oraria** | Altri prezzi, ad esempio per il fine settimana o l’inverno, identificabili con un **Nome della fascia** |
 
@@ -909,13 +910,16 @@ Per aggiungere una fascia proceda come segue.
 2. Scelga **Aggiungi fascia tariffaria** sotto le fasce della versione.
 3. Compili i campi seguenti.
    - **Tipo di fascia** e, per una fascia oraria, l’eventuale **Nome della fascia**.
-   - **Orario inizio** e **Orario fine** in formato HH:MM (24 ore) secondo l’ora svizzera
+   - **Mesi**. Se seleziona tutti i mesi, la fascia vale tutto l’anno.
+   - Tranne che per la **Tariffa unica**, **Giorni della settimana** e, se necessario,
+     **Orario inizio** e **Orario fine** in formato HH:MM (24 ore) secondo l’ora svizzera
      (CET/CEST). Le 06:00 corrispondono alle sei del mattino in Svizzera sia d’inverno sia
      d’estate, indipendentemente dal formato delle letture importate.
-   - **Giorni della settimana** e **Mesi** in cui si applica la fascia. Se seleziona tutto, la
-     fascia vale ogni giorno dell’anno.
    - **CHF/kWh** per una tariffa per kWh o **Percentuale** per una tariffa percentuale.
 4. Faccia clic su **Salva fascia tariffaria**.
+
+Per le tariffe uniche meno recenti potrebbero essere ancora memorizzati orari o giorni
+della settimana. Questi dati non hanno mai limitato la fatturazione.
 
 > **Fasce a cavallo della mezzanotte.** Se l’ora di fine è uguale o anteriore all’ora di inizio, la
 > fascia prosegue oltre la mezzanotte. Ad esempio, 22:00–06:00 copre la notte. Come ora di fine,
@@ -958,8 +962,7 @@ Energia locale                                  ← una tariffa, tre versioni
 1. Selezioni la tariffa per aprire il riquadro dei dettagli, poi scelga **Pianifica una modifica
    di prezzo**.
 2. Indichi da quando valgono i nuovi prezzi. Il modulo propone la data odierna.
-3. Adegui i prezzi ripresi dalla versione attuale. Per ogni fascia vede gli orari, i giorni della
-   settimana e la stagione. Se passa all’[immissione con premio
+3. Adegui i prezzi ripresi dalla versione attuale. Se passa all’[immissione con premio
    legale](#immissione-con-premio-legale), scelga le fonti dell’UFE e inserisca il minimo
    applicabile.
 4. Faccia clic su **Pianifica una modifica di prezzo**.

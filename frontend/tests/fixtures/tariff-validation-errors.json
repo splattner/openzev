@@ -31,6 +31,13 @@
     "message": "A band takes both a start and an end time, or neither: without times it prices all other hours."
   },
   {
+    "code": "flat_band_schedule",
+    "field": "period_type",
+    "path": ["initial_periods", 0, "period_type"],
+    "params": {},
+    "message": "A flat price band applies all day, every day of the selected months. Choose another band type to set hours or weekdays."
+  },
+  {
     "code": "flat_timed_conflict",
     "field": "period_type",
     "path": [
