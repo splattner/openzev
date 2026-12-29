@@ -13,6 +13,18 @@ export async function fetchPrivacyNotice(): Promise<PrivacyNotices> {
     return response.json()
 }
 
+/** A cached error must not retain the request, its bearer or a raw response. */
+export class InvoiceRequestError extends Error {
+    readonly status: number
+    readonly waitSeconds?: number
+
+    constructor(status: number, waitSeconds?: number) {
+        super(`Invoice request failed (${status})`)
+        this.status = status
+        this.waitSeconds = waitSeconds
+    }
+}
+
 /** Resolve the bearer on every read, including downloads. Never attach the
  * signed-in session or follow a redirect with the invoice credential. */
 async function invoiceRequest(prefix: string, secret: string, resource: '' | 'pdf/' | 'charts/') {
@@ -24,7 +36,13 @@ async function invoiceRequest(prefix: string, secret: string, resource: '' | 'pd
         redirect: 'error',
         cache: 'no-store',
     })
-    if (!response.ok) throw new Error(`Invoice request failed (${response.status})`)
+    if (!response.ok) {
+        // A 404 removes cached details immediately, even if the body is empty.
+        if (response.status !== 429) throw new InvoiceRequestError(response.status)
+        const data = await response.json().catch(() => null)
+        const delay = data?.code === 'throttled' ? data.params?.wait_seconds : undefined
+        throw new InvoiceRequestError(response.status, typeof delay === 'number' ? delay : undefined)
+    }
     return response
 }
 

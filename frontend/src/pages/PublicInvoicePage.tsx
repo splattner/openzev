@@ -1,4 +1,3 @@
-import axios from 'axios'
 import { useId, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -10,7 +9,7 @@ import { appLocale } from '../lib/dates'
 import { downloadBlob } from '../lib/downloadBlob'
 import { Notice } from '../components/Notice'
 import { PrivacyNotice } from '../components/PrivacyNotice'
-import { requestFailureMessage } from '../lib/api/errors'
+import { requestFailureMessage, throttleMessage } from '../lib/api/errors'
 
 import { groupItemsByCategory } from '../features/publicInvoice/grouping'
 import { paymentState } from '../features/invoices/invoiceStatus'
@@ -18,6 +17,7 @@ import {
     fetchPublicInvoice,
     fetchPublicInvoiceCharts,
     fetchPublicInvoicePdf,
+    InvoiceRequestError,
     requestMagicLink,
 } from '../lib/api/public'
 
@@ -45,7 +45,7 @@ export function PublicInvoicePage() {
         queryFn: async () => {
             const invoice = await fetchPublicInvoice(prefix, secret).catch((err: unknown) => {
                 // Replace cached details on revocation. A later failed refresh retains the last result.
-                if (axios.isAxiosError(err) && err.response?.status === 404) return null
+                if (err instanceof InvoiceRequestError && err.status === 404) return null
                 throw err
             })
             if (invoice) await i18n.loadLanguages(invoice.language)
@@ -72,7 +72,7 @@ export function PublicInvoicePage() {
         queryKey: ['public-invoice-charts', prefix, visit],
         gcTime: 0,
         queryFn: () => fetchPublicInvoiceCharts(prefix, secret).catch(async (err: unknown) => {
-            if (!axios.isAxiosError(err) || err.response?.status !== 404) throw err
+            if (!(err instanceof InvoiceRequestError) || err.status !== 404) throw err
             // Charts check the same link. A late detail response must not restore a revoked invoice.
             await client.cancelQueries({ queryKey: invoiceKey, exact: true })
             client.setQueryData(invoiceKey, null)
@@ -117,12 +117,13 @@ export function PublicInvoicePage() {
     const formatPeriodDate = (value: string) =>
         new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value))
 
-    // The invoice's own language, like the page itself.
-    const status = axios.isAxiosError(error) ? error.response?.status : undefined
+    const status = error instanceof InvoiceRequestError ? error.status : undefined
     const invalid = !prefix || !secret || data === null
     const refreshFailed = isError && !!data && (status === undefined || status === 429 || status >= 500)
     const failed = isError && !invalid && !refreshFailed
-    const waitMessage = status === 429 ? requestFailureMessage(error, t) : undefined
+    const rateLimit = (err: unknown) => err instanceof InvoiceRequestError && err.status === 429
+        ? throttleMessage(err.waitSeconds, t) : undefined
+    const waitMessage = rateLimit(error)
     // Only a failed manual retry should reclaim lost focus, never a background refresh.
     const [retryError, setRetryError] = useState<Error | null>(null)
     const retry = {
@@ -305,7 +306,7 @@ export function PublicInvoicePage() {
                             {t('pages.publicInvoice.downloadPdf')}
                         </button>
                     )}
-                    {pdf.isError && <Notice tone="error">{t('inbox.downloadError')}</Notice>}
+                    {pdf.isError && <Notice tone="error">{rateLimit(pdf.error) ?? t('inbox.downloadError')}</Notice>}
                     <p className="muted public-invoice-note">
                         {t('pages.publicInvoice.recipientNote', { name: data.participant_name })}
                     </p>

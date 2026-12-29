@@ -562,6 +562,11 @@ cache condivise, elimini le copie già salvate e ricarichi le schede aperte. I v
 restano validi e i PDF già consegnati conservano il proprio codice. Per mantenere validi i nuovi
 link, torni solo a versioni che supportano i link con `#` e le relative richieste API.
 
+Se il reverse proxy richiede l’autenticazione HTTP Basic, prima dell’aggiornamento verifichi
+le regole per `/api/v1/public/invoices/`. Le richieste di fatture, grafici e PDF usano già
+`Authorization` per il link alla fattura. Non possono inviare anche le credenziali Basic
+nella stessa intestazione.
+
 **In produzione è necessario PostgreSQL.** Con `DEBUG=False`, prima di aggiornare imposti
 `DATABASE_URL` su un URL `postgres://` o `postgresql://`. Compose lo fa automaticamente. Con Helm
 usi `database.url` o il Secret esistente della banca dati. Nessuna delle due immagini

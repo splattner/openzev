@@ -26,8 +26,17 @@ describe('public invoice reads', () => {
             redirect: 'error',
             cache: 'no-store',
         })
-        await expect(read('abc123', 'bad')).rejects.toThrow('404')
+        await expect(read('abc123', 'bad')).rejects.toMatchObject({ status: 404 })
         expect(request).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps only the status and delay from a rate limit', async () => {
+        vi.stubGlobal('fetch', async () => Response.json({
+            code: 'throttled', detail: 'sensitive detail', params: { wait_seconds: 75 },
+        }, { status: 429 }))
+        const error = await fetchPublicInvoice('abc', 'secret').catch(err => err)
+        expect(error).toMatchObject({ status: 429, waitSeconds: 75 })
+        expect(JSON.stringify(error)).not.toMatch(/sensitive detail|secret|Authorization/)
     })
 
     it.each(['/api/v1', '/api/v1/', 'https://api.example.test/v1', 'https://api.example.test/v1/', '/'])(

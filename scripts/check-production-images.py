@@ -504,10 +504,14 @@ def main():
                     check_impersonation(name, containers[0], "__Host-")
                 elif component == "fullstack":
                     check_impersonation(name, name, "")
-                for resource in ("", "pdf/", "charts/"):
+                # All images share Valkey and allow one invoice request per IP per hour.
+                # Keep these independent probes separate from the throttle check below.
+                for offset, resource in enumerate(("", "pdf/", "charts/"), start=1):
                     check_private_response(name, f"/api/v1/public/invoices/prefix/{resource}", 404,
+                                           forwarded_for=f"198.51.100.{10 * len(containers) + offset}",
                                            extra_headers={"Authorization": f"Bearer {CANARY}"})
                 check_private_response(name, "/api/v1/public/magic-link/request/", 202,
+                                       forwarded_for=f"198.51.100.{10 * len(containers)}",
                                        body=json.dumps({"prefix": "prefix", "s": CANARY}).encode())
                 key = str(uuid.uuid4())
                 access_ids[key] = containers[0] if component == "compose" else name

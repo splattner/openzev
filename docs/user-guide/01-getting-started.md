@@ -542,6 +542,11 @@ codes still work. To keep newly issued links usable, roll back only to a
 version that can open links containing `#` and accepts the matching API requests.
 Delivered copies retain their original QR.
 
+If your reverse proxy requires HTTP Basic authentication, check its rules for
+`/api/v1/public/invoices/` before upgrading. Invoice, chart and PDF requests
+already use `Authorization` for the invoice link. They cannot send Basic
+credentials in the same header.
+
 **Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
 automatically. For Helm, use `database.url` or the existing database secret.

@@ -36,7 +36,10 @@ def revoke(invoice, user):
 
 
 def view(printed):
-    return APIClient().get(f"/api/v1/public/invoices/{printed.prefix}/", {"s": printed.secret})
+    return APIClient().get(
+        f"/api/v1/public/invoices/{printed.prefix}/",
+        HTTP_AUTHORIZATION=f"Bearer {printed.secret}",
+    )
 
 
 def test_two_mints_return_the_same_printed_link(invoice):

@@ -493,7 +493,10 @@ paying the wrong thing is the only failure here that costs money.
   a declared non-PDF media type. `downloadBlob` revokes the temporary object URL
   after the click. Discard late downloads after leaving the visit. Strip
   controls and replace path separators with underscores in the download name.
-  A failed download shows a translated error. A request for a sign-in email
+  A PDF 404 can mean the file alone is missing, so show the translated
+  download error and leave the invoice visible. A PDF 429 shows the rate
+  limit in the invoice language, including the wait time when available.
+  A request for a sign-in email
   queued while offline also checks that the visit is still active before dispatch.
   Both mutations use a 30-second collection interval so a pending action without
   observers cannot trigger repeated zero-delay timers.
@@ -507,6 +510,10 @@ paying the wrong thing is the only failure here that costs money.
   Initial failures offer **Retry** in the app language. A rate limit includes
   the server’s wait time when available. A paused request shows an offline
   notice until reconnection. A failed manual retry restores lost button focus.
+- On an HTTP error, the Fetch readers throw `InvoiceRequestError` with the
+  status and, for a coded 429, the numeric wait in seconds. They never retain
+  the request headers or raw response body. Empty or non-JSON responses
+  still carry their status.
 - A 404 from either the invoice or charts request replaces the cached invoice
   with `null`. A chart 404 cancels any pending detail query for that link.
   Other chart errors leave the invoice readable. Missing credentials and
@@ -736,8 +743,8 @@ It also covers consecutive sign-in and reset links, including navigation
 while a sign-in is pending. Page tests cover PDF button visibility,
 filenames, discarded late downloads, offline email requests and manual retry
 after a rate limit.
-They also cover retry focus, reconnect and revocation during concurrent
-invoice and chart requests.
+Page tests use the real readers with mocked Fetch responses for PDF errors,
+retry focus, reconnect and revocation during concurrent invoice and chart requests.
 
 ### Production images
 

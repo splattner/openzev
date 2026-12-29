@@ -146,6 +146,9 @@ use the caller's fallback or the translated request failure.
 - The invoice sign-in email action confirms a 202 without revealing whether an
   address exists. Transport failures and throttling show a translated message
   and leave the action available for a manual retry.
+- Public invoice reads use Fetch. The detail and PDF requests use the same
+  `throttleMessage` formatter as the Axios client for a 429, including the
+  generic rate-limit message when the response has no usable delay.
 - Tariff and import forms prefer translated request errors to domain diagnostics.
   Archive inspection distinguishes network failures and oversized uploads from invalid files.
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { waitForCondition } from './helpers/waitForCondition'
 import { createElement, act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -28,19 +28,22 @@ vi.mock('react-router-dom', () => ({
     useParams: () => mockParams(),
 }))
 
-const fetchPublicInvoice = vi.fn()
-const fetchPublicInvoiceCharts = vi.fn()
-const fetchPublicInvoicePdf = vi.fn()
+// Exercise the real invoice readers. Mocking their errors hid the loss of
+// HTTP status codes when those requests switched from Axios to Fetch.
+const detailRequest = vi.fn()
+const chartsRequest = vi.fn()
+const pdfRequest = vi.fn()
+const throttled = () => Response.json({
+    code: 'throttled', detail: 'Wait', params: { wait_seconds: 15 },
+}, { status: 429 })
 const requestMagicLink = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const save = vi.hoisted(() => vi.fn())
 vi.mock('../src/lib/downloadBlob', () => ({ downloadBlob: save }))
 const fetchPrivacyNotice = vi.fn()
 
-vi.mock('../src/lib/api/public', () => ({
+vi.mock('../src/lib/api/public', async importOriginal => ({
+    ...await importOriginal<typeof import('../src/lib/api/public')>(),
     fetchPrivacyNotice: () => fetchPrivacyNotice(),
-    fetchPublicInvoice: (...args: unknown[]) => fetchPublicInvoice(...args),
-    fetchPublicInvoiceCharts: (...args: unknown[]) => fetchPublicInvoiceCharts(...args),
-    fetchPublicInvoicePdf: (...args: unknown[]) => fetchPublicInvoicePdf(...args),
     requestMagicLink,
 }))
 
@@ -104,17 +107,24 @@ beforeEach(() => {
     vi.clearAllMocks()
     fixedT.mockImplementation((key: string) => key)
     getFixedT.mockReturnValue(fixedT)
-    fetchPublicInvoice.mockResolvedValue(invoice())
+    vi.stubGlobal('fetch', (url: string, options: RequestInit) => {
+        if (url.endsWith('/charts/')) return chartsRequest(url, options)
+        if (url.endsWith('/pdf/')) return pdfRequest(url, options)
+        return detailRequest(url, options)
+    })
+    detailRequest.mockImplementation(async () => Response.json(invoice()))
     fetchPrivacyNotice.mockResolvedValue({ en: 'English notice', de: '', fr: 'Avis en français', it: '' })
-    fetchPublicInvoiceCharts.mockResolvedValue({ title: '', intro: '', charts: [] })
+    chartsRequest.mockImplementation(async () => Response.json({ title: '', intro: '', charts: [] }))
 })
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('PublicInvoicePage language', () => {
     it('shows the document translation and marks the fallback text with its own language', async () => {
         const french = await renderPage()
         expect(french.container.querySelector('.privacy-notice p[lang="fr"]')?.textContent).toBe('Avis en français')
         french.unmount()
-        fetchPublicInvoice.mockResolvedValue(invoice({ language: 'it' }))
+        detailRequest.mockResolvedValueOnce(Response.json(invoice({ language: 'it' })))
         const fallback = await renderPage()
         expect(fallback.container.querySelector('.privacy-notice p[lang="en"]')?.textContent).toBe('English notice')
         fallback.unmount()
@@ -151,7 +161,7 @@ describe('PublicInvoicePage language', () => {
         // West of UTC, a date-only bound read in the local zone would show as 30 June.
         const savedTz = process.env.TZ
         process.env.TZ = 'America/New_York'
-        fetchPublicInvoice.mockResolvedValue(invoice({ period_start: '2026-07-01', period_end: '2026-07-31' }))
+        detailRequest.mockResolvedValueOnce(Response.json(invoice({ period_start: '2026-07-01', period_end: '2026-07-31' })))
         try {
             const { container, unmount } = await renderPage()
 
@@ -173,7 +183,7 @@ describe('PublicInvoicePage language', () => {
 
     it('falls back to the browser translation before the invoice has loaded', async () => {
         // Until the payload names a language there is nothing better to use.
-        fetchPublicInvoice.mockReturnValue(new Promise(() => {}))
+        detailRequest.mockReturnValue(new Promise(() => {}))
 
         const { container, unmount } = await renderPage()
 
@@ -185,7 +195,7 @@ describe('PublicInvoicePage language', () => {
 
 describe('PublicInvoicePage rendering', () => {
     it('keeps the invoice visible without a download when has_pdf is false', async () => {
-        fetchPublicInvoice.mockResolvedValue(invoice({ has_pdf: false }))
+        detailRequest.mockResolvedValueOnce(Response.json(invoice({ has_pdf: false })))
         const { container, unmount } = await renderPage()
 
         expect(container.textContent).toContain('ZEV Musterweg')
@@ -195,7 +205,8 @@ describe('PublicInvoicePage rendering', () => {
 
     it('keeps the credential out of query keys and the PDF action', async () => {
         const { container, client, unmount } = await renderPage()
-        expect(fetchPublicInvoiceCharts).toHaveBeenCalledWith('abc123', 'sekret')
+        expect(chartsRequest).toHaveBeenCalledWith(expect.stringContaining('/abc123/charts/'),
+            expect.objectContaining({ headers: { Authorization: 'Bearer sekret' } }))
         expect(JSON.stringify(client.getQueryCache().getAll().map(query => query.queryKey))).not.toContain('sekret')
         expect(container.innerHTML).not.toContain('sekret')
         expect(container.querySelector('footer button')?.textContent).toBe('pages.publicInvoice.downloadPdf')
@@ -203,20 +214,36 @@ describe('PublicInvoicePage rendering', () => {
     })
 
     it('sanitizes the PDF filename and discards a download after leaving the visit', async () => {
-        fetchPublicInvoice.mockResolvedValue(invoice({ invoice_number: 'INV"\\old\r\n' }))
-        const blob = new Blob(['%PDF'])
-        const late = Promise.withResolvers<Blob>()
-        fetchPublicInvoicePdf.mockResolvedValueOnce(blob).mockReturnValueOnce(late.promise)
+        detailRequest.mockResolvedValueOnce(Response.json(invoice({ invoice_number: 'INV"\\old\r\n' })))
+        const pdf = () => new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } })
+        const late = Promise.withResolvers<Response>()
+        pdfRequest.mockResolvedValueOnce(pdf()).mockReturnValueOnce(late.promise)
         const { container, unmount } = await renderPage()
         const button = container.querySelector<HTMLButtonElement>('footer button')!
         await act(async () => button.click())
-        expect(save).toHaveBeenCalledWith(blob, 'INV"_old.pdf')
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ type: 'application/pdf' }), 'INV"_old.pdf')
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
         await act(async () => button.click())
-        expect(fetchPublicInvoicePdf).toHaveBeenCalledTimes(2)
+        expect(pdfRequest).toHaveBeenCalledTimes(2)
         unmount()
-        await act(async () => late.resolve(blob))
+        await act(async () => late.resolve(pdf()))
         expect(save).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+        ['apiErrors.throttledWithWait', throttled],
+        ['apiErrors.throttled', () => new Response('Busy', { status: 429 })],
+        ['inbox.downloadError', () => new Response(null, { status: 404 })],
+    ] as const)('keeps the invoice and shows the PDF error %s', async (message, response) => {
+        pdfRequest.mockResolvedValueOnce(response())
+        const { container, unmount } = await renderPage()
+        await act(async () => container.querySelector<HTMLButtonElement>('footer button')!.click())
+        await waitForCondition(() => !!container.querySelector('footer [role=alert]'), 'PDF error')
+        expect(container.querySelector('footer [role=alert]')?.textContent).toBe(message)
+        if (response === throttled) expect(fixedT).toHaveBeenCalledWith(message, { seconds: 15 })
+        expect(container.textContent).toContain('ZEV Musterweg')
+        expect(save).not.toHaveBeenCalled()
+        unmount()
     })
 
     it('keeps the retry action after a throttled request and confirms only a successful retry', async () => {
@@ -263,7 +290,7 @@ describe('PublicInvoicePage rendering', () => {
     it('survives a charts payload with no charts key', async () => {
         // The shape that white-screened in production: a cached payload from
         // before the response was restructured.
-        fetchPublicInvoiceCharts.mockResolvedValue({} as never)
+        chartsRequest.mockResolvedValueOnce(Response.json({}))
 
         const { container, unmount } = await renderPage()
 
@@ -272,7 +299,7 @@ describe('PublicInvoicePage rendering', () => {
     })
 
     it('survives a failing charts request', async () => {
-        fetchPublicInvoiceCharts.mockRejectedValue(new Error('boom'))
+        chartsRequest.mockRejectedValue(new Error('boom'))
 
         const { container, unmount } = await renderPage()
 
@@ -281,7 +308,7 @@ describe('PublicInvoicePage rendering', () => {
     })
 
     it('renders an invoice with no line items', async () => {
-        fetchPublicInvoice.mockResolvedValue(invoice({ items: [] }))
+        detailRequest.mockResolvedValueOnce(Response.json(invoice({ items: [] })))
 
         const { container, unmount } = await renderPage()
 
@@ -290,7 +317,7 @@ describe('PublicInvoicePage rendering', () => {
     })
 
     it('loads the invoice and clears the error after a successful manual retry', async () => {
-        fetchPublicInvoice.mockRejectedValueOnce(new Error('offline'))
+        detailRequest.mockRejectedValueOnce(new Error('offline'))
         const { container, unmount } = await renderPage()
         expect(container.textContent).toContain('pages.publicInvoice.loadFailed')
         expect(container.textContent).not.toContain('invalidTitle')
@@ -302,23 +329,20 @@ describe('PublicInvoicePage rendering', () => {
     })
 
     it.each(['initial', 'refresh'])('returns focus to Retry when the %s error persists', async (stage) => {
-        const error = { isAxiosError: true, response: { status: 429, data: {
-            code: 'throttled', detail: 'Wait', params: { wait_seconds: 15 },
-        } } }
-        if (stage === 'initial') fetchPublicInvoice.mockRejectedValueOnce(error)
+        if (stage === 'initial') detailRequest.mockResolvedValueOnce(throttled())
         const { client, container, unmount } = await renderPage()
         if (stage === 'refresh') {
-            fetchPublicInvoice.mockRejectedValueOnce(error)
+            detailRequest.mockResolvedValueOnce(throttled())
             await act(async () => { await client.refetchQueries({ queryKey: ['public-invoice'] }) })
         }
         await waitForCondition(() => !!container.textContent?.includes('apiErrors.throttledWithWait'), 'retry delay')
         const retry = () => container.querySelector<HTMLButtonElement>('.notice--retry button')!
-        const attempt = Promise.withResolvers<never>()
-        fetchPublicInvoice.mockReturnValueOnce(attempt.promise)
+        const attempt = Promise.withResolvers<Response>()
+        detailRequest.mockReturnValueOnce(attempt.promise)
         retry().focus()
         await act(async () => { retry().click() })
         await waitForCondition(() => !retry() || retry().disabled, 'pending retry')
-        await act(async () => { attempt.reject({ ...error }) })
+        await act(async () => { attempt.resolve(throttled()) })
         await waitForCondition(() => !!retry() && !retry().disabled, 'retry available')
         expect(document.activeElement).toBe(retry())
         unmount()
@@ -329,7 +353,7 @@ describe('PublicInvoicePage rendering', () => {
         try {
             const { container, unmount } = await renderPage()
             expect(container.textContent).toContain('pages.publicInvoice.offline')
-            expect(fetchPublicInvoice).not.toHaveBeenCalled()
+            expect(detailRequest).not.toHaveBeenCalled()
             await act(async () => { onlineManager.setOnline(true) })
             await waitForCondition(() => !!container.querySelector('.public-invoice-sheet'), 'invoice on reconnect')
             unmount()
@@ -340,27 +364,27 @@ describe('PublicInvoicePage rendering', () => {
 
     it.each(['detail first', 'charts first', 'late success'])('honours a chart 404 during refresh (%s)', async (order) => {
         const { client, container, unmount } = await renderPage()
-        const detail = Promise.withResolvers<ReturnType<typeof invoice>>()
-        const charts = Promise.withResolvers<never>()
-        const outage = { isAxiosError: true, response: { status: 503 } }
-        fetchPublicInvoice.mockReturnValueOnce(detail.promise)
-        fetchPublicInvoiceCharts.mockReturnValueOnce(charts.promise)
+        const detail = Promise.withResolvers<Response>()
+        const charts = Promise.withResolvers<Response>()
+        const outage = () => new Response(null, { status: 503 })
+        detailRequest.mockReturnValueOnce(detail.promise)
+        chartsRequest.mockReturnValueOnce(charts.promise)
         const refresh = client.refetchQueries({ queryKey: ['public-invoice'] })
         const figures = client.refetchQueries({ queryKey: ['public-invoice-charts'] })
         if (order === 'detail first') {
-            await act(async () => { detail.reject(outage); await refresh })
+            await act(async () => { detail.resolve(outage()); await refresh })
             await waitForCondition(() => !!container.querySelector('.warning-banner'), 'stale invoice warning')
         }
         await act(async () => {
-            charts.reject({ isAxiosError: true, response: { status: 404 } })
+            charts.resolve(new Response(null, { status: 404 }))
             await figures
         })
         await waitForCondition(() => !!container.textContent?.includes('invalidTitle'), 'revoked link')
         await act(async () => {
-            if (order === 'late success') detail.resolve(invoice())
-            if (order === 'charts first') detail.reject(outage)
+            if (order === 'late success') detail.resolve(Response.json(invoice()))
+            if (order === 'charts first') detail.resolve(outage())
             await refresh
-            fetchPublicInvoice.mockRejectedValueOnce(outage)
+            detailRequest.mockResolvedValueOnce(outage())
             await client.refetchQueries({ queryKey: ['public-invoice'] })
         })
         expect(client.getQueryCache().find({ queryKey: ['public-invoice', 'abc123'], exact: false })?.state.data).toBeNull()
@@ -372,7 +396,7 @@ describe('PublicInvoicePage rendering', () => {
     it('retains a loaded invoice on a failed refresh but hides it after revocation', async () => {
         const { client, container, unmount } = await renderPage()
         const refresh = async (status: number) => {
-            fetchPublicInvoice.mockRejectedValueOnce({ isAxiosError: true, response: { status } })
+            detailRequest.mockResolvedValueOnce(new Response(null, { status }))
             await act(async () => {
                 await client.refetchQueries({ queryKey: ['public-invoice'] })
                 await new Promise(resolve => setTimeout(resolve, 0))
@@ -394,7 +418,7 @@ describe('PublicInvoicePage rendering', () => {
     })
 
     it('shows the invalid-link card when the request 404s', async () => {
-        fetchPublicInvoice.mockRejectedValue({ isAxiosError: true, response: { status: 404 } })
+        detailRequest.mockResolvedValueOnce(new Response('Not found', { status: 404 }))
 
         const { container, unmount } = await renderPage()
 
