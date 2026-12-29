@@ -111,10 +111,11 @@ class FeasibilityResultSerializer(serializers.Serializer):
 
     annual_gross_benefit_chf = serializers.DecimalField(max_digits=14, decimal_places=2)
     annual_net_benefit_chf = serializers.DecimalField(max_digits=14, decimal_places=2)
-    payback_years = serializers.DecimalField(max_digits=10, decimal_places=4, allow_null=True)
-    roi = serializers.DecimalField(max_digits=10, decimal_places=4, allow_null=True)
-    npv_chf = serializers.DecimalField(max_digits=14, decimal_places=2)
-    cashflow_by_year = serializers.ListField(child=serializers.DecimalField(max_digits=14, decimal_places=2))
+    # Ratios and 50-year sums can exceed the precision of individual inputs.
+    payback_years = serializers.DecimalField(max_digits=None, decimal_places=4, allow_null=True)
+    roi = serializers.DecimalField(max_digits=None, decimal_places=4, allow_null=True)
+    npv_chf = serializers.DecimalField(max_digits=None, decimal_places=2)
+    cashflow_by_year = serializers.ListField(child=serializers.DecimalField(max_digits=None, decimal_places=2))
 
     sensitivity = SensitivityPointSerializer(many=True)
     break_even_self_consumption_rate = serializers.DecimalField(max_digits=5, decimal_places=4, allow_null=True)

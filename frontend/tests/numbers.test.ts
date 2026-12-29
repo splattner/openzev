@@ -7,6 +7,10 @@ describe('formatNumber', () => {
     expect(formatNumber(1000000)).toBe('1000000')
   })
 
+  it('rounds large decimal strings without first reducing them to floating point', () => {
+    expect(formatNumber('987654321012345678901.2345', { maxDecimals: 1 })).toBe('987654321012345678901.2')
+  })
+
   it('rounds to maxDecimals', () => {
     expect(formatNumber(1.23456, { maxDecimals: 2 })).toBe('1.23')
     expect(formatNumber(1.235, { maxDecimals: 2 })).toBe('1.24')

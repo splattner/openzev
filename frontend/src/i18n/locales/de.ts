@@ -2453,6 +2453,7 @@ export const de = {
                 paused: 'Die Berechnung pausiert, bis alle erforderlichen Werte gültig sind.',
                 calculating: 'Wird berechnet…',
                 annualNetBenefit: 'Jährlicher Nettonutzen',
+                subCentBenefit: 'Die Amortisationsdauer beruht auf dem ungerundeten jährlichen Nettonutzen von weniger als CHF 0.01.',
                 payback: 'Amortisationsdauer',
                 years: '{{count}} Jahre',
                 never: 'Nie',

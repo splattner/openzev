@@ -21,6 +21,16 @@
   gap: 1rem;
 }
 
+/* A sub-cent annual benefit can give a payback figure with 21 integer digits. */
+
+.stat-grid.feasibility-results--long {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+
+.feasibility-results--long .stat-figure {
+  font-size: var(--font-size-16);
+}
+
 .feasibility-results-table :is(th, td):not(:first-child) {
   text-align: right;
 }

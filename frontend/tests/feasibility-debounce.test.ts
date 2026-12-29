@@ -118,6 +118,13 @@ function expectCalculating() {
 }
 
 describe('FeasibilityCalculatorPage debounce effect', () => {
+  it('explains a finite payback beside a positive benefit rounded to zero', async () => {
+    calculateFeasibility.mockResolvedValue({ ...cannedResult, annual_net_benefit_chf: '0.00', payback_years: '999999999900000000000.0000' })
+    await startCalculator()
+    expect(container.textContent).toContain('pages.feasibility.results.subCentBenefit')
+    expect(container.querySelector('.feasibility-results--long')).not.toBeNull()
+  })
+
   it('does not resubmit when the mutation object identity changes after each render', async () => {
     calculateFeasibility.mockResolvedValue(cannedResult)
     await startCalculator()

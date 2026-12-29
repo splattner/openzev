@@ -22,3 +22,14 @@ The API returns `break_even_self_consumption_rate` as a four-decimal string
 or `null`. The chart places the marker at the returned rate and labels it
 with up to two decimal places in percent. Its 5% sample intervals can make
 the plotted curve cross zero away from the marker.
+
+## Results near break-even
+
+Use the unrounded annual net benefit for payback and ROI. A non-positive
+benefit gives null payback. With zero investment ROI is null and positive
+benefit gives zero payback. Serialize payback in years and ROI as decimal
+strings with four places, NPV and cumulative cash flow with two places.
+These fields have no fixed integer digit cap. For example, CHF 10,000
+divided by CHF 0.01 per year gives `1000000.0000` years. Format the decimal
+string directly for the payback figure. If a positive annual benefit rounds
+to CHF 0.00, explain that payback uses the unrounded amount.

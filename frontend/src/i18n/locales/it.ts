@@ -2453,6 +2453,7 @@ export const it = {
                 paused: 'Il calcolo riprende quando tutti i valori richiesti sono validi.',
                 calculating: 'Calcolo in corso…',
                 annualNetBenefit: 'Beneficio netto annuo',
+                subCentBenefit: 'Il periodo di ammortamento si basa sul beneficio annuo non arrotondato, inferiore a CHF 0.01.',
                 payback: 'Tempo di ammortamento',
                 years: '{{count}} anni',
                 never: 'Mai',

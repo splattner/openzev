@@ -2462,6 +2462,7 @@ export const en = {
                 paused: 'Calculation paused until all required values are valid.',
                 calculating: 'Calculating…',
                 annualNetBenefit: 'Annual net benefit',
+                subCentBenefit: 'Payback uses the unrounded annual benefit of less than CHF 0.01.',
                 payback: 'Payback',
                 years: '{{count}} years',
                 never: 'Never',

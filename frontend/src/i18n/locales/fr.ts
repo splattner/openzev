@@ -2453,6 +2453,7 @@ export const fr = {
                 paused: 'Le calcul reprendra lorsque toutes les valeurs requises seront valides.',
                 calculating: 'Calcul en cours…',
                 annualNetBenefit: 'Bénéfice net annuel',
+                subCentBenefit: 'Le délai de retour utilise le bénéfice annuel non arrondi, inférieur à CHF 0.01.',
                 payback: 'Retour sur investissement',
                 years: '{{count}} ans',
                 never: 'Jamais',
