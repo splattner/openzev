@@ -174,7 +174,7 @@ class StoredCredentialTests(TestCase):
         self.assertEqual(ParticipantOnboardingToken.objects.get().secret, invitation)
         with self.settings(CREDENTIAL_ENCRYPTION_KEYS=[]):
             onboarding.revoke(self.invite)
-            access_tokens.revoke(self.printed)
+            access_tokens.revoke_active_for_invoice(self.invoice)
             with self.assertRaises(stored_credentials.CredentialError):
                 onboarding.get_or_create_for_participant(self.participant)
             with self.assertRaises(stored_credentials.CredentialError):
@@ -297,7 +297,7 @@ class StoredCredentialTests(TestCase):
         invite = onboarding.public_url(self.invite)
         expiry = self.invite.expires_at
         revoked = access_tokens.get_or_create_for_invoice(InvoiceFactory())
-        access_tokens.revoke(revoked)
+        access_tokens.revoke_active_for_invoice(revoked.invoice)
         new = Fernet.generate_key().decode()
         with override_settings(CREDENTIAL_ENCRYPTION_KEYS=[new, *settings.CREDENTIAL_ENCRYPTION_KEYS]):
             call_command("rotate_credential_key", stdout=io.StringIO())
@@ -307,6 +307,7 @@ class StoredCredentialTests(TestCase):
             self.printed.refresh_from_db()
             self.invite.refresh_from_db()
             revoked.refresh_from_db()
+            self.assertIsNotNone(revoked.revoked_at)
             self.assertEqual(access_tokens.public_url(self.printed), printed)
             self.assertEqual(onboarding.public_url(self.invite), invite)
             self.assertEqual(self.invite.expires_at, expiry)
