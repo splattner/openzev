@@ -333,7 +333,9 @@ def _billable_readings(
                     if assignment.allocation_mode == AllocationMode.COMMUNITY and share is not None:
                         yield BillableReading(ts, day, kwh, is_production, reading_resolution, share)
                 elif assignment.allocation_mode == AllocationMode.PERSONAL and assignment.holder_id == participant.id:
-                    yield BillableReading(ts, day, kwh, is_production, reading_resolution)
+                    yield BillableReading(
+                        ts, day, kwh, is_production, reading_resolution, assignment_id=assignment.assignment_id,
+                    )
 
 
 class InvoiceParticipantUnavailable(ValueError):
