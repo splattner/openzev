@@ -102,8 +102,11 @@ lacune negli ultimi 30 giorni?».
 - **Chiave API richiesta.** I client devono poter trasmettere una chiave API nell’intestazione
   `Authorization` (`Bearer` o `Api-Key`). I client che supportano solo OAuth non possono
   connettersi.
-- **Numero di risultati limitato.** Se l’elenco è incompleto, restringa il periodo o indichi un
-  partecipante.
+- **Numero di risultati limitato.** La ricerca delle fatture per nome esamina le 500 fatture
+  più recenti. Per trovare fatture più vecchie, restringa il periodo o specifichi l’ID del
+  partecipante. Per le importazioni l’assistente esamina le 250 importazioni più recenti tra tutte
+  le comunità a cui ha accesso. Se i conteggi sono parziali, controlli la
+  [cronologia delle importazioni](05-metering-import.md) anche se non sono emersi problemi.
 
 ## Revoca dell’accesso
 

@@ -100,8 +100,11 @@ OZV-00013 increase from last quarter?” or “Which meters have gaps in the las
   Hourly results cover up to one week. Raw 15-minute readings are unavailable.
 - **API key required.** Clients must support an API key in the `Authorization`
   header (`Bearer` or `Api-Key`). OAuth-only clients cannot connect.
-- **Limited result sets.** For a truncated list, narrow the date range or
-  specify a participant.
+- **Limited result sets.** Invoice searches by name scan the 500 most recent invoices.
+  Narrow the period or use the participant ID to find older invoices. Import
+  checks scan the 250 most recent imports across the communities you can access. If the
+  assistant reports partial counts, check the [import history](05-metering-import.md)
+  even if it found no problems.
 
 ## Revoking access
 

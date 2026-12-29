@@ -56,7 +56,7 @@ class FindInvoicesTool(Tool):
     allowed_url_names = frozenset({"invoice-list", "invoice-detail"})
 
     def run(self, ctx: ToolContext, arguments: dict) -> dict:
-        limit = arguments.get("limit", 20)
+        limit = int(arguments.get("limit", 20))
         params: dict = {"zev_id": arguments["zev_id"]}
         if arguments.get("participant_id"):
             params["participant_id"] = arguments["participant_id"]
@@ -71,28 +71,29 @@ class FindInvoicesTool(Tool):
         # filters added to InvoiceViewSet). A participant *name* has no REST
         # filter, so participant_query fetches without a limit, filters the
         # rows here, and caps after.
-        fetch_limit = None if arguments.get("participant_query") else limit
+        query = (arguments.get("participant_query") or "").strip().lower()
         rows, truncated, total = ctx.get_all(
             "/api/v1/invoices/invoices/",
             params,
             allowed_url_names=self.allowed_url_names,
             max_pages=10,
-            limit=fetch_limit,
+            limit=None if query else limit,
         )
 
-        query = (arguments.get("participant_query") or "").strip().lower()
+        searched = len(rows)
         if query:
             rows = [r for r in rows if query in (r.get("participant_name") or "").lower()]
-            total = None
-            if len(rows) > limit:
-                rows = rows[:limit]
-                truncated = True
-            else:
-                truncated = False
+            # The REST count is for all candidates, before the name filter.
+            total = None if truncated else len(rows)
 
-        result = {"invoices": [_row(r) for r in rows]}
-        if truncated:
+        result = {"invoices": [_row(r) for r in rows[:limit]]}
+        if truncated or len(rows) > limit:
             result["truncated"] = True
             if total is not None:
                 result["total"] = total
+            elif query:
+                result["note"] = (
+                    f"Searched the newest {searched} invoices. Older matches may be missing. "
+                    "Narrow the period or use participant_id."
+                )
         return result

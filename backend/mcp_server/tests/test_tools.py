@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from decimal import Decimal
 
 import pytest
 from django.core.cache import cache
 from accounts.throttling import AuditListThrottle
+from audit.models import AuditEvent
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.test import APIClient
 from testing.helpers import authenticate
 
@@ -117,7 +119,7 @@ class TestListParticipants:
             ParticipantFactory(zev=zev, last_name=f"P{i}", valid_from=date(2025, 1, 1))
 
         result = _structured(
-            call_tool(owner_mcp_client, "list_participants", {"zev_id": str(zev.id), "limit": 2})
+            call_tool(owner_mcp_client, "list_participants", {"zev_id": str(zev.id), "limit": 2.0})
         )
         assert len(result["participants"]) == 2
         assert result["truncated"] is True
@@ -200,6 +202,31 @@ class TestFindInvoices:
         )
         assert len(result["invoices"]) == 1
         assert result["invoices"][0]["participant_name"] == "Anna Muster"
+        assert "truncated" not in result
+
+    def test_name_match_beyond_page_cap_is_not_reported_as_absent(self, owner_mcp_client, owner_user, monkeypatch):
+        monkeypatch.setattr(PageNumberPagination, "page_size", 1)
+        zev = ZevFactory(owner=owner_user)
+        anna = ParticipantFactory(zev=zev, first_name="Anna", last_name="Muster")
+        ben = ParticipantFactory(zev=zev, first_name="Ben", last_name="Baumann")
+        for month in range(1, 12):
+            InvoiceFactory(
+                zev=zev, participant=anna if month == 1 else ben,
+                period_start=date(2026, month, 1), period_end=date(2026, month, 28),
+            )
+
+        args = {"zev_id": str(zev.id), "participant_query": "Anna"}
+        result = _structured(call_tool(owner_mcp_client, "find_invoices", args))
+        assert result["invoices"] == []
+        assert result["truncated"] is True
+        assert "total" not in result
+        assert "newest 10 invoices" in result["note"]
+        assert AuditEvent.objects.get(action_type="mcp.tool.call").metadata_json["subrequests"] == 10
+
+        args["period_end"] = "2026-01-31"
+        complete = _structured(call_tool(owner_mcp_client, "find_invoices", args))
+        assert [row["participant_id"] for row in complete["invoices"]] == [str(anna.id)]
+        assert "truncated" not in complete
 
     def test_participant_id_narrows_server_side(self, owner_mcp_client, owner_user):
         zev = ZevFactory(owner=owner_user)
@@ -223,10 +250,23 @@ class TestFindInvoices:
             )
 
         result = _structured(
-            call_tool(owner_mcp_client, "find_invoices", {"zev_id": str(zev.id), "limit": 2})
+            call_tool(owner_mcp_client, "find_invoices", {"zev_id": str(zev.id), "limit": 2.0})
         )
         assert len(result["invoices"]) == 2
         assert result["truncated"] is True
+        assert result["total"] == 5
+
+        args = {"zev_id": str(zev.id), "participant_query": "  ", "limit": 2.0}
+        assert _structured(call_tool(owner_mcp_client, "find_invoices", args)) == result
+
+        InvoiceFactory(zev=zev, participant=ParticipantFactory(zev=zev, last_name="Other"))
+        args["participant_query"] = participant.last_name
+        filtered = _structured(call_tool(owner_mcp_client, "find_invoices", args))
+        assert len(filtered["invoices"]) == 2
+        assert filtered["truncated"] is True
+        assert filtered["total"] == 5
+        args["limit"] = 2.5
+        assert call_tool(owner_mcp_client, "find_invoices", args).json()["error"]["code"] == -32602
 
 
 class TestInvoicesWithPdf:
@@ -469,6 +509,55 @@ class TestExplainInvoice:
 
 
 class TestImportTriage:
+    @pytest.mark.parametrize("visible_problems", [0, 2])
+    def test_partial_scan_never_claims_complete_problem_counts(
+        self, owner_mcp_client, owner_user, monkeypatch, visible_problems,
+    ):
+        monkeypatch.setattr(PageNumberPagination, "page_size", 1)
+        zev = ZevFactory(owner=owner_user)
+        older = ImportLog.objects.create(zev=zev, source=ImportSource.CSV, errors=["older error"])
+        ImportLog.objects.filter(pk=older.pk).update(created_at=datetime.now(timezone.utc) - timedelta(days=1))
+        other = ZevFactory(owner=owner_user)
+        for index in range(5):
+            ImportLog.objects.create(
+                zev=zev if index < visible_problems else other, source=ImportSource.CSV, warnings=["check"],
+            )
+
+        args = {"zev_id": str(zev.id).upper(), "limit": 1}
+        result = _structured(call_tool(owner_mcp_client, "import_triage", args))
+        assert len(result["imports"]) == min(visible_problems, 1)
+        assert result["truncated"] is True
+        assert "totals" not in result
+        assert result["partial_totals"] == {
+            "imports": visible_problems, "with_errors": 0, "with_warnings": visible_problems, "rows_skipped": 0,
+        }
+        assert "newest 5 imports across all communities you can access" in result["note"]
+        assert AuditEvent.objects.get(action_type="mcp.tool.call").metadata_json["subrequests"] == 5
+
+    def test_cutoff_day_is_inclusive_and_older_pages_do_not_make_totals_partial(
+        self, owner_mcp_client, owner_user, monkeypatch,
+    ):
+        monkeypatch.setattr(PageNumberPagination, "page_size", 1)
+        zev = ZevFactory(owner=owner_user)
+        for day in range(1, 7):
+            log = ImportLog.objects.create(zev=zev, source=ImportSource.CSV, errors=["problem"])
+            ImportLog.objects.filter(pk=log.pk).update(created_at=datetime(2026, 1, day, 12, tzinfo=timezone.utc))
+
+        args = {"since": "2026-01-02", "limit": 2.0}
+        partial = _structured(call_tool(owner_mcp_client, "import_triage", args))
+        assert partial["partial_totals"]["imports"] == 5
+        args["since"] = "2026-01-03"
+        complete = _structured(call_tool(owner_mcp_client, "import_triage", args))
+        assert complete["totals"]["imports"] == 4
+        assert complete["truncated"] is True  # output limit only
+        assert "note" not in complete
+        args["since"] = "2026-01-06"
+        single = _structured(call_tool(owner_mcp_client, "import_triage", args))
+        assert single["totals"]["imports"] == 1
+        assert "truncated" not in single
+        args["limit"] = 2.5
+        assert call_tool(owner_mcp_client, "import_triage", args).json()["error"]["code"] == -32602
+
     def test_summarises_errors_and_extracts_meter_ids(self, owner_mcp_client, owner_user):
         zev = ZevFactory(owner=owner_user)
         ImportLog.objects.create(
@@ -509,10 +598,12 @@ class TestImportTriage:
                 errors=[f"boom {i}"], warnings=[],
             )
         result = _structured(
-            call_tool(owner_mcp_client, "import_triage", {"zev_id": str(zev.id), "limit": 2})
+            call_tool(owner_mcp_client, "import_triage", {"zev_id": str(zev.id), "limit": 2.0})
         )
         assert len(result["imports"]) == 2
         assert result["truncated"] is True
+        assert result["totals"] == {"imports": 3, "with_errors": 3, "with_warnings": 0, "rows_skipped": 3}
+        assert "partial_totals" not in result
 
 
 class TestConsumptionSummary:
@@ -860,7 +951,7 @@ class TestAuditQuery:
         zev = ZevFactory(owner=owner_user)
         for _ in range(3):
             call_tool(owner_mcp_client, "period_readiness", {"zev_id": str(zev.id)})
-        result = _structured(call_tool(owner_mcp_client, "audit_query", {"limit": 1}))
+        result = _structured(call_tool(owner_mcp_client, "audit_query", {"limit": 1.0}))
         assert len(result["events"]) == 1
 
     def test_audit_budget_is_shared_with_browser_and_reported_as_tool_error(self, owner_mcp_client, owner_user, monkeypatch):

@@ -103,8 +103,11 @@ Lücken?»
 - **API-Schlüssel erforderlich.** Der Client muss einen API-Schlüssel im Header `Authorization`
   unterstützen (`Bearer` oder `Api-Key`). Clients, die nur OAuth beherrschen, können sich nicht
   verbinden.
-- **Begrenzte Ergebnislisten.** Ist eine Liste gekürzt, schränken Sie den Zeitraum ein oder nennen
-  Sie eine bestimmte Person.
+- **Begrenzte Ergebnislisten.** Die Rechnungssuche nach Namen prüft die 500 neuesten Rechnungen.
+  Für ältere Rechnungen grenzen Sie den Zeitraum ein oder geben die Teilnehmer-ID an.
+  Bei Importen prüft der Assistent die 250 neuesten Importe über alle für Sie sichtbaren
+  Gemeinschaften hinweg. Meldet er Teilergebnisse, prüfen Sie den
+  [Importverlauf](05-metering-import.md) auch dann, wenn er keine Probleme gefunden hat.
 
 ## Zugriff widerrufen
 

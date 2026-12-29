@@ -83,7 +83,7 @@ class LiveEnergyTool(Tool):
 
     def run(self, ctx: ToolContext, arguments: dict) -> dict:
         zev_id = arguments["zev_id"]
-        hours = arguments.get("forecast_hours", _DEFAULT_FORECAST_HOURS)
+        hours = int(arguments.get("forecast_hours", _DEFAULT_FORECAST_HOURS))
 
         snapshot = self._get(ctx, f"/api/v1/metering/live/zevs/{zev_id}/")
         forecast = self._get(ctx, f"/api/v1/metering/live/zevs/{zev_id}/forecast/")

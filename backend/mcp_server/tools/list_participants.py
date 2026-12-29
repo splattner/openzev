@@ -35,7 +35,7 @@ class ListParticipantsTool(Tool):
 
     def run(self, ctx: ToolContext, arguments: dict) -> dict:
         zev_id = arguments["zev_id"]
-        limit = arguments.get("limit", 50)
+        limit = int(arguments.get("limit", 50))
 
         # The participant list answers an empty page for a ZEV the caller
         # cannot see (scoping narrows, it never errors), which would read as
