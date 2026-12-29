@@ -11,11 +11,14 @@ class GuidePage(HTMLParser):
         super().__init__()
         self.languages = {}
         self.screenshots = []
+        self.current_language = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == "a" and "hreflang" in attrs:
             self.languages[attrs["hreflang"]] = attrs.get("href")
+        if tag == "span" and attrs.get("aria-current") == "page" and "lang" in attrs:
+            self.current_language = attrs["lang"]
         if tag == "img" and "screenshots/" in attrs.get("src", ""):
             self.screenshots.append(attrs["src"])
 
@@ -35,7 +38,9 @@ def main():
             page.feed((site / path).read_text(encoding="utf-8"))
             chapter = path.as_posix().removesuffix("index.html")
             expected = {code: prefix + chapter for code, prefix in roots.items()}
-            if page.languages != expected:
+            if page.current_language != lang:
+                raise SystemExit(f"{site / path}: missing current language {lang}")
+            if page.languages != {code: url for code, url in expected.items() if code != lang}:
                 raise SystemExit(f"{site / path}: expected {expected}, got {page.languages}")
             sitemap = (site / path).with_name("sitemap.xml")
             urls = ElementTree.parse(sitemap).findall("{*}url/{*}loc")

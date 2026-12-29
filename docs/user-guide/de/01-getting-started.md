@@ -1,17 +1,15 @@
 # Erste Schritte mit openZEV
 
-![Verwaltungs-Übersicht](../screenshots/02-dashboard.png)
-
 ## Installation wählen
 
-| Sie möchten… | Verwenden Sie | Abschnitt |
-|---|---|---|
-| openZEV mit Beispieldaten ausprobieren | `scripts/start-demo-environment.sh` | [Demo und lokale Entwicklung](#demo-und-lokale-entwicklung) |
-| Am Code arbeiten | `docker-compose.dev.yml` | [Demo und lokale Entwicklung](#demo-und-lokale-entwicklung) |
-| Eine echte Gemeinschaft auf einem Server betreiben | `docker-compose.yml` aus dem Release | [Produktivbetrieb mit Docker Compose](#produktivbetrieb-mit-docker-compose) |
-| Auf einem Synology NAS betreiben | Release-`docker-compose.yml` im Container Manager | [Synology NAS (Container Manager)](#synology-nas-container-manager) |
-| Den Produktiv-Stack aus dem Quellcode bauen | `docker-compose.yml` oder `docker-compose.fullstack.yml` | [Aus dem Quellcode bauen](#aus-dem-quellcode-bauen) |
-| Auf Kubernetes betreiben | Helm-Chart `charts/openzev` | [Produktivbetrieb auf Kubernetes (Helm)](#produktivbetrieb-auf-kubernetes-helm) |
+| Vorhaben | Anleitung |
+|---|---|
+| Mit Beispieldaten testen | [Lokale Demo](#demo-und-lokale-entwicklung) |
+| Am Code arbeiten | [Entwicklungsumgebung](#demo-und-lokale-entwicklung) |
+| Einen ZEV auf einem Server betreiben | [Docker Compose](#produktivbetrieb-mit-docker-compose) |
+| Auf einem Synology NAS installieren | [Container Manager](#synology-nas-container-manager) |
+| Eigene Images erstellen | [Aus dem Quellcode bauen](#aus-dem-quellcode-bauen) |
+| Auf Kubernetes betreiben | [Helm](#produktivbetrieb-auf-kubernetes-helm) |
 
 Eine Produktivinstanz startet leer: keine Konten, keine Gemeinschaften. Legen Sie nach der
 Installation [das erste Admin-Konto an](#erstes-admin-konto-anlegen).
@@ -811,6 +809,8 @@ Wenn Sie als Admin angemeldet sind:
   openZEV*.
 
 ### 3. Als Verwaltung erkunden
+
+![Verwaltungs-Übersicht](../screenshots/02-dashboard.png)
 
 Wenn Sie als Verwaltung einer Gemeinschaft angemeldet sind:
 - Öffnen Sie **Übersicht** für Einrichtungshinweise und nach Periode gruppierte Abrechnungsaufgaben

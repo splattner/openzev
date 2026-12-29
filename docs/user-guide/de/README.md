@@ -2,7 +2,7 @@
 
 ## Erste Schritte
 
-- **[Erste Schritte](01-getting-started.md)** — Demo- und Produktivinstallation (Docker Compose,
+- **[openZEV installieren](01-getting-started.md)** — Demo- und Produktivinstallation (Docker Compose,
   Kubernetes), erstes Admin-Konto anlegen und Demo-Konten
 - **[Rollen und Berechtigungen](11-roles-and-permissions.md)** — Plattformrollen und Zugriff je
   Gemeinschaft verstehen
