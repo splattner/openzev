@@ -776,7 +776,7 @@ Tests are distributed across `metering/tests.py` and the invoice test suite.
 | Meter identity | `zev/test_meter_identity.py` (39 methods): primary/secondary collisions in every direction fail with field-keyed 400s on create and update (never 500s); blank/`null`/whitespace aliases, unchanged updates and valid distinct aliases succeed; cross-ZEV collisions rejected without leaking the other tenant; `full_clean`/`save` normalization pinned at model level; `resolve_metering_point` matches either identity, is ZEV-scoped, returns `None` for unknown IDs and raises `AmbiguousMeterIdentity` on legacy ambiguity; `find_ambiguous_meter_identities` + `check_meter_identities` surface direct-DB ambiguity read-only; viewer/participant write refusal and disabled-ZEV rules intact |
 | Meter identity migration | `zev/test_meter_identity_migration.py` (2 methods): trimmed-secondary collisions abort without changing IDs; blanks and self-redundancy normalize, while cross-point collisions remain for reconciliation |
 | Assignment validation | Overlap rejection, ZEV scope, participant containment, date order on full and partial saves |
-| Participant form | `participant-form-mapping.test.ts` covers same-day, open and reversed dates. `participant-form-modal-focus.test.ts` checks the inline error and blocked submission |
+| Participant form | `participant-form-mapping.test.ts` covers same-day, open and reversed dates, visible contact validation and allocation weight resets. `participant-form-modal-focus.test.ts` checks the inline error and blocked submission. `participant-write-scope.test.ts` covers the PATCH payload, draft preservation and missing contact email recovery |
 | Date filters | `zev/test_validity_queries.py` checks that `active_on` and `active_during` keep the selected ZEV or meter, include boundary days and exclude reversed windows |
 | CRUD operations | Create/update/delete for metering points and assignments with permission checks |
 | Reading deletion | `MeteringPointReadingsDeletionTests` (11 methods): admin whole-meter and inclusive-range deletion; false JSON/form values and omission remain bounded; invalid booleans and invalid/incomplete/reversed ranges return 400 without writes; owners are denied; held-only/mixed deletion response and audit counts match both streams |
@@ -867,7 +867,8 @@ python -m pytest -q
   holder's menu, search across 20 past assignments and read-only access.
   `metering-draft-scope.test.ts` covers failed removal, the return to one
   inline assignment on retry and a linked history awaiting quality data.
-  `metering-point-inventory.test.ts` covers selection mode and batch guards.
+  `metering-point-inventory.test.ts` covers selection mode, batch guards and
+  inclusive Swiss dates for landowners shown on each building.
   See also the `04c-metering-point-inactive` guide capture.
 - Building headings use the name and metadata without a decorative icon.
   `MeteringPointTypeLegend` below the last sheet names just the displayed

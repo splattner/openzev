@@ -1,4 +1,4 @@
-import { useQuery, type QueryClient } from '@tanstack/react-query'
+import { useQuery, type QueryClient, type QueryFunctionContext } from '@tanstack/react-query'
 import { isAccessLost } from './api/errors'
 import { queryKeys } from './api/queryKeys'
 import { useAuth } from './auth'
@@ -18,7 +18,7 @@ export function markListForRefresh<T>(client: QueryClient, prefix: readonly stri
  * replace it, even if a subsequent retry fails with a network error. */
 export function useManagementList<T>({ queryKey, queryFn, enabled }: {
     queryKey: readonly string[]
-    queryFn: () => Promise<T[]>
+    queryFn: (context: QueryFunctionContext) => Promise<T[]>
     enabled: boolean
 }) {
     const { user } = useAuth()
@@ -26,9 +26,9 @@ export function useManagementList<T>({ queryKey, queryFn, enabled }: {
     const query = useQuery<ManagementList<T>>({
         queryKey: queryKeys.managementList(queryKey, { accountId: user?.id, canWrite: canWriteSelectedCommunity, role: shellRole }),
         enabled: enabled && isZevScope,
-        queryFn: async () => {
+        queryFn: async (context) => {
             try {
-                return { rows: await queryFn() }
+                return { rows: await queryFn(context) }
             } catch (error) {
                 if (isAccessLost(error)) return null
                 throw error

@@ -27,6 +27,7 @@ import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { useBusinessDate } from '../../lib/useBusinessDate'
 import { isAssignmentCurrent, METERING_POINT_FILTER_KEYS } from '../../lib/meteringPoints'
 import { formatParticipantName } from '../../lib/participantFormat'
+import { roleActiveOn } from '../../lib/partyRoles'
 import { createSearch } from '../../lib/search'
 import { useToast } from '../../lib/toast'
 import { useAuth } from '../../lib/auth'
@@ -277,7 +278,8 @@ export function useMeteringPointActions({
     const landownersOf = (building: Building): string[] => [
         ...new Set(
             (partyRolesQuery.data ?? [])
-                .filter((row) => row.role === 'landowner' && row.building === building.id && (row.valid_to === null || row.valid_to >= todayIso))
+                .filter((row) => row.role === 'landowner' && row.building === building.id
+                    && roleActiveOn(row, todayIso))
                 .map((row) => row.party_display_name),
         ),
     ]

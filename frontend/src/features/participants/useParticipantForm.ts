@@ -3,15 +3,10 @@ import i18n from '../../i18n'
 import { todayBusinessIso } from '../../lib/dates'
 import type { Participant, ParticipantInput, PartyKind } from '../../types/api'
 
-/** The party fields: shared by every participation of a party (ADR 0028). */
-const PARTY_FIELDS = [
-  'kind', 'title', 'first_name', 'last_name', 'organisation_name', 'name_addition',
-  'email', 'phone', 'address_line1', 'address_line2', 'postal_code', 'city',
-] as const
-
 export type ParticipantFormValues = {
   /** An existing party this participation belongs to ("same person as …"); '' for a new one. */
   party: string
+  party_email_if_missing?: string
   kind: PartyKind
   organisation_name: string
   name_addition: string
@@ -33,13 +28,14 @@ export type ParticipantFormValues = {
 export const participantFormSchema = z
   .object({
     party: z.string(),
+    party_email_if_missing: z.string().trim().optional(),
     kind: z.enum(['person', 'organisation']),
     organisation_name: z.string(),
     name_addition: z.string(),
     title: z.enum(['', 'mr', 'mrs', 'ms', 'dr', 'prof']),
     first_name: z.string(),
     last_name: z.string(),
-    email: z.string().trim().email(),
+    email: z.string().trim(),
     phone: z.string(),
     address_line1: z.string(),
     address_line2: z.string(),
@@ -51,6 +47,11 @@ export const participantFormSchema = z
     allocation_weight: z.string(),
   })
   .superRefine((values, ctx) => {
+    // When reusing a contact the party fields hold a separate, hidden draft.
+    const emailField = values.party ? 'party_email_if_missing' : 'email'
+    if ((!values.party || values.party_email_if_missing) && !z.email().safeParse(values[emailField]).success) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [emailField], message: i18n.t('pages.participants.csv.errors.email') })
+    }
     // A person needs a name, an organisation its name (the party's own rule).
     if (!values.party && values.kind === 'person') {
       for (const field of ['first_name', 'last_name'] as const) {
@@ -73,7 +74,7 @@ export const participantFormSchema = z
         message: i18n.t('pages.participants.validation.dateRange'),
       })
     }
-    // Empty is valid — it lets the backend default to 1. A non-empty value
+    // Empty means weight 1, including when clearing a saved value. A non-empty value
     // must be a plain positive decimal: this is a relative weight, never a
     // percentage, per-mille, or Wertquote (§5.2).
     if (values.allocation_weight && !(Number(values.allocation_weight) > 0)) {
@@ -127,9 +128,21 @@ export function mapParticipantToFormValues(participant: Participant): Participan
   }
 }
 
-export function mapParticipantFormValuesToInput(values: ParticipantFormValues, zevId: string): ParticipantInput {
+export function mapParticipantFormValuesToInput(values: ParticipantFormValues, zevId: string, original?: Participant): ParticipantInput {
   const input: ParticipantInput = {
     zev: zevId,
+    notes: values.notes,
+    valid_from: values.valid_from,
+    valid_to: values.valid_to || null,
+  }
+  // Omission uses the default on POST but keeps the saved weight on PATCH.
+  if (values.allocation_weight !== (original?.allocation_weight ?? '')) {
+    input.allocation_weight = values.allocation_weight || '1'
+  }
+  if (values.party) return { ...input, party: values.party }
+
+  return {
+    ...input,
     kind: values.kind,
     organisation_name: values.kind === 'organisation' ? values.organisation_name.trim() : '',
     name_addition: values.name_addition.trim(),
@@ -142,15 +155,5 @@ export function mapParticipantFormValuesToInput(values: ParticipantFormValues, z
     address_line2: values.address_line2,
     postal_code: values.postal_code,
     city: values.city,
-    notes: values.notes,
-    valid_from: values.valid_from,
-    valid_to: values.valid_to || null,
-    allocation_weight: values.allocation_weight || undefined,
   }
-  if (!values.party) return input
-  // A second participation of an existing party keeps that party's name and
-  // address: only the participation itself is sent.
-  const participation: ParticipantInput = { ...input, party: values.party }
-  for (const field of PARTY_FIELDS) delete participation[field]
-  return participation
 }

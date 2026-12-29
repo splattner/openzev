@@ -25,6 +25,26 @@ function building(id: string, name: string, count: number): Building {
     }
 }
 
+it('lists landowners only during their inclusive Swiss civil dates for this building', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+        vi.setSystemTime(new Date('2026-07-01T22:15:00Z')) // 2 July in Zurich
+        const role = { building: 'b1', role: 'landowner', valid_from: '2026-07-01', valid_to: null }
+        act(() => { client.setQueryData(queryKeys.zev.partyRoles('42'), [
+            { ...role, party_display_name: 'Starting', valid_from: '2026-07-02' },
+            { ...role, party_display_name: 'Ending', valid_to: '2026-07-02' },
+            { ...role, party_display_name: 'Past', valid_to: '2026-07-01' },
+            { ...role, party_display_name: 'Future', valid_from: '2026-07-03' },
+            { ...role, party_display_name: 'Neighbour', building: 'b2' },
+            { ...role, party_display_name: 'Issuer', role: 'issuer' },
+        ]) })
+        await renderRoute()
+        expect(state.actions!.landownersOf(building('b1', 'Home', 1))).toEqual(['Starting', 'Ending'])
+    } finally {
+        vi.useRealTimers()
+    }
+})
+
 describe('metering point inventory actions', () => {
     const base = {
         zev: '42', meter_type: 'consumption', is_active: true, reading_count: 0,

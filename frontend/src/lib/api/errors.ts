@@ -38,6 +38,7 @@ const PLAIN_CODES: Record<string, string> = {
   password_too_common: 'account.passwordCommon',
   password_too_similar: 'account.passwordContext',
   password_invalid: 'account.passwordInvalid',
+  participant_contact_changed: 'pages.participants.form.partyChanged',
   registration_unavailable: 'apiErrors.registrationUnavailable',
   credentials_unavailable: 'apiErrors.credentialsUnavailable',
   onboarding_delivery_failed: 'apiErrors.onboardingDeliveryFailed',

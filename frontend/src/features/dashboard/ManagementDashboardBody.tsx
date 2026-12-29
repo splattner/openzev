@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useAppSettings } from '../../lib/appSettings'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { fetchHourlyProfile, fetchMeteringDashboardSummary } from '../../lib/api/metering'
@@ -9,6 +10,7 @@ import { useAuth } from '../../lib/auth'
 import { useManagedZev } from '../../lib/managedZev'
 import { useEnergyDataEligibility } from '../../lib/supplementary'
 import { ChoiceFilter } from '../../components/ChoiceFilter'
+import { WrappingSelect } from '../../components/WrappingSelect'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { Notice } from '../../components/Notice'
 import { StatCard } from '../../components/StatCard'
@@ -22,21 +24,27 @@ import { HourlyProfileSection } from '../../components/dashboard/HourlyProfileSe
 import { ParticipantTableCard } from '../../components/dashboard/ParticipantTableCard'
 import { type DashboardBodyProps, type DashboardBucket, useBucketLabelFormatters, useHourlyProfileRows } from './dashboardShared'
 import { ResolutionSelect } from './ResolutionSelect'
+import type { ZevOwnerDashboardSummary } from '../../types/api'
+import { participantSites, type ParticipantSite } from './participantSites'
+
+function participantSite(row: ZevOwnerDashboardSummary['participant_stats'][number]): ParticipantSite {
+    return { id: row.participant_id, name: row.participant_name, meters: row.meters, valid_from: row.valid_from }
+}
 
 export function ManagementDashboardBody(props: DashboardBodyProps) {
     const { period, periodReady, tab = 'balance' } = props
     const { t } = useTranslation()
+    const { settings } = useAppSettings()
     const { user } = useAuth()
     const { selectedZevId, selectedZev } = useManagedZev()
     const energyData = useEnergyDataEligibility()
 
     const [bucket, setBucket] = useState<DashboardBucket>('day')
-    const [participantSelection, setParticipantSelection] = useState({ scopeId: selectedZevId, id: '', name: '' })
-    if (participantSelection.scopeId !== selectedZevId) {
-        setParticipantSelection({ scopeId: selectedZevId, id: '', name: '' })
-    }
+    const [selection, setSelection] = useState<{ zev: typeof selectedZevId; site: ParticipantSite } | null>(null)
+    if (selection && selection.zev !== selectedZevId) setSelection(null)
     // Derive before queries run, so a community switch cannot request the old participant.
-    const selectedParticipantId = participantSelection.scopeId === selectedZevId ? participantSelection.id : ''
+    const selectedSite = selection?.zev === selectedZevId ? selection?.site : undefined
+    const selectedParticipantId = selectedSite?.id ?? ''
     const { formatBucketLabel, formatBucketTooltipLabel } = useBucketLabelFormatters(bucket)
 
     const summaryQuery = useQuery({
@@ -96,26 +104,30 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
     if (selectedZevId !== lastOptions.zev || (rows && rows !== lastOptions.rows)) {
         setLastOptions({ zev: selectedZevId, rows })
     }
-    const participantStats = rows ?? (summaryQuery.isLoading && lastOptions.zev === selectedZevId ? lastOptions.rows : undefined) ?? []
-    const selectedParticipantName = selectedParticipantId
-        ? (summary?.summary_kind === 'zev' ? summary.selected_participant_name : null) || participantSelection.name || selectedParticipantId
-        : undefined
-    const participantOptions = participantStats.map(row => ({
-        value: row.participant_id,
-        label: row.participant_name || row.participant_id,
-    }))
-    if (selectedParticipantId && !participantOptions.some(option => option.value === selectedParticipantId)) {
-        participantOptions.unshift({ value: selectedParticipantId, label: selectedParticipantName || selectedParticipantId })
+    const optionRows = rows ?? (summaryQuery.isLoading && lastOptions.zev === selectedZevId ? lastOptions.rows : undefined)
+    // Rebuild labels in the current language, including a choice absent from this period.
+    const { participantOptions, participantStats } = useMemo(() => {
+        const current = optionRows ?? []
+        const choices = current.map(participantSite)
+        const retained = selectedSite && !choices.some(site => site.id === selectedSite.id)
+        if (retained) choices.unshift(selectedSite)
+        const sites = participantSites(choices, true, settings, t)
+        const participantStats = current.map((row, index) => ({
+            ...row, participant_name: sites[index + (retained ? 1 : 0)].label,
+        }))
+        const participantOptions = [
+            { value: '', label: t('pages.dashboard.allParticipants'), name: undefined },
+            ...sites.map(({ id, label: name }) => ({
+                value: id, name, label: ownParticipantIds.includes(id) ? `${name} (${t('pages.dashboard.youBadge')})` : name,
+            })),
+        ]
+        return { participantOptions, participantStats }
+    }, [optionRows, selectedSite, settings, t, ownParticipantIds])
+    const selectedOption = participantOptions.find(option => option.value === selectedParticipantId) ?? participantOptions[0]
+    function setSelectedParticipantId(id: string) {
+        const row = optionRows?.find(entry => entry.participant_id === id)
+        setSelection(row ? { zev: selectedZevId, site: participantSite(row) } : null)
     }
-    for (const option of participantOptions) {
-        if (ownParticipantIds.includes(option.value)) option.label += ` (${t('pages.dashboard.youBadge')})`
-    }
-    participantOptions.unshift({ value: '', label: t('pages.dashboard.allParticipants') })
-    const setSelectedParticipantId = (id: string) => setParticipantSelection({
-        scopeId: selectedZevId,
-        id,
-        name: participantStats.find((participant) => participant.participant_id === id)?.participant_name || id,
-    })
     // Behind-meter generation makes the selected participant's from-ZEV rate misleading (spec §7.2).
     const selectedParticipantHasGeneration =
         summary?.summary_kind === 'zev' &&
@@ -157,9 +169,10 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
             ) : (
                 <label>
                     <span>{t('pages.dashboard.participant')}</span>
-                    <select value={selectedParticipantId} onChange={(e) => setSelectedParticipantId(e.target.value)}>
+                    <WrappingSelect value={selectedParticipantId} onChange={(e) => setSelectedParticipantId(e.target.value)}
+                        selectedLabel={selectedOption.label}>
                         {participantOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-                    </select>
+                    </WrappingSelect>
                 </label>
             )}
             resolution={<ResolutionSelect value={bucket} onChange={setBucket} />}
@@ -198,7 +211,7 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
                     {summary.participant_stats.length > 0 && (
                         <EnergyFlowCard
                             totals={summary.zev_totals}
-                            participantStats={summary.participant_stats}
+                            participantStats={participantStats}
                             highlightParticipantIds={highlightParticipantIds}
                             zevName={selectedZevName}
                         />
@@ -206,7 +219,7 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
                     <BalanceChart
                         data={ownerChartData}
                         zevName={selectedZevName}
-                        participantName={selectedParticipantName}
+                        participantName={selectedOption.name}
                         formatBucketLabel={formatBucketLabel}
                         formatBucketTooltipLabel={formatBucketTooltipLabel}
                         kwhTick={kwhTick}
@@ -215,7 +228,7 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
                         <OwnSystemNote period={period} participantId={selectedParticipantId} />
                     )}
                     <ParticipantTableCard
-                        participantStats={summary.participant_stats}
+                        participantStats={participantStats}
                         selectedParticipantId={selectedParticipantId}
                         onSelect={setSelectedParticipantId}
                         ownParticipantIds={ownParticipantIds}
@@ -226,7 +239,7 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
                 <HourlyProfileSection
                     query={hourlyProfileQuery}
                     data={hourlyProfileData}
-                    participantName={selectedParticipantName}
+                    participantName={selectedOption.name}
                 />
             )}
         </DashboardViews>

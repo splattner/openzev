@@ -38,6 +38,7 @@ const MAX_SIDE_PAD = 210
 const LABEL_GAP = 8
 const LABEL_FONT = 11
 const LABEL_LINE_H = 13
+const LABEL_ROW_GAP = 4
 const LABEL_MAX_LINES = 2
 // Rough average glyph width for the UI sans font; errs on the wide side.
 const CHAR_W = LABEL_FONT * 0.6
@@ -72,6 +73,17 @@ function wrapLabel(label: string, maxWidth: number): string[] {
     }
     if (current) lines.push(current)
     if (lines.length <= LABEL_MAX_LINES) return lines
+    // Keep the distinguishing site or meter ending visible even after a long name.
+    const separator = label.indexOf(' · ')
+    if (separator > 0) {
+        const name = label.slice(0, separator)
+        const detail = label.slice(separator + 3)
+        const head = Math.floor((maxChars - 1) / 2)
+        return [
+            name.length > maxChars ? `${name.slice(0, maxChars - 1).trimEnd()}…` : name,
+            detail.length > maxChars ? `${detail.slice(0, head)}…${detail.slice(head + 1 - maxChars)}` : detail,
+        ]
+    }
     const kept = lines.slice(0, LABEL_MAX_LINES)
     const last = kept[LABEL_MAX_LINES - 1]
     // Keep numbered participations distinguishable even when their names wrap.
@@ -279,8 +291,8 @@ export function EnergyFlowChart({ totals, participantStats, highlightParticipant
 
         // --- Compute unified scale so flow thickness is consistent ---
         const maxNodes = Math.max(...allCols.map(c => c.length))
-        const viewH = Math.max(280, Math.min(550, maxNodes * 56 + PAD_TOP + PAD_BOTTOM))
-        const usableH = viewH - PAD_TOP - PAD_BOTTOM
+        const baseH = Math.max(280, Math.min(550, maxNodes * 56 + PAD_TOP + PAD_BOTTOM))
+        const usableH = baseH - PAD_TOP - PAD_BOTTOM
 
         let scale = Infinity
         for (const col of allCols) {
@@ -294,18 +306,24 @@ export function EnergyFlowChart({ totals, participantStats, highlightParticipant
         }
         if (!isFinite(scale) || scale <= 0) return null
 
-        // --- Position nodes (vertically centered per column) ---
+        // Small bars can be shorter than their name and kWh lines. Move the
+        // next bar down only when its label would run into the previous one.
         function positionCol(defs: NDef[]): SNode[] {
             if (defs.length === 0) return []
             const isInner = defs[0].col >= 1 && defs[0].col <= 3
             const gap = isInner ? INNER_GAP : OUTER_GAP
-            const totalH = defs.reduce((s, n) => s + Math.max(MIN_NODE_H, n.value * scale), 0) + (defs.length - 1) * gap
-            let y = PAD_TOP + (usableH - totalH) / 2
-            return defs.map(def => {
+            let y = 0
+            let labelBottom = 0
+            return defs.map((def, i) => {
                 const h = Math.max(MIN_NODE_H, def.value * scale)
                 const lines = def.col === 0
                     ? wrapLabel(def.label, labelWidth(padLeft))
                     : def.col === 4 ? wrapLabel(def.label, labelWidth(padRight)) : [def.label]
+                if (!isInner) {
+                    const overhang = ((lines.length + 1) * LABEL_LINE_H - h) / 2
+                    if (i > 0) y = Math.max(y, labelBottom + LABEL_ROW_GAP + overhang)
+                    labelBottom = y + h + overhang
+                }
                 const node: SNode = { ...def, y, h, lines }
                 y += h + gap
                 return node
@@ -313,6 +331,16 @@ export function EnergyFlowChart({ totals, participantStats, highlightParticipant
         }
 
         const positioned = allCols.map(positionCol)
+        const heights = positioned.map(col => {
+            const last = col.at(-1)
+            return last ? last.y + last.h : 0
+        })
+        const chartH = Math.max(usableH, ...heights)
+        const viewH = PAD_TOP + chartH + PAD_BOTTOM
+        positioned.forEach((col, i) => {
+            const offset = PAD_TOP + (chartH - heights[i]) / 2
+            for (const node of col) node.y += offset
+        })
         const nodes = positioned.flat()
         const nMap: Record<string, SNode> = {}
         nodes.forEach(n => { nMap[n.id] = n })

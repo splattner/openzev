@@ -6,6 +6,7 @@ dicts that views can hand straight to Response().  No HTTP or permission logic
 lives here, which makes the calculations independently unit-testable.
 """
 import uuid
+from collections import Counter
 from datetime import date as date_type, datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import groupby
@@ -37,9 +38,10 @@ from zev.models import (
     MeteringPoint,
     MeteringPointAssignment,
 )
-from zev.parties import participant_names
+from zev.parties import participant_name, participant_names
 from .coverage import ReadingDays, reading_days
 from .models import MeterReading
+from .participant_sites import add_personal_meters
 
 
 # ---------------------------------------------------------------------------
@@ -412,9 +414,9 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
 
     timeline, totals = _timeline_and_totals(ts_pivot)
 
-    names = participant_names(participant_map)
+    participants = {str(p.pk): p for p in Participant.objects.filter(pk__in=participant_map)}
     for pid, item in participant_map.items():
-        item["participant_name"] = names.get(pid, "")
+        item["participant_name"] = participant_name(participants[pid]) if pid in participants else ""
 
     participant_stats = sorted(
         [
@@ -431,6 +433,15 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
         ],
         key=lambda item: (-item["total_consumed_kwh"], item["participant_id"]),
     )
+    # Only namesakes in the management view need the additional site query.
+    counts = Counter(row["participant_name"] for row in participant_stats)
+    duplicates = {}
+    for row in participant_stats:
+        participant = participants.get(row["participant_id"])
+        if participant and not participant.anonymized_at and counts[row["participant_name"]] > 1:
+            row["valid_from"] = participant.valid_from.isoformat()
+            duplicates[participant.pk] = row
+    add_personal_meters(duplicates, window_start, window_end, metering_point_id__in=mp_ids)
 
     response_totals = {k: float(v) for k, v in totals.items()}
     zev_wide_totals = dict(response_totals)

@@ -508,10 +508,11 @@ edit.
 
 ### 8.2 Participants
 
-- **`frontend/src/features/participants/ParticipantFormModal.tsx`:** numeric
-  input `allocation_weight` (zod: `.positive()`), shown as a plain decimal
-  weight — the input is **never** a percentage, per-mille or "/1000" — with a
-  hint; default empty → backend default `1`.
+- **`ParticipantFormModal`** accepts a blank allocation weight or a positive
+  relative weight. On create, `mapParticipantFormValuesToInput` omits a blank
+  `allocation_weight` so the server supplies `1`. On edit it omits an unchanged
+  weight from PATCH, sends `"1"` for a cleared value and sends a changed
+  nonempty decimal string as entered.
 - The participant list (`ParticipantCardsSection.tsx`) shows today's allocation-weight
   share in its Allocation weight column (`form.allocationWeight`), e.g. `25 %`
   over `1 / 4`, with the tooltip `"25 % — 1 of 4 weights"`, for current weights

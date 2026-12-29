@@ -54,6 +54,8 @@ in der Gemeinschaft vorhandenen Person an — etwa nach einem Umzug in eine ande
 der Gemeinschaft. Name, Kontakt und Adresse werden dabei vom bestehenden Eintrag übernommen und
 bleiben geteilt: Eine Änderung an einem Eintrag wirkt sich auf alle Einträge dieser Partei aus.
 
+Mit **Jemand Neues** sehen Sie wieder die zuvor eingegebenen Kontaktdaten.
+
 Der Teilnehmer erscheint in der Liste. Jede Zeile zeigt Namen, Rollen und Kontaktdaten, Adresse,
 Mitgliedschaftsdaten sowie vier Statussymbole: **E-Mail**, **Adresse** und **Messpunkt** tragen ein
 grünes Häkchen, wenn vorhanden, und ein rotes Zeichen, wenn sie fehlen; **Einladung** erhält ein

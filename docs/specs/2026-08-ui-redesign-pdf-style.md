@@ -510,7 +510,14 @@ solar details and, on narrow screens, the higher local share comparison.
   shows Energy balance. The five KPIs always cover the whole ZEV. Selecting
   a participant highlights their flow, filters the balance timeline and
   enables the hourly profile. The filter defaults to everyone and resets
-  when the community changes. The participant table supports keyboard
+  when the community changes. Repeated names use the same
+  [meter details](2026-12-analysis-page.md) in the filter, table and charts.
+  The energy flow chart makes room for wrapped names and kWh values on
+  adjacent small bars by increasing their spacing and the chart height as
+  needed, keeping a common scale for flow thickness.
+  The filter and Savings share `WrappingSelect`, a native select with a
+  wrapping display of the selected label hidden from assistive technology.
+  The participant table supports keyboard
   selection by name and preserves selection across sorting and pagination.
 - [`ParticipantDashboardBody`](../../frontend/src/features/dashboard/ParticipantDashboardBody.tsx)
   shows Overview without a participant filter. Personal readings and weighted

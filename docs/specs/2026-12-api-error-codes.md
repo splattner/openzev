@@ -80,6 +80,10 @@ returns HTTP 422 with `audit_export_limit_exceeded` and a positive integer
 `params.limit` for too many matching events. The client translates the limit
 and suggests shortening the date range or adding filters.
 
+Participant creation with `party_email_if_missing` returns 400
+`participant_contact_changed` if the locked contact is unavailable or has an email.
+The form refreshes the contact list and asks the user to check the selection.
+
 The [participant CSV actions](2026-03-community-and-access.md#821-participant-csv-import)
 return 400 `participant_csv_invalid` for a file-level error, or 403 with reason
 `community` for a community the user cannot import into. The client translates

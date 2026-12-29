@@ -6,10 +6,11 @@ import { useTranslation } from 'react-i18next'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import { FormModal } from '../../components/FormModal'
 import { FormModalFooter } from '../../components/FormModalFooter'
+import { QueryErrorNotice } from '../../components/Notice'
 import { fetchBuildings, fetchParties } from '../../lib/api/zev'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { TITLE_KEYS } from '../../lib/participantTitle'
-import type { Building, Participant, ParticipantInput, Party } from '../../types/api'
+import type { Building, Participant, ParticipantInput } from '../../types/api'
 import {
   defaultParticipantFormValues,
   mapParticipantFormValuesToInput,
@@ -49,6 +50,7 @@ export function ParticipantFormModal({
   })
   const validToRef = useRef<HTMLButtonElement | null>(null)
   const validToErrorId = useId()
+  const partyHintId = useId()
   const isCreate = !initialParticipant
   // "Same person as …": a new participation of an existing party (ADR 0028).
   const partiesQuery = useQuery({
@@ -66,6 +68,11 @@ export function ParticipantFormModal({
   const kind = useWatch({ control: form.control, name: 'kind' })
   const partyId = useWatch({ control: form.control, name: 'party' })
   const shared = Boolean(partyId)
+  const parties = partiesQuery.data ?? []
+  const selectedParty = parties.find(party => party.id === partyId)
+  const unavailable = shared && !selectedParty
+  const missing = unavailable && partiesQuery.isSuccess
+  const needsEmail = selectedParty !== undefined && !selectedParty.email?.trim()
 
   const { dirtyFields, isSubmitted } = form.formState
   const resetForm = useEffectEvent(() => {
@@ -84,18 +91,6 @@ export function ParticipantFormModal({
     return () => window.clearTimeout(timer)
   }, [isOpen, focusField])
 
-  function pickParty(id: string) {
-    form.setValue('party', id)
-    const party: Party | undefined = (partiesQuery.data ?? []).find((candidate) => candidate.id === id)
-    if (!party) return
-    for (const field of [
-      'kind', 'title', 'first_name', 'last_name', 'organisation_name', 'name_addition',
-      'email', 'phone', 'address_line1', 'address_line2', 'postal_code', 'city',
-    ] as const) {
-      form.setValue(field, (party[field] ?? '') as never)
-    }
-  }
-
   function copyBuildingAddress(building: Building) {
     for (const field of ['address_line1', 'address_line2', 'postal_code', 'city'] as const) {
       form.setValue(field, building[field] ?? '', { shouldDirty: true })
@@ -103,7 +98,16 @@ export function ParticipantFormModal({
   }
 
   function submit(values: ParticipantFormValues) {
-    onSubmit(mapParticipantFormValuesToInput(values, selectedZevId))
+    if (unavailable) return
+    const payload = mapParticipantFormValuesToInput(values, selectedZevId, initialParticipant)
+    if (needsEmail) {
+      if (!values.party_email_if_missing) {
+        form.setError('party_email_if_missing', { message: t('pages.participants.csv.errors.email') }, { shouldFocus: true })
+        return
+      }
+      payload.party_email_if_missing = values.party_email_if_missing
+    }
+    onSubmit(payload)
   }
 
   const titleOptions = [
@@ -121,23 +125,51 @@ export function ParticipantFormModal({
     >
       {refreshWarning && <div className="mb-1">{refreshWarning}</div>}
       <form onSubmit={form.handleSubmit(submit)} className="form-grid">
-        {isCreate && (partiesQuery.data ?? []).length > 0 && (
+        {isCreate && partiesQuery.isError && (
+          <div className="grid-span-full">
+            <QueryErrorNotice query={partiesQuery} messageKey="pages.participants.form.contactsFailed" />
+          </div>
+        )}
+        {isCreate && (shared || parties.length > 0) && (
           <label className="grid-span-full">
             <span>{t('pages.participants.form.sameParty')}</span>
-            <select value={partyId} onChange={(event) => (event.target.value ? pickParty(event.target.value) : form.setValue('party', ''))}>
+            <select
+              value={partyId}
+              aria-invalid={missing || undefined}
+              aria-describedby={selectedParty || missing ? partyHintId : undefined}
+              onChange={(event) => {
+                form.setValue('party', event.target.value)
+                form.resetField('party_email_if_missing', { defaultValue: '' })
+                form.clearErrors(['first_name', 'last_name', 'organisation_name', 'email'])
+              }}
+            >
               <option value="">{t('pages.participants.form.newParty')}</option>
-              {(partiesQuery.data ?? []).map((party) => (
+              {unavailable && <option value={partyId} disabled>{t('pages.participants.form.unavailableOption')}</option>}
+              {parties.map((party) => (
                 <option key={party.id} value={party.id}>{party.display_name}</option>
               ))}
             </select>
-            <small className="muted">{t('pages.participants.form.samePartyHint')}</small>
+            {!shared && <small className="muted">{t('pages.participants.form.samePartyHint')}</small>}
           </label>
         )}
-        {shared && (
-          <p className="muted grid-span-full m-0">
-            {t('pages.participants.form.samePartyKept', {
-              name: (partiesQuery.data ?? []).find((party) => party.id === partyId)?.display_name ?? '',
-            })}
+        {missing ? (
+          <p className="field-error grid-span-full m-0" role="alert" id={partyHintId}>
+            {t('pages.participants.form.partyUnavailable')}
+          </p>
+        ) : needsEmail ? (
+          <label className="grid-span-full">
+            <span>{t('pages.participants.form.email')}</span>
+            <input type="email" {...form.register('party_email_if_missing', { shouldUnregister: true })}
+              required maxLength={254} aria-describedby={partyHintId} />
+            <small id={partyHintId} className="muted">
+              {selectedParty.requires_independent_login && <>{t('pages.participants.form.independentLogin')} </>}
+              {t('pages.participants.form.partyNeedsEmail', { name: selectedParty.display_name })}
+            </small>
+          </label>
+        ) : selectedParty && (
+          <p id={partyHintId} className="muted grid-span-full m-0">
+            {t('pages.participants.form.samePartyKept', { name: selectedParty.display_name })}{' '}
+            <bdi style={{ overflowWrap: 'anywhere' }}>{selectedParty.email}</bdi>
           </p>
         )}
         {!isCreate && (
@@ -285,6 +317,7 @@ export function ParticipantFormModal({
             {form.formState.errors.organisation_name?.message
               || form.formState.errors.first_name?.message
               || form.formState.errors.last_name?.message
+              || form.formState.errors.party_email_if_missing?.message
               || form.formState.errors.email?.message
               || form.formState.errors.valid_from?.message
               || form.formState.errors.allocation_weight?.message
@@ -295,7 +328,9 @@ export function ParticipantFormModal({
         <FormModalFooter
           onCancel={onClose}
           isPending={isPending}
-          submitLabel={initialParticipant ? t('pages.participants.saveParticipant') : t('common.create')}
+          disabled={unavailable}
+          submitLabel={initialParticipant ? t('pages.participants.saveParticipant')
+            : needsEmail ? t('pages.participants.form.addEmailAndCreate') : t('common.create')}
         />
       </form>
     </FormModal>

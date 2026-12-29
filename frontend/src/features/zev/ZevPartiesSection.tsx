@@ -35,6 +35,7 @@ import { fetchTeamOffers } from '../../lib/api/teams'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { useAuth } from '../../lib/auth'
+import { roleActiveOn } from '../../lib/partyRoles'
 import { todayBusinessIso } from '../../lib/dates'
 import { useToast } from '../../lib/toast'
 import { useWriteScope } from '../../lib/useWriteScope'
@@ -55,11 +56,6 @@ interface Props {
 const NEW_CONTACT = '__new__'
 
 type AccessFor = (partyId: string, managingRole?: boolean) => AccessDescription
-
-/** A role row is current on ``day`` when its window covers it. */
-function activeOn(row: ZevPartyRole, day: string): boolean {
-    return row.valid_from <= day && (row.valid_to === null || row.valid_to >= day)
-}
 
 /**
  * Manage the ZEV's issuer, representative, landowners and contacts. When a role changes hands,
@@ -261,7 +257,7 @@ export function ZevPartiesSection({ zevId, canManage, communityName, sharedTeam,
     // Everyone with access who is not on the page yet: participants given
     // access, and logins given access by email (a bookkeeper, staff).
     const shownPartyIds = new Set([
-        ...roles.filter((row) => activeOn(row, today) || (row.role === 'landowner' && row.valid_from > today)).map((row) => row.party),
+        ...roles.filter((row) => roleActiveOn(row, today) || (row.role === 'landowner' && row.valid_from > today)).map((row) => row.party),
         ...contacts.map((party) => party.id),
     ])
     const shownAccountIds = new Set(
@@ -634,7 +630,7 @@ function SingleHolderRole({ role, rows, parties, canManage, busy, onAssign, onNe
     const { settings } = useAppSettings()
     const [changing, setChanging] = useState(false)
     const today = todayBusinessIso()
-    const current = rows.find((row) => activeOn(row, today))
+    const current = rows.find((row) => roleActiveOn(row, today))
     const upcoming = rows.filter((row) => row.valid_from > today).sort((a, b) => a.valid_from.localeCompare(b.valid_from))
     const past = rows.filter((row) => row.valid_to !== null && row.valid_to < today).sort((a, b) => b.valid_from.localeCompare(a.valid_from))
     const windowText = (row: ZevPartyRole) => [

@@ -74,6 +74,12 @@ it.each([
     expect(message).not.toContain('MFA_ENCRYPTION_KEYS')
 })
 
+it('asks for a new contact check in the current language after a concurrent email change', async () => {
+    await i18n.changeLanguage('de')
+    const error = failed({ code: 'participant_contact_changed', detail: 'Contact changed.' })
+    expect(formatApiError(error)).toContain('Der Kontakt hat sich geändert')
+})
+
 it('translates credential and registration failures ahead of the English detail', async () => {
     await i18n.changeLanguage('de')
     expect(formatApiError(failed({ code: 'invalid_credentials', detail: 'No active account.' })))

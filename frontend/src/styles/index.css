@@ -113,6 +113,7 @@
 @import '../pages/MeteringChartPage.css' layer(pages);
 @import '../features/analysis/AnalysisPanel.css' layer(pages);
 @import '../features/tariffs/TariffTimeline.css' layer(pages);
+@import '../components/WrappingSelect.css' layer(pages);
 @import '../features/dashboard/SavingsPanel.css' layer(pages);
 @import '../components/MeterAssignmentDetails.css' layer(pages);
 

@@ -51,6 +51,8 @@ caso di trasloco in un altro appartamento della comunità. Le due partecipazioni
 recapiti e indirizzo. Se modifica questi dati in una scheda, la modifica vale per tutte le
 partecipazioni della stessa persona o organizzazione.
 
+Con **Qualcuno di nuovo** ritrova i dati di contatto già inseriti.
+
 Il partecipante viene aggiunto all’elenco. Ogni riga mostra nome, ruoli, recapiti, indirizzo, date
 di partecipazione e quattro icone di stato. Per **E-mail**, **Indirizzo** e **Punto di misura**
 compare un segno di spunta verde se il dato è presente e un simbolo rosso se manca. Per **Invito**

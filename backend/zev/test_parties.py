@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
+from rest_framework import serializers
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
@@ -15,8 +16,9 @@ from invoices.pdf import _build_qr_svg
 from testing.helpers import authenticate, make_user, create_managed_zev, zev_manager
 from testing.migrations import MigrationTestCase
 
-from .models import Participant, Party, PartyKind
-from zev.parties import ensure_initial_roles
+from .models import Participant, Party, PartyKind, PartyRole
+from .serializers import ParticipantSerializer
+from zev.parties import assign_role, ensure_initial_roles
 
 
 def make_zev(name="Party ZEV"):
@@ -166,6 +168,68 @@ class ParticipantApiTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(response.json()["full_name"], "Ann Muster")
         self.assertEqual(Participant.objects.filter(party_id=first["party"]).count(), 2)
+
+    def test_explicitly_add_missing_email_when_reusing_a_contact(self):
+        party = Party.objects.create(zev=self.zev, last_name="Vorbesitzer")
+        body = {"zev": str(self.zev.pk), "party": str(party.pk), "valid_from": "2026-01-01"}
+        url = "/api/v1/zev/participants/"
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 400)
+        body["party_email_if_missing"] = "otto@example.org"
+        response = self.client.post(url, body, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertNotIn("party_email_if_missing", response.json())
+        participant = Participant.objects.get(party=party)
+        self.assertEqual(participant.party.email, "otto@example.org")
+        self.assertEqual(participant.user.email, "otto@example.org")
+        self.assertEqual(participant.last_name, "Vorbesitzer")
+        self.assertEqual(self.client.post(url, body, format="json").json()["code"], "participant_contact_changed")
+        self.assertEqual(party.participations.count(), 1)
+
+    def test_former_issuer_requires_an_independent_login_and_rolls_back_a_failed_addition(self):
+        party = Party.objects.create(zev=self.zev, last_name="Vorbesitzer")
+        assign_role(self.zev, party, PartyRole.ISSUER, date(2025, 1, 1), valid_to=date(2025, 6, 30))
+        detail = self.client.get(f"/api/v1/zev/parties/{party.pk}/").json()
+        self.assertEqual(detail["roles"], [])
+        self.assertTrue(detail["requires_independent_login"])
+        body = {
+            "zev": str(self.zev.pk), "party": str(party.pk), "valid_from": "2026-01-01",
+            "party_email_if_missing": "otto@example.com",
+        }
+        url = "/api/v1/zev/participants/"
+        refused = self.client.post(url, body, format="json")
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("user", refused.json())
+        party.refresh_from_db()
+        self.assertEqual(party.email, "")
+        self.assertFalse(party.participations.exists())
+
+        account = make_user("otto")
+        response = self.client.post(url, body, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(party.participations.get().user, account)
+
+    def test_missing_email_cannot_overwrite_a_concurrent_edit(self):
+        party = Party.objects.create(zev=self.zev, last_name="Vorbesitzer")
+        serializer = ParticipantSerializer(data={
+            "zev": str(self.zev.pk), "party": str(party.pk), "valid_from": "2026-01-01",
+            "party_email_if_missing": "otto@example.org",
+        })
+        serializer.is_valid(raise_exception=True)
+        Party.objects.filter(pk=party.pk).update(email="other@example.org")
+        with self.assertRaises(serializers.ValidationError) as caught:
+            serializer.save()
+        self.assertEqual(caught.exception.detail["code"], "participant_contact_changed")
+        party.refresh_from_db()
+        self.assertEqual(party.email, "other@example.org")
+        self.assertFalse(party.participations.exists())
+
+    def test_missing_email_is_only_for_creating_with_an_existing_party(self):
+        first = self.post(last_name="Muster").json()
+        field = {"party_email_if_missing": "otto@example.org"}
+        self.assertIn("party_email_if_missing", self.post(party=first["party"], **field).json())
+        response = self.client.patch(f"/api/v1/zev/participants/{first['id']}/", field, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("party_email_if_missing", response.json())
 
     def test_a_party_of_another_zev_is_refused(self):
         other = Party.objects.create(zev=make_zev("Elsewhere"), last_name="Other")

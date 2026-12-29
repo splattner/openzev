@@ -26,6 +26,7 @@ const eligibility = vi.hoisted(() => ({
 const mockState = vi.hoisted(() => ({
     // The account's relation to the selected community (#761).
     relation: 'manager',
+    referenceLabel: 'pages.dashboard.participationId',
     userId: 11,
     selectedZevId: 'z1',
     membershipInterval: 'monthly' as string | undefined,
@@ -44,7 +45,7 @@ const mockState = vi.hoisted(() => ({
 
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
-        t: (k: string) => k,
+        t: (k: string, options?: { id?: string }) => k === 'pages.dashboard.participationId' ? `${mockState.referenceLabel} ${options?.id}` : k,
         i18n: { language: 'en', changeLanguage: vi.fn() },
     }),
 }))
@@ -149,6 +150,7 @@ afterEach(() => {
     mockState.selectedZevId = 'z1'
     mockState.userId = 11
     mockState.options = null
+    mockState.referenceLabel = 'pages.dashboard.participationId'
     vi.clearAllMocks()
     vi.useRealTimers()
     mockState.membershipInterval = 'monthly'
@@ -1028,6 +1030,152 @@ describe('dashboard behavior preservation', () => {
         await changeParticipant(container, 'p1')
         await flush()
         expect(mockState.summaryCalls.at(-1)?.participantId).toBe('p1')
+    })
+
+    it.each(['manager', 'viewer'])('distinguishes repeated participant names by site and preserves selection by ID for a %s', async relation => {
+        mockState.relation = relation
+        mockState.hourlyProfile = null
+        const base = managerSummary()
+        mockState.summary = {
+            ...base, selected_participant_name: 'Ben Consumer',
+            participant_stats: base.participant_stats.map((row, i) => ({
+                ...row, participant_name: 'Ben Consumer', meters: [{ meter_id: `M${i}`, location: i ? 'Garage' : 'Flat 2' }],
+            })),
+        }
+        const container = await renderDashboard()
+        const labels = ['Ben Consumer · Flat 2', 'Ben Consumer · Garage']
+        expect(Array.from(participantSelect(container).options, option => option.text).slice(1)).toEqual(labels)
+        expect(Array.from(container.querySelectorAll('.participant-select'), button => button.textContent)).toEqual(labels)
+        await changeParticipant(container, 'p2')
+        await flush()
+        expect(mockState.summaryCalls.at(-1)?.participantId).toBe('p2')
+        expect(participantSelect(container).selectedOptions[0].text).toBe(labels[1])
+        expect(container.querySelector('.participant-select[aria-pressed="true"]')?.textContent).toBe(labels[1])
+        mockState.summary = { ...base, participant_stats: [] }
+        await previousPeriod(container)
+        await flush()
+        expect(container.querySelector('.dashboard-filter')?.textContent).toContain(labels[1])
+    })
+
+    it('distinguishes a retained selection from a namesake who is alone in the next period', async () => {
+        mockState.relation = 'manager'
+        mockState.hourlyProfile = null
+        const base = managerSummary()
+        const only = (id: string) => ({
+            ...base,
+            participant_stats: [{ ...base.participant_stats[0], participant_id: id, participant_name: 'Ben' }],
+        })
+        mockState.summary = { ...base, participant_stats: base.participant_stats.map(row => ({ ...row, participant_name: 'Ben' })) }
+        const container = await renderDashboard()
+        await changeParticipant(container, 'p1')
+        await flush()
+        expect(participantSelect(container).selectedOptions[0].text).toContain('participationId p1')
+        mockState.referenceLabel = 'Teilnahme'
+        mockState.summary = only('p2')
+        await previousPeriod(container)
+        await flush()
+        const select = participantSelect(container)
+        expect(select.value).toBe('p1')
+        expect(Array.from(select.options, option => option.text).slice(1)).toEqual([
+            'Ben · Teilnahme p1', 'Ben · Teilnahme p2',
+        ])
+        expect(container.querySelectorAll('.participant-select')).toHaveLength(1)
+        expect(container.querySelector('.participant-select')?.textContent).toBe(select.options[2].text)
+        await act(async () => {
+            container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click()
+            await vi.dynamicImportSettled()
+        })
+        await flush()
+        expect(participantSelect(container).value).toBe('p1')
+        expect(participantSelect(container).selectedOptions[0].text).toContain('Teilnahme p1')
+    })
+
+    it.each([
+        { start: '2026-02-01', labels: ['2025-01-01', '2026-02-01'] },
+        { start: '2025-01-01', labels: ['M1, M2', 'M3, M4'] },
+    ])('compares the same locations in either order and prefers distinct start dates ($start) to meter numbers', async ({ start, labels }) => {
+        mockState.relation = 'manager'
+        const base = managerSummary()
+        const meters = [
+            [{ meter_id: 'M1', location: 'Garage' }, { meter_id: 'M2', location: 'Flat' }],
+            [{ meter_id: 'M3', location: 'Flat' }, { meter_id: 'M4', location: 'Garage' }],
+        ]
+        mockState.summary = {
+            ...base, participant_stats: base.participant_stats.map((row, i) => ({
+                ...row, participant_name: 'Ben', meters: meters[i], valid_from: i ? start : '2025-01-01',
+            })),
+        }
+        const container = await renderDashboard()
+        expect(Array.from(participantSelect(container).options, option => option.text).slice(1))
+            .toEqual(labels.map(label => `Ben · Flat, Garage · ${label}`))
+    })
+
+    it('keeps the kWh value clear of the next wrapped name for adjacent small grid consumers', async () => {
+        mockState.relation = 'manager'
+        const base = managerSummary()
+        mockState.summary = {
+            ...base,
+            zev_totals: { produced_kwh: 0, consumed_kwh: 94, imported_kwh: 94, exported_kwh: 0 },
+            participant_stats: [78, 8, 8].map((kwh, i) => ({
+                ...base.participant_stats[0], participant_id: `p${i}`, participant_name: i ? 'Ben Consumer' : 'Anna Consumer',
+                meters: i ? [{ meter_id: `M${i}`, location: `Garage – Charging space ${i}` }] : [],
+                total_consumed_kwh: kwh, total_produced_kwh: 0, from_zev_kwh: 0, from_grid_kwh: kwh,
+            })),
+        }
+        const container = await renderDashboard()
+        const [, first, second] = container.querySelectorAll('.sankey-participant-label')
+        expect(first.querySelectorAll('tspan')).toHaveLength(2)
+        expect(second.querySelectorAll('tspan')).toHaveLength(2)
+        const firstValueY = Number(first.nextElementSibling!.getAttribute('y'))
+        const secondNameY = Number(second.querySelector('tspan')!.getAttribute('y'))
+        expect(secondNameY - firstValueY).toBeGreaterThanOrEqual(13)
+    })
+
+    it('keeps meter endings visible in the flow chart for long organisation names', async () => {
+        mockState.relation = 'manager'
+        const base = managerSummary()
+        mockState.summary = {
+            ...base, participant_stats: base.participant_stats.map((row, i) => ({
+                ...row, participant_name: 'Atelier für nachhaltige Architektur und Gebäudetechnik Muster AG',
+                meters: [{ meter_id: `CH100360123450000000000000001234${i}`, location: 'Büro' }],
+            })),
+        }
+        const container = await renderDashboard()
+        const labels = Array.from(container.querySelectorAll('.sankey-participant-label'), node => node.textContent)
+        expect(labels).toEqual(expect.arrayContaining([expect.stringContaining('12340'), expect.stringContaining('12341')]))
+    })
+
+    it('uses the full participation ID when both short references coincide', async () => {
+        mockState.relation = 'manager'
+        const base = managerSummary()
+        mockState.summary = {
+            ...base, participant_stats: base.participant_stats.map(row => ({
+                ...row, participant_name: 'Ben', participant_id: `12345678-${row.participant_id}`,
+            })),
+        }
+        const container = await renderDashboard()
+        expect(Array.from(participantSelect(container).options, option => option.text).slice(1)).toEqual([
+            'Ben · pages.dashboard.participationId 12345678-p1', 'Ben · pages.dashboard.participationId 12345678-p2',
+        ])
+    })
+
+    it('uses distinct meter IDs for identical locations and a translated reference if no meters are returned', async () => {
+        mockState.relation = 'manager'
+        const base = managerSummary()
+        mockState.summary = {
+            ...base,
+            participant_stats: [
+                ...base.participant_stats.map((row, i) => ({
+                    ...row, participant_name: 'Ben', meters: [{ meter_id: `M${i}`, location: 'Garage' }],
+                })),
+                ...base.participant_stats.map(row => ({ ...row, participant_id: `other-${row.participant_id}`, participant_name: 'Sam' })),
+            ],
+        }
+        const container = await renderDashboard()
+        expect(Array.from(participantSelect(container).options, option => option.text).slice(1)).toEqual([
+            'Ben · Garage · M0', 'Ben · Garage · M1',
+            'Sam · pages.dashboard.participationId other-p1', 'Sam · pages.dashboard.participationId other-p2',
+        ])
     })
 
     it('manager row click selects the participant and loads the hourly profile', async () => {
