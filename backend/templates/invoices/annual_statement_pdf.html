@@ -165,6 +165,9 @@
         <div class="statement-ledger">
             <section class="chart-section">
                 <h3>{{ tr.invoices_title }}</h3>
+                {% if cross_year_warning %}
+                <p class="cross-year-warning"><strong>{{ cross_year_warning }}</strong></p>
+                {% endif %}
                 {% if invoices %}
                 <table class="doc-table">
                     <thead>
@@ -194,7 +197,7 @@
                         </tr>
                     </tbody>
                 </table>
-                {% else %}
+                {% elif not cross_year_warning %}
                 <p class="empty-note">{{ tr.no_invoices }}</p>
                 {% endif %}
             </section>

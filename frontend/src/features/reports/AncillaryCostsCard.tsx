@@ -19,6 +19,7 @@ export function AncillaryCostsCard({ zevId, year }: { zevId: string; year: numbe
 
     return (
         <YearDownloadCard
+            id="billed-electricity-costs"
             titleKey="pages.reports.ancillary.title"
             descriptionKey="pages.reports.ancillary.description"
             busy={busy}

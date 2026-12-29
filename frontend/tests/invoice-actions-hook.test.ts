@@ -4,6 +4,7 @@ import { act, createElement, useEffect } from 'react'
 import { useInvoiceActions } from '../src/features/invoices/useInvoiceActions'
 import type { InvoicePeriodParticipantRow } from '../src/types/api'
 import { recordPayment } from '../src/lib/api/invoices'
+import { queryKeys } from '../src/lib/api/queryKeys'
 
 const pushToast = vi.fn()
 const invalidateQueries = vi.fn()
@@ -61,7 +62,7 @@ const MANAGER_ACTIONS: Record<string, string[]> = {
 const managed = <T extends { status: string }>(invoice: T) => ({ allowed_actions: MANAGER_ACTIONS[invoice.status], ...invoice })
 
 vi.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries, removeQueries }),
+  useQueryClient: () => ({ invalidateQueries, removeQueries, cancelQueries: vi.fn() }),
   useMutation: (options: Record<string, unknown> & { mutationFn: (variables: unknown) => unknown }) => {
     const instance = {
       mutate: vi.fn(),
@@ -666,7 +667,7 @@ describe('recommendedBatchAction ordering', () => {
     beforeEach(() => vi.useFakeTimers())
     afterEach(() => vi.useRealTimers())
 
-    it.each(mutations)('ignores a late %s acceptance and refreshes only its origin', (key, result, variables) => {
+    it.each(mutations)('ignores a late %s acceptance and refreshes only its origin', async (key, result, variables) => {
       const rows = [noInvoice('p1'), withStatus('p2', 'draft'), { ...withStatus('p3', 'approved'), participant_email: 'p3@example.test' }]
       const hook = mountInstance(rows)
       const late = hook.submit(key, result, variables)
@@ -674,11 +675,17 @@ describe('recommendedBatchAction ordering', () => {
       if (sessionChanged) session++
       for (const step of steps) hook.update(step)
       invalidateQueries.mockClear()
-      late.accept()
+      await late.accept()
       expect(onPdfQueued).not.toHaveBeenCalled()
       expect(pushToast).not.toHaveBeenCalled()
       if (sessionChanged && key in batchKeys) expect(invalidateQueries).not.toHaveBeenCalled()
-      else expect(overviewInvalidations('2026-05-01')).toBe(1)
+      else if (key === 'approveAllMutation') {
+        for (const queryKey of [
+          queryKeys.invoices.periodOverviewsForZev('zev-1'), queryKeys.invoices.annualReportsForZev('zev-1'),
+          queryKeys.invoices.attention('zev-1'), queryKeys.invoices.mine(),
+        ]) expect(invalidateQueries).toHaveBeenCalledWith({ queryKey })
+        expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: queryKeys.invoices.annualReportsForZev('zev-2') })
+      } else expect(overviewInvalidations('2026-05-01')).toBe(1)
       if (steps.length === 1 && steps[0].period) expect(overviewInvalidations('2026-06-01')).toBe(0)
       // No delivery tracking started: nothing polls, nothing is locked.
       invalidateQueries.mockClear()

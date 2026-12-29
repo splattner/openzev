@@ -652,6 +652,7 @@ export const de = {
             annualInvoices: 'Rechnungen',
             annualInvoiceLoop: 'Schleife über Jahresrechnungen',
             annualInvoiceTotalSubtotal: 'Rechnungstotal Subtotal (CHF)',
+            annualCrossYearWarning: "Hinweis zu ausgeschlossenen jahresübergreifenden Rechnungen und ihren Abrechnungsperioden",
             annualInvoiceTotalTotal: 'Rechnungstotal Total (CHF)',
             annualMonthlyChart: 'Monatliches Balkendiagramm (SVG)',
             annualSavingsLocalChf: 'Lokale Energiekosten (CHF)',
@@ -5195,6 +5196,10 @@ export const de = {
             },
             documentsTitle: 'Jahresdokumente',
             annualReport: {
+                crossYear_one: "Die Rechnungstotale schliessen eine jahresübergreifende Rechnung und zugehörige Gutschriften aus.",
+                crossYear_other: "Die Rechnungstotale schliessen {{count}} jahresübergreifende Rechnungen und zugehörige Gutschriften aus.",
+                reviewWorkbook: "Zum Belegabgleich in «Verrechnete Stromkosten» (XLSX).",
+                workbookPeriod: "Damit eine Rechnung im Excel-Total zählt, wählen Sie einen eigenen Zeitraum, der die ganze Rechnung abdeckt.",
                 title: 'Jahresbericht {{year}}',
                 downloadCsv: {
                     trend: 'Monatswerte als CSV herunterladen',

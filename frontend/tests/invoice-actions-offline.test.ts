@@ -177,7 +177,7 @@ it.each([0, 2])('shows %i approvals alongside blocked drafts only in the submitt
     expect(actions.approvedCount).toBe(0)
 })
 
-it('refreshes only the submitting period and community when approval finishes late', async () => {
+it('refreshes overlapping periods and annual reports only for the submitting community when approval finishes late', async () => {
     await mount()
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     const approval = Promise.withResolvers<Awaited<ReturnType<typeof approveAllInvoices>>>()
@@ -187,7 +187,8 @@ it('refreshes only the submitting period and community when approval finishes la
     await render('beta', june)
     await act(async () => { approval.resolve({ approved: 1, blocked: [] }) })
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
-    expect(keys).toContainEqual(['invoices', 'period-overview', 'alpha', may.period_start, may.period_end])
+    expect(keys).toContainEqual(['invoices', 'period-overview', 'alpha'])
+    expect(keys).toContainEqual(['invoices', 'annual-report', 'alpha'])
     expect(keys).toContainEqual(['invoices', 'readiness', 'alpha'])
     expect(keys).toContainEqual(['invoices', 'list', 'alpha'])
     expect(keys).not.toContainEqual(['invoices', 'list'])

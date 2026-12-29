@@ -742,8 +742,19 @@ cannot separate grid exports from local sales.
 
 With no tariff rows, any positive quantity of local energy sold, local energy
 consumed or grid exports still produces a summary with zero CHF. If all three
-are zero, the PDF shows the empty state. Quantities alone do not qualify a
-participant for inbox delivery.
+are zero, the PDF shows the empty state unless it lists excluded periods.
+Quantities alone do not qualify a participant for inbox delivery.
+
+`annual_invoices` separates whole invoices from those crossing either year
+boundary. Only whole invoices count. The annual statement also deducts their
+linked adjustment credits. The inbox statement filters both groups by delivery
+first. A crossing bill alone never qualifies a participant for inbox issuance.
+
+Both default PDFs list each distinct excluded period once in the configured
+short date format, even when no invoices count. The statement also mentions
+linked credits. Its template catalogue exposes `{{ cross_year_warning }}`,
+empty without exclusions. The preview shows a sample period. Existing
+templates and issued copies stay unchanged.
 
 The management view of **/reports** (`ReportsPage`) offers live reports
 to users with community read access. Participants use **/me/statement** to
@@ -759,7 +770,7 @@ need no export job.
 
 | Method | URL | Permission | Frontend usage |
 |---|---|---|---|
-| `GET` | `/invoices/invoices/annual-statement/` | ZEV read access | Requires `year`, `participant_id` and `zev_id`. This download, the whole-ZEV export and the tax overview count issued, uncancelled invoices (`billed_invoices`). Only the statement issued to the inbox uses `sent_only=True` (§6.1). |
+| `GET` | `/invoices/invoices/annual-statement/` | ZEV read access | Requires `year`, `participant_id` and `zev_id`. This download, the whole-ZEV export and the tax overview count issued, uncancelled invoices wholly within the year. Only the statement issued to the inbox uses `sent_only=True` (§6.1). |
 | `GET` | `/invoices/invoices/ancillary-costs/` | Community read access | `downloadAncillaryCosts(params, signal)` for a year or explicit date range |
 | `GET` | `/invoices/invoices/financial-summary/` | ZEV read access | The management card calls `downloadFinancialSummary` with `year` and `zev_id`. If `participant_id` is omitted, use the caller’s participation, then the year-end issuer’s. |
 
@@ -2128,7 +2139,7 @@ visibility, restored access, and strict selection with a second membership.
 | `test_batch_actions.py` | `TestInvoiceRetryEmailAction` | §7.3 latest failure, tied timestamps, invoice status and recipient restrictions |
 | `test_serializers.py` | `InvoiceDescriptionSerializationTests`, `InvoiceListPayloadTests` | §8.9 period suffix stripping and §9.1 list, detail and period payloads, including paired latest-attempt annotations, ties and nulls |
 | `test_allowed_actions.py` | `AllowedActionsMatrixTests`, `DestroyHonoursThePredicateTests`, `CorrectionEndpointTests`, `ListQueryCountTests`, `CreditAllowedActionsTests` | §4.5/§6.3: action eligibility by state and role, offers against the delete and correct endpoints, delete concurrency, list query growth, credit refund and credit note PDF |
-| `test_template_context.py` | `BuildSampleInvoiceContextTests`, `BuildSampleContractContextTests`, `BuildSampleAnnualStatementContextTests` | §5.7 preview: sample context required keys, invoice number/totals, `grouped_items` structure, formatted dates, recipient address-line preview parity, annual-statement monthly data and chart |
+| `test_template_context.py` | `BuildSampleInvoiceContextTests`, `BuildSampleContractContextTests`, `BuildSampleAnnualStatementContextTests` | §5.7 preview: sample context required keys, invoice number/totals, `grouped_items` structure, formatted dates, recipient address-line preview parity, annual-statement monthly data, chart and excluded period |
 | `test_field_catalog.py` | `PdfCatalogResolutionTests` (7), `EmailCatalogResolutionTests` (2), `CatalogPayloadShapeTests` (5) | §5.7/§7.4: sample-path resolution, default-template output coverage, unique/current catalog coverage, four shared production email contexts, payload shape, unknown keys, null SVG/translation examples, and representative preview/example parity |
 | `test_template_admin.py` | `TemplateAdminPermissionTests` (10), `EmailTemplateAdminTests` (4), `TemplateFieldCatalogEndpointTests` (5), plus PDF admin/preview/override/download coverage | §5.7/§7.4: declarative permissions and mutation audits; admin email reads, owner invoice-email read only, with `?language=` selecting the shipped default; participant/unauthenticated read denials (`403`/`401`, no audit event); participant mutation denials (`403`, recorded as `DENIED`); CRUD validation; `fields` on single-template GET responses, and reduced PATCH/DELETE responses |
 | `test_public_invoice_access.py` | `MagicLinkTemplateTests` | §7.4: language-specific shipped magic-link defaults, one global override for every language, and invalid-placeholder fallback |

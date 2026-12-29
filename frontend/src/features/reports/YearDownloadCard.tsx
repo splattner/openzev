@@ -5,6 +5,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faDownload } from '@fortawesome/free-solid-svg-icons'
 
 export type YearDownloadCardProps = {
+    id?: string
     titleKey: string
     descriptionKey: string
     busy: boolean
@@ -15,6 +16,7 @@ export type YearDownloadCardProps = {
 }
 
 export function YearDownloadCard({
+    id,
     titleKey,
     descriptionKey,
     busy,
@@ -26,7 +28,7 @@ export function YearDownloadCard({
     const { t } = useTranslation()
 
     return (
-        <section className="card">
+        <section className="card" id={id} tabIndex={id ? -1 : undefined}>
             <h3 className="mt-0">{t(titleKey)}</h3>
             <p className="muted mb-1">{t(descriptionKey)}</p>
             {children}

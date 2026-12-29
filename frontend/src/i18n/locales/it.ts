@@ -652,6 +652,7 @@ export const it = {
             annualInvoices: 'Fatture',
             annualInvoiceLoop: 'Ciclo sulle fatture dell\'anno',
             annualInvoiceTotalSubtotal: 'Subtotale fatture (CHF)',
+            annualCrossYearWarning: "Avviso sulle fatture escluse a cavallo di più anni e sui relativi periodi",
             annualInvoiceTotalTotal: 'Totale fatture (CHF)',
             annualMonthlyChart: 'Grafico mensile a barre (SVG)',
             annualSavingsLocalChf: 'Costo energia locale (CHF)',
@@ -5195,6 +5196,10 @@ export const it = {
             },
             documentsTitle: 'Documenti annuali',
             annualReport: {
+                crossYear_one: "I totali fatturati escludono una fattura a cavallo di più anni e le relative note di credito.",
+                crossYear_other: "I totali fatturati escludono {{count}} fatture a cavallo di più anni e le relative note di credito.",
+                reviewWorkbook: "Consulti il foglio «Riconciliazione» in «Elettricità fatturata» (XLSX).",
+                workbookPeriod: "Per includere una fattura nel totale del file Excel, scelga un periodo personalizzato che la copra per intero.",
                 title: 'Rapporto annuale {{year}}',
                 downloadCsv: {
                     trend: 'Scarica i dati mensili in CSV',

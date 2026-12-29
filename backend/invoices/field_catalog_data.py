@@ -388,6 +388,7 @@ _ANNUAL_STATEMENT_FIELDS = [
             {"variable": "{{ inv.subtotal_chf }}", "description_key": "admin.fields.subtotal", "sample_path": "invoices.0.subtotal_chf"},
             {"variable": "{{ inv.vat_chf }}", "description_key": "admin.fields.vatAmount", "sample_path": "invoices.0.vat_chf"},
             {"variable": "{{ inv.total_chf }}", "description_key": "admin.fields.total", "sample_path": "invoices.0.total_chf"},
+            {"variable": "{{ cross_year_warning }}", "description_key": "admin.fields.annualCrossYearWarning", "sample_path": "cross_year_warning"},
             {"variable": "{{ invoice_totals.subtotal_chf }}", "description_key": "admin.fields.annualInvoiceTotalSubtotal", "sample_path": "invoice_totals.subtotal_chf"},
             {"variable": "{{ invoice_totals.vat_chf }}", "description_key": "admin.fields.annualInvoiceTotalVat", "sample_path": "invoice_totals.vat_chf"},
             {"variable": "{{ invoice_totals.total_chf }}", "description_key": "admin.fields.annualInvoiceTotalTotal", "sample_path": "invoice_totals.total_chf"},

@@ -2821,6 +2821,8 @@ export interface AnnualReport {
     zev_id: string
     year: number
     has_data: boolean
+    /** Whole ZEV, including invoices with no metered energy in this year. */
+    excluded_cross_year_invoices: number
     /** A flagged meter had an eligible reading in the year. */
     has_behind_meter_generation: boolean
     totals: AnnualReportBalance

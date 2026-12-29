@@ -998,6 +998,13 @@ Sotto il rapporto trova la sezione **Documenti annuali**.
   riprendere il controllo dello stato dello ZIP. I link scadono dopo 24 ore. In caso di esportazione
   parziale, il file `omitted.txt` elenca i conteggi che non è stato possibile generare.
 
+Le fatture a cavallo di più anni e le relative note di credito sono escluse
+dai totali delle fatture di ogni anno. Le letture restano nel rispettivo anno
+civile. Per verificare una fattura, scarichi **Elettricità fatturata** per
+un periodo personalizzato che copra l’intera fattura. I nuovi PDF standard
+elencano i periodi esclusi. Le copie precedenti e i modelli personalizzati
+possono omettere questo avviso.
+
 In **Conteggio annuale** (`/me/statement`) trova le ultime versioni del conteggio annuale e
 della panoramica fiscale emessi a suo nome per l’anno scelto. Le versioni precedenti rimangono
 in **I miei documenti** con la dicitura **Sostituito**.

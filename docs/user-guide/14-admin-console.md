@@ -497,6 +497,10 @@ Admins can manage the HTML/CSS template used for invoice PDF generation in **Pla
   unchanged until **regenerated** — individual invoices can be regenerated, and
   administrators can regenerate PDFs for an entire billing period.
 
+In a custom annual statement, add `{{ cross_year_warning }}` above the invoice
+table to show which billing periods the totals exclude. The preview shows an
+example. The field is empty when all bills fall within the year.
+
 On narrow screens, PDF and email editors place the field reference below the
 editor. PDF previews are shorter to keep the reference within easier reach.
 

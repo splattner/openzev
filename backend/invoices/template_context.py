@@ -313,7 +313,7 @@ def build_sample_annual_statement_context() -> dict:
         "invoices": [
             {
                 "invoice_number": "INV-2025-001",
-                "period_start_formatted": "01.01.2025",
+                "period_start_formatted": "15.01.2025",
                 "period_end_formatted": "31.03.2025",
                 "status_display": "Paid",
                 "subtotal_chf": "450.00",
@@ -348,6 +348,7 @@ def build_sample_annual_statement_context() -> dict:
                 "total_chf": "529.69",
             },
         ],
+        "cross_year_warning": tr["cross_year_exclusion"].format(periods="15.12.2024 – 14.01.2025"),
         "invoice_totals": {
             "subtotal_chf": "1840.00",
             "vat_chf": "149.04",

@@ -3,7 +3,7 @@ Annual participant statement (Jahresabrechnung) PDF generation.
 
 Produces a year-end summary document for a participant showing:
 - Monthly consumption/production breakdown with local-pool allocation
-- All invoices issued in the year
+- Billed invoices wholly within the year and any omitted cross-year periods
 - Savings compared to grid tariff
 - Energy self-sufficiency ratio
 """
@@ -37,7 +37,8 @@ from .generated_chart_tokens import (
     _CHART_MUTED,
 )
 from .document_parties import issuer_context
-from .models import Credit, CreditKind, billed_invoices, sent_to_participant
+from .annual_invoices import annual_invoices, cross_year_warning
+from .models import Credit, CreditKind
 from .pdf import _format_date_value, _render_template
 from .pdf_stats import format_savings, local_savings
 
@@ -75,6 +76,7 @@ ANNUAL_TRANSLATIONS: dict[str, dict[str, str]] = {
         "vat_col": "MwSt.",
         "total_col": "Total",
         "no_invoices": "Keine Rechnungen für dieses Jahr.",
+        "cross_year_exclusion": "Die Rechnungstotale schliessen jahresübergreifende Rechnungen und zugehörige Gutschriften aus ({periods}).",
         "credit_note": "Gutschrift",
         "savings_title": "Ersparnisse durch lokale Solarenergie",
         "savings_local_label": "Lokale ZEV-Energie (tatsächlich verrechnet)",
@@ -114,6 +116,7 @@ ANNUAL_TRANSLATIONS: dict[str, dict[str, str]] = {
         "vat_col": "TVA",
         "total_col": "Total",
         "no_invoices": "Aucune facture pour cette année.",
+        "cross_year_exclusion": "Les totaux facturés excluent les factures à cheval sur plusieurs années et les avoirs associés ({periods}).",
         "credit_note": "Note de crédit",
         "savings_title": "Économies grâce à l'énergie solaire locale",
         "savings_local_label": "Énergie locale CEL (effectivement facturée)",
@@ -153,6 +156,7 @@ ANNUAL_TRANSLATIONS: dict[str, dict[str, str]] = {
         "vat_col": "IVA",
         "total_col": "Totale",
         "no_invoices": "Nessuna fattura per quest'anno.",
+        "cross_year_exclusion": "I totali fatturati escludono le fatture a cavallo di più anni e le relative note di credito ({periods}).",
         "credit_note": "Nota di credito",
         "savings_title": "Risparmi grazie all'energia solare locale",
         "savings_local_label": "Energia locale del RCP (effettivamente fatturata)",
@@ -192,6 +196,7 @@ ANNUAL_TRANSLATIONS: dict[str, dict[str, str]] = {
         "vat_col": "VAT",
         "total_col": "Total",
         "no_invoices": "No invoices for this year.",
+        "cross_year_exclusion": "Invoice totals exclude bills spanning calendar years and any linked credits ({periods}).",
         "credit_note": "Credit note",
         "savings_title": "Savings from Local Solar Energy",
         "savings_local_label": "Local ZEV energy (actually billed)",
@@ -564,15 +569,7 @@ def generate_annual_statement_pdf(
     )
     gross_energy_source = _apply_gross_self_sufficiency(participant, year, monthly_data, totals)
 
-    # Invoices for this year
-    year_start = date(year, 1, 1)
-    year_end = date(year, 12, 31)
-
-    year_invoices_qs = billed_invoices(zev, year_start, year_end, participant)
-    if sent_only:
-        year_invoices_qs = year_invoices_qs.filter(sent_to_participant())
-    year_invoices = list(year_invoices_qs.prefetch_related("items").order_by("period_start"))
-
+    year_invoices, crossing = annual_invoices(zev, year, participant, sent_only=sent_only)
     date_pattern = app_settings.date_format_short
     invoice_rows = []
     sum_subtotal = Decimal("0")
@@ -595,7 +592,7 @@ def generate_annual_statement_pdf(
     # Partial credits (#388) reduce what the year billed. A full reversal is
     # not listed: its invoice is cancelled and already left out above.
     credits = Credit.objects.filter(
-        kind=CreditKind.ADJUSTMENT, source_invoice__in=year_invoices_qs,
+        kind=CreditKind.ADJUSTMENT, source_invoice__in=year_invoices,
     ).select_related("source_invoice").order_by("created_at")
     for credit in credits:
         # Net of VAT and of the 5-Rappen rounding, like an invoice's subtotal.
@@ -637,6 +634,7 @@ def generate_annual_statement_pdf(
         "monthly_chart_svg": monthly_chart_svg,
         "invoices": invoice_rows,
         "invoice_totals": invoice_totals,
+        "cross_year_warning": cross_year_warning(crossing, tr["cross_year_exclusion"], date_pattern),
         "savings": savings,
         "formatted_dates": {
             "statement_date": _format_date_value(date.today(), date_pattern),

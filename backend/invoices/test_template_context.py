@@ -76,6 +76,9 @@ class BuildSampleAnnualStatementContextTests(SimpleTestCase):
             with self.subTest(key=key):
                 self.assertIn(key, self.ctx)
 
+    def test_preview_shows_the_excluded_period(self):
+        self.assertIn("15.12.2024 – 14.01.2025", self.ctx["cross_year_warning"])
+
     def test_monthly_data_has_12_entries(self):
         self.assertEqual(len(self.ctx["monthly_data"]), 12)
 

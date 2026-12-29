@@ -39,8 +39,7 @@ followed by **Annual documents** with the tax overview PDF, billed
 electricity costs workbook and annual-statement ZIP.
 
 Energy figures use the Energy balance dashboard's definitions, implemented
-through SQL aggregation; savings reuse the annual statement's calculation, so
-the report agrees with both.
+through SQL aggregation. Savings use the annual statement's calculation.
 
 ## 2. Scope
 
@@ -115,6 +114,7 @@ Validation order: year, then zev_id, then ZEV lookup and authorisation.
   "zev_id": "uuid",
   "year": 2025,
   "has_data": true,
+  "excluded_cross_year_invoices": 0,
   "has_behind_meter_generation": false,
   "totals": { /* Balance */ },
   "previous_totals": { /* Balance */ } | null,
@@ -176,10 +176,16 @@ timestamp, then summed, in both the dashboard and the annual report.
   eligible readings.
 - **`has_data`**: `YearEnergy.has_data` — at least one monthly bucket for the
   selected year.
-- **Savings**: invoices of the ZEV with `period_start >= Jan 1`,
-  `period_end <= Dec 31`, excluding `CANCELLED`, grouped by participant, each
-  group passed to `compute_savings` (the annual statement's function, same
-  invoice filter). That function returns `null` unless local and grid kWh and
+- **Invoice coverage**. `annual_invoices` selects the ZEV's issued,
+  uncancelled bills overlapping the year. Those with `period_start < Jan 1`
+  or `period_end > Dec 31` contribute only to `excluded_cross_year_invoices`,
+  an integer count for the entire ZEV. A bill crossing both boundaries
+  contributes one to this count. No invoice amount is split or moved.
+  Metered energy is unchanged.
+- **Savings**: wholly contained bills grouped by participant, each
+  group passed to `compute_savings`. The report and operator ZIP include
+  approved, unsent bills. The inbox statement uses only sent bills.
+  The function returns `null` unless local and grid kWh and
   the grid CHF are positive, there is a local purchase, and the average local
   rate is below the average grid rate. Producer credits do not count as
   purchases. Free or negatively priced local energy does. Otherwise it returns strings:
@@ -271,6 +277,11 @@ Both use the native `YearPicker` when a choice is available.
   `annualReport.noDataHint`, plus a link to `/metering/imports`
   (`annualReport.importAction`) when `canWriteSelectedCommunity`; the document
   cards below stay usable.
+- When `excluded_cross_year_invoices > 0`, show a warning `Notice` with the
+  count before the report or the no-data state. Link to the focusable
+  `#billed-electricity-costs` card. The workbook lists excluded bills on
+  Reconciliation. Explain that a custom period covering the full bill
+  includes it in workbook totals.
 - `AnnualReportKpis`: a `.kpi-row` of five `StatCard`s. The accent card is
   self-consumption rate, then self-sufficiency rate, production, consumption,
   and savings (`formatChf`, hint `hints.savings`). The two rate cards take
@@ -308,7 +319,9 @@ and `.participant-table tfoot td` (bold, top border).
 On a successful report with `has_data`, admins, managers and viewers see a
 download icon beside the chart title and each nonempty table title.
 Its accessible name and hover/focus tooltip identify the CSV and section.
-A failed refresh hides the icons until the report loads successfully.
+Only an idle, successful query offers downloads. A pending or failed refresh
+keeps cached figures visible. Single and bulk approvals cancel in-flight reads
+and invalidate annual reports for the submitted ZEV.
 
 The browser saves `annual-report-{year}-{section}-{zev_id}.csv` from the
 loaded report. Table exports follow the current sort order and omit totals.
@@ -388,6 +401,7 @@ export interface AnnualReport {
     zev_id: string
     year: number
     has_data: boolean
+    excluded_cross_year_invoices: number
     /** A flagged meter had an eligible reading in the year. */
     has_behind_meter_generation: boolean
     totals: AnnualReportBalance
@@ -428,7 +442,7 @@ Behind-the-meter generation reuses the shared top-level namespace
 |---|---|---|
 | Response time on a full year | Medium | SQL aggregation, no cache; see [ADR 0043](../adr/0043-annual-report-sql-aggregation.md) |
 | SQL aggregation drifts from the dashboard's per-reading rules | High | `metering.analytics.owner_dashboard_summary` stays the reference for the dashboard; `test_annual_report_aggregation.py` builds randomized fixtures (reassignments, community meters, membership changes, gaps, flags, DST, two years) and asserts every monthly and participant field agrees |
-| Savings disagree with the statements | Medium | Same function (`compute_savings`) and invoice filter as the annual statement; test asserts equality |
+| Savings disagree with the statements | Medium | Same `compute_savings` for the same bills. Test the inbox sent-only filter separately |
 | Rates disagree with Energy balance | Low | Same per-timestamp netting and split formulas; differential test compares totals, months and participant rows |
 | Old `/billing/statements` bookmarks | Low | Alias redirect to `/reports`; route-guard matrix covers it |
 | Year with no data looks broken | Low | `has_data` → explicit notice; documents stay available |
@@ -437,7 +451,7 @@ Behind-the-meter generation reuses the shared top-level namespace
 
 ### Backend — `backend/invoices/test_annual_report.py`
 
-**`AnnualReportContentTests`** (23 tests including the producer uplift cases below):
+**`AnnualReportContentTests`** (25 tests including the producer uplift cases below):
 
 | Test | Asserts |
 |---|---|
@@ -454,7 +468,9 @@ Behind-the-meter generation reuses the shared top-level namespace
 | `test_totals_are_unchanged_by_the_flag` | `totals` identical with the flag toggled on an otherwise-unchanged reading set |
 | `test_participants_are_sorted_by_name` | name order |
 | `test_equal_names_are_sorted_by_participant_id` | an energy row and an invoice-only row with equal names use participant ID as the tie-breaker |
-| `test_savings_match_the_annual_statement` | `savings == compute_savings([invoice])`, `saved_chf`, total |
+| `test_savings_match_the_statement_for_the_same_invoices` | `savings == compute_savings([invoice])`, `saved_chf`, total |
+| `test_inbox_statement_savings_exclude_unsent_bills` | mixed sent and approved invoices |
+| `test_cross_year_bills_are_disclosed_in_both_years_without_allocating_money` | exclusions by year, scope and status, no savings or uplift from crossing bills |
 | `test_cancelled_invoices_and_other_years_do_not_count` | no savings, total `null` |
 | `test_invoiced_participant_without_readings_keeps_a_row` | row present with savings |
 | `test_year_without_readings_reports_no_data` | `has_data` false, null rates, no participants, 12 months |
@@ -511,7 +527,7 @@ selected-producer exports, mixed personal/community energy and separate ZEV pool
 ### Acceptance criteria
 
 - [x] Owners/admins see key figures, the monthly trend with the previous year, and the savings table for the selected ZEV and year on `/reports`.
-- [x] Participant savings equal the annual statement's.
+- [x] Participant savings agree for the same set of invoices.
 - [x] Rates match the Energy balance definitions.
 - [x] The annual-statement ZIP is on `/reports`; `/billing/statements` redirects there; Billing has two tabs.
 - [x] Participants cannot call the endpoint; owners cannot read other owners' ZEVs.
@@ -583,9 +599,8 @@ invoice PDF or any invoice screen.
 ```
 
 `compute_producer_uplift(invoices)` in `invoices/annual_report.py` sums the
-participant's billed invoices of the year — issued and not cancelled,
-`invoices.models.billed_invoices` (#388) — the selection `compute_savings` uses,
-shared as `_invoices_by_participant`, and the same one as the annual statement. It returns `null` when there are
+participant's whole invoices from `annual_invoices`, the same selection
+used for report savings. It returns `null` when there are
 no invoices, when **any** invoice's `local_sale_feed_in_chf` is `null` (summing
 only the known ones would compare different periods), or when the summed sold
 kWh is `<= 0`. `*_rp` are centimes per kWh. `uplift_total_chf` is the sum of

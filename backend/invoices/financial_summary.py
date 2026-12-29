@@ -7,7 +7,8 @@ from decimal import Decimal
 from accounts.models import AppSettings
 from .pdf_render import render_pdf
 
-from .models import Invoice, InvoiceItem, billed_invoices
+from .annual_invoices import annual_invoices, cross_year_warning
+from .models import Invoice, InvoiceItem
 from .pdf import _format_date_value, _render_template
 
 FINANCIAL_SUMMARY_TEMPLATE = "invoices/financial_summary_pdf.html"
@@ -40,6 +41,7 @@ FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
         "tariff_name": "Tarif",
         "tariff_price": "Ø Preis/kWh",
         "no_data": "Keine Rechnungsdaten für dieses Jahr.",
+        "cross_year_exclusion": "Die Rechnungstotale schliessen jahresübergreifende Rechnungen aus ({periods}).",
         "months": ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"],
     },
     "fr": {
@@ -68,6 +70,7 @@ FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
         "tariff_name": "Tarif",
         "tariff_price": "Prix moyen/kWh",
         "no_data": "Aucune donnée de facture pour cette année.",
+        "cross_year_exclusion": "Les totaux facturés excluent les factures à cheval sur plusieurs années ({periods}).",
         "months": ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"],
     },
     "it": {
@@ -96,6 +99,7 @@ FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
         "tariff_name": "Tariffa",
         "tariff_price": "Prezzo medio/kWh",
         "no_data": "Nessuna fattura per quest’anno.",
+        "cross_year_exclusion": "I totali fatturati escludono le fatture a cavallo di più anni ({periods}).",
         "months": ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"],
     },
     "en": {
@@ -124,6 +128,7 @@ FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
         "tariff_name": "Tariff",
         "tariff_price": "Avg. price/kWh",
         "no_data": "No invoice data for this year.",
+        "cross_year_exclusion": "Invoice totals exclude bills spanning calendar years ({periods}).",
         "months": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
     },
 }
@@ -151,13 +156,7 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
     tr = FINANCIAL_SUMMARY_TRANSLATIONS.get(lang, FINANCIAL_SUMMARY_TRANSLATIONS["de"])
     app_settings = AppSettings.load()
 
-    year_start = date(year, 1, 1)
-    year_end = date(year, 12, 31)
-    all_invoices = list(
-        billed_invoices(zev, year_start, year_end, participant)
-        .prefetch_related("items")
-        .order_by("period_start")
-    )
+    all_invoices, crossing = annual_invoices(zev, year, participant)
 
     # ── deduplicate overlapping periods ─────────────────────────────
     # Keep the most recently created invoice for any overlapping window.
@@ -297,6 +296,7 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
         "year": year,
         "zev": zev,
         "producer_name": participant.full_name,
+        "cross_year_warning": cross_year_warning(crossing, tr["cross_year_exclusion"], app_settings.date_format_short),
         "formatted_dates": {
             "generated_on": _format_date_value(date.today(), app_settings.date_format_short),
         },

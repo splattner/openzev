@@ -661,6 +661,7 @@ export const en = {
             annualInvoices: 'Invoices',
             annualInvoiceLoop: 'Loop over year invoices',
             annualInvoiceTotalSubtotal: 'Invoice totals subtotal (CHF)',
+            annualCrossYearWarning: "Warning about excluded cross-year invoices and their billing periods",
             annualInvoiceTotalTotal: 'Invoice totals total (CHF)',
             annualMonthlyChart: 'Monthly bar chart (SVG)',
             annualSavingsLocalChf: 'Local energy cost (CHF)',
@@ -5206,6 +5207,10 @@ export const en = {
             },
             documentsTitle: 'Annual documents',
             annualReport: {
+                crossYear_one: "Invoice totals exclude one cross-year invoice and its credits.",
+                crossYear_other: "Invoice totals exclude {{count}} cross-year invoices and their credits.",
+                reviewWorkbook: "See Reconciliation in Billed electricity costs (XLSX).",
+                workbookPeriod: "To include a bill in the workbook total, choose a custom period covering the entire bill.",
                 title: 'Annual report {{year}}',
                 downloadCsv: {
                     trend: 'Download monthly energy as CSV',

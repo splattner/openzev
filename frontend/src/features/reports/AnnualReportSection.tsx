@@ -55,20 +55,7 @@ export function AnnualReportSection({ zevId, year }: AnnualReportSectionProps) {
     }
 
     const report = reportQuery.data
-    if (!report.has_data) {
-        return (
-            <EmptyState
-                titleKey="pages.reports.annualReport.noData"
-                titleOptions={{ year }}
-                descriptionKey="pages.reports.annualReport.noDataHint"
-                actions={canWriteSelectedCommunity ? [
-                    { labelKey: 'pages.reports.annualReport.importAction', variant: 'primary', to: '/metering/imports' },
-                ] : undefined}
-            />
-        )
-    }
-
-    const cardProps = { report, canDownload: reportQuery.isSuccess }
+    const cardProps = { report, canDownload: reportQuery.isSuccess && reportQuery.fetchStatus === 'idle' }
     return (
         <>
             {reportQuery.isError && (
@@ -76,10 +63,30 @@ export function AnnualReportSection({ zevId, year }: AnnualReportSectionProps) {
                     {t('common.refreshError')}
                 </Notice>
             )}
-            <AnnualReportKpis report={report} />
-            <AnnualTrendCard {...cardProps} />
-            <ParticipantSavingsCard {...cardProps} canImport={canWriteSelectedCommunity} />
-            <ProducerUpliftCard {...cardProps} />
+            {report.excluded_cross_year_invoices > 0 && (
+                <Notice tone="warning">
+                    {t('pages.reports.annualReport.crossYear', { count: report.excluded_cross_year_invoices })}{' '}
+                    <a href="#billed-electricity-costs">{t('pages.reports.annualReport.reviewWorkbook')}</a>{' '}
+                    {t('pages.reports.annualReport.workbookPeriod')}
+                </Notice>
+            )}
+            {report.has_data ? (
+                <>
+                    <AnnualReportKpis report={report} />
+                    <AnnualTrendCard {...cardProps} />
+                    <ParticipantSavingsCard {...cardProps} canImport={canWriteSelectedCommunity} />
+                    <ProducerUpliftCard {...cardProps} />
+                </>
+            ) : (
+                <EmptyState
+                    titleKey="pages.reports.annualReport.noData"
+                    titleOptions={{ year }}
+                    descriptionKey="pages.reports.annualReport.noDataHint"
+                    actions={canWriteSelectedCommunity ? [
+                        { labelKey: 'pages.reports.annualReport.importAction', variant: 'primary', to: '/metering/imports' },
+                    ] : undefined}
+                />
+            )}
         </>
     )
 }
