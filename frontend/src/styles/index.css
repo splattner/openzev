@@ -69,6 +69,7 @@
 @import '../features/tariffs/TariffCategorySections.css' layer(pages);
 @import '../features/tariffs/VseTariffImportModal.css' layer(pages);
 @import '../features/tariffs/TariffOverview.css' layer(pages);
+@import '../features/tariffs/ElcomComparison.css' layer(pages);
 @import '../features/tariffs/TariffDetailPane.css' layer(pages);
 @import './pages/invoice-rows.css' layer(pages);
 @import './pages/billing-rows.css' layer(pages);

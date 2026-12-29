@@ -5,6 +5,7 @@ import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../compon
 import { FilterSummary } from '../components/ListFilterFeedback'
 import { ParticipantCardsSection } from '../features/participants/ParticipantCardsSection'
 import { ParticipantDataExportModal } from '../features/participants/ParticipantDataExportModal'
+import { ContractPreview, hasElcomSite } from '../features/tariffs/ElcomComparison'
 import { participantIssues } from '../features/participants/participantIssues'
 import type { ParticipantValidityState } from '../features/participants/types'
 import {
@@ -107,6 +108,7 @@ export function ParticipantsPage() {
     const [importScope, setImportScope] = useState<typeof scope | null>(null)
     const canImport = canWriteSelectedCommunity && selectedZev?.id === selectedZevId && !selectedZev?.disabled_at
     const openImport = canImport ? () => setImportScope(scope) : undefined
+    const [preview, setPreview] = useState<{ id: string, scope: typeof scope } | null>(null)
     const [exportId, setExportId] = useState<string | null>(null)
     const [searchTerm, setSearchTerm] = useState('')
     const searchRef = useRef<HTMLInputElement>(null)
@@ -399,6 +401,9 @@ export function ParticipantsPage() {
     }, [editingId, editingParticipant])
     // A refresh can reveal an archive while a ZIP is open. Unmounting aborts the download.
     const exportParticipant = participants.find((participant) => participant.id === exportId && !participant.anonymized_at)
+    const contract = preview?.scope === scope && scope.canWrite && participants.find(
+        p => p.id === preview.id && p.zev === selectedZevId && !p.anonymized_at,
+    )
     const todayIso = todayBusinessIso()
     const repeatedPartyIds = repeatedParties(participants.map(participant => participant.party))
     const participantCards = [...participants]
@@ -463,7 +468,7 @@ export function ParticipantsPage() {
     }
 
     function downloadContract(participant: Participant) {
-        const canIssue = canWriteSelectedCommunity && !participant.anonymized_at
+        const canIssue = scope.canWrite && !participant.anonymized_at
         const download = canIssue ? downloadParticipantContractPdf : downloadIssuedParticipantContractPdf
         void download(
             participant.id,
@@ -638,7 +643,14 @@ export function ParticipantsPage() {
                     ? () => showView('ended')
                     : undefined}
                 onStartEdit={startEdit}
-                onDownloadContract={downloadContract}
+                onDownloadContract={(participant) => {
+                    if (!isCurrent(scope) || !isCurrentSession() || participant.zev !== selectedZevId) return
+                    if (scope.canWrite && !participant.anonymized_at && hasElcomSite(selectedZev)) {
+                        setPreview({ id: participant.id, scope })
+                    } else {
+                        downloadContract(participant)
+                    }
+                }}
                 onExportData={(participant) => {
                     if (isCurrent(scope) && isCurrentSession()) {
                         setExportId(participant.id)
@@ -661,6 +673,17 @@ export function ParticipantsPage() {
                 focusParticipantId={highlightedId}
                 readOnly={!canWriteSelectedCommunity || isPostWriteError}
             />
+
+            {contract && (
+                <ContractPreview
+                    zevId={contract.zev}
+                    title={t('elcom.contract', { name: formatParticipantNameWithTitle(contract) })}
+                    onClose={() => setPreview(null)}
+                    onDownload={() => {
+                        if (isCurrent(scope) && isCurrentSession()) downloadContract(contract)
+                    }}
+                />
+            )}
 
             {exportParticipant && user && canWriteSelectedCommunity && exportParticipant.zev === selectedZevId && (
                 <ParticipantDataExportModal

@@ -1,5 +1,7 @@
 import type * as OpenApi from './generated/openapi/types.gen'
 
+export type ElcomAdvisory = OpenApi.ElcomAdvisory
+
 /** Platform role: an administrator, or not. Access to a community comes from `memberships` (#761). */
 export type UserRole = 'admin' | 'user'
 
@@ -318,7 +320,7 @@ export interface Zev {
     /** Today's issuer of the ZEV's documents (#761), or null when none is set. */
     issuer?: { party: string; display_name: string } | null
     zev_type: 'zev' | 'vzev'
-    /** Postal code of the grid connection — used only to suggest a grid operator, not an address. */
+    /** Site postcode for operator suggestions and offline ElCom comparisons. */
     postal_code?: string
     grid_operator: string
     grid_operator_elcom_id?: number | null

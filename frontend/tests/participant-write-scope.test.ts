@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
     zevId: 'A', userId: 1, session: 0, relation: 'manager', write: vi.fn(), remove: vi.fn(), anonymize: vi.fn(), onboardingWrite: vi.fn(), toast: vi.fn(),
     fetchParticipants: vi.fn(), mapTiles: vi.fn().mockResolvedValue(null),
     fetchExport: vi.fn(), download: vi.fn(), saveBlob: vi.fn(),
-    issueContract: vi.fn(),
+    issueContract: vi.fn(), advisory: vi.fn(), hasSite: false,
     form: null as ComponentProps<typeof ParticipantFormModal> | null,
     cards: null as ComponentProps<typeof ParticipantCardsSection> | null,
     toolbar: null as ComponentProps<typeof ParticipantToolbar> | null,
@@ -26,18 +26,24 @@ vi.mock('../src/lib/auth', () => ({ useAuth: () => {
     return { user: { id: state.userId, role: 'user' }, isCurrentSession: () => session === state.session }
 } }))
 vi.mock('../src/lib/managedZev', () => {
-    const useManagedZev = () => ({ selectedZevId: state.zevId, selectedZev: { id: state.zevId, name: state.zevId }, relation: state.relation, isLoading: false })
+    const useManagedZev = () => ({
+        selectedZevId: state.zevId, relation: state.relation, isLoading: false,
+        selectedZev: { id: state.zevId, name: state.zevId, ...(state.hasSite && { grid_operator_elcom_id: 625, postal_code: '3110' }) },
+    })
     return { useManagedZev, useOptionalManagedZev: useManagedZev }
 })
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: state.toast }) }))
 vi.mock('react-i18next', async importOriginal => ({
-    ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }),
+    ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key, i18n: { resolvedLanguage: 'en' } }),
 }))
 vi.mock('../src/lib/appSettings', () => ({
     toDayJsDateFormat: () => 'YYYY-MM-DD',
     useAppSettings: () => ({ settings: {} }), formatShortDate: (date: string) => date, formatDateTime: (date: string) => date,
 }))
 vi.mock('../src/lib/api/exports', () => ({ fetchParticipantDataExport: state.fetchExport, downloadExportJob: state.download }))
+vi.mock('../src/lib/api/tariffs', async importOriginal => ({
+    ...await importOriginal(), fetchElcomAdvisory: state.advisory,
+}))
 vi.mock('../src/lib/downloadBlob', () => ({ downloadBlob: state.saveBlob }))
 vi.mock('../src/lib/api/zev', async importOriginal => ({
     ...await importOriginal(), createParticipant: state.write, updateParticipant: state.write, deleteParticipant: state.remove, anonymizeParticipant: state.anonymize,
@@ -98,6 +104,7 @@ beforeEach(async () => {
     state.zevId = 'A'
     state.userId = 1
     state.session = 0
+    state.hasSite = false
     state.relation = 'manager'
     state.fetchParticipants.mockImplementation(async (zev: string) => participants.filter(row => row.zev === zev))
     container = document.createElement('div')
@@ -225,6 +232,24 @@ it('suspends a mounted map during refresh and respects a new provider or disable
     await act(async () => { await client.invalidateQueries({ queryKey: key }) })
     await waitForCondition(() => !host(), 'disabled map')
     expect(client.getQueryData(key)).toBeNull()
+})
+
+it('discards the contract preview across a community switch even if the comparison is still pending', async () => {
+    state.hasSite = true
+    const pending = Promise.withResolvers<unknown>()
+    state.advisory.mockReturnValueOnce(pending.promise)
+    await render()
+    await act(async () => state.cards!.onDownloadContract(participants[0]))
+    expect(state.advisory).toHaveBeenCalledWith('A', expect.any(String))
+    expect(document.querySelector('.elcom-comparison')).not.toBeNull()
+    state.zevId = 'B'
+    await render()
+    expect(document.querySelector('.elcom-comparison')).toBeNull()
+    state.zevId = 'A'
+    await render()
+    await act(async () => pending.resolve({ status: 'unavailable', profiles: [] }))
+    expect(document.querySelector('.elcom-comparison')).toBeNull()
+    expect(state.issueContract).not.toHaveBeenCalled()
 })
 
 it('refreshes only the issued contract’s participation when its first history read is still pending', async () => {

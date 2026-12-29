@@ -8,6 +8,7 @@ import { FormModal } from '../../components/FormModal'
 import { FormModalFooter } from '../../components/FormModalFooter'
 import { formatApiError } from '../../lib/api/errors'
 import { useBusinessDate } from '../../lib/useBusinessDate'
+import { ElcomComparison } from './ElcomComparison'
 import { OverviewNoteField } from './OverviewNoteField'
 import { saveOverviewNote } from './overviewNote'
 
@@ -56,8 +57,9 @@ function OverviewDateForm({ onClose, zevId, savedNote, readOnly, onSubmit }: Omi
         <form className="inline-form grid" onSubmit={submit} noValidate>
             <label className="grid-span-full">
                 <span>{t('pages.tariffs.overviewPdf.dialog.asOf')}</span>
-                <CivilDateInput value={asOf} onChange={(iso) => setAsOf(iso ?? today)} clearable={false} />
+                <CivilDateInput value={asOf} onChange={(iso) => setAsOf(iso ?? today)} clearable={false} disabled={mutation.isPending} />
             </label>
+            <ElcomComparison zevId={zevId} previewDate={asOf} />
             {(!readOnly || savedNote) && (
                 <OverviewNoteField value={note} onChange={setNote} disabled={readOnly || mutation.isPending} />
             )}

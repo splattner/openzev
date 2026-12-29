@@ -12,6 +12,7 @@ import { TariffForm } from '../features/tariffs/TariffForm'
 import { VseTariffImportModal } from '../features/tariffs/VseTariffImportModal'
 import { TariffPeriodForm } from '../features/tariffs/TariffPeriodForm'
 import { TariffActions } from '../features/tariffs/TariffActions'
+import { ElcomComparison } from '../features/tariffs/ElcomComparison'
 import { OverviewDateDialog } from '../features/tariffs/OverviewDateDialog'
 import { TariffVersionForm } from '../features/tariffs/TariffVersionForm'
 import { useTariffVersions } from '../features/tariffs/useTariffVersions'
@@ -82,7 +83,7 @@ export function TariffsPage() {
     const { isZevScope, canWriteSelectedCommunity, shellRole } = useCommunityAccess()
     const isManagedScope = isZevScope
     const [showImportModal, setShowImportModal] = useState(false)
-    const [showOverviewDate, setShowOverviewDate] = useState(false)
+    const [overviewScope, setOverviewScope] = useState<string | null>(null)
     const [searchParams, setSearchParams] = useSearchParams()
     const location = useLocation()
     const navigate = useNavigate()
@@ -317,6 +318,7 @@ export function TariffsPage() {
         cancelConfirmation()
         const previous = lastScopeKey.current
         lastScopeKey.current = scopeKey
+        setOverviewScope(null)
         if (previous === scopeKey || previous.startsWith('|')) return
         returnFocusTo.current = null
         returnFocusAction.current = null
@@ -426,7 +428,7 @@ export function TariffsPage() {
                     onOpenImportModal={!readOnly ? () => setShowImportModal(true) : undefined}
                     readOnly={readOnly}
                     onDownloadOverview={(scope) => scope === 'valid'
-                        ? setShowOverviewDate(true)
+                        ? setOverviewScope(scopeKey)
                         : overviewMutation.mutate(tariffOverviewParams(selectedZevId, scope))}
                     overviewBusy={overviewMutation.isPending}
                 />
@@ -513,6 +515,7 @@ export function TariffsPage() {
                 <PageState isLoading={seriesQuery.isLoading} isError={seriesQuery.isLoadingError} skeleton="table" {...retry}>
                     {!showImportModal && refreshWarning}
                     {actions}
+                    {selectedZevId && !seriesQuery.accessDenied && <ElcomComparison zevId={selectedZevId} />}
                     {selectedZevId && (
                         <VseTariffImportModal
                             key={scopeKey}
@@ -526,8 +529,8 @@ export function TariffsPage() {
                     {selectedZevId && (
                         <OverviewDateDialog
                             key={`overview-${scopeKey}`}
-                            isOpen={showOverviewDate}
-                            onClose={() => setShowOverviewDate(false)}
+                            isOpen={overviewScope === scopeKey}
+                            onClose={() => setOverviewScope(null)}
                             zevId={selectedZevId}
                             savedNote={selectedZev?.tariff_overview_note ?? ''}
                             readOnly={readOnly}

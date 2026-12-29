@@ -1,4 +1,5 @@
 import type {
+  ElcomAdvisory,
   DynamicPriceHistory,
   DynamicSourceFetchResult,
   DynamicSourceDiscovery,
@@ -22,6 +23,13 @@ import type {
 } from '../../types/api'
 import { api } from './client'
 import { fetchAllPages } from './pagination'
+
+export async function fetchElcomAdvisory(zevId: string, asOf: string): Promise<ElcomAdvisory> {
+  const { data } = await api.get<ElcomAdvisory>('/tariffs/elcom-advisory/', {
+    params: { zev_id: zevId, as_of: asOf },
+  })
+  return data
+}
 
 /**
  * Tariffs grouped into series (same name = versions of one tariff), each with

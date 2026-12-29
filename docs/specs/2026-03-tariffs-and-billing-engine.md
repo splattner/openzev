@@ -1554,6 +1554,12 @@ The **Tariffs** screen has **Tariff components** (`/tariffs`) and read-only
 its editor and unsaved-draft guard. Navigation, URL preservation and focus
 behavior are specified in `2026-11-tariff-progression.md` §8.1.
 
+With a listed operator and connection postcode, `ElcomComparison` on the
+components tab reads `GET /api/v1/tariffs/elcom-advisory/?zev_id=…&as_of=…`.
+The [ElCom advisory](2026-12-elcom-advisory.md) uses the per-slot price
+resolver for the local total and direct grid base. Only stable annual inputs
+qualify for ratios. Neither billing nor the VSE preview reads this advisory.
+
 The components tab is an overview beside an in-flow detail pane
 (SPEC-2026-10-tariff-split-view; it replaced the Valid / Upcoming / All tabs and
 the overlay detail drawer). The overview lists a series once, under **Current**

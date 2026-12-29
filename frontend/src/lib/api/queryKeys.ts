@@ -51,6 +51,7 @@ export const queryKeys = {
     partyRoles: (zevId: string, includeEnded = false) => [...queryKeys.zev.partyRolesForZev(zevId), includeEnded] as const,
   },
   tariffs: {
+    advisory: (zevId: string) => ['tariffs', 'elcom', zevId] as const,
     series: (zevId?: string) => ['tariffs', 'series', zevId ?? 'all'] as const,
     progression: (zevId: string, energyType: string, from?: string, to?: string) =>
       ['tariffs', 'progression', zevId, energyType, from ?? '', to ?? ''] as const,

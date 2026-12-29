@@ -20,6 +20,7 @@ for app in (*CONTRACT_APPS, "tariffs.urls"):
 # Only these tariff operations have checked request and response schemas so far.
 tariffs = mounted_apps["tariffs.urls"]
 TARIFF_ROUTES = {
+    "elcom-advisory",
     "tariff-list", "tariff-detail", "tariff-list-series", "tariff-period-list", "tariff-period-detail",
     "vse-tariff-import-preview", "vse-tariff-import-apply",
 }

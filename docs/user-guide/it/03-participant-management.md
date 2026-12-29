@@ -238,6 +238,11 @@ openZEV usa i dati del partecipante, le tariffe e le impostazioni del RCP, compr
 contrattuali nella scheda **Documenti ed e-mail**. Se il contenuto cambia, al prossimo download
 viene emessa una nuova versione numerata. Altrimenti riceve il PDF esistente.
 
+Se ha scelto un gestore dall’elenco e inserito il codice postale
+dell’allacciamento, **PDF contratto** apre prima il [confronto ElCom](07-tariff-configuration.md#confrontare-un-prezzo-con-elcom).
+Chiudere l’anteprima non crea una nuova versione. Un contratto già emesso
+può mantenere i prezzi originali anche dopo un cambio di tariffa.
+
 Per chi ha accesso in lettura e per le partecipazioni archiviate, **PDF contratto** scarica
 l’ultima versione emessa. Per recuperare una versione specifica, espanda la riga e consulti
 [Contratti emessi](#verifica-delle-assegnazioni-e-dei-contratti-emessi).

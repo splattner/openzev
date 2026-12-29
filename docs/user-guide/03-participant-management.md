@@ -236,6 +236,11 @@ the contract notes on the **Documents & emails** tab. If the content has
 changed, the next download issues a new numbered version. Otherwise it
 returns the existing PDF.
 
+With a listed grid operator and site postcode, **Contract PDF** first opens
+the [ElCom comparison](07-tariff-configuration.md#compare-a-price-with-elcom).
+Closing the preview creates no new version. A previously issued contract
+can keep its original rates even if another tariff has since taken effect.
+
 For viewers and archived memberships, **Contract PDF** downloads the latest
 issued version. To retrieve a particular version, expand the row and look under
 [Issued contracts](#check-assignments-and-issued-contracts).

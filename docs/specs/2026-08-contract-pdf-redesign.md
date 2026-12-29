@@ -84,6 +84,13 @@ FADP) before release.
 | Participant only | Read the latest issued PDF of their own participation within read scope. Delivered copies follow the inbox rules. |
 | `guest` | None |
 
+For a listed operator and connection postcode, `ParticipantsPage` opens an
+[ElCom comparison](2026-12-elcom-advisory.md) before the issue POST. Only
+the download action in that dialog can issue. Closing it records nothing.
+The comparison covers today. An unchanged re-download keeps the original
+snapshot and issue date. Direct snapshot reads skip the comparison. No
+comparison data enters the contract context or version hash.
+
 Endpoint: `/api/v1/zev/participants/{pk}/contract-pdf/` — DRF action
 `ParticipantViewSet.contract_pdf` (`zev/views.py`), `IsAuthenticated` plus a
 manual check (`_contract_pdf_access_denied`): a GET is allowed for whoever can

@@ -9,6 +9,12 @@ import { markListForRefresh } from '../../lib/useManagementList'
 export function invalidateTariffQueries(queryClient: QueryClient, selectedZevId?: string): Promise<void> {
     const zevId = selectedZevId || undefined
     markListForRefresh(queryClient, queryKeys.tariffs.series(zevId))
+    if (zevId) {
+        // Let even an already resolving first read settle before invalidating.
+        // Neither step holds the save form open for the optional comparison.
+        const queryKey = queryKeys.tariffs.advisory(zevId)
+        void queryClient.cancelQueries({ queryKey }).then(() => queryClient.invalidateQueries({ queryKey }))
+    }
     return Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.tariffs.series(zevId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.tariffs.dynamicSources() }),

@@ -792,7 +792,8 @@ python -m pytest -q
   `metering-point-csv.test.ts`, `api-zev.test.ts` and `screenshots/metering-points.spec.ts`.
 - `frontend/tests/participant-history.test.ts` covers disclosure, meter links,
   exact downloads, retry and access loss. `participant-write-scope.test.ts`
-  covers issuance during a pending read and onboarding. The browser check in
+  covers issuance during a pending read, discarding an [ElCom contract
+  preview](2026-12-elcom-advisory.md) on community switch and onboarding. The browser check in
   `frontend/screenshots/layout-overflow.spec.ts` covers keyboard focus and long labels.
 - Form validation and error rendering for metering-point create/edit
 - Secondary meter ID editing in the existing form (`MeteringPointFormModal`):

@@ -1,0 +1,78 @@
+.elcom-comparison,
+.elcom-details {
+  display: grid;
+  min-width: 0;
+  gap: 0.625rem;
+  font-size: var(--font-size-14);
+  overflow-wrap: anywhere;
+}
+
+.elcom-comparison {
+  container-type: inline-size;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.elcom-comparison p,
+.elcom-prices {
+  margin: 0;
+}
+
+.elcom-controls {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.elcom-controls label {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+  flex: 1 1 10rem;
+}
+
+.elcom-controls label:last-child {
+  flex-basis: 23rem;
+}
+
+.elcom-controls select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.elcom-prices > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.elcom-prices dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@container (min-width: 56rem) {
+  .elcom-controls small {
+    display: none;
+  }
+
+  .elcom-prices {
+    columns: 2;
+    column-gap: 2rem;
+  }
+
+  .elcom-prices > div {
+    break-inside: avoid;
+  }
+
+  .elcom-prices .elcom-grid-base {
+    break-before: column;
+  }
+}

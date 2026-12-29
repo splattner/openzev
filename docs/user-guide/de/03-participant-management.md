@@ -234,6 +234,11 @@ Tarifen und ZEV-Einstellungen (einschliesslich der Vertragshinweise im Tab **Dok
 aus und lädt ihn herunter. Haben sich Inhalte geändert, erstellt der nächste Download eine neue
 nummerierte Version; sonst wird das bestehende PDF geliefert.
 
+Bei einem Netzbetreiber aus der Liste und erfasster Anschluss-PLZ öffnet
+**Vertrags-PDF** zuerst den [ElCom-Vergleich](07-tariff-configuration.md#preis-mit-elcom-vergleichen).
+Beim Schliessen entsteht keine neue Version. Ein ausgestellter Vertrag
+kann auch nach einem Tarifwechsel die ursprünglichen Preise behalten.
+
 Für Einsicht-Rollen und archivierte Mitgliedschaften lädt **Vertrags-PDF** die zuletzt ausgestellte
 Version herunter. Eine bestimmte Version finden Sie nach dem Aufklappen der Zeile unter
 [Ausgestellte Verträge](#zuweisungen-und-ausgestellte-verträge-prüfen).
