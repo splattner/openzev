@@ -26,6 +26,7 @@ type AnnualStatementsExportCardProps = {
     zevId: string
     year: number
     enabled: boolean
+    onPrepare?: (year: number) => void
     onBusyChange?: (busy: boolean) => void
 }
 
@@ -33,6 +34,7 @@ export function AnnualStatementsExportCard({
     zevId,
     year,
     enabled,
+    onPrepare,
     onBusyChange,
 }: AnnualStatementsExportCardProps) {
     const { t } = useTranslation()
@@ -71,6 +73,8 @@ export function AnnualStatementsExportCard({
             return jobs.find((candidate) => candidate.params?.year === year) ?? null
         },
         enabled: enabled && !!zevId,
+        // Polling owns the live status. On remount, restore from the server.
+        gcTime: 0,
         staleTime: Infinity,
     })
 
@@ -78,8 +82,9 @@ export function AnnualStatementsExportCard({
     // completed export; skip when the user started one this session.
     useEffect(() => {
         if (!enabled || job || !latestQuery.data) return
+        if (latestQuery.data.status === 'queued' || latestQuery.data.status === 'running') onPrepare?.(year)
         setJob(latestQuery.data)
-    }, [enabled, job, latestQuery.data])
+    }, [enabled, job, latestQuery.data, onPrepare, year])
 
     const isPreparing = job !== null && (job.status === 'queued' || job.status === 'running')
 
@@ -126,6 +131,7 @@ export function AnnualStatementsExportCard({
     }, [enabled, job, isPreparing])
 
     const prepare = async () => {
+        onPrepare?.(year)
         setActionFailed(false)
         setStarting(true)
         const selection = selectionRef.current

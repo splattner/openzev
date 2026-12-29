@@ -19,12 +19,13 @@ import {
     adjacentBillingPeriod,
     billingPeriodName,
     billingPeriodsOfYear,
-    getCurrentBillingPeriod,
+    billingPeriodContaining,
     isBillingAlignedPeriod,
     recentBillingPeriods,
     shiftBillingPeriod,
 } from '../lib/billingPeriod'
-import { quickRangeToDates, type QuickRangePreset } from '../lib/dateRangePresets'
+import { QUICK_PRESETS, quickRangeToDates } from '../lib/dateRangePresets'
+import { useBusinessDate } from '../lib/useBusinessDate'
 import type { AppSettings } from '../types/api'
 import { Badge } from './Badge'
 import { IssueText } from './IssueText'
@@ -52,15 +53,6 @@ type PeriodSelectorProps = {
 function formatRange({ from, to }: PeriodRange, settings: AppSettings) {
     return `${formatShortDate(from, settings)} – ${formatShortDate(to, settings)}`
 }
-
-const QUICK_PRESETS: Array<{ preset: Exclude<QuickRangePreset, 'custom'>; labelKey: string }> = [
-    { preset: 'this_month', labelKey: 'thisMonth' },
-    { preset: 'last_month', labelKey: 'lastMonth' },
-    { preset: 'this_quarter', labelKey: 'thisQuarter' },
-    { preset: 'last_quarter', labelKey: 'lastQuarter' },
-    { preset: 'this_year', labelKey: 'thisYear' },
-    { preset: 'last_year', labelKey: 'lastYear' },
-]
 
 /** How many past billing periods to offer when the calendar is disabled. */
 const PAST_BILLING_PERIODS = 5
@@ -102,9 +94,10 @@ export function PeriodSelector({
 }: PeriodSelectorProps) {
     const { t, i18n } = useTranslation()
     const { settings } = useAppSettings()
+    const today = useBusinessDate()
 
     const [opened, setOpened] = useState(false)
-    const [draft, setDraft] = useState<[string | null, string | null]>([from || null, to || null])
+    const [draft, setDraft] = useState<[string | null, string | null] | null>(null)
 
     const previousLabel = t('pages.invoices.prevPeriod')
     const nextLabel = t('pages.invoices.nextPeriod')
@@ -124,12 +117,12 @@ export function PeriodSelector({
 
     const presets = useMemo<Array<{ id: string; label: string; hint?: string; range: PeriodRange }>>(() => {
         if (shortcuts && allowCustomRange) return shortcuts
-        const current = currentPeriod ?? getCurrentBillingPeriod(interval)
+        const current = currentPeriod ?? billingPeriodContaining(interval, today)
 
         if (!allowCustomRange) {
             // Invoices bill whole periods, so offer recent ones instead of a
             // calendar — none predating the community's first period.
-            return recentBillingPeriods(interval, PAST_BILLING_PERIODS, minFrom, current).map((range, index) => {
+            return recentBillingPeriods(interval, current, PAST_BILLING_PERIODS, minFrom).map((range, index) => {
                 const dates = formatRange(range, settings)
                 const currentHint = index === 0 ? t('common.periodSelector.currentPeriod') : undefined
                 return {
@@ -146,10 +139,10 @@ export function PeriodSelector({
             ...QUICK_PRESETS.map(({ preset, labelKey }) => ({
                 id: preset,
                 label: t(`common.periodSelector.${labelKey}`),
-                range: quickRangeToDates(preset),
+                range: quickRangeToDates(preset, today),
             })),
         ]
-    }, [interval, allowCustomRange, currentPeriod, shortcuts, minFrom, t, settings, compact, locale])
+    }, [today, interval, allowCustomRange, currentPeriod, shortcuts, minFrom, t, settings, compact, locale])
 
     // A compact trigger names whole periods; anything else keeps its dates.
     const shortcut = allowCustomRange && shortcuts?.find(({ range }) => range.from === from && range.to === to)
@@ -203,7 +196,7 @@ export function PeriodSelector({
     }
 
     function openPopover() {
-        setDraft([from || null, to || null])
+        setDraft(null)
         setOpened((wasOpen) => !wasOpen)
     }
 
@@ -270,8 +263,9 @@ export function PeriodSelector({
                     {allowCustomRange && (
                         <DatePicker
                             type="range"
+                            defaultDate={from}
                             allowSingleDateInRange={!!shortcuts}
-                            value={draft}
+                            value={draft ?? [from || null, to || null]}
                             onChange={([nextFrom, nextTo]) => {
                                 setDraft([nextFrom, nextTo])
                                 // Mantine reports the range twice: once with only the start set.

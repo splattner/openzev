@@ -43,6 +43,7 @@ vi.mock('../src/lib/downloadBlob', () => ({
     downloadBlob: vi.fn(),
 }))
 
+import { swissYear } from './fixtures/annual-report'
 import { ReportsPage } from '../src/pages/ReportsPage'
 import { queryKeys } from '../src/lib/api/queryKeys'
 import * as invoicesApi from '../src/lib/api/invoices'
@@ -54,7 +55,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 /** The issued statement and summary of each of the last years, addressed to the account's participation. */
 function issuedDocuments() {
-    const thisYear = new Date().getFullYear()
+    const thisYear = swissYear()
     return Array.from({ length: 5 }, (_, index) => thisYear - index).flatMap((year) => [
         ['annual_statement', 'statement', 'annual-statement'],
         ['financial_summary', 'summary', 'financial-summary'],
@@ -166,7 +167,7 @@ describe('ReportsPage participant entry', () => {
         const { container, unmount } = renderReportsPage()
         await flush()
         const select = container.querySelector('select') as HTMLSelectElement
-        expect(select.value).toBe(String(new Date().getFullYear() - 1))
+        expect(select.value).toBe(String(swissYear() - 1))
         unmount()
     })
 
@@ -180,7 +181,7 @@ describe('ReportsPage participant entry', () => {
             managedZevs: [],
             isLoading: false,
         })
-        const targetYear = new Date().getFullYear() - 2
+        const targetYear = swissYear() - 2
         vi.mocked(invoicesApi.downloadAnnualStatement).mockResolvedValue(pdfBlob())
 
         const { container, unmount } = renderReportsPage()
@@ -275,7 +276,7 @@ describe('ReportsPage participant annual documents', () => {
 
         expect(invoicesApi.downloadAnnualStatement).toHaveBeenCalledTimes(1)
         expect(invoicesApi.downloadAnnualStatement).toHaveBeenCalledWith(
-            { year: new Date().getFullYear() - 1 },
+            { year: swissYear() - 1 },
             expect.any(AbortSignal),
         )
         expect(invoicesApi.downloadFinancialSummary).not.toHaveBeenCalled()
@@ -357,7 +358,7 @@ describe('ReportsPage participant annual documents', () => {
     })
 
     it('download and new-tab reuse the displayed blob without further HTTP', async () => {
-        const year = new Date().getFullYear() - 1
+        const year = swissYear() - 1
         const blob = statementBlob()
         vi.mocked(invoicesApi.downloadAnnualStatement).mockResolvedValue(blob)
         const { container, unmount } = renderReportsPage()
@@ -388,8 +389,8 @@ describe('ReportsPage participant annual documents', () => {
     })
 
     it('year stays enabled while loading; changing it preserves the tab, aborts the old and fetches only the active document', async () => {
-        const initialYear = new Date().getFullYear() - 1
-        const targetYear = new Date().getFullYear() - 2
+        const initialYear = swissYear() - 1
+        const targetYear = swissYear() - 2
         const seenSignals: AbortSignal[] = []
         const first = deferred<Blob>()
         const second = deferred<Blob>()
@@ -435,8 +436,8 @@ describe('ReportsPage participant annual documents', () => {
     })
 
     it('changing years while Tax Overview is selected preserves the tab and fetches only the tax document', async () => {
-        const initialYear = new Date().getFullYear() - 1
-        const targetYear = new Date().getFullYear() - 2
+        const initialYear = swissYear() - 1
+        const targetYear = swissYear() - 2
         const seenSignals: AbortSignal[] = []
         const pendingTax = deferred<Blob>()
         const nextTax = deferred<Blob>()
@@ -483,7 +484,7 @@ describe('ReportsPage participant annual documents', () => {
     })
 
     it('tax download reuses the displayed blob without further HTTP', async () => {
-        const year = new Date().getFullYear() - 1
+        const year = swissYear() - 1
         const statement = statementBlob()
         const tax = taxBlob()
         vi.mocked(invoicesApi.downloadAnnualStatement).mockResolvedValue(statement)
@@ -788,7 +789,7 @@ describe('ReportsPage participant: only what was issued is on offer', () => {
     )
 
     it('offers the years that have a document and no tax overview tab for someone with none', async () => {
-        const lastYear = new Date().getFullYear() - 1
+        const lastYear = swissYear() - 1
         const { container, unmount } = renderReportsPage(ReportsPage, statementsOnly(lastYear - 1, lastYear - 3))
         await flush()
 
@@ -804,7 +805,7 @@ describe('ReportsPage participant: only what was issued is on offer', () => {
     })
 
     it('shows the tax overview tab once a financial summary exists in any year', async () => {
-        const thisYear = new Date().getFullYear()
+        const thisYear = swissYear()
         const documents = [
             ...statementsOnly(thisYear - 1),
             ...issuedDocuments().filter((document) => document.id === `summary-${thisYear - 3}`),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
     billingRangeFromParams,
-    getCurrentBillingPeriod,
+    billingPeriodContaining,
     getPreviousBillingPeriod,
     invoiceRangeFromParams,
     isBillingAlignedPeriod,
@@ -9,6 +9,7 @@ import {
     type BillingInterval,
     type BillingRange,
 } from './billingPeriod'
+import { useBusinessDate } from './useBusinessDate'
 import { usePageNavigation } from './usePageNavigation'
 
 type BillingPeriodParamsPolicy = {
@@ -16,7 +17,9 @@ type BillingPeriodParamsPolicy = {
     /** False until the consumer has the scope/interval data it needs. */
     ready: boolean
     scopeId: string
-    fallback: 'current' | 'previous-complete' | BillingRange
+    fallback: 'current' | 'previous-complete' | ((today: string) => BillingRange)
+    /** Keep an open editor on its period until it closes. URL and scope changes still win. */
+    holdDefault?: boolean
     /** URL ranges are bounded by community start, never today's aligned floor. */
     minimumRangeStart?: string | null
     /** Only the default period is bounded by this aligned range. */
@@ -64,18 +67,23 @@ function resolveBillingPeriodTarget({
 /** The URL is authoritative; no effect copies an old period into a new scope's query. */
 export function useBillingPeriodParams({
     interval, ready: scopeReady, scopeId, fallback, minimumRangeStart, minimumFallback,
-    legacyParams = false, scopeChange,
+    legacyParams = false, scopeChange, holdDefault = false,
 }: BillingPeriodParamsPolicy) {
     const { searchParams, updateParams } = usePageNavigation()
+    const today = useBusinessDate()
     const ready = scopeReady && interval !== undefined
     const context = `${scopeId}|${interval}`
     const [resolvedContext, setResolvedContext] = useState<string | null>(() => ready ? context : null)
     const scopeChanged = ready && resolvedContext !== null && resolvedContext !== context
 
+    const [held, setHeld] = useState<{ context: string; range: BillingRange } | null>(null)
     const defaultRange = interval === undefined ? UNRESOLVED_RANGE
-        : typeof fallback === 'object' ? fallback
-        : fallback === 'previous-complete' ? getPreviousBillingPeriod(interval) : getCurrentBillingPeriod(interval)
-    const fallbackRange = minimumFallback && defaultRange.from < minimumFallback.from ? minimumFallback : defaultRange
+        : typeof fallback === 'function' ? fallback(today)
+        : fallback === 'previous-complete' ? getPreviousBillingPeriod(interval, today) : billingPeriodContaining(interval, today)
+    if (ready && holdDefault && held?.context !== context) setHeld({ context, range: defaultRange })
+    if (!holdDefault && held) setHeld(null)
+    const implicitRange = holdDefault && held?.context === context ? held.range : defaultRange
+    const fallbackRange = minimumFallback && implicitRange.from < minimumFallback.from ? minimumFallback : implicitRange
     const requested = readBillingPeriodParams(searchParams, legacyParams)
     const validRange = invoiceRangeFromParams(requested?.from, requested?.to, minimumRangeStart)
     const hasRangeParams = searchParams.has('period_start') || searchParams.has('period_end')

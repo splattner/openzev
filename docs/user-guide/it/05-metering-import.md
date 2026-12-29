@@ -828,6 +828,10 @@ aggiorna le segnalazioni relative alle fatture e alla fatturazione. **Elimina da
 le letture fatturabili sia i valori trattenuti nell’intervallo scelto e indica entrambi i
 conteggi.
 
+Gli [intervalli di date predefiniti](06-metering-analysis.md#intervalli-di-date-predefiniti) seguono
+la data svizzera. Le date selezionate restano invariate. Le verifichi prima di confermare
+l’eliminazione.
+
 Le assegnazioni storiche si modificano separatamente. Le segnalazioni descritte qui riguardano le
 importazioni, le eliminazioni protette e la correzione delle marche temporali. Non coprono tutte
 le modifiche dei periodi di assegnazione. Se modifica un’assegnazione passata, verifichi i periodi

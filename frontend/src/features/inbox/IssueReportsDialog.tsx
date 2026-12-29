@@ -7,9 +7,10 @@ import { FormModal } from '../../components/FormModal'
 import { FormModalFooter } from '../../components/FormModalFooter'
 import { YearPicker } from '../../components/YearPicker'
 import { formatApiError } from '../../lib/api/errors'
-import { issueAnnualStatements, issueFinancialSummaries, issueTariffOverview } from '../../lib/api/inbox'
+import { issueAnnualStatements, issueFinancialSummaries, issueTariffOverview, type IssueReportInput } from '../../lib/api/inbox'
 import { queryKeys } from '../../lib/api/queryKeys'
-import { todayBusinessIso } from '../../lib/dates'
+import { reportYears } from '../../lib/dateRangePresets'
+import { useBusinessDate } from '../../lib/useBusinessDate'
 import type { DeliveryResult, Participant } from '../../types/api'
 import { AudienceFields, type Audience } from './AudienceFields'
 import { NotifyField } from './NotifyField'
@@ -37,28 +38,26 @@ export function IssueReportsDialog({ isOpen, onClose, zevId, participants }: Iss
 }
 
 /** The years a report can be issued for: this one and the five before it. */
-export function issueYears(today = todayBusinessIso()): number[] {
-  const current = Number(today.slice(0, 4))
-  return Array.from({ length: 6 }, (_, index) => current - index)
+export function issueYears(today: string, selected?: number): number[] {
+  return reportYears(today, 6, selected)
 }
 
 function IssueForm({ onClose, zevId, participants }: Omit<IssueReportsDialogProps, 'isOpen'>) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const years = issueYears()
+  const today = useBusinessDate()
   const [kind, setKind] = useState<ReportKind>('annual_statement')
-  // What is usually issued is the year just ended.
-  const [year, setYear] = useState(years[1])
+  const [year, setYear] = useState(() => issueYears(today)[1])
+  const years = issueYears(today, year)
   const [audience, setAudience] = useState<Audience>('all')
   const [selected, setSelected] = useState<string[]>([])
   const [notify, setNotify] = useState(false)
   const [result, setResult] = useState<DeliveryResult | null>(null)
 
   const mutation = useMutation({
-    mutationFn: () => {
-      const input = { zev: zevId, participantIds: audience === 'selected' ? selected : undefined, notify }
+    mutationFn: ({ kind, ...input }: IssueReportInput & { kind: ReportKind }) => {
       if (kind === 'tariff_overview') return issueTariffOverview(input)
-      return (kind === 'annual_statement' ? issueAnnualStatements : issueFinancialSummaries)({ ...input, year })
+      return (kind === 'annual_statement' ? issueAnnualStatements : issueFinancialSummaries)(input)
     },
     onSuccess: (data) => {
       setResult(data)
@@ -66,11 +65,16 @@ function IssueForm({ onClose, zevId, participants }: Omit<IssueReportsDialogProp
     },
   })
 
+  // Omitting participant IDs issues to everyone eligible.
   const invalid = audience === 'selected' && selected.length === 0
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (invalid || mutation.isPending) return
-    mutation.mutate()
+    mutation.mutate({
+      kind, zev: zevId, notify,
+      year: kind === 'tariff_overview' ? undefined : year,
+      participantIds: audience === 'selected' ? selected : undefined,
+    })
   }
 
   if (result) {
@@ -106,6 +110,7 @@ function IssueForm({ onClose, zevId, participants }: Omit<IssueReportsDialogProp
         allLabel={t(`inbox.issue.audienceAll.${kind}`)}
         disabled={mutation.isPending}
       />
+      {invalid && <p className="muted grid-span-full m-0">{t('inbox.upload.error.audience')}</p>}
       <NotifyField checked={notify} onChange={setNotify} disabled={mutation.isPending} />
       <p className="muted grid-span-full m-0">{t('inbox.issue.reissueNote')}</p>
       {mutation.isError && (

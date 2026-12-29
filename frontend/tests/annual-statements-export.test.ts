@@ -39,6 +39,7 @@ vi.mock('../src/lib/downloadBlob', () => ({
     downloadBlob: vi.fn(),
 }))
 
+import { swissYear } from './fixtures/annual-report'
 import { ReportsPage } from '../src/pages/ReportsPage'
 import { AnnualStatementsExportCard } from '../src/features/reports/AnnualStatementsExportCard'
 import * as exportsApi from '../src/lib/api/exports'
@@ -54,7 +55,7 @@ function makeCompletedJob(overrides: Record<string, unknown> = {}) {
         id: 'job-1',
         export_type: 'annual_statements',
         zev_id: 'zev-1',
-        params: { year: new Date().getFullYear() - 1 },
+        params: { year: swissYear() - 1 },
         status: 'completed',
         created_at: '2026-01-01T00:00:00Z',
         started_at: '2026-01-01T00:00:00Z',
@@ -138,7 +139,7 @@ describe('ReportsPage restored annual-statements export', () => {
             selectedZev: { id: 'zev-1', name: 'Demo' },
             managedZevs: [{ id: 'zev-1' }],
         })
-        const year = new Date().getFullYear() - 1
+        const year = swissYear() - 1
         const job = makeCompletedJob({ id: 'job-42', params: { year } })
         vi.mocked(exportsApi.fetchAnnualStatementExports).mockResolvedValue([job])
 
@@ -167,7 +168,7 @@ describe('ReportsPage annual-statements export', () => {
             selectedZev: { id: 'zev-1', name: 'Demo' },
             managedZevs: [{ id: 'zev-1' }],
         })
-        const targetYear = new Date().getFullYear() - 2
+        const targetYear = swissYear() - 2
         // An implementation-less mock resolves undefined, which the card would store as its job and crash on.
         vi.mocked(exportsApi.createAnnualStatementsExport).mockResolvedValue(
             makeCompletedJob({ id: 'job-new', params: { year: targetYear } }),
@@ -211,6 +212,84 @@ describe('ReportsPage annual-statements export', () => {
             year: expect.any(Number),
         })
         unmount()
+    })
+
+    it('keeps the requested archive available when the default year rolls forward', async () => {
+        const community = { id: 'zev-1', name: 'Demo' }
+        mockOwner({ selectedZevId: community.id, selectedZev: community, managedZevs: [community] })
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:59:59Z') })
+        vi.mocked(exportsApi.fetchAnnualStatementExports).mockResolvedValue([])
+        vi.mocked(exportsApi.createAnnualStatementsExport).mockResolvedValue(makeCompletedJob())
+        const { container, unmount } = renderReportsPage()
+        try {
+            const prepare = findButton(container, 'pages.reports.annualStatement.prepare')!
+            await vi.waitFor(async () => {
+                await flush()
+                expect(prepare.disabled).toBe(false)
+            })
+            await click(prepare)
+            vi.setSystemTime(new Date('2026-12-31T23:00:00Z'))
+            act(() => { window.dispatchEvent(new Event('pageshow')) })
+            expect(container.querySelector('select')!.value).toBe('2025')
+            await click(findButton(container, 'pages.reports.annualStatement.downloadAll')!)
+            expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'annual-statements-2025.zip')
+        } finally {
+            unmount()
+            vi.useRealTimers()
+        }
+    })
+
+    it('keeps a restored running export on its year through Swiss midnight', async () => {
+        const community = { id: 'zev-1', name: 'Demo' }
+        mockOwner({ selectedZevId: community.id, selectedZev: community, managedZevs: [community] })
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:59:59Z') })
+        vi.mocked(exportsApi.fetchAnnualStatementExports).mockResolvedValue([makeCompletedJob({ status: 'running' })])
+        const { container, unmount } = renderReportsPage()
+        try {
+            const picker = container.querySelector('select')!
+            await vi.waitFor(async () => {
+                await flush()
+                expect(picker.disabled).toBe(true)
+            })
+            vi.setSystemTime(new Date('2026-12-31T23:00:00Z'))
+            act(() => { window.dispatchEvent(new Event('pageshow')) })
+            expect(picker.value).toBe('2025')
+            expect(picker.disabled).toBe(true)
+            expect(findButton(container, 'pages.reports.annualStatement.preparing')).toBeTruthy()
+        } finally {
+            unmount()
+            vi.useRealTimers()
+        }
+    })
+
+    it('restores a finished ZIP without pinning the default to a cached running job', async () => {
+        const community = { id: 'zev-1', name: 'Demo' }
+        mockOwner({ selectedZevId: community.id, selectedZev: community, managedZevs: [community] })
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:59:59Z') })
+        vi.mocked(exportsApi.fetchAnnualStatementExports)
+            .mockResolvedValueOnce([makeCompletedJob({ status: 'running' })])
+            .mockResolvedValueOnce([makeCompletedJob()])
+            .mockResolvedValue([])
+        const { container, rerender, unmount } = renderReportsPage()
+        try {
+            await vi.waitFor(async () => {
+                await flush()
+                expect(findButton(container, 'pages.reports.annualStatement.preparing')).toBeTruthy()
+            })
+            rerender(() => createElement('div'))
+            await flush()
+            rerender()
+            await vi.waitFor(async () => {
+                await flush()
+                expect(findButton(container, 'pages.reports.annualStatement.downloadAll')).toBeTruthy()
+            })
+            vi.setSystemTime(new Date('2026-12-31T23:00:00Z'))
+            act(() => { window.dispatchEvent(new Event('pageshow')) })
+            expect(container.querySelector('select')!.value).toBe('2026')
+        } finally {
+            unmount()
+            vi.useRealTimers()
+        }
     })
 
     it('renders no export controls while the account has no ZEV', async () => {
@@ -280,7 +359,7 @@ describe('AnnualStatementsExportCard polling', () => {
     }
 
     it('a single transient poll failure does not fail a still-running job', async () => {
-        const year = new Date().getFullYear() - 1
+        const year = swissYear() - 1
         const running = runningJob(year)
         vi.mocked(exportsApi.fetchAnnualStatementExports).mockResolvedValue([running])
         const fetchJob = vi.mocked(exportsApi.fetchExportJob)
@@ -306,7 +385,7 @@ describe('AnnualStatementsExportCard polling', () => {
     }, 15000)
 
     it('only repeated poll failures mark the job failed', async () => {
-        const year = new Date().getFullYear() - 1
+        const year = swissYear() - 1
         const running = runningJob(year)
         vi.mocked(exportsApi.fetchAnnualStatementExports).mockResolvedValue([running])
         vi.mocked(exportsApi.fetchExportJob).mockRejectedValue(new Error('backend unreachable'))
@@ -329,7 +408,7 @@ describe('AnnualStatementsExportCard polling', () => {
     }, 30000)
 
     it('a failed job surfaces the backend error_message', async () => {
-        const year = new Date().getFullYear() - 1
+        const year = swissYear() - 1
         const running = runningJob(year)
         vi.mocked(exportsApi.fetchAnnualStatementExports).mockResolvedValue([running])
         vi.mocked(exportsApi.fetchExportJob).mockResolvedValue({
@@ -392,7 +471,7 @@ describe('AnnualStatementsExportCard selection guards', () => {
     }
 
     it('switching ZEV clears the previous ZEV job instead of showing it', async () => {
-        const year = new Date().getFullYear() - 1
+        const year = swissYear() - 1
         const zevAJob = makeCompletedJob({ id: 'job-A', zev_id: 'zev-a', params: { year } })
         vi.mocked(exportsApi.fetchAnnualStatementExports).mockImplementation((zevId: string) =>
             Promise.resolve(zevId === 'zev-a' ? [zevAJob] : []),
@@ -413,7 +492,7 @@ describe('AnnualStatementsExportCard selection guards', () => {
     })
 
     it('a delayed create response is discarded after switching ZEV', async () => {
-        const year = new Date().getFullYear() - 1
+        const year = swissYear() - 1
         vi.mocked(exportsApi.fetchAnnualStatementExports).mockResolvedValue([])
         let resolveCreate: (job: ExportJob) => void = () => undefined
         vi.mocked(exportsApi.createAnnualStatementsExport).mockImplementation(

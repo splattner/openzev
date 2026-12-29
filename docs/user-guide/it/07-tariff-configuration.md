@@ -92,8 +92,9 @@ caricati e la bozza aperta.
 ## Confronto delle date di validità nel periodo di fatturazione
 
 In **Componenti tariffarie** scorra sotto l’elenco fino a **Validità per periodo di
-fatturazione**. Il grafico mostra inizialmente il periodo di fatturazione corrente. Usi le frecce
-per cambiare periodo o ne scelga uno recente dal menu. L’elenco sopra il grafico resta invariato.
+fatturazione**. Finché non sceglie un periodo, il grafico segue quello di fatturazione corrente
+secondo l’ora svizzera. Usi le frecce per cambiare periodo o ne scelga uno recente dal menu.
+L’elenco sopra il grafico resta invariato.
 
 Ogni tariffa ha una barra. Può quindi individuare un tributo mancante anche se ne è ancora in vigore
 un altro. Il tratteggio e la dicitura **Lacuna** segnalano le date scoperte tra due versioni. È

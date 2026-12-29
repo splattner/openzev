@@ -1,7 +1,8 @@
 import { DatePickerInput } from '@mantine/dates'
 import { useTranslation } from 'react-i18next'
 import { FormModal } from '../../components/FormModal'
-import { quickRangeToDates } from '../../lib/dateRangePresets'
+import { QUICK_PRESETS, quickRangeToDates } from '../../lib/dateRangePresets'
+import { useBusinessDate } from '../../lib/useBusinessDate'
 import { toDayJsDateFormat } from '../../lib/appSettings'
 import type { AppSettings } from '../../types/api'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
@@ -34,6 +35,7 @@ export function MeteringDeleteDataModal({
   onChangeRange,
 }: MeteringDeleteDataModalProps) {
   const { t } = useTranslation()
+  const today = useBusinessDate()
 
   return (
     <FormModal isOpen={isOpen} title={t('pages.meteringPoints.deleteData.title')} onClose={onClose}>
@@ -91,54 +93,16 @@ export function MeteringDeleteDataModal({
             <span style={{ fontWeight: 600 }}>{t('pages.meteringPoints.deleteData.rangeLabel')}</span>
             <DatePickerInput
               type="range"
+              defaultDate={today}
+              classNames={{ datePickerRoot: 'metering-delete-picker', presetsList: 'metering-delete-presets' }}
               value={[dateFrom || null, dateTo || null]}
               onChange={([nextFrom, nextTo]) => {
                 onChangeRange(nextFrom ?? '', nextTo ?? '')
               }}
-              presets={[
-                {
-                  value: (() => {
-                    const range = quickRangeToDates('this_month')
-                    return [range.from, range.to] as [string, string]
-                  })(),
-                  label: t('common.periodSelector.thisMonth'),
-                },
-                {
-                  value: (() => {
-                    const range = quickRangeToDates('last_month')
-                    return [range.from, range.to] as [string, string]
-                  })(),
-                  label: t('common.periodSelector.lastMonth'),
-                },
-                {
-                  value: (() => {
-                    const range = quickRangeToDates('this_quarter')
-                    return [range.from, range.to] as [string, string]
-                  })(),
-                  label: t('common.periodSelector.thisQuarter'),
-                },
-                {
-                  value: (() => {
-                    const range = quickRangeToDates('last_quarter')
-                    return [range.from, range.to] as [string, string]
-                  })(),
-                  label: t('common.periodSelector.lastQuarter'),
-                },
-                {
-                  value: (() => {
-                    const range = quickRangeToDates('this_year')
-                    return [range.from, range.to] as [string, string]
-                  })(),
-                  label: t('common.periodSelector.thisYear'),
-                },
-                {
-                  value: (() => {
-                    const range = quickRangeToDates('last_year')
-                    return [range.from, range.to] as [string, string]
-                  })(),
-                  label: t('common.periodSelector.lastYear'),
-                },
-              ]}
+              presets={QUICK_PRESETS.map(({ preset, labelKey }) => {
+                const { from, to } = quickRangeToDates(preset, today)
+                return { value: [from, to] as [string, string], label: t(`common.periodSelector.${labelKey}`) }
+              })}
               valueFormat={toDayJsDateFormat(settings.date_format_short)}
               clearable={false}
               popoverProps={{ withinPortal: true, zIndex: 1400 }}

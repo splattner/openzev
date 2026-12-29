@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { MemoryRouter } from 'react-router-dom'
 import { setInputValue } from './helpers/render'
@@ -53,7 +53,7 @@ import { ReportsPage } from '../src/pages/ReportsPage'
 import * as invoicesApi from '../src/lib/api/invoices'
 import { queryKeys } from '../src/lib/api/queryKeys'
 import { downloadBlob } from '../src/lib/downloadBlob'
-import { makeReport } from './fixtures/annual-report'
+import { makeReport, swissYear } from './fixtures/annual-report'
 
 // jsdom does not enable the React act() environment by default; without this
 // flag every act() call warns and deferred work is not flushed reliably.
@@ -158,7 +158,7 @@ describe('ReportsPage role branches', () => {
         )
         expect(button).toBeTruthy()
         await click(button!)
-        expect(invoicesApi.downloadFinancialSummary).toHaveBeenCalledWith({ year: new Date().getFullYear() - 1, zev_id: 'zev-1' })
+        expect(invoicesApi.downloadFinancialSummary).toHaveBeenCalledWith({ year: swissYear() - 1, zev_id: 'zev-1' })
         unmount()
     })
 
@@ -177,7 +177,7 @@ describe('ReportsPage role branches', () => {
         expect(container.textContent).toContain('pages.reports.ancillary.error')
         await click(button())
         const [params, signal] = download.mock.calls[1]
-        expect(params).toEqual({ zev_id: 'one', year: new Date().getFullYear() - 1 })
+        expect(params).toEqual({ zev_id: 'one', year: swissYear() - 1 })
         select('two')
         rerender()
         await act(async () => pending.resolve(new Blob()))
@@ -211,6 +211,29 @@ describe('ReportsPage role branches', () => {
         unmount()
     })
 
+    it('resumes an offline tax overview for the original community and year', async () => {
+        const managedZevs = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]
+        mockOwner({ selectedZevId: 'a', selectedZev: managedZevs[0], managedZevs })
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:59:59Z') })
+        const { container, rerender, unmount } = renderReportsPage()
+        try {
+            onlineManager.setOnline(false)
+            await click(findButton(container, 'pages.reports.financialSummary.download')!)
+            expect(invoicesApi.downloadFinancialSummary).not.toHaveBeenCalled()
+            vi.setSystemTime(new Date('2026-12-31T23:00:00Z'))
+            mockOwner({ selectedZevId: 'b', selectedZev: managedZevs[1], managedZevs })
+            rerender()
+            await act(async () => { onlineManager.setOnline(true) })
+            await flush()
+            expect(invoicesApi.downloadFinancialSummary).toHaveBeenCalledWith({ year: 2025, zev_id: 'a' })
+            expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'financial-summary-2025.pdf')
+        } finally {
+            unmount()
+            onlineManager.setOnline(true)
+            vi.useRealTimers()
+        }
+    })
+
     it('owner with several communities still renders the scope eyebrow', async () => {
         mockOwner({
             selectedZevId: 'zev-1',
@@ -225,22 +248,36 @@ describe('ReportsPage role branches', () => {
         unmount()
     })
 
-    it('year selector defaults to last completed year', async () => {
+    it('rolls the default forward at Swiss New Year and retains an explicit year, even the oldest', async () => {
         mockOwner({
             selectedZevId: 'zev-1',
             selectedZev: { id: 'zev-1', name: 'Demo' },
             managedZevs: [{ id: 'zev-1' }],
         })
-
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(new Date('2026-12-31T22:59:59Z'))
         const { container, unmount } = renderReportsPage()
-        await flush()
-        const ownerSelect = container.querySelector('select') as HTMLSelectElement
-        expect(ownerSelect.value).toBe(String(new Date().getFullYear() - 1))
-        unmount()
+        try {
+            const select = container.querySelector('select')!
+            expect(select.value).toBe('2025')
+            vi.setSystemTime(new Date('2026-12-31T23:00:00Z'))
+            act(() => { window.dispatchEvent(new Event('pageshow')) })
+            await flush()
+            expect(select.value).toBe('2026')
+            expect(invoicesApi.fetchAnnualReport).toHaveBeenLastCalledWith({ zev_id: 'zev-1', year: 2026 })
+            act(() => {
+                select.value = '2023'
+                select.dispatchEvent(new Event('change', { bubbles: true }))
+            })
+            vi.setSystemTime(new Date('2027-12-31T23:00:00Z'))
+            act(() => { window.dispatchEvent(new Event('focus')) })
+            expect(select.options[0].value).toBe('2028')
+            expect(select.value).toBe('2023')
+        } finally {
+            unmount()
+            vi.useRealTimers()
+        }
     })
-
-
-
 
     it('an admin without a ZEV is pointed at ZEV creation instead of cards', async () => {
         mockOwner({ selectedZevId: null, selectedZev: null, managedZevs: [] })
@@ -290,7 +327,7 @@ describe('ReportsPage annual report', () => {
 
         const { unmount } = renderReportsPage()
         await flush()
-        expect(invoicesApi.fetchAnnualReport).toHaveBeenCalledWith({ zev_id: 'zev-1', year: new Date().getFullYear() - 1 })
+        expect(invoicesApi.fetchAnnualReport).toHaveBeenCalledWith({ zev_id: 'zev-1', year: swissYear() - 1 })
         unmount()
     })
 
@@ -325,7 +362,7 @@ describe('ReportsPage annual report', () => {
         fetchReport.mockImplementation(async ({ year }) => makeReport({ year }))
         const { container, unmount } = renderReportsPage()
         await waitForReport(container)
-        const year = new Date().getFullYear()
+        const year = swissYear()
         const select = container.querySelector('select')!
         await act(async () => {
             select.value = String(year)

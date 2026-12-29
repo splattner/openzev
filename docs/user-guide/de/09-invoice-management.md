@@ -253,6 +253,8 @@ Alles andere stellen Sie gezielt zu:
   als ersetzt sichtbar. Abrechnungen und Übersichten werden beim Ausstellen gerendert; stellen Sie
   sie erst aus, wenn alle Rechnungen für das betreffende Jahr endgültig sind.
 
+Jahr und Empfänger in einem offenen Formular bleiben auch über Mitternacht hinaus ausgewählt.
+
 Teilnehmer mit Konto erhalten immer eine Benachrichtigung in der App. Beide Dialoge bieten zudem **Teilnehmer
 zusätzlich per E-Mail benachrichtigen** (standardmässig aus): Es sendet eine kurze E-Mail mit einem
 Link auf **Meine Dokumente** ohne Anhang, und das Ergebnis nennt die Anzahl eingereihter E-Mails und
@@ -299,8 +301,9 @@ Die Periode wird automatisch anhand des Abrechnungsintervalls des gewählten ZEV
 
 **Wie die Periode gewählt und konsistent gehalten wird:**
 
-- **Standard:** die zuletzt **abgeschlossene** Abrechnungsperiode (älteres wird nicht
-  stillschweigend angenommen — wechseln Sie mit **Zurück**).
+- **Standard:** Ohne eigene Auswahl zeigt openZEV die zuletzt **abgeschlossene** Abrechnungsperiode
+  nach Schweizer Zeit. Gewählte Perioden bleiben unverändert. Während Sie eine Zahlung erfassen oder
+  Zusatzkosten bearbeiten, wechselt die Standardperiode erst, wenn Sie das Formular schliessen.
 - **Neue Gemeinschaft:** ohne abgeschlossene Periode öffnet die Seite die **erste ausgerichtete
   Periode** der Gemeinschaft statt einer leeren.
 - **Deep Links:** ein Link mit Periode (`?period_start=…&period_end=…` — aus einer Übersichtskarte,
@@ -979,7 +982,7 @@ Die Löschung ist endgültig; die Rechnung wird aus der Datenbank entfernt.
 ## Berichte: Jahresbericht, Jahresabrechnungen und Steuerübersichten
 
 Öffnen Sie **Berichte** (`/reports`) und wählen Sie oben ein Jahr. Standard ist das zuletzt
-abgeschlossene Jahr.
+abgeschlossene Kalenderjahr nach Schweizer Zeit. Ein von Ihnen gewähltes Jahr bleibt ausgewählt.
 
 ![Berichte-Seite](../screenshots/23-reports.png)
 
@@ -1038,9 +1041,9 @@ Unter dem Bericht, unter **Jahresdokumente**:
   [Excel-Arbeitsmappe](#verrechnete-stromkosten-als-excel-exportieren) für ein Jahr oder einen
   eigenen Zeitraum herunter.
 - **Jahresabrechnung** — erstellt ein ZIP mit den Jahresabrechnungen aller Teilnehmer des gewählten
-  ZEV. Laden Sie es herunter, sobald es bereit ist. Sie können nach einem Neuladen zurückkehren;
-  Links laufen nach 24 Stunden ab. Teilweise Exporte enthalten eine Datei `omitted.txt` mit
-  Abrechnungen, die nicht erstellt werden konnten.
+  ZEV. Laden Sie es herunter, sobald es bereit ist. Wählen Sie nach einem Neuladen dasselbe Jahr,
+  damit openZEV den Stand des ZIP weiter prüft. Links laufen nach 24 Stunden ab. Teilweise Exporte
+  enthalten eine Datei `omitted.txt` mit Abrechnungen, die nicht erstellt werden konnten.
 
 **Teilnehmer:** Öffnen Sie **Jahresabrechnung** (`/me/statement`), um Ihre von der Gemeinschaft **ausgestellte**
 Jahresabrechnung zu lesen, oder wechseln Sie zum Tab **Steuerübersicht** für die Finanzübersicht.

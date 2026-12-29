@@ -18,12 +18,12 @@ import { useDraftGuard, allowNavigation } from '../components/useDraftGuard'
 import { setZevUnsavedDraftGuard } from '../lib/zevUnsavedGuard'
 import { listedVersion, tariffOverview } from '../features/tariffs/validity'
 import { seriesKeyOf, useTariffDisplay } from '../features/tariffs/useTariffDisplay'
-import { tariffOverviewFilename, tariffOverviewParams, type TariffValidityFilter } from '../features/tariffs/tariffOverview'
+import { tariffOverviewParams } from '../features/tariffs/tariffOverview'
 import { fetchTariffSeries } from '../lib/api/tariffs'
 import { downloadTariffOverview } from '../lib/api/invoices'
 import { formatApiError } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
-import { todayBusinessIso } from '../lib/dates'
+import { useBusinessDate } from '../lib/useBusinessDate'
 import { downloadBlob } from '../lib/downloadBlob'
 import { useAppSettings } from '../lib/appSettings'
 import { useAuth } from '../lib/auth'
@@ -85,7 +85,7 @@ export function TariffsPage() {
     const location = useLocation()
     const navigate = useNavigate()
     // Which group a tariff is in and what its row says both follow today's date.
-    const today = todayBusinessIso()
+    const today = useBusinessDate()
 
     // One query, not three: the series endpoint already groups versions, names
     // the active one, detects gaps, and nests each version's price bands. The
@@ -403,8 +403,8 @@ export function TariffsPage() {
     // groups series by validity, and "all" is what also adds every
     // superseded version to the PDF.
     const overviewMutation = useMutation({
-        mutationFn: (scope: TariffValidityFilter) => downloadTariffOverview(tariffOverviewParams(selectedZevId ?? '', scope)),
-        onSuccess: (blob) => downloadBlob(blob, tariffOverviewFilename(today)),
+        mutationFn: downloadTariffOverview,
+        onSuccess: ({ blob, filename }) => downloadBlob(blob, filename),
         onError: (error) => pushToast(formatApiError(error, t('pages.tariffs.overviewPdf.error')), 'error'),
     })
 
@@ -420,7 +420,7 @@ export function TariffsPage() {
                     onOpenCreateTariff={createTariff}
                     onOpenImportModal={!readOnly ? () => setShowImportModal(true) : undefined}
                     readOnly={readOnly}
-                    onDownloadOverview={(scope) => overviewMutation.mutate(scope)}
+                    onDownloadOverview={(scope) => overviewMutation.mutate(tariffOverviewParams(selectedZevId, scope))}
                     overviewBusy={overviewMutation.isPending}
                 />
             </div>
@@ -544,6 +544,7 @@ export function TariffsPage() {
                                     {selectedZev && (
                                         <TariffTimeline
                                             key={`${scopeKey}|${selectedZev.billing_interval}`}
+                                            today={today}
                                             series={allSeries}
                                             interval={selectedZev.billing_interval}
                                             settings={settings}

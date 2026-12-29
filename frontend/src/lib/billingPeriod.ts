@@ -1,30 +1,40 @@
-import { formatIsoDate, formatMonthName, formatMonthYear } from './dates'
+import { formatMonthName, formatMonthYear, formatUtcIsoDate } from './dates'
 
 export type BillingInterval = 'monthly' | 'quarterly' | 'semi_annual' | 'annual'
 export type BillingRange = { from: string; to: string }
 
-export function startOfBillingPeriod(today: Date, interval: BillingInterval): Date {
-    const year = today.getFullYear()
-    const month = today.getMonth()
-
-    if (interval === 'monthly') return new Date(year, month, 1)
-    if (interval === 'quarterly') return new Date(year, Math.floor(month / 3) * 3, 1)
-    if (interval === 'semi_annual') return new Date(year, month < 6 ? 0 : 6, 1)
-    return new Date(year, 0, 1)
+const INTERVAL_MONTHS: Record<BillingInterval, number> = {
+    monthly: 1,
+    quarterly: 3,
+    semi_annual: 6,
+    annual: 12,
 }
 
-export function endOfBillingPeriod(start: Date, interval: BillingInterval): Date {
-    const monthsToAdd = interval === 'monthly' ? 1 : interval === 'quarterly' ? 3 : interval === 'semi_annual' ? 6 : 12
-    const nextStart = new Date(start.getFullYear(), start.getMonth() + monthsToAdd, 1)
-    return new Date(nextStart.getFullYear(), nextStart.getMonth(), 0)
+// Normalize calendar fields in UTC. setUTCFullYear preserves years below 100.
+function monthBoundary(iso: string, offset: number, day: 0 | 1): string {
+    const [year, month] = iso.split('-').map(Number)
+    const boundary = new Date(0)
+    boundary.setUTCFullYear(year, month - 1 + offset, day)
+    return formatUtcIsoDate(boundary)
 }
 
-export function getCurrentBillingPeriod(interval: BillingInterval): { from: string; to: string } {
-    const start = startOfBillingPeriod(new Date(), interval)
-    return {
-        from: formatIsoDate(start),
-        to: formatIsoDate(endOfBillingPeriod(start, interval)),
-    }
+export function startOfBillingPeriod(iso: string, interval: BillingInterval): string {
+    const monthIndex = Number(iso.slice(5, 7)) - 1
+    return monthBoundary(iso, -(monthIndex % INTERVAL_MONTHS[interval]), 1)
+}
+
+export function endOfBillingPeriod(start: string, interval: BillingInterval): string {
+    return monthBoundary(start, INTERVAL_MONTHS[interval], 0)
+}
+
+export function billingPeriodContaining(interval: BillingInterval, iso: string): BillingRange {
+    const from = startOfBillingPeriod(iso, interval)
+    return { from, to: endOfBillingPeriod(from, interval) }
+}
+
+/** The whole period immediately before the one containing the Swiss business date. */
+export function getPreviousBillingPeriod(interval: BillingInterval, iso: string): BillingRange {
+    return shiftBillingPeriod(startOfBillingPeriod(iso, interval), interval, -1)
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -67,9 +77,9 @@ export function invoiceRangeFromParams(
 /** The current period and up to `count` earlier ones, newest first, starting no earlier than `minFrom`. */
 export function recentBillingPeriods(
     interval: BillingInterval,
+    current: BillingRange,
     count = 5,
     minFrom?: string | null,
-    current = getCurrentBillingPeriod(interval),
 ): BillingRange[] {
     const periods = [current]
     for (let i = 0; i < count; i += 1) {
@@ -94,25 +104,13 @@ export function billingPeriodName(fromIso: string, toIso: string, locale: string
 
 /** True when {from, to} spans one whole billing period. */
 export function isBillingAlignedPeriod(from: string, to: string, interval: BillingInterval): boolean {
-    if (!from || !to) {
-        return false
-    }
-    const start = startOfBillingPeriod(new Date(`${from}T00:00:00`), interval)
-    return formatIsoDate(start) === from && formatIsoDate(endOfBillingPeriod(start, interval)) === to
+    if (!from || !to) return false
+    return startOfBillingPeriod(from, interval) === from && endOfBillingPeriod(from, interval) === to
 }
 
-export function shiftBillingPeriod(
-    fromIso: string,
-    interval: BillingInterval,
-    direction: -1 | 1,
-): { from: string; to: string } {
-    const fromDate = new Date(`${fromIso}T00:00:00`)
-    const monthsToShift = (interval === 'monthly' ? 1 : interval === 'quarterly' ? 3 : interval === 'semi_annual' ? 6 : 12) * direction
-    const shiftedStart = new Date(fromDate.getFullYear(), fromDate.getMonth() + monthsToShift, 1)
-    return {
-        from: formatIsoDate(shiftedStart),
-        to: formatIsoDate(endOfBillingPeriod(shiftedStart, interval)),
-    }
+export function shiftBillingPeriod(fromIso: string, interval: BillingInterval, periods: number): BillingRange {
+    const from = monthBoundary(fromIso, INTERVAL_MONTHS[interval] * periods, 1)
+    return { from, to: endOfBillingPeriod(from, interval) }
 }
 
 /** Steps to the nearest whole period starting before or after fromIso. */
@@ -120,27 +118,16 @@ export function adjacentBillingPeriod(
     fromIso: string,
     interval: BillingInterval,
     direction: -1 | 1,
-): { from: string; to: string } {
-    const containing = formatIsoDate(startOfBillingPeriod(new Date(`${fromIso}T00:00:00`), interval))
-    if (direction === -1 && containing < fromIso) {
-        return { from: containing, to: formatIsoDate(endOfBillingPeriod(new Date(`${containing}T00:00:00`), interval)) }
-    }
-    return shiftBillingPeriod(containing, interval, direction)
+): BillingRange {
+    const containing = billingPeriodContaining(interval, fromIso)
+    if (direction === -1 && containing.from < fromIso) return containing
+    return shiftBillingPeriod(containing.from, interval, direction)
 }
 
-/**
- * Every whole billing period of `fromIso`'s calendar year, in order — the
- * names a period selector can show in that year.
- */
-export function billingPeriodsOfYear(fromIso: string, interval: BillingInterval): Array<{ from: string; to: string }> {
-    const periods = []
-    let start = `${fromIso.slice(0, 4)}-01-01`
-    while (start.slice(0, 4) === fromIso.slice(0, 4)) {
-        const period = { from: start, to: formatIsoDate(endOfBillingPeriod(new Date(`${start}T00:00:00`), interval)) }
-        periods.push(period)
-        start = shiftBillingPeriod(start, interval, 1).from
-    }
-    return periods
+/** Every whole billing period of the given calendar year, in order. */
+export function billingPeriodsOfYear(fromIso: string, interval: BillingInterval): BillingRange[] {
+    const january = `${fromIso.slice(0, 4)}-01-01`
+    return Array.from({ length: 12 / INTERVAL_MONTHS[interval] }, (_, i) => shiftBillingPeriod(january, interval, i))
 }
 
 /**
@@ -153,30 +140,11 @@ export function firstAlignedBillingPeriod(
     interval: BillingInterval,
 ): { from: string; to: string } | null {
     if (!startIso || !isValidIsoDay(startIso)) return null
-    const start = new Date(`${startIso}T00:00:00`)
-    const step = interval === 'monthly' ? 1 : interval === 'quarterly' ? 3 : interval === 'semi_annual' ? 6 : 12
-    const monthIndex = start.getFullYear() * 12 + start.getMonth() - ((start.getMonth()) % step)
-    const containing = new Date(Math.floor(monthIndex / 12), monthIndex % 12, 1)
-    const aligned = start.getDate() === 1 && start.getMonth() % step === 0
-    const firstStart = aligned ? containing : new Date(containing.getFullYear(), containing.getMonth() + step, 1)
-    return { from: formatIsoDate(firstStart), to: formatIsoDate(endOfBillingPeriod(firstStart, interval)) }
-}
-
-/**
- * The most recent *complete* billing period.
- *
- * Billing pages open here rather than on the current period, which is still
- * running: it has partial metering data and no invoices, so opening on it means
- * every billing run starts by stepping back one period. Mirrors
- * ``previous_quarter`` in the backend's seed_demo command.
- */
-export function getPreviousBillingPeriod(interval: BillingInterval): { from: string; to: string } {
-    const currentStart = startOfBillingPeriod(new Date(), interval)
-    return shiftBillingPeriod(formatIsoDate(currentStart), interval, -1)
+    const containing = billingPeriodContaining(interval, startIso)
+    return containing.from === startIso ? containing : shiftBillingPeriod(containing.from, interval, 1)
 }
 
 /** Whole billing period containing the range's last day. */
-export function alignedPeriodEndingWith(range: { from: string; to: string }, interval: BillingInterval): { from: string; to: string } {
-    const start = startOfBillingPeriod(new Date(`${range.to}T00:00:00`), interval)
-    return { from: formatIsoDate(start), to: formatIsoDate(endOfBillingPeriod(start, interval)) }
+export function alignedPeriodEndingWith(range: BillingRange, interval: BillingInterval): BillingRange {
+    return billingPeriodContaining(interval, range.to)
 }

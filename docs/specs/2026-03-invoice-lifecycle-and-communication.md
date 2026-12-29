@@ -1892,8 +1892,11 @@ hub consumes that header-free body directly. ScopeGuard stays in the body.
 calendar-valid URL ranges starting on/after community start, including
 historical periods before the current interval's aligned floor. Invalid or
 absent dates fall back to the previous complete period, bounded by the first
-aligned period. Scope/interval changes revalidate before issuing requests;
-period edits replace history and preserve unrelated query parameters/hash.
+aligned period. The [default](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts) advances at the next
+Swiss billing boundary. Payment and charge edits keep their original period
+until the editor closes. Explicit navigation and scope changes take precedence.
+Scope and interval changes revalidate before issuing requests. Period edits replace history
+and preserve unrelated query parameters and the hash.
 Unresolved period dates and initial overview queries render a table skeleton,
 before any confirmed empty result. Failed refetches retain cached rows with
 a retry warning.
@@ -2112,7 +2115,7 @@ visibility, restored access, and strict selection with a second membership.
     - `invoices-page-filters.test.ts` — `shows a workbook download started from the menu until it ends`
 - `invoice-lines-csv.test.ts` and `invoices-page-filters.test.ts` cover the
   [CSV format, scope and availability](#invoice-lines-csv).
-- `invoices-page-writes.test.ts` covers single approval from period and detail across navigation and session changes.
+- `invoices-page-writes.test.ts` covers single approval from period and detail across navigation and session changes, plus saving and discarding payment and charge drafts across Swiss month and community changes.
 - `InvoicePeriodRowsTable` has participant, progress, amount and actions columns.
   Participant names, completed progress-step counts and numeric live invoice totals
   are sortable. Delivery history, payment and credit tables also sort their data

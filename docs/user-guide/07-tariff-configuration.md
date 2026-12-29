@@ -96,9 +96,9 @@ before editing an existing tariff.
 ## Comparing tariff dates for a billing period
 
 On **Tariff components**, scroll below the list to **Validity by billing
-period**. The chart starts with the current billing period. Use the arrows
-to change periods or pick a recent one from the menu. The list above stays
-unchanged.
+period**. The chart follows the current Swiss billing period until you
+choose one. Use the arrows to change periods or pick a recent one from
+the menu. The list above stays unchanged.
 
 Each tariff has its own bar, so you can spot a missing levy even when
 another levy still applies. Stripes and a **Gap** label mark dates between

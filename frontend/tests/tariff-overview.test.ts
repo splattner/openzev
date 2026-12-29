@@ -1,5 +1,9 @@
-import { describe, it, expect } from 'vitest'
-import { tariffOverviewFilename, tariffOverviewParams } from '../src/features/tariffs/tariffOverview'
+import { describe, it, expect, vi } from 'vitest'
+import { tariffOverviewParams } from '../src/features/tariffs/tariffOverview'
+import { downloadTariffOverview } from '../src/lib/api/invoices'
+import { api } from '../src/lib/api/client'
+
+vi.mock('../src/lib/api/client', () => ({ API_BASE_URL: '/api/v1', api: { get: vi.fn() } }))
 
 describe('tariffOverviewParams', () => {
     it('maps the "valid" validity filter to scope=valid', () => {
@@ -11,8 +15,15 @@ describe('tariffOverviewParams', () => {
     })
 })
 
-describe('tariffOverviewFilename', () => {
-    it('names the file after the as-of date', () => {
-        expect(tariffOverviewFilename('2026-09-05')).toBe('tariff-overview-2026-09-05.pdf')
-    })
+it('uses the PDF effective date from the server even after Swiss midnight', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-31T23:00:01Z') })
+    try {
+        const blob = new Blob()
+        const filename = 'tariff-overview-2026-12-31.pdf'
+        vi.mocked(api.get).mockResolvedValue({ data: blob, headers: { 'content-disposition': `attachment; filename="${filename}"` } })
+        const download = downloadTariffOverview({ zev_id: 'zev-1' })
+        expect(await download).toEqual({ blob, filename })
+    } finally {
+        vi.useRealTimers()
+    }
 })

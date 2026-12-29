@@ -188,15 +188,15 @@ permette di passare direttamente al periodo per cui sono disponibili dati.
 
 #### Intervalli di date predefiniti
 
-Il selettore delle date offre queste opzioni.
-- **Periodo corrente** — il periodo di fatturazione del RCP che contiene oggi
-- **Questo mese** / **Mese scorso**
-- **Questo trimestre** / **Trimestre scorso**
-- **Quest’anno** / **Anno scorso**
-- Un calendario per scegliere liberamente la data di inizio e quella di fine.
+Gli intervalli predefiniti e la selezione iniziale si aggiornano a mezzanotte, ora svizzera, anche se
+si trova all’estero. Le date scelte da lei o aperte da un link restano invariate.
 
-Scorra all’interno del selettore per raggiungere il calendario. Prema **Esc** per chiuderlo senza
-modificare le date.
+**Periodo corrente** comprende l’intero periodo di fatturazione, inclusi i giorni futuri. **Questo
+mese**, **Questo trimestre** e **Quest’anno** arrivano fino a oggi. **Mese scorso**, **Trimestre
+scorso** e **Anno scorso** comprendono l’intero periodo precedente.
+
+Scorra all’interno del selettore per raggiungere il calendario e scegliere altre date. Prema **Esc**
+per chiuderlo senza modificare le date.
 
 Scegliendo un periodo, l’URL della pagina si aggiorna. Può così condividere o salvare nei
 segnalibri il link a un punto di misura e a un periodo specifici.

@@ -180,15 +180,15 @@ abgedeckten Zeitraum.
 
 #### Zeitraum-Schnellwahl
 
-Die Datumsauswahl bietet:
-- **Aktueller Zeitraum** — die heutige Abrechnungsperiode des ZEV
-- **Dieser Monat** / **Letzter Monat**
-- **Dieses Quartal** / **Letztes Quartal**
-- **Dieses Jahr** / **Letztes Jahr**
-- Ein Kalender für ein benutzerdefiniertes Start-/Enddatum
+Schnellwahl und Vorauswahl wechseln um Mitternacht Schweizer Zeit, auch wenn Sie im Ausland sind.
+Daten, die Sie selbst gewählt oder über einen Link geöffnet haben, bleiben unverändert.
 
-Scrollen Sie in der Auswahl, um den Kalender zu erreichen. Drücken Sie **Escape**, um sie ohne
-Datumsänderung zu schliessen.
+**Aktueller Zeitraum** umfasst die ganze Abrechnungsperiode, auch künftige Tage. **Dieser Monat**,
+**Dieses Quartal** und **Dieses Jahr** reichen bis heute. **Letzter Monat**, **Letztes Quartal** und
+**Letztes Jahr** umfassen jeweils den ganzen vorherigen Zeitraum.
+
+Scrollen Sie in der Auswahl, um den Kalender zu erreichen und eigene Daten zu wählen. Drücken Sie
+**Escape**, um sie ohne Datumsänderung zu schliessen.
 
 Die Wahl eines Zeitraums aktualisiert die Seiten-URL, sodass sich ein Link zu einem bestimmten
 Messpunkt und Zeitraum teilen oder speichern lässt.

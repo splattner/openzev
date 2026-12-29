@@ -235,6 +235,27 @@ it('blocks stale series after access is denied, even if the next attempt fails o
     }
 })
 
+it('refreshes the current version and the billing timeline together at Swiss midnight', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:59:59Z') })
+    try {
+        shown = [{ ...grid, version_count: 2, versions: [
+            { ...version('new', 'Grid'), valid_from: '2027-01-01' },
+            { ...version('grid', 'Grid'), valid_to: '2026-12-31' },
+        ] }]
+        await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.tariffs.series('z') }) })
+        await waitForCondition(() => q('[data-row-key="z:Levy:levy"]') === null, 'updated tariffs')
+        const period = () => q('.tariff-timeline .period-selector-trigger')?.getAttribute('title')
+        expect(q('[data-row-key="z:Grid:grid"]')).not.toBeNull()
+        expect(period()).toBe('01.12.2026 – 31.12.2026')
+        vi.setSystemTime(new Date('2026-12-31T23:00:00Z'))
+        act(() => { window.dispatchEvent(new Event('pageshow')) })
+        expect(q('[data-row-key="z:Grid:new"]')).not.toBeNull()
+        expect(period()).toBe('01.01.2027 – 31.01.2027')
+    } finally {
+        vi.useRealTimers()
+    }
+})
+
 it('keeps focus in the list on unrelated search parameter changes', async () => {
     const row = q<HTMLButtonElement>('[data-row-key="z:Levy:levy"] .tariff-select')!
     row.focus()
