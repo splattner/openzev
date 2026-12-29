@@ -162,6 +162,7 @@ when the capability changes; do not treat them as baselines.
 
 ## Drafts
 
+- [Supply and demand pricing for local energy](2026-12-supply-demand-local.md) (Draft) — [#1317, step 2](https://github.com/splattner/openzev/issues/1317#issuecomment-7337446227). [Proposed ADR 0061](../adr/0061-supply-demand-local-pricing.md).
 - [LEG billing model](2026-06-leg-billing-model.md) (Draft) — [changes since October](2026-06-leg-billing-model.md#what-changed-since-the-october-draft), open decisions and sources
   - Phase 0 · [Supply, representation and tax](2026-12-leg-supply-decision.md) (Draft)
   - Phase 1 · [Monthly quantity pilot](2026-12-leg-settlement-import.md) and [independent extensions](2026-12-leg-settlement-import.md#8-independent-extensions) (Draft)
