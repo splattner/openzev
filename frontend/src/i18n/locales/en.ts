@@ -6670,6 +6670,7 @@ export const en = {
         markAllRead: 'Mark all as read',
         markAllReadError: 'Could not mark all notifications as read.',
         unreadOnly: 'Unread only',
+        unavailable: 'This notification is no longer available.',
         empty: 'Nothing new.',
         loadError: 'Notifications could not be loaded.',
         unreadMarker: 'Unread:',

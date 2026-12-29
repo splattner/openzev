@@ -49,8 +49,22 @@ describe('notificationLink', () => {
 
     it('maps the other targets', () => {
         expect(notificationLink(make({ type: 'metering.data', target_type: 'metering_point' }))).toBe('/me/metering-points')
-        expect(notificationLink(make({ type: 'import.failed', audience: 'manager', target_type: 'import_log' }))).toBe('/metering/imports')
-        expect(notificationLink(make({ type: 'invoices.generated', audience: 'manager', target_type: 'period' }))).toBe('/billing/invoices')
+    })
+
+    it.each(['import.failed', 'import.finished'])('links %s to its own import and community', type => {
+        const item = make({ type, audience: 'manager', target_type: 'import_log', target_id: 'log-2', payload: { import_log_id: 'log-2' } })
+        expect(notificationLink(item)).toBe('/metering/imports?zev=z1&import=log-2')
+        expect(notificationLink({ ...item, audience: 'participant' })).toBeNull()
+        expect(notificationLink({ ...item, target_id: 'unrelated' })).toBeNull()
+    })
+
+    it.each(['invoices.generated', 'invoices.generation_failed'])('links %s to the original invoice dates', type => {
+        const item = make({ type, audience: 'manager', target_type: 'period',
+            payload: { period_start: '2026-01-01', period_end: '2026-03-31' } })
+        expect(notificationLink(item)).toBe('/billing/invoices?zev=z1&period_start=2026-01-01&period_end=2026-03-31')
+        expect(notificationLink({ ...item, audience: 'participant' })).toBeNull()
+        expect(notificationLink({ ...item, type: 'import.finished' })).toBeNull()
+        expect(notificationLink({ ...item, payload: { ...item.payload, period_end: '2026-02-30' } })).toBeNull()
     })
 
     it('has no link for a type or target this build does not know', () => {

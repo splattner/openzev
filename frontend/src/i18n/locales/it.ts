@@ -6659,6 +6659,7 @@ export const it = {
         markAllRead: 'Segna tutte come lette',
         markAllReadError: 'Impossibile contrassegnare tutte le notifiche come lette.',
         unreadOnly: 'Solo non lette',
+        unavailable: 'Questa notifica non è più disponibile.',
         empty: 'Nessuna novità.',
         loadError: 'Impossibile caricare le notifiche.',
         unreadMarker: 'Non letta:',

@@ -38,6 +38,7 @@ controllo e le istruzioni per ricevere gli avvisi anche per e-mail.
 
 - Selezioni una notifica per aprire la voce corrispondente. La notifica viene contrassegnata come letta.
 - **Solo non lette** appare quando ci sono più di 20 notifiche. Riaprendo la campanella si azzera il filtro.
+- Le notifiche di importazione e di generazione delle fatture aprono la comunità interessata senza cambiare la preferenza salvata.
 - **Segna tutte come lette** azzera il contatore.
 - Finché la pagina è aperta, il contatore si aggiorna circa una volta al minuto.
 

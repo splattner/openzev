@@ -155,7 +155,13 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
     function openNotification(notification: Notification, link: string | null) {
         if (notification.read_at === null) readOne.mutate(notification.id)
         setOpen(false)
-        if (link) navigate(link)
+        triggerRef.current?.focus()
+        if (link === '/me/documents') {
+            const queryKey = queryKeys.inbox.list('mine')
+            void queryClient.cancelQueries({ queryKey })
+            void queryClient.invalidateQueries({ queryKey })
+        }
+        if (link) navigate(link, { state: { fromNotification: true } })
     }
 
     const triggerLabel = unread > 0 ? t('notifications.triggerUnread', { count: unread }) : t('notifications.trigger')

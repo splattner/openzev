@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { LinkEntry } from './LinkEntry'
 import { Layout } from './Layout'
 import { MfaEnrolmentGate } from './MfaEnrolmentGate'
-import { MeteringAlertScope } from './MeteringAlertScope'
+import { CommunityLinkScope } from './CommunityLinkScope'
 import { ProtectedRoute } from './ProtectedRoute'
 import { AliasNavigate, InvoiceDetailAlias, MeteringDataAlias } from './RouteAliases'
 import { PageSkeleton } from './PageSkeleton'
@@ -102,11 +102,11 @@ const appRoutes = (
             <ProtectedRoute allowUnlinked>
               <CommunityRoot>
                 <Suspense fallback={<PageSkeleton variant="page" />}>
-                  <MeteringAlertScope>
+                  <CommunityLinkScope>
                     <ProtectedRoute>
                       <Layout />
                     </ProtectedRoute>
-                  </MeteringAlertScope>
+                  </CommunityLinkScope>
                 </Suspense>
               </CommunityRoot>
             </ProtectedRoute>

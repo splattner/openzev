@@ -312,7 +312,9 @@ describe('ManagedZevProvider selection persistence', () => {
         await resolveTwoZevs()
         act(() => latest.current?.setSelectedZevId('own1'))
         vi.mocked(fetchZevs).mockResolvedValue([fullZev('own2', 1)])
-        act(() => latest.current?.refetch())
+        await act(async () => {
+            await expect(latest.current!.refetch()).resolves.toMatchObject({ isError: false, data: [{ id: 'own2' }] })
+        })
         await waitForCondition(() => latest.current?.selectedZevId === 'own2', 'remaining community')
         expect(latest.current?.selectedZevId).toBe('own2')
         expect(latest.current?.entries.map(entry => entry.id)).toEqual(['own2'])
@@ -325,7 +327,9 @@ describe('ManagedZevProvider selection persistence', () => {
         const { latest } = renderProvider()
         await resolveTwoZevs()
         vi.mocked(fetchZevs).mockRejectedValue(new Error('Refresh failed'))
-        act(() => latest.current?.refetch())
+        await act(async () => {
+            await expect(latest.current!.refetch()).resolves.toMatchObject({ isError: true })
+        })
         await waitForCondition(() => latest.current?.isError === true, 'scope refresh failure')
         expect(latest.current?.isError).toBe(true)
         expect(latest.current?.selectedZevId).toBe('own1')

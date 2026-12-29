@@ -20,6 +20,8 @@ vi.mock('react-i18next', () => ({
     }),
 }))
 
+const pushToast = vi.fn()
+vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast }) }))
 const mockAuth = vi.fn()
 const renderPage = vi.hoisted(() => vi.fn())
 
@@ -31,7 +33,10 @@ const mockManaged = vi.fn(() => ({}))
 
 vi.mock('../src/lib/managedZev', () => ({
     ManagedZevProvider: (props: { children: unknown }) => props.children,
-    useManagedZev: () => mockManaged(),
+    useManagedZev: () => ({
+        refetch: async () => ({ data: (mockManaged() as { managedZevs: unknown[] }).managedZevs }),
+        ...mockManaged(),
+    }),
     useOptionalManagedZev: () => mockManaged(),
 }))
 
@@ -113,6 +118,7 @@ function mockPersona(persona: ShellRole) {
     mockManaged.mockReturnValue(persona === 'none' ? {} : { relation: persona })
     mockAuth.mockReturnValue({
         isAuthenticated: true,
+        refreshUser: vi.fn(async () => mockAuth().user),
         isLoading: false,
         isImpersonating: false,
         impersonator: null,
@@ -359,6 +365,64 @@ describe('route guard by relation to the selected community', () => {
     })
 })
 
+describe('scoped manager notifications', () => {
+    const dates = 'period_start=2025-10-01&period_end=2025-12-31'
+    it.each([
+        { path: '/metering/imports', query: 'import=log-1', marker: 'metering-chart' },
+        { path: '/billing/invoices', query: dates, marker: 'billing-hub' },
+    ])('opens $path in its source community without saving the selection', async ({ path, query, marker }) => {
+        mockPersona('former')
+        mockAuth().user.memberships = [{ zev: 'source', access: 'manager' }]
+        const switchScope = vi.fn()
+        const context = { managedZevs: [{ id: 'source' }], setSelectedZevId: switchScope }
+        mockManaged.mockReturnValue({ ...context, relation: 'former', selectedZevId: 'old' })
+        const link = `${path}?zev=source&${query}&unrelated=drop`
+        renderPage.mockClear()
+        const switching = await renderPath(link)
+        try {
+            expect(switchScope).toHaveBeenCalledWith('source', { persist: false })
+            expect(renderPage).not.toHaveBeenCalledWith(marker)
+        } finally {
+            switching.unmount()
+        }
+        mockManaged.mockReturnValue({ ...context, relation: 'manager', selectedZevId: 'source' })
+        const page = await renderPath(link)
+        try {
+            expect(page.shows(marker)).toBe(true)
+            expect(page.location()).toBe(`${path}?${query}`)
+            expect(page.state()).toEqual({ notificationScope: { zev: 'source', path: `${path}?${query}` } })
+        } finally {
+            page.unmount()
+        }
+    })
+
+    it.each([
+        '/metering/imports?zev=source',
+        '/metering/imports?zev=source&import=a&import=b',
+        '/metering/imports?zev=source&zev=other&import=a',
+        '/billing/invoices?zev=source&period_start=2026-01-01&period_start=2026-01-02&period_end=2026-02-01',
+        '/metering/imports?zev=gone&import=old',
+        '/billing/invoices?zev=source&period_start=2026-01-01',
+        `/billing/invoices?zev=source&${dates}`,
+        `/billing/invoices?zev=gone&${dates}`,
+    ])('does not substitute a different period or community for %s', async link => {
+        mockPersona('manager')
+        mockAuth().user.memberships = [{ zev: 'source', access: 'manager' }]
+        const switchScope = vi.fn()
+        mockManaged.mockReturnValue({
+            relation: 'manager', selectedZevId: 'other', setSelectedZevId: switchScope,
+            managedZevs: [{ id: 'source', start_date: '2026-01-01' }],
+        })
+        const page = await renderPath(link)
+        try {
+            expect(page.shows('home')).toBe(true)
+            expect(switchScope).not.toHaveBeenCalled()
+        } finally {
+            page.unmount()
+        }
+    })
+})
+
 describe('metering alert links', () => {
     const dates = 'period_start=2026-03-22&period_end=2026-04-04'
     const link = `/metering/quality?zev=target&${dates}`
@@ -407,16 +471,68 @@ describe('metering alert links', () => {
         }
     })
 
-    it('offers a retry instead of dropping the alert when the communities cannot be loaded', async () => {
+    it('keeps the alert and retry focus through membership and community failures', async () => {
         mockPersona('manager')
         mockAuth().user.memberships = [{ zev: 'target', access: 'manager' }]
-        const refetch = vi.fn()
-        mockManaged.mockReturnValue({ relation: 'manager', selectedZevId: 'target', managedZevs: [], isError: true, refetch })
+        mockAuth().refreshUser.mockRejectedValueOnce(new Error('Memberships unavailable'))
+        const refetch = vi.fn().mockResolvedValueOnce({ isError: true }).mockResolvedValue({ data: [{ id: 'target' }] })
+        mockManaged.mockReturnValue({ relation: 'manager', selectedZevId: 'target', managedZevs: [{ id: 'target' }], isError: true, refetch })
         const page = await renderPath(link)
+        const retry = () => document.querySelector<HTMLButtonElement>('[role="alert"] button')!
         try {
             expect(page.shows('home')).toBe(false)
-            act(() => document.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
-            expect(refetch).toHaveBeenCalled()
+            expect(page.shows('metering-chart')).toBe(false)
+            expect(refetch).not.toHaveBeenCalled()
+            expect(document.activeElement).toBe(retry())
+            await act(async () => retry().click())
+            expect(page.shows('metering-chart')).toBe(false)
+            expect(document.activeElement).toBe(retry())
+            await act(async () => retry().click())
+            expect(mockAuth().refreshUser).toHaveBeenCalledTimes(3)
+            expect(refetch).toHaveBeenCalledTimes(2)
+            expect(page.shows('metering-chart')).toBe(true)
+        } finally {
+            page.unmount()
+        }
+    })
+
+    it('rejects a community disabled after the shell loaded', async () => {
+        mockPersona('manager')
+        mockAuth().user.memberships = [{ zev: 'target', access: 'manager' }]
+        mockManaged.mockReturnValue({
+            relation: 'manager', selectedZevId: 'target', managedZevs: [{ id: 'target' }],
+            refetch: async () => ({ data: [{ id: 'target', disabled_at: '2026-01-01' }] }),
+        })
+        pushToast.mockClear()
+        const page = await renderPath(link)
+        try {
+            expect(page.shows('home')).toBe(true)
+            expect(pushToast).toHaveBeenCalledWith('notifications.unavailable', 'error')
+        } finally {
+            page.unmount()
+        }
+    })
+
+    it('checks a new manager grant before rejecting a cached viewer', async () => {
+        mockPersona('viewer')
+        mockAuth().user.memberships = [{ zev: 'target', access: 'viewer' }]
+        mockAuth().refreshUser.mockResolvedValue({ memberships: [{ zev: 'target', access: 'manager' }] })
+        mockManaged.mockReturnValue({ relation: 'viewer', selectedZevId: 'target', managedZevs: [{ id: 'target' }] })
+        const page = await renderPath(link)
+        try {
+            expect(page.shows('metering-chart')).toBe(true)
+        } finally {
+            page.unmount()
+        }
+    })
+
+    it('applies the password gate before resolving a scoped link', async () => {
+        mockPersona('manager')
+        mockAuth().user.must_change_password = true
+        const page = await renderPath(link)
+        try {
+            expect(page.location()).toBe('/account')
+            expect(mockAuth().refreshUser).not.toHaveBeenCalled()
         } finally {
             page.unmount()
         }

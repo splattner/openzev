@@ -37,6 +37,7 @@ erfahren Sie, was openZEV prüft und wie Sie den
 - Wenn Sie eine ungelesene Benachrichtigung auswählen, markiert openZEV sie als gelesen und öffnet
   den zugehörigen Link, sofern vorhanden.
 - **Nur ungelesene** erscheint bei mehr als 20 Benachrichtigungen. Beim erneuten Öffnen der Glocke wird der Filter zurückgesetzt.
+- Benachrichtigungen zu Importen und zur Rechnungserstellung öffnen die betreffende Gemeinschaft, ohne Ihre Voreinstellung zu ändern.
 - **Alle als gelesen markieren** setzt den Zähler zurück. Die Schaltfläche erscheint nur, wenn Sie
   ungelesene Benachrichtigungen haben.
 - Schlägt das Laden fehl, wählen Sie **Erneut versuchen**. Bereits geladene Benachrichtigungen

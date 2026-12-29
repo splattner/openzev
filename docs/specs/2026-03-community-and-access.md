@@ -2496,14 +2496,17 @@ every page (`lib/managedZev.tsx`; the names were kept through #761).
   account's `preferred_zev` (if listed) → the first entry by name. The pick
   resets on every account change; until the user switches, the server
   preference wins.
-- [Metering alerts](2026-11-notification-center.md#61-missing-metering-days)
-  resolve `/metering/quality?zev=…&period_start=…&period_end=…` before mounting
-  the guarded page. `MeteringAlertScope` requires a manager membership and a
-  loaded, enabled community. It switches with `persist: false` for this
-  session and consumes `zev`, retaining the dates. Invalid targets return home.
-  If the communities fail to load, it offers a retry and keeps the link.
-  Login preserves the query in navigation state, or in tab session storage
-  for the OAuth round trip. The destination is fixed to Data Quality.
+- [Manager notifications](2026-11-notification-center.md#72-rendering-and-links)
+  supply `zev` with a date range on `/metering/quality` and `/billing/invoices`,
+  or an `import` ID on `/metering/imports`. `CommunityLinkScope` resolves the
+  target before mounting the guarded page. It refreshes memberships and checks
+  the community list for an enabled community with manager access. It selects
+  with `persist: false`, consumes `zev` and retains only the dates or import ID.
+  The history entry stores `notificationScope` (community ID and resulting path
+  with query) for revalidation on reload or Back. A manual switch clears it.
+  Dates must be valid and ordered. Invoice ranges cannot predate the community.
+  Invalid or unavailable targets return home with a notice. A failed request
+  keeps the link and offers a retry or a way home.
 - Switches apply optimistically; `AuthProvider.updatePreferredZev`
   serializes the `PATCH /auth/me/` saves per user so the latest choice wins,
   and session transitions prevent queued saves from dispatching and ignore

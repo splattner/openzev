@@ -6659,6 +6659,7 @@ export const de = {
         markAllRead: 'Alle als gelesen markieren',
         markAllReadError: 'Die Benachrichtigungen konnten nicht alle als gelesen markiert werden.',
         unreadOnly: 'Nur ungelesene',
+        unavailable: 'Diese Benachrichtigung ist nicht mehr verfügbar.',
         empty: 'Nichts Neues.',
         loadError: 'Die Benachrichtigungen konnten nicht geladen werden.',
         unreadMarker: 'Ungelesen:',

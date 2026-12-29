@@ -315,9 +315,18 @@ stays `null`) and `notificationLink(notification)`:
 | `invoice` | `/billing/invoices/<id>` for managers and `/me/documents` for participants, even if the payload has no `document_id` |
 | `document` | `/me/documents` |
 | `metering_point` | `/me/metering-points` |
-| `import_log` | `/metering/imports` |
-| `period` | `/billing/invoices` |
+| `import_log` | `/metering/imports?zev=<id>&import=<log>` for a manager import outcome whose target ID matches the payload. Only open the protocol within that community. |
+| `period` | `/billing/invoices?zev=<id>&period_start=<start>&period_end=<end>` for a manager generation outcome with valid ordered dates. Preserve historical intervals from the community start onward. |
 | `data_quality` | `/metering/quality?zev=<id>&period_start=<start>&period_end=<end>` for a valid manager gap snapshot. [Select community before mounting](2026-03-community-and-access.md) and consume the ZEV parameter. |
+
+Manager links recheck membership and community status before mounting the page.
+The saved preference stays unchanged. Missing or disabled communities, lost
+management access and invoice periods before community start return home with
+a notice. A failed check offers retry. The resolved history entry rechecks
+the source on reload. A manual switch supersedes it.
+Opening a delivery refreshes the personal inbox even on the same page. Bell
+navigation and actions on the retry screen focus the destination heading or
+main unless a dialog or another page control already took focus.
 
 An unknown `type` (for example a newer server) renders `notifications.types.unknown` and no link.
 Strings live in all four locale files (`de`, `en`, `fr`, `it`) under `notifications.*`.
@@ -388,6 +397,8 @@ this UI knows how to render (§4.2).
   links, community switching, denied targets and the retry when communities fail to load.
 - `tests/metering-alert-sign-in.test.ts`: a signed-out alert link opens the right community and dates
   after password and OAuth sign-in without saving the community as the account preference.
+- `screenshots/notification-navigation.spec.ts` checks invoice scope on reload
+  and opening a new delivery while already in My documents.
 - `tests/metering-alert-preference.test.ts`, `tests/api-notifications.test.ts` and
   `screenshots/metering-gaps.spec.ts`: loading, saving and failed preference requests, and the layout.
 - `screenshots/notification-bell-layout.spec.ts`: wrapped scope alignment, desktop and mobile
