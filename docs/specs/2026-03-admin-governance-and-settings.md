@@ -514,6 +514,7 @@ platform-wide scope.
   with a separate [offline check](2026-12-stored-credentials.md) for row readability).
   The Backups card shows the
   unencrypted warning only when plaintext creation is permitted.
+- The Energy data card shows `supplementary.status` and [scheduled forecast health](2026-10-live-energy-data.md#65-operations).
 - Backend: `GET /api/v1/auth/system-health/` (admin-only; see the access spec
   §10.1). Probes are best-effort — an unreachable broker reports
   `status: "unknown"`, never a 500, mirroring the readiness cockpit's
@@ -995,16 +996,17 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
   and Italian. The annual and monthly energy labels include the community abbreviation
   used by the field reference (ZEV in German and English, RCP in French and Italian).
 - `frontend/tests/admin-dashboard-page.test.ts` covers status order and counts, shares including cancellations, zero totals, unknown deliveries, both links and cached counts with retry after a failed 30-second poll.
-- `accounts/test_system_health.py` (19 tests, 25 cases): 401 unauthenticated,
+- `accounts/test_system_health.py` (20 tests, 26 cases): 401 unauthenticated,
   403 for owner/participant, response shape for all probes, the `credentials` and `mfa` probes
   (unconfigured by default, configured key, malformed key), unknown-broker
   degradation (bounded connection retries and credential-safe diagnostics),
   configured queue selection, empty versus unavailable depth, database and
   zero-worker degradation, Kombu publication failure without reconnect
-  retries, and supplementary, live and forecast sources.
+  retries, and supplementary, live and scheduled forecast sources.
 - `system-health-backups.test.ts` checks the difference between a displayed
   zero queue depth and a hidden unknown reading, and the two-factor and OAuth cards
   for configured, missing and malformed keys.
+  Forecast cases cover missing counts, zero stale, exactly half versus a majority stale and other causes of degradation.
 - `accounts/test_system_health_latency.py` (1 test, 3 cases): with real Kombu
   pidbox nodes on the in-memory transport, the Celery ping returns once every
   bound worker answered and waits out the timeout for a bound worker that does

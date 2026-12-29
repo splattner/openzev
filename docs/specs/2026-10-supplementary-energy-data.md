@@ -588,11 +588,12 @@ Result stored in `SupplementarySource.reconciliation` (the on-demand view adds `
 
 - **System health:** `GET /auth/system-health/` gains a `supplementary` probe: `unknown` while
   the flag is off; otherwise `degraded` when `INTEGRATION_ENCRYPTION_KEYS` is unset or an enabled
-  pull source (not `pending` or `reconnect_required`, which are the participant's to fix) has not
-  succeeded for six sync intervals, else `ok`. It carries `feature_enabled`,
+  pull source in an active community (not `pending` or `reconnect_required`, which are the participant's to fix) has not
+  succeeded for six sync intervals. Forecast health can also degrade the probe ([Live energy data §6.5](2026-10-live-energy-data.md#65-operations)).
+  A failed probe returns only `status: "unknown"`. With the feature on, a successful check carries `feature_enabled`,
   `encryption_key_configured`, `sources_by_status`, `stale_sources` and `oldest_last_success_at`
   (the admin System health tab shows it as an "Energy data" card: switched off or the check could not run, configured sources (disconnected ones included),
-  a missing key, stale sources, the oldest successful sync, and a link to the Functions tab).
+  a missing key, stale sources, the oldest successful sync, forecast counts and a link to the Functions tab).
 - **System check:** `metering.W001` warns when the feature flag is forced on through the
   environment (`FEATURE_SUPPLEMENTARY_ENERGY_DATA_ENABLED`) and no key is configured. Environment
   only, because system checks run without a database; the health panel reports the case where the

@@ -309,11 +309,7 @@ def refresh_production_forecasts() -> dict:
     """Queue a forecast refresh for every enabled forecast source, oldest first (beat, ``FORECAST_REFRESH_INTERVAL_S``)."""
     if not permissions.live_feature_enabled():
         return {"queued": 0, "skipped": "feature_off"}
-    ids = list(
-        SupplementarySource.objects.filter(enabled=True, provides_forecast=True, zev__disabled_at__isnull=True)
-        .exclude(status=SupplementaryStatus.RECONNECT_REQUIRED)
-        .values_list("pk", flat=True)
-    )
+    ids = list(forecast_service.scheduled_sources().values_list("pk", flat=True))
     fetched = forecast_service.latest_fetch(ids)
     ids.sort(key=lambda pk: (fetched.get(pk) is not None, fetched.get(pk) or timezone.now()))
     queued = 0

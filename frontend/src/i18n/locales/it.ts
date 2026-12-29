@@ -5822,6 +5822,8 @@ export const it = {
                     stale_one: '{{count}} fonte non si sincronizza da tempo.',
                     stale_other: '{{count}} fonti non si sincronizzano da tempo.',
                     oldest: 'Sincronizzazione riuscita meno recente: {{time}}',
+                    forecasts: 'Fonti di previsioni non aggiornate · {{stale}} su {{total}}',
+                    forecastHelp: 'Il gestore del server può verificare la pianificazione di Celery beat e i servizi di previsione.',
                     manage: 'Gestisci nelle funzioni',
                 },
                 backups: {

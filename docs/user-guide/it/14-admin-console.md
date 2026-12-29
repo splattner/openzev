@@ -420,6 +420,8 @@ lettura dell’infrastruttura della piattaforma:
   numero di fonti configurate (comprese quelle scollegate), se è impostata la chiave di cifratura e
   quali fonti non sono sincronizzate da tempo. Lo stato `unknown` indica che la funzione è
   disattivata o che non è stato possibile eseguire il controllo. La scheda ne indica il motivo.
+  Il controllo riguarda solo le fonti di previsioni con aggiornamenti pianificati.
+  Con le impostazioni predefinite, tra due aggiornamenti di forecast.solar possono passare fino a quattro ore.
 
 La pagina rileva lo stato all’apertura della scheda, senza aggiornamenti automatici. Se un singolo
 controllo non riesce, gli altri risultati restano disponibili.

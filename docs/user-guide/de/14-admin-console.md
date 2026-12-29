@@ -392,7 +392,9 @@ Momentaufnahme der Plattforminfrastruktur:
 - **Energiedaten** — ob [eigene Energiedaten](20-energy-data.md) der Teilnehmer aktiv sind, wie
   viele Quellen konfiguriert sind (inkl. getrennter), ob der Verschlüsselungsschlüssel gesetzt ist
   und Quellen ohne Synchronisation seit längerem; `unknown` bedeutet entweder ausgeschaltet oder
-  fehlgeschlagene Prüfung (die Karte nennt den Grund)
+  fehlgeschlagene Prüfung (die Karte nennt den Grund).
+  Die Prüfung berücksichtigt nur Prognosequellen mit geplanten Aktualisierungen.
+  Bei forecast.solar sind standardmässig bis zu vier Stunden zwischen Aktualisierungen normal.
 
 Die Momentaufnahme wird beim Öffnen des Tabs erstellt und nicht automatisch aktualisiert.
 Auch wenn eine einzelne Prüfung fehlschlägt, zeigt die Seite die übrigen Ergebnisse an.

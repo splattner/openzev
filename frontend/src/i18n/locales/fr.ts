@@ -5822,6 +5822,8 @@ export const fr = {
                     stale_one: '{{count}} source n\'a pas été synchronisée depuis longtemps.',
                     stale_other: '{{count}} sources n\'ont pas été synchronisées depuis longtemps.',
                     oldest: 'Dernière synchronisation réussie la plus ancienne : {{time}}',
+                    forecasts: 'Sources de prévisions obsolètes · {{stale}} sur {{total}}',
+                    forecastHelp: 'L’administrateur du serveur peut vérifier la planification de Celery beat et les services de prévision.',
                     manage: 'Gérer dans les fonctionnalités',
                 },
                 backups: {

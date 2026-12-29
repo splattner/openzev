@@ -412,7 +412,9 @@ snapshot of platform infrastructure:
   switched on, how many sources are configured (disconnected ones included),
   whether the encryption key is set, and sources that have not synced for a long
   time; `unknown` means either that the feature is switched off or that the check
-  itself could not run, and the card says which
+  itself could not run, and the card says which.
+  Forecast health covers only sources scheduled to refresh. With the default
+  schedule, allow up to four hours between forecast.solar updates.
 
 The snapshot is taken when the tab is opened (no auto-refresh). Probes are
 best-effort — a failing probe never breaks the page.

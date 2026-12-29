@@ -5833,6 +5833,8 @@ export const en = {
                     stale_one: '{{count}} source has not synced for a long time.',
                     stale_other: '{{count}} sources have not synced for a long time.',
                     oldest: 'Oldest successful sync {{time}}',
+                    forecasts: 'Stale forecast sources · {{stale}} of {{total}}',
+                    forecastHelp: 'The server operator can check the Celery beat schedule and the forecast providers.',
                     manage: 'Manage in Functions',
                 },
                 backups: {

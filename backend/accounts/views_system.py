@@ -119,7 +119,7 @@ def _probe_supplementary() -> dict:
 
     "unknown" while the feature flag is off: not in use is a state, not a fault. "degraded" when
     it is on and Solar Manager keys cannot be stored (``INTEGRATION_ENCRYPTION_KEYS`` unset), or
-    an enabled pull source has not synced successfully for several sync intervals.
+    a scheduled pull source is overdue, or most scheduled forecast sources are stale.
     """
     try:
         from django.db.models import Count, Min, Q
@@ -135,9 +135,9 @@ def _probe_supplementary() -> dict:
         counts = dict(
             SupplementarySource.objects.values_list("status").annotate(n=Count("id")).values_list("status", "n")
         )
-        pull = SupplementarySource.objects.filter(enabled=True, provides_history=True).exclude(
-            provider=SupplementaryProvider.PUSH
-        )
+        pull = SupplementarySource.objects.filter(
+            enabled=True, provides_history=True, zev__disabled_at__isnull=True,
+        ).exclude(provider=SupplementaryProvider.PUSH)
         stale_before = datetime.now(timezone.utc) - 6 * timedelta(seconds=settings.SUPPLEMENTARY_SYNC_INTERVAL_S)
         stale = pull.exclude(status__in=[SupplementaryStatus.RECONNECT_REQUIRED, SupplementaryStatus.PENDING]).filter(
             Q(last_success_at__lt=stale_before) | Q(last_success_at__isnull=True)
@@ -153,15 +153,8 @@ def _probe_supplementary() -> dict:
         from metering.live import forecast as forecast_service
         from metering.live import store as live_store
 
-        forecast = list(
-            SupplementarySource.objects.filter(enabled=True, provides_forecast=True)
-            .exclude(status=SupplementaryStatus.RECONNECT_REQUIRED).values_list("pk", "created_at")
-        )
-        fetched = forecast_service.latest_fetch([pk for pk, _ in forecast])
-        forecast_cutoff = datetime.now(timezone.utc) - 3 * timedelta(seconds=settings.FORECAST_REFRESH_INTERVAL_S)
-        # Never fetched counts from creation, so a source added a moment ago is not stale yet.
-        forecast_stale = sum(1 for pk, created in forecast if (fetched.get(pk) or created) < forecast_cutoff)
-        forecast_degraded = bool(forecast) and forecast_stale * 2 > len(forecast)
+        forecast_sources, forecast_stale = forecast_service.forecast_health() if live_enabled else (0, 0)
+        forecast_degraded = forecast_stale * 2 > forecast_sources
         forecast_solar_calls = live_store.forecast_solar_calls_last_hour()
     except Exception:  # noqa: BLE001 — any probe failure degrades, never 500s
         return {"status": "unknown"}
@@ -175,7 +168,7 @@ def _probe_supplementary() -> dict:
         "live_flag_enabled": live_enabled,
         "live_sources": live_sources,
         "live_fresh": live_fresh,
-        "forecast_sources": len(forecast),
+        "forecast_sources": forecast_sources,
         "forecast_stale": forecast_stale,
         "forecast_solar_calls_last_hour": forecast_solar_calls,
     }

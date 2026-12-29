@@ -272,6 +272,9 @@ def test_system_health_supplementary_probe_flags_a_source_that_has_stopped_synci
     from django.utils import timezone
 
     _flag(True)
+    inactive = _pull_source("error", timezone.now() - timedelta(days=3))
+    inactive.zev.disabled_at = timezone.now()
+    inactive.zev.save(update_fields=["disabled_at"])
     _pull_source("error", timezone.now() - timedelta(days=2))
     _pull_source("reconnect_required", timezone.now() - timedelta(days=9))  # the participant's to fix, not the platform's
 
@@ -363,16 +366,53 @@ def test_system_health_supplementary_probe_reports_forecast_sources_and_degrades
     assert probe["status"] == "degraded"
 
 
-def test_a_source_that_needs_a_new_key_is_not_counted_as_a_stale_forecast(admin_client):
+def test_health_excludes_forecasts_that_are_not_scheduled(admin_client):
     from datetime import timedelta
 
     from cryptography.fernet import Fernet
 
+    from django.utils import timezone
+
+    from accounts.models import FeatureFlag
     from testing import factories
 
     _flag(True)
+    live, _ = FeatureFlag.objects.update_or_create(name=FeatureFlag.LIVE_ENERGY_DATA_ENABLED, defaults={"enabled": True})
     _forecast_source(factories.ZevFactory(), timedelta(hours=10), status="reconnect_required")
+    _forecast_source(factories.ZevFactory(disabled_at=timezone.now()), timedelta(hours=10))
+    _forecast_source(factories.ZevFactory(), timedelta(hours=10), enabled=False)
     with override_settings(INTEGRATION_ENCRYPTION_KEYS=[Fernet.generate_key().decode()]):
         probe = admin_client.get(URL).json()["supplementary"]
     assert (probe["forecast_sources"], probe["forecast_stale"]) == (0, 0)
     assert probe["status"] == "ok"
+
+    live.enabled = False
+    live.save()
+    _forecast_source(factories.ZevFactory(), timedelta(hours=10))
+    with override_settings(INTEGRATION_ENCRYPTION_KEYS=[Fernet.generate_key().decode()]):
+        probe = admin_client.get(URL).json()["supplementary"]
+    assert (probe["forecast_sources"], probe["forecast_stale"]) == (0, 0)
+    assert probe["status"] == "ok"
+
+
+@override_settings(FORECAST_REFRESH_INTERVAL_S=3600, FORECAST_SOLAR_MIN_REFRESH_S=10800)
+def test_health_allows_a_tick_after_the_solar_minimum_but_not_before_the_first_fetch(admin_client):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from accounts.models import FeatureFlag
+    from metering.models import SupplementarySource
+    from testing import factories
+
+    _flag(True)
+    FeatureFlag.objects.update_or_create(name=FeatureFlag.LIVE_ENERGY_DATA_ENABLED, defaults={"enabled": True})
+    zev = factories.ZevFactory()
+    age = timedelta(hours=3, minutes=40)
+    _forecast_source(zev, age)
+    pending = _forecast_source(zev, None)
+    SupplementarySource.objects.filter(pk=pending.pk).update(created_at=timezone.now() - age)
+    with override_settings(INTEGRATION_ENCRYPTION_KEYS=[Fernet.generate_key().decode()]):
+        probe = admin_client.get(URL).json()["supplementary"]
+    assert (probe["forecast_sources"], probe["forecast_stale"]) == (2, 1)
+    assert probe["status"] == "ok"  # Exactly half.

@@ -6,7 +6,7 @@ import { formatBytes } from '../lib/numbers'
 import { queryKeys } from '../lib/api/queryKeys'
 import { fetchSystemHealth } from '../lib/api/auth'
 import { PageSkeleton } from '../components/PageSkeleton'
-import type { SystemHealthStatus } from '../types/api'
+import type { SystemHealth, SystemHealthStatus } from '../types/api'
 import { Notice } from '../components/Notice'
 
 type ProbeProps = {
@@ -26,6 +26,23 @@ function ProbeCard({ status, title, children }: ProbeProps) {
             </p>
             {children}
         </div>
+    )
+}
+
+function ForecastHealth({ probe }: { probe: SystemHealth['supplementary'] }) {
+    const { t } = useTranslation()
+    const { forecast_sources: total, forecast_stale: stale } = probe
+    if (!total || stale == null || probe.live_flag_enabled === false) return null
+    const majorityStale = stale * 2 > total
+    return (
+        <>
+            <p className={majorityStale ? 'text-error' : 'muted m-0'}>
+                {t('pages.adminOverview.health.supplementary.forecasts', { stale, total })}
+            </p>
+            {majorityStale && (
+                <p className="muted">{t('pages.adminOverview.health.supplementary.forecastHelp')}</p>
+            )}
+        </>
     )
 }
 
@@ -129,6 +146,7 @@ export function AdminSystemHealthPanel() {
                             })}
                         </p>
                     )}
+                    <ForecastHealth probe={health.supplementary} />
                     <p className="muted m-0">
                         <Link to="/admin/system-settings?tab=features">{t('pages.adminOverview.health.supplementary.manage')}</Link>
                     </p>

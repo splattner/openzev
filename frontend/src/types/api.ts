@@ -291,6 +291,11 @@ export interface SystemHealth {
         live_flag_enabled?: boolean
         live_sources?: number
         live_fresh?: number
+        /** Sources scheduled for forecast refresh. */
+        forecast_sources?: number
+        forecast_stale?: number
+        /** Reserved slots, including unused calls after an early failure. */
+        forecast_solar_calls_last_hour?: number
     }
     checked_at: string
 }

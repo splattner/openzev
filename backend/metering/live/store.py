@@ -254,7 +254,7 @@ def _fs_backoff_key() -> str:
 
 
 def forecast_solar_calls_last_hour(now: datetime | None = None) -> int:
-    """Calls made to forecast.solar in the last hour: the public tier counts a rolling 60 minutes per IP."""
+    """Calls reserved for forecast.solar in the rolling hour, including unused slots after a failure."""
     now = now or timezone.now()
     cutoff = now.timestamp() - FORECAST_SOLAR_WINDOW_S
     return sum(1 for stamp in cache.get(_fs_calls_key(), []) if stamp > cutoff)
