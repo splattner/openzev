@@ -387,7 +387,9 @@ The [participant retention workflow](2026-12-participant-retention.md) implement
   The issue form starts on the last completed year and holds it until changed.
   Both forms use the opening date for the recipient list. A membership ending
   overnight does not invalidate a named recipient (§5.2–5.3).
-- *Withdraw*: a labelled button beside **Download** on an eligible operator document or group. It opens a `ConfirmDialog`. On a grouped notice it withdraws every row of the delivery that is still current.
+- **Withdraw** beside **Download** asks for confirmation for current operator documents in the filtered entry. A changed list or community invalidates the confirmation. Report confirmed withdrawals in the originating community after all requests settle. Show the withdrawn count and each recipient’s standing in mixed groups, inline for up to three people. Only attempted rows without a confirmed result show *Withdrawal unconfirmed*.
+- Refresh inbox lists after every withdrawal batch. Retain confirmed timestamps in cached filters. Block further withdrawals on failed or paused refreshes and in any filter with unresolved replies until that filter reloads successfully. Offer retry on refresh errors. A new confirmation includes only remaining recipients.
+- A denied list read (401, 403 or 404) clears every outbox filter for that account and community. Neither an older response nor a failed retry may bring those rows back. Other accounts, communities and *My documents* are unaffected.
 - *Deliver contract to inbox* in the Participants row menu posts `{ participant }` to `deliver-contract` for the latest issued version (§5.3). With no issued contract, the page explains the 404 and prompts the writer to download one first. Downloading a version from [participant history](2026-03-metering-point-management.md#89-participant-history) never delivers it.
 - **`notify`:** a `NotifyField` checkbox (off by default, "Also notify participants by email", with a hint that the email has a link and no file) in the upload and issue dialogs, and the result view adds `inbox.result.emailed` and `inbox.result.withoutEmail`. `inbox.result.emailUnconfirmed` identifies affected recipients from the delivered rows and makes clear the documents have arrived. The bell notification is not optional. Deliver contract does not offer the checkbox: a single, deliberate action that the participant is told about by the bell; the API accepts `notify` for it.
 - All user-facing text in the locale files (`frontend/src/i18n/locales`), a top-level `inbox` block in `de`, `fr`, `it` and `en` (plus `nav.myDocuments` and `pages.billingHub.tabs.documents`).
@@ -563,7 +565,8 @@ All three report endpoints return 201 with a delivery result checked against the
   paired previews, a second type arriving on refresh, offline recovery,
   lazy loading, retries, download reuse and cleanup.
 - `tests/invoice-detail-participant-redirect.test.ts` (3: a participant lands on *My documents*, a manager and an admin keep the error), `tests/layout-nav.test.ts` and `tests/route-guard-matrix.test.ts` (*My documents* for a manager or viewer who holds a participation, and the route is open to the management shells), `tests/dashboard-behavior.test.ts` (the invoice card and its polling tests are gone with the card), `tests/inbox-documents-page.test.ts` (an invoice row is not a link). The *My invoices* tests in `readiness-cockpit.test.ts` and `invoice-presentation.test.ts` moved to the new file.
-- `tests/inbox-outbox.test.ts` (12) covers the status column, wrapping actions,
+- `tests/inbox-outbox.test.ts` (21) covers partial withdrawals, lost replies, stale filters,
+  changed confirmations, community switches, access denial, the status column, wrapping actions,
   write access, grouped recipients on desktop and mobile, clearing filters,
   Swiss New Year, offline submission, lookup retry and the selected IDs submitted after a delayed refresh.
 - `tests/inbox-upload-dialog.test.ts` (10) covers upload field validation, recipient
