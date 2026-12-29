@@ -271,15 +271,16 @@ const layoutRows = [...rows, demanding, { ...demanding, participant_id: 'p5', pa
   missing_meter_ids: [], missing_meter_details: [], invoice: { ...demanding.invoice!, id: '5', invoice_number: 'R-5', pdf_status: 'ready', pdf_url: '/r5.pdf', last_email_status: null,
     credit_applied_chf: '100.00', amount_due_chf: '1234467.85' } }]
 
-for (const language of ['en', 'de', 'fr', 'it']) {
+for (const [language, sortLabel] of Object.entries({ en: 'Sort by', de: 'Sortieren nach', fr: 'Trier par', it: 'Ordina per' })) {
   test(`compact invoice controls fit desktop and narrow widths in ${language}`, async ({ page }, testInfo) => {
-    await mockApi(page, { periodRows: layoutRows })
-    await page.addInitScript(lang => localStorage.setItem('openzev.language', lang), language)
+    await mockApi(page, { periodRows: layoutRows, language })
     await page.setViewportSize({ width: 1280, height: 768 })
     await page.goto('/billing/invoices')
     const table = page.locator('.invoice-rows table')
+    const sort = page.locator('.invoice-rows').getByRole('combobox', { name: sortLabel })
     await expect(table.locator('tbody tr')).toHaveCount(5)
     await expect(table.locator('thead th')).toHaveCount(4)
+    await expect(sort).toHaveCount(0)
     const creditedAmount = table.locator('tbody tr').filter({ hasText: 'R-5' }).locator('.invoice-row-total')
     const creditedPrefixes = creditedAmount.locator('.invoice-currency-prefix')
     await expect(creditedPrefixes).toHaveCount(2)
@@ -313,6 +314,7 @@ for (const language of ['en', 'de', 'fr', 'it']) {
     }
     await page.screenshot({ path: testInfo.outputPath(`billing-${language}-1280.png`), fullPage: true })
 
+    await table.locator('th.numeric button').focus()
     await page.setViewportSize({ width: 400, height: 850 })
     await expect.poll(() => page.locator('aside').evaluate(element => element.getBoundingClientRect().right)).toBeLessThanOrEqual(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
@@ -328,6 +330,12 @@ for (const language of ['en', 'de', 'fr', 'it']) {
     await expect(table).toHaveCount(1)
     await expect(table.getByRole('columnheader')).toHaveCount(4)
     await expect(table.getByRole('row')).toHaveCount(6)
+    await expect(table.locator('thead button')).toHaveCount(0)
+    await expect(sort).toBeFocused()
+    await expect.poll(() => page.locator('.invoice-rows').evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+    await expect(sort).toHaveValue('')
+    await expect(sort.locator('option')).toHaveCount(7)
+    expect(await sort.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(400)
     const name = await firstRow.locator('.invoice-row-name').boundingBox()
     const total = await firstRow.locator('.invoice-row-total').boundingBox()
     expect(Math.abs(name!.y - total!.y)).toBeLessThan(8)
@@ -343,12 +351,35 @@ for (const language of ['en', 'de', 'fr', 'it']) {
     await page.keyboard.press('Space')
     await expect(filters.nth(1)).toHaveAttribute('aria-pressed', 'true')
     await expect(table.locator('tbody tr')).toHaveCount(1)
+    await expect(sort).toHaveCount(0)
     await expect(filters.nth(1)).toBeFocused()
     await page.keyboard.press('Space')
     await expect(table.locator('tbody tr')).toHaveCount(5)
+    await expect(sort).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath(`billing-${language}-400.png`), fullPage: true })
   })
 }
+
+test('invoice cards keep their order through one and zero matches until reset', async ({ page }) => {
+  await mockApi(page, { periodRows: layoutRows })
+  await page.setViewportSize({ width: 400, height: 850 })
+  await page.goto('/billing/invoices')
+  const sheet = page.locator('.invoice-rows')
+  const sort = sheet.getByRole('combobox', { name: 'Sort by' })
+  const search = page.locator('.page-toolbar input[type="search"]')
+  await sort.selectOption('-amount')
+  await expect(sheet.locator('th.numeric')).toHaveAttribute('aria-sort', 'descending')
+  await search.fill('R-1')
+  await expect(sheet.locator('tbody tr')).toHaveCount(1)
+  await expect(sort).toHaveCount(0)
+  await search.fill('No such participant')
+  await expect(sheet).toHaveCount(0)
+  await search.clear()
+  await expect(sort).toHaveValue('-amount')
+  await expect(sheet.locator('tbody tr').first()).toContainText('Sonnenhof')
+  await sort.selectOption({ value: '' })
+  await expect(sheet.locator('tbody tr').first()).toContainText('Participant A')
+})
 
 for (const scope of ['viewer', 'disabled-manager'] as const) {
   test(`${scope} retains covering and conflict navigation without writes`, async ({ page }) => {

@@ -12,9 +12,11 @@ considera il prezzo in CHF più basso tra le fasce e colloca in fondo le tariffe
 disponibile. **Unità** ordina per kWh, mese o anno. **Applicazione** può indicare più orari e non
 consente l’ordinamento.
 
-Sugli schermi stretti le tariffe appaiono in schede senza comandi di ordinamento. Se ordina
-l’anteprima di un’importazione, le selezioni e le modalità di fatturazione scelte rimangono
-invariate.
+Nella vista a schede, **Ordina per** appare solo se una categoria del gruppo contiene
+almeno due tariffe.
+
+Se ordina l’anteprima di un’importazione, le selezioni e le modalità di fatturazione scelte
+rimangono invariate.
 
 ## Confrontare un prezzo con ElCom
 

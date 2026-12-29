@@ -1,5 +1,5 @@
 import { formatDynamicFetchError } from './errors'
-import { ResponsiveTableHead, SortableHeader, useTableSorting } from '../../components/tableSorting'
+import { ResponsiveTableHead, ResponsiveTableSheet, SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronRight, faClock } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
@@ -56,6 +56,13 @@ export function TariffCategorySections({
     const tariffSections = categoryOrder
         .map((category) => ({ category, rows: sorting.rows.filter((row) => row.series.category === category) }))
         .filter((section) => section.rows.length > 0)
+    const labels = {
+        name: t('pages.tariffs.form.name'),
+        price: t('pages.tariffs.rateCard.lowestRate'),
+        unit: t('pages.tariffs.rateCard.unit'),
+        valid: t('pages.tariffs.form.validFrom'),
+    }
+    const canSort = tariffSections.some(section => section.rows.length > 1)
 
     // `ab 01.01.2027`, the year (and, within this year, the month) bold. The
     // sentence is cut at its date, so each language keeps its own word order.
@@ -66,7 +73,8 @@ export function TariffCategorySections({
     }
 
     return (
-        <div className="table-card invoice-rows tariff-list">
+        <ResponsiveTableSheet className="tariff-list" sort={sorting.cardSort(labels, canSort)}
+            sortGroup={t(`pages.tariffs.overview.${kind}`)}>
             {tariffSections.map((section) => (
                 <table key={section.category} className="tariff-table" tabIndex={-1}>
                     <ResponsiveTableHead>
@@ -76,10 +84,10 @@ export function TariffCategorySections({
                             </SortableHeader>
                             <th scope="col" className="tariff-table-applies">{t('pages.tariffs.rateCard.applies')}</th>
                             <SortableHeader {...sorting.header('price', section.rows.length)} title={t('pages.tariffs.rateCard.sortLowestRate')} scope="col" className="numeric">{t('pages.tariffs.rateCard.price')}</SortableHeader>
-                            <SortableHeader {...sorting.header('unit', section.rows.length)} scope="col" className="tariff-table-unit">{t('pages.tariffs.rateCard.unit')}</SortableHeader>
+                            <SortableHeader {...sorting.header('unit', section.rows.length)} scope="col" className="tariff-table-unit">{labels.unit}</SortableHeader>
                             <th scope="col" id={`tariff-bands-${kind}-${section.category}`} className="tariff-table-bands">
                                 <span className="visually-hidden">
-                                    {t('pages.tariffs.rateCard.applies')} · {t('pages.tariffs.rateCard.price')} · {t('pages.tariffs.rateCard.unit')}
+                                    {t('pages.tariffs.rateCard.applies')} · {t('pages.tariffs.rateCard.price')} · {labels.unit}
                                 </span>
                             </th>
                             <SortableHeader {...sorting.header('valid', section.rows.length)} scope="col" className="tariff-table-valid">{t('pages.tariffs.rateCard.valid')}</SortableHeader>
@@ -210,6 +218,6 @@ export function TariffCategorySections({
                     </tbody>
                 </table>
             ))}
-        </div>
+        </ResponsiveTableSheet>
     )
 }

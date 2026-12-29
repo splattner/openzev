@@ -1,4 +1,4 @@
-import { ResponsiveTableHead, SortableHeader, useTableSorting } from '../../components/tableSorting'
+import { ResponsiveTableHead, ResponsiveTableSheet, SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { useTranslation } from 'react-i18next'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faSpinner } from '@fortawesome/free-solid-svg-icons'
@@ -39,17 +39,25 @@ export function InvoicePeriodRowsTable({
     progress: row => invoiceRowProgress(row, getRowWork(row))?.filter(step => step.state === 'done').length,
     amount: row => liveInvoice(row) ? Number(liveInvoice(row)!.total_chf) : null,
   })
+  // Preserve the order while a search temporarily excludes every row.
+  if (!rows.length) return null
+
+  const labels = {
+    participant: t('pages.invoices.col.participant'),
+    progress: t('pages.invoices.col.progress'),
+    amount: t('pages.invoices.col.amount'),
+  }
   return (
     <>
-      <div className="table-card invoice-rows">
+      <ResponsiveTableSheet sort={sorting.cardSort(labels)}>
         {/* Explicit roles keep table semantics when narrow containers turn
             the table into cards with display: block. */}
         <table role="table" tabIndex={-1}>
           <ResponsiveTableHead role="rowgroup">
             <tr role="row">
-              <SortableHeader {...sorting.header('participant')} role="columnheader" scope="col">{t('pages.invoices.col.participant')}</SortableHeader>
-              <SortableHeader {...sorting.header('progress')} role="columnheader" scope="col">{t('pages.invoices.col.progress')}</SortableHeader>
-              <SortableHeader {...sorting.header('amount')} role="columnheader" scope="col" className="numeric">{t('pages.invoices.col.amount')}</SortableHeader>
+              <SortableHeader {...sorting.header('participant')} role="columnheader" scope="col">{labels.participant}</SortableHeader>
+              <SortableHeader {...sorting.header('progress')} role="columnheader" scope="col">{labels.progress}</SortableHeader>
+              <SortableHeader {...sorting.header('amount')} role="columnheader" scope="col" className="numeric">{labels.amount}</SortableHeader>
               <th role="columnheader" scope="col" className="invoice-actions-cell">{t('pages.invoices.col.actions')}</th>
             </tr>
           </ResponsiveTableHead>
@@ -142,7 +150,7 @@ export function InvoicePeriodRowsTable({
             })}
           </tbody>
         </table>
-      </div>
+      </ResponsiveTableSheet>
       {rows.some(row => invoiceRowProgress(row) !== null) && <InvoiceProgressLegend />}
     </>
   )

@@ -419,6 +419,12 @@ export const it = {
         timeMinutes: 'Minuto',
         loading: 'Caricamento…',
         empty: 'Nessun dato.',
+        sort: {
+            by: 'Ordina per',
+            default: 'Ordine predefinito',
+            ascending: '{{column}} (crescente)',
+            descending: '{{column}} (decrescente)',
+        },
         pagination: {
             range: '{{from}}–{{to}} di {{total}}',
             pageNumber: 'Numero di pagina (1–{{total}})',
@@ -2980,6 +2986,8 @@ export const it = {
                     revoked: 'Invito revocato, p. es. dopo l’impostazione di una password',
                 },
             },
+            sortIssues: 'N. problemi',
+            sortWeight: 'Peso',
             weightShare: '{{percent}} — {{weight}} di {{total}} pesi',
             weightShareHint: 'Quota odierna secondo il peso di ripartizione tra i partecipanti attuali. Le fatture possono differire.',
             weightShareUnavailableHint: 'Nessuna quota oggi: la partecipazione è terminata o non è iniziata.',
@@ -3408,6 +3416,7 @@ export const it = {
             col: {
             },
             rateCard: {
+                lowestRate: 'Tariffa minima',
                 sortLowestRate: "Ordina per la tariffa indicata più bassa.",
                 applies: 'Applicazione',
                 price: 'Prezzo (CHF)',
@@ -5360,6 +5369,7 @@ export const it = {
             },
             col: {
                 payment: 'Pagamento di',
+                payer: 'Ordinante',
                 outcome: 'Attribuzione',
                 amount: 'Importo',
             },

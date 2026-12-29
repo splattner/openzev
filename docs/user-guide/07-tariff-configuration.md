@@ -9,8 +9,9 @@ Select a column heading to sort within each category. **Price** uses the lowest
 listed CHF rate across bands, with unavailable prices last. **Unit** sorts by kWh,
 month or year. **Applies** can show several schedules and does not sort.
 
-Narrow layouts show cards without sorting controls. Sorting an import preview
-preserves your selections and billing choices.
+In card view, **Sort by** appears only if a category in the group has at least two tariffs.
+
+Sorting an import preview preserves your selections and billing choices.
 
 ## Compare a price with ElCom
 

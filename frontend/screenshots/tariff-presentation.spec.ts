@@ -782,8 +782,50 @@ for (const language of ['en', 'de', 'fr']) {
   })
 }
 
+function upcoming(name: string, category: TariffSeries['category']): TariffSeries {
+  return {
+    ...grid, name, category, version_count: 1, active_version_id: null,
+    versions: [{ ...next, id: name, name, category }],
+  }
+}
+
+test('tariff selectors identify their groups and compare the lowest band independently', async ({ page }) => {
+  const periods = [
+    band('high', '0.400', { period_type: 'high', time_from: '07:00', time_to: '21:00' }),
+    band('low', '0.120', { period_type: 'low' }),
+  ]
+  const local: TariffSeries = { ...grid, name: 'Solar', version_count: 1, active_version_id: 'local',
+    versions: [{ ...current, id: 'local', name: 'Solar', periods }] }
+  await tariffs(page, [grid, local, upcoming('B', 'energy'), upcoming('C', 'energy')])
+  await page.setViewportSize({ width: 400, height: 850 })
+  await page.goto('/tariffs')
+  const active = page.getByRole('combobox', { name: 'Sort by (Current)', exact: true })
+  const future = page.getByRole('combobox', { name: 'Sort by (Upcoming)', exact: true })
+  await active.selectOption({ label: 'Lowest rate (ascending)' })
+  await expect(future).toHaveValue('')
+  await future.selectOption('-name')
+  await expect(page.locator('.tariff-select')).toHaveText(['Solar', 'Grid', 'C', 'B'])
+  await expect(active).toHaveValue('price')
+})
+
+test('card sorting stays within tariff categories and skips groups of singletons', async ({ page }) => {
+  const fee: TariffSeries = { ...grid, name: 'Fee', category: 'grid_fees', version_count: 1, active_version_id: 'fee',
+    versions: [{ ...current, id: 'fee', name: 'Fee', category: 'grid_fees' }] }
+  await tariffs(page, [grid, fee, upcoming('B', 'energy'), upcoming('C', 'energy'), upcoming('Z', 'grid_fees')])
+  await page.setViewportSize({ width: 400, height: 850 })
+  await page.goto('/tariffs')
+  const lists = page.locator('.tariff-list')
+  await expect(lists).toHaveCount(2)
+  await expect(lists.first().locator('table')).toHaveCount(2)
+  await expect(lists.first().locator('select, thead button')).toHaveCount(0)
+  const sort = lists.last().getByRole('combobox', { name: 'Sort by' })
+  await sort.selectOption('-name')
+  await expect(lists.last().locator('.tariff-select')).toHaveText(['C', 'B', 'Z'])
+  await expect(lists.last().locator('th[aria-sort]')).toHaveCount(1)
+})
+
 for (const language of ['en', 'de', 'fr']) {
-  test(`category headers omit sorting controls in card layout in ${language}`, async ({ page }, testInfo) => {
+  test(`tariffs switch between sortable headings and a single card selector in ${language}`, async ({ page }, testInfo) => {
     const local: TariffSeries = { ...grid, name: 'Local', energy_type: 'local', version_count: 1, active_version_id: 'local',
       versions: [{ ...current, id: 'local', name: 'Local', energy_type: 'local' }] }
     await tariffs(page, [grid, local], language)
@@ -796,6 +838,7 @@ for (const language of ['en', 'de', 'fr']) {
     const list = page.locator('.tariff-list')
     const header = list.locator('thead')
     const controls = header.getByRole('button')
+    const sort = list.getByRole('combobox')
     const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
     for (const width of [25 * rem, 50 * rem, 56 * rem - 1, 56 * rem, 56 * rem + 1]) {
       await list.evaluate((element, size) => {
@@ -809,6 +852,7 @@ for (const language of ['en', 'de', 'fr']) {
       // Cards expose the combined band label, hidden in desktop layout.
       await expect(list.getByRole('columnheader')).toHaveCount(width <= 56 * rem ? 7 : 6)
       await expect(controls).toHaveCount(width <= 56 * rem ? 0 : 4)
+      await expect(sort).toHaveCount(width <= 56 * rem ? 1 : 0)
       await expect(header.locator('th').first()).toBeVisible()
       if (width <= 56 * rem) {
         await expect(header.locator('th').nth(2)).toHaveCSS('clip-path', 'inset(50%)')
@@ -829,7 +873,11 @@ for (const language of ['en', 'de', 'fr']) {
     await controls.last().focus()
     await list.evaluate(element => element.removeAttribute('style'))
     await expect(controls).toHaveCount(0)
-    await expect(list.locator('table')).toBeFocused()
+    await expect(sort).toBeFocused()
+    await expect(sort).toHaveValue('-name')
+    await expect(sort.locator('option')).toHaveCount(9)
+    await sort.selectOption('name')
+    await expect(list.locator('.tariff-select').first()).toHaveText('Grid')
     await expect(header.locator('th').first()).not.toHaveCSS('cursor', 'pointer')
     await expect(header.locator('th').first()).not.toContainText(/[▲▼]/)
   })

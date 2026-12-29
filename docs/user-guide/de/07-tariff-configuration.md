@@ -10,8 +10,10 @@ den tiefsten aufgeführten CHF-Ansatz über alle Tarifperioden, wobei nicht verf
 stehen. **Einheit** sortiert nach kWh, Monat oder Jahr. **Gilt** kann mehrere Zeitpläne zeigen und
 wird nicht sortiert.
 
-Schmale Ansichten zeigen Karten ohne Sortiersteuerungen. Das Sortieren einer Importvorschau behält
-Ihre Auswahl und Abrechnungswahl bei.
+In der Kartenansicht erscheint **Sortieren nach** nur, wenn eine Kategorie der Gruppe
+mindestens zwei Tarife enthält.
+
+Wenn Sie die Importvorschau sortieren, bleiben Ihre Auswahl und Abrechnungswahl erhalten.
 
 ## Preis mit ElCom vergleichen
 

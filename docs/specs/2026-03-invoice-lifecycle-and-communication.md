@@ -2356,7 +2356,9 @@ visibility, restored access, and strict selection with a second membership.
   failure recovery, the stated cause of a tariff error and action eligibility), and
   `frontend/tests/imports-wizard.test.ts` (deep link opens the linked import;
   an out-of-scope id shows the missing-import notice).
-- Containers up to 56rem render cards; see the [shared sorting contract](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
+- Containers up to 56rem render cards with the [shared sorting control](2026-04-frontend-management-page-design.md#72-information-architecture-rules)
+  for participant, progress and amount when at least two filtered rows remain.
+  The selected order survives a search that leaves one or no matches.
   Up to 28rem, progress and actions stack. The amount column header names CHF;
   cards show the currency next to the amount.
 - Role-aware home routing, invoices-first Billing tabs, compatibility redirects,

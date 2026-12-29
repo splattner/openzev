@@ -428,6 +428,12 @@ export const en = {
         timeMinutes: 'Minute',
         loading: 'Loading...',
         empty: 'No data yet.',
+        sort: {
+            by: 'Sort by',
+            default: 'Default order',
+            ascending: '{{column}} (ascending)',
+            descending: '{{column}} (descending)',
+        },
         pagination: {
             range: '{{from}}–{{to}} of {{total}}',
             pageNumber: 'Page number (1–{{total}})',
@@ -2991,6 +2997,8 @@ export const en = {
                     revoked: 'Invitation revoked, e.g. after a password was set',
                 },
             },
+            sortIssues: 'Issue count',
+            sortWeight: 'Weight',
             weightShare: '{{percent}} — {{weight}} of {{total}} weights',
             weightShareHint: 'Today\'s allocation-weight share among current participants. Invoice shares may differ.',
             weightShareUnavailableHint: 'No share today: this membership has ended or has not started.',
@@ -3419,6 +3427,7 @@ export const en = {
             col: {
             },
             rateCard: {
+                lowestRate: 'Lowest rate',
                 sortLowestRate: "Sort by the lowest listed rate.",
                 applies: 'Applies',
                 price: 'Price (CHF)',
@@ -5371,6 +5380,7 @@ export const en = {
             },
             col: {
                 payment: 'Payment from',
+                payer: 'Payer',
                 outcome: 'Assignment',
                 amount: 'Amount',
             },

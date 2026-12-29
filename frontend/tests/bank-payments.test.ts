@@ -170,6 +170,64 @@ describe('payments page', () => {
         expect(api.transactions).toHaveBeenLastCalledWith('z1', 'open', 1, 'amount')
     })
 
+    it('orders cards on the server from a one-row last page and restores the default order', async () => {
+        vi.stubGlobal('ResizeObserver', undefined)
+        cleanups.push(() => vi.unstubAllGlobals())
+        const style = document.createElement('style')
+        style.textContent = '.responsive-table-head { --table-card-layout: 1; }'
+        document.head.append(style)
+        cleanups.push(() => style.remove())
+        api.transactions.mockResolvedValue(page([payment()], 51))
+        const container = await mount()
+        const sort = () => container.querySelector<HTMLSelectElement>('.invoice-rows select')
+        await waitForCondition(() => !!sort(), 'card ordering')
+        expect([...sort()!.options].map(option => option.text)).toEqual([
+            'Default order', 'Payer (ascending)', 'Payer (descending)', 'Amount (ascending)', 'Amount (descending)',
+        ])
+        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Next page"]')!.click())
+        await waitForCondition(() => api.transactions.mock.calls.length === 2 && !!container.querySelector('tbody tr'), 'last page')
+        expect(api.transactions).toHaveBeenLastCalledWith('z1', 'open', 2, undefined)
+
+        const choose = async (order: string) => {
+            const select = sort()!
+            select.focus()
+            await act(async () => {
+                select.value = order
+                select.dispatchEvent(new Event('change', { bubbles: true }))
+            })
+            expect(api.transactions).toHaveBeenLastCalledWith('z1', 'open', 1, order || undefined)
+            expect(document.activeElement).toBe(select)
+            expect(sort()?.value).toBe(order)
+        }
+        const payer = Promise.withResolvers<unknown>()
+        const amount = Promise.withResolvers<unknown>()
+        api.transactions.mockReturnValueOnce(payer.promise).mockReturnValueOnce(amount.promise)
+        await choose('payer')
+        expect(container.querySelector('.invoice-rows tbody tr, .invoice-rows button')).toBeNull()
+        await choose('-amount')
+        await act(async () => payer.resolve(page([payment({ debtor_name: 'Superseded' })], 51)))
+        expect(container.textContent).not.toContain('Superseded')
+
+        const calls = api.transactions.mock.calls.length
+        const head = container.querySelector<HTMLElement>('.invoice-rows thead')!
+        head.style.setProperty('--table-card-layout', '0')
+        await act(async () => window.dispatchEvent(new Event('resize')))
+        expect(sort()).toBeNull()
+        const active = head.querySelector('th[aria-sort="descending"] button')
+        expect(active?.textContent).toContain('Amount')
+        expect(document.activeElement).toBe(active)
+        await act(async () => amount.resolve(page([payment({ debtor_name: 'Latest' })], 51)))
+        await waitForCondition(() => !!container.textContent?.includes('Latest'), 'latest order')
+        expect(document.activeElement).toBe(active)
+        head.style.setProperty('--table-card-layout', '1')
+        await act(async () => window.dispatchEvent(new Event('resize')))
+        expect(document.activeElement).toBe(sort())
+        expect(sort()?.value).toBe('-amount')
+        expect(api.transactions).toHaveBeenCalledTimes(calls)
+
+        await choose('')
+    })
+
     it('opens the next page of history independently of the queue', async () => {
         api.imports.mockResolvedValue(page([imported()], 51))
         const container = await mount()

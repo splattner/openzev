@@ -4,6 +4,12 @@
   container-type: inline-size;
 }
 
+/* A grid row can retain its pre-resize height when the selector mounts.
+   Include the selector so the last card stays above the legend. */
+.invoice-rows:has(> .table-card-sort) {
+  min-block-size: max-content;
+}
+
 .invoice-rows th {
   white-space: nowrap;
 }
@@ -103,6 +109,19 @@
 }
 
 @container (max-width: 56rem) {
+  .table-card-sort {
+    grid-template-columns: auto minmax(0, 24rem);
+    align-items: center;
+    justify-content: start;
+    column-gap: var(--space-12);
+    margin-bottom: var(--space-16);
+  }
+
+  .table-card-sort select {
+    min-width: 0;
+    padding-inline: var(--space-8);
+  }
+
   .invoice-rows table,
   .invoice-rows tbody,
   .invoice-rows td {
@@ -208,7 +227,19 @@
   }
 }
 
+/* Leave room for the direction at the end of longer translated options. */
+@container (max-width: 18rem) {
+  .table-card-sort select {
+    padding-inline: 0.25rem;
+    font-size: var(--font-size-14);
+  }
+}
+
 @container (max-width: 28rem) {
+  .table-card-sort {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .invoice-rows tbody tr {
     grid-template:
       'who total' auto

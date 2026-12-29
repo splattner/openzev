@@ -203,6 +203,29 @@ test('severity toggles support Tab, Enter and Space', async ({ page }) => {
 
 })
 
+test('participant card sorting preserves the sheet corners and focus when widened', async ({ page }) => {
+  await mockApi(page, { populated: true })
+  await page.route(url => url.pathname.endsWith('/zev/participants/'), route => {
+    const results = ['Anna', 'Zoe'].map(first_name => ({
+      id: first_name, zev: '42', first_name, last_name: 'Example', valid_from: '2025-01-01', valid_to: null,
+    }))
+    return route.fulfill({ json: { count: 2, next: null, previous: null, results } })
+  })
+  await page.setViewportSize({ width: 400, height: 900 })
+  await page.goto('/participants')
+  const sheet = page.locator('.participant-rows')
+  const sort = sheet.getByRole('combobox', { name: 'Sort by' })
+  await sort.focus()
+  await sort.selectOption('-participant')
+  await expect(sheet.locator('.participant-name-button')).toHaveText(['Zoe Example', 'Anna Example'])
+  await page.setViewportSize({ width: 850, height: 900 })
+  await expect(sheet.locator('table')).toHaveCSS('overflow', 'clip')
+  await expect(sheet.locator('table')).not.toHaveCSS('border-bottom-left-radius', '0px')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(sheet.locator('th[aria-sort="descending"] button')).toBeFocused()
+  await expect(sort).toHaveCount(0)
+})
+
 test('saving a participant restores focus to the name through a delayed reload', async ({ page }) => {
   await mockApi(page, { role: 'manager', populated: true })
   await page.goto('/participants')

@@ -419,6 +419,12 @@ export const de = {
         timeMinutes: 'Minute',
         loading: 'Wird geladen...',
         empty: 'Keine Daten vorhanden.',
+        sort: {
+            by: 'Sortieren nach',
+            default: 'Standardreihenfolge',
+            ascending: '{{column}} (aufsteigend)',
+            descending: '{{column}} (absteigend)',
+        },
         pagination: {
             range: '{{from}}–{{to}} von {{total}}',
             pageNumber: 'Seitennummer (1–{{total}})',
@@ -2980,6 +2986,8 @@ export const de = {
                     revoked: 'Einladung widerrufen, z. B. nach dem Setzen eines Passworts',
                 },
             },
+            sortIssues: 'Anzahl Probleme',
+            sortWeight: 'Gewicht',
             weightShare: '{{percent}} — {{weight}} von {{total}} Gewichten',
             weightShareHint: 'Heutiger Anteil nach Zuteilungsgewicht unter den aktuellen Teilnehmern. Rechnungen können abweichen.',
             weightShareUnavailableHint: 'Heute kein Anteil: Die Teilnahme ist beendet oder hat noch nicht begonnen.',
@@ -3408,6 +3416,7 @@ export const de = {
             col: {
             },
             rateCard: {
+                lowestRate: 'Tiefster Ansatz',
                 sortLowestRate: "Nach dem niedrigsten aufgeführten Ansatz sortieren.",
                 applies: 'Gilt für',
                 price: 'Preis (CHF)',
@@ -5360,6 +5369,7 @@ export const de = {
             },
             col: {
                 payment: 'Zahlung von',
+                payer: 'Absender',
                 outcome: 'Zuordnung',
                 amount: 'Betrag',
             },

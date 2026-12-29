@@ -1274,9 +1274,9 @@ freccia ne indica la direzione. Non può ordinare le colonne delle azioni.
 
 I comandi di ordinamento compaiono solo se dopo il filtro restano almeno due righe. Se ne rimane
 una sola, l’ordine scelto viene conservato per quando le righe torneranno a essere più di una.
-Nelle finestre strette le righe dei partecipanti e della fatturazione diventano schede senza
-intestazioni di colonna né comandi di ordinamento. Nelle schede delle tariffe l’unica intestazione
-visibile è quella della categoria. L’ordine è mantenuto. Per cambiarlo, allarghi la finestra.
+
+L’ordinamento rimane invariato passando dalle schede alla tabella e viceversa.
+Per i pagamenti bancari si applica a tutte le pagine e la riporta alla prima.
 
 Le tabelle di calcolo, ad esempio le posizioni delle fatture e la griglia delle letture per ora e
 minuto, hanno un ordine fisso. Nelle tabelle di amministrazione molto larghe usi la barra in basso

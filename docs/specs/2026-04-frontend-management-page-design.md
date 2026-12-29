@@ -104,7 +104,7 @@ defined by shared frontend primitives and CSS contracts.
 | `frontend/src/components/EmailLogsModal.tsx` | `EmailLogsModal` | Uses `FormModal` for read-only invoice history or delivery history with permitted retries on Emails. |
 | `frontend/src/components/PeriodSelector.tsx` | `PeriodSelector` | Billing-interval navigation and optional custom ranges. Callers own period URL state and the aligned navigation floor. `compact` (whole periods) renders labelled chevron buttons around a one-line trigger naming the period via `billingPeriodName` (`lib/billingPeriod.ts`), with the exact dates in its tooltip and menu. The year's other names sit invisibly in the same cell so the trigger keeps a stable width. A whole-period selector (`allowCustomRange={false}`) steps from any range to the nearest whole periods (`adjacentBillingPeriod`); in `compact` mode a range that is not a whole period keeps its dates under a warning badge (`common.periodSelector.notBillingPeriod`), elsewhere under the **Custom** info badge. A calendar can take `shortcuts` with optional `activeShortcut` and `onShortcut` for shortcuts sharing the same dates. `stepRange` overrides the default shift, including on aligned dates. `onStep` defaults to `onChange` and can preserve the shortcut when stepping. |
 | `frontend/src/components/YearPicker.tsx` | `YearPicker` | Native year control with `years`, `value`, `onChange`, optional `disabled`, required translated `label`, optional `id`, `visibleLabel` (default true), and `className`. It generates an associated id when omitted; hidden labels use `aria-label`. Range/default/rollover policy stays with the caller. |
-| `frontend/src/components/tableSorting.tsx` | `SortableHeader`, `ResponsiveTableHead`, `useTableSorting` | Shared accessible headings and raw-value TanStack sorting for record tables with custom row/card markup; contract and coverage in §7.2. |
+| `frontend/src/components/tableSorting.tsx` | `SortableHeader`, `ResponsiveTableSheet`, `ResponsiveTableHead`, `useTableSorting` | Shared headings, card order selector and raw-value TanStack sorting for record tables with custom row/card markup. See §7.2. |
 | `frontend/src/components/TablePaginationFooter.tsx` | `TablePaginationFooter` | Shared by `DataTable`, `RawMeteringTable`, `HeldReadingsPanel` and `CorrectionHistory`. Props are `pageIndex` (zero-based), `pageSize`, `rowCount`, `onPageChange(index)` and optional `loading` (default false). Held readings convert between zero-based indices and one-based server pages. See §7.2. |
 | `frontend/src/components/ListFilterFeedback.tsx` | `FilterSummary`, `NoMatches` | `FilterSummary` pairs a live result summary with a reset. `NoMatches` uses `EmptyState` for filtered lists, with an optional action that keeps a search and relaxes other filters when doing so reveals a match. |
 | `frontend/src/components/InvoicePresentation.tsx` | `InvoiceLink`, `InvoiceStatusBadge`, `InvoiceAmount`, `InvoicePdfCell`, `InvoiceActionButton`, `InvoiceRowActions` | Typed invoice cells/actions shared by period rows, own invoices, and the admin DataTable. `InvoiceStatusBadge` supports `variant="plain"` for the detail header; its default badge presentation remains for tables. `InvoiceActionButton` defaults to `primary` on detail pages. `InvoiceRowActions` uses `outline` for ordinary actions and `danger` for destructive ones. `InvoiceAmount` takes `currency` (default true); `false` drops "CHF" for a column whose header names it. Callers own row models, eligibility and permission checks, and page state. |
@@ -558,28 +558,31 @@ refresh when their names or other dependencies change.
 
 Sort the complete loaded result before client-side pagination and within
 existing groups. Apply the two-row threshold to each rendered table. Sorting
-preserves selection, group membership, source-row labels, actions and downloads;
-it does not change permissions or API queries.
+preserves selection, group membership, source-row labels, actions, downloads
+and permissions. Client-side sorting leaves API queries unchanged.
 
-Participant, period invoice and tariff lists switch to cards at a container
-width of 56rem or less. This includes desktop layouts narrowed by a sidebar or
-pane; the earlier breakpoint prevents long participant identities overflowing.
-The approved product decision is to hide the heading band and omit sorting
-controls on participant and billing cards. Tariff cards keep only the category
-heading, as plain text. Other record tables retain their sort controls.
+Participant, period invoice, bank payment and tariff lists switch to cards at
+a container width of 56rem or less, including when a pane narrows the list.
+`ResponsiveTableSheet` reads `--table-card-layout` on the first
+`ResponsiveTableHead` at mount and on container resize. Without
+`ResizeObserver`, only mount and viewport resizes update the mode.
 
-`ResponsiveTableHead` retains column semantics and the selected sort order.
-Table layout restores the controls. If a focused sort button disappears,
-focus moves to the table (`tabIndex={-1}`); focus elsewhere stays put.
-The card-mode decision comes from CSS, independently of the heading's display
-layout. Without `ResizeObserver`, initial mode and viewport resizes are handled;
-container-only changes require a supported browser with `ResizeObserver`.
+In card mode the sheet replaces the header buttons with one labelled native
+**Sort by** select before the tables. Its label stacks above the field at
+28rem or less. Offer **Default order** and both directions for each sortable
+column (`common.sort.by`, `default`, `ascending`, `descending`). The semantic
+headers and active `aria-sort` remain accessible. Only the tariff category
+heading remains visible. In table mode only the header buttons are present.
+On collapse, move focus from a focused sort button to the selector. On
+expansion, move it from the selector to the active sort button, falling
+back to the first table (`tabIndex={-1}`) for default order. Leave focus
+elsewhere undisturbed.
 
-This approved omission of narrow-layout sorting is an exception to the UI
-reference's WCAG 2.2 AA target: equivalent narrow sorting is not provided.
-Retained labels and focus do not establish reflow conformance. Do not claim
-full AA conformance for this interaction; restoring equivalent sorting would
-require revisiting the approved product decision.
+`useTableSorting` supplies `cardSort(labels)` from the same single-column
+state as `header`. Resizing preserves the order.
+Each tariff group shares one selector across its categories if at least one
+category has two or more rows. [Bank payments](2026-12-bank-reconciliation-camt054.md#10-frontend)
+use the server's filtered count and order across all pages.
 
 Page-specific keys are documented with their features: [tariff overview](2026-10-tariff-split-view.md),
 [metering points](2026-03-metering-point-management.md),
@@ -798,6 +801,8 @@ These pages define the current management-page reference set.
   jumps, focus after **Go**, validation on commit and Escape/blur cancellation.
 - `frontend/tests/table-sorting.test.ts`: numeric/locale/natural-name sorting,
   indicators, missing values, source-order restoration, live lookups and filtered focus.
+  `responsive-table-head.test.ts` covers the card selector, CSS mode changes,
+  keyboard focus, filtering and resetting the shared order.
   Dashboard, invoice-row and participant-document tests cover the actual columns;
   `screenshots/table-sorting.spec.ts` exercises dashboard, invoice, document and
   numeric tariff sorting, plus metering-point URL sorting within the first building
