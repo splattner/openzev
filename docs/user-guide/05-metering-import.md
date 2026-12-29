@@ -107,8 +107,7 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
    - Choose **New Import** beside the filters or in the empty history.
      Viewers can read protocols but cannot start or delete imports.
    - Select your CSV or Excel file — or several at once (Ctrl/Shift-click in the file dialog). Each file gets its own card with a **Remove** button
-   - Click **Next: Configuration**. On a phone, scroll across the preview
-     table to see all columns.
+   - Click **Next: Configuration**.
 
    All selected files are imported with the **same settings** (column mapping,
    date format, overwrite mode), so select files that share one layout. Each
@@ -145,6 +144,8 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
 4. **Preview (required for CSV and Excel)**
 
    - Click **Load Preview**. Configuration changes, including toggling overwrite, invalidate the preview — reload before importing. Selecting new files requires a new preview. Removing a file preserves the others’ previews. With several files, each gets its own preview section; one file with errors blocks the whole import, and a meter missing from any file is listed once.
+   - On narrow screens, scroll across the preview table. With a keyboard,
+     press **Tab** to focus the table, then use the left and right arrow keys.
    - Check the sample source values, interval and converted energy. The totals show consumption and feed-in in the file. The change shows how much each total in openZEV will increase or decrease after skipping or replacing existing readings.
    - For daily power values without clock headings, a warning appears if the values cover only part of the day. Check the interval and number of columns. Continue only if the shorter profile is intentional.
    - Check **Interval** for each file against the original export. Automatic detection warns if the latest stored reading uses a different interval. A quarter-hour export missing three of every four readings looks hourly. If the interval is wrong, request a complete export.

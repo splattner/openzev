@@ -997,10 +997,11 @@ change the version shown in the list.
 
 ![Tariff version history and price chart](screenshots/07b-tariff-versions.png)
 
-Use the pencil to edit or the trash icon to delete. Hover over an icon or
-tab to it to see the version dates or band name. Press **F2** to hide the
-label without moving focus. Deleting a saved version or band asks for
-confirmation and explains that existing invoices are not recalculated.
+Use the pencil to edit or the trash icon to delete. For bands with the same
+name, hover or Tab to the icon to check the schedule and version dates.
+**F2** hides the label without moving focus. Before deleting a saved band
+or version, check the target in the confirmation. Existing invoices keep
+their original amounts.
 You can edit any version, including the end date of a superseded version.
 
 The pane stays open across a reload or a shared link. With focus in the pane,

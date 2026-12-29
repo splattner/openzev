@@ -175,6 +175,17 @@
   gap: 0.3rem;
 }
 
+/* Wrap both actions together when the price needs a full row. */
+.tariff-version-card .tariff-period-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 0.5rem;
+}
+
+.tariff-version-card .tariff-period-main {
+  flex-basis: 8rem;
+}
+
 .tariff-period-meta,
 .tariff-period-empty {
   margin: 0;
@@ -199,6 +210,7 @@
 
 .tariff-band-coverage p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .tariff-band-coverage [role="status"] > p + p {

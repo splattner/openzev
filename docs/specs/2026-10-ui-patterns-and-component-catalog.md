@@ -126,7 +126,7 @@ when to reach for each. **new** marks a component defined in §7.
 | Tabular records | `DataTable`, or the `.table-card.invoice-rows` row-table classes | bare `<table>` without table classes |
 | Filtered results | `FilterSummary` for the live count and reset, `NoMatches` for empty results with an optional shortcut to hidden matches | instructions that require retyping a query |
 | Paging loaded or server-paged rows | `TablePaginationFooter` with caller-owned state | separate page controls with different shortcuts |
-| Empty list | `EmptyState` with an authorised corrective action | free text in a `.card` |
+| Empty list | `EmptyState` with an authorised corrective action inside or alongside it | free text in a `.card` |
 
 Rows need a named, keyboard-accessible activation control: a link for routed
 navigation, a button for an in-place preview. Row click is an extra
@@ -591,7 +591,7 @@ the workflow status.
 | Bounded operation | Local progress, content kept visible |
 | Background refresh failed | Keep cached content, show a warning beside it |
 | Content query failed | `PageState` / `Notice` with retry |
-| Empty content | `EmptyState` with an authorised action |
+| Empty content | `EmptyState` with an authorised action inside or alongside it |
 | Form failure | Inline field errors or `Notice`; keep values |
 | Action completed | Brief `useToast`, not duplicating permanent page information |
 
@@ -608,7 +608,8 @@ data) it shows `Notice tone="error"` naming what failed, with a retry that
 calls the query's `refetch`. A failed refresh keeps the loaded content with
 `Notice tone="warning"` (`common.refreshError`, with the same retry) above it.
 A successful empty list shows `EmptyState`; its description is left out when
-the title and the action already say everything. A failed load never falls
+the title and the action already say everything. If an adjacent toolbar
+already offers the action, avoid repeating it (rule 12). A failed load never falls
 through to the empty state or to a skeleton that never ends. Counts, "none"
 values and other summaries derived from a list render only once the list has
 loaded. Form, save and other action errors use `Notice tone="error"` too, so

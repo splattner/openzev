@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { deltaSummary } from '../src/features/tariffs/priceDelta'
-import { averagePrice, buildRateLines, dynamicPriceLabel, formatBandPrices, formatBandSchedule, kwhPriceLabel, lowestTariffRate, nextChange, tariffRateUnit, type RateLineTranslate } from '../src/features/tariffs/rateLines'
+import { averagePrice, bandDisplayRows, buildRateLines, dynamicPriceLabel, formatBandPrices, formatBandSchedule, kwhPriceLabel, lowestTariffRate, nextChange, tariffRateUnit, type RateLineTranslate } from '../src/features/tariffs/rateLines'
 import type { TariffSeries, TariffVersion } from '../src/types/api'
 
 vi.mock('react-i18next', () => ({
@@ -111,6 +111,39 @@ function period(id: string, overrides: Record<string, unknown> = {}) {
 }
 
 const formatDate = (isoDate: string) => isoDate.split('-').reverse().join('.')
+
+describe('band action labels', () => {
+    it('ignores stale hours and weekdays after switching to a flat band', () => {
+        const stale = { time_from: '07:00', time_to: '12:00', weekdays: '0,1', percentage: '60' }
+        const version = energyVersion([period('winter', { ...stale, months: '1,2' }), period('summer', { ...stale, months: '6,7' })])
+        const rows = bandDisplayRows(version.periods, t, DAY_NAMES, MONTH_NAMES)
+        expect(rows.map(row => row.actionLabel)).toEqual(['Flat Jan–Feb', 'Flat Jun–Jul'])
+        expect(formatBandSchedule(rows[0].period, t, DAY_NAMES, MONTH_NAMES)).toBe('All day · every day · Jan–Feb')
+        const wholeYear = energyVersion([period('flat', stale)])
+        for (const billing_mode of ['energy', 'percentage_of_energy'] as const) {
+            const [line] = buildRateLines(energySeries({ billing_mode }), wholeYear, t, DAY_NAMES, MONTH_NAMES, formatDate)
+            expect(line.applies).toBe(billing_mode === 'energy' ? 'All hours' : 'All hours · 60% of the grid tariff')
+        }
+    })
+
+    it('checks final names against literal labels and separates equal schedules by rate and position', () => {
+        const peak = { period_type: 'band', label: 'Peak', time_from: '07:00', time_to: '12:00' }
+        const { periods } = energyVersion([
+            period('a', { ...peak, price_chf_per_kwh: '0.25' }),
+            period('b', { ...peak, label: 'Peak  ', price_chf_per_kwh: '0.29' }),
+            period('c', { ...peak, label: 'Peak 07:00–12:00', price_chf_per_kwh: '0.29' }),
+        ])
+        expect(bandDisplayRows(periods, t, DAY_NAMES, MONTH_NAMES).map(row => row.actionLabel)).toEqual([
+            'Peak 07:00–12:00 · CHF 0.250/kWh',
+            'Peak 07:00–12:00 · CHF 0.290/kWh (2)',
+            'Peak 07:00–12:00 · CHF 0.290/kWh (3)',
+        ])
+        const shares = periods.slice(0, 2).map((band, index) => ({ ...band, price_chf_per_kwh: null, percentage: String(index * 50) }))
+        expect(bandDisplayRows(shares, t, DAY_NAMES, MONTH_NAMES).map(row => row.actionLabel)).toEqual([
+            'Peak 07:00–12:00 · 0 %', 'Peak 07:00–12:00 · 50 %',
+        ])
+    })
+})
 
 describe('buildRateLines', () => {
     it('keeps prices and changes together by season', () => {

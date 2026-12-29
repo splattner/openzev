@@ -2177,6 +2177,16 @@ community and deletion interval independently of those table filters.
 A viewer can filter and open a protocol but gets neither write action.
 `ImportWizardModal` stays `xl`, with the preview table (seven columns for standard files, six for daily profiles) in its own
 scrolling area ([sizing decision](2026-10-ui-patterns-and-component-catalog.md#64-pages-and-longer-workflows)).
+While loading, **Load Preview** stays focusable with `aria-disabled` and no
+click handler. `previewInFlight` guards rapid activation before the pending
+state renders and resets when the request settles. Invalid settings still
+disable the button natively. Each table has a scrollable region with
+`tabIndex={0}`. Its `aria-label` combines
+the translated Preview text and filename. Repeated filenames include their
+position in both the heading and region name. In `import-units.spec.ts`, Tab
+and arrow keys reach the last column of both layouts at 1440, 400 and 320 px.
+Separate cases cover repeated activation, moving focus during loading and
+invalidation after a unit change.
 
 `ImportProtocolModal` renders SDAT-CH logs from the structured contract
 only (`frontend/src/features/imports/sdatOutcome.ts`): the outcome text

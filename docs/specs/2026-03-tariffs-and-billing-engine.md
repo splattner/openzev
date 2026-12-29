@@ -1566,6 +1566,8 @@ category only. Sortable headings return in table mode. Forced colours add
 a 3px inset `Highlight` outline to the selected row. Closing the pane
 restores focus to the original name, scheduled-change or validity button when
 present, even after switching versions. See the split-view spec for the layout contract.
+The toolbar is the sole **New Tariff** opener for writers even on an empty
+list. Cancelling creation returns focus to it even if the previous row vanished.
 
 [Validity by billing period](2026-10-tariff-split-view.md#41-validity-by-billing-period)
 compares each tariff's versions and gaps below the list.
@@ -1573,8 +1575,10 @@ compares each tariff's versions and gaps below the list.
 Tariff create, edit, rename, duplicate, schedule price
 change, price-band create/edit and the dynamic source form are forms inside the
 pane. Version and band rows offer pencil and trash controls to writers.
-Their accessible names include the version window or band name. Draft bands
-use the same named icons. Deleting a saved version or band requires confirmation.
+Version actions name the validity window. Saved and draft band actions
+[distinguish repeated names](2026-10-tariff-split-view.md). Flat bands
+display their season without any retained hours or weekdays, as in billing.
+Deleting a saved version or band requires confirmation naming the target.
 
 Selection lives in the URL (`tariff`, `version`): opening from the list adds one
 history step, switching tariff or version replaces it, X, Back, Forward and a
@@ -1582,7 +1586,7 @@ reload agree. Unsaved input is guarded for X, Cancel, Escape, Back/Forward,
 links, selecting another tariff or version and reload (`useDraftGuard`).
 
 The forms and pane reset when account, selected community or effective write
-capability changes: the selection, the open form and its draft are dropped
+capability changes: the selection, focus targets, open form and draft are dropped
 without asking, and pending delete confirmations are cancelled and recheck
 current scope before dispatch. CRUD and version completions invalidate the
 submitting community's series; a completion applies only to its scope **and**

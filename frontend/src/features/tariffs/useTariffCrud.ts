@@ -295,10 +295,10 @@ export function useTariffCrud({
     })
   }
 
-  function confirmDeletePeriod(period: TariffPeriod) {
+  function confirmDeletePeriod(period: TariffPeriod, band: string) {
     confirm({
       title: t('pages.tariffs.deletePeriodTitle'),
-      message: `${t('pages.tariffs.deletePeriodMessage', { name: tariffNameById.get(period.tariff) ?? period.tariff })} ${t('pages.tariffs.deleteHint')}`,
+      message: `${t('pages.tariffs.deletePeriodMessage', { band, name: tariffNameById.get(period.tariff) ?? period.tariff })} ${t('pages.tariffs.deleteHint')}`,
       confirmText: t('pages.tariffs.deletePeriodConfirm'),
       isDangerous: true,
       onConfirm: () => {

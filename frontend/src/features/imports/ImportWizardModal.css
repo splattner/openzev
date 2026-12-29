@@ -1,12 +1,25 @@
 .import-preview-scroll {
   max-height: 250px;
   overflow: auto;
+  scroll-margin-block: var(--space-8);
   border: 1px solid var(--border-default);
   border-radius: 6px;
 }
 
 .import-wizard-stack {
   gap: var(--space-12);
+}
+
+.import-wizard-stack .button-primary[aria-disabled="true"] {
+  cursor: progress;
+  background: var(--brand-deep);
+}
+
+@media (forced-colors: active) {
+  .import-wizard-stack .button-primary[aria-disabled="true"] {
+    color: GrayText;
+    border-color: GrayText;
+  }
 }
 
 .import-wizard-sections {

@@ -1,6 +1,7 @@
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName, bandWindow } from './bands'
 import { bandsForDisplay, formatSeason, formatWeekdays, type BandSchedule } from './recurrence'
+import { numberDuplicates, qualifyDuplicates } from '../../lib/distinctLabels'
 import type { Translate } from '../../lib/translate'
 import { formatChf, formatChfAmount } from '../../lib/numbers'
 
@@ -89,8 +90,13 @@ export function formatBandApplies(
     dayNames: string[],
     monthNames: string[],
 ): string {
+    // Switching to flat can leave a window and weekdays in storage. Only the season applies.
+    if (period.period_type === 'flat') {
+        const season = formatSeason(period.months, monthNames)
+        return season ? `${t('pages.tariffs.periodTypes.flat', { defaultValue: 'flat' })} ${season}` : t('pages.tariffs.rateCard.allHours')
+    }
     const window = bandWindow(period)
-    const catchAll = period.period_type !== 'flat' && !window
+    const catchAll = !window
     const allOtherHours = t('pages.tariffs.rateCard.allOtherHours')
     const unnamedCatchAll = catchAll && period.period_type === 'band' && !period.label
     const name = unnamedCatchAll
@@ -102,7 +108,6 @@ export function formatBandApplies(
         formatSeason(period.months, monthNames),
         catchAll && !unnamedCatchAll && allOtherHours,
     ].filter(Boolean).join(', ')
-    if (period.period_type === 'flat' && !when) return t('pages.tariffs.rateCard.allHours')
     return `${name} ${when}`.trim()
 }
 
@@ -122,9 +127,25 @@ export function formatBandSchedule(
         : bandWindow(period) ?? t('pages.tariffs.rateCard.allOtherHours')
     return [
         hours,
-        formatWeekdays(period.weekdays, dayNames) || t('pages.tariffs.allWeekdays'),
+        formatWeekdays(period.period_type === 'flat' ? null : period.weekdays, dayNames) || t('pages.tariffs.allWeekdays'),
         formatSeason(period.months, monthNames),
     ].filter(Boolean).join(' · ')
+}
+
+/** Keep visible band names short. Qualify ambiguous actions by schedule, then rate, then position. */
+export function bandDisplayRows<T extends PricedBand & Pick<TariffPeriod, 'label' | 'percentage'>>(
+    periods: readonly T[], t: RateLineTranslate, dayNames: string[], monthNames: string[],
+) {
+    const rows = bandsForDisplay(periods)
+    const names = rows.map(period => bandName(period, t(`pages.tariffs.periodTypes.${period.period_type}`, { defaultValue: period.period_type })))
+    const scheduled = qualifyDuplicates(names, (_, index) => formatBandApplies(rows[index], t, dayNames, monthNames))
+    const priced = qualifyDuplicates(scheduled, (name, index) => {
+        const { percentage, price_chf_per_kwh } = rows[index]
+        const rate = percentage ? `${Number(percentage)} %` : kwhPriceLabel(price_chf_per_kwh, t)
+        return `${name} · ${rate}`
+    })
+    const labels = numberDuplicates(priced)
+    return rows.map((period, index) => ({ period, name: names[index], actionLabel: labels[index] }))
 }
 
 export function fixedShareText(

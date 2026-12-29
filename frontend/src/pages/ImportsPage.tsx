@@ -262,8 +262,11 @@ export function ImportsContent() {
         }
         : null
 
+    // Two Enter presses can arrive before the pending state renders.
+    const previewInFlight = useRef(false)
     const previewMutation = useMutation({
         mutationFn: previewCsvImports,
+        onSettled: () => { previewInFlight.current = false },
     })
 
     function describeUploadError(error: unknown, fallback?: string): string {
@@ -787,6 +790,7 @@ export function ImportsContent() {
     }
 
     function loadPreview() {
+        if (previewInFlight.current) return
         if (!hasFiles || hasFileError) {
             pushToast(t('pages.imports.messages.chooseFileFirst'), 'error')
             return
@@ -811,6 +815,7 @@ export function ImportsContent() {
             pushToast(t('pages.imports.units.retry'), 'info')
             return
         }
+        previewInFlight.current = true
         previewMutation.mutate(
             {
                 ...csvSettings,

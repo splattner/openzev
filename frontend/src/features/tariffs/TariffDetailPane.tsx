@@ -16,9 +16,8 @@ import { Trans, useTranslation } from 'react-i18next'
 import { formatShortDate } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
 import type { AppSettings, TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
-import { bandName } from './bands'
-import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
-import { bandPriceFigures, formatBandSchedule } from './rateLines'
+import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
+import { bandDisplayRows, bandPriceFigures, formatBandSchedule } from './rateLines'
 import { CHF_PREFIX, formatChf } from '../../lib/numbers'
 import { useTariffDisplay } from './useTariffDisplay'
 import { listedVersion, validityState, versionBefore } from './validity'
@@ -48,7 +47,7 @@ type TariffDetailPaneProps = {
     onEditPeriod: (period: TariffPeriod, actionKey: string) => void
     /** Asks first; the page owns the confirmation and the request. */
     onDeleteVersion: (version: TariffVersion, window: string) => void
-    onDeletePeriod: (period: TariffPeriod) => void
+    onDeletePeriod: (period: TariffPeriod, band: string) => void
     onNewVersion: (series: TariffSeries, source: TariffVersion) => void
     onDuplicate: (series: TariffSeries, source: TariffVersion) => void
     onRenameSeries: (series: TariffSeries, source: TariffVersion) => void
@@ -199,6 +198,10 @@ export function TariffDetailPane({
         // The version in force is always open; a scheduled one is a line until asked for.
         const collapsible = state === 'scheduled'
         const open = !collapsible || (unfolded[version.id] ?? version.id === shown.id)
+        // Keep the record identifiable even when a list of buttons omits the card around it.
+        const windowLabel = dateWindow(version)
+        const versionContext = versions.length > 1 ? windowLabel : undefined
+        const bands = open && hasBands ? bandDisplayRows(version.periods, t, dayNames, monthNames) : []
         const bodyId = `tariff-version-${version.id}`
         const previous = previousOf(version)
         const comparison = previous ? deltaSummary(series, previous, version, (diff) => t('pages.tariffs.change.points', { diff })) : null
@@ -215,14 +218,14 @@ export function TariffDetailPane({
                         {' \u00b7 '}
                     </>
                 )}
-                {dateWindow(version)}
+                {windowLabel}
             </span>
         )
         return (
             <section
                 key={version.id}
                 className={`tariff-version-card${version.id === shown.id && inForceAndNext.length > 1 ? ' is-shown' : ''}`}
-                aria-label={dateWindow(version)}
+                aria-label={windowLabel}
             >
                 <div className="tariff-version-card-head">
                     {collapsible ? (
@@ -244,7 +247,7 @@ export function TariffDetailPane({
                     {!readOnly && (
                         <div className="tariff-version-card-actions">
                             <IconActionButton
-                                label={t('common.editNamed', { name: dateWindow(version) })}
+                                label={t('common.editNamed', { name: windowLabel })}
                                 data-action-key={`edit-${version.id}`}
                                 onClick={() => onEditTariff(version, `edit-${version.id}`)}
                             >
@@ -257,10 +260,10 @@ export function TariffDetailPane({
                                 items={[{
                                     key: 'delete',
                                     label: t('pages.tariffs.versions.deleteVersion'),
-                                    iconButtonLabel: `${t('pages.tariffs.versions.deleteVersion')}: ${dateWindow(version)}`,
+                                    iconButtonLabel: `${t('pages.tariffs.versions.deleteVersion')}: ${windowLabel}`,
                                     icon: <FontAwesomeIcon icon={faTrash} fixedWidth />,
                                     danger: true,
-                                    onClick: () => onDeleteVersion(version, dateWindow(version)),
+                                    onClick: () => onDeleteVersion(version, windowLabel),
                                 }]}
                             />
                         </div>
@@ -305,9 +308,9 @@ export function TariffDetailPane({
                             <p className="muted tariff-period-empty">{t('pages.tariffs.noPeriods')}</p>
                         ) : (
                             <div className="tariff-period-list">
-                                {bandsForDisplay(version.periods).map((period) => {
+                                {bands.map(({ period, name, actionLabel }) => {
                                     const periodChange = deltas?.bands.get(period.id)
-                                    const name = bandName(period, t(`pages.tariffs.periodTypes.${period.period_type}` as Parameters<typeof t>[0], { defaultValue: period.period_type }))
+                                    const actionName = [actionLabel, versionContext].filter(Boolean).join(' · ')
                                     return (
                                         <div key={period.id} className="tariff-period-row">
                                             <div className="tariff-period-main">
@@ -340,13 +343,13 @@ export function TariffDetailPane({
                                             {!readOnly && (
                                                 <div className="tariff-period-actions">
                                                     <IconActionButton
-                                                        label={t('common.editNamed', { name })}
+                                                        label={t('common.editNamed', { name: actionName })}
                                                         data-action-key={`edit-period-${period.id}`}
                                                         onClick={() => onEditPeriod(period, `edit-period-${period.id}`)}
                                                     >
                                                         <FontAwesomeIcon icon={faPen} fixedWidth />
                                                     </IconActionButton>
-                                                    <IconActionButton danger label={t('common.deleteNamed', { name })} onClick={() => onDeletePeriod(period)}>
+                                                    <IconActionButton danger label={t('common.deleteNamed', { name: actionName })} onClick={() => onDeletePeriod(period, actionName)}>
                                                         <FontAwesomeIcon icon={faTrash} fixedWidth />
                                                     </IconActionButton>
                                                 </div>
@@ -363,13 +366,14 @@ export function TariffDetailPane({
                                 data-action-key={`add-period-${version.id}`}
                                 onClick={() => onOpenCreatePeriod(version.id, `add-period-${version.id}`)}
                             >
-                                <FontAwesomeIcon icon={faPlus} fixedWidth />
+                                <FontAwesomeIcon icon={faPlus} fixedWidth aria-hidden="true" />
                                 {t('pages.tariffs.addPeriod')}
+                                {versionContext && <span className="visually-hidden"> · {versionContext}</span>}
                             </button>
                         )}
                         <TariffBandCoverage bands={version.periods} validity={version}
                             onAddBand={readOnly ? undefined : (seed) => onOpenCreatePeriod(version.id, `add-gap-band-${version.id}`, seed)}
-                            addBandActionKey={`add-gap-band-${version.id}`} />
+                            addBandActionKey={`add-gap-band-${version.id}`} addBandContext={versionContext} />
                     </section>
                 )}
                 </div>}

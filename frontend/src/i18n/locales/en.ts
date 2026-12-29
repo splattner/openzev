@@ -3588,7 +3588,7 @@ export const en = {
             deleteHint: 'Existing invoices are not recalculated. For future prices, use Schedule price change.',
             deleteConfirm: 'Delete version',
             deletePeriodTitle: 'Delete price band',
-            deletePeriodMessage: 'Delete this price band for "{{name}}"?',
+            deletePeriodMessage: 'Delete price band "{{band}}" from "{{name}}"?',
             deletePeriodConfirm: 'Delete price band',
             messages: {
                 created: 'Tariff created.',

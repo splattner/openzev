@@ -221,6 +221,9 @@ it.each(['removed', 'renamed'])('keeps a new tariff when retry reveals the previ
     expect(q('input[name="name"]')).toBe(field)
     expect(field.value).toBe('My new tariff')
     expect(hasUnsavedZevSettingsDraft()).toBe(true)
+    await click(dialogButton('common.cancel') ?? null)
+    await click(dialogButton('common.unsavedChanges.discard') ?? null)
+    expect(document.activeElement).toBe(q('[data-action-key="new-tariff"]'))
 })
 
 it('blocks stale series after access is denied, even if the next attempt fails offline', async () => {
@@ -452,11 +455,18 @@ it('tells the community switcher about a save in flight from an unchanged form',
     expect(hasUnsavedZevSettingsDraft()).toBe(true)
 })
 
-it('closes an open form when the community changes', async () => {
-    await click([...container.querySelectorAll('button')].find((button) => button.textContent === 'pages.tariffs.newTariff') ?? null)
+it('closes creation without moving focus to the next community’s cached toolbar', async () => {
+    client.setQueryData(queryKeys.managementList(queryKeys.tariffs.series('other'), {
+        accountId: 1, canWrite: true, role: 'admin',
+    }), { rows: [] })
+    await click(q('[data-action-key="new-tariff"]'))
     expect(q('.tariff-pane-form')).not.toBeNull()
+    const switcher = container.appendChild(document.createElement('button'))
+    switcher.focus()
     await act(async () => scope.set('other'))
     expect(q('.tariff-pane-form')).toBeNull()
+    expect(q('[data-action-key="new-tariff"]')).not.toBeNull()
+    expect(document.activeElement).toBe(switcher)
     expect(hasUnsavedZevSettingsDraft()).toBe(false)
 })
 

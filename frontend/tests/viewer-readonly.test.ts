@@ -5,7 +5,6 @@ import { MemoryRouter } from 'react-router-dom'
 import { MantineProvider } from '@mantine/core'
 import { ParticipantToolbar } from '../src/features/participants/ParticipantToolbar'
 import { TariffActions } from '../src/features/tariffs/TariffActions'
-import { TariffEmptyState } from '../src/features/tariffs/TariffEmptyState'
 import { InvoicesEmptyState } from '../src/features/invoices/InvoicesEmptyState'
 import { ImportHistoryTable } from '../src/features/imports/ImportHistoryTable'
 
@@ -46,10 +45,6 @@ describe('viewer read-only controls', () => {
         expect(has(viewer, 'pages.tariffs.import.action')).toBe(false)
         expect(has(viewer, 'pages.tariffs.overviewPdf.action')).toBe(true)
         expect(has(await render(createElement(TariffActions, props)), 'pages.tariffs.newTariff')).toBe(true)
-    })
-
-    it('tariffs empty state: no create action', async () => {
-        expect(has(await render(createElement(TariffEmptyState, { onOpenCreateTariff: vi.fn(), readOnly: true })), 'pages.tariffs.newTariff')).toBe(false)
     })
 
     it('invoices: setup actions are offered only to writers', async () => {

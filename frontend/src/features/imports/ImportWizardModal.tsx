@@ -19,6 +19,7 @@ import {
     type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview, type SelectedImportFile,
 } from './importUtils'
 import { SDAT_UPLOAD_ACCEPT } from './sdatOutcome'
+import { numberDuplicates } from '../../lib/distinctLabels'
 import { formatBytes } from '../../lib/numbers'
 import { CsvUnits, ConversionPreview } from './CsvUnits'
 import { useAppSettings } from '../../lib/appSettings'
@@ -166,7 +167,7 @@ function DetectionNotice({ detection, onRedetect }: { detection: DetectionState;
     )
 }
 
-function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boolean }) {
+function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading?: string }) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const { preview } = entry
@@ -189,7 +190,7 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
 
     return (
         <div className="page-stack import-file-preview">
-            {heading && <strong>{entry.fileName}</strong>}
+            {heading && <strong>{heading}</strong>}
             {entry.error && (
                 <Notice tone="error">{entry.error}</Notice>
             )}
@@ -235,7 +236,12 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                     )}
 
                     {rows.length > 0 && (
-                        <div className="import-preview-scroll">
+                        <div
+                            className="import-preview-scroll"
+                            role="region"
+                            aria-label={`${t('pages.imports.wizard.sections.preview')} · ${heading ?? entry.fileName}`}
+                            tabIndex={0}
+                        >
                             <table className="compact-table">
                                 <thead>
                                     <tr>
@@ -296,6 +302,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
     } = props
 
     const showPreview = previews.length > 0 && !previewOutdated
+    const headings = previews.length > 1 ? numberDuplicates(previews.map(entry => entry.fileName)) : []
     const targetZev = (
         <p className="m-0">
             <span className="muted">{t('pages.imports.wizard.targetZev')}: </span>
@@ -577,8 +584,10 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                         <button
                                             type="button"
                                             className="button button-primary"
-                                            onClick={props.onLoadPreview}
-                                            disabled={previewLoading || detection.status === 'loading' || files.length === 0 || fileErrors.some((entry) => entry !== null) || !scopedZevId || !csvConfigValid}
+                                            // Keep focus here so Tab can reach the preview.
+                                            onClick={previewLoading ? undefined : props.onLoadPreview}
+                                            aria-disabled={previewLoading || undefined}
+                                            disabled={detection.status === 'loading' || files.length === 0 || fileErrors.some((entry) => entry !== null) || !scopedZevId || !csvConfigValid}
                                         >
                                             <FontAwesomeIcon icon={faMagnifyingGlass} fixedWidth />
                                             {previewLoading ? t('pages.imports.loadingPreview') : t('pages.imports.loadPreview')}
@@ -621,7 +630,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                         <Notice tone="error">{t('pages.imports.preview.mixedIntervals')}</Notice>
                                     )}
                                     {showPreview && previews.map((entry, index) => (
-                                        <FilePreviewBlock key={props.selection[index].id} entry={entry} heading={previews.length > 1} />
+                                        <FilePreviewBlock key={props.selection[index].id} entry={entry} heading={headings[index]} />
                                     ))}
                                 </div>
                             </>

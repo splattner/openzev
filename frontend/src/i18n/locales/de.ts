@@ -3577,7 +3577,7 @@ export const de = {
             deleteHint: 'Bestehende Rechnungen werden nicht neu berechnet. Für künftige Preise wählen Sie «Preisänderung planen».',
             deleteConfirm: 'Version löschen',
             deletePeriodTitle: 'Tarifperiode löschen',
-            deletePeriodMessage: 'Möchten Sie diese Tarifperiode für "{{name}}" wirklich löschen?',
+            deletePeriodMessage: 'Tarifperiode "{{band}}" aus "{{name}}" löschen?',
             deletePeriodConfirm: 'Tarifperiode löschen',
             messages: {
                 created: 'Tarif erstellt.',
