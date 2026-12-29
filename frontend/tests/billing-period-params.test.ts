@@ -208,7 +208,7 @@ describe('shared period URL policies', () => {
         await page.reconcile({ scopeId: 'b' })
         expect(page.url).not.toContain('participant=')
         expect(page.url).toContain('range=period')
-        expect(page.period).toEqual(getCurrentBillingPeriod('annual'))
+        expect(page.period).toEqual(billingPeriodContaining('annual', todayBusinessIso()))
     })
 
     it('dashboard deep links reset to the current period on community and interval changes', async () => {
