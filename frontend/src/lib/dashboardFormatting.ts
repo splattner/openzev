@@ -1,4 +1,4 @@
-import { formatKwh } from './numbers'
+import { finiteDecimal, formatKwh } from './numbers'
 
 /** Period-bucket Y axes match tooltip precision (up to two decimals). */
 export const kwhTick = (value: number): string => formatKwh(value, { maxDecimals: 2 })
@@ -8,11 +8,11 @@ export const hourlyKwhTick = (value: number): string => formatKwh(value, { maxDe
 
 /** Hourly-profile tooltip (up to four decimals). */
 export const hourlyKwhTooltipValue = (value: unknown): string =>
-    `${formatKwh(Number(value), { maxDecimals: 4 })} kWh`
+    formatKwh(finiteDecimal(value), { maxDecimals: 4, withUnit: true })
 
 /** Dashboard KPI/table precision: up to two decimals. */
 export const dashboardKwhStat = (value: number): string =>
-    `${dashboardKwhFigure(value)} kWh`
+    formatKwh(value, { maxDecimals: 2, withUnit: true })
 
 /** `dashboardKwhStat` without the unit, for a `StatCard` that sets it apart. */
 export const dashboardKwhFigure = (value: number): string => formatKwh(value, { maxDecimals: 2 })

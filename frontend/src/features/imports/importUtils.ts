@@ -280,9 +280,9 @@ export function parsePositiveInt(raw: string): number | null {
 
 /** The interval a standard row is stored for, in Swiss time. */
 export function formatStoredInterval(start: string | null | undefined, minutes: number | null, settings: AppSettings): string {
-    if (!start) return '-'
+    if (!start) return '—'
     const from = new Date(start)
-    if (isNaN(from.getTime())) return '-'
+    if (isNaN(from.getTime())) return '—'
     const end = minutes === null ? null : new Date(from.getTime() + minutes * 60_000)
     const showOffsets = isRepeatedHour(from.getTime()) || (end && isRepeatedHour(end.getTime()))
     const offset = (date: Date) => showOffsets ? `\u00a0${formatMeteringOffset(date)}` : ''

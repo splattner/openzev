@@ -470,8 +470,10 @@ Denied attempts are recorded with `AuditEventStatus.DENIED`, the same way
   INV-… dated …", the reason, the credit total and any rounding, and a
   note that the amount is set against the next invoice or refunded. There is no QR bill.
   The default template uses `tr.vat` for the issuer's VAT number in the invoice language.
-  It labels any charged VAT as included in the credit total. It labels the nominal
-  rate as the original invoice's rate. The template context still exposes `net_chf` and
+  It labels any charged VAT as included in the credit total and identifies
+  the nominal rate as the original invoice's rate. German uses `MWST` in all
+  three labels. The rate keeps Django's `floatformat:"-2"` precision and a
+  nonbreaking space before `%` (e.g. `8.10 %`). The template context still exposes `net_chf` and
   `vat_rate_percent` for custom templates.
   After a successful render `generate_credit_pdf_task` hands the bytes to the participant inbox once, under the
   credit number (`inbox.producers.deliver_credit_note`, SPEC-2026-11-participant-document-inbox §6.2); a later

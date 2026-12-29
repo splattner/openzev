@@ -7,6 +7,7 @@ import { useCurrentLinkVisit } from '../lib/linkVisit'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { appLocale } from '../lib/dates'
 import { downloadBlob } from '../lib/downloadBlob'
+import { PERCENT_SUFFIX } from '../lib/numbers'
 import { Notice } from '../components/Notice'
 import { PrivacyNotice } from '../components/PrivacyNotice'
 import { requestFailureMessage, throttleMessage } from '../lib/api/errors'
@@ -218,7 +219,7 @@ export function PublicInvoicePage() {
                             <span className="kpi-label">{t('pages.publicInvoice.localShare')}</span>
                             <span className="kpi-value">
                                 {data.energy_summary.local_share_pct}
-                                <small> %</small>
+                                <small>{PERCENT_SUFFIX}</small>
                             </span>
                         </div>
                     </section>

@@ -39,7 +39,7 @@ describe('versionDeltas', () => {
         const from = version([band('a', '0.200'), band('b', '0.100', { period_type: 'low' })])
         const to = version([band('c', '0.210'), band('d', '0.100', { period_type: 'low' })])
         const points = (diff: number) => `${diff} pts`
-        expect(deltaSummary(series('energy'), from, to, points)).toBe('+5 % / \u00b10')
+        expect(deltaSummary(series('energy'), from, to, points)).toBe('+5\u00a0% / \u00b10')
         expect(deltaSummary(series('energy'), from, from, points)).toBeNull()
     })
 })

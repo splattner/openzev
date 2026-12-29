@@ -643,7 +643,7 @@
                         </tr>
                         {% if invoice.vat_rate > 0 %}
                         <tr>
-                            <td>{{ tr.vat }} ({{ vat_rate_percent|floatformat:1 }}%)</td>
+                            <td>{{ tr.vat }} ({{ vat_rate_percent|floatformat:1 }}&nbsp;%)</td>
                             <td class="numeric">CHF {{ invoice.vat_chf|floatformat:2 }}</td>
                         </tr>
                         {% endif %}
@@ -723,7 +723,7 @@
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">{{ tr.kpi_share }}</div>
-                <div class="kpi-value">{{ energy_summary.local_share_pct }}<span class="kpi-unit">%</span></div>
+                <div class="kpi-value">{{ energy_summary.local_share_pct }}&nbsp;<span class="kpi-unit kpi-unit--percent">%</span></div>
                 <div class="kpi-hint">{{ tr.kpi_share_hint }}</div>
             </div>
             {% if savings_data %}

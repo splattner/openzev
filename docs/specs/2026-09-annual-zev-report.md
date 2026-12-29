@@ -296,8 +296,8 @@ Both use the native `YearPicker` when a choice is available.
   `participants.emptyDescription` (readings must be imported first) and no
   link. `ParticipantSavingsCard` receives the permission as `canImport` from
   `AnnualReportSection` rather than reading it again.
-- kWh is shown whole (`formatKwh(v, {maxDecimals: 0})` + ` kWh`), percentages
-  with `formatPercent`. Money columns name CHF in the header and use
+- kWh is shown whole (`formatKwh(v, { maxDecimals: 0, withUnit: true })`).
+  Missing figures show `—` alone. Money columns name CHF in the header and use
   `formatChfAmount` for the figures.
 
 CSS (`styles/components/table.css`): `.participant-table--static tbody tr { cursor: default }`

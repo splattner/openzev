@@ -444,7 +444,7 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
                                                 <Badge tone="tag">{roleLabel(account.role)}</Badge>
                                                 {!account.is_active && <Badge tone="neutral">{t('pages.accounts.inactive')}</Badge>}
                                             </div>
-                                            <div className="muted">{account.username} · {account.email || '-'}</div>
+                                            <div className="muted">{account.username} · {account.email || '—'}</div>
                                         </td>
                                         <td>
                                             <AccountMemberships memberships={account.memberships} />

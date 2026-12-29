@@ -26,15 +26,15 @@ export function MonthlyTrend({ months }: { months: ReturnType<typeof monthlyTota
                                 <th scope="row">{formatMonthYear(new Date(date), { month: 'short', timeZone: 'UTC' })}</th>
                                 <td className="numeric">{days}/{expected}</td>
                                 <td className="numeric">
-                                    {energy ? formatKwh(energy.total) : '–'}
+                                    {formatKwh(energy?.total)}
                                     {energy && <div className="analysis-month" aria-hidden="true">
                                         <i style={{ width: `${energy.local / max * 100}%` }} />
                                         <i style={{ width: `${energy.grid / max * 100}%` }} />
                                     </div>}
                                 </td>
-                                <td className="numeric">{energy ? formatKwh(energy.local) : '–'}</td>
-                                <td className="numeric">{energy ? formatKwh(energy.grid) : '–'}</td>
-                                <td className="numeric">{energy?.total ? formatPercent(energy.local / energy.total * 100, { maxDecimals: 0 }) : '–'}</td>
+                                <td className="numeric">{formatKwh(energy?.local)}</td>
+                                <td className="numeric">{formatKwh(energy?.grid)}</td>
+                                <td className="numeric">{energy?.total ? formatPercent(energy.local / energy.total * 100, { maxDecimals: 0 }) : '—'}</td>
                             </tr>
                         ))}
                     </tbody>

@@ -10,7 +10,7 @@ import { useFocusFirstField } from './useFocusFirstField'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import { formatShortDate } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
-import { formatChf } from '../../lib/numbers'
+import { formatChf, formatPercent } from '../../lib/numbers'
 import type { AppSettings, DynamicTariffSource, FeedInRole, TariffPeriodType, TariffVersion, TariffVersionInput } from '../../types/api'
 import { feedInChoices, isMarketPriceSource, isQuarterlyReferenceSource } from './dynamicSources'
 import { useSourceEditor } from './useSourceEditor'
@@ -281,9 +281,9 @@ export function TariffVersionForm({
   const hint = scheduleHint()
   const fixedAmount = Number(fixedPrice)
   const resultingPrices = isFixedShare
-    ? fixedShareText(t, producerShare ? Number(producerShare) : '—', localFloor, includeAddOns, Number(priceCap))
+    ? fixedShareText(t, producerShare, localFloor, includeAddOns, Number(priceCap))
     : isPercentage
-    ? `${periods.map(period => period.percentage || '—').join(' / ')} %`
+    ? periods.map(period => formatPercent(period.percentage)).join(' / ') || '—'
     : usesPeriods ? formatBandPrices(periods, t) : (fixedPrice.trim() && Number.isFinite(fixedAmount) ? formatChf(fixedAmount) : '—')
   const submitDisabled = isPending
     || (kind === 'rename' && (!name.trim() || name.trim() === series.name))

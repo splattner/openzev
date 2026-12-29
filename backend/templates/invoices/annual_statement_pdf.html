@@ -113,7 +113,7 @@
             </div>
             <div class="kpi-card kpi-card--accent">
                 <div class="kpi-label">{{ tr.self_sufficiency }}</div>
-                <div class="kpi-value">{% if totals.self_sufficiency_pct is None %}—{% else %}{{ totals.self_sufficiency_pct }}<span class="kpi-unit">%</span>{% endif %}</div>
+                <div class="kpi-value">{% if totals.self_sufficiency_pct is None %}—{% else %}{{ totals.self_sufficiency_pct }}&nbsp;<span class="kpi-unit kpi-unit--percent">%</span>{% endif %}</div>
                 <div class="kpi-hint">{{ tr.autarky }}</div>
             </div>
         </div>
@@ -147,7 +147,7 @@
                         <td class="numeric">{{ row.from_zev_kwh }}</td>
                         <td class="numeric">{{ row.from_grid_kwh }}</td>
                         <td class="numeric">{{ row.produced_kwh }}</td>
-                        <td class="numeric">{% if row.self_sufficiency_pct is None %}—{% else %}{{ row.self_sufficiency_pct }}%{% endif %}</td>
+                        <td class="numeric">{% if row.self_sufficiency_pct is None %}—{% else %}{{ row.self_sufficiency_pct }}&nbsp;%{% endif %}</td>
                     </tr>
                     {% endfor %}
                     <tr class="total-row">
@@ -156,7 +156,7 @@
                         <td class="numeric">{{ totals.from_zev_kwh }}</td>
                         <td class="numeric">{{ totals.from_grid_kwh }}</td>
                         <td class="numeric">{{ totals.total_produced_kwh }}</td>
-                        <td class="numeric">{% if totals.self_sufficiency_pct is None %}—{% else %}{{ totals.self_sufficiency_pct }}%{% endif %}</td>
+                        <td class="numeric">{% if totals.self_sufficiency_pct is None %}—{% else %}{{ totals.self_sufficiency_pct }}&nbsp;%{% endif %}</td>
                     </tr>
                 </tbody>
             </table>

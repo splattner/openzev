@@ -44,11 +44,11 @@ export function EnergyProfiles({ profiles }: { profiles: { label: string; data: 
                         <dl className="analysis-totals">
                             <div>
                                 <dt><ChartLegendSwatch color={CHART_LOCAL} />{local}</dt>
-                                <dd>{formatKwh(data.local)} kWh</dd>
+                                <dd>{formatKwh(data.local, { withUnit: true })}</dd>
                             </div>
                             <div>
                                 <dt><ChartLegendSwatch color={CHART_GRID} />{grid}</dt>
-                                <dd>{formatKwh(data.grid)} kWh</dd>
+                                <dd>{formatKwh(data.grid, { withUnit: true })}</dd>
                             </div>
                         </dl>
                         <ResponsiveContainer width="100%" height={180}>
@@ -80,7 +80,7 @@ export function EnergyProfiles({ profiles }: { profiles: { label: string; data: 
                                 <tr key={hour}>
                                     <th scope="row">{hourLabel(hour)}</th>
                                     {profiles.flatMap(({ data }) => [data.profile[hour].local, data.profile[hour].grid]).map((value, index) => (
-                                        <td key={index} className="numeric">{value === null ? '–' : hourlyKwhTick(value)}</td>
+                                        <td key={index} className="numeric">{value === null ? '—' : hourlyKwhTick(value)}</td>
                                     ))}
                                 </tr>
                             ))}

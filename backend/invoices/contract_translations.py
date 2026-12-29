@@ -11,7 +11,7 @@ a size where the logic stays readable.
 CONTRACT_TRANSLATIONS: dict[str, dict] = {
     "de": {
         "fixed_share_info": "Der lokale Preis wird für jedes Intervall mit dem vereinbarten Produzentenanteil berechnet. Bei umgekehrter Preisdifferenz oder einer Untergrenze von null kann er über dem Netzpreis liegen. Die Berechnung begrenzt ihn nicht. Massgebende Obergrenzen sind separat zu prüfen.",
-        "fixed_share_info_capped": "Der lokale Preis wird für jedes Intervall mit dem vereinbarten Produzentenanteil berechnet. Er beträgt höchstens {cap} % des Netzpreises im selben Intervall. Massgebende Obergrenzen sind separat zu prüfen.",
+        "fixed_share_info_capped": "Der lokale Preis wird für jedes Intervall mit dem vereinbarten Produzentenanteil berechnet. Er beträgt höchstens {cap}\u00a0% des Netzpreises im selben Intervall. Massgebende Obergrenzen sind separat zu prüfen.",
         "fixed_share_vat": {
             "inclusive": "Der Netzpreis enthält die anfallende Vorsteuer.",
             "registered": "Der Preis ist netto. Die MWST kommt auf der Rechnung hinzu.",
@@ -51,7 +51,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "(Energie inkl. Netzkosten, Abgaben etc.). Mindestens jedoch soviel wie die reinen Energiekosten "
             "des Netzbetreibers im jeweiligen Jahr."
         ),
-        "tariff_pct_of": "= {pct} % des Standardtarifs des Netzbetreibers",
+        "tariff_pct_of": "= {pct}\u00a0% des Standardtarifs des Netzbetreibers",
         "tariff_valid_open": "ab {date}",
         "tariff_valid_label": "Gültigkeit",
         "reference_product_label": "Referenzprodukt",
@@ -59,9 +59,9 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "payment_terms_label": "Zahlungskonditionen",
         "payment_terms_unit_sg": "Tag ab Rechnungsdatum",
         "payment_terms_unit_pl": "Tage ab Rechnungsdatum",
-        "vat_label": "MwSt.",
+        "vat_label": "MWST",
         "vat_not_required": "Nicht pflichtig",
-        "vat_required": "MwSt. pflichtig",
+        "vat_required": "MWST-pflichtig",
         "additional_label": "Zusätzliche Vereinbarungen",
         "additional_placeholder": (
             "Erfassen Sie allfällige zusätzliche Vereinbarungen, z. B. gewähltes Stromprodukt vom Netzbetreiber "
@@ -245,7 +245,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
 
         "clause_tariff_rule_pct": (
             "Der Preis für lokal erzeugten und im vZEV verbrauchten Strom "
-            "beträgt {pct} % des für den Teilnehmer massgebenden externen Standardprodukts des "
+            "beträgt {pct}\u00a0% des für den Teilnehmer massgebenden externen Standardprodukts des "
             "Netzbetreibers (Energie, Netznutzung, Abgaben und Zuschläge; ohne einmalige Kosten und ohne "
             "Mehrwertsteuer, sofern nicht ausdrücklich anders vereinbart). Der ausgewiesene Tarif gilt ausschliesslich für "
             "dem Teilnehmer zugeordnete lokal erzeugte Energie; Netzstrom, Netznutzung, Abgaben, Messkosten und "
@@ -267,7 +267,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "clause_tariff_cap": (
             "Für Mieter gelten die anwendbaren "
             "miet- und energierechtlichen Preis- und Kostenregeln. Wird die gesetzliche vereinfachte Methode mit "
-            "80 % angewendet, gilt dieser Prozentsatz für die gesetzlich definierte Kostenbasis; andernfalls "
+            "80\u00a0% angewendet, gilt dieser Prozentsatz für die gesetzlich definierte Kostenbasis; andernfalls "
             "sind die effektive Kostenrechnung und die anwendbare Obergrenze zu dokumentieren. Der ausgewiesene "
             "Tarif gilt ausschliesslich für dem Teilnehmer zugeordnete lokal erzeugte Energie; Netzstrom, "
             "Netznutzung, Abgaben, Messkosten und vereinbarte Verwaltungskosten werden gemäss den "
@@ -283,7 +283,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "clause_billing": (
             "Der vZEV-Verantwortliche begleicht die Rechnung des Netzbetreibers und verteilt die Kosten intern "
             "gemäss den vereinbarten Zuordnungsregeln. Rechnungen sind innerhalb der vereinbarten Frist zu "
-            "bezahlen; nach Mahnung werden ein Verzugszins von 5 % p.a. sowie angemessene Mahnspesen fällig. "
+            "bezahlen; nach Mahnung werden ein Verzugszins von 5\u00a0% p.a. sowie angemessene Mahnspesen fällig. "
             "Bei wiederholt unbezahlten Rechnungen kann der vZEV-Verantwortliche nach Mahnung und unter "
             "Einhaltung des zwingenden Rechts die Teilnahme gemäss Ziffer 10 kündigen. Eine daraus folgende "
             "Änderung der Mess- oder Versorgungslösung richtet sich nach dem anwendbaren Recht und den "
@@ -398,7 +398,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
     },
     "fr": {
         "fixed_share_info": "Le prix local est calculé pour chaque intervalle avec la part du producteur convenue. Un écart inversé ou un plancher à zéro peut le porter au-dessus du prix du réseau. Le calcul n’applique aucun plafond. Les limites applicables doivent être vérifiées séparément.",
-        "fixed_share_info_capped": "Le prix local est calculé pour chaque intervalle avec la part du producteur convenue. Il s’élève au plus à {cap} % du prix du réseau dans le même intervalle. Les limites applicables doivent être vérifiées séparément.",
+        "fixed_share_info_capped": "Le prix local est calculé pour chaque intervalle avec la part du producteur convenue. Il s’élève au plus à {cap}\u00a0% du prix du réseau dans le même intervalle. Les limites applicables doivent être vérifiées séparément.",
         "fixed_share_vat": {
             "inclusive": "Le prix du réseau inclut la TVA en amont applicable.",
             "registered": "Le prix est hors TVA. La TVA est ajoutée sur la facture.",
@@ -434,7 +434,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "local_tariff_unit": "Centimes / kWh",
         "local_tariff_note": "Autres règles tarifaires",
         "local_tariff_note_placeholder": "",
-        "tariff_pct_of": "= {pct} % du tarif standard du gestionnaire de réseau",
+        "tariff_pct_of": "= {pct}\u00a0% du tarif standard du gestionnaire de réseau",
         "tariff_valid_open": "dès le {date}",
         "tariff_valid_label": "Validité",
         "reference_product_label": "Produit de référence",
@@ -622,7 +622,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
 
         "clause_tariff_rule_pct": (
             "Le prix de l'électricité produite localement et consommée "
-            "au sein du vZEV correspond à {pct} % du produit standard externe applicable du gestionnaire "
+            "au sein du vZEV correspond à {pct}\u00a0% du produit standard externe applicable du gestionnaire "
             "de réseau (énergie, utilisation du réseau, taxes et suppléments ; hors frais uniques et hors "
             "TVA, sauf convention contraire expresse). Le tarif indiqué s'applique exclusivement à l'énergie produite "
             "localement et attribuée au participant ; l'électricité du réseau, l'utilisation du réseau, les taxes, "
@@ -641,7 +641,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "clause_tariff_cap": (
             "Pour les locataires, les règles "
             "applicables du droit du bail et du droit de l'énergie en matière de prix et de coûts doivent être "
-            "respectées. Lorsque la méthode simplifiée légale avec 80 % est appliquée, ce pourcentage porte sur "
+            "respectées. Lorsque la méthode simplifiée légale avec 80\u00a0% est appliquée, ce pourcentage porte sur "
             "la base de coûts définie par la loi ; dans les autres cas, le calcul effectif des coûts et le "
             "plafond applicable doivent être documentés. Le tarif indiqué s'applique exclusivement à l'énergie "
             "produite localement et attribuée au participant ; l'électricité du réseau, l'utilisation du réseau, "
@@ -658,7 +658,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "clause_billing": (
             "Le responsable vZEV règle la facture du gestionnaire de réseau et répartit les coûts en interne "
             "selon les règles d'attribution convenues. Les factures sont payables dans le délai convenu ; "
-            "après mise en demeure, un intérêt moratoire de 5 % l'an et des frais de rappel raisonnables sont "
+            "après mise en demeure, un intérêt moratoire de 5\u00a0% l'an et des frais de rappel raisonnables sont "
             "exigibles. En cas de factures répétitivement impayées, le responsable vZEV peut, après rappel et "
             "sous réserve du droit impératif, résilier la participation conformément au ch. 10. Toute "
             "modification qui en découle de la solution de mesure ou d'approvisionnement est régie par le droit "
@@ -774,7 +774,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
     },
     "it": {
         "fixed_share_info": "Per ogni intervallo il prezzo locale è calcolato in base alla quota concordata per il produttore. Se il prezzo di immissione supera quello di rete o si applica il minimo di zero, l’energia locale può costare più di quella di rete. Il calcolo non prevede un limite massimo. I limiti applicabili vanno verificati separatamente.",
-        "fixed_share_info_capped": "Per ogni intervallo il prezzo locale è calcolato in base alla quota concordata per il produttore. Non può superare il tetto previsto ({cap} % del prezzo di rete dello stesso intervallo). I limiti applicabili vanno verificati separatamente.",
+        "fixed_share_info_capped": "Per ogni intervallo il prezzo locale è calcolato in base alla quota concordata per il produttore. Non può superare il tetto previsto ({cap}\u00a0% del prezzo di rete dello stesso intervallo). I limiti applicabili vanno verificati separatamente.",
         "fixed_share_vat": {
             "inclusive": "Il prezzo di rete include l’imposta precedente applicabile.",
             "registered": "Il prezzo è al netto dell’IVA, che viene aggiunta in fattura.",
@@ -810,7 +810,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "local_tariff_unit": "Centesimi / kWh",
         "local_tariff_note": "Ulteriori regole tariffarie",
         "local_tariff_note_placeholder": "",
-        "tariff_pct_of": "= {pct} % della tariffa standard del gestore di rete",
+        "tariff_pct_of": "= {pct}\u00a0% della tariffa standard del gestore di rete",
         "tariff_valid_open": "dal {date}",
         "tariff_valid_label": "Validità",
         "reference_product_label": "Prodotto di riferimento",
@@ -998,7 +998,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
 
         "clause_tariff_rule_pct": (
             "Il prezzo dell'energia prodotta localmente e consumata "
-            "all’interno del RCPv si calcola applicando la percentuale concordata ({pct} %) al prezzo del "
+            "all’interno del RCPv si calcola applicando la percentuale concordata ({pct}\u00a0%) al prezzo del "
             "prodotto standard esterno del gestore di rete applicabile al partecipante (energia, utilizzazione "
             "della rete, tasse e supplementi, esclusi i costi una tantum "
             "e l'IVA, salvo diverso accordo espresso). La tariffa indicata si applica esclusivamente all'energia "
@@ -1018,7 +1018,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "clause_tariff_cap": (
             "Per gli inquilini devono essere rispettate le regole "
             "applicabili del diritto locatizio e del diritto dell'energia in materia di prezzi e costi. Se si "
-            "applica il metodo semplificato previsto dalla legge con l'80 %, tale percentuale si riferisce alla "
+            "applica il metodo semplificato previsto dalla legge con l'80\u00a0%, tale percentuale si riferisce alla "
             "base dei costi definita dalla legge; negli altri casi devono essere documentati il calcolo effettivo "
             "dei costi e il limite applicabile. La tariffa indicata si applica esclusivamente all'energia prodotta "
             "localmente e attribuita al partecipante; elettricità di rete, utilizzo della rete, tasse, costi di "
@@ -1035,7 +1035,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "clause_billing": (
             "Il responsabile RCPv paga la fattura del gestore di rete e ripartisce i costi internamente "
             "secondo le regole di attribuzione convenute. Le fatture sono pagabili entro il termine convenuto; "
-            "dopo sollecito maturano un interesse moratorio del 5 % annuo e ragionevoli spese di sollecito. In "
+            "dopo sollecito maturano un interesse moratorio del 5\u00a0% annuo e ragionevoli spese di sollecito. In "
             "caso di fatture ripetutamente non pagate, il responsabile RCPv può, dopo sollecito e fatto salvo il "
             "diritto cogente, disdire la partecipazione conformemente alla cifra 10. Ogni conseguente modifica "
             "della soluzione di misurazione o fornitura è disciplinata dal diritto applicabile e dalle esigenze "
@@ -1152,7 +1152,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
     },
     "en": {
         "fixed_share_info": "The local price is calculated for each interval from the agreed producer share. A reversed price gap or a zero floor can put it above the grid price. The calculation applies no cap. Applicable limits must be checked separately.",
-        "fixed_share_info_capped": "The local price is calculated for each interval from the agreed producer share. It is at most {cap} % of the grid price in the same interval. Applicable limits must be checked separately.",
+        "fixed_share_info_capped": "The local price is calculated for each interval from the agreed producer share. It is at most {cap}\u00a0% of the grid price in the same interval. Applicable limits must be checked separately.",
         "fixed_share_vat": {
             "inclusive": "The grid price includes applicable input VAT.",
             "registered": "The rate excludes VAT. VAT is added on the invoice.",
@@ -1188,7 +1188,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "local_tariff_unit": "CHF cents / kWh",
         "local_tariff_note": "Further tariff rules",
         "local_tariff_note_placeholder": "",
-        "tariff_pct_of": "= {pct} % of the grid operator's standard tariff",
+        "tariff_pct_of": "= {pct}\u00a0% of the grid operator's standard tariff",
         "tariff_valid_open": "from {date}",
         "tariff_valid_label": "Validity",
         "reference_product_label": "Reference product",
@@ -1372,7 +1372,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "grid_limit_clause": "The local energy tariff must not exceed the grid operator's external standard tariff for the same amount of energy.",
         "clause_tariff_cap": (
             "For tenants, applicable tenancy-law and energy-law pricing and cost rules "
-            "must be observed. Where the statutory simplified method using 80% is applied, that percentage "
+            "must be observed. Where the statutory simplified method using 80\u00a0% is applied, that percentage "
             "applies to the legally defined cost base; otherwise, the effective cost calculation and applicable "
             "cap must be documented. The stated tariff applies solely to locally produced electricity allocated "
             "to the participant; grid electricity, grid-use charges, levies, metering costs and agreed "
@@ -1381,7 +1381,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         ),
         "clause_tariff_rule_pct": (
             "The price for locally produced electricity consumed within the "
-            "vZEV amounts to {pct} % of the grid operator's applicable external standard product for the "
+            "vZEV amounts to {pct}\u00a0% of the grid operator's applicable external standard product for the "
             "participant (energy, grid usage, levies and surcharges; excluding one-off charges and VAT "
             "unless expressly agreed otherwise). The stated tariff applies solely to locally produced electricity "
             "allocated to the participant; grid electricity, grid-use charges, levies, metering costs and agreed "
@@ -1407,7 +1407,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "clause_billing": (
             "The vZEV Manager pays the grid operator's invoice and allocates the costs internally according "
             "to the agreed allocation rules. Invoices are payable within the agreed period; after a reminder, "
-            "default interest of 5% p.a. and reasonable reminder fees fall due. In the case of repeatedly unpaid "
+            "default interest of 5\u00a0% p.a. and reasonable reminder fees fall due. In the case of repeatedly unpaid "
             "invoices, the vZEV Manager may, after reminders and subject to mandatory law, terminate "
             "participation in accordance with section 10. Any resulting change in supply or metering "
             "arrangements is subject to applicable law and the grid operator's requirements."

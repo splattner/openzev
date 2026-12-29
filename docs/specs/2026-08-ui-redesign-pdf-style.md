@@ -347,6 +347,14 @@ section keeps Liberation Sans via `qrbill` (§15.1).
   use dedicated sizes.
 - Use `tabular-nums` for quantities and money. Identifiers use proportional
   numerals to avoid widening Inter's hyphen.
+- In the app and default PDFs, use `MWST` for German VAT labels. Join a displayed
+  percentage to its sign with a nonbreaking space (U+00A0) in every language.
+  In PDF tiles this space replaces the usual unit margin. `formatPercent`
+  preserves trailing zeros on decimal strings unless the caller specifies
+  precision. `formatPercentFigure` leaves the sign to `StatCard`.
+- Show missing non-monetary figures as an em dash (`—`) alone. Zero remains a
+  value, including `0 %` and `0 B`. Keep signs, ranges, input placeholders,
+  user text, stored line descriptions and machine-readable exports intact.
 - Management page titles use `PageHeader` (`h1`), outside data/scope state
   branches. Embedded views inherit the host title; see the management-page
   reference spec for the shell contract.
@@ -375,8 +383,9 @@ Plain tables (`.page-stack table`) and `frontend/src/components/DataTable.tsx`
 align across a row.
 
 - **Value** — Put `currency` before the figure and `unit` after it, separated
-  by nonbreaking spaces. A null value shows a dash alone. Only strings
-  without either affix wrap (`.stat-figure--text`).
+  by nonbreaking spaces. A null value or an em dash from a unit formatter
+  shows an em dash alone. Only strings without either affix wrap
+  (`.stat-figure--text`).
 - **Interaction** — A static tile can show supplementary `info` on hover,
   focus or tap. With `onPress`, use a native button with `aria-pressed`,
   inline content, a selection outline and the shared focus ring. Hover adds

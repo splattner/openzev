@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBytes, formatChf, formatChfAmount, formatKwh, formatNumber, formatPercent } from '../src/lib/numbers'
+import { formatBytes, formatChf, formatChfAmount, formatKwh, formatNumber, formatPercent, formatPercentFigure } from '../src/lib/numbers'
 
 describe('formatNumber', () => {
   it('formats without thousands grouping', () => {
@@ -25,6 +25,13 @@ describe('formatNumber', () => {
 })
 
 describe('formatBytes', () => {
+  it('keeps an empty file distinct from a missing or invalid size', () => {
+    expect(formatBytes(0)).toBe('0 B')
+    expect(formatBytes(null)).toBe('—')
+    expect(formatBytes(-1)).toBe('—')
+    expect(formatBytes(Infinity)).toBe('—')
+  })
+
   it('scales the unit', () => {
     expect(formatBytes(512)).toBe('512 B')
     expect(formatBytes(2048)).toBe('2.0 KiB')
@@ -42,10 +49,15 @@ describe('formatKwh', () => {
     expect(formatKwh(2.345, { maxDecimals: 2 })).toBe('2.35')
   })
 
-  it('uses a placeholder for non-finite values', () => {
-    expect(formatKwh(NaN)).toBe('–')
-    expect(formatKwh(Infinity)).toBe('–')
-    expect(formatKwh(-Infinity)).toBe('–')
+  it('keeps zero and negative readings and omits the unit for missing values', () => {
+    expect(formatKwh(0, { withUnit: true })).toBe('0 kWh')
+    expect(formatKwh('0.0000')).toBe('0')
+    expect(formatKwh('  ')).toBe('—')
+    expect(formatKwh(-1.25, { maxDecimals: 2 })).toBe('-1.25')
+    expect(formatKwh(undefined, { withUnit: true })).toBe('—')
+    expect(formatKwh(NaN)).toBe('—')
+    expect(formatKwh(Infinity)).toBe('—')
+    expect(formatKwh(-Infinity)).toBe('—')
   })
 })
 
@@ -95,6 +107,19 @@ describe('formatChfAmount', () => {
 })
 
 describe('formatPercent', () => {
+  it('preserves source precision and never appends a percent sign to a missing figure', () => {
+    expect(formatPercent('8.10')).toBe('8.10\u00a0%')
+    expect(formatPercent('0.00')).toBe('0.00\u00a0%')
+    expect(formatPercent(8.1, { minDecimals: 2 })).toBe('8.10\u00a0%')
+    expect(formatPercent('99.5', { maxDecimals: 0 })).toBe('100\u00a0%')
+    expect(formatPercent('.5')).toBe('0.5\u00a0%')
+    expect(formatPercent('0x10')).toBe('—')
+    expect(formatPercent('  ')).toBe('—')
+    expect(formatPercent(null)).toBe('—')
+    expect(formatPercent('')).toBe('—')
+    expect(formatPercentFigure(NaN)).toBe('—')
+  })
+
   it('renders a percentage with up to one decimal by default', () => {
     expect(formatPercent(45.25)).toBe('45.3\u00a0%')
     expect(formatPercent(100)).toBe('100\u00a0%')
@@ -107,7 +132,7 @@ describe('formatPercent', () => {
   it('handles zero, negative, and non-finite values', () => {
     expect(formatPercent(0)).toBe('0\u00a0%')
     expect(formatPercent(-12.34)).toBe('-12.3\u00a0%')
-    expect(formatPercent(NaN)).toBe('–')
-    expect(formatPercent(Infinity)).toBe('–')
+    expect(formatPercent(NaN)).toBe('—')
+    expect(formatPercent(Infinity)).toBe('—')
   })
 })

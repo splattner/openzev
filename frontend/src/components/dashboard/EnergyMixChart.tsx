@@ -1,4 +1,5 @@
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { PERCENT_SUFFIX } from '../../lib/numbers'
 import { AXIS_COLOR, CHART_GRIDLINE, CHART_LOCAL, CHART_RATIO } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
 import { formatEnergyMixTooltip } from '../../lib/dashboardTooltips'
@@ -48,7 +49,7 @@ export function EnergyMixChart({
                     yAxisId="kwh" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR}
                     unit=" kWh" width="auto" tickFormatter={kwhTick}
                 />
-                <YAxis yAxisId="pct" orientation="right" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit="%" width={44} domain={[0, 100]} />
+                <YAxis yAxisId="pct" orientation="right" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit={PERCENT_SUFFIX} width={44} domain={[0, 100]} />
                 <Tooltip
                     contentStyle={CHART_TOOLTIP_STYLE}
                     labelFormatter={formatBucketTooltipLabel}

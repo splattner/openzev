@@ -36,8 +36,8 @@ export function ParticipantResultsTable({ participants }: Props) {
                     {sorting.rows.map((p) => (
                         <tr key={p.rowId}>
                             <td>{p.name}</td>
-                            <td>{formatKwh(Number(p.annual_production_kwh), { maxDecimals: 0 })} kWh</td>
-                            <td>{formatKwh(Number(p.annual_consumption_kwh), { maxDecimals: 0 })} kWh</td>
+                            <td>{formatKwh(p.annual_production_kwh, { maxDecimals: 0, withUnit: true })}</td>
+                            <td>{formatKwh(p.annual_consumption_kwh, { maxDecimals: 0, withUnit: true })}</td>
                             <td className="numeric">{formatChfAmount(Number(p.producer_gain_chf))}</td>
                             <td className="numeric">{formatChfAmount(Number(p.consumer_savings_chf))}</td>
                             <td className="numeric">{formatChfAmount(Number(p.net_benefit_chf))}</td>

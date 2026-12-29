@@ -232,7 +232,7 @@ class ContractPdfContextFieldsTests(TestCase):
         self.zev.vat_mode = VatMode.REGISTERED
         self.zev.vat_number = "CHE-123.456.789"
         self.zev.save(update_fields=["vat_mode", "vat_number"])
-        self.assertEqual(self._context()["vat_rate_display"], "8.10 %")
+        self.assertEqual(self._context()["vat_rate_display"], "8.10\u00a0%")
 
     def test_vat_rate_display_empty_when_not_liable(self):
         self.assertEqual(self._context()["vat_rate_display"], "")
@@ -301,11 +301,11 @@ class ContractPdfTariffRuleTests(TestCase):
         self._percentage_tariff()
         context = self._context()
 
-        self.assertIn("80.00 %", context["tariff_rule"])
+        self.assertIn("80.00\u00a0%", context["tariff_rule"])
         self.assertIn("externen Standardprodukts", context["tariff_rule"])
         self.assertEqual(
             context["tariff_pct_line"],
-            "= 80.00 % des Standardtarifs des Netzbetreibers",
+            "= 80.00\u00a0% des Standardtarifs des Netzbetreibers",
         )
         self.assertEqual(
             context["tariff_reference_product"], "EKZ Standardprodukt der Grundversorgung"
@@ -313,8 +313,8 @@ class ContractPdfTariffRuleTests(TestCase):
 
         markup = self._markup()
         self.assertIn("Tarifregel.", markup)
-        self.assertIn("80.00 % des für den Teilnehmer massgebenden", markup)
-        self.assertIn("= 80.00 % des Standardtarifs des Netzbetreibers", markup)
+        self.assertIn("80.00\u00a0% des für den Teilnehmer massgebenden", markup)
+        self.assertIn("= 80.00\u00a0% des Standardtarifs des Netzbetreibers", markup)
         self.assertIn("Referenzprodukt:", markup)
         self.assertIn("EKZ Standardprodukt der Grundversorgung", markup)
         self.assertIn("01.01.2026 – 31.12.2026", markup)  # validity column
@@ -345,16 +345,16 @@ class ContractPdfTariffRuleTests(TestCase):
         )
         row = self._context()["local_tariff_rows"][0]
 
-        self.assertEqual(row["rate_rp"], "80.00%")
+        self.assertEqual(row["rate_rp"], "80.00\u00a0%")
         self.assertEqual(row["unit"], "")
-        self.assertEqual(row["rate_description"], "80.00% des Netzpreises")
+        self.assertEqual(row["rate_description"], "80.00\u00a0% des Netzpreises")
         self.zev.invoice_language = "it"
         self.assertEqual(
-            self._context()["local_tariff_rows"][0]["rate_description"], "80.00% della tariffa di rete",
+            self._context()["local_tariff_rows"][0]["rate_description"], "80.00\u00a0% della tariffa di rete",
         )
 
         markup = self._markup()
-        self.assertIn('<span class="amount">80.00%</span>', markup)
+        self.assertIn('<span class="amount">80.00\u00a0%</span>', markup)
 
     def test_open_ended_percentage_tariff_renders_open_validity(self):
         self._percentage_tariff(valid_to=None)
@@ -1071,8 +1071,8 @@ class ContractPdfRenderingTests(TestCase):
         ]
         for meter_id in meter_ids:
             self.assertIn(meter_id, markup)  # metering points render
-        self.assertIn("8.10 %", markup)
-        self.assertIn("CHE-123.456.789", markup)
+        self.assertIn("MWST-pflichtig (8.10\u00a0%)", markup)
+        self.assertIn("MWST: CHE-123.456.789", markup)
         self.assertIn("01.01.2026", markup)  # participation start
 
     def test_sample_contract_context_renders(self):

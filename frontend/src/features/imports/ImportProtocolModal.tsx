@@ -93,7 +93,7 @@ export function ImportProtocolModal({ log, onClose, focusCorrections, correction
             {
                 accessorKey: 'meter_id',
                 header: t('pages.imports.protocol.meter'),
-                cell: (ctx) => ctx.row.original.meter_id ?? '-',
+                cell: (ctx) => ctx.row.original.meter_id ?? '—',
             },
             {
                 accessorKey: 'error',

@@ -18,6 +18,7 @@ import { FormModalFooter } from '../../components/FormModalFooter'
 import { Notice } from '../../components/Notice'
 import { useFormErrors } from '../../components/useFormErrors'
 import { todayBusinessIso } from '../../lib/dates'
+import { formatPercent } from '../../lib/numbers'
 import type { VatRate, VatRateInput } from '../../types/api'
 import { EmptyState } from '../../components/EmptyState'
 import { PageSkeleton } from '../../components/PageSkeleton'
@@ -172,13 +173,13 @@ export function VatSettingsSection() {
                                 <tbody>
                                     {sorting.rows.map((rate) => {
                                         const percentage = Number(rate.rate) * 100
-                                        const displayRate = percentage.toFixed(2)
+                                        const displayRate = formatPercent(percentage, { minDecimals: 2 })
                                         const validFrom = formatShortDate(rate.valid_from, settings)
-                                        const description = `${displayRate}% · ${validFrom}`
+                                        const description = `${displayRate} · ${validFrom}`
                                         return (
                                             <tr key={rate.id}>
                                                 <td>
-                                                    {displayRate}%
+                                                    {displayRate}
                                                     {rate.id === activeRateId && <small className="muted">{' '}{t('adminVatSettings.validToday')}</small>}
                                                 </td>
                                                 <td>{validFrom}</td>

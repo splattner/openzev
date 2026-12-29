@@ -18,7 +18,7 @@ import { todayBusinessIso } from '../../lib/dates'
 import type { AppSettings, TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
 import { bandDisplayRows, bandPriceFigures, formatBandSchedule } from './rateLines'
-import { CHF_PREFIX, formatChf } from '../../lib/numbers'
+import { CHF_PREFIX, finiteDecimal, formatChf, formatPercent } from '../../lib/numbers'
 import { useTariffDisplay } from './useTariffDisplay'
 import { listedVersion, validityState, versionBefore } from './validity'
 import { validityRange } from './datePresentation'
@@ -311,6 +311,7 @@ export function TariffDetailPane({
                                 {bands.map(({ period, name, actionLabel }) => {
                                     const periodChange = deltas?.bands.get(period.id)
                                     const actionName = [actionLabel, versionContext].filter(Boolean).join(' · ')
+                                    const percentage = finiteDecimal(period.percentage)
                                     return (
                                         <div key={period.id} className="tariff-period-row">
                                             <div className="tariff-period-main">
@@ -318,12 +319,12 @@ export function TariffDetailPane({
                                                     <span className="tariff-band-name">{name}</span>
                                                     {isPercentageTariff ? (
                                                         <span className="tariff-period-price">
-                                                            <strong>{period.percentage} %</strong>
-                                                            {base != null && period.percentage != null && (
+                                                            <strong>{formatPercent(period.percentage)}</strong>
+                                                            {base != null && percentage != null && (
                                                                 <span className="muted">
                                                                     {' '}
                                                                     {t('pages.tariffs.approxPrice', {
-                                                                        price: formatChf(base * Number(period.percentage) / 100, { minDecimals: 3 }),
+                                                                        price: formatChf(base * percentage / 100, { minDecimals: 3 }),
                                                                     })}
                                                                 </span>
                                                             )}

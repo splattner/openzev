@@ -22,7 +22,7 @@ export function CommunityFeedIn({ data }: { data: Consumption }) {
                                     {t('pages.analysis.frequency', { positive: row.positive, count: row.count })}
                                     {row.expected > row.count && <> · {t('pages.analysis.gaps', { count: row.expected - row.count })}</>}
                                 </span>
-                                <strong>{formatKwh(row.value, { maxDecimals: 4 })} kWh</strong>
+                                <strong>{formatKwh(row.value, { maxDecimals: 4, withUnit: true })}</strong>
                             </li>
                         ))}
                     </ol>

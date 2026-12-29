@@ -230,7 +230,7 @@ export function ConsumptionHeatmap({ data, earlier, comparison, feedIn }: {
                                         <th scope="row">{hour}:00</th>
                                         {days.map((day, d) => {
                                             const value = values[d * 24 + h]
-                                            return <td key={day} className="numeric">{value === null ? '–' : cellValue(value, difference)}</td>
+                                            return <td key={day} className="numeric">{value === null ? '—' : cellValue(value, difference)}</td>
                                         })}
                                     </tr>
                                 ))}

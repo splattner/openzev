@@ -176,6 +176,10 @@ Both documents use the grid tariffs in force on the document date. Under
 reference date beside the version's validity and label any numeric price as
 illustrative.
 
+The overview and contract join percentages to `%` with a nonbreaking
+space in formulas, including producer shares and price caps. The overview
+keeps separate amount and unit columns for bare percentages.
+
 A static base at or below zero prints a bare percentage. An available dynamic
 base prints a numeric price, including zero or negative amounts. Dynamic status
 selects the translated footnote, and unavailable amounts use the contract
@@ -208,7 +212,7 @@ than one band, the row carries the `multiband_base` footnote:
 Row wording, matching the contract:
 
 ```
-18.00 % × 29.50 Rp./kWh        5.31   Rp./kWh
+18.00 % × 29.50 Rp./kWh        5.31   Rp./kWh
 ```
 
 With no active grid tariff the amount degrades to `18.00` with unit `%`, as
@@ -310,7 +314,7 @@ ERSTELLT AM        TARIFE        MWST
 │         │ Netzstrom · Einheitstarif    │   29.50 │ Rp./kWh  │
 ├─────────┼──────────────────────────────┼─────────┼──────────┤
 │ Abgaben │ Netzzuschlag                 │         │          │
-│         │   18.00 % × 29.50 Rp./kWh ¹  │    5.31 │ Rp./kWh  │
+│         │   18.00 % × 29.50 Rp./kWh ¹  │    5.31 │ Rp./kWh  │
 ├─────────┼──────────────────────────────┼─────────┼──────────┤
 │ Messung │ Zählermiete · pro Monat      │    8.00 │ CHF/Mt.  │
 └─────────┴──────────────────────────────┴─────────┴──────────┘

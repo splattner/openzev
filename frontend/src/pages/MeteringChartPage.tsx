@@ -27,7 +27,7 @@ import { readBillingPeriodParams, useBillingPeriodParams } from '../lib/useBilli
 import { usePageNavigation } from '../lib/usePageNavigation'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { formatBusinessIsoDate } from '../lib/dates'
-import { formatKwh } from '../lib/numbers'
+import { formatKwh, formatPercent } from '../lib/numbers'
 import { formatMeteringBucketDetail, meteringGapDays, meteringPointOptionLabel, outReadingLabelKey } from '../lib/meteringLabels'
 import type { ChartDataPoint, DataQualitySeverity, MeteringPoint, MeteringPointDataQuality } from '../types/api'
 import { CHART_LOCAL, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../lib/chartTokens'
@@ -426,7 +426,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                 }}
                             />
                         </div>
-                        <strong>{mp.data_completeness}%</strong>
+                        <strong>{formatPercent(mp.data_completeness, { maxDecimals: 0 })}</strong>
                     </div>
                 )
             },

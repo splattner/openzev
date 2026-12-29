@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from html import unescape
 from unittest import mock
 
 from django.core.files.base import ContentFile
@@ -384,10 +385,11 @@ class CreditApiTests(TestCase):
         context = build_credit_context(credit)
         html = _render_template(CREDIT_NOTE_TEMPLATE, context)
         self.assertIn("CHF 1.31", html)
-        self.assertIn(context["tr"]["vat_included"], html)
-        self.assertIn(context["tr"]["source_vat_rate"], html)
-        self.assertIn("8.10%", html)
-        self.assertNotIn("(8.1%)", html)
+        self.assertIn("MWST: CHE-123.456.789", html)
+        self.assertIn("Darin enthaltene MWST", html)
+        self.assertIn("MWST-Satz der Originalrechnung", html)
+        self.assertIn("8.10\u00a0%", unescape(html))
+        self.assertNotIn("(8.1\u00a0%)", unescape(html))
         self.assertNotIn(context["tr"]["net"], html)
 
     def test_correct_returns_the_invoice_and_the_credit(self):

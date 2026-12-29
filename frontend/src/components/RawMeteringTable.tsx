@@ -109,7 +109,7 @@ function pivotByInterval(readings: RawMeteringReading[]): IntervalRow[] {
 }
 
 function kwh(value: number | null | undefined): string {
-    return value == null ? '–' : formatNumber(value, { minDecimals: 4, maxDecimals: 4 })
+    return value == null || !Number.isFinite(value) ? '—' : formatNumber(value, { minDecimals: 4, maxDecimals: 4 })
 }
 
 /**
@@ -223,7 +223,7 @@ function ReadingCell({
     onToggle: () => void
 }) {
     const { t } = useTranslation()
-    if (cell.readings.length === 0) return <td>–</td>
+    if (cell.readings.length === 0) return <td>—</td>
     // Highlight a negative cell total; the day banner counts individual negative readings.
     return (
         <td className={cell.total !== null && cell.total < 0 ? 'raw-metering-negative' : undefined}>

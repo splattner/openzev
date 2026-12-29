@@ -81,7 +81,7 @@ export function CsvUnits({ selection, firstHint, onChange }: {
 }
 
 function energyLabel(value?: string) {
-    return formatKwh(Number(value), { maxDecimals: 4 })
+    return formatKwh(value, { maxDecimals: 4 })
 }
 
 function intervalLabel(minutes: number | null, t: TFunction) {

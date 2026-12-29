@@ -641,7 +641,7 @@ table, with a container query to cards); radii and the type scale come from the 
 ### 8.5 Owner reads replaced
 
 `ZevListPage` (owner column and "change owner" dialog → `Issuer` column showing
-`issuer.display_name` or "–", dialog, its mutation and the users/participants queries
+`issuer.display_name` or "—", dialog, its mutation and the users/participants queries
 removed), `Layout` switcher subtitle (`issuer.display_name`, else the account's relation; the
 admin users query is gone), `zevForm.ts` (`owner` dropped; `ZevFormField = keyof ZevInput`),
 `types/api.ts` (`Zev.owner` → `Zev.issuer`, `ZevInput.owner` and the `owner_not_found` restore

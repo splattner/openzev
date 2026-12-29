@@ -4,6 +4,7 @@ from datetime import date, datetime
 from datetime import timezone as dt_timezone
 from zoneinfo import ZoneInfo
 from decimal import Decimal
+from html import unescape
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -881,15 +882,15 @@ class InvoicePdfVatLabelTests(TestCase):
         invoice = self._invoice()
 
         for rate, expected_label in (
-            ("0.0260", "2.6%"),
-            ("0.0380", "3.8%"),
-            ("0.0810", "8.1%"),
+            ("0.0260", "MWST (2.6\u00a0%)"),
+            ("0.0380", "MWST (3.8\u00a0%)"),
+            ("0.0810", "MWST (8.1\u00a0%)"),
         ):
             with self.subTest(rate=rate):
                 invoice.vat_rate = Decimal(rate)
-                markup = _render_invoice_markup(invoice)
+                markup = unescape(_render_invoice_markup(invoice))
                 self.assertIn(expected_label, markup)
-                self.assertNotIn(f"{Decimal(rate):.1f}%", markup)
+                self.assertNotIn(f"{Decimal(rate):.1f}\u00a0%", markup)
 
     def test_no_vat_row_when_rate_is_zero(self):
         invoice = self._invoice(vat_rate=Decimal("0"), vat_chf=Decimal("0.00"))
@@ -964,9 +965,10 @@ class InvoicePdfVatLabelTests(TestCase):
     def test_sample_context_renders_vat_row(self):
         from .pdf import TEMPLATE_NAME
 
-        html = _render_template(TEMPLATE_NAME, build_sample_invoice_context())
+        html = unescape(_render_template(TEMPLATE_NAME, build_sample_invoice_context()))
 
-        self.assertIn("8.1%", html)
+        self.assertIn("8.1\u00a0%", html)
+        self.assertIn('64.1\u00a0<span class="kpi-unit kpi-unit--percent">%</span>', html)
 
 
 class InvoicePdfRenderingTests(TestCase):
@@ -1532,6 +1534,36 @@ class PdfLabelLayoutTests(SimpleTestCase):
                 headings = self._text(next(b for b in table.descendants() if b.element_tag == "thead"))
                 for key in ("net_local", "feed_in"):
                     self.assertIn(tr[key].upper(), headings)
+
+    def test_percentage_tiles_leave_only_the_nonbreaking_space_before_the_sign(self):
+        for template, context in (
+            (TEMPLATE_NAME, build_sample_invoice_context()),
+            ("invoices/annual_statement_pdf.html", build_sample_annual_statement_context()),
+        ):
+            with self.subTest(template=template):
+                pages = self._pages(template, context)
+                units = [
+                    unit for page in pages
+                    for unit in _boxes_with_class(page._page_box, "kpi-unit")
+                    if unit.element.text == "%" and not hasattr(unit, "text")
+                ]
+                self.assertEqual(len(units), 1)
+                self.assertEqual(units[0].margin_left, 0)
+
+    def test_annual_statement_distinguishes_zero_share_from_missing_data(self):
+        from django.template.loader import render_to_string
+
+        from .annual_statement import ANNUAL_TRANSLATIONS
+
+        context = build_sample_annual_statement_context()
+        context.update(lang="de", tr=ANNUAL_TRANSLATIONS["de"])
+        context["monthly_data"][0]["self_sufficiency_pct"] = 0
+        context["monthly_data"][1]["self_sufficiency_pct"] = None
+        html = unescape(render_to_string("invoices/annual_statement_pdf.html", context))
+        self.assertIn('<td class="numeric">0\u00a0%</td>', html)
+        self.assertIn('\u00a0<span class="kpi-unit kpi-unit--percent">%</span>', html)
+        self.assertIn('<td class="numeric">—</td>', html)
+        self.assertIn("MWST", html)
 
     def test_annual_statement_tables_fit_before_the_footer_on_their_own_pages(self):
         from .annual_statement import ANNUAL_TRANSLATIONS, _build_monthly_chart_svg

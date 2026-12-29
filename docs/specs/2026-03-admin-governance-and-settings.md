@@ -618,7 +618,10 @@ are configured outside AppSettings and the health response.
   `(percentage / 100).toFixed(4)`. Save closes the modal and invalidates the
   rate list.
 - **Rate table:** inside `.table-card > .table-scroll`, a `data-table` (same shared table styling
-  as the Features and OAuth tabs) displays rate as percentage (`(rate × 100).toFixed(2)%`), valid_from (formatted), valid_to (formatted or "Open"), with Edit/Delete buttons. The wrapper contains overflow and keeps the header flush with the sheet.
+  as the Features and OAuth tabs) displays the rate with two decimal places
+  (e.g. `8.10 %`). The table shows formatted
+  `valid_from` and `valid_to` dates or "Open" for an unset end date. The
+  wrapper contains overflow and keeps the header flush with the sheet.
 - **Today’s rate:** `Valid today` appears in the rate cell for the row whose
   inclusive validity window covers the current business date. If the list
   loads successfully and has rates but none covers today, a note appears

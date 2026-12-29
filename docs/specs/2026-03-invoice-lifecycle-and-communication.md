@@ -1164,8 +1164,10 @@ False` (SPEC-2026-behind-the-meter-generation §5.5): the real
 `monthly_data[].self_sufficiency_pct`/`totals.self_sufficiency_pct` to `None`,
 when the statement's participant personally held a metering point with
 generation behind it for a reading that year whose direction fits the meter
-type. Sufficient supplementary data can supply a gross rate instead. The template renders `—` for a
-`None` rate and, when the flag is set, a note below the figure tiles using
+type. Sufficient supplementary data can supply a gross rate instead. The annual statement shows `—` for
+a `None` rate and keeps zero as `0 %`. A nonbreaking space separates each
+figure from `%` in the summary and monthly table. The German VAT column
+reads `MWST (CHF)`. When the flag is set, a note below the figure tiles uses
 the new `ANNUAL_TRANSLATIONS` key `behind_meter_note` (all four languages).
 The field catalog (`field_catalog_data.py`) documents both the
 `{{ has_behind_meter_generation }}` variable and the `{{ tr.behind_meter_note }}` key.
@@ -1601,13 +1603,13 @@ The invoice PDF template receives:
 | Key | Description |
 |---|---|
 | `invoice` | Invoice model instance |
-| `vat_rate_percent` | `invoice.vat_rate × 100` as a `Decimal`; formatted to one decimal place in the VAT label |
+| `vat_rate_percent` | `invoice.vat_rate × 100` as a `Decimal`. The default VAT label uses one decimal and a nonbreaking space before `%`, e.g. `MWST (8.1 %)` in German |
 | `producer_credit_chf` | Signed `subtotal_chf − vat_base_chf − pass_through_chf`, or `None` for a zero difference or null base. Includes feed-in only when excluded from the stored base (#969). If either adjustment is nonzero, show the stored supplies subtotal, VAT if applicable, then pass-through expenses and the producer balance (omit zero rows). For a positive balance that includes feed-in or a marked local sale, `tr.producer_credit` reads “Producer settlement”. Otherwise retain the original label. Without adjustments show the ordinary subtotal and any VAT |
 | `grouped_items` | Items grouped by `TariffCategory` (energy → grid_fees → levies → metering → other), each with category subtotal |
 | `pass_through_chf` | `invoice.pass_through_chf` or `None`; listed after the VAT as `tr.pass_through`, and `producer_credit_chf` excludes it (#924) |
 | `issuer` | The invoice's issuer copy (§3.1a) |
 | `recipient` | The invoice's recipient copy (§3.1a) |
-| `zev` | The ZEV, with `name`, `vat_number`, `bank_iban`, `bank_name` taken from the issuer copy (`FrozenView`). Other fields read the live ZEV. The default invoice and credit note headers label the VAT number with `tr.vat` in the invoice language. |
+| `zev` | The ZEV, with `name`, `vat_number`, `bank_iban`, `bank_name` taken from the issuer copy (`FrozenView`). Other fields read the live ZEV. The default invoice and credit note headers label the VAT number with `tr.vat` in the invoice language (`MWST` in German). |
 | `representative` | The representative toward the grid operator on `period_end` (`build_representative`: `party`, `kind`, `organisation_name`, `name_addition`, `name`, `name_lines`, address, `email`, `phone`), live, or `None` |
 | `owner_participant` | Deprecated alias: the issuer copy shaped like a participant (`full_name`, address fields, `email`, `phone`; `IssuerView`), or `None` when the issuer is the ZEV name alone. The built-in template uses `issuer.*` |
 | `participant` | The billed participant, with `full_name`, `title`, `first_name`, `last_name`, address fields and `email` answered from the recipient copy (`FrozenView`); anything else reads the live row |
@@ -1619,7 +1621,7 @@ The invoice PDF template receives:
 | `hourly_profile_chart_svg` | Average hourly consumption profile chart SVG (or `None`) |
 | `energy_flow_svg` | Sankey-style energy-flow diagram SVG (or `None`) |
 | `savings_data` | Local-vs-grid savings breakdown (or `None`) |
-| `energy_summary` | KPI dict with `local_kwh`, `grid_kwh`, `total_kwh`, `local_share_pct` (or `None`) |
+| `energy_summary` | KPI dict with `local_kwh`, `grid_kwh`, `total_kwh`, `local_share_pct` (or `None`). A nonbreaking space joins the local share to its `%` unit. |
 | `inline_qr_payment` | `true` when the QR slip shares page 1 with the invoice: requires `qr_svg`, no invoice `notes`, and a content-height estimate ≤ 176 mm (header + summary + line-item rows + closing, derived from template CSS). This is a fast *pre-filter* only — the estimate assumes single-line table rows, so wrapping descriptions can make the real layout taller. `generate_pdf()` re-checks the rendered PDF and forces `false` (dedicated payment page) if the slip would otherwise land on more than one page (see §8.4) |
 | `invoice_number_prefix` | Invoice number up to and including the last hyphen (e.g. `"INV-2026-"`); the full number when it contains no hyphen |
 | `invoice_number_suffix` | Portion after the last hyphen (e.g. `"001"`), bolded in the template; empty when there is no hyphen |
@@ -2138,7 +2140,7 @@ visibility, restored access, and strict selection with a second membership.
 | `PeriodParticipantStatsTests` | §8.6: per-timestamp participant stats — mid-period transfer splits readings between both holders, gap readings appear on no participant, stats reconcile with engine invoice totals |
 | `SaveInvoicePdfConcurrencyTests` | §8.1: concurrent workflow changes survive the PDF save (only `pdf_file`/`pdf_status`/`updated_at` written back); concurrent delete raises instead of resurrecting the row; database-update failure cleans up the output, and cleanup errors preserve the original failure |
 | `AnnualStatementMonthlyDataTests` | Annual-statement monthly data: per-timestamp attribution across assignment changes, gap readings excluded |
-| `PdfLabelLayoutTests` | Savings rows, running margins, annual statement pagination and translated tax headings |
+| `PdfLabelLayoutTests` | Savings rows, running margins, annual statement pagination, zero and missing shares, and translated tax headings |
 | `InvoicePdfRenderingTests` | Full WeasyPrint rendering: short invoice → 2 pages, long invoice → 3 pages, savings + many items → 3 pages, all four languages render without error; recipient address-line rendering, escaping and frozen-copy preservation; long-recipient wrapping and QR fallback; inline QR and separate payment slip geometry (106 mm height, bottom-aligned with page bottom) via PDF content-stream inspection; no QR clip rect on the insights page. Regression coverage for the render-time guard: wrapping multi-line descriptions that overflow the inline height estimate still produce exactly one slip (`_count_qr_slips`), and a long dedicated-payment invoice keeps a single bottom-aligned slip on its payment page; a realistic EVU-style invoice with ~5 Abgaben across all four cost categories (energy, grid fees, levies, metering) paginates to ≥3 pages with exactly one slip |
 | `TranslationParityTests` | §8.3: all four locales have identical, non-empty translation keys and identical `status_values` keys |
 | `PaletteConsistencyTests` | Chart color constants in `pdf_charts.py` match the CSS variables in the default template |

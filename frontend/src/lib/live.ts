@@ -63,7 +63,7 @@ export function kwFigure(watts: number): string {
 
 /** A power in W as `1.2 kW` (no-break space). */
 export function formatKw(watts: number): string {
-    return Number.isFinite(watts) ? `${kwFigure(watts)}\u00a0kW` : '–'
+    return Number.isFinite(watts) ? `${kwFigure(watts)}\u00a0kW` : '—'
 }
 
 /** How a meter's power reads in words; `live.points.flow.<key>` has the text. */

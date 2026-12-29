@@ -117,7 +117,7 @@ export function DocumentsList({ documents, showCommunity }: { documents: readonl
     [
       documentCaption(document, t(`inbox.kind.${document.kind}`)),
       document.credit_figures?.source_invoice_number ? `${t('inbox.credit.forInvoice')} ${document.credit_figures.source_invoice_number}` : null,
-      document.size_bytes ? formatBytes(document.size_bytes) : null,
+      document.size_bytes != null ? formatBytes(document.size_bytes) : null,
     ].filter(Boolean).join(' · ')
   const downloadButton = (document: DeliveredDocument, compact: boolean) => (
     <button

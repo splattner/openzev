@@ -61,17 +61,17 @@ describe('Participant allocation shares', () => {
             card('anna', '1.0000'), card('ben', '2.0000'), card('garage', '0.2500'),
             card('maria', '2.0000', 'ended'), card('joiner', '4.0000', 'upcoming'),
         ])
-        expect(weightDisplay('anna').textContent).toBe('30.77 %')
-        expect(weightDisplay('ben').textContent).toBe('61.54 %')
-        expect(weightDisplay('garage').textContent).toBe('7.69 %')
-        expect(weightDisplay('maria').textContent).toBe('–')
-        expect(weightDisplay('joiner').textContent).toBe('–')
+        expect(weightDisplay('anna').textContent).toBe('30.77\u00a0%')
+        expect(weightDisplay('ben').textContent).toBe('61.54\u00a0%')
+        expect(weightDisplay('garage').textContent).toBe('7.69\u00a0%')
+        expect(weightDisplay('maria').textContent).toBe('—')
+        expect(weightDisplay('joiner').textContent).toBe('—')
         expect(weightLine('anna')).toBe('1 / 3.25')
         expect(weightLine('garage')).toBe('0.25 / 3.25')
         expect(weightLine('maria')).toBe('2')
         expect(weightLine('joiner')).toBe('4')
-        expect(weightDisplay('anna').getAttribute('title')).toBe('30.77 % — 1 of 3.25 weights')
-        expect(weightDisplay('garage').getAttribute('title')).toBe('7.69 % — 0.25 of 3.25 weights')
+        expect(weightDisplay('anna').getAttribute('title')).toBe('30.77\u00a0% — 1 of 3.25 weights')
+        expect(weightDisplay('garage').getAttribute('title')).toBe('7.69\u00a0% — 0.25 of 3.25 weights')
         expect(weightDisplay('maria').getAttribute('title')).toBe(i18n.t('pages.participants.weightShareUnavailableHint'))
         expect(weightDisplay('joiner').getAttribute('title')).toBe(i18n.t('pages.participants.weightShareUnavailableHint'))
     })
@@ -83,28 +83,28 @@ describe('Participant allocation shares', () => {
         render(cards, [cards[0]])
         expect(container.querySelectorAll('tbody tr')).toHaveLength(1)
         expect(weightDisplay('anna').textContent).toBe(before)
-        expect(before).toBe('33.33 %')
+        expect(before).toBe('33.33\u00a0%')
     })
 
     it('shows no percentage when nobody is current', () => {
         render([card('maria', '2', 'ended'), card('joiner', '1', 'upcoming')])
-        expect(weightDisplay('maria').textContent).toBe('–')
-        expect(weightDisplay('joiner').textContent).toBe('–')
+        expect(weightDisplay('maria').textContent).toBe('—')
+        expect(weightDisplay('joiner').textContent).toBe('—')
         expect(container.querySelector('tbody')!.textContent).not.toContain('%')
     })
 
     it('preserves four-decimal weight precision while trimming trailing zeros', () => {
         render([card('tiny', '0.0001'), card('other', '0.2499')])
         expect(weightLine('tiny')).toBe('0.0001 / 0.25')
-        expect(weightDisplay('tiny').getAttribute('title')).toBe('0.04 % — 0.0001 of 0.25 weights')
-        expect(weightDisplay('other').getAttribute('title')).toBe('99.96 % — 0.2499 of 0.25 weights')
+        expect(weightDisplay('tiny').getAttribute('title')).toBe('0.04\u00a0% — 0.0001 of 0.25 weights')
+        expect(weightDisplay('other').getAttribute('title')).toBe('99.96\u00a0% — 0.2499 of 0.25 weights')
     })
 
     it('does not require a personal meter to count a current participation', () => {
         const withoutMeter = card('without-meter', '1')
         withoutMeter.participant.has_metering_point_assignment = false
         render([withoutMeter])
-        expect(weightDisplay('without-meter').textContent).toBe('100 %')
+        expect(weightDisplay('without-meter').textContent).toBe('100\u00a0%')
     })
 })
 

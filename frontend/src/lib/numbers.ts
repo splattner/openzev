@@ -10,31 +10,51 @@ export function formatNumber(
     }).format(value)
 }
 
-/** Format kWh — up to 1 decimal by default. */
-export function formatKwh(
-    value: number,
-    { maxDecimals = 1 }: { maxDecimals?: number } = {},
-): string {
-    if (!Number.isFinite(value)) return '–'
-    return formatNumber(value, { maxDecimals, minDecimals: 0 })
+type DecimalValue = number | string | null | undefined
+
+/** Keep missing or blank readings distinct from real zeroes. */
+export function finiteDecimal(value: unknown): number | null {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null
+    if (typeof value !== 'string' || !/^[\d.e+-]+$/i.test(value.trim())) return null
+    const numeric = Number(value)
+    return Number.isFinite(numeric) ? numeric : null
 }
 
-/** Format a percentage — up to one decimal by default, with % appended. */
-export function formatPercent(
-    value: number,
-    { maxDecimals = 1 }: { maxDecimals?: number } = {},
+/** Format kWh — up to 1 decimal by default. */
+export function formatKwh(
+    value: DecimalValue,
+    { maxDecimals = 1, withUnit = false }: { maxDecimals?: number; withUnit?: boolean } = {},
 ): string {
-    if (!Number.isFinite(value)) return '–'
-    return `${formatPercentFigure(value, { maxDecimals })}\u00a0%`
+    const numeric = finiteDecimal(value)
+    if (numeric == null) return '—'
+    const figure = formatNumber(numeric, { maxDecimals })
+    return withUnit ? `${figure} kWh` : figure
+}
+
+export const PERCENT_SUFFIX = '\u00a0%'
+
+type PercentPrecision = { minDecimals?: number; maxDecimals?: number }
+
+/** Numbers default to one decimal. Preserve quoted precision unless a limit is requested. */
+export function formatPercent(
+    value: DecimalValue,
+    { minDecimals, maxDecimals }: PercentPrecision = {},
+): string {
+    const numeric = finiteDecimal(value)
+    if (numeric == null) return '—'
+    const quoted = typeof value === 'string' ? value.trim() : ''
+    const figure = minDecimals == null && maxDecimals == null && /^-?\d+(?:\.\d+)?$/.test(quoted)
+        ? quoted : formatPercentFigure(numeric, { minDecimals, maxDecimals })
+    return `${figure}${PERCENT_SUFFIX}`
 }
 
 /** A percentage without the sign, for a figure whose unit is set apart (`StatCard`). */
 export function formatPercentFigure(
     value: number,
-    { maxDecimals = 1 }: { maxDecimals?: number } = {},
+    { minDecimals, maxDecimals = 1 }: PercentPrecision = {},
 ): string {
-    if (!Number.isFinite(value)) return '–'
-    return formatNumber(value, { maxDecimals })
+    if (!Number.isFinite(value)) return '—'
+    return formatNumber(value, { minDecimals, maxDecimals })
 }
 
 type ChfPrecision = { minDecimals?: number; maxDecimals?: number }
@@ -62,8 +82,8 @@ export function formatChfAmount(
 }
 
 /** Use binary prefixes and one decimal place, except for exact byte counts. */
-export function formatBytes(value: number): string {
-    if (!Number.isFinite(value) || value < 0) return '–'
+export function formatBytes(value: number | null | undefined): string {
+    if (value == null || !Number.isFinite(value) || value < 0) return '—'
     if (value < 1024) return `${Math.round(value)} B`
     const units = ['KiB', 'MiB', 'GiB', 'TiB']
     let scaled = value

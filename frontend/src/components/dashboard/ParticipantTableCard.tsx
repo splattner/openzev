@@ -62,9 +62,9 @@ function ParticipantNameCell({ row }: CellContext<ParticipantRow, unknown>) {
                 className="participant-select"
                 aria-pressed={isSelected}
                 aria-current={isSelected ? 'true' : undefined}
-                aria-label={t('pages.dashboard.showDetailsFor', { name: participant.participant_name || '-' })}
+                aria-label={t('pages.dashboard.showDetailsFor', { name: participant.participant_name || '—' })}
             >
-                {participant.participant_name || '-'}
+                {participant.participant_name || '—'}
             </button>
             {ownParticipantIds.includes(participant.participant_id) && (
                 <Badge tone="info">{t('pages.dashboard.youBadge')}</Badge>

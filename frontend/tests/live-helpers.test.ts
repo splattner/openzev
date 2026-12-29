@@ -39,7 +39,7 @@ describe('formatKw', () => {
     })
 
     it('shows a dash for a number that is not finite', () => {
-        expect(formatKw(Number.NaN)).toBe('–')
+        expect(formatKw(Number.NaN)).toBe('—')
     })
 })
 

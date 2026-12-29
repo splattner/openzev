@@ -189,8 +189,11 @@ returns one dict per band of the tariff, in `Meta.ordering`:
 `effective_chf = grid_base.price_chf_per_kwh × pct / 100` when
 `grid_base.has_effective_price`, otherwise `None`.
 
-- **Tariff overview PDF** (`invoices/tariff_overview.py`, `_price_row_for_percentage_tariff` → returns a list of rows, like the energy-band path does): one row per band. `label` = `"{band label} · {pct} % × {grid} Rp./kWh"`, `recurrence` = band recurrence, and `amount`, `unit` and `footnote` follow today's three cases per band. For a tariff with a **single flat band** the row is identical to today's output.
-- **Contract PDF** (`invoices/contract_pdf.py`): one row per band, using the same row shape energy-band rows already have (band label and recurrence in the row), plus today's `rate_rp`, `rate_description`, `pct`, `rate_note`. A single flat band gives exactly today's row. Template changes in `templates/.../contract` are only needed if the percentage row does not yet render the band label.
+Both PDFs print one row per band. Omit the band prefix for an unnamed flat
+band without a schedule.
+
+- **Tariff overview** (`_price_row_for_percentage_tariff`) pairs the recurrence with `"{band label} · {pct} % × {grid} Rp./kWh"` when the effective price is available.
+- **Contract** (`_build_local_tariff_display`) prefixes the formula in `rate_description` with `"{band label}: "` and supplies `rate_rp`, `pct` and `rate_note`.
 - **Feasibility prefill** (`feasibility/prefill.py`) uses `average_percentage(tariff)` for grid, local and feed-in percentages. **New `tariffs.periods.average_percentage(tariff) -> Decimal`**: a time-weighted mean of the band percentages over one reference non-leap year (2025) in 15-minute steps, resolving each step with the same rules as §5.1. The resolver itself moves to `tariffs/periods.py` as `resolve_band(periods, ts)`, which the engine and `tariffs.pricing.price_at` call, so there is still exactly one resolution rule. The result is `Decimal("0")` without bands, quantised to 0.01. The value is an estimate by time, not by energy, and the feasibility calculator already works on estimates.
 
 ### 5.5 API contracts
@@ -243,12 +246,14 @@ weekday/month chips) is shared.
 
 **Pane (`TariffDetailPane.tsx`)**: the band section is shown when
 `billing_mode === 'energy' && !isDynamic` **or** `billing_mode === 'percentage_of_energy'`.
-A percentage band row shows `"{pct} %"`, plus `"≈ CHF {pct × base}/kWh"` when
-`percentage_base_summary.price_chf_per_kwh` is known. The existing single
-percentage summary is replaced by this list.
+A percentage band row preserves the supplied decimal digits (`"{pct} %"`).
+The version preview formats each band separately. A missing percentage
+shows `—`. The pane and list show a price estimate only when both the band
+percentage and `percentage_base_summary.price_chf_per_kwh` are known.
 
-**Series summary (`useTariffDisplay.ts`)**: the percentage label is the single
-percentage when all bands share one, otherwise `"{min}–{max} %"`. The effective
+**Series summary (`useTariffDisplay.ts`)**: the range includes zero and skips
+null, empty and non-finite percentages. It shows a single percentage when all
+bands share one, otherwise `"{min}–{max} %"`. The effective
 price tooltip uses the same min/max logic. Without bands it shows the existing
 `noPeriods` text. The list’s `buildRateLines` formatter adds a visible localized
 “incomplete base average” qualification when `percentage_base_summary.dynamic_status`
@@ -257,8 +262,7 @@ price cells, including the coverage explanation.
 
 **Price-history chart (`priceHistory.ts`)**: `percentagePoints` plots one line
 per band, using the same band keys and the same seasonal segmentation as
-energy tariffs. Each value is `base × band.percentage / 100`, and the note is
-`"{pct}% × {base}"`.
+energy tariffs. Each value is `base × band.percentage / 100`.
 
 This chart derives the base from each grid tariff's *representative* band price
 (flat, else high, else the first). The combined price progression

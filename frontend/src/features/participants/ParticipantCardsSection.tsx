@@ -33,7 +33,7 @@ import { PlugIcon } from '../../components/IconSvg'
 import { ProgressIcon, ProgressLegend, type ProgressState } from '../../components/ProgressIcon'
 import { RowExpansionButton, toggleOnRowClick } from '../../components/RowExpansionButton'
 import { formatShortDate } from '../../lib/appSettings'
-import { formatNumber } from '../../lib/numbers'
+import { formatNumber, formatPercent } from '../../lib/numbers'
 import type { AppSettings, Participant, PartyRoleName } from '../../types/api'
 import type { ParticipantValidityState } from './types'
 import type { ParticipantIssue } from './participantIssues'
@@ -267,7 +267,7 @@ export function ParticipantCardsSection({
                             const isCurrent = validityState === 'current'
                             const weight = Number(participant.allocation_weight || '1')
                             const formattedWeight = formatNumber(weight, { maxDecimals: 4 })
-                            const formattedPercent = formatNumber(currentTotalWeight > 0 ? (weight / currentTotalWeight) * 100 : 0, { maxDecimals: 2 })
+                            const formattedPercent = formatPercent(currentTotalWeight > 0 ? (weight / currentTotalWeight) * 100 : 0, { maxDecimals: 2 })
                             const street = [participant.address_line1, participant.address_line2].filter(Boolean).join(', ')
                             const place = [participant.postal_code, participant.city].filter(Boolean).join(' ')
                             const steps = statusSteps(participant, issues, address, settings, t)
@@ -460,7 +460,7 @@ export function ParticipantCardsSection({
                                                 ? t('pages.participants.weightShare', { percent: formattedPercent, weight: formattedWeight, total: formattedTotal })
                                                 : t('pages.participants.weightShareUnavailableHint')}
                                         >
-                                            {isCurrent ? `${formattedPercent} %` : '–'}
+                                            {isCurrent ? formattedPercent : '—'}
                                         </span>
                                         <span className="participant-row-weight muted">
                                             {isCurrent ? `${formattedWeight} / ${formattedTotal}` : formattedWeight}

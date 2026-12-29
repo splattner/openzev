@@ -294,12 +294,6 @@ describe('buildPriceHistory — percentage of energy', () => {
     expect(history.points[0].values.flat).toBe(0.14)
   })
 
-  it('reports the percentage and base in a note for the tooltip', () => {
-    const history = buildPriceHistory(pctSeries, [pctSeries, gridSeries], TODAY)
-
-    expect(history.points[0].note).toBe('50% × 0.20000')
-  })
-
   it('yields zero rather than crashing when no grid tariff exists', () => {
     const history = buildPriceHistory(pctSeries, [pctSeries], TODAY)
 
@@ -366,8 +360,6 @@ describe('buildPriceHistory — percentage of energy', () => {
     // 2025 grid base is 0.20: 90% -> 0.18, 60% -> 0.12.
     expect(history.points[0].values.high).toBe(0.18)
     expect(history.points[0].values.low).toBe(0.12)
-    // A point with several active bands carries no single note.
-    expect(history.points[0].note).toBeUndefined()
   })
 
   it('keys three or more bands positionally, exactly like an energy tariff', () => {

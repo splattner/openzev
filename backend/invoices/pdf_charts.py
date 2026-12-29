@@ -137,10 +137,10 @@ def _build_energy_flow_svg(
     exp_pct = (grid_export / total_produced * 100) if total_produced > 0 else 0
     if local_cons > 0:
         col2.append(N("local-cons", tr["flow_local_consumption"], local_cons, LOCAL_CONS_C, 2,
-                       pct=f"{self_pct:.1f}%"))
+                       pct=f"{self_pct:.1f}\u00a0%"))
     if grid_export > 0:
         col2.append(N("grid-export", tr["flow_grid_export"], grid_export, GRID_EXP_C, 2,
-                       pct=f"{exp_pct:.1f}%"))
+                       pct=f"{exp_pct:.1f}\u00a0%"))
 
     # Col 3: grid import
     if grid_import > 0:

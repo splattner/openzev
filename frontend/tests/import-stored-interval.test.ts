@@ -24,7 +24,7 @@ describe('formatStoredInterval', () => {
 
     it('shows only the start while the interval is unknown, and a dash without a reading', () => {
         expect(format('2026-01-31T22:45:00+00:00', null)).toBe('31.01.2026 23:45')
-        expect(format(null)).toBe('-')
-        expect(format('invalid')).toBe('-')
+        expect(format(null)).toBe('—')
+        expect(format('invalid')).toBe('—')
     })
 })
