@@ -9,13 +9,10 @@ Ihren ZEV unverändert.
 ## Zugriff und Navigation
 
 - In der Seitenleiste verfügbar für **Admins**, **Verwaltung** und **Einsicht**.
-- Öffnen Sie **Wirtschaftlichkeit** in der Seitenleiste. Er funktioniert eigenständig — Sie brauchen
-  keinen bestehenden ZEV.
+- Öffnen Sie **Wirtschaftlichkeit** in der Seitenleiste. Sie können ein Szenario eingeben,
+  ohne Daten aus einem bestehenden ZEV zu laden.
 - Er ist **standardmässig ausgeschaltet**. Fehlt der Eintrag in der Seitenleiste, schaltet ihn ein
   Admin unter **Plattform → Einstellungen → Funktionen** (`feasibility_calculator_enabled`) ein.
-
-Lässt sich die Verfügbarkeit nicht prüfen, wählen Sie **Erneut versuchen**. Eine Meldung über die
-Deaktivierung bedeutet, dass der Rechner auf dieser Instanz ausgeschaltet ist.
 
 ## Womit er vergleicht (Referenzszenario)
 
@@ -25,22 +22,19 @@ Amortisationsdauer, Rendite (ROI) und Kapitalwert (NPV) vergleichen Ihren vZEV m
 
 ## Szenario eingeben
 
-Auf breiten Bildschirmen stehen die Eingaben links neben den Ergebnissen, auf schmalen stehen die
-Ergebnisse darunter. Die drei Eingabebereiche sind unten beschrieben; Ergebnisse aktualisieren sich
-live während der Eingabe.
-
 ### Anlage & Energie
-
-Ein Umschalter oben wechselt zwischen **Gesamt** und **Teilnehmer**.
 
 - **Gesamt** — ein Total für die ganze Gemeinschaft:
   - **Jährliche PV-Produktion** — kWh direkt eingeben oder zu **aus kWp** wechseln und Anlagengrösse
     sowie spezifischen Ertrag eingeben (in der Schweiz grob 850–1050 kWh/kWp/Jahr je nach
     Ausrichtung und Standort).
   - **Jahresverbrauch aller Teilnehmer (kWh)** — das Total der Gemeinschaft.
-- **Teilnehmer** — fügen Sie für jeden Produzenten, Verbraucher oder Prosumer (beides) eine benannte
-  Zeile hinzu. Die Szenario-Summen nutzen nur die benannten Zeilen, und die Ergebnisse zeigen eine
-  Aufschlüsselung pro Mitglied.
+- **Teilnehmer** — tragen Sie bei fehlender Produktion oder fehlendem Verbrauch null ein.
+  Ein leeres Mengenfeld in einer Zeile mit Namen unterbricht die Berechnung.
+  - Löschen Sie den letzten Namen, erscheinen Ihre bisherigen Gesamtsummen und die gewählte
+    Einheit (kWh oder kWp) wieder.
+  - Gleiche Namen erhalten Nummern in der Eingabereihenfolge. Diese bleiben beim Sortieren
+    der Tabelle erhalten.
 - **Eigenverbrauchsquote** — der Anteil der Produktion, der zeitgleich vor Ort verbraucht wird. Dies
   ist der grösste Treiber des Ergebnisses; ein typischer Bereich liegt bei 30–70 %. Beim Vorausfüllen
   kann der Rechner die Quote aus Messwerten bestimmen — siehe unten.
@@ -55,9 +49,10 @@ Alle Preise sind in CHF/kWh.
 | **Einspeisevergütung** | Was das Netz für eingespeisten Überschuss zahlt |
 | **Interner Energiepreis** | Was Verbraucher dem Produzenten innerhalb des vZEV für Lokalenergie zahlen |
 
-Der interne Energiepreis kann als **CHF/kWh** oder als **% des Netzstrompreises** («Lokal = 60 % des
-Netzstrompreises») eingegeben werden. Beim Umschalten bleibt der effektive Preis gleich. In einem
-vZEV wird Lokalenergie nur als Energie bepreist — es gibt keine separate interne Netznutzungsgebühr.
+Geben Sie den internen Energiepreis in **CHF/kWh** oder als **% des Netzstrompreises** ein.
+Bei positivem Netzstrompreis bleibt der effektive Preis beim Umschalten bis auf Rundungen gleich.
+Ist der Netzstrompreis null, prüfen Sie den Wert nach dem Umschalten. Für Lokalenergie fällt im
+vZEV keine separate Netznutzungsgebühr an.
 
 ### Kosten & Annahmen
 
@@ -65,14 +60,14 @@ vZEV wird Lokalenergie nur als Energie bepreist — es gibt keine separate inter
 - **Einrichtungskosten** — die einmaligen Mess-/Verwaltungskosten zur Gründung des vZEV.
 - **Betrachtungszeitraum (Jahre)** und **Diskontsatz (%)** — zur Berechnung des Kapitalwerts (NPV).
 
-## Aus einem echten ZEV vorausfüllen
+## Aus einem ZEV vorausfüllen
 
-Wählen Sie unter **Aus einem echten ZEV vorausfüllen** einen für Sie sichtbaren ZEV und klicken Sie
-auf **Laden**. Prüfen Sie diese Schätzungen, bevor Sie sich auf die Ergebnisse verlassen.
+Zum Vorausfüllen benötigen Sie Zugriff auf einen ZEV. Beim Laden ersetzt der Rechner die
+Teilnehmerzeilen in Ihrem Szenario.
 
-- **Teilnehmer** — eine Zeile pro aktivem Mitglied, mit Produktion und Verbrauch hochgerechnet aus
-  der vorhandenen Messhistorie. Mitglieder ohne Messwerte werden markiert und erhalten einen groben
-  Standardwert.
+- **Teilnehmer** — der Rechner schätzt die jährliche Produktion und den Verbrauch anhand der
+  Messwerte jedes aktiven Mitglieds. Die Meldung nach dem Laden nennt die Anzahl der Mitglieder,
+  für die der Rechner mangels Messwerten Standardwerte verwendet hat.
 - **Eigenverbrauchsquote** — der Rechner bestätigt die Quote, wenn er sie aus Messwerten ableiten
   kann.
 - **Tarife** — der Netzstrompreis umfasst Energie, Netznutzung und Abgaben. Beim internen
@@ -84,9 +79,10 @@ Durchschnitt der Intervalle, für die Preise vorliegen. Bei einem festen Produze
 übernimmt er den heutigen Durchschnittspreis nur, wenn für den ganzen Tag Preise vorliegen.
 Prüfen Sie, ob sich diese Preise für Ihre Jahresschätzung eignen.
 
-Fehlt ein Preis, behält der Rechner Ihre aktuelle Einstellung bei. Fehlt beispielsweise der
-interne Energiepreis und haben Sie ihn als Prozentsatz festgelegt, berechnet der Rechner ihn
-aus dem aktualisierten Netzstrompreis. Einen Preis von null übernimmt der Rechner.
+Fehlt ein Preis oder die Eigenverbrauchsquote, behält der Rechner Ihre Einstellung bei.
+Bleibt der interne Energiepreis als Prozentsatz eingetragen, gilt dieser für den aktualisierten
+Netzstrompreis. Liefert der ZEV einen internen Energiepreis, wechselt der Rechner zu CHF/kWh.
+Das gilt auch für einen Preis von null.
 
 Ist ein Preis negativ oder beträgt er mindestens 1’000 CHF/kWh, blendet der Rechner die Ergebnisse
 aus, bis Sie den Planwert oder den Prozentsatz anpassen. Ihre Tarife und Rechnungen bleiben
@@ -113,8 +109,8 @@ der Gemeinschaftsproduktion, sein Bezug aus dem Pool seinem Anteil am Gemeinscha
 
 ### Energiefluss
 
-Ein Sankey-Diagramm zeigt, wohin die Energie fliesst: Produzenten → gesamte Lokalproduktion →
-Eigenverbrauch vs. Einspeisung sowie Netzbezug → Verbraucher. Sichtbar im Modus Teilnehmer.
+Das Diagramm erscheint, sobald mindestens eine Zeile mit Namen eine Produktion oder einen
+Verbrauch über null aufweist. Es zeigt Eigenverbrauch, Einspeisung und Netzbezug.
 
 ### Diagramme
 

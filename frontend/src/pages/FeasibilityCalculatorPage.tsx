@@ -1,13 +1,15 @@
-import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
+import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useCommunityAccess } from '../lib/communityAccess'
 import { EnergyFlowChart } from '../components/EnergyFlowChart'
 import { StatCard } from '../components/StatCard'
 import { FeasibilityCashflowChart } from '../features/feasibility/FeasibilityCashflowChart'
 import { FeasibilityPriceSensitivityChart } from '../features/feasibility/FeasibilityPriceSensitivityChart'
 import { FeasibilitySensitivityChart } from '../features/feasibility/FeasibilitySensitivityChart'
+import { FeasibilityNumberInput } from '../features/feasibility/FeasibilityNumberInput'
 import { ParticipantResultsTable } from '../features/feasibility/ParticipantResultsTable'
 import { ParticipantRowsEditor } from '../features/feasibility/ParticipantRowsEditor'
 import { PrefillFromZevCard } from '../features/feasibility/PrefillFromZevCard'
@@ -17,6 +19,8 @@ import {
     defaultFeasibilityFormValues,
     feasibilityFormSchema,
     mapFormValuesToPayload,
+    namedParticipants,
+    participantResultRows,
     priceRangeError,
     resolveAnnualProductionKwh,
     resolveInternalEnergyPriceChf,
@@ -27,12 +31,26 @@ import {
 import { calculateFeasibility, fetchFeasibilityCalculatorEnabled } from '../lib/api/feasibility'
 import { formatApiError } from '../lib/api/errors'
 import { formatChf, formatChfAmount, formatKwh, formatNumber, formatPercentFigure } from '../lib/numbers'
+import { retryTransient } from '../lib/api/retryTransient'
 import { queryKeys } from '../lib/api/queryKeys'
 import { PageHeader } from '../components/PageHeader'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { Notice } from '../components/Notice'
 
 const DEBOUNCE_MS = 400
+
+function DisabledCalculator() {
+    const { t } = useTranslation()
+    const { isAdmin } = useCommunityAccess()
+    return (
+        <div className="card">
+            <p className="muted m-0">
+                {t('pages.feasibility.disabled')}{' '}
+                {isAdmin && <Link to="/admin/system-settings?tab=features">{t('pages.adminOverview.health.supplementary.manage')}</Link>}
+            </p>
+        </div>
+    )
+}
 
 /** Keep form/submission hooks unmounted until enablement is confirmed. */
 export function FeasibilityCalculatorPage() {
@@ -54,11 +72,7 @@ export function FeasibilityCalculatorPage() {
                     <Notice tone="error" onRetry={() => void enabledQuery.refetch()} isRetrying={enabledQuery.isFetching}>
                         {t('pages.feasibility.checkFailed')}
                     </Notice>
-                ) : <div className="card">
-                    <p className="muted">
-                        {t('pages.feasibility.disabled')}
-                    </p>
-                </div>}
+                ) : <DisabledCalculator />}
             </div>
         )
     }
@@ -69,39 +83,35 @@ export function FeasibilityCalculatorPage() {
 function FeasibilityCalculator() {
     const { t } = useTranslation()
     const form = useForm<FeasibilityFormValues>({
-        resolver: zodResolver(feasibilityFormSchema),
         defaultValues: defaultFeasibilityFormValues,
-        mode: 'onChange',
     })
 
     const mutation = useMutation({ mutationFn: calculateFeasibility })
-    // Destructure the stable `mutate` callback: the `useMutation` result object
-    // is recreated on every render and mutation-state change, so depending on it
-    // would re-arm the debounce timer and re-submit forever.
     const { mutate } = mutation
-
-    // useWatch with no `name` is typed as a deep-partial value, but every field is
-    // always present at runtime because defaultValues populates them all, so casting
-    // to the full form type (matching the previous `form.watch()` return type) is safe.
-    const watchedValues = useWatch<FeasibilityFormValues>({ control: form.control }) as FeasibilityFormValues
-
-    // The first calculation runs on the defaults, not on typing, so it skips the debounce.
+    const watchedValues = useWatch({ control: form.control }) as FeasibilityFormValues
+    // Compare the submitted inputs. Editing an ignored row must not clear the table or its sort.
+    const payload = useWatch({
+        control: form.control,
+        compute: values => feasibilityFormSchema.safeParse(values).success ? mapFormValuesToPayload(values) : null,
+    })
     const hasCalculatedRef = useRef(false)
     useEffect(() => {
-        const timer = window.setTimeout(async () => {
+        if (!payload) return
+        const timer = window.setTimeout(() => {
             hasCalculatedRef.current = true
-            const isValid = await form.trigger()
-            if (isValid) {
-                mutate(mapFormValuesToPayload(form.getValues()))
-            }
+            mutate(payload)
         }, hasCalculatedRef.current ? DEBOUNCE_MS : 0)
         return () => window.clearTimeout(timer)
-    }, [watchedValues, form, mutate])
+    }, [payload, mutate])
 
     const priceError = priceRangeError(watchedValues)
-    const result = priceError ? undefined : mutation.data
+    const current = payload && mutation.variables === payload
+    const result = current ? mutation.data : undefined
+    const failed = current && mutation.isError
+    const participantRows = participantResultRows(result?.participants ?? [])
     const currentRatePct = Number(watchedValues.self_consumption_rate_pct) || 0
-    const participantTotals = resolveParticipantTotals(watchedValues)
+    const hasNamedRows = namedParticipants(watchedValues).length > 0
+    const participantTotals = hasNamedRows ? resolveParticipantTotals(watchedValues) : null
 
     return (
         <div className="page-stack feasibility-page">
@@ -113,7 +123,6 @@ function FeasibilityCalculator() {
 
             <PrefillFromZevCard
                 onPrefillLoaded={(prefill) => {
-                    mutation.reset()
                     form.reset(applyPrefillToFormValues(prefill, form.getValues()))
                 }}
             />
@@ -138,79 +147,86 @@ function FeasibilityCalculator() {
                         </select>
                     </div>
 
-                    {watchedValues.energy_input_mode === 'participants' ? (
+                    {watchedValues.energy_input_mode === 'participants' && (
                         <div>
                             <p className="muted mt-0 feasibility-hint">{t('pages.feasibility.form.participantsHint')}</p>
                             <ParticipantRowsEditor form={form} />
-                            <p className="muted mt-05 feasibility-total">
-                                {t('pages.feasibility.form.participantsTotal', {
-                                    production: formatKwh(participantTotals.production, { maxDecimals: 0 }),
-                                    consumption: formatKwh(participantTotals.consumption, { maxDecimals: 0 }),
-                                })}
-                            </p>
-                        </div>
-                    ) : (
-                        <div>
-                            <span className="feasibility-mode-label">
-                                {t('pages.feasibility.form.annualProduction')}
-                                <select
-                                    {...form.register('annual_production_mode')}
-                                    className="feasibility-mode-select"
-                                >
-                                    <option value="absolute">{t('pages.feasibility.form.annualProductionModeAbsolute')}</option>
-                                    <option value="from_kwp">{t('pages.feasibility.form.annualProductionModeFromKwp')}</option>
-                                </select>
-                            </span>
-                            {watchedValues.annual_production_mode === 'from_kwp' ? (
-                                <>
-                                    <div className="feasibility-kwp-grid aligned-fields">
-                                        <label>
-                                            <span className="muted feasibility-hint">{t('pages.feasibility.form.pvKwp')}</span>
-                                            <input type="number" step="any" min="0" {...form.register('pv_kwp')} />
-                                        </label>
-                                        <label>
-                                            <span className="muted feasibility-hint">{t('pages.feasibility.form.specificYield')}</span>
-                                            <input type="number" step="any" min="0" {...form.register('specific_yield_kwh_per_kwp')} />
-                                        </label>
-                                    </div>
-                                    <span className="muted feasibility-hint">
-                                        {t('pages.feasibility.form.annualProductionComputed', {
-                                            value: formatKwh(resolveAnnualProductionKwh(watchedValues), { maxDecimals: 0 }),
-                                        })}
-                                    </span>
-                                </>
-                            ) : (
-                                <label>
-                                    <input type="number" step="any" min="0" {...form.register('annual_production_kwh')} />
-                                </label>
+                            {participantTotals && (
+                                <p className="muted mt-05 feasibility-total">
+                                    {t('pages.feasibility.form.participantsTotal', {
+                                        production: formatKwh(participantTotals.production, { maxDecimals: 0 }),
+                                        consumption: formatKwh(participantTotals.consumption, { maxDecimals: 0 }),
+                                    })}
+                                </p>
                             )}
-                            <p className="muted feasibility-hint feasibility-yield-hint">{t('pages.feasibility.form.specificYieldHint')}</p>
+                        </div>
+                    )}
+                    {!hasNamedRows && (
+                        <>
+                            <div className="feasibility-field">
+                                <div className="feasibility-mode-label">
+                                    <span id="production-label">{t('pages.feasibility.form.annualProduction')}</span>
+                                    <select
+                                        aria-labelledby="production-label"
+                                        {...form.register('annual_production_mode')}
+                                        className="feasibility-mode-select"
+                                    >
+                                        <option id="production-unit" value="absolute">{t('pages.feasibility.form.annualProductionModeAbsolute')}</option>
+                                        <option value="from_kwp">{t('pages.feasibility.form.annualProductionModeFromKwp')}</option>
+                                    </select>
+                                </div>
+                                {watchedValues.annual_production_mode === 'from_kwp' ? (
+                                    <>
+                                        <div className="feasibility-kwp-grid aligned-fields">
+                                            <label>
+                                                <span className="muted feasibility-hint">{t('pages.feasibility.form.pvKwp')}</span>
+                                                <FeasibilityNumberInput form={form} name="pv_kwp" />
+                                            </label>
+                                            <label>
+                                                <span className="muted feasibility-hint">{t('pages.feasibility.form.specificYield')}</span>
+                                                <FeasibilityNumberInput form={form} name="specific_yield_kwh_per_kwp" />
+                                            </label>
+                                        </div>
+                                        {watchedValues.pv_kwp && watchedValues.specific_yield_kwh_per_kwp && (
+                                            <span className="muted feasibility-hint">
+                                                {t('pages.feasibility.form.annualProductionComputed', {
+                                                    value: formatKwh(resolveAnnualProductionKwh(watchedValues), { maxDecimals: 0 }),
+                                                })}
+                                            </span>
+                                        )}
+                                        <p className="muted feasibility-hint m-0">{t('pages.feasibility.form.specificYieldHint')}</p>
+                                    </>
+                                ) : (
+                                    <FeasibilityNumberInput form={form} aria-labelledby="production-label production-unit" name="annual_production_kwh" />
+                                )}
+                            </div>
                             <label>
                                 <span>{t('pages.feasibility.form.annualConsumption')}</span>
-                                <input type="number" step="any" min="0" {...form.register('annual_consumption_kwh')} />
+                                <FeasibilityNumberInput form={form} name="annual_consumption_kwh" />
                             </label>
-                        </div>
+                        </>
                     )}
 
                     <label>
                         <span>{t('pages.feasibility.form.selfConsumptionRate')}</span>
-                        <input type="number" step="any" min="0" max="100" {...form.register('self_consumption_rate_pct')} />
+                        <FeasibilityNumberInput form={form} name="self_consumption_rate_pct" />
                         <span className="muted feasibility-hint">{t('pages.feasibility.form.selfConsumptionHint')}</span>
                     </label>
 
                     <h3>{t('pages.feasibility.form.tariffsTitle')}</h3>
                     <label>
                         <span>{t('pages.feasibility.form.retailPrice')}</span>
-                        <input type="number" step="any" min="0" {...form.register('retail_price_chf_per_kwh')} />
+                        <FeasibilityNumberInput form={form} name="retail_price_chf_per_kwh" />
                     </label>
                     <label>
                         <span>{t('pages.feasibility.form.feedInPrice')}</span>
-                        <input type="number" step="any" min="0" {...form.register('feed_in_price_chf_per_kwh')} />
+                        <FeasibilityNumberInput form={form} name="feed_in_price_chf_per_kwh" />
                     </label>
-                    <label>
-                        <span className="feasibility-mode-label">
-                            {t('pages.feasibility.form.internalEnergyPrice')}
+                    <div className="feasibility-field">
+                        <div className="feasibility-mode-label">
+                            <span id="price-label">{t('pages.feasibility.form.internalEnergyPrice')}</span>
                             <select
+                                aria-labelledby="price-label"
                                 {...form.register('internal_energy_price_mode')}
                                 onChange={(event) => {
                                     // Convert the value so the effective price is preserved across the
@@ -222,59 +238,63 @@ function FeasibilityCalculator() {
                                 }}
                                 className="feasibility-mode-select"
                             >
-                                <option value="absolute">{t('pages.feasibility.form.internalEnergyPriceModeAbsolute')}</option>
-                                <option value="percentage_of_retail">{t('pages.feasibility.form.internalEnergyPriceModePercentage')}</option>
+                                <option id="price-absolute" value="absolute">{t('pages.feasibility.form.internalEnergyPriceModeAbsolute')}</option>
+                                <option id="price-percentage" value="percentage_of_retail">{t('pages.feasibility.form.internalEnergyPriceModePercentage')}</option>
                             </select>
-                        </span>
+                        </div>
                         {watchedValues.internal_energy_price_mode === 'percentage_of_retail' ? (
                             <>
-                                <input type="number" step="any" min="0" {...form.register('internal_energy_price_pct_of_retail')} />
-                                <span className="muted feasibility-hint">
-                                    {t('pages.feasibility.form.internalEnergyPriceComputed', {
-                                        value: formatChf(resolveInternalEnergyPriceChf(watchedValues), { minDecimals: 3 }),
-                                    })}
-                                </span>
+                                <FeasibilityNumberInput form={form} aria-labelledby="price-label price-percentage" name="internal_energy_price_pct_of_retail" />
+                                {watchedValues.internal_energy_price_pct_of_retail && watchedValues.retail_price_chf_per_kwh && (
+                                    <p className="muted feasibility-hint m-0">
+                                        {t('pages.feasibility.form.internalEnergyPriceComputed', {
+                                            value: formatChf(resolveInternalEnergyPriceChf(watchedValues), { minDecimals: 3 }),
+                                        })}
+                                    </p>
+                                )}
                             </>
                         ) : (
-                            <input type="number" step="any" min="0" {...form.register('internal_energy_price_chf_per_kwh')} />
+                            <FeasibilityNumberInput form={form} aria-labelledby="price-label price-absolute" name="internal_energy_price_chf_per_kwh" />
                         )}
                         <span className="muted feasibility-hint">{t('pages.feasibility.form.internalEnergyPriceHint')}</span>
-                    </label>
+                    </div>
 
                     {priceError && <Notice tone="error">{t(`pages.feasibility.form.${priceError}`)}</Notice>}
                     <h3>{t('pages.feasibility.form.costsTitle')}</h3>
                     <label>
                         <span>{t('pages.feasibility.form.annualOpex')}</span>
-                        <input type="number" step="any" min="0" {...form.register('annual_opex_chf')} />
+                        <FeasibilityNumberInput form={form} name="annual_opex_chf" />
                     </label>
                     <label>
                         <span>{t('pages.feasibility.form.capex')}</span>
-                        <input type="number" step="any" min="0" {...form.register('capex_chf')} />
+                        <FeasibilityNumberInput form={form} name="capex_chf" />
                     </label>
                     <label>
                         <span>{t('pages.feasibility.form.horizonYears')}</span>
-                        <input type="number" step="1" min="1" max="50" {...form.register('horizon_years')} />
+                        <FeasibilityNumberInput form={form} name="horizon_years" />
                     </label>
                     <label>
                         <span>{t('pages.feasibility.form.discountRate')}</span>
-                        <input type="number" step="any" min="0" max="100" {...form.register('discount_rate_pct')} />
+                        <FeasibilityNumberInput form={form} name="discount_rate_pct" />
                     </label>
                 </form>
 
                 <div className="page-stack">
-                    {!priceError && mutation.isError && (
-                        <Notice tone="error">{formatApiError(mutation.error, t('pages.feasibility.results.error'))}</Notice>
+                    {failed && (
+                        <Notice tone="error" onRetry={payload && retryTransient(0, mutation.error) ? () => mutate(payload) : undefined}>
+                            {formatApiError(mutation.error, t('pages.feasibility.results.error'))}
+                        </Notice>
                     )}
 
-                    {!priceError && !result && !mutation.isError && (
-                        <p className="muted">{t('pages.feasibility.results.calculating')}</p>
+                    {!result && !failed && !priceError && (
+                        <p className="muted" role="status">
+                            {t(payload ? 'pages.feasibility.results.calculating' : 'pages.feasibility.results.paused')}
+                        </p>
                     )}
 
                     {result && (
                         <>
-                            <section
-                                className={`stat-grid feasibility-results${mutation.isPending ? ' feasibility-results--pending' : ''}`}
-                            >
+                            <section className="stat-grid feasibility-results">
                                 <StatCard label={t('pages.feasibility.results.annualNetBenefit')} value={formatChfAmount(Number(result.annual_net_benefit_chf))} currency="CHF" />
                                 <StatCard
                                     label={t('pages.feasibility.results.payback')}
@@ -311,7 +331,7 @@ function FeasibilityCalculator() {
                             {result.participants.length > 0 && (
                                 <section className="card page-stack">
                                     <h3 className="mt-0">{t('pages.feasibility.results.participantsTitle')}</h3>
-                                    <ParticipantResultsTable participants={result.participants} />
+                                    <ParticipantResultsTable participants={participantRows} />
                                 </section>
                             )}
 
@@ -325,8 +345,8 @@ function FeasibilityCalculator() {
                                             imported_kwh: Number(result.grid_import_kwh),
                                             exported_kwh: Number(result.grid_export_kwh),
                                         }}
-                                        participantStats={result.participants.map((p) => ({
-                                            participant_id: p.name,
+                                        participantStats={participantRows.map((p) => ({
+                                            participant_id: p.rowId,
                                             participant_name: p.name,
                                             total_consumed_kwh: Number(p.annual_consumption_kwh),
                                             total_produced_kwh: Number(p.annual_production_kwh),

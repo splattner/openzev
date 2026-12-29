@@ -19,6 +19,29 @@ export const emptyParticipantRow: ParticipantFormRow = {
   annual_consumption_kwh: '0',
 }
 
+// A household can have several participations under one name. Keep their identities
+// in response order even when the results table is sorted. These labels stay local.
+export function participantResultRows<T extends { name: string }>(participants: T[]) {
+  const names = participants.map(row => row.name.trim().replace(/\s+/g, ' '))
+  const totals = new Map<string, number>()
+  const seen = new Map<string, number>()
+  for (const name of names) totals.set(name, (totals.get(name) ?? 0) + 1)
+  return participants.map((row, index) => {
+    const base = names[index]
+    let name = base
+    if (totals.get(base) !== 1) {
+      // A literal name such as "Flat (1)" belongs to its original row.
+      let sequence = seen.get(base) ?? 0
+      do {
+        sequence += 1
+        name = `${base} (${sequence})`
+      } while (totals.has(name))
+      seen.set(base, sequence)
+    }
+    return { ...row, name, rowId: `scenario-${index}` }
+  })
+}
+
 export type FeasibilityFormValues = {
   energy_input_mode: EnergyInputMode
   annual_production_mode: AnnualProductionMode
@@ -42,7 +65,7 @@ export type FeasibilityFormValues = {
 function isNonNegativeNumber(value: string): boolean {
   if (value.trim() === '') return false
   const n = Number(value)
-  return !Number.isNaN(n) && n >= 0
+  return Number.isFinite(n) && n >= 0
 }
 
 function activePriceField(mode: InternalEnergyPriceMode) {
@@ -60,41 +83,78 @@ export function priceRangeError(values: FeasibilityFormValues): 'negativePrice' 
   return Math.max(retail, feedIn, internal) > 999.99999 ? 'priceTooHigh' : null
 }
 
-function isPercentage(value: string): boolean {
-  if (value.trim() === '') return false
+// Only these fields reach DecimalField as entered. Other values are rounded in the mapper.
+const decimalPlaces: Record<string, number> = {
+  annual_consumption_kwh: 4,
+  retail_price_chf_per_kwh: 5,
+  feed_in_price_chf_per_kwh: 5,
+  annual_opex_chf: 2,
+  capex_chf: 2,
+}
+
+export function numberError(name: string, value: string) {
   const n = Number(value)
-  return !Number.isNaN(n) && n >= 0 && n <= 100
+  if (name === 'horizon_years') {
+    return Number.isInteger(n) && n >= 1 && n <= 50 ? null : { key: 'invalidYears' }
+  }
+  if (name === 'self_consumption_rate_pct' || name === 'discount_rate_pct') {
+    return isNonNegativeNumber(value) && n <= 100 ? null : { key: 'invalidPercentage' }
+  }
+  if (!isNonNegativeNumber(value)) return { key: 'nonNegative' }
+  const count = decimalPlaces[name]
+  if (count) {
+    // DecimalField counts trailing zeros and applies the exponent, e.g. 1e-3.
+    const [mantissa, exponent = '0'] = value.toLowerCase().split('e')
+    if ((mantissa.split('.')[1]?.length ?? 0) - Number(exponent) > count) {
+      return { key: 'maxDecimals', count }
+    }
+  }
+  return null
+}
+
+function numberField(name: keyof FeasibilityFormValues) {
+  return z.string().refine(value => !numberError(name, value))
 }
 
 const participantRowSchema = z.object({
   name: z.string(),
-  annual_production_kwh: z.string().refine(isNonNegativeNumber),
-  annual_consumption_kwh: z.string().refine(isNonNegativeNumber),
+  annual_production_kwh: z.string(),
+  annual_consumption_kwh: z.string(),
 })
 
 export const feasibilityFormSchema = z.object({
   energy_input_mode: z.enum(['aggregate', 'participants']),
   annual_production_mode: z.enum(['absolute', 'from_kwp']),
-  annual_production_kwh: z.string().refine(isNonNegativeNumber),
-  pv_kwp: z.string().refine(isNonNegativeNumber),
-  specific_yield_kwh_per_kwp: z.string().refine(isNonNegativeNumber),
-  annual_consumption_kwh: z.string().refine(isNonNegativeNumber),
+  annual_production_kwh: z.string(),
+  pv_kwp: z.string(),
+  specific_yield_kwh_per_kwp: z.string(),
+  annual_consumption_kwh: z.string(),
   participants: z.array(participantRowSchema),
-  self_consumption_rate_pct: z.string().refine(isPercentage),
-  retail_price_chf_per_kwh: z.string().refine(isNonNegativeNumber),
-  feed_in_price_chf_per_kwh: z.string().refine(isNonNegativeNumber),
+  self_consumption_rate_pct: numberField('self_consumption_rate_pct'),
+  retail_price_chf_per_kwh: numberField('retail_price_chf_per_kwh'),
+  feed_in_price_chf_per_kwh: numberField('feed_in_price_chf_per_kwh'),
   internal_energy_price_mode: z.enum(['absolute', 'percentage_of_retail']),
   internal_energy_price_chf_per_kwh: z.string(),
   internal_energy_price_pct_of_retail: z.string(),
-  annual_opex_chf: z.string().refine(isNonNegativeNumber),
-  capex_chf: z.string().refine(isNonNegativeNumber),
-  horizon_years: z.string().refine((v) => {
-    const n = Number(v)
-    return Number.isInteger(n) && n >= 1 && n <= 50
-  }),
-  discount_rate_pct: z.string().refine(isPercentage),
+  annual_opex_chf: numberField('annual_opex_chf'),
+  capex_chf: numberField('capex_chf'),
+  horizon_years: numberField('horizon_years'),
+  discount_rate_pct: numberField('discount_rate_pct'),
 }).refine(values => isNonNegativeNumber(values[activePriceField(values.internal_energy_price_mode)]))
   .refine(values => !priceRangeError(values))
+  .refine(hasValidEnergyInputs)
+
+function hasValidEnergyInputs(values: FeasibilityFormValues): boolean {
+  // Match the payload: until there is a named row the aggregate values still apply.
+  const rows = namedParticipants(values)
+  if (rows.length) {
+    return rows.every(row => isNonNegativeNumber(row.annual_production_kwh) && isNonNegativeNumber(row.annual_consumption_kwh))
+  }
+  if (numberError('annual_consumption_kwh', values.annual_consumption_kwh)) return false
+  return values.annual_production_mode === 'from_kwp'
+    ? isNonNegativeNumber(values.pv_kwp) && isNonNegativeNumber(values.specific_yield_kwh_per_kwp)
+    : isNonNegativeNumber(values.annual_production_kwh)
+}
 
 // Illustrative starting values plus Swiss planning-stage defaults mirroring
 // backend/feasibility/defaults.py. Kept in sync manually — these only seed
@@ -152,6 +212,9 @@ export function convertedInternalPriceForMode(
   values: FeasibilityFormValues,
   newMode: InternalEnergyPriceMode,
 ): { field: 'internal_energy_price_chf_per_kwh' | 'internal_energy_price_pct_of_retail'; value: string } | null {
+  if (!values[activePriceField(values.internal_energy_price_mode)].trim()) {
+    return { field: activePriceField(newMode), value: '' }
+  }
   const retail = Number(values.retail_price_chf_per_kwh)
   if (!Number.isFinite(retail) || retail <= 0) return null
 
@@ -166,11 +229,13 @@ export function convertedInternalPriceForMode(
   return { field: 'internal_energy_price_chf_per_kwh', value: trimNumber((retail * pct) / 100, 5) }
 }
 
-function serializeParticipantRows(values: FeasibilityFormValues): ParticipantFormRow[] {
+export function namedParticipants(values: FeasibilityFormValues): ParticipantFormRow[] {
   if (values.energy_input_mode !== 'participants') return []
-  // Leave out unnamed rows so calculations can continue while the user names them.
-  return values.participants
-    .filter((row) => row.name.trim() !== '')
+  return values.participants.filter((row) => row.name.trim() !== '')
+}
+
+function serializeParticipantRows(values: FeasibilityFormValues): ParticipantFormRow[] {
+  return namedParticipants(values)
     .map((row) => ({
       name: row.name,
       annual_production_kwh: toFixedString(Number(row.annual_production_kwh || '0'), PARTICIPANT_ENERGY_DECIMALS),
@@ -189,8 +254,10 @@ function sumParticipantRows(rows: ParticipantFormRow[]): { production: number; c
   }
 }
 
-export function resolveParticipantTotals(values: FeasibilityFormValues): { production: number; consumption: number } {
-  return sumParticipantRows(serializeParticipantRows(values))
+export function resolveParticipantTotals(values: FeasibilityFormValues) {
+  if (!hasValidEnergyInputs(values)) return null
+  const rows = serializeParticipantRows(values)
+  return rows.length ? sumParticipantRows(rows) : null
 }
 
 export function mapFormValuesToPayload(values: FeasibilityFormValues): FeasibilityInput {
