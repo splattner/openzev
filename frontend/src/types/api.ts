@@ -1409,7 +1409,7 @@ export type TariffGap = TariffSeries['gaps'][number]
 /** How the ZEV treats VAT; it decides whether a progression has a gross value. */
 export type TariffProgressionVatMode = 'not_registered' | 'registered' | 'inclusive'
 export type TariffProgressionEnergyType = 'grid' | 'local' | 'feed_in'
-export type TariffProgressionIncompleteReason = 'dynamic_partial' | 'dynamic_no_data' | 'dynamic_base' | 'no_bands' | 'fixed_share_unavailable'
+export type TariffProgressionIncompleteReason = 'dynamic_partial' | 'dynamic_no_data' | 'dynamic_base' | 'missing_grid_base' | 'missing_band_price' | 'no_bands' | 'fixed_share_unavailable'
 
 /** When a line applies: months, weekdays (0 = Monday) and windows (`from > to` wraps midnight). */
 export interface TariffProgressionRule {
@@ -1432,6 +1432,7 @@ export interface TariffProgressionComponent {
     coverage: string | null
     /** Only on a percentage-of-energy component. */
     percentage: string | null
+    /** A 0% band needs no grid price. */
     base_net: string | null
 }
 
@@ -1444,6 +1445,8 @@ export interface TariffProgressionSubtotal {
 
 export interface TariffProgressionSlot {
     line: string
+    /** A component of this slot is missing or has incomplete coverage. */
+    partial: boolean
     net: string
     /** Null in not_registered mode. Registered feed-in has the same gross and net price. */
     gross: string | null
@@ -1467,9 +1470,11 @@ export interface TariffProgressionFixedFee {
     billing_mode: TariffBillingMode
     unit: 'month' | 'year'
     scope: 'participant' | 'metering_point' | 'community'
+    /** Common rule across returned versions, null if mixed or not shared. */
     split_key: 'equal' | 'weight' | null
     versions: Array<{
         tariff_id: string
+        split_key: 'equal' | 'weight' | null
         valid_from: string
         valid_to: string | null
         amount_net: string

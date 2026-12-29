@@ -1078,12 +1078,11 @@ Preisentwicklung als Diagramm; öffnen Sie **Verlauf**, um es zu sehen.
 - Der Tooltip zeigt gespeicherte Periodenpreise auf drei bis fünf Nachkommastellen, genau wie der
   Detailbereich (z. B. `CHF 0.295/kWh`).
 - **Rote Schattierung und ein Linienbruch** markieren eine Lücke zwischen Versionen dieses Tarifs.
-  Dieselbe Lücke erscheint in Liste und Datumsvergleich. Bei Prozenttarifen schattiert das Diagramm
-  auch Abschnitte, in denen alle berechneten Periodenpreise null sind.
-- Bei einem **Prozenttarif** zeigt das Diagramm eine Linie pro Periode, jeweils den *effektiven*
-  Preis, abgeleitet aus den jeweils gültigen Netztarifen — sie bewegt sich also, wenn sich jene
-  bewegen, selbst in Monaten, in denen sich dieser Tarif nicht änderte. Ein Hinweis unter dem Titel
-  erklärt dies. Ein Tarif mit nur einer Einheitstarif-Periode zeigt weiterhin eine Linie.
+  Dieselbe Lücke erscheint in Liste und Datumsvergleich.
+- Bei einem **Prozenttarif** schätzt jede Linie den Preis einer Tarifperiode anhand eines
+  repräsentativen Preises je Netztarif. Fehlt der Netzpreis oder ist ein Teil davon dynamisch,
+  zeigt die Linie für Anteile über 0 % eine Lücke. Preise nach Tageszeit und
+  Monatsmittel finden Sie im Tab **Preisverlauf**.
 
 ### Preisverlauf (Gesamtpreis)
 
@@ -1108,29 +1107,31 @@ denselben Preisregeln wie Rechnungen.
   Wert, da Preise wie eingegeben abgerechnet werden. Es gilt der MWST-Satz des jeweiligen Tages;
   eine Satzänderung kann also einen Sprung bei Bruttopreisen verursachen, auch ohne Tarifänderung.
 - **Der Preis an einem Tag.** Unter dem Diagramm gliedert die Tabelle eine Linie an einem gewählten
-  Tag in **Zwischensummen pro Kategorie** und die dahinterstehenden Tarife. Klicken Sie ins Diagramm
-  oder wählen Sie die Linie, um die Anzeige zu wechseln. Ein Prozenttarif nennt seinen Anteil und
-  den zugrunde liegenden Netzpreis.
-- **Fehlendes ist markiert.** Ein Abschnitt mit einer Lücke in einer Kategorie (nichts gültig
-  zwischen zwei Versionen) oder einem hier nicht bepreisbaren Tarif wird rot schattiert und unter
-  dem Diagramm erklärt, da die Summe dort **zu tief** ist. Eine Kategorie, die erst später startet
-  oder eingestellt wurde, ist keine Lücke.
-- **Dynamische Tarife fliessen als Monatsdurchschnitt ein.** Ein dynamischer Tarif hat einen
-  abgerufenen Preis alle 15 Minuten oder jede Stunde statt fester Perioden; daher nutzt der
-  Preisverlauf den **Durchschnitt der abgerufenen Preise pro Linie und Monat**. Die Tagestabelle
-  gibt dies und den abgedeckten Stundenanteil an. Ein Monat mit nur teilweisen Preisen wird markiert
-  und über das Abgerufene gemittelt; ein Monat ganz ohne Preise wird markiert und ausgelassen. Ein
-  auf einem dynamischen Netzpreis basierender Prozenttarif nutzt seinen Anteil dieses Durchschnitts.
+  Tag in **Zwischensummen pro Kategorie** und die dahinterstehenden Tarife. Wählen Sie den Tag
+  im Diagramm. Die Tabelle bietet nur die Tarifzeiten an, die an diesem Tag vorkommen.
+  Auch in der Ansicht mit MWST zeigt die Tabelle bei einem Prozenttarif den
+  Netzpreis als Nettowert.
+- **Fehlende Preise.** Eine Lücke zwischen Versionen wird markiert, wenn die ganze
+  Kategorie fehlt. Fehlt der Netzpreis für einen Anteil, enthält die Teilsumme nur
+  die bekannten Preise.
+- **Dynamische Tarife.** Jede Linie zeigt das nach tatsächlicher Dauer gewichtete
+  Monatsmittel. Die übersprungene Stunde im Frühling entfällt, im Herbst zählen
+  beide Durchläufe der wiederholten Stunde. Prozenttarife nutzen ihren Anteil
+  an diesem Mittel. Bei lückenhaften Daten beruht die Schätzung auf den abgerufenen
+  Preisen. Fehlen alle Preise, entfällt der Tarif.
   Ein für eine ganze Periode gültiger Preis wie ein Quartals-Referenzmarktpreis gilt für jeden Monat
   der Periode. Eine noch nicht veröffentlichte Periode (das neueste Quartal erscheint Wochen nach
   Quartalsende) wird ohne abgerufene Preise angezeigt.
 - **Fixgebühren sind separat.** Monatliche, jährliche, Messpunkt- und geteilte Gebühren sind nicht
   pro kWh und stehen daher mit eigener Einheit darunter, ohne zum Preis addiert zu werden. Eine
-  geteilte Gebühr zeigt, was die **gesamte Gemeinschaft** zahlt (aufgeteilt nach Kopfzahl oder
-  Gewicht), nicht den Anteil einer Person.
+  geteilte Gebühr zeigt, was die **gesamte Gemeinschaft** zahlt. Die angezeigte Version bestimmt
+  die Aufteilung nach Kopfzahl oder Gewicht.
 
 Die Ansicht bleibt in der Adresse erhalten, sodass Sie einen Link teilen können, und ein
-Datumsbereich grenzt Diagramm und Fixgebühren ein.
+Datumsbereich grenzt Diagramm und Fixgebühren ein. Lassen Sie bei unbefristeten
+Tarifen das Enddatum leer, um den Standardzeitraum zu verwenden. Wenn Sie
+den 31.12.9999 eingeben, wird auch dieser Tag angefordert. Für ihn lassen
+sich keine dynamischen Preise berechnen.
 
 ### Umbenennen
 

@@ -5,7 +5,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from invoices.test_tariff_progression import JANUARY, flat, make, make_dynamic, progress, seed_prices
+from invoices.test_tariff_progression import JANUARY, flat, make, make_dynamic, progress, seed_period_price, seed_prices
 from tariffs.models import TariffCategory
 from testing import factories
 
@@ -25,3 +25,23 @@ def test_prices_are_read_once_per_source():
 
     assert [slot["net"] for slot in result["intervals"][0]["slots"]] == ["0.35000"]
     assert sum("dynamicpricepoint" in query["sql"] for query in queries.captured_queries) == 2
+
+
+@pytest.mark.django_db
+def test_multiyear_history_reads_one_source_once():
+    zev = factories.ZevFactory()
+    first, last = date(2023, 1, 1), date(2026, 12, 31)
+    _, source = make_dynamic(zev, valid_from=first)
+    # A source outside the selected history costs no price query.
+    make_dynamic(zev, "Former supply", tariff_type="electricity", category=TariffCategory.ENERGY,
+                 valid_from=date(2022, 1, 1), valid_to=date(2022, 12, 31))
+    # More than one 5,000-row iterator chunk, then a long interval across clock changes.
+    seed_prices(source, first, date(2023, 2, 28), lambda moment: "0.08" if moment.minute < 30 else "0.16")
+    seed_period_price(source, date(2023, 3, 1), last, "0.12")
+
+    with CaptureQueriesContext(connection) as queries:
+        result = progress(zev, date_from=first, date_to=last)
+
+    assert len(result["intervals"]) == 48
+    assert all(i["slots"][0]["net"] == "0.12000" and not i["incomplete"] for i in result["intervals"])
+    assert sum("dynamicpricepoint" in query["sql"] for query in queries.captured_queries) == 1

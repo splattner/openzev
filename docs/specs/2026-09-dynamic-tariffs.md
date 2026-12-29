@@ -631,7 +631,8 @@ Static display fallback is flat → HT → NT → first band.
 The [tariff API's reference-date rule](2026-03-tariffs-and-billing-engine.md#312-dynamic-tariffs)
 uses the percentage version's validity. The all-versions PDF illustrates expired
 and future versions using the grid tariffs in force on the document date.
-An empty grid base yields `"0"` in the API. A missing dynamic price yields null.
+The [single-tariff history](2026-09-percentage-tariff-bands.md) leaves gaps
+where a dated dynamic average cannot stand for a historical grid price.
 
 List and series read price points at most once per source across all reference
 dates. Overlapping windows are merged and gaps between disjoint windows are

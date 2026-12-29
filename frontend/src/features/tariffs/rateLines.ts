@@ -23,6 +23,18 @@ export function tariffRateUnit(series: Pick<TariffSeries, 'billing_mode'>, versi
 // read 0.29500.
 export const kwhPricePrecision = { minDecimals: 3, maxDecimals: 5 }
 
+export function isZeroShare(percentage: TariffPeriod['percentage']): boolean {
+    return !!percentage?.trim() && Number(percentage) === 0
+}
+
+export function percentagePrice(percentage: TariffPeriod['percentage'], base: number | string | null | undefined): number | null {
+    if (!percentage?.trim()) return null
+    if (isZeroShare(percentage)) return 0
+    if (base == null || (typeof base === 'string' && !base.trim())) return null
+    const price = Number(base) * Number(percentage) / 100
+    return Number.isFinite(price) ? price : null
+}
+
 /** A dynamic average, which the API sends at five decimals, at three — and never as `-0.000`. */
 export function averagePrice(value: string | null | undefined): string {
     return formatChfAmount(value, { minDecimals: 3 })
@@ -236,14 +248,21 @@ export function buildRateLines(
             }
             const percentage = finiteDecimal(period.percentage)
             if (percentage == null) return { applies: `${applies} · —`, price: '—', approximate: false, unit: perKwh }
+            if (isZeroShare(period.percentage)) {
+                return {
+                    applies: `${applies} · ${t('pages.tariffs.zeroShare')}`,
+                    price: formatChfAmount(0, kwhPricePrecision), unit: perKwh,
+                }
+            }
+            const price = percentagePrice(period.percentage, base)
             const share = base != null
                 ? t('pages.tariffs.rateCard.percentOfBase', { percentage, base: formatChf(base, { minDecimals: 3 }) })
                 : t('pages.tariffs.rateCard.percentOf', { percentage })
             return {
                 applies: [applies, share, version.percentage_base_summary?.dynamic_status === 'partial'
                     && t('pages.tariffs.rateCard.incompleteBaseAverage')].filter(Boolean).join(' · '),
-                price: base != null ? formatChfAmount(base * percentage / 100, { minDecimals: 3 }) : '—',
-                approximate: base != null,
+                price: price != null ? formatChfAmount(price, { minDecimals: 3 }) : '—',
+                approximate: price != null,
                 unit: perKwh,
             }
         })
@@ -295,11 +314,10 @@ type TariffRateInput = Pick<TariffVersion, 'fixed_price_chf'>
 export function lowestTariffRate(tariff: TariffRateInput): number | null {
     if (tariff.fixed_share_summary) return parseChf(tariff.fixed_share_summary.price_chf_per_kwh)
     if (tariff.dynamic_source) return parseChf(tariff.dynamic_price_summary?.average_chf_per_kwh)
-    const base = parseChf(tariff.percentage_base_summary?.price_chf_per_kwh)
+    const base = tariff.percentage_base_summary?.price_chf_per_kwh
     const rates = tariff.periods.map(period => {
         if (period.percentage == null) return parseChf(period.price_chf_per_kwh)
-        const percentage = finiteDecimal(period.percentage)
-        return base !== null && percentage !== null ? base * percentage / 100 : null
+        return percentagePrice(period.percentage, base)
     })
     const values = [parseChf(tariff.price_chf_per_kw), parseChf(tariff.fixed_price_chf), ...rates]
         .filter(value => value !== null)

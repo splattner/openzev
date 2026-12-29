@@ -1082,13 +1082,11 @@ l’evoluzione del prezzo.
 - Passando il puntatore sul grafico vede i prezzi salvati per le fasce con tre, quattro o cinque
   decimali, come nel riquadro dei dettagli (ad esempio `CHF 0.295/kWh`).
 - **Lo sfondo rosso e l’interruzione della linea** indicano una lacuna tra due versioni della
-  tariffa, visibile anche nell’elenco e nel confronto delle date. Per le tariffe percentuali lo
-  sfondo rosso evidenzia anche i periodi in cui tutti i prezzi calcolati per le fasce sono pari a
-  zero.
-- Per una **tariffa percentuale** ogni linea indica il prezzo *effettivo* di una fascia, calcolato
-  in base alle tariffe di rete in vigore in quel momento. Come precisa la nota sotto il titolo, il
-  prezzo cambia al variare delle tariffe di rete anche se la percentuale rimane invariata. Con
-  un’unica fascia compare una sola linea, come prima dell’introduzione delle fasce.
+  tariffa, visibile anche nell’elenco e nel confronto delle date.
+- Per una **tariffa percentuale** ogni linea stima il prezzo di una fascia usando un prezzo
+  rappresentativo per ogni tariffa di rete. Se il prezzo di rete manca o comprende una componente
+  dinamica, la linea si interrompe per le quote superiori allo 0%. Per i prezzi per
+  fascia oraria e le medie mensili apra la scheda **Andamento dei prezzi**.
 
 ### Andamento dei prezzi
 
@@ -1116,18 +1114,17 @@ kWh secondo le stesse regole delle fatture.
   sua variazione può quindi modificare i prezzi IVA inclusa anche se la tariffa resta invariata.
 - **Prezzo in un dato giorno.** La tabella sotto il grafico scompone il prezzo della linea
   selezionata per il giorno scelto, con **totali parziali per categoria** e singole tariffe.
-  Faccia clic sul grafico o scelga una linea per cambiare la selezione. Per una tariffa
-  percentuale vede la percentuale e il prezzo di rete su cui è calcolata.
-- **Le lacune sono segnalate.** Lo sfondo rosso indica un periodo in cui manca una versione
-  valida tra due versioni di una categoria o non è possibile calcolare il prezzo di una tariffa.
-  Sotto il grafico trova una spiegazione. In quel periodo il totale è **sottostimato**. Se una
-  categoria inizia più tardi o è stata soppressa, non si tratta di una lacuna.
-- **Per le tariffe dinamiche vale la media mensile.** Invece di fasce orarie, queste tariffe
-  prevedono un prezzo per ogni quarto d’ora o per ogni ora. Il grafico mostra quindi per ogni
-  linea la **media mensile dei prezzi recuperati**. La tabella del giorno lo precisa e indica
-  quante ore del mese sono coperte. Se mancano alcuni prezzi, il mese viene segnalato e la media
-  si basa sui dati disponibili. Un mese senza prezzi è segnalato ed escluso. Per una tariffa
-  percentuale basata su un prezzo di rete dinamico si applica la percentuale a questa media.
+  Scelga il giorno sul grafico. La tabella propone solo le fasce orarie che ricorrono
+  quel giorno. Anche nella vista IVA inclusa, il prezzo di rete indicato accanto
+  alla percentuale è al netto dell’IVA.
+- **Prezzi mancanti.** Una lacuna tra due versioni viene segnalata se manca
+  l’intera categoria. Se manca il prezzo di rete per una quota, il totale
+  parziale comprende solo i prezzi disponibili.
+- **Tariffe dinamiche.** Ogni linea mostra la media mensile ponderata in base
+  alla durata effettiva. L’ora saltata in primavera non conta, mentre in autunno
+  si contano entrambe le ore ripetute. Le tariffe percentuali usano la loro quota
+  di questa media. Se la copertura è parziale, la stima si basa sui prezzi
+  recuperati. Se mancano tutti i prezzi, la tariffa è esclusa.
   Un prezzo valido per un intero periodo, come il prezzo di mercato di riferimento trimestrale,
   vale per ogni mese del periodo. Se un prezzo non è ancora stato pubblicato, risulta mancante.
   Ad esempio, i dati dell’ultimo trimestre sono pubblicati alcune settimane dopo la fine del
@@ -1135,11 +1132,14 @@ kWh secondo le stesse regole delle fatture.
 - **I costi fissi sono indicati separatamente.** I canoni mensili, annuali, per punto di misura
   e condivisi non dipendono dai kWh. Sono elencati sotto il grafico con la propria unità e non
   vengono sommati al prezzo dell’energia. Per i canoni condivisi vede l’importo dovuto
-  dall’**intera comunità**, prima della ripartizione in parti uguali o in base al peso dei
-  partecipanti.
+  dall’**intera comunità**. La versione visualizzata determina la ripartizione in parti uguali
+  o in base al peso dei partecipanti.
 
 L’URL conserva la vista selezionata e permette di condividerla tramite un link. L’intervallo di
-date scelto si applica sia al grafico sia ai costi fissi.
+date scelto si applica sia al grafico sia ai costi fissi. Per le tariffe senza
+scadenza lasci vuota la data finale per usare il periodo predefinito. Se
+inserisce il 31.12.9999, il grafico include anche quel giorno, per il quale
+non è possibile calcolare prezzi dinamici.
 
 ### Rinominare una tariffa
 

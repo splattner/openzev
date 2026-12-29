@@ -17,8 +17,8 @@ import { formatShortDate } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
 import type { AppSettings, TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
-import { bandDisplayRows, bandPriceFigures, formatBandSchedule } from './rateLines'
-import { CHF_PREFIX, finiteDecimal, formatChf, formatPercent, parseChf } from '../../lib/numbers'
+import { bandDisplayRows, bandPriceFigures, formatBandSchedule, isZeroShare, kwhPricePrecision, percentagePrice } from './rateLines'
+import { CHF_PREFIX, finiteDecimal, formatChf, formatPercent } from '../../lib/numbers'
 import { useTariffDisplay } from './useTariffDisplay'
 import { listedVersion, validityState, versionBefore } from './validity'
 import { validityRange } from './datePresentation'
@@ -188,6 +188,17 @@ export function TariffDetailPane({
         )
     }
 
+    function percentageLabel(percentage: TariffPeriod['percentage'], summary: TariffVersion['percentage_base_summary']) {
+        if (isZeroShare(percentage)) return t('pages.tariffs.pricePerKwh', { price: formatChf(0, kwhPricePrecision) })
+        if (summary?.dynamic_status === 'unavailable') return t('pages.tariffs.dynamicBaseUnavailableTooltip')
+        const price = percentagePrice(percentage, summary?.price_chf_per_kwh)
+        if (price == null) return t('pages.tariffs.gridPriceUnavailable')
+        const estimate = t('pages.tariffs.approxPrice', { price: formatChf(price, { minDecimals: 3 }) })
+        return summary?.dynamic_status === 'partial'
+            ? `${estimate} · ${t('pages.tariffs.rateCard.incompleteBaseAverage')}`
+            : estimate
+    }
+
     /** One version in full: its window and standing, its price or bands, what it changes. */
     function versionCard(version: TariffVersion) {
         const state = validityState(version, today)
@@ -195,7 +206,6 @@ export function TariffDetailPane({
         // A version with a fetched price has no bands of its own (see above).
         const hasBands = (series.billing_mode === 'energy' && !version.dynamic_source) || isPercentageTariff
         const deltas = deltasFor(version)
-        const base = parseChf(version.percentage_base_summary?.price_chf_per_kwh)
         // The overview row already shows its own version's notes.
         const versionNotes = version.notes?.trim() !== rowNotes ? version.notes?.trim() : undefined
         // The version in force is always open; a scheduled one is a line until asked for.
@@ -325,12 +335,10 @@ export function TariffDetailPane({
                                                     {isPercentageTariff ? (
                                                         <span className="tariff-period-price">
                                                             <strong>{formatPercent(period.percentage)}</strong>
-                                                            {base != null && percentage != null && (
+                                                            {percentage != null && (
                                                                 <span className="muted">
                                                                     {' '}
-                                                                    {t('pages.tariffs.approxPrice', {
-                                                                        price: formatChf(base * percentage / 100, { minDecimals: 3 }),
-                                                                    })}
+                                                                    {percentageLabel(period.percentage, version.percentage_base_summary)}
                                                                 </span>
                                                             )}
                                                         </span>

@@ -3511,6 +3511,8 @@ export const fr = {
             premiumUnavailableTooltip: 'Les prix du marché ou le prix de marché de référence du trimestre manquent pour ce tarif.',
             quarter: 'T{{number}} {{year}}',
             dynamicBaseUnavailableTooltip: 'Une composante dynamique du prix réseau est indisponible. Aucun prix approximatif incomplet n’est affiché.',
+            zeroShare: '0\u00a0% · aucun prix du réseau nécessaire',
+            gridPriceUnavailable: 'Prix du réseau indisponible',
             validity: {
                 since: 'depuis le {{date}}',
                 until: "jusqu'au {{date}}",
@@ -3744,9 +3746,11 @@ export const fr = {
                 issues: {
                     missing: 'Rien n\'est en vigueur pour {{subject}} du {{from}} au {{to}} : le total est sous-estimé.',
                     dynamic_partial: 'Pour {{subject}}, les prix récupérés du {{from}} au {{to}} sont incomplets : la moyenne ne couvre que ceux-ci, le total peut donc différer.',
-                    dynamic_no_data: 'Aucun prix récupéré pour {{subject}} du {{from}} au {{to}} : il n\'est pas inclus.',
+                    dynamic_no_data: 'Du {{from}} au {{to}}, {{subject}} est omis pour les plages horaires sans prix récupéré.',
                     fixed_share_unavailable: "Prix incomplets pour {{subject}} du {{from}} au {{to}}. Vérifiez les prix du réseau et de l’injection.",
-                    dynamic_base: '{{subject}} suit un prix du réseau récupéré sans données du {{from}} au {{to}} et n\'est pas inclus.',
+                    dynamic_base: 'Du {{from}} au {{to}}, les parts de {{subject}} supérieures à 0\u00a0% sont exclues des plages sans prix du réseau.',
+                    missing_grid_base: 'Aucun prix du réseau pour {{subject}} du {{from}} au {{to}}. Les parts supérieures à 0\u00a0% sont exclues.',
+                    missing_band_price: 'Du {{from}} au {{to}}, {{subject}} est exclu des périodes tarifaires où il manque le prix ou le pourcentage requis.',
                     no_bands: '{{subject}} n\'a aucune période tarifaire et n\'est pas inclus du {{from}} au {{to}}.',
                 },
                 composition: {
@@ -3758,6 +3762,9 @@ export const fr = {
                     charge: 'Composante',
                     total: 'Total',
                     percentageOf: '{{percentage}}\u00a0% de {{base}}',
+                    percentageOfNet: 'Part de {{percentage}}\u00a0% · prix net du réseau {{base}}',
+                    estimatedTotal: 'Total estimé',
+                    partialTotal: 'Total partiel',
                     dynamicAverage: 'Moyenne des prix récupérés, {{coverage}}\u00a0% des heures couvertes',
                 },
                 fees: {
@@ -3792,7 +3799,9 @@ export const fr = {
             },
             priceHistory: {
                 title: 'Historique des prix',
-                derivedNote: 'Calcul\u00e9 \u00e0 partir des tarifs r\u00e9seau en vigueur \u00e0 l\u2019\u00e9poque : il change donc aussi lorsque ceux-ci changent.',
+                derivedNote: 'L’estimation varie avec le prix représentatif de chaque tarif du réseau en vigueur.',
+                dynamicBase: 'Prix du réseau dynamique ({{ranges}}). Voir les moyennes mensuelles dans l’onglet « Évolution des prix ».',
+                missingBase: 'Aucun prix du réseau ({{ranges}}).',
                 noPrice: 'aucun prix \u2014 p\u00e9riode non couverte',
                 bands: {
                     flat: 'Tarif unique',

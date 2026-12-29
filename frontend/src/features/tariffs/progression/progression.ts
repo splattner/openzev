@@ -7,21 +7,14 @@ import type {
     TariffProgressionSlot,
     TariffProgressionVatMode,
 } from '../../../types/api'
-import { nextIsoDate } from '../../../lib/dates'
+import { businessDayStartMs, nextIsoDate } from '../../../lib/dates'
 import { parseChf } from '../../../lib/numbers'
+import { DAY_MS, dayMs, needsClosingPoint } from '../chartSteps'
 import { formatSeason, formatWeekdays } from '../recurrence'
 import type { Translate } from '../../../lib/translate'
 
 /** Which of the two values a progression shows. */
 export type PriceBasis = 'net' | 'gross'
-
-
-const DAY_MS = 24 * 60 * 60 * 1000
-
-/** Parsed as UTC midnight, like `priceHistory.ts`, so the axis ignores the viewer's zone. */
-export function dayMs(isoDate: string): number {
-    return Date.parse(`${isoDate}T00:00:00Z`)
-}
 
 /** Whether the ZEV has a second, gross value to switch to. */
 export function hasGross(vatMode: TariffProgressionVatMode): boolean {
@@ -49,6 +42,7 @@ export type ProgressionChartData = {
  */
 export function buildChartData(progression: TariffProgression, basis: PriceBasis): ProgressionChartData {
     const { intervals, lines } = progression
+    const keys = lines.map(line => line.key)
     const points: ProgressionPoint[] = []
     const flagged: ProgressionChartData['flagged'] = []
 
@@ -61,22 +55,20 @@ export function buildChartData(progression: TariffProgression, basis: PriceBasis
     }
 
     intervals.forEach((interval) => {
-        const current = valuesOf(interval)
         const previous = points.at(-1)
+        const values = valuesOf(interval)
         const start = dayMs(interval.from)
-        // A step line stops at the last defined point, even for consecutive intervals.
-        if (previous && previous.t < start - DAY_MS && lines.some(line =>
-            previous[line.key] != null && current[line.key] === null,
-        )) {
+        if (previous && needsClosingPoint(previous.t, start, keys, previous, values)) {
             points.push({ ...previous, t: start - DAY_MS })
         }
-        points.push({ t: start, ...current })
+        points.push({ t: start, ...values })
         if (interval.slots.length === 0 || interval.missing_categories.length > 0 || interval.incomplete.length > 0) {
             flagged.push({ from: dayMs(interval.from), to: dayMs(interval.to) + DAY_MS })
         }
     })
-    const last = intervals[intervals.length - 1]
-    if (last) points.push({ t: dayMs(last.to), ...valuesOf(last) })
+    const last = points.at(-1)
+    const end = dayMs(progression.to)
+    if (last && last.t < end) points.push({ ...last, t: end })
     return { points, flagged }
 }
 
@@ -90,23 +82,20 @@ export function clampDay(day: string, from: string, to: string): string {
     return day < from ? from : day > to ? to : day
 }
 
-export type Composition = {
-    interval: TariffProgressionInterval
-    slot: TariffProgressionSlot
-}
-
-/** The slot of `lineKey` in force on `day`, with the interval it belongs to. */
-export function compositionOn(progression: TariffProgression, day: string, lineKey: string): Composition | null {
-    const interval = intervalOn(progression, day)
-    const slot = interval?.slots.find((candidate) => candidate.line === lineKey)
-    return interval && slot ? { interval, slot } : null
-}
-
-/** The line to show on `day`: the chosen one if it exists there, else the first the interval has. */
-export function lineOn(progression: TariffProgression, day: string, preferred: string | null): string | null {
-    const interval = intervalOn(progression, day)
-    if (!interval || interval.slots.length === 0) return preferred
-    return interval.slots.some((slot) => slot.line === preferred) ? preferred : interval.slots[0].line
+/** An interval can span several seasons. The detail table describes just one Swiss day. */
+export function slotsOn(progression: TariffProgression, day: string): TariffProgressionSlot[] {
+    const slots = intervalOn(progression, day)?.slots
+    if (!slots?.length) return []
+    const date = new Date(dayMs(day))
+    const month = date.getUTCMonth() + 1
+    const weekday = (date.getUTCDay() + 6) % 7
+    // A window entirely within 02:00–03:00 never occurs on the short Swiss day.
+    const shortDay = month === 3 && businessDayStartMs(nextIsoDate(day)) - businessDayStartMs(day) < DAY_MS
+    const applicable = new Set(progression.lines.filter(line => line.rules.some(rule =>
+        rule.months.includes(month) && rule.weekdays.includes(weekday)
+        && (!shortDay || rule.windows.some(({ from, to }) => from > to || from < '02:00' || to > '03:00')),
+    )).map(line => line.key))
+    return slots.filter(slot => applicable.has(slot.line))
 }
 
 const ALL_HOURS = { from: '00:00', to: '24:00' }
@@ -115,6 +104,10 @@ function isAllDay(rule: TariffProgressionRule): boolean {
     return rule.windows.length === 1
         && rule.windows[0].from === ALL_HOURS.from
         && rule.windows[0].to === ALL_HOURS.to
+}
+
+export function appliesAllHours(rules: TariffProgressionRule[]): boolean {
+    return rules.length === 1 && rules[0].months.length === 12 && rules[0].weekdays.length === 7 && isAllDay(rules[0])
 }
 
 /**
@@ -127,7 +120,7 @@ export function lineLabel(
     dayNames: string[],
     monthNames: string[],
 ): string {
-    if (rules.length === 1 && rules[0].months.length === 12 && rules[0].weekdays.length === 7 && isAllDay(rules[0])) {
+    if (appliesAllHours(rules)) {
         return t('pages.tariffs.progression.allHours')
     }
     return rules

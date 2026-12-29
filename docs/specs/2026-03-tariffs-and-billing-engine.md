@@ -235,7 +235,12 @@ Only what this spec's own algorithm needs to know:
   bases), and `reference_date` (ISO date). Today is clamped to that version's
   validity for both grid-version selection and dynamic averages on list,
   series, and detail. Paginated lists include applicable grid versions outside
-  the page.
+  the page. Without a banded or dynamic grid component in force,
+  `price_chf_per_kwh` and `dynamic_status` are both null. If a representative
+  static band lacks a price, the total is null even when other components
+  are priced. Dynamic coverage still describes the fetched inputs. A priced zero
+  remains numeric. The list and version cards show no derived amount without
+  a base except for a 0 % band, which has a known price of zero.
 
 ### 3.2 TariffPeriod (price bands within a tariff)
 
@@ -530,7 +535,8 @@ Consequences elsewhere:
 - The **representative price** used for percentage-of-energy tariffs (contract
   PDF and chart) still takes one band per tariff. For a seasonal grid tariff
   that is one season's price — the same approximation the HT/NT case already
-  makes by preferring HT.
+  makes by preferring HT. The [single-tariff history](2026-09-percentage-tariff-bands.md)
+  marks missing and dynamic grid references as gaps for nonzero shares.
 
 More than two distinct prices within one season are stored as unnamed bands —
 see §3.2c.
@@ -1614,11 +1620,17 @@ grid and local consumption and fixed fees include VAT in the gross view,
 while feed-in has `gross == net`. Under `inclusive` only tariffs bearing input
 VAT are grossed. Under `not_registered` there is no gross value.
 It returns one line per time-of-use slot, category subtotals and
-the fixed fees listed separately; a dynamic tariff is included as the
-duration-weighted mean of its fetched prices per slot and calendar month, with
-missing or partial months reported. It
-uses the VAT rate in force on each day (`daily_vat_rate`), where an invoice uses
-the rate on its `period_end` (`invoice_vat_rate`). Specified in `2026-11-tariff-progression.md`; computed in
+the fixed fees listed separately, including each version's own `split_key`.
+The [combined progression](2026-11-tariff-progression.md) resolves prices and
+flags incomplete totals per slot, using elapsed time for dynamic averages.
+A resolved band missing its required price or percentage is omitted with
+`missing_band_price`. A nonzero share also requires a price on every
+resolved static grid band.
+Static prices and gaps can span the full calendar. Only a dynamic price
+needed on `0001-01-01` or `9999-12-31`, including a required reference,
+causes a calendar-limit error (`400`, `invalid_date` on `from` or `to`).
+It uses the VAT rate in force on each day (`daily_vat_rate`), where an invoice uses
+the rate on its `period_end` (`invoice_vat_rate`). Computed in
 `invoices/tariff_progression.py`.
 
 ### Frontend tariff screen and write forms

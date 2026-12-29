@@ -244,6 +244,35 @@ class TestDisplayGridBaseWithDynamicTariffs:
         assert base.price_chf_per_kwh is None
         assert base.dynamic_status == "unavailable"
 
+    def test_bandless_grid_is_unavailable_until_a_price_is_set_even_if_zero(self):
+        zev = factories.ZevFactory()
+        grid = static_tariff(zev)
+        local = static_tariff(zev, name="Local", energy_type="local", billing_mode="percentage_of_energy",
+                              percentage=50)
+
+        def base_price():
+            tariffs = list(zev.tariffs.prefetch_related("periods"))
+            summaries = build_tariff_display_summaries(tariffs, as_of=date(2026, 1, 1))
+            return summaries.percentage_bases[local.pk].price_chf_per_kwh
+
+        assert base_price() is None
+        TariffPeriod.objects.create(tariff=grid, price_chf_per_kwh=Decimal("0"))
+        assert base_price() == Decimal("0")
+
+    def test_an_unpriced_representative_band_withholds_the_whole_grid_base(self):
+        zev = factories.ZevFactory()
+        grid = static_tariff(zev)
+        TariffPeriod.objects.create(tariff=grid, price_chf_per_kwh=None, percentage=Decimal("50"))
+        factories.flat_tariff(zev, energy_type=EnergyType.GRID, price="0.10")
+        local = factories.percentage_tariff(zev)
+        day = date(2026, 1, 1)
+
+        summaries = build_tariff_display_summaries(list(zev.tariffs.prefetch_related("periods")), as_of=day)
+
+        assert summaries.percentage_bases[local.pk].as_dict() == {
+            "price_chf_per_kwh": None, "dynamic_status": None, "reference_date": day.isoformat(),
+        }
+
     def test_percentage_bases_share_one_source_query_but_not_a_reference_date(self, django_assert_max_num_queries):
         zev = factories.ZevFactory()
         source = make_source()

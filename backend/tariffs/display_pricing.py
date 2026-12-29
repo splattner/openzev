@@ -45,9 +45,10 @@ def display_grid_base_summary(
 ) -> GridBaseSummary:
     """Sum representative prices for grid tariffs prefiltered to as_of.
 
-    A missing dynamic price makes the whole base unavailable.
+    An unpriced representative band or dynamic input makes the whole base unavailable.
     """
     total = Decimal("0")
+    missing_static = False
     dynamic_status = None
     for tariff in grid_tariffs:
         if tariff.dynamic_source_id:
@@ -70,9 +71,13 @@ def display_grid_base_summary(
                 break
         else:
             representative = periods[0] if periods else None
-        if representative:
+        if representative is None:
+            continue
+        if representative.price_chf_per_kwh is None:
+            missing_static = True
+        else:
             total += representative.price_chf_per_kwh
-    return GridBaseSummary(total, dynamic_status, as_of)
+    return GridBaseSummary(None if missing_static else total, dynamic_status, as_of)
 
 
 @dataclass(frozen=True)
@@ -165,7 +170,7 @@ def build_tariff_display_summaries(
         reference = max(tariff.valid_from, min(as_of, tariff.valid_to or as_of))
         grids = [
             grid for grid in grids_by_zev.get(tariff.zev_id, [])
-            if is_active(grid, reference)
+            if is_active(grid, reference) and (grid.dynamic_source_id or grid.periods.all())
         ]
         bases[tariff.pk] = (reference, grids)
         for grid in grids:
@@ -180,9 +185,10 @@ def build_tariff_display_summaries(
             tariff.pk: summaries[tariff.pk, as_of] for tariff in tariffs if tariff.dynamic_source_id
         },
         percentage_bases={
+            # An empty sum is not an explicitly priced zero.
             pk: display_grid_base_summary(grids, as_of=reference, dynamic_summaries={
                 grid.pk: summaries[grid.pk, reference] for grid in grids if grid.dynamic_source_id
-            })
+            }) if grids else GridBaseSummary(None, None, reference)
             for pk, (reference, grids) in bases.items()
         },
     )

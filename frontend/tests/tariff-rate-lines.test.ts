@@ -174,15 +174,16 @@ it('keeps the floor, cap and add-ons in a preview with a cleared producer share'
 })
 
 describe('buildRateLines', () => {
-    it.each([null, '', '  ', 'bad', '0.00'])('only estimates a price for a valid share (%j)', (percentage) => {
+    it.each([null, '', '  ', 'bad', '0.00'])('distinguishes an exact zero share from an invalid share (%j)', (percentage) => {
         const series = energySeries({ billing_mode: 'percentage_of_energy' })
         const version = energyVersion([period('p1', { percentage })], {
             percentage_base_summary: { price_chf_per_kwh: '0.295', dynamic_status: null, reference_date: '2026-06-15' },
         })
-        const [line] = buildRateLines(series, version, t, DAY_NAMES, MONTH_NAMES, formatDate)
+        const [line] = buildRateLines(series, version, translations.getFixedT('en'), DAY_NAMES, MONTH_NAMES, formatDate)
         if (percentage === '0.00') {
-            expect(line.applies).toContain('0\u00a0% of the grid tariff')
-            expect(line).toMatchObject({ price: '0.000', approximate: true })
+            expect(line.applies).toContain('0\u00a0% · no grid price needed')
+            expect(line.price).toBe('0.000')
+            expect(line.approximate).toBeFalsy()
         } else {
             expect(line).toMatchObject({ applies: 'All hours · —', price: '—', approximate: false })
         }
@@ -426,6 +427,19 @@ describe('buildRateLines', () => {
         expect(line.price).toBe('—')
         expect(line.applies).toContain('60\u00a0% of the grid tariff')
         expect(line.applies).not.toContain('≈')
+    })
+
+    it('distinguishes a missing grid price from a standalone 0% band in display and sorting', () => {
+        const series = energySeries({ billing_mode: 'percentage_of_energy' })
+        for (const percentage of ['50', '0.00']) {
+            const version = energyVersion(
+                [period('p1', { period_type: 'flat', percentage, price_chf_per_kwh: null })],
+                { percentage_base_summary: { price_chf_per_kwh: null, dynamic_status: null, reference_date: '2026-06-15' } },
+            )
+            const [line] = buildRateLines(series, version, t, DAY_NAMES, MONTH_NAMES, formatDate)
+            expect(line.price).toBe(percentage === '50' ? '—' : '0.000')
+            expect(lowestTariffRate(version)).toBe(percentage === '50' ? null : 0)
+        }
     })
 
     it('names monthly and yearly fee allocation and units', () => {

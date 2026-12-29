@@ -106,8 +106,10 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
         if (series.billing_mode !== 'percentage_of_energy') return undefined
         const values = percentageValues(version)
         if (!values.length) return undefined
+        if (values.every(value => value === 0)) return t('pages.tariffs.zeroShare')
         const base = version.percentage_base_summary
         if (base?.dynamic_status === 'unavailable') return t('pages.tariffs.dynamicBaseUnavailableTooltip')
+        if (base && base.price_chf_per_kwh == null) return t('pages.tariffs.gridPriceUnavailable')
         const basePrice = parseChf(base?.price_chf_per_kwh)
         if (base && basePrice !== null) {
             const min = Math.min(...values)

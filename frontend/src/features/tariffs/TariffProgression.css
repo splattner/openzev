@@ -46,8 +46,15 @@
 
 .tariff-progression-line-picker {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+  max-width: 100%;
+}
+
+.tariff-progression-line-picker select {
+  width: auto;
+  max-width: 100%;
 }
 
 .tariff-progression-composition td.numeric,

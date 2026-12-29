@@ -16,9 +16,10 @@ import { AXIS_COLOR, CHART_GRID, CHART_GRIDLINE, CHART_INK, CHART_LOCAL, CHART_M
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../../lib/chartTheme'
 import { formatUtcIsoDate } from '../../../lib/dates'
 import { formatChfAmount, parseChf } from '../../../lib/numbers'
+import { dayMs, domainEnd } from '../chartSteps'
 import { kwhPriceLabel } from '../rateLines'
 import type { AppSettings, TariffProgression } from '../../../types/api'
-import { dayMs, type ProgressionChartData } from './progression'
+import { appliesAllHours, type ProgressionChartData } from './progression'
 
 /** Dash patterns tell the series apart; colour is never the only cue. */
 const LINE_COLORS = [CHART_GRID, CHART_LOCAL, FLOW_GRID_EXP, FLOW_LOCAL_CONS, CHART_INK, CHART_MUTED]
@@ -36,6 +37,9 @@ type Props = {
 
 export function TariffProgressionChart({ progression, data, lineNames, settings, day, onPickDay }: Props) {
     const { t } = useTranslation()
+    const last = dayMs(progression.to)
+    const end = domainEnd(last, data.flagged.some(stretch => stretch.to > last))
+    const showLegend = progression.lines.length > 1 || progression.lines.some(line => !appliesAllHours(line.rules))
 
     return (
         <div className="tariff-progression-chart">
@@ -58,6 +62,7 @@ export function TariffProgressionChart({ progression, data, lineNames, settings,
                             key={stretch.from}
                             x1={stretch.from}
                             x2={stretch.to}
+                            ifOverflow="hidden"
                             fill={NEGATIVE_COLOR}
                             fillOpacity={0.1}
                             stroke="none"
@@ -67,9 +72,9 @@ export function TariffProgressionChart({ progression, data, lineNames, settings,
                         dataKey="t"
                         type="number"
                         scale="time"
-                        domain={[dayMs(progression.from), dayMs(progression.to)]}
+                        domain={[dayMs(progression.from), end]}
                         allowDataOverflow
-                        tickFormatter={(value: number) => formatShortDate(formatUtcIsoDate(new Date(value)), settings)}
+                        tickFormatter={(value: number) => value > last ? '' : formatShortDate(formatUtcIsoDate(new Date(value)), settings)}
                         stroke={AXIS_COLOR}
                         tick={CHART_AXIS_TICK}
                         minTickGap={40}
@@ -88,10 +93,10 @@ export function TariffProgressionChart({ progression, data, lineNames, settings,
                                 : kwhPriceLabel(parseChf(value), t),
                             lineNames[String(name)] ?? String(name),
                         ]}
-                        contentStyle={CHART_TOOLTIP_STYLE}
+                        contentStyle={{ ...CHART_TOOLTIP_STYLE, whiteSpace: 'normal', maxWidth: 'min(22rem, 60vw)', overflowWrap: 'anywhere' }}
                     />
                     <ReferenceLine x={dayMs(day)} stroke={CHART_MUTED} strokeDasharray="2 2" />
-                    {progression.lines.length > 1 && <Legend wrapperStyle={{ fontSize: '0.72rem' }} formatter={(value) => lineNames[String(value)] ?? String(value)} />}
+                    {showLegend && <Legend wrapperStyle={{ fontSize: '0.72rem' }} formatter={(value) => lineNames[String(value)] ?? String(value)} />}
                     {progression.lines.map((line, index) => (
                         <Line
                             key={line.key}
