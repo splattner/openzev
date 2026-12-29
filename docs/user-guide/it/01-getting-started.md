@@ -236,6 +236,16 @@ che potrebbero essere arrivate nonostante l’interruzione dell’invio. Consult
 delle
 metriche](../../specs/2026-09-observability-logging-and-metrics.md#7-private-prometheus-exporter-phase-2a).
 
+#### Avvisi di sicurezza
+
+Carichi le [regole facoltative](https://github.com/splattner/openzev/blob/main/deploy/prometheus/README.md)
+in Prometheus e configuri Alertmanager. Esegua una prova con dati sintetici
+e un destinatario isolato. Verifichi gli avvisi nel
+[registro di audit della piattaforma](14-admin-console.md#registro-di-audit).
+Segnali subito gli avvisi critici al responsabile della gestione degli incidenti.
+Definisca scadenze separate per le copie esterne protette. La pulizia locale
+dei dati non le elimina.
+
 #### Metriche delle richieste, delle attività e della pianificazione
 
 Per includere le [metriche del carico di

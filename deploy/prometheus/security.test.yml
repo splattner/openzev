@@ -1,0 +1,195 @@
+rule_files: [security.rules.yml]
+evaluation_interval: 30s
+tests:
+  - name: Inclusive thresholds, unequal replicas, stable identities and recovery
+    interval: 1m
+    input_series:
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="login_failure",instance="first"}'
+        values: '9 10 22 0 0 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="login_failure",instance="second",extra="PRIVATE_42"}'
+        values: '9 9 23 0 0 0 0'
+      - series: 'openzev_security_events_last_hour{job="openzev",signal="login_failure"}'
+        values: '29 29 30 0 0 0 0'
+      - series: 'openzev_security_events_last_10m{job="other",signal="login_failure"}'
+        values: '100+0x6'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="oauth_failure"}'
+        values: '9 10 11 0 0 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="mfa_failure"}'
+        values: '4 5 6 0 0 0 0'
+      - series: 'openzev_security_events_last_hour{job="openzev",signal="mfa_failure"}'
+        values: '7 8 9 0 0 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="unresolved_challenge"}'
+        values: '4 5 6 0 0 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="reauth_failure"}'
+        values: '2 3 4 0 0 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="access_denied"}'
+        values: '4 5 6 0 0 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="credential_change"}'
+        values: '3 4 5 0 0 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="privileged_change"}'
+        values: '0 1 2 0 0 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="account_recovery"}'
+        values: '0 1 2 0 0 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="passkey_regression"}'
+        values: '0 1 2 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OpenZEVLoginFailures
+        exp_alerts: &login
+          - exp_labels: &warning {job: openzev, team: security, severity: warning}
+            exp_annotations:
+              summary: Check failed password sign-ins against subsequent successful logins.
+      - eval_time: 1m
+        alertname: OpenZEVOAuthFailures
+        exp_alerts:
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Check OAuth callback failures, provider health and recent sign-ins.
+      - eval_time: 1m
+        alertname: OpenZEVMFAFailures
+        exp_alerts: &mfa
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Review failed challenges on identified accounts and check authenticator key availability.
+      - eval_time: 1m
+        alertname: OpenZEVUnresolvedChallenges
+        exp_alerts:
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Check rejected MFA and passkey challenges without an identified account.
+      - eval_time: 1m
+        alertname: OpenZEVReauthenticationFailures
+        exp_alerts:
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Review failed password checks during email changes and verify active sessions.
+      - eval_time: 1m
+        alertname: OpenZEVAccessDenials
+        exp_alerts:
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Check denied account actions, impersonation, imports, governance and MCP calls in the audit log.
+      - eval_time: 1m
+        alertname: OpenZEVCredentialChanges
+        exp_alerts:
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Verify credential changes against planned enrolments, resets and key rotations.
+      - eval_time: 1m
+        alertname: OpenZEVPrivilegedChanges
+        exp_alerts:
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Confirm administrator grants, MFA policy edits and identity provider changes against approved work.
+      - eval_time: 1m
+        alertname: OpenZEVAccountRecovery
+        exp_alerts: &recovery
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Independently confirm administrator MFA resets, operator password recovery or recovery code use.
+      - eval_time: 1m
+        alertname: OpenZEVPasskeyRegression
+        exp_alerts: &regression
+          - exp_labels: &critical {job: openzev, team: security, severity: critical}
+            exp_annotations:
+              summary: Escalate a passkey counter regression and verify the authenticator with its owner.
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 0m
+        exp_samples: []
+      - expr: count(ALERTS{alertstate="firing"})
+        eval_time: 2m
+        exp_samples: [{labels: '{}', value: 10}]
+      - expr: count(ALERTS{alertstate="firing"})
+        eval_time: 4m
+        exp_samples: [{labels: '{}', value: 10}]
+      - expr: ALERTS
+        eval_time: 6m
+        exp_samples: []
+
+  - name: Sustained password failures survive a brief dip, then clear
+    interval: 1m
+    input_series:
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="login_failure"}'
+        values: '5+0x7'
+      - series: 'openzev_security_events_last_hour{job="openzev",signal="login_failure"}'
+        values: '29 30 29 30 29 29 29 29'
+    alert_rule_test:
+      - {eval_time: 0m, alertname: OpenZEVLoginFailures, exp_alerts: []}
+      - {eval_time: 1m, alertname: OpenZEVLoginFailures, exp_alerts: *login}
+      - {eval_time: 2m, alertname: OpenZEVLoginFailures, exp_alerts: *login}
+      - {eval_time: 5m, alertname: OpenZEVLoginFailures, exp_alerts: *login}
+      - {eval_time: 7m, alertname: OpenZEVLoginFailures, exp_alerts: []}
+
+  - name: Either MFA window can trigger the same alert while unresolved challenges are noisy
+    interval: 1m
+    input_series:
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="unresolved_challenge"}'
+        values: '50+0x5'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="mfa_failure"}'
+        values: '1 2 1 0 0 5'
+      - series: 'openzev_security_events_last_hour{job="openzev",signal="mfa_failure"}'
+        values: '7 8 7 6 5 7'
+    alert_rule_test:
+      - {eval_time: 0m, alertname: OpenZEVMFAFailures, exp_alerts: []}
+      - {eval_time: 1m, alertname: OpenZEVMFAFailures, exp_alerts: *mfa}
+      - {eval_time: 4m, alertname: OpenZEVMFAFailures, exp_alerts: []}
+      - {eval_time: 5m, alertname: OpenZEVMFAFailures, exp_alerts: *mfa}
+
+  - name: Recovery and passkey alerts fire and clear independently
+    interval: 1m
+    input_series:
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="account_recovery"}'
+        values: '1+0x9 0+0x6'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="passkey_regression"}'
+        values: '0 0 0 1+0x9 0+0x3'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: OpenZEVAccountRecovery, exp_alerts: *recovery}
+      - {eval_time: 1m, alertname: OpenZEVPasskeyRegression, exp_alerts: []}
+      - {eval_time: 11m, alertname: OpenZEVAccountRecovery, exp_alerts: *recovery}
+      - {eval_time: 11m, alertname: OpenZEVPasskeyRegression, exp_alerts: *regression}
+      - {eval_time: 13m, alertname: OpenZEVAccountRecovery, exp_alerts: []}
+      - {eval_time: 13m, alertname: OpenZEVPasskeyRegression, exp_alerts: *regression}
+      - {eval_time: 16m, alertname: OpenZEVPasskeyRegression, exp_alerts: []}
+
+  - name: Missing exporter, partial snapshot, substituted signal and recovery
+    interval: 1m
+    input_series:
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="login_failure"}'
+        values: '_ _ _ 0 0 0'
+      - series: 'openzev_security_events_last_hour{job="openzev",signal="login_failure"}'
+        values: '_ _ _ _ 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="oauth_failure"}'
+        values: '_ _ _ _ 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="mfa_failure"}'
+        values: '_ _ _ _ 0 0'
+      - series: 'openzev_security_events_last_hour{job="openzev",signal="mfa_failure"}'
+        values: '_ _ _ _ 0 0 stale'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="unresolved_challenge"}'
+        values: '_ _ _ _ 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="reauth_failure"}'
+        values: '_ _ _ _ 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="access_denied"}'
+        values: '_ _ _ _ 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="credential_change"}'
+        values: '_ _ _ _ 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="privileged_change"}'
+        values: '_ _ _ _ 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="account_recovery"}'
+        values: '_ _ _ _ 0 0'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="unexpected"}'
+        values: '_ _ _ _ 0 stale'
+      - series: 'openzev_security_events_last_10m{job="openzev",signal="passkey_regression"}'
+        values: '_ _ _ _ _ 0'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: OpenZEVSecurityMetricsMissing, exp_alerts: []}
+      - eval_time: 2m
+        alertname: OpenZEVSecurityMetricsMissing
+        exp_alerts: &missing
+          - exp_labels: *critical
+            exp_annotations:
+              summary: Restore the private scrape and database collector, then review audit events across the gap.
+      - {eval_time: 3m, alertname: OpenZEVSecurityMetricsMissing, exp_alerts: *missing}
+      - {eval_time: 4m, alertname: OpenZEVSecurityMetricsMissing, exp_alerts: *missing}
+      - {eval_time: 5m, alertname: OpenZEVSecurityMetricsMissing, exp_alerts: []}
+      - {eval_time: 8m, alertname: OpenZEVSecurityMetricsMissing, exp_alerts: *missing}

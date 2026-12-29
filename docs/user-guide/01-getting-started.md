@@ -230,6 +230,14 @@ successful retry clears that invoice's failure. `status="unknown"` counts
 emails that were interrupted and may have arrived. See the
 [metric reference](../specs/2026-09-observability-logging-and-metrics.md#7-private-prometheus-exporter-phase-2a).
 
+#### Security alerts
+
+Load the optional [security rules](https://github.com/splattner/openzev/blob/main/deploy/prometheus/README.md)
+in Prometheus and configure Alertmanager. Test with synthetic data and an
+isolated receiver. Investigate alerts in the [platform audit log](14-admin-console.md#audit-logs).
+Escalate critical alerts to the incident lead immediately. Set an expiry for
+protected external copies separately. The local privacy sweep cannot erase them.
+
 #### Request, task and scheduler metrics
 
 To include [workload metrics](../specs/2026-09-observability-logging-and-metrics.md#73-workload-metrics-phase-2b),

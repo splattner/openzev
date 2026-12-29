@@ -201,6 +201,8 @@ exporter's collection worker. The following gauges span all communities.
 | `openzev_imports_with_errors_last_24h` | Rows in that window with nonempty `errors` or SDAT `result_status=rejected`, counted once |
 | `openzev_import_error_entries_last_24h` | Sum of stored `errors` array lengths in the window. Includes CSV truncation notices. Excludes warnings and separate SDAT issues |
 | `openzev_audit_events_last_hour{status}` | `AuditEvent` counts since scrape time minus one hour by `started`, `queued`, `success`, `failed`, `denied` |
+| `openzev_security_events_last_10m{signal}` | Ten rolling audit counts from the same query, defined in §7.4 |
+| `openzev_security_events_last_hour{signal}` | Same predicates over one hour for `login_failure` and `mfa_failure` only |
 | `openzev_celery_workers_responding`, `openzev_celery_queue_depth` | Ping replies and messages waiting across the default Redis/Valkey queue's priority buckets from `config.broker_health.probe_celery` |
 | `openzev_metrics_collection_success{collector}` | 1 if collection succeeded, 0 otherwise, for `database`, `workers_responding`, `queue_depth` and, on combined web targets, `workload` |
 
@@ -294,10 +296,63 @@ local files directly. Only the instance exporter spawns a collection process.
   HTTP policy selecting only backend pods.
   See [ADR 0054](../adr/0054-workload-metrics.md).
 
+### 7.4 Security alerts
+
+The instance exporter adds twelve filtered counts to the hourly audit query.
+Use `created_at` in (scrape time minus the window, scrape time] for these
+counts. Preserve the existing hourly status totals. Evaluate the predicates
+below in SQL. Export only counts and the fixed `signal` keys from
+`config.metrics._SECURITY_SIGNALS`. Emit zero for empty classes and omit the
+whole database snapshot on collection failure. Thresholds apply across the
+installation over ten minutes unless specified.
+
+| Signal | Audit predicate (category `auth` unless stated) | Alert at |
+|---|---|---:|
+| `login_failure` | Failed `auth.login_failed` | 10 or 30 in one hour |
+| `oauth_failure` | Failed or denied `oauth.login_failed` | 10 |
+| `mfa_failure` | Failed `auth.mfa.challenge_failed` with nonempty `target_id`, including unavailable TOTP keys | 5 in ten minutes or 8 in one hour |
+| `unresolved_challenge` | Failed `auth.mfa.challenge_failed` with empty `target_id`, including rejected passkey assertions without an account | 5 |
+| `reauth_failure` | Failed `auth.email_change.failed` with `metadata_json.reason` equal to `bad_password` | 3 |
+| `passkey_regression` | Denied `auth.passkey.sign_count_regression` | 1 |
+| `account_recovery` | Successful `auth.mfa.reset`, `auth.mfa.recovery_used` or `auth.password.recovered` | 1 |
+| `credential_change` | Successful `auth.mfa.enrolled`, `auth.mfa.removed`, `auth.passkey.removed`, `auth.mfa.recovery_regenerated`, `password.change`, `password.reset`, `password.set_initial`, `auth.email_change.confirmed`, `oauth.link`, `oauth.unlink` or either `.create` or `.revoke` on `api_key`, `analytics_token` or `price_feed_token` | 4 |
+| `privileged_change` | Successful `user.create` with `metadata_json.role=admin` or `user.update` with `changes_json.role.after=admin`. Also successful `governance` actions for provider or MFA policy changes below | 1 |
+| `access_denied` | Status must be `denied`. Include `governance` events, `participant` actions `participant.link_account` and `participant.unlink_account`, `import` actions `import.upload` and `import.preview_csv`, `system` action `mcp.tool.call`, and `auth` events except `oauth.login_failed`, `auth.passkey.sign_count_regression`, `auth.mfa.enrolment_required`, `user.delete` and `auth.email_change.failed` | 5 |
+
+Count `oauth_provider.create`, `oauth_provider.delete` and `oauth_provider.update`
+with a nonempty diff or `metadata_json.client_secret_rotated=true`. Count
+`app_settings.update` only when `changes_json` contains `mfa_required` or
+`mfa_grace_period_days`.
+
+Include denied participant onboarding and successful participant password
+resets. Passkey registration emits both
+`auth.passkey.registered` and `auth.mfa.enrolled`. Count only the latter.
+Do not infer the number of distinct accounts, IPs, requests or changed factors.
+Ordinary workflow refusals such as denied invoice transitions are outside these
+classes. Review the mapping when authentication, links or credential events change.
+
+The [opt-in rule group](../../deploy/prometheus/security.rules.yml) evaluates
+every 30 seconds. Use one exact job per installation, max by job for each
+signal, inclusive thresholds and `keep_firing_for: 2m`. For password and MFA
+failures combine the two windows with `or` after aggregation to keep one alert
+per signal. Passkey regression is critical. Other event alerts are warnings.
+If any expected series is absent for two minutes, fire one critical alert
+per job. See [ADR 0074](../adr/0074-security-alerting.md) and the
+[operator runbook](../../deploy/prometheus/README.md) for routing and recovery.
+
 ## 8. Regression coverage
 
-Alert tests use the local outbox and a prefork worker with isolated Valkey
+Job alert tests use the local outbox and a prefork worker with isolated Valkey
 keys and file-only mail when `TEST_VALKEY_URL` is set.
+
+`config/test_metrics.py::test_security_gauges_classify_only_recent_audit_decisions`
+checks the action mapping, time bounds, redaction and six-query budget.
+`test_security_gauges_follow_account_audit_writers` checks the login, MFA,
+email change and promotion endpoints and the operator recovery command.
+The empty and partial-failure tests also check zero, omission and recovery.
+The image job checks rule syntax and runs [synthetic promtool tests](../../deploy/prometheus/security.test.yml)
+offline for thresholds, both windows, duplicate targets, label projection,
+missing data, signal substitution, brief dips and independent recovery.
 
 `config/test_logging.py` covers projection, error handling and process
 configuration (7 cases), request context, publication and cleanup (6 cases).

@@ -599,6 +599,9 @@ target and action, such as:
 Ordinary permission denials for generic list/read requests are excluded in v1 to
 avoid noise.
 
+The [private security gauges](2026-09-observability-logging-and-metrics.md#74-security-alerts)
+count selected committed decisions without exporting identifiers or event content.
+
 ---
 
 ## 7. Frontend

@@ -227,6 +227,15 @@ Rechnung wieder auf. `status="unknown"` zählt E-Mails, deren Versand unterbroch
 möglicherweise angekommen sind. Siehe die
 [Metrik-Referenz](../../specs/2026-09-observability-logging-and-metrics.md#7-private-prometheus-exporter-phase-2a).
 
+#### Sicherheitswarnungen
+
+Laden Sie die optionalen [Alarmregeln](https://github.com/splattner/openzev/blob/main/deploy/prometheus/README.md)
+in Prometheus und konfigurieren Sie Alertmanager. Testen Sie mit synthetischen
+Daten und einem isolierten Empfänger. Prüfen Sie Warnungen im
+[Audit-Log der Plattform](14-admin-console.md#audit-logs). Melden Sie kritische
+Warnungen sofort der Einsatzleitung. Legen Sie für geschützte externe Kopien
+eigene Löschfristen fest. Die lokale Datenbereinigung erfasst sie nicht.
+
 #### Anfrage-, Task- und Scheduler-Metriken
 
 Um

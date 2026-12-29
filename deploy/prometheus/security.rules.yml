@@ -1,0 +1,100 @@
+# One stable scrape job per installation. Replace "openzev" throughout if needed.
+# These are rolling totals from a shared database. Never add replicas or scrapes.
+groups:
+  - name: openzev-security
+    interval: 30s
+    rules:
+      - alert: OpenZEVLoginFailures
+        expr: |
+          max by (job) (openzev_security_events_last_10m{job="openzev",signal="login_failure"}) >= 10
+          or max by (job) (openzev_security_events_last_hour{job="openzev",signal="login_failure"}) >= 30
+        keep_firing_for: 2m
+        labels: {team: security, severity: warning}
+        annotations:
+          summary: Check failed password sign-ins against subsequent successful logins.
+
+      - alert: OpenZEVOAuthFailures
+        expr: max by (job) (openzev_security_events_last_10m{job="openzev",signal="oauth_failure"}) >= 10
+        keep_firing_for: 2m
+        labels: {team: security, severity: warning}
+        annotations:
+          summary: Check OAuth callback failures, provider health and recent sign-ins.
+
+      - alert: OpenZEVMFAFailures
+        expr: |
+          max by (job) (openzev_security_events_last_10m{job="openzev",signal="mfa_failure"}) >= 5
+          or max by (job) (openzev_security_events_last_hour{job="openzev",signal="mfa_failure"}) >= 8
+        keep_firing_for: 2m
+        labels: {team: security, severity: warning}
+        annotations:
+          summary: Review failed challenges on identified accounts and check authenticator key availability.
+
+      - alert: OpenZEVUnresolvedChallenges
+        expr: max by (job) (openzev_security_events_last_10m{job="openzev",signal="unresolved_challenge"}) >= 5
+        keep_firing_for: 2m
+        labels: {team: security, severity: warning}
+        annotations:
+          summary: Check rejected MFA and passkey challenges without an identified account.
+
+      - alert: OpenZEVReauthenticationFailures
+        expr: max by (job) (openzev_security_events_last_10m{job="openzev",signal="reauth_failure"}) >= 3
+        keep_firing_for: 2m
+        labels: {team: security, severity: warning}
+        annotations:
+          summary: Review failed password checks during email changes and verify active sessions.
+
+      - alert: OpenZEVAccessDenials
+        expr: max by (job) (openzev_security_events_last_10m{job="openzev",signal="access_denied"}) >= 5
+        keep_firing_for: 2m
+        labels: {team: security, severity: warning}
+        annotations:
+          summary: Check denied account actions, impersonation, imports, governance and MCP calls in the audit log.
+
+      - alert: OpenZEVCredentialChanges
+        expr: max by (job) (openzev_security_events_last_10m{job="openzev",signal="credential_change"}) >= 4
+        keep_firing_for: 2m
+        labels: {team: security, severity: warning}
+        annotations:
+          summary: Verify credential changes against planned enrolments, resets and key rotations.
+
+      - alert: OpenZEVPrivilegedChanges
+        expr: max by (job) (openzev_security_events_last_10m{job="openzev",signal="privileged_change"}) >= 1
+        keep_firing_for: 2m
+        labels: {team: security, severity: warning}
+        annotations:
+          summary: Confirm administrator grants, MFA policy edits and identity provider changes against approved work.
+
+      - alert: OpenZEVAccountRecovery
+        expr: max by (job) (openzev_security_events_last_10m{job="openzev",signal="account_recovery"}) >= 1
+        keep_firing_for: 2m
+        labels: {team: security, severity: warning}
+        annotations:
+          summary: Independently confirm administrator MFA resets, operator password recovery or recovery code use.
+
+      - alert: OpenZEVPasskeyRegression
+        expr: max by (job) (openzev_security_events_last_10m{job="openzev",signal="passkey_regression"}) >= 1
+        keep_firing_for: 2m
+        labels: {team: security, severity: critical}
+        annotations:
+          summary: Escalate a passkey counter regression and verify the authenticator with its owner.
+
+      - alert: OpenZEVSecurityMetricsMissing
+        expr: |
+          max by (job) (
+            absent(openzev_security_events_last_10m{job="openzev",signal="login_failure"})
+            or absent(openzev_security_events_last_hour{job="openzev",signal="login_failure"})
+            or absent(openzev_security_events_last_10m{job="openzev",signal="oauth_failure"})
+            or absent(openzev_security_events_last_10m{job="openzev",signal="mfa_failure"})
+            or absent(openzev_security_events_last_hour{job="openzev",signal="mfa_failure"})
+            or absent(openzev_security_events_last_10m{job="openzev",signal="unresolved_challenge"})
+            or absent(openzev_security_events_last_10m{job="openzev",signal="reauth_failure"})
+            or absent(openzev_security_events_last_10m{job="openzev",signal="access_denied"})
+            or absent(openzev_security_events_last_10m{job="openzev",signal="credential_change"})
+            or absent(openzev_security_events_last_10m{job="openzev",signal="privileged_change"})
+            or absent(openzev_security_events_last_10m{job="openzev",signal="account_recovery"})
+            or absent(openzev_security_events_last_10m{job="openzev",signal="passkey_regression"})
+          )
+        for: 2m
+        labels: {team: security, severity: critical}
+        annotations:
+          summary: Restore the private scrape and database collector, then review audit events across the gap.
