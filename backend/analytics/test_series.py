@@ -10,7 +10,7 @@ from rest_framework.test import APIClient
 from allocation.split import split_consumption
 from analytics.dataset import bucket_start
 from analytics.testing import DAY, NOON_1, Community
-from metering.models import ReadingDirection
+from metering.models import ReadingDirection, ReadingResolution
 from testing.factories import AdminFactory
 from testing.helpers import authenticate
 
@@ -48,6 +48,7 @@ def test_zev_totals_split_into_local_grid_and_feed_in(admin_client, community):
     assert (production["total_kwh"], production["local_kwh"], production["feed_in_kwh"]) == (12.0, 12.0, 0.0)
     assert consumption["feed_in_kwh"] is None and production["grid_kwh"] is None
     assert consumption["source"] == "metering"
+    assert "hourly_load_coverage" not in consumption
     assert body["meta"]["scope"] == "zev" and body["meta"]["timezone"] == "Europe/Zurich"
 
 
@@ -135,6 +136,52 @@ def test_hourly_buckets_are_swiss_hours(admin_client, community):
 
     assert [r["bucket_start"] for r in rows] == ["2026-06-10T12:00:00+02:00"]
     assert rows[0]["total_kwh"] == 20.0
+    assert rows[0]["hourly_load_coverage"] == "partial"
+
+
+@pytest.mark.parametrize(
+    ("start", "hours"),
+    [(datetime(2026, 3, 28, 23, tzinfo=dt_timezone.utc), 23), (datetime(2026, 10, 24, 22, tzinfo=dt_timezone.utc), 25)],
+)
+def test_daily_energy_excludes_only_affected_loads_for_the_whole_swiss_day(admin_client, community, start, hours):
+    day = (start.date() + timedelta(days=1)).isoformat()
+    params = {"from": day, "to": day, "granularity": "hour", "direction": "in"}
+    community.bob_mp.readings.create(timestamp=start, energy_kwh="24", resolution=ReadingResolution.DAILY)
+    daily = get(admin_client, community, group_by="zev", **params).json()["results"]
+    assert len(daily) == 1 and daily[0]["total_kwh"] == 24 and daily[0]["hourly_load_coverage"] == "daily"
+
+    for hour in range(hours):
+        community.alice_mp.readings.create(
+            timestamp=start + timedelta(hours=hour), energy_kwh="1", resolution=ReadingResolution.HOURLY,
+        )
+    mixed = get(admin_client, community, group_by="zev", **params).json()["results"]
+    assert len(mixed) == hours and sum(row["total_kwh"] for row in mixed) == hours + 24
+    assert all(row["hourly_load_coverage"] == "daily" for row in mixed)
+
+    client = APIClient()
+    authenticate(client, community.alice_user)
+    personal = get(client, community, group_by="participant", **params).json()["results"]
+    assert len(personal) == hours
+    assert all(row["total_kwh"] == 1 and row["hourly_load_coverage"] == "complete" for row in personal)
+
+
+@pytest.mark.parametrize("group_by", ["zev", "participant"])
+def test_load_requires_each_contributing_meter_to_cover_the_hour_once(admin_client, community, group_by):
+    start = datetime(2026, 6, 11, 10, tzinfo=dt_timezone.utc)
+    for hour, minutes in enumerate([(0, 30), (0,), (0, 30)]):
+        ts = start + timedelta(hours=hour)
+        community.alice_mp.readings.create(timestamp=ts, energy_kwh="1", resolution=ReadingResolution.HOURLY)
+        for minute in minutes:
+            community.common_mp.readings.create(
+                timestamp=ts + timedelta(minutes=minute), energy_kwh="1", resolution=ReadingResolution.HALF_HOUR,
+            )
+    # A quarter overlaps the last half hour, even though no quarter is missing.
+    community.reading(community.common_mp, start + timedelta(hours=2, minutes=45), "1")
+    params = {"from": "2026-06-11", "to": "2026-06-11"}
+    if group_by == "participant":
+        params["participant"] = str(community.alice.pk)
+    rows = get(admin_client, community, group_by=group_by, granularity="hour", **params).json()["results"]
+    assert [row["hourly_load_coverage"] for row in rows] == ["complete", "partial", "partial"]
 
 
 def test_fifteen_minute_buckets_keep_the_intervals_apart(admin_client, community):
@@ -234,6 +281,7 @@ def test_sparse_hourly_totals_only_include_available_readings(admin_client, comm
     params = {"from": "2026-06-11", "to": "2026-06-11", "direction": "in"}
     rows = get(admin_client, community, group_by="zev", granularity="hour", **params).json()["results"]
     assert [(r["bucket_start"][11:13], r["total_kwh"]) for r in rows] == [("13", 0.0), ("15", 6.0), ("16", 4.0)]
+    assert [r["hourly_load_coverage"] for r in rows] == ["complete", "partial", "complete"]
     intervals = get(admin_client, community, group_by="metering_point", granularity="15min", **params).json()["results"]
     assert [sum(row["bucket_start"][11:13] == h for row in intervals) for h in ("13", "14", "15", "16")] == [8, 0, 6, 4]
 
@@ -287,10 +335,10 @@ def test_row_cap(admin_client, community):
 def test_inconsistent_readings_are_reported_not_a_server_error(admin_client, community):
     community.reading(community.zev.metering_points.create(meter_id="a-BAD"), datetime(2026, 6, 10, 10, 0, tzinfo=dt_timezone.utc), "-1")
 
-    response = get(admin_client, community)
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "inconsistent_readings"
+    for params in ({}, {"group_by": "zev", "granularity": "hour"}):
+        response = get(admin_client, community, **params)
+        assert response.status_code == 422
+        assert response.json()["code"] == "inconsistent_readings"
 
 
 @pytest.mark.parametrize(

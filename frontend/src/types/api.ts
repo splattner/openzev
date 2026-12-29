@@ -2757,7 +2757,7 @@ export type AnalysisRow = {
     participant_id: string | null
     total_kwh: number
 } & (
-    | { direction: 'in'; local_kwh: number; grid_kwh: number }
+    | { direction: 'in'; local_kwh: number; grid_kwh: number; hourly_load_coverage?: 'complete' | 'partial' | 'daily' }
     | { direction: 'out'; feed_in_kwh: number }
 )
 

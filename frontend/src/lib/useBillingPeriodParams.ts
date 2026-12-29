@@ -25,6 +25,8 @@ type BillingPeriodParamsPolicy = {
     /** Only the default period is bounded by this aligned range. */
     minimumFallback?: BillingRange | null
     legacyParams?: boolean
+    presetParam?: string
+    resetPreset?: string
     /** Dashboard resets on community/interval changes; the chart re-reads the URL;
      * billing aligns a carried-over range to the new community's periods.
      * With reset, the fallback must pass minimumRangeStart or URL reconciliation cannot settle. */
@@ -67,7 +69,7 @@ function resolveBillingPeriodTarget({
 /** The URL is authoritative; no effect copies an old period into a new scope's query. */
 export function useBillingPeriodParams({
     interval, ready: scopeReady, scopeId, fallback, minimumRangeStart, minimumFallback,
-    legacyParams = false, scopeChange, holdDefault = false,
+    legacyParams = false, scopeChange, holdDefault = false, presetParam, resetPreset,
 }: BillingPeriodParamsPolicy) {
     const { searchParams, updateParams } = usePageNavigation()
     const today = useBusinessDate()
@@ -97,29 +99,36 @@ export function useBillingPeriodParams({
     const targetFrom = target?.from
     const targetTo = target?.to
 
-    const setPeriod = useCallback((next: BillingRange) => {
+    const resetChoice = scopeChanged && scopeChange === 'reset' && !!presetParam
+        && searchParams.get(presetParam) !== (resetPreset ?? null)
+
+    const setPeriod = useCallback((next: BillingRange, preset?: string) => {
         if (!ready || !invoiceRangeFromParams(next.from, next.to, minimumRangeStart)) return
         updateParams(params => {
             params.set('period_start', next.from)
             params.set('period_end', next.to)
+            if (presetParam) {
+                if (preset) params.set(presetParam, preset)
+                else params.delete(presetParam)
+            }
             if (legacyParams) {
                 params.delete('from')
                 params.delete('to')
             }
         })
-    }, [ready, minimumRangeStart, legacyParams, updateParams])
+    }, [ready, minimumRangeStart, legacyParams, presetParam, updateParams])
 
     useEffect(() => {
         if (!ready || (resolvedContext === context && !rejected)) return
         // Navigation can commit after a scope render. Keep returning the reset
         // period until its URL arrives, so queries never see the old URL range
         // paired with the new community between those two updates.
-        if (targetFrom && targetTo && (requested?.from !== targetFrom || requested?.to !== targetTo)) {
-            setPeriod({ from: targetFrom, to: targetTo })
+        if (targetFrom && targetTo && (resetChoice || requested?.from !== targetFrom || requested?.to !== targetTo)) {
+            setPeriod({ from: targetFrom, to: targetTo }, resetPreset)
             return
         }
         setResolvedContext(context)
-    }, [ready, resolvedContext, context, rejected, targetFrom, targetTo, setPeriod, requested?.from, requested?.to])
+    }, [ready, resolvedContext, context, rejected, targetFrom, targetTo, setPeriod, requested?.from, requested?.to, resetChoice, resetPreset])
 
-    return { period, setPeriod, isReady: ready }
+    return { period, setPeriod, isReady: ready && !resetChoice }
 }

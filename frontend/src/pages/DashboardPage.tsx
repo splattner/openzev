@@ -37,6 +37,8 @@ export function DashboardPage() {
         fallback: tab === 'analysis' ? today => lastCompleteDays(today, 28)
             : tab === 'savings' ? 'previous-complete' : 'current',
         scopeChange: 'reset',
+        presetParam: 'analysis_period',
+        resetPreset: tab === 'analysis' ? '28' : undefined,
     })
     const periodProps: DashboardBodyProps = { interval, period, onPeriodChange: setPeriod, periodReady, tab, savingsScope }
 

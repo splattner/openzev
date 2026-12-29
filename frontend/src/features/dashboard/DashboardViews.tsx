@@ -4,10 +4,11 @@ import { AppTabs } from '../../components/AppTabs'
 import { ChoiceFilter } from '../../components/ChoiceFilter'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { PeriodSelector } from '../../components/PeriodSelector'
-import { daysInPeriod, shiftIsoDate } from '../../lib/dates'
+import type { BillingRange } from '../../lib/billingPeriod'
 import { useBusinessDate } from '../../lib/useBusinessDate'
 import { usePageNavigation } from '../../lib/usePageNavigation'
-import { lastCompleteDays, type ComparisonMode } from '../analysis/consumption'
+import { MAX_DAYS, type ComparisonMode } from '../analysis/consumption'
+import { analysisPeriod, analysisShortcuts } from '../analysis/periods'
 import { savingsPeriods, type DashboardBodyProps } from './dashboardShared'
 
 const AnalysisPanel = lazy(async () => ({ default: (await import('../analysis/AnalysisPanel')).AnalysisPanel }))
@@ -27,21 +28,21 @@ export function DashboardViews({ tab = 'balance', savingsScope, interval, period
     const { t } = useTranslation()
     const today = useBusinessDate()
     const { searchParams, updateParams } = usePageNavigation()
-    const days = periodReady ? daysInPeriod(period.from, period.to) : 28
+    const { days, calendar, active, compare, offerWeeks, step, stepPreset } = analysisPeriod(period, today, interval, analysis ? searchParams : undefined)
     const weeks = Math.ceil(days / 7)
-    const requested = searchParams.get('compare')
-    const compare: ComparisonMode = requested === 'year' ? 'year'
-        : days % 7 && requested !== 'previous' ? 'weeks' : 'previous'
     const overview = t(participantId !== undefined ? 'pages.analysis.balance' : 'nav.overview')
-    const labels = { previous: t('savings.previous'), year: t('common.periodSelector.lastYear'), twelve: t('pages.analysis.trend') }
-    const shortcuts = analysis ? [7, 28, 91].map(days => ({
-        id: String(days), label: t('pages.analysis.lastDays', { days }), range: lastCompleteDays(today, days),
-    })) : savings && interval ? Object.entries(savingsPeriods(today, interval))
-        .map(([id, range]) => ({ id, label: labels[id as keyof typeof labels], range })) : undefined
-    const stepRange = (direction: -1 | 1) => {
-        const delta = direction * days
-        return { from: shiftIsoDate(period.from, delta), to: shiftIsoDate(period.to, delta) }
+    const labels: Record<string, string> = {
+        previous: t('savings.previous'), year: t('common.periodSelector.lastYear'), twelve: t('pages.analysis.trend'),
+        month: t('common.periodSelector.lastMonth'), quarter: t('common.periodSelector.lastQuarter'), billing: t('savings.previous'),
     }
+    function selectShortcut(range: BillingRange, id: string) {
+        onPeriodChange(range, ['28', '91', 'billing'].includes(id) ? id : undefined)
+    }
+    const stepPeriod = (range: BillingRange) => onPeriodChange(range, stepPreset(range))
+    const shortcuts = analysis && interval ? analysisShortcuts(today, interval).map(({ id, range }) => ({
+        id, range, label: labels[id] ?? t('pages.analysis.lastDays', { days: Number(id) }),
+    })) : savings && interval ? Object.entries(savingsPeriods(today, interval))
+        .map(([id, range]) => ({ id, label: labels[id], range })) : undefined
 
     return (
         <AppTabs
@@ -63,18 +64,20 @@ export function DashboardViews({ tab = 'balance', savingsScope, interval, period
                 {interval && (
                     <PeriodSelector
                         interval={interval} from={period.from} to={period.to} onChange={onPeriodChange}
-                        shortcuts={shortcuts} stepRange={stepRange}
+                        shortcuts={shortcuts} activeShortcut={analysis ? active : undefined}
+                        onShortcut={analysis ? selectShortcut : undefined} stepRange={step}
+                        onStep={analysis && days <= MAX_DAYS ? stepPeriod : undefined}
                     />
                 )}
                 {!savings && <div className="filter-bar-fields">
                     {participantFilter}
-                    {analysis ? (
+                    {analysis ? periodReady && (
                         <div className="dashboard-filter">
                             <ChoiceFilter<ComparisonMode> showLabel
                                 label={t('pages.analysis.compare')} value={compare}
                                 options={[
-                                    { value: 'previous', label: t('pages.analysis.previousDays', { count: days }) },
-                                    ...(days % 7 ? [{ value: 'weeks' as const, label: t('pages.analysis.weeks', { count: weeks }) }] : []),
+                                    { value: 'previous', label: calendar ? t('pages.analysis.previous') : t('pages.analysis.previousDays', { count: days }) },
+                                    ...(offerWeeks ? [{ value: 'weeks' as const, label: t('pages.analysis.weeks', { count: weeks }) }] : []),
                                     { value: 'year', label: t('pages.analysis.weeks', { count: 52 }) },
                                 ]}
                                 onChange={value => updateParams(params => params.set('compare', value))}
@@ -86,7 +89,8 @@ export function DashboardViews({ tab = 'balance', savingsScope, interval, period
             <AppTabs.Panel value="balance">{children}</AppTabs.Panel>
             <AppTabs.Panel value="analysis">
                 <Suspense fallback={<PageSkeleton variant="card" />}>
-                    {periodReady && <AnalysisPanel period={period} compare={compare} participantId={participantId} onPeriodChange={onPeriodChange} />}
+                    {periodReady && <AnalysisPanel period={period} compare={compare} calendar={calendar} participantId={participantId}
+                        onPrevious={() => stepPeriod(step(-1))} onReset={range => onPeriodChange(range, '28')} />}
                 </Suspense>
             </AppTabs.Panel>
             {savingsScope && (

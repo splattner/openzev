@@ -27,6 +27,12 @@ partecipante o RCP, a seconda del raggruppamento scelto.
 | `feed_in_kwh` | Solo `out`: immessa in rete |
 | `source` | `metering` |
 
+Per i consumi orari per partecipante o RCP, il formato JSON include anche
+`hourly_load_coverage`. Per la potenza media oraria usi solo le righe con
+`complete`. `partial` indica intervalli incompleti o sovrapposti e `daily`
+un giorno del calendario svizzero con totali giornalieri. Se manca un
+contatore, la potenza può comunque risultare sottostimata.
+
 Giorni, settimane, mesi e anni seguono il calendario svizzero. I giorni del cambio dell’ora durano
 quindi 23 o 25 ore. Per i contatori delle parti comuni con ripartizione per peso, openZEV
 suddivide i consumi fra i partecipanti in base ai rispettivi pesi, come in fattura.

@@ -28,6 +28,12 @@ ZEV.
 | `feed_in_kwh` | nur `out`: ins Netz eingespeist |
 | `source` | `metering` |
 
+Bei stündlichem Verbrauch pro Teilnehmer oder ZEV enthält JSON zusätzlich
+`hourly_load_coverage`. Verwenden Sie für die mittlere Stundenleistung nur
+Zeilen mit `complete`. `partial` kennzeichnet lückenhafte oder überlappende
+Intervalle, `daily` einen Schweizer Kalendertag mit Tagessummen. Fehlt ein
+Zähler ganz, kann die Leistung trotzdem zu tief erscheinen.
+
 Tage, Wochen, Monate und Jahre folgen dem Schweizer Kalender; die Tage der Zeitumstellung haben
 daher 23 oder 25 Stunden. Ein von der ganzen Gemeinschaft geteilter Zähler (Allgemeinstrom, nach
 Gewicht zugeteilt) wird genau wie auf den Rechnungen nach Gewicht auf die Teilnehmer aufgeteilt.

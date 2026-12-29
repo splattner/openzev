@@ -31,7 +31,7 @@ export type DashboardBucket = 'hour' | 'day' | 'month'
 export type DashboardBodyProps = {
     interval: BillingInterval | undefined
     period: BillingRange
-    onPeriodChange: (range: BillingRange) => void
+    onPeriodChange: (range: BillingRange, preset?: string) => void
     periodReady: boolean
     tab?: 'balance' | 'analysis' | 'savings'
     savingsScope?: SavingsScope

@@ -67,18 +67,34 @@ The client consumes the following subset in `frontend/src/types/api.ts`.
 |---|---|
 | `AnalysisScope` | `'zev' \| 'participant'` |
 | `AnalysisSeries` | `meta` with string `zev`, `from`, `to`, `scope` and `group_by` of type `AnalysisScope`, `granularity: 'hour' \| 'day'`, plus `results: AnalysisRow[]` |
-| `AnalysisRow` | Offset-bearing `bucket_start: string`, `participant_id: string \| null`, numeric `total_kwh`, plus numeric `local_kwh` and `grid_kwh` for `direction: 'in'` or numeric `feed_in_kwh` for `direction: 'out'` |
+| `AnalysisRow` | Offset-bearing `bucket_start: string`, `participant_id: string \| null`, numeric `total_kwh`, plus numeric `local_kwh` and `grid_kwh` and optional `hourly_load_coverage` (complete, partial or daily) for `direction: 'in'` or numeric `feed_in_kwh` for `direction: 'out'` |
 
 - `useBillingPeriodParams` honours inclusive `period_start` and `period_end`.
   Balance defaults to the current billing period, Analysis to the last 28 Swiss
   days ending yesterday. Use the [same Swiss date](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts)
-  for the shortcuts and closed-month cutoff.
-  Changing community or interval resets to the active
-  default. On both tabs `PeriodSelector` steps aligned periods by billing interval
-  and other ranges by their length. Analysis offers labelled 7, 28 and 91-day shortcuts
-  and a single-day selection. Over 100 days offer the 28-day shortcut and trend
-  without hourly requests.
-- Compare equal day counts. **Previous N days** (`compare=previous`) ends the
+  for shortcuts and the closed-month cutoff. Changing community or interval resets to the active
+  default. Analysis offers 7, 28 and 91-day shortcuts ending yesterday, a
+  single-day selection, **Last month**, **Last quarter** and, only with monthly
+  or quarterly billing, **Previous billing period**. Calculate the closed
+  periods from the Swiss date. Over 100 days offer the 28-day shortcut and
+  trend without hourly requests.
+- Explicit dates survive reloads and tab changes. A manually selected complete
+  month or quarter uses calendar navigation. The implicit 28 days and fixed-length
+  shortcuts stay rolling even on identical dates. `analysis_period` distinguishes
+  `billing` from the equivalent calendar shortcut and the day count of a rolling
+  28/91-day shortcut or fixed-length step onto a month or quarter. Ignore
+  mismatched markers. A manual selection clears the marker. Reset the dates
+  and rolling marker together on
+  community or billing interval changes, even if the dates did not change.
+- Arrows and the empty-state action use the same step. Move by whole calendar
+  units even in an open month or quarter, or by the day count for rolling and
+  custom ranges. Longer aligned billing ranges keep billing navigation.
+- For completed calendar and billing ranges **Previous period**
+  (`compare=previous`, default) requests the full immediately preceding
+  calendar unit. For example 1–30 November compares with 1–31 October.
+  The two week-offset choices still allow explicit hourly matching. Retain
+  explicit `compare` selections when applicable.
+- Hourly comparisons use equal day counts. **Previous N days** (`compare=previous`) ends the
   day before the selected start and is the default for whole weeks. For other
   lengths default to **N weeks earlier** (`weeks`), rounding the shift up to
   whole weeks. Mark differing weekdays when choosing the preceding days.
@@ -100,10 +116,25 @@ The client consumes the following subset in `frontend/src/types/api.ts`.
 ## 4. Measurements and comparisons
 
 Count a recorded hour once per instant, adding energy across eligible IDs.
+Sum shares and adjacent totals in integer Wh at dataset precision before
+converting to kWh for display and computing daily means.
 A zero is recorded. An absent row is missing. Neither a row nor a matching
 pair proves all intervals or meters reported. Enumerate every real hour
 between Swiss midnights, including missing hours. Calendar denominators
 include dates outside membership and 23- and 25-hour clock-change days.
+
+For **Previous period** on completed months and quarters, `PeriodSummary`
+sums all recorded consumption, ZEV and grid kWh separately per range.
+Show the signed difference of grid totals (selected minus earlier) and each
+total divided by the number of distinct Swiss dates with a consumption row.
+Include partial dates and measured zeros. Show days and hours with readings
+against each range's own calendar. Offer management roles a Data quality link
+for each range with missing hours. An empty earlier range shows the empty
+comparison notice alongside coverage and management links. Flag incomplete
+coverage when displaying totals. With fewer than 24 recorded hours on either side, show
+coverage without a verdict or figures. Keep the selected Average heatmap
+and date drill-down. Omit Change, paired profiles, contributions and mix
+effects. The following matching rules apply only to hourly comparisons.
 
 | Term in the view | Definition |
 |---|---|
@@ -121,6 +152,19 @@ inspect dates. Keep the Change map. If fewer hours match than the shorter
 calendar length, offer management roles Data quality for the selected dates.
 
 ## 5. Views and evidence
+
+- **Hourly load duration** uses only the selected, scoped consumption hours.
+  Require `hourly_load_coverage=complete` on every visible share of an hour.
+  A `daily` share excludes that Swiss date across the selected IDs. If either
+  period includes daily totals, explain that energy views retain them in the
+  starting hour. Explain when no hours qualify. Sort by descending kWh
+  divided by one hour, preserving chronological order for ties. Each rank
+  counts one real hour. Retain measured zeros and both autumn occurrences,
+  omit absent and production-only hours, and show ranked versus possible
+  hours. Each step spans one hour from rank − 1 to rank. Show the
+  highest hourly mean and a keyboard-accessible tooltip. A lazy numeric table
+  lists rank, Swiss date and time, the second occurrence marker (2), and kW.
+  These interval averages cannot establish a billable demand peak.
 
 - Personal views lead with the selected period’s stacked ZEV/grid hourly
   means and highest mean grid use with its recorded and possible hour counts.
@@ -163,13 +207,18 @@ wrong community or grouping, or reduced community grant on any active hourly que
 ## 7. Verification
 
 - `backend/analytics/test_series.py` covers explicit zeros, sparse reporting,
-  both autumn occurrences in one series and 23/25-hour CSV days.
+  mixed resolutions, daily totals, overlapping readings, both autumn occurrences and 23/25-hour CSV days.
 - `frontend/tests/analysis-consumption.test.ts` has 11 cases covering ranges,
   hour pairing, multiple participations, clock changes, sample counts, zeros,
   weighted shares, export medians, grid contributions and monthly totals.
-- `frontend/tests/analysis-page.test.ts` has 16 cases covering sparse comparisons, capped ranges, mixed accounts,
+- `frontend/tests/analysis-periods.test.ts` has 14 cases covering completed and coincident
+  rolling periods, leap and year boundaries, independent totals, daily
+  denominators, DST, missing rows and load ranks.
+- `frontend/tests/analysis-page.test.ts` has 21 cases covering sparse comparisons, capped ranges, mixed accounts,
   scope changes, disabled access, hourly limits, keyboard access across transposition, tables,
-  drill-down, errors, retries, expired grants and personal data isolation.
-  Dashboard, route, navigation and invalidation tests cover integration.
+  drill-down, independent totals, the ranked table, errors, retries, expired grants and personal data isolation.
+- `frontend/tests/dashboard-behavior.test.ts` covers March 1 community resets
+  and empty current month and quarter navigation through both actions.
 - `frontend/screenshots/analysis-filters.spec.ts` checks the three November
-  comparison choices in all four languages from 320 to 1440 pixels.
+  comparison choices in all four languages from 320 to 1440 pixels and
+  coincident February presets, keyboard tooltips and the load-duration table at 400 pixels.
