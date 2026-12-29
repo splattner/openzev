@@ -266,12 +266,19 @@ and `total_grid_kwh` rather than recomputed, so the page and the paper cannot
 disagree. It is `null` when the invoice has no consumption, which is the same
 condition that suppresses the insights page and the QR (§6).
 
-`is_paid` reflects whether the current `status` is `paid`. Payment status
-can change after the invoice was printed.
-`due_date` (ISO date or `null`) is on the paper already; the page uses it, with
-`status` and `is_paid`, to show **Payment due**, **Overdue** or **Paid**
-(`paymentState` in `features/invoices/invoiceStatus.ts`) and **Cancelled** for a
-cancelled invoice, never the workflow status (audience-specific labels).
+`is_paid` reflects whether the current `status` is `paid`. The issued `amount_due_chf`
+already includes applied credits and rounding. The public response remains identical
+after a partial payment. Payment records, amounts received and live balances stay private.
+
+Use `paymentState` with the Swiss civil date and `due_date` for **Payment due** and
+**Overdue**. Label the issued `amount_due_chf` as **Invoice amount before payments**
+or **After credit, before payments** when `credit_applied_chf` is positive.
+**Paid** shows the issued amount after credit.
+**Cancelled** shows zero even if the frozen amount due is positive. A zero amount
+due says **No payment required**. A negative amount is a payout to the participant,
+shown as a positive magnitude and marked as paid out once settled. Keep the original
+positive invoice total as secondary information when it differs from the headline.
+All labels use the invoice language.
 
 The invoice JSON omits participant contact and bank details, other invoices,
 other participants and ZEV-wide totals. The PDF and charts are separate
@@ -673,7 +680,7 @@ redact the secret at each layer. Revoke any exposed link (§5.6).
 
 ### Backend — `invoices/test_public_invoice_access.py`
 
-The module has 114 tests. In addition to the selection below,
+The module has 115 tests. In addition to the selection below,
 `test_private_reads_reject_url_secrets_even_with_a_valid_header` checks all
 three GETs. `test_reprints_share_access_until_revoked_including_cached_charts_and_delivered_pdf`
 checks old and new QR credentials through reissue.
@@ -696,6 +703,7 @@ checks old and new QR credentials through reissue.
 | Test | Asserts |
 |---|---|
 | `PublicInvoicePayloadTests.test_carries_no_other_invoice` | Another invoice for the same participant cannot supply its number or PDF |
+| `PublicInvoicePayloadTests.test_partial_payment_does_not_change_the_public_invoice` | The manager sees the updated balance after a partial payment. The entire public response stays the same, including the rounded amount after credit |
 | `PublicInvoicePayloadTests.test_omits_contact_detail` | The participant's email is absent |
 | `PublicInvoicePdfTests` (11 tests) | §5.2, including snapshot-only access, missing or unreadable files, safe warnings, no rendering and rejection of invalid secrets before file access |
 | `PublicInvoiceChartsTests.test_a_bad_link_gets_nothing` | Wrong chart secret returns 404 |
@@ -754,6 +762,9 @@ filenames, discarded late downloads, offline email requests and manual retry
 after a rate limit.
 Page tests use the real readers with mocked Fetch responses for PDF errors,
 retry focus, reconnect and revocation during concurrent invoice and chart requests.
+The page tests also check the amount and label for applied credit, zero amounts,
+overdue and settled invoices, cancellations and payouts, including the caption
+for amounts before payments.
 
 ### Production images
 

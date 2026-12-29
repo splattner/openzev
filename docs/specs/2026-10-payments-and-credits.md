@@ -157,8 +157,9 @@ the payments. Every function below locks the invoice row (`select_for_update`) a
 its committed state, like `_lock_and_transition`. Each returns the `before` diff dict
 (`{"status": …}`), with the booked payment under `"payment"` where there is one.
 
-**`record_payment(invoice, *, amount_chf, paid_on, note="", user=None, bank_transaction=None, cap_at_outstanding=False, notify_paid=True)`**, in order:
+**`record_payment(invoice, *, amount_chf, paid_on, note="", user=None, bank_transaction=None, cap_at_outstanding=False, notify_paid=True, expected_outstanding_chf=None, expected_updated_at=None)`**, in order:
 
+- If supplied, compare the reviewed balance and modification time under lock (§5.1). Removing another payment can restore the same balance.
 - The invoice must be `sent`: "Invoice is already fully paid." for `paid`, "Only sent invoices can
   receive payments." otherwise. An approved invoice has to be marked sent first. That keeps today's
   order (`sent → paid`) and avoids a new `approved → paid` transition.
@@ -233,9 +234,9 @@ civil date of the newest successful `AuditEvent` with `action_type = "invoice.ma
 | `vat_rate` | `DecimalField(5, 4)` | — | Copied from `source_invoice.vat_rate` |
 | `vat_chf` | `DecimalField(10, 2)` | `0` | VAT contained in `amount_chf`, see below |
 | `embedded_vat_chf` | `DecimalField(10, 2, null=True)` | — | For `inclusive` only |
-| `refunded_chf` | `DecimalField(10, 2)` | `0` | Phase 3. Booked once by `refund_credit`. |
-| `refunded_on` | `DateField(null=True, blank=True)` | — | Phase 3 |
-| `refund_note` | `CharField(500, blank=True)` | `""` | Phase 3 (not in the original table) |
+| `refunded_chf` | `DecimalField(10, 2)` | `0` | Cumulative refunds. |
+| `refunded_on` | `DateField(null=True, blank=True)` | — | Latest refund date |
+| `refund_note` | `CharField(500, blank=True)` | `""` | Latest refund note |
 | `pdf_file`, `pdf_status` | as on `Invoice` | | Same render pipeline and status semantics as `InvoicePdfStatus` |
 | `issuer`, `recipient` | `JSONField` | | Copied from `source_invoice` (frozen since approval, #761) |
 | `created_by` | `ForeignKey(User, SET_NULL, null=True)` | | |
@@ -272,19 +273,19 @@ a queryset annotation (`Credit.objects.with_balance()`, a correlated `Subquery`/
 remaining = 0). The query rounds the difference to two decimal places so
 SQLite's floating-point arithmetic cannot leave a fraction of a centime open.
 
-**`correct_invoice(invoice, *, kind, reason, amount_chf=None, user=None) -> dict`** in
+**`correct_invoice(invoice, *, kind, reason, amount_chf=None, user=None, expected_credit_count=None) -> dict`** in
 `invoices/workflow.py` returns the previous status, `credit` and `released_chf`.
 On PostgreSQL it takes the shared participant-link lock for the ZEV before locking
 the invoice row. [Contact removal](2026-12-participant-retention.md) takes the
 exclusive lock before locking the ZEV and its invoices, so the correction can
 allocate a credit number without waiting for a removal that needs its invoice.
 
-**Phase 3 rules (decision 8).** The creditable amount stays *cash only*: payments less earlier exact credits. A
-reversal creates a credit note for that cash **and** releases the invoice's active applications, so the
-participant gets back cash plus the old credit, which equals what they paid. The new note allocates VAT
+**Phase 3 rules (decision 8).** The creditable amount stays *cash only*: payments less earlier exact credits.
+A reversal credits the remaining cash subject to rounding and releases any applied credit.
+The new note allocates VAT
 only to the cash credited, using the issued invoice total as the denominator. Releasing an application
 restores the earlier note's balance. Billed totals exclude the cancelled invoice's entire VAT.
-If the cash is 0 but active applications exist, the reversal cancels the invoice and
+If all settlement came from applied credit, or the cash remainder rounds to zero, the reversal cancels the invoice and
 releases the applications **without** a credit note: `correct_invoice` returns `credit: None` and
 `released_chf`, and the endpoint answers `201 {"invoice": …, "credit": null}`. With neither cash nor
 applications the "already been credited" refusal stays. An adjustment is capped by cash, so an invoice
@@ -294,13 +295,17 @@ with no payments: cancel instead" stays.
 
 1. Guards. The invoice is `paid`, or `sent` with `paid_chf > 0`. A `sent` invoice with no payments
    is simply cancelled. `total_chf > 0`. `reason` is not blank.
-2. `kind = reversal`: the credit amount is `paid_chf`, i.e. what was received, not `total_chf`. The
-   status moves to `cancelled`. This is the only way out of `paid`, and the only cancellation of an
-   invoice with payments.
-3. `kind = adjustment`: `amount_chf` is required, and `0 < amount_chf ≤ paid_chf - Σ existing credits
-   on the invoice`. The invoice keeps its status and amounts.
-4. Allocates the credit number, creates the `Credit`, and queues the PDF render on commit.
-5. Records the audit event `invoice.correct` (§5.3).
+2. For `kind = reversal`, subtract earlier exact credits from cash received, then apply
+   the ZEV rounding rule. Issue no note when no positive credit remains after rounding.
+   The status moves to `cancelled`. This is the only cancellation of an invoice with payments.
+3. For an adjustment, count all notes for this invoice in a separate query after locking it.
+   Compare with the count the manager reviewed (§5.2). This also stops a retry after a lost response.
+   Require `0 < amount_chf ≤ paid_chf − Σ (amount_chf − rounding_chf)` across earlier notes.
+   Each note rounds independently. Five entries of CHF 20.03 exhaust CHF 100.15 of receipts
+   even when the rounded notes total CHF 100.25. The invoice keeps its status and amounts.
+4. For a positive rounded credit, allocate a number, issue the note and queue its PDF on commit.
+5. Commit the correction and `invoice.correct` (§5.3) together. A rollback also discards
+   the PDF callback and restores the number and any released applications.
 
 Once a reversal has cancelled the invoice, the period can be regenerated as usual. The cancelled
 original is kept (§4.5).
@@ -381,11 +386,10 @@ reversal in `correct_invoice` set `released_at` on the invoice's active applicat
 locked transaction. Regeneration deletes drafts, and the cascade removes their
 applications.
 
-**Refund:** `refund_credit(credit, *, refunded_on, note="", user=None)` locks the credit, refuses
-"Nothing remains to refund." when remaining ≤ 0 and a `refunded_on` after the Swiss civil date, then books
-the whole remainder (`refunded_chf += remaining`, `refunded_on`, `refund_note`). Credit held by a draft
-counts as applied, so it is not refundable until that draft is deleted or cancelled. Audit event
-`credit.refund`.
+**Refund.** `refund_credit` locks the note before reading active applications. A draft
+can hold credit, then release it after a refund and restore the same remainder.
+Check both the remainder and cumulative refunds (§5.2). Book the whole remainder
+and the `credit.refund` audit together. Only the latest date and note are stored on the credit.
 
 **Payments:** `record_payment`, `mark_invoice_paid`, `delete_payment` and `outstanding_chf` use
 `amount_due`. With an amount due of 0 on an invoice with a positive total, `mark_invoice_paid` books no
@@ -398,7 +402,7 @@ it as paid instead."); payouts keep their message.
 |---|---|
 | QR bill amount (`pdf._build_qr_svg`) | `amount_due_chf`. No slip when it is 0 (as today for ≤ 0). |
 | Invoice PDF totals block and summary box | `total_chf`, then one "Credit note CN-… applied" line per application and "Amount due" (`credit_application_rows`, translated in de/fr/it/en); the summary box shows the amount due |
-| Public invoice page | Adds `credit_applied_chf` and `amount_due_chf` |
+| Public invoice page | Shows the issued amount after credits and rounding, before any payments. See [participant access §5.1](2026-09-participant-invoice-access.md#51-tier-1--read-one-invoice) |
 | Email variables (`email_context`, `Zev` email template help text) | `{total_chf}` unchanged, new `{amount_due_chf}`. The default template switches to `{amount_due_chf}`. |
 | `outstanding_chf`, `record_payment` limit | `amount_due_chf` |
 | Period overview, batch toolbar, `InvoicePeriodRowsTable` | Shows `amount_due_chf` when it differs from `total_chf` |
@@ -409,7 +413,10 @@ it as paid instead."); payouts keep their message.
 
 ## 5. API contracts
 
-All paths are under `/api/v1/invoices/`.
+All paths are under `/api/v1/invoices/`. On PostgreSQL, payment confirmations,
+corrections and refunds take a ZEV key-share lock before locking the invoice
+or credit. This keeps restore and purge from replacing the parent while the
+booking and audit commit. If the target disappeared first, the API returns `404`.
 
 ### 5.1 Payments (phase 1)
 
@@ -417,28 +424,32 @@ All paths are under `/api/v1/invoices/`.
 |---|---|---|---|
 | `invoices/{id}/payments/` | GET | `IsAuthenticated, HasZevAccess` (viewer and up) | Payments of the invoice |
 | `invoices/{id}/payments/` | POST | `IsAuthenticated, HasZevAccess`, manager | Body `{amount_chf, paid_on?, note?}` → `201` with the updated `Invoice` (detail shape). Guard failures → `400 {"error": …}`. |
+| `invoices/{id}/confirm-payment/` | POST | as POST above | Same payment with required positive `expected_outstanding_chf` (Decimal(10,2)) and `expected_updated_at` (invoice timestamp including microseconds). Either mismatch gives an audited `409 invoice_balance_changed`. |
 | `invoices/{id}/payments/{payment_id}/` | DELETE | as POST | → `200` with the updated `Invoice`. `400` when the guard refuses. |
 | `invoices/{id}/mark-paid/` | POST | unchanged | Optional body `{paid_on}`. Records the outstanding amount. Response unchanged. |
 | `invoices/{id}/cancel/` | POST | unchanged | New `400` when payments exist |
 | `invoices/{id}/` | DELETE | unchanged | New `400` when payments exist or (non-admin) the invoice was issued |
 
 **`PaymentSerializer`** — fields `id, invoice, amount_chf, paid_on, note, source, created_by_name,
-created_at` (read-only: everything except `amount_chf, paid_on, note`).
+created_at` (all read-only). The POST serializers accept the fields listed above.
 
 ### 5.2 Corrections and credits (phase 2/3)
 
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
-| `invoices/{id}/correct/` | POST | `IsAuthenticated, HasZevAccess`, manager | Body `{kind: "reversal" \| "adjustment", reason, amount_chf?}` → `201 {"invoice": Invoice, "credit": Credit}`. `400` on a guard failure. |
+| `invoices/{id}/confirm-correction/` or `invoices/{id}/correct/` | POST | `IsAuthenticated, HasZevAccess`, manager | Body `{kind, reason}` plus `{amount_chf, expected_credit_count}` for adjustments → `201 {invoice, credit}` (nullable credit). Require a nonnegative integer count. A mismatch gives `409 invoice_credits_changed`. An adjustment rounded to zero gives `400 credit_rounds_to_zero`. |
 | `credits/` | GET | `IsAuthenticated` (scoped queryset) | Filters `zev_id`, `participant_id`, `source_invoice_id`, `status` (`open`, `used`, `refunded`; anything else `400`) |
 | `credits/{id}/` | GET | as list | |
 | `credits/{id}/pdf/` | GET | as list | Like `invoices/{id}/pdf/`, `404` before the render |
 | `credits/{id}/generate-pdf/` | POST | manager | Queue a render. `202 {pdf_status: "pending"}`, `400` for a disabled ZEV (non-admin), `503` if it could not be queued. The UI offers it while there is no document and none is pending |
-| `credits/{id}/refund/` | POST | manager (`IsAuthenticated, HasZevAccess`, write-scoped: viewer and participant get 404) | Phase 3. Body `{refunded_on, note?}` → `200 Credit`. `400` when nothing remains, for a future date, or a disabled ZEV (non-admin); denials are audited. |
+| `credits/{id}/confirm-refund/` or `credits/{id}/refund/` | POST | manager (`IsAuthenticated, HasZevAccess`, write-scoped: viewer and participant get 403 or 404) | Body `{expected_remaining_chf, expected_refunded_chf, refunded_on, note?}` → `200 Credit`. Require two Decimal(10,2) fields matching the locked positive remainder and nonnegative cumulative refund. A mismatch gives `409 credit_balance_changed`. Invalid body, future date or disabled ZEV (non-admin) gives `400`. Workflow denials are audited. |
+
+The browser uses only the `confirm-*` routes. Older servers lack these routes.
+Missing confirmation fields give `400` on either route for adjustments and refunds.
 
 **`CreditSerializer`** — fields `id, credit_number, zev, participant, participant_name, kind,
 source_invoice, source_invoice_number, reason, amount_chf, vat_mode, vat_rate, vat_chf,
-embedded_vat_chf, remaining_chf, refunded_chf, refunded_on, refund_note, status, applications,
+embedded_vat_chf, rounding_chf, remaining_chf, refunded_chf, refunded_on, refund_note, status, applications,
 pdf_url, pdf_status, created_by_name, created_at, allowed_actions` (`generate_pdf`, `refund`; [invoice spec §6.3](2026-03-invoice-lifecycle-and-communication.md#63-allowed-actions-per-invoice)). All read-only. `applications` is a nested list
 `[{id, invoice, invoice_number, amount_chf, released_at}]`.
 
@@ -449,7 +460,7 @@ pdf_url, pdf_status, created_by_name, created_at, allowed_actions` (`generate_pd
 | `invoice.payment_record` | `invoices.Invoice` | `{"status": before/after}`, metadata `{amount_chf, paid_on, payment_id}` |
 | `invoice.payment_delete` | `invoices.Invoice` | same. Also written when a bank file [reverses the payment](2026-12-bank-reconciliation-camt054.md#7-matching) |
 | `invoice.mark_paid` | unchanged | metadata adds `{amount_chf, payment_id}` |
-| `invoice.correct` | `invoices.Invoice` | `{"status": …}`, metadata `{kind, credit_id, credit_number, amount_chf, reason}` |
+| `invoice.correct` | `invoices.Invoice` | `{"status": …}`, metadata `{kind, credit_id, credit_number, amount_chf, released_chf, reason}` |
 | `credit.refund` | `invoices.Credit` | metadata `{amount_chf, refunded_on}` |
 
 Denied attempts are recorded with `AuditEventStatus.DENIED`, the same way
@@ -530,7 +541,11 @@ SPEC-2026-04. All text goes through i18n (de, fr, it, en).
   `FormModalFooter`. Mounted by the detail Payments card and by `InvoicesPage` for the row menu,
   which passes the optional `invoiceNumber` for a line naming the invoice.
   Without a valid outstanding amount the dialog blocks submission and asks the
-  operator to reload. An unknown balance never implies payment.
+  operator to reload. An unknown balance never implies payment. Keep the balance
+  and modification time seen on opening for retries. Payment, bank assignment and
+  adjustment inputs accept a point or comma and compare integer cents. Distinguish
+  invalid formats, fractional cents and nonpositive amounts. A trailing separator
+  blocks submission but shows an error only after focus leaves the input.
 - **Partly paid** (`invoiceStatus.ts` `isPartlyPaid`): a `sent` invoice with a valid, nonzero `paid_chf`.
   `InvoiceStatusBadge` takes an optional `paidChf` and then reads "Partly paid" (detail page, admin
   invoice list, My documents). In the period table's progress
@@ -561,10 +576,17 @@ export interface Payment {
 
 ### 7.2 Phase 2
 
-- **`frontend/src/features/invoices/CorrectInvoiceModal.tsx`** (new): choose full reversal or
-  partial credit, reason (required), amount (partial only, capped). It explains what happens: the
-  invoice is cancelled, a credit note over CHF x is issued, and the period can be regenerated. The
-  action appears on `paid` invoices and on `sent` invoices with payments.
+- **`CorrectInvoiceModal.tsx`** chooses a reversal or an adjustment and requires a reason.
+  `InvoiceCorrectionButton` follows `allowed_actions` (`correct`, `adjust`). For an adjustment,
+  cap the input at cash received less previous exact credits, computed in cents (§4.4).
+  Keep the note count seen on opening across retries. If it changes on refresh, block
+  submission and ask the manager to review the notes. Name the selected action on the submit
+  button. A reversal quotes the amount before any rounding and can issue no note.
+- Credit submissions disable edits and never queue offline. On uncertain outcomes, warn the
+  manager to check existing bookings even when a refresh removes the dialog. Keep inputs
+  while the dialog remains available. Only a conflict matching the confirmation closes it.
+  Refresh the invoice, billing views, participants and inbox after success, conflict or an
+  unconfirmed response. Adjustments need a fresh read because `updated_at` can stay unchanged.
 - **`InvoiceDetailPage.tsx`**: a "Credit notes" card (`InvoiceCreditsCard`: number, date, kind, amount,
   reason, PDF) that also carries the "Correct invoice" action. The original lists its own credit notes;
   the cancelled original and its replacement link to each other (`replaced_by` / `replaces`, phase 3). Removing a payment is hidden once
@@ -574,16 +596,17 @@ export interface Payment {
 
 ### 7.3 Phase 3
 
-- Invoice totals in `InvoicePresentation.tsx`, `InvoicePeriodRowsTable.tsx`, `DocumentsList.tsx`,
-  `PublicInvoicePage.tsx` and `DocumentsList.tsx` (My documents) show "Amount due" when it differs from
-  the total.
+- Invoice totals in `InvoicePresentation.tsx`, `InvoicePeriodRowsTable.tsx` and `DocumentsList.tsx`
+  show "Amount due" when it differs from the total. Public links label the issued amount (§4.7).
 - **`InvoiceDetailPage.tsx`**: the accent "Total" tile carries "Amount due after credit: CHF x" as its
   hint, and a "Credit applied" card (`InvoiceAppliedCreditsCard`, below the figures, above the payments)
   sets out the invoice as the PDF prints it: a two-column table (item, amount in CHF) with the invoice
   total, one negative row per unreleased application ("Credit note CN-…", with "from invoice" and a link
-  to the credit's source invoice) and an "Amount due" footer row. It renders only when
-  `hasCreditApplied` holds (credit applied, amount due differs from the total, not cancelled).
-- Refund action on an open credit, for managers.
+  to the credit's source invoice), any nonzero signed `due_rounding_chf` and an "Amount due" footer.
+  Show the card on a non-cancelled invoice with positive `credit_applied_chf`, even if rounding
+  brings the amount due back to the total.
+- `RefundCreditModal` shows the remaining amount and, for repeat refunds, the cumulative
+  amount and latest refund date. Submit the values seen on opening (§5.2).
 - `Invoice` gains `credit_applied_chf`, `amount_due_chf`, `credit_applications`. Each application carries
   `credit_source_invoice` and `credit_source_invoice_number` (null for a credit without a source invoice).
 - A corrected invoice no longer drops out of sight once the period is regenerated: the invoice gains
@@ -607,7 +630,7 @@ export interface Payment {
 
 Phase 3 lists the intended tests; their names and counts are filled in when they land.
 
-### Phase 1 — `invoices/test_payments.py` (31 tests)
+### Phase 1 — `invoices/test_payments.py` (33 tests)
 
 **`PaymentWorkflowTests`** (10): `test_record_partial_payment_keeps_invoice_sent`,
 `test_payments_covering_total_mark_invoice_paid`, `test_payment_above_outstanding_is_refused`,
@@ -618,13 +641,15 @@ Phase 3 lists the intended tests; their names and counts are filled in when they
 `test_mark_paid_zero_total_has_no_payment`, `test_delete_payment_reverts_paid_to_sent`,
 `test_approve_stamps_approved_at`.
 
-**`PaymentApiTests`** (12): `test_record_payment_returns_updated_invoice` (`201`, `paid_chf`,
+**`PaymentApiTests`** (14): `test_confirm_payment_requires_review_after_a_lost_response`,
+`test_failed_confirmation_audit_rolls_back_payment_and_revision`,
+`test_record_payment_returns_updated_invoice` (`201`, `paid_chf`,
 `outstanding_chf`, nested payments), `test_record_payment_above_outstanding_returns_400`,
 `test_mark_paid_accepts_a_date` (and audit metadata), `test_list_shows_paid_and_outstanding`
 (annotation), `test_remove_payment` (status back to `sent`, audit), `test_remove_unknown_payment_returns_404`,
 `test_payment_audit_event`, `test_cancel_refuses_invoice_with_payments`,
 `test_viewer_cannot_record_payment` (reads, cannot write),
-`test_participant_sees_totals_but_not_payment_rows` (`payments` null, list `403`),
+`test_participant_reaches_neither_the_invoice_nor_its_payments` (detail `404`, list `403`),
 `test_disabled_zev_refuses_payment_for_non_admin`, `test_approve_all_stamps_approved_at`.
 
 **`RetentionTests`** (7): `test_regeneration_keeps_issued_cancelled_invoice`,
@@ -647,14 +672,15 @@ Also changed: `test_participant_invoice_visibility.py::ParticipantAnnualStatemen
 `RoundTripTests::test_an_archive_from_before_payments_settles_its_paid_invoices`, and
 `SchemaParityTests` covers `PAYMENT_FIELDS`.
 
-### Phase 1 — frontend, `frontend/tests/invoice-payments.test.ts` (12 tests)
+### Phase 1 — frontend, `frontend/tests/invoice-payments.test.ts` (14 tests)
 
-The card tests cover payment progress, action visibility, the dialog, the saved balance
-and the distinction between missing and zero amounts.
+The card tests cover payment progress, action visibility, the dialog, entry, conflicts,
+the saved balance and the distinction between missing and zero amounts.
+`api-invoice-confirmations.test.ts` covers older servers rejecting all three confirmation routes.
 `invoice-actions-hook.test.ts` covers row eligibility and write access.
 `invoices-page-writes.test.ts` covers both entry points, response ordering, navigation and session changes.
 
-### Phase 2 — `invoices/test_credits.py` (54 tests)
+### Phase 2 — `invoices/test_credits.py` (58 tests, 1 PostgreSQL-only)
 
 **`CreditWorkflowTests`** (24): `test_reversal_of_paid_invoice_cancels_it_and_credits_what_was_paid`,
 `test_credit_numbers_use_their_own_sequence`, `test_credit_note_prefix_is_configurable`,
@@ -672,11 +698,13 @@ and the distinction between missing and zero amounts.
 `test_the_credit_amount_must_be_positive_in_the_database`, plus legacy overage, shortfall and
 negative-VAT coverage.
 
-**`CreditApiTests`** (19): `test_correct_returns_the_invoice_and_the_credit` (`201`),
+**`CreditApiTests`** (21): `test_correct_returns_the_invoice_and_the_credit` (`201`),
 `test_italian_invoice_and_credit_label_the_issuer_vat_number`,
 generated pass-through-only and mixed invoice adjustments with PDF assertions,
+`test_adjustment_retry_requires_review_even_if_another_payment_restores_the_cap`,
+`test_failed_adjustment_audit_rolls_back_the_note_number_and_pdf`,
 `test_correct_validates_the_body`, `test_guard_failure_returns_400_and_audits_the_denial`,
-`test_audit_event_carries_the_credit`, `test_viewer_cannot_correct` (`404`),
+`test_audit_event_carries_the_credit`, `test_viewer_cannot_correct` (`403` or `404`),
 `test_participant_cannot_correct`, `test_disabled_zev_refuses_non_admins_but_not_admins`,
 `test_admin_delete_is_refused_once_a_credit_exists`, `test_removing_a_payment_is_refused_once_a_credit_exists`,
 `test_regeneration_after_a_reversal_keeps_the_cancelled_original`,
@@ -685,9 +713,13 @@ generated pass-through-only and mixed invoice adjustments with PDF assertions,
 `test_credit_pdf_is_404_before_the_render_and_served_after`,
 `test_generate_pdf_queues_a_render_for_managers_only`, `test_credits_are_read_only`.
 
-**`CreditPdfTests`** (7): `test_task_renders_and_stores_the_pdf`,
+**`ConcurrentAdjustmentTests`** (1, PostgreSQL only) covers
+`test_concurrent_retries_issue_one_note_and_queue_one_pdf`.
+
+**`CreditPdfTests`** (8): `test_task_renders_and_stores_the_pdf`,
 `test_rendering_again_replaces_the_stored_file`, `test_a_failed_render_is_recorded`,
 `test_the_context_names_the_invoice_the_reason_and_the_vat`,
+`test_missing_invoice_date_uses_the_swiss_creation_day_of_the_source`,
 `test_no_vat_breakdown_unless_the_invoice_was_registered`, `test_the_document_is_in_the_invoice_language`,
 `test_the_template_is_editable_and_previewable_by_admins`.
 
@@ -702,10 +734,10 @@ invoice and counted), `zev/tests.py` seed tests (the closed month now holds one 
 adjustment), the `backups` restore tests (credits are removed before their invoices), and
 `invoices/test_field_catalog.py` (the `credit_note` template).
 
-### Phase 2 — frontend, `frontend/tests/invoice-credits.test.ts` (7 tests)
+### Phase 2 — frontend, `frontend/tests/invoice-credits.test.ts` (13 cases)
 
-`creditableChf` (received less credited); `canCorrectInvoice` (paid, or sent with payments, for a
-manager; not for a viewer, an unpaid, cancelled, payout or fully credited invoice);
+`creditableChf` (received less exact credits, both rounding signs), action visibility
+from `allowed_actions`, duplicate submission, offline failure, late responses and stale retries.
 `InvoiceCreditsCard` lists the credit notes with a PDF icon named for the credit
 note and a visible **Refund credit note** button when refunding is allowed.
 The accessible name starts with the visible label and includes the credit number.
@@ -714,7 +746,7 @@ server allows it, stays hidden with nothing to show or
 do, and issues a partial credit through the dialog (reason trimmed, amount capped, `correctInvoice`
 called); `InvoicePaymentsCard` offers removing a payment only while no credit note exists.
 
-### Phase 3 — `invoices/test_credit_application.py` (51 tests, 1 PostgreSQL-only)
+### Phase 3 — `invoices/test_credit_application.py` (57 tests, 3 PostgreSQL-only)
 
 **`EngineCreditTests`** (10): `test_credit_is_applied_after_vat_and_the_lines_stay_unchanged`,
 `test_the_amount_due_floors_at_zero_and_the_remainder_carries_forward`,
@@ -726,7 +758,8 @@ called); `InvoicePaymentsCard` offers removing a payment only while no credit no
 `test_the_participant_with_a_reversed_invoice_gets_the_cash_back_on_the_replacement`, plus a
 registered reversal settled with both cash and applied credit.
 
-**`CorrectionWithAppliedCreditTests`** (6): `test_a_reversal_releases_the_applications_and_credits_the_cash_only`,
+**`CorrectionWithAppliedCreditTests`** (7): `test_failed_reversal_audit_restores_invoice_application_and_note_number`,
+`test_a_reversal_releases_the_applications_and_credits_the_cash_only`,
 `test_the_reversal_of_a_credit_only_invoice_issues_no_credit_note`,
 `test_an_adjustment_is_capped_by_the_cash_paid`,
 `test_an_invoice_settled_by_credit_alone_cannot_be_partially_credited`,
@@ -742,14 +775,17 @@ registered reversal settled with both cash and applied credit.
 `test_credit_held_by_a_draft_is_not_refundable_until_the_draft_is_gone`,
 `test_a_partly_used_credit_reads_open_until_refunded`.
 
-**`RefundAndCreditApiTests`** (8): `test_a_manager_refunds_the_remainder` (response, audit event),
-`test_nothing_remains_returns_400_and_audits_the_denial`, `test_the_body_is_validated`,
+**`RefundAndCreditApiTests`** (11): `test_a_manager_refunds_the_remainder` (response, audit event),
+`test_repeated_refund_conflicts_and_audits_the_denial`,
+`test_refund_requires_the_reviewed_remainder_even_after_a_draft_releases_credit`,
+`test_a_released_draft_cannot_make_a_lost_refund_repeatable`,
+`test_a_failed_refund_audit_rolls_back_the_booking`, `test_the_body_is_validated`,
 `test_a_viewer_cannot_refund`, `test_a_participant_cannot_refund_their_own_credit`,
 `test_a_disabled_zev_refuses_non_admins_but_not_admins`, `test_the_credit_list_filters_by_status`,
 `test_the_credit_shows_where_it_was_applied`.
 
 **`InvoiceSerializerTests`** (7): `test_list_and_detail_carry_the_amount_due`,
-`test_the_participant_sees_the_credit_applied_to_their_invoice`,
+`test_the_participant_has_no_live_view_of_the_invoice_but_sees_its_figures_in_the_inbox`,
 `test_a_released_application_stays_visible_as_released`,
 `test_the_list_query_count_does_not_grow_with_invoices`, `test_the_public_payload_carries_the_amount_due`,
 and application references with and without source invoices.
@@ -759,10 +795,11 @@ and application references with and without source invoices.
 `test_the_pdf_has_no_credit_lines_without_credit`, `test_the_credit_lines_are_translated`,
 `test_the_email_variable_is_the_amount_due`, `test_the_default_email_asks_for_the_amount_due`.
 
-**Others** (3): `DashboardRevenueTests::test_revenue_is_billed_less_partial_credits`,
+**Others** (5): `DashboardRevenueTests::test_revenue_is_billed_less_partial_credits`,
 `ParticipantDeletionTests::test_a_participant_with_credit_notes_cannot_be_deleted`,
-`ConcurrentApplicationTests::test_two_generations_do_not_use_one_credit_twice` (PostgreSQL only,
-`TransactionTestCase` and two threads; skipped on SQLite, where row locks do not exist).
+`ConcurrentApplicationTests::test_two_generations_do_not_use_one_credit_twice`,
+`test_refund_waits_for_draft_and_checks_the_committed_reservation` and
+`test_confirmations_wait_for_restore_before_locking_invoice_or_credit` (last three PostgreSQL only).
 
 Also changed: `zev/test_transfer.py` (`RoundTripTests::test_credit_applications_and_refunds_round_trip`;
 `SchemaParityTests` covers `CREDIT_APPLICATION_FIELDS`; `export_and_clear` deletes applications first),
@@ -774,12 +811,11 @@ to the open month), `invoices/test_readiness.py` (query budget 10 to 11 for the 
 
 ### Frontend
 
-`frontend/tests/invoice-credit-application.test.ts` (10 tests): amount-due helpers and rendering, the
+`frontend/tests/invoice-credit-application.test.ts` (12 cases): amount-due helpers and rendering, the
 "Credit applied" card (rows, source-invoice link, amount-due footer, hidden on a cancelled invoice), reversal availability with applications only, the dialog without a partial credit for a
 credit-only invoice, record-payment visibility by amount due, refund visibility and the refund dialog.
 `invoice-row-layout.test.ts` gains 2 (the "Replaces" line and its link, nothing when nothing was replaced) and
-`invoice-detail-replacement.test.ts` (3 tests) covers the header links both ways. `invoice-credits.test.ts` keeps its 7 (fixture gains the new fields). `npm run lint`, `lint:style`, hex check,
-`test:unit`, `build` pass.
+`invoice-detail-replacement.test.ts` (3 tests) covers the header links both ways. The card cases include both signs of due rounding and stale refund recovery.
 
 ### Acceptance criteria
 

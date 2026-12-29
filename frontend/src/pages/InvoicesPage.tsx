@@ -7,7 +7,8 @@ import { InvoiceBatchActions } from '../features/invoices/InvoiceBatchActions'
 import { downloadInvoiceLines, invoiceLinesForExport } from '../features/invoices/invoiceLinesCsv'
 import { InvoiceRowToolbar } from '../features/invoices/InvoiceRowToolbar'
 import { InvoiceDeleteModal } from '../features/invoices/InvoiceDeleteModal'
-import { RecordPaymentModal, type RecordPaymentValues } from '../features/invoices/RecordPaymentModal'
+import type { RecordPaymentRequest } from '../types/api'
+import { RecordPaymentModal } from '../features/invoices/RecordPaymentModal'
 import { InvoicesEmptyState } from '../features/invoices/InvoicesEmptyState'
 import { paymentErrorText } from '../features/invoices/paymentReference'
 import { useInvoiceActions } from '../features/invoices/useInvoiceActions'
@@ -245,7 +246,7 @@ export function InvoicesContent() {
         if (recordPaymentInvoiceId && !recordPaymentInvoice) setRecordPaymentInvoiceId(null)
     }, [recordPaymentInvoiceId, recordPaymentInvoice])
     // A late success must not close a dialog opened for another invoice.
-    const handleRecordPaymentSubmit = (values: RecordPaymentValues) => {
+    const handleRecordPaymentSubmit = (values: RecordPaymentRequest) => {
         if (!recordPaymentInvoice) return
         const submittedInvoiceId = recordPaymentInvoice.id
         recordPayment(
@@ -422,6 +423,7 @@ export function InvoicesContent() {
             <RecordPaymentModal
                 isOpen={recordPaymentInvoice !== null}
                 isPending={paymentPending}
+                updatedAt={recordPaymentInvoice?.updated_at}
                 outstandingChf={recordPaymentInvoice?.outstanding_chf}
                 invoiceNumber={recordPaymentInvoice?.invoice_number}
                 onClose={() => setRecordPaymentInvoiceId(null)}

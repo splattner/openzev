@@ -75,6 +75,11 @@ class RecordPaymentSerializer(serializers.Serializer):
     note = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
 
 
+class ConfirmPaymentSerializer(RecordPaymentSerializer):
+    expected_updated_at = serializers.DateTimeField()
+    expected_outstanding_chf = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
+
+
 class MarkPaidSerializer(serializers.Serializer):
     paid_on = serializers.DateField(required=False)
 
@@ -83,9 +88,22 @@ class CorrectInvoiceSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=CreditKind.choices)
     reason = serializers.CharField(max_length=2000)
     amount_chf = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
+    expected_credit_count = serializers.IntegerField(min_value=0, required=False)
+
+    def validate(self, attrs):
+        if attrs["kind"] == CreditKind.ADJUSTMENT:
+            missing = {
+                field: ["This field is required for a partial credit."]
+                for field in ("amount_chf", "expected_credit_count") if field not in attrs
+            }
+            if missing:
+                raise serializers.ValidationError(missing)
+        return attrs
 
 
 class RefundCreditSerializer(serializers.Serializer):
+    expected_remaining_chf = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
+    expected_refunded_chf = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
     refunded_on = serializers.DateField()
     note = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
 

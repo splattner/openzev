@@ -405,7 +405,7 @@ describe('useInvoiceActions hook', () => {
     const record = getResult()!.recordPayment
     act(() => root.render(createElement(Harness, { options: { canWrite: false } })))
     vi.mocked(recordPayment).mockClear()
-    await act(async () => { await record('invoice-sent', { amount_chf: '10.00', paid_on: '2026-05-10', note: '' }, vi.fn()) })
+    await act(async () => { await record('invoice-sent', { expected_updated_at: '2026-05-01T10:00:00Z', expected_outstanding_chf: '100.00', amount_chf: '10.00', paid_on: '2026-05-10', note: '' }, vi.fn()) })
     expect(recordPayment).not.toHaveBeenCalled()
     expect(pushToast).not.toHaveBeenCalled()
   })

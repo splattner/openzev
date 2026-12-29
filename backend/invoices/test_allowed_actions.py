@@ -232,7 +232,7 @@ class CorrectionEndpointTests(_Fixture):
     """``correct``/``adjust`` are offered exactly where ``POST correct/`` accepts them."""
 
     def correct(self, invoice, kind):
-        body = {"kind": kind, "reason": "Test"} | ({"amount_chf": "5.00"} if kind == "adjustment" else {})
+        body = {"kind": kind, "reason": "Test"} | ({"amount_chf": "5.00", "expected_credit_count": 0} if kind == "adjustment" else {})
         return self.client_for(self.manager).post(f"{INVOICES}/{invoice.pk}/correct/", body, format="json")
 
     def test_offered_and_withheld_corrections_match_the_endpoint(self):

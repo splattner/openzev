@@ -217,7 +217,7 @@ def test_adjustment_follows_source_even_after_application_and_release(owner_clie
     released = rows(workbook(owner_client, zev, **JAN).worksheets[-1])[1]
     assert released["Credit status"] == "Open" and released["Remaining CHF"] == 15
 
-    refund_credit(note, refunded_on=django_timezone.localdate())
+    refund_credit(note, expected_remaining_chf=Decimal("15.00"), expected_refunded_chf=Decimal("0"), refunded_on=django_timezone.localdate())
     _, refunded, total = rows(workbook(owner_client, zev, **JAN).worksheets[-1])
     assert refunded["Credit status"] == "Refunded" and refunded["Remaining CHF"] == 0
     assert refunded["Refunded CHF"] == 15 and total["Billed CHF"] == 85

@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
@@ -320,9 +320,9 @@ describe('payments page', () => {
     it('says what is left after booking a part', async () => {
         api.assign.mockResolvedValue(payment({ reason: 'partly_assigned', remaining: '40.00' }))
         await openAssign()
-        const amount = document.querySelector<HTMLInputElement>('input[type="number"]')!
+        const amount = document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
         await act(async () => {
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(amount, '60')
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(amount, '60,0')
             amount.dispatchEvent(new Event('input', { bubbles: true }))
         })
         await click('Book payment')
@@ -333,7 +333,7 @@ describe('payments page', () => {
 
     it('refuses a fraction of a cent instead of rounding an explicit booking', async () => {
         await openAssign()
-        const amount = document.querySelector<HTMLInputElement>('input[type="number"]')!
+        const amount = document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
         await act(async () => {
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(amount, '10.005')
             amount.dispatchEvent(new Event('input', { bubbles: true }))
@@ -343,17 +343,26 @@ describe('payments page', () => {
         expect(api.assign).not.toHaveBeenCalled()
     })
 
-    it('retries a lost response with the original balance even after refresh', async () => {
+    it('requires an explicit retry with the original balance after reconnecting', async () => {
         api.assign.mockRejectedValue(new Error('Lost response'))
         await openAssign()
         api.transactions.mockResolvedValue(page([payment({ remaining: '60.00' })]))
-        const amount = document.querySelector<HTMLInputElement>('input[type="number"]')!
+        const amount = document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
         await act(async () => {
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(amount, '40')
             amount.dispatchEvent(new Event('input', { bubbles: true }))
         })
-        await click('Book payment')
-        await waitForCondition(() => pushToast.mock.calls.length > 0, 'network failure')
+        onlineManager.setOnline(false)
+        try {
+            await click('Book payment')
+            await waitForCondition(() => pushToast.mock.calls.length > 0, 'network failure')
+            expect(pushToast).toHaveBeenCalledWith('Payment unconfirmed. Check recorded payments before retrying.', 'error')
+            expect(api.assign).toHaveBeenCalledOnce()
+        } finally {
+            await act(async () => { onlineManager.setOnline(true) })
+        }
+        await waitForCondition(() => api.transactions.mock.calls.length > 1, 'refreshed balance')
+        expect(api.assign).toHaveBeenCalledOnce()
         await click('Book payment')
         await waitForCondition(() => api.assign.mock.calls.length === 2, 'retry')
         expect(api.assign.mock.calls[1]).toEqual(['t1', { invoice: 'a', amount_chf: '40.00', expected_remaining: '100.00' }])

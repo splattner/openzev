@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.utils import timezone as django_timezone
@@ -142,11 +143,46 @@ class PaymentApiTests(TestCase):
         self.assertEqual(response.data["outstanding_chf"], "75.00")
         self.assertEqual([p["note"] for p in response.data["payments"]], ["E-Banking"])
 
+    def test_confirm_payment_requires_review_after_a_lost_response(self):
+        invoice = _sent(self.zev, self.participant, total="130.00")
+        first = record_payment(invoice, amount_chf=Decimal("30.00"), paid_on=django_timezone.localdate())["payment"]
+        url = f"{INVOICES}/{invoice.pk}/confirm-payment/"
+        body = {"amount_chf": "30.00", "expected_outstanding_chf": "100.00"}
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 400)
+        body["expected_updated_at"] = invoice.updated_at.isoformat()
+        without_balance = {key: value for key, value in body.items() if key != "expected_outstanding_chf"}
+        self.assertEqual(self.client.post(url, without_balance, format="json").status_code, 400)
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 201)
+        retry = self.client.post(url, body, format="json")
+        self.assertEqual((retry.status_code, retry.data["code"]), (409, "invoice_balance_changed"))
+        delete_payment(first)
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 409)
+        self.assertEqual(invoice.payments.count(), 1)
+        invoice.refresh_from_db()
+        body["expected_updated_at"] = invoice.updated_at.isoformat()
+        self.assertEqual(self.client.post(url, body, format="json").data["paid_chf"], "60.00")
+
+    def test_failed_confirmation_audit_rolls_back_payment_and_revision(self):
+        invoice = _sent(self.zev, self.participant)
+        url = f"{INVOICES}/{invoice.pk}/confirm-payment/"
+        body = {
+            "amount_chf": "30.00", "expected_outstanding_chf": "100.00",
+            "expected_updated_at": invoice.updated_at.isoformat(),
+        }
+        with patch("invoices.views.record_audit_event", side_effect=RuntimeError("audit failed")):
+            with self.assertRaisesMessage(RuntimeError, "audit failed"):
+                self.client.post(url, body, format="json")
+        self.assertFalse(invoice.payments.exists())
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 201)
+
     def test_record_payment_above_outstanding_returns_400(self):
         invoice = _sent(self.zev, self.participant)
         response = self.client.post(f"{INVOICES}/{invoice.pk}/payments/", {"amount_chf": "100.01"}, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertIn("outstanding", response.data["error"])
+        response = self.client.post(f"{INVOICES}/{invoice.pk}/payments/", {"amount_chf": "99.999"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(invoice.payments.exists())
 
     def test_mark_paid_accepts_a_date(self):
         invoice = _sent(self.zev, self.participant)
@@ -204,6 +240,12 @@ class PaymentApiTests(TestCase):
         auth(self.client, viewer)
         self.assertEqual(self.client.get(f"{INVOICES}/{invoice.pk}/payments/").status_code, 200)
         response = self.client.post(f"{INVOICES}/{invoice.pk}/payments/", {"amount_chf": "1.00"}, format="json")
+        self.assertIn(response.status_code, (403, 404))
+        response = self.client.post(
+            f"{INVOICES}/{invoice.pk}/confirm-payment/",
+            {"amount_chf": "1.00", "expected_outstanding_chf": "100.00", "expected_updated_at": invoice.updated_at.isoformat()},
+            format="json",
+        )
         self.assertIn(response.status_code, (403, 404))
         self.assertFalse(invoice.payments.exists())
 

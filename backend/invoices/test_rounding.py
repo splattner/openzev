@@ -207,6 +207,15 @@ class RoundingCreditNoteTests(TestCase):
         with self.assertRaises(InvoiceWorkflowError):
             correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="Three", amount_chf=D("0.05"))
 
+    def test_independent_rounding_can_accumulate_across_notes(self):
+        invoice = self._paid(subtotal="92.05")
+        self.assertEqual(invoice.total_chf, D("100.15"))
+        for _ in range(5):
+            correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="Partial credit", amount_chf=D("20.03"))
+        self.assertEqual(sum(invoice.credits.values_list("amount_chf", flat=True)), D("100.25"))
+        with self.assertRaisesMessage(InvoiceWorkflowError, "creditable amount"):
+            correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="Extra", amount_chf=D("0.03"))
+
     def test_reversal_reconciles_vat_after_rounded_adjustments(self):
         invoice = self._paid(subtotal="100.02", rounding="-0.02")
         self.assertEqual(invoice.total_chf, D("108.10"))
@@ -227,7 +236,16 @@ class RoundingCreditNoteTests(TestCase):
         invoice = self._paid()
         with self.assertRaises(InvoiceWorkflowError) as raised:
             correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="Tiny", amount_chf=D("0.02"))
+        self.assertEqual(raised.exception.code, "credit_rounds_to_zero")
         self.assertIn("rounds to CHF 0.00", raised.exception.user_message)
+
+    def test_a_reversal_still_cancels_when_the_remainder_rounds_to_zero(self):
+        invoice = self._paid()
+        correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="Discount", amount_chf=D("108.08"))
+        reversal = correct_invoice(invoice, kind=CreditKind.REVERSAL, reason="Wrong tenant")
+        self.assertIsNone(reversal["credit"])
+        self.assertEqual(invoice.status, InvoiceStatus.CANCELLED)
+        self.assertEqual(invoice.credits.count(), 1)
 
     def test_a_reversal_credits_what_was_paid_rounded(self):
         invoice = make_invoice(self.zev, self.participant, InvoiceStatus.SENT)

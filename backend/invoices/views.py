@@ -31,7 +31,7 @@ from .models import (
 from .serializers import (
     CorrectInvoiceSerializer, CreditSerializer, InvoiceCalculationSerializer, InvoiceListSerializer, InvoiceSerializer, GenerateInvoiceSerializer,
     GenerateZevInvoicesSerializer, MarkPaidSerializer, PaymentSerializer,
-    RecordPaymentSerializer, RefundCreditSerializer,
+    ConfirmPaymentSerializer, RecordPaymentSerializer, RefundCreditSerializer,
 )
 from . import access_tokens, email_attempts
 from .engine import (
@@ -52,6 +52,7 @@ from .workflow import (
     EMAIL_RETRY_STATUSES,
     EMAILABLE_STATUSES,
     InvoiceApprovalError,
+    InvoiceConflict,
     InvoicePaymentError,
     InvoiceWorkflowError,
     approve_invoice,
@@ -725,6 +726,9 @@ class InvoiceViewSet(
             return denial
         try:
             before = workflow_fn(invoice)
+        except Invoice.DoesNotExist as exc:
+            # A restore or purge may have removed the invoice before we acquired the lock.
+            raise Http404 from exc
         except InvoiceWorkflowError as exc:
             _record_invoice_event(
                 request=request,
@@ -733,6 +737,9 @@ class InvoiceViewSet(
                 status=AuditEventStatus.DENIED,
                 invoice=invoice,
             )
+            if exc.code:
+                code = status.HTTP_409_CONFLICT if isinstance(exc, InvoiceConflict) else status.HTTP_400_BAD_REQUEST
+                return Response({"code": exc.code, "detail": exc.user_message}, status=code)
             details = exc.details if isinstance(exc, InvoiceApprovalError) else {}
             return Response({"error": exc.user_message, **details}, status=status.HTTP_400_BAD_REQUEST)
         _record_invoice_event(
@@ -803,7 +810,17 @@ class InvoiceViewSet(
                 return Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
             return Response(PaymentSerializer(invoice.payments.all(), many=True).data)
 
-        body = RecordPaymentSerializer(data=request.data)
+        return self._record_payment(request, RecordPaymentSerializer)
+
+    # These confirmation routes deliberately do not exist on older servers, which ignore unknown fields.
+    @action(detail=True, methods=["post"], url_path="confirm-payment",
+            permission_classes=[IsAuthenticated, HasZevAccess])
+    @transaction.atomic
+    def confirm_payment(self, request, pk=None):
+        return self._record_payment(request, ConfirmPaymentSerializer)
+
+    def _record_payment(self, request, serializer):
+        body = serializer(data=request.data)
         body.is_valid(raise_exception=True)
         data = body.validated_data
         return self._perform_status_transition(
@@ -812,6 +829,8 @@ class InvoiceViewSet(
             workflow_fn=lambda invoice: record_payment(
                 invoice,
                 amount_chf=data["amount_chf"],
+                expected_outstanding_chf=data.get("expected_outstanding_chf"),
+                expected_updated_at=data.get("expected_updated_at"),
                 paid_on=data.get("paid_on") or timezone.localdate(),
                 note=data.get("note", ""),
                 user=request.user,
@@ -849,16 +868,20 @@ class InvoiceViewSet(
             },
         )
 
+    @action(detail=True, methods=["post"], url_path="confirm-correction",
+            permission_classes=[IsAuthenticated, HasZevAccess])
+    def confirm_correction(self, request, pk=None):
+        return self.correct(request, pk)
+
     @action(detail=True, methods=["post"], url_path="correct",
             permission_classes=[IsAuthenticated, HasZevAccess])
+    @transaction.atomic
     def correct(self, request, pk=None):
         """Correct a paid invoice (or a sent one with payments) by issuing a
         credit note: a full reversal that cancels it, or a partial credit."""
         body = CorrectInvoiceSerializer(data=request.data)
         body.is_valid(raise_exception=True)
         data = body.validated_data
-        if data["kind"] == "adjustment" and "amount_chf" not in data:
-            raise ValidationError({"amount_chf": ["The credit amount is required for a partial credit."]})
         context = {"request": request}
         return self._perform_status_transition(
             request,
@@ -868,6 +891,7 @@ class InvoiceViewSet(
                 kind=data["kind"],
                 reason=data["reason"],
                 amount_chf=data.get("amount_chf"),
+                expected_credit_count=data.get("expected_credit_count"),
                 user=request.user,
             ),
             denied_verb="correction",
@@ -1216,7 +1240,7 @@ class InvoiceViewSet(
 
 
 class CreditViewSet(ZevScopedQuerySetMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
-    """Credit notes (#388), read-only: they are issued by ``invoices/{id}/correct/``.
+    """Credit notes (#388), issued through the invoice correction actions.
 
     Scoped like the invoices: an admin sees all, managers and viewers their
     ZEVs. A participant gets their credit notes from the document inbox.
@@ -1288,8 +1312,14 @@ class CreditViewSet(ZevScopedQuerySetMixin, mixins.ListModelMixin, mixins.Retrie
         )
         return Response({"pdf_status": InvoicePdfStatus.PENDING}, status=status.HTTP_202_ACCEPTED)
 
+    @action(detail=True, methods=["post"], url_path="confirm-refund",
+            permission_classes=[IsAuthenticated, HasZevAccess])
+    def confirm_refund(self, request, pk=None):
+        return self.refund(request, pk)
+
     @action(detail=True, methods=["post"], url_path="refund",
             permission_classes=[IsAuthenticated, HasZevAccess])
+    @transaction.atomic
     def refund(self, request, pk=None):
         """Pay out what remains of a credit (managers): the remainder is booked
         as refunded. The queryset is write-scoped for POST, so a viewer or a
@@ -1324,12 +1354,17 @@ class CreditViewSet(ZevScopedQuerySetMixin, mixins.ListModelMixin, mixins.Retrie
             )
         try:
             booked = refund_credit(
-                credit, refunded_on=data["refunded_on"], note=data.get("note", ""), user=request.user,
+                credit, expected_remaining_chf=data["expected_remaining_chf"], expected_refunded_chf=data["expected_refunded_chf"],
+                refunded_on=data["refunded_on"], note=data.get("note", ""), user=request.user,
             )
+        except Credit.DoesNotExist as exc:
+            raise Http404 from exc
         except InvoiceWorkflowError as exc:
             audit(
                 f"Denied refund for {credit.credit_number}: {exc.user_message}", event_status=AuditEventStatus.DENIED,
             )
+            if isinstance(exc, InvoiceConflict):
+                return Response({"code": exc.code, "detail": exc.user_message}, status=status.HTTP_409_CONFLICT)
             return Response({"error": exc.user_message}, status=status.HTTP_400_BAD_REQUEST)
         audit(
             f"Refunded credit note {credit.credit_number}.",

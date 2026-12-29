@@ -1759,10 +1759,29 @@ export interface Credit {
     allowed_actions: ('generate_pdf' | 'refund')[]
 }
 
-/** Answer of `POST invoices/{id}/correct/`. */
+export interface RecordPaymentRequest {
+    expected_updated_at: string
+    expected_outstanding_chf: string
+    amount_chf: string
+    paid_on: string
+    note: string
+}
+
+export type CorrectInvoiceRequest =
+    | { kind: 'reversal'; reason: string }
+    | { kind: 'adjustment'; reason: string; amount_chf: string; expected_credit_count: number }
+
+export interface RefundCreditRequest {
+    expected_remaining_chf: string
+    expected_refunded_chf: string
+    refunded_on: string
+    note?: string
+}
+
+/** Result of an invoice correction, including a reversal without a new note. */
 export interface CorrectInvoiceResponse {
     invoice: Invoice
-    /** `null` when reversing an invoice settled by credit alone: nothing was paid, so nothing is credited. */
+    /** `null` for a reversal with no cash left to credit after rounding. */
     credit: Credit | null
 }
 

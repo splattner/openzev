@@ -682,7 +682,7 @@ test.describe('User Guide Screenshots', () => {
       .getByRole('button', { name: /zahlung erfassen/i }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
-    await dialog.locator('input[type="number"]').fill((Number(invoice!.outstanding_chf) / 2).toFixed(2))
+    await dialog.locator('input[inputmode="decimal"]').fill((Number(invoice!.outstanding_chf) / 2).toFixed(2))
     await dialog.locator('input[type="text"]').last().fill('Zahlung per Überweisung')
     await screenshotViewport(page, '08h-record-payment-dialog')
   })

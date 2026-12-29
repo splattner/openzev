@@ -21,7 +21,7 @@ import { InvoiceAppliedCreditsCard } from '../features/invoices/InvoiceAppliedCr
 import { DemandCancellation } from '../features/invoices/DemandCancellation'
 import { InvoiceDemandCard } from '../features/invoices/InvoiceDemandCard'
 import { InvoiceCreditsCard } from '../features/invoices/InvoiceCreditsCard'
-import { amountDueChf, hasCreditApplied } from '../features/invoices/invoiceCredits'
+import { amountDueChf, showAmountDue } from '../features/invoices/invoiceCredits'
 import { isAllowed } from '../features/invoices/invoiceStatus'
 import { InvoicePaymentsCard } from '../features/invoices/InvoicePaymentsCard'
 import { InvoiceDataReviewNotice } from '../features/invoices/InvoiceDataReviewNotice'
@@ -29,7 +29,7 @@ import { InvoiceDataReviewActions } from '../features/invoices/InvoiceDataReview
 import { InvoiceEnergyChanges } from '../features/invoices/InvoiceEnergyChanges'
 import { recalculatedTotalText } from '../features/invoices/invoiceRowText'
 import { InvoiceWorkflowAction } from '../features/invoices/InvoiceWorkflowAction'
-import { refreshInvoiceViews } from '../features/invoices/refreshInvoiceViews'
+import { cacheUpdatedInvoice, refreshInvoiceViews } from '../features/invoices/refreshInvoiceViews'
 import type { Invoice } from '../types/api'
 
 import { usePdfObjectUrl } from '../lib/usePdfObjectUrl'
@@ -41,7 +41,7 @@ import { formatChf, formatChfAmount, formatKwh } from '../lib/numbers'
 
 export function InvoiceDetailPage() {
     const { t } = useTranslation()
-    const { user } = useAuth()
+    const { user, isCurrentSession } = useAuth()
     const location = useLocation()
     const { invoiceId } = useParams<{ invoiceId: string }>()
     const { settings } = useAppSettings()
@@ -142,17 +142,9 @@ export function InvoiceDetailPage() {
     const reviewingDemand = canWriteInvoice && new URLSearchParams(location.search).get('review') === 'demand'
     const reviewDraft = reviewingDemand && inv.status === 'draft'
     const handleInvoiceChanged = (updated: Invoice) => {
-        queryClient.setQueryData(queryKeys.invoices.detail(updated.id), updated)
+        void cacheUpdatedInvoice(queryClient, updated, isCurrentSession)
         void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(updated.zev) })
         refreshBillingViews()
-    }
-
-    // Neither a refund nor a credit note's PDF changes the invoice itself, only what its credit notes show.
-    const handleCreditChanged = () => {
-        if (invoiceId) void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.detail(invoiceId) })
-        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(inv.zev) })
-        void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.credits() })
-        void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.mine() })
     }
 
     const handleGeneratePdf = async () => {
@@ -176,7 +168,7 @@ export function InvoiceDetailPage() {
         Number(inv.rounding_chf ?? 0) !== 0
             ? t('pages.invoiceDetail.roundingHint', { amount: formatChf(inv.rounding_chf) })
             : null,
-        hasCreditApplied(inv) ? t('pages.invoiceDetail.amountDueHint', { amount: formatChf(inv.amount_due_chf) }) : null,
+        showAmountDue(inv) ? t('pages.invoiceDetail.amountDueHint', { amount: formatChf(inv.amount_due_chf) }) : null,
     ].filter(Boolean).join(' · ') || undefined
 
     return (
@@ -287,11 +279,7 @@ export function InvoiceDetailPage() {
 
             {/* A credit note exists for the participant from the moment it is issued. */}
             {((inv.credits ?? []).length > 0 || isAllowed(inv, 'correct')) && (
-                <InvoiceCreditsCard
-                    invoice={inv}
-                    onChanged={handleInvoiceChanged}
-                    onCreditChanged={handleCreditChanged}
-                />
+                <InvoiceCreditsCard key={`credits-${inv.id}`} invoice={inv} />
             )}
 
             {canManageAccessLink && inv.access_link != null && (

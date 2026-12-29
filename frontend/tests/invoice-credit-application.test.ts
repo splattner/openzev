@@ -8,7 +8,9 @@ import {
     amountDueChf,
     appliedCreditChf,
     hasCreditApplied,
+    showAmountDue,
 } from '../src/features/invoices/invoiceCredits'
+import { queryKeys } from '../src/lib/api/queryKeys'
 import { MemoryRouter } from 'react-router-dom'
 import { InvoiceTotal } from '../src/components/InvoicePresentation'
 import { InvoiceAppliedCreditsCard } from '../src/features/invoices/InvoiceAppliedCreditsCard'
@@ -65,7 +67,7 @@ const creditOnly: Invoice = {
 
 const openCredit: Credit = {
     id: 'c1', credit_number: 'CN-00001', zev: 'z1', participant: 'p1', participant_name: 'Anna', kind: 'adjustment',
-    source_invoice: 'i0', source_invoice_number: 'INV-0', reason: 'Overcharged', amount_chf: '50.00',
+    source_invoice: 'i0', source_invoice_number: 'INV-0', reason: 'Overcharged', amount_chf: '50.00', rounding_chf: '0.00',
     vat_mode: 'not_registered', vat_rate: '0.0000', vat_chf: '0.00', embedded_vat_chf: null, remaining_chf: '20.00',
     refunded_chf: '0.00', refunded_on: null, refund_note: '', status: 'open', pdf_url: 'http://x/pdf/', pdf_status: 'ready',
     applications: [{ id: 'ap1', invoice: 'i1', invoice_number: 'INV-1', amount_chf: '30.00', released_at: null }],
@@ -76,13 +78,15 @@ async function render(node: ReturnType<typeof createElement>) {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
-    await act(async () => {
+    const client = new QueryClient()
+    const rerender = (view: typeof node) => act(async () => {
         root.render(
-            createElement(QueryClientProvider, { client: new QueryClient() },
-                createElement(MantineProvider, null, createElement(ToastProvider, null, node))),
+            createElement(QueryClientProvider, { client },
+                createElement(MantineProvider, null, createElement(ToastProvider, null, view))),
         )
     })
-    return { container, root }
+    await rerender(node)
+    return { container, root, client, rerender }
 }
 
 const byText = (container: ParentNode, text: string) =>
@@ -93,8 +97,28 @@ describe('amount due', () => {
         expect(amountDueChf(partlyCredit)).toBe(70)
         expect(amountDueChf({ total_chf: '40.00' })).toBe(40)
         expect(hasCreditApplied(partlyCredit)).toBe(true)
-        expect(hasCreditApplied({ ...partlyCredit, credit_applied_chf: '0.00', amount_due_chf: '100.00' })).toBe(false)
+        expect(hasCreditApplied({ ...partlyCredit, credit_applied_chf: '0.00' })).toBe(false)
         expect(hasCreditApplied({ ...partlyCredit, status: 'cancelled' })).toBe(false)
+    })
+
+    it.each([
+        ['12.33', '-0.02', '87.65', '−0.02'],
+        ['12.32', '0.02', '87.70', '0.02'],
+        ['0.02', '0.02', '100.00', '0.02'],
+    ])('explains the signed rounding after applying CHF %s', async (applied, rounding, due, formatted) => {
+        const invoice = {
+            ...partlyCredit, credit_applied_chf: applied, due_rounding_chf: rounding, amount_due_chf: due,
+            credit_applications: [{ ...application, amount_chf: applied }],
+        }
+        const { container, root } = await render(createElement(MemoryRouter, null, createElement(InvoiceAppliedCreditsCard, { invoice })))
+        expect(hasCreditApplied(invoice)).toBe(true)
+        expect(showAmountDue(invoice)).toBe(due !== invoice.total_chf)
+        const row = container.querySelector('tbody tr:last-child')!
+        expect(row.textContent).toContain('pages.invoiceDetail.appliedCredits.rounding')
+        expect(row.querySelector('.numeric')!.textContent).toBe(formatted)
+        expect(container.querySelector('tfoot .numeric')!.textContent).toBe(due)
+        act(() => root.unmount())
+        container.remove()
     })
 
     it('renders beneath the total, with each credit note applied in the breakdown', async () => {
@@ -113,6 +137,7 @@ describe('amount due', () => {
 
         const card = await render(createElement(MemoryRouter, null, createElement(InvoiceAppliedCreditsCard, { invoice: partlyCredit })))
         expect(card.container.textContent).toContain('CN-00000')
+        expect(card.container.textContent).not.toContain('pages.invoiceDetail.appliedCredits.rounding')
         expect(card.container.querySelector('a[href="/billing/invoices/i0"]')?.textContent).toBe('INV-0')
         expect(card.container.querySelector('tfoot')?.textContent).toContain('70.00')
         act(() => card.root.unmount())
@@ -133,7 +158,7 @@ describe('correcting an invoice that used credit', () => {
 
     it('has nothing to reverse once the server no longer allows it', async () => {
         const released = { ...creditOnly, credit_applications: [{ ...application, released_at: '2026-03-01T00:00:00Z' }], allowed_actions: [] }
-        const { container, root } = await render(createElement(InvoiceCreditsCard, { invoice: released, onChanged: vi.fn() }))
+        const { container, root } = await render(createElement(InvoiceCreditsCard, { invoice: released }))
         expect(container.querySelector('section')).toBeNull()
         act(() => root.unmount())
         container.remove()
@@ -141,13 +166,14 @@ describe('correcting an invoice that used credit', () => {
 
     it('offers no partial credit in the dialog for a credit-only invoice, and explains the release', async () => {
         const { container, root } = await render(createElement(InvoiceCreditsCard, {
-            invoice: creditOnly, onChanged: vi.fn(),
+            invoice: creditOnly,
         }))
         await act(async () => { byText(container, 'pages.invoiceDetail.credits.correct')?.click() })
         const form = document.querySelector('form') as HTMLFormElement
         const radios = Array.from(form.querySelectorAll('input[type="radio"]')) as HTMLInputElement[]
         expect(radios[0].disabled).toBe(false)
         expect(radios[1].disabled).toBe(true)
+        expect(form.querySelector('button[type="submit"]')?.textContent).toBe('pages.invoiceDetail.credits.reversal')
         expect(form.textContent).toContain('pages.invoiceDetail.credits.reversalNoCashHint')
         expect(form.textContent).toContain('pages.invoiceDetail.credits.releasesCredit')
         expect(form.textContent).toContain('30.00')
@@ -181,7 +207,7 @@ describe('InvoicePaymentsCard with credit applied', () => {
 describe('refunding a credit note', () => {
     it('shows the remaining amount, the status and where the credit was applied', async () => {
         const { container, root } = await render(createElement(InvoiceCreditsCard, {
-            invoice: { ...partlyCredit, credits: [{ ...openCredit, allowed_actions: [] }] }, onChanged: vi.fn(),
+            invoice: { ...partlyCredit, credits: [{ ...openCredit, allowed_actions: [] }] },
         }))
         expect(container.textContent).toContain('20.00')
         expect(container.textContent).toContain('pages.invoiceDetail.credits.status.open')
@@ -191,11 +217,40 @@ describe('refunding a credit note', () => {
         container.remove()
     })
 
+    it('shows the earlier booking before a second refund of the same amount', async () => {
+        refundCredit.mockReset().mockRejectedValueOnce(new Error('lost response')).mockRejectedValueOnce({
+            isAxiosError: true, response: { status: 409, data: { code: 'credit_balance_changed', detail: 'Check balance' } },
+        }).mockResolvedValueOnce({})
+        const card = (credit: Credit) => createElement(InvoiceCreditsCard, { invoice: { ...partlyCredit, credits: [credit] } })
+        const held = { ...openCredit, amount_chf: '40.00', applications: [{ ...openCredit.applications[0], amount_chf: '20.00' }] }
+        const { container, root, client, rerender } = await render(card(held))
+        const open = () => act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label^="pages.invoiceDetail.credits.refund"]')!.click() })
+        await open()
+        const form = document.querySelector<HTMLFormElement>('.form-modal form')!
+        await act(async () => { form.requestSubmit(); form.requestSubmit() })
+        expect(refundCredit).toHaveBeenCalledOnce()
+        expect(form.querySelector('[role="alert"]')?.textContent).toContain('refundUnconfirmed')
+        await rerender(card({ ...held, refunded_chf: '20.00', refunded_on: '2026-04-10', applications: [] }))
+        client.setQueryData(queryKeys.inbox.all, [])
+        await act(async () => { form.requestSubmit() })
+        expect(refundCredit).toHaveBeenLastCalledWith('c1', expect.objectContaining({ expected_remaining_chf: '20.00', expected_refunded_chf: '0.00' }))
+        expect(client.getQueryState(queryKeys.inbox.all)?.isInvalidated).toBe(true)
+        expect(document.contains(form)).toBe(false)
+        await open()
+        const fresh = document.querySelector<HTMLFormElement>('.form-modal form')!
+        expect(fresh.textContent).toContain('previousRefunds')
+        expect(fresh.textContent).toContain('CHF 20.00')
+        expect(fresh.textContent).toContain('2026-04-10')
+        await act(async () => { fresh.requestSubmit() })
+        expect(refundCredit).toHaveBeenLastCalledWith('c1', expect.objectContaining({ expected_remaining_chf: '20.00', expected_refunded_chf: '20.00' }))
+        act(() => root.unmount())
+        container.remove()
+    })
+
     it('books the remainder through the dialog, with today as the default date and a trimmed note', async () => {
         refundCredit.mockResolvedValue({ ...openCredit, status: 'refunded', remaining_chf: '0.00' })
-        const onCreditChanged = vi.fn()
         const { container, root } = await render(createElement(InvoiceCreditsCard, {
-            invoice: { ...partlyCredit, credits: [openCredit] }, onChanged: vi.fn(), onCreditChanged,
+            invoice: { ...partlyCredit, credits: [openCredit] },
         }))
         await act(async () => {
             (container.querySelector('button[aria-label^="pages.invoiceDetail.credits.refund"]') as HTMLButtonElement).click()
@@ -210,8 +265,8 @@ describe('refunding a credit note', () => {
         })
         await act(async () => { form.requestSubmit() })
         await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
-        expect(refundCredit).toHaveBeenCalledWith('c1', { refunded_on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), note: 'IBAN CH93' })
-        expect(onCreditChanged).toHaveBeenCalled()
+        expect(refundCredit).toHaveBeenCalledWith('c1', { expected_remaining_chf: '20.00', expected_refunded_chf: '0.00', refunded_on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), note: 'IBAN CH93' })
+        expect(document.contains(form)).toBe(false)
         act(() => root.unmount())
         container.remove()
     })

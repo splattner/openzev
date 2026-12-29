@@ -14,6 +14,7 @@ import { requestFailureMessage, throttleMessage } from '../lib/api/errors'
 
 import { groupItemsByCategory } from '../features/publicInvoice/grouping'
 import { paymentState } from '../features/invoices/invoiceStatus'
+import type { PublicInvoice } from '../types/api'
 import {
     fetchPublicInvoice,
     fetchPublicInvoiceCharts,
@@ -21,6 +22,31 @@ import {
     InvoiceRequestError,
     requestMagicLink,
 } from '../lib/api/public'
+
+// The link shows issued figures and payment status, never the payments.
+function paymentSummary(invoice: PublicInvoice) {
+    const due = invoice.amount_due_chf
+    if (invoice.status === 'cancelled') return { label: 'invoice.status.cancelled', amount: '0.00' }
+    if (Number(due) < 0) {
+        return {
+            label: invoice.is_paid ? 'pages.publicInvoice.paidOut' : 'pages.publicInvoice.payout',
+            amount: due.replace(/^-/, ''),
+        }
+    }
+    if (Number(due) === 0) return { label: 'pages.publicInvoice.nothingDue', amount: due }
+    const state = paymentState(invoice)
+    if (state === 'paid') return { label: 'invoice.payment.paid', amount: due }
+    if (state) {
+        return {
+            label: `invoice.payment.${state}`,
+            amount: due,
+            caption: Number(invoice.credit_applied_chf) > 0
+                ? 'pages.publicInvoice.billedAfterCredit'
+                : 'pages.publicInvoice.billedAmount',
+        }
+    }
+    return { label: 'pages.invoiceDetail.appliedCredits.invoiceTotal', amount: invoice.total_chf }
+}
 
 /**
  * One invoice, opened from the QR printed on it. No account, no session.
@@ -160,9 +186,9 @@ export function PublicInvoicePage() {
         )
     }
 
-    // Payment information only: the recipient never sees workflow status.
-    const paymentLabel = data.status === 'cancelled' ? 'cancelled' : (paymentState(data) ?? 'due')
-    const total = formatMoney(data.total_chf)
+    const { label, amount, caption } = paymentSummary(data)
+    const showTotal = (parseChf(data.total_chf) ?? 0) > 0 && parseChf(amount) !== parseChf(data.total_chf)
+    const shownAmount = formatMoney(amount)
 
     return (
         // Scoped rather than set on <html>: this page speaks the document's
@@ -187,19 +213,18 @@ export function PublicInvoicePage() {
                     </div>
                     <div className="public-invoice-total">
                         <span
-                            className={`public-invoice-status${data.is_paid ? ' is-paid' : ''}${paymentLabel === 'overdue' ? ' is-overdue' : ''}`}
+                            className={`public-invoice-status${data.is_paid ? ' is-paid' : ''}${label === 'invoice.payment.overdue' ? ' is-overdue' : ''}`}
                         >
-                            {paymentLabel === 'cancelled'
-                                ? t('invoice.status.cancelled')
-                                : t(`invoice.payment.${paymentLabel}`)}
+                            {t(label)}
                         </span>
+                        {caption && <p className="muted m-0">{t(caption)}</p>}
                         <div className="public-invoice-amount">
-                            {total !== '—' && <span className="public-invoice-currency">{data.currency}</span>}
-                            {total}
+                            {shownAmount !== '—' && <span className="public-invoice-currency">{data.currency}</span>}
+                            {shownAmount}
                         </div>
-                        {data.status !== 'cancelled' && (parseChf(data.credit_applied_chf) ?? 0) > 0 && parseChf(data.amount_due_chf) !== parseChf(data.total_chf) && (
+                        {showTotal && (
                             <p className="public-invoice-credit">
-                                {t('pages.publicInvoice.amountDue', { amount: formatMoney(data.amount_due_chf) })}
+                                {t('pages.invoiceDetail.appliedCredits.invoiceTotal')} {data.currency} {formatMoney(data.total_chf)}
                             </p>
                         )}
                     </div>

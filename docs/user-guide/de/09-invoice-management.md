@@ -977,6 +977,7 @@ keine Zahlung).
 - **Teilgutschriften** sind nur bis zur Höhe der eingegangenen Zahlungen abzüglich früherer
   Teilgutschriften möglich. Wurde die Rechnung allein durch Gutschrift beglichen, stornieren Sie
   sie und generieren Sie sie neu.
+  Bei der Rundung auf 5 Rappen zählen für die Obergrenze die Beträge vor der Rundung.
 
 ### Gutschrift rückerstatten
 

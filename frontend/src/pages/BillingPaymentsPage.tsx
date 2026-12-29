@@ -85,6 +85,7 @@ function BillingPaymentsContent({ zevId, accountId }: { zevId: string; accountId
     }
 
     const assign = useMutation({
+        networkMode: 'always', retry: false,
         mutationFn: ({ payment, values, submitted }: {
             payment: BankTransaction; values: { invoice: string; amount_chf: string }; submitted: typeof scope
         }) => {
@@ -102,7 +103,7 @@ function BillingPaymentsContent({ zevId, accountId }: { zevId: string; accountId
         },
         onError: (error, { submitted }) => {
             refresh()
-            if (isCurrent(submitted)) pushToast(formatApiError(error, t('common.error')), 'error')
+            if (isCurrent(submitted)) pushToast(formatApiError(error, t('pages.invoiceDetail.payments.recordUnconfirmed')), 'error')
         },
     })
     const dismiss = useMutation({

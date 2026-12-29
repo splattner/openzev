@@ -912,6 +912,7 @@ openZEV non registra alcun pagamento.
   di credito.
 - **L’accredito parziale non può superare l’importo versato.** Se la fattura è stata saldata
   interamente con un credito, non è possibile un accredito parziale. La storni e la generi di nuovo.
+  Con l’arrotondamento a 5 centesimi, il limite si calcola sugli importi prima dell’arrotondamento.
 
 ### Rimborso di una nota di credito
 

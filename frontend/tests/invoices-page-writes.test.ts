@@ -174,7 +174,7 @@ function submitForm() {
 
 function setPaymentAmount(amount: string) {
     return act(async () => {
-        setInputValue(document.querySelector<HTMLInputElement>('.form-modal input[type="number"]')!, amount)
+        setInputValue(document.querySelector<HTMLInputElement>('.form-modal input[inputmode="decimal"]')!, amount)
     })
 }
 
@@ -357,14 +357,17 @@ describe.each(['payment', 'charge'])('billing rollover during %s entry', kind =>
     })
     afterEach(() => { vi.useRealTimers() })
 
+    const amountInput = () => document.querySelector<HTMLInputElement>(kind === 'payment'
+        ? '.form-modal input[inputmode="decimal"]' : '.form-modal input[type="number"]')
+
     async function edit() {
         const { container, rerender } = await render()
         const open = kind === 'payment'
             ? await paymentMenuItem(container)
             : container.querySelector<HTMLButtonElement>('.period-charges-header button')!
         await act(async () => { open.click() })
-        document.querySelector('.form-modal input[type="number"]')!.dispatchEvent(new Event('beforeinput', { bubbles: true }))
-        await setPaymentAmount('17')
+        amountInput()!.dispatchEvent(new Event('beforeinput', { bubbles: true }))
+        act(() => setInputValue(amountInput()!, '17'))
         return rerender
     }
 
@@ -376,7 +379,7 @@ describe.each(['payment', 'charge'])('billing rollover during %s entry', kind =>
     it('holds the implicit month until the form closes', async () => {
         await edit()
         rollover()
-        expect(document.querySelector<HTMLInputElement>('.form-modal input[type="number"]')?.value).toBe('17')
+        expect(amountInput()?.value).toBe('17')
         expect(api.overview.mock.calls.at(-1)?.[0].period_start).toBe('2026-01-01')
         await act(async () => { document.querySelector<HTMLButtonElement>('.form-modal-close')!.click() })
         const discard = [...document.querySelectorAll('button')].find(button => button.textContent === 'common.unsavedChanges.discard')
@@ -403,7 +406,7 @@ describe.each(['payment', 'charge'])('billing rollover during %s entry', kind =>
         selection.zevId = '43'
         await rerender()
         rollover()
-        expect(document.querySelector('.form-modal input[type="number"]')).toBeNull()
+        expect(amountInput()).toBeNull()
         expect(api.overview.mock.calls.at(-1)?.[0]).toMatchObject({ zev_id: '43', period_start: '2026-02-01' })
     })
 })
@@ -441,7 +444,7 @@ describe('recording a payment from the period row menu', () => {
         expect(dialog.textContent).toContain('pages.invoiceDetail.payments.recordTitle')
         expect(dialog.textContent).toContain('pages.invoiceDetail.payments.invoiceContext({"number":"INV-9"})')
         expect(dialog.textContent).toContain('pages.invoiceDetail.payments.outstandingHint')
-        expect(dialog.querySelector<HTMLInputElement>('input[type="number"]')!.value).toBe('75.00')
+        expect(dialog.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!.value).toBe('75.00')
 
         await submitForm()
         await waitForCondition(() => api.recordPayment.mock.calls.length === 1, 'the recorded payment')
@@ -563,6 +566,22 @@ describe('recording a payment from the period row menu', () => {
         expect(api.pushToast).not.toHaveBeenCalled()
     })
 
+    it('blocks a second booking after a lost response even when the refreshed balance is unchanged', async () => {
+        const { container } = await render()
+        const item = await paymentMenuItem(container)
+        await act(async () => { item.click() })
+        await setPaymentAmount('10')
+        const updated = { ...invoice, updated_at: '2026-02-01T11:00:00.000001+01:00' }
+        api.overview.mockResolvedValue({ rows: [{ ...rows[0], invoice: updated }] })
+        api.recordPayment.mockRejectedValueOnce(new Error('lost response'))
+        await submitForm()
+        const dialog = document.querySelector('.form-modal')!
+        await waitForCondition(() => !!dialog.querySelector('[role="alert"]'), 'the changed payment notice')
+        expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+        await submitForm()
+        expect(api.recordPayment).toHaveBeenCalledOnce()
+    })
+
     it('keeps the balance and dialog available to retry a failed payment', async () => {
         api.recordPayment.mockRejectedValueOnce(new Error('network down'))
         const { container, client } = await render()
@@ -570,7 +589,7 @@ describe('recording a payment from the period row menu', () => {
         const item = await paymentMenuItem(container)
         await act(async () => { item.click() })
         await submitForm()
-        expect(api.pushToast).toHaveBeenCalledWith('pages.invoiceDetail.payments.recordFailed', 'error')
+        expect(api.pushToast).toHaveBeenCalledWith('pages.invoiceDetail.payments.recordUnconfirmed', 'error')
         expect(client.getQueryData(detailKey)).toEqual(invoice)
         expect(document.querySelector('.form-modal')).not.toBeNull()
     })

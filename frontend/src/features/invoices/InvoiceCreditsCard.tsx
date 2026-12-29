@@ -1,41 +1,36 @@
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faFilePdf } from '@fortawesome/free-solid-svg-icons'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatApiError } from '../../lib/api/errors'
 import { generateCreditPdf, openCreditPdf, refundCredit } from '../../lib/api/invoices'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { formatChf, formatChfAmount, parseChf } from '../../lib/numbers'
+import { useAuth } from '../../lib/auth'
 import { useToast } from '../../lib/toast'
-import type { Credit, Invoice } from '../../types/api'
+import type { Credit, Invoice, RefundCreditRequest } from '../../types/api'
 import { InvoiceCorrectionButton } from './InvoiceCorrectionButton'
 import { IconActionButton } from '../../components/IconActionButton'
 import { Badge } from '../../components/Badge'
 import { isAllowed } from './invoiceStatus'
-import { RefundCreditModal, type RefundCreditValues } from './RefundCreditModal'
+import { RefundCreditModal } from './RefundCreditModal'
+import { refreshCreditViews } from './refreshInvoiceViews'
+import { useCreditWrite } from './useCreditWrite'
 
 /**
  * The credit notes issued for an invoice (#388) and, for managers, the
  * "Correct invoice" action that issues one. Hidden when there is nothing to
  * show and nothing to do.
  */
-export function InvoiceCreditsCard({
-    invoice,
-    onChanged,
-    onCreditChanged,
-}: {
-    invoice: Invoice
-    /** Called with the invoice the server returned after a correction. */
-    onChanged: (invoice: Invoice) => void
-    /** Called after a credit note was refunded or its PDF queued, so the caller can reload what shows it. */
-    onCreditChanged?: () => void
-}) {
+export function InvoiceCreditsCard({ invoice }: { invoice: Invoice }) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const { pushToast } = useToast()
+    const { isCurrentSession } = useAuth()
     const [refunding, setRefunding] = useState<Credit | null>(null)
+    const client = useQueryClient()
 
     const credits = invoice.credits ?? []
     const sorting = useTableSorting(credits, {
@@ -50,15 +45,17 @@ export function InvoiceCreditsCard({
     // While corrections await review, the review notice offers the correction instead.
     const canCorrect = isAllowed(invoice, 'correct') && !invoice.needs_data_review
 
-    const refundMutation = useMutation({
-        mutationFn: (values: RefundCreditValues) => refundCredit((refunding as Credit).id, values),
-        onSuccess: () => {
-            setRefunding(null)
-            pushToast(t('pages.invoiceDetail.credits.refunded'), 'success')
-            onCreditChanged?.()
+    const refund = useCreditWrite(
+        invoice,
+        ({ id, values }: { id: string; values: RefundCreditRequest }) => refundCredit(id, values),
+        () => setRefunding(null),
+        {
+            success: () => t('pages.invoiceDetail.credits.refunded'),
+            failure: t('pages.invoiceDetail.credits.refundFailed'),
+            unconfirmed: t('pages.invoiceDetail.credits.refundUnconfirmed'),
+            conflict: 'credit_balance_changed',
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoiceDetail.credits.refundFailed')), 'error'),
-    })
+    )
     const pdfMutation = useMutation({
         mutationFn: (creditId: string) => openCreditPdf(creditId),
         onError: (error) => pushToast(formatApiError(error, t('pages.invoiceDetail.credits.pdfFailedToast')), 'error'),
@@ -66,7 +63,7 @@ export function InvoiceCreditsCard({
 
     const generateMutation = useMutation({
         mutationFn: (creditId: string) => generateCreditPdf(creditId),
-        onSuccess: () => onCreditChanged?.(),
+        onSuccess: () => { if (isCurrentSession()) refreshCreditViews(client, invoice) },
         onError: (error) => pushToast(formatApiError(error, t('pages.invoiceDetail.credits.pdfFailedToast')), 'error'),
     })
 
@@ -78,7 +75,7 @@ export function InvoiceCreditsCard({
                 <h3 id="invoice-credits-title">{t('pages.invoiceDetail.credits.title')}</h3>
                 {canCorrect ? (
                     <div className="actions-row actions-row-wrap">
-                        <InvoiceCorrectionButton invoice={invoice} onChanged={onChanged} />
+                        <InvoiceCorrectionButton invoice={invoice} />
                     </div>
                 ) : null}
             </div>
@@ -168,14 +165,15 @@ export function InvoiceCreditsCard({
                 </div>
             )}
 
-            <RefundCreditModal
-                isOpen={refunding !== null}
-                isPending={refundMutation.isPending}
-                creditNumber={refunding?.credit_number ?? ''}
-                remainingChf={refunding?.remaining_chf ?? ''}
-                onClose={() => setRefunding(null)}
-                onSubmit={(values) => refundMutation.mutate(values)}
-            />
+            {refunding && (
+                <RefundCreditModal
+                    credit={refunding}
+                    isPending={refund.isPending}
+                    warning={refund.warning}
+                    onClose={refund.dismiss}
+                    onSubmit={(values) => refund.submit({ id: refunding.id, values })}
+                />
+            )}
         </section>
     )
 }

@@ -55,18 +55,14 @@ The outcome: each audience sees the information that helps it.
    `document_marking.kind`; the `tr.status` entry goes because the default
    template no longer uses it (a custom template can still write
    `{{ tr.status }}`). Customised templates in the database are not rewritten.
-3. **Participant screens: derived from data already served.** My documents (the
-   invoice rows; the dashboard card and the participant invoice detail page this
-   list replaced are gone, #862), and the
-   public invoice page show **Payment due**, **Overdue**, **Paid** (and
-   **Cancelled** for a cancelled invoice). The state is derived in
-   `paymentState` (`features/invoices/invoiceStatus.ts`) from `status`,
-   `due_date` (compared with today's Swiss civil date), the amount due and
-   `outstanding_chf` from `2026-10-payments-and-credits`: paid when the status is
-   `paid` or payments cover the amount due, overdue when the due date has passed,
-   otherwise due. Nothing is shown for a payout or a zero amount. The public
-   invoice payload gains `due_date`. Overdue is issue text (a concrete problem);
-   the other states are plain text, nothing green (UI patterns §10.1).
+3. **Participant screens** use `paymentState` from `features/invoices/invoiceStatus.ts`.
+   A paid invoice shows **Paid**. For open invoices with a positive amount due, a past
+   `due_date` (Swiss civil date) means **Overdue**, otherwise **Payment due**.
+   My documents can also use `outstanding_chf` to recognise a settled balance. Its invoice
+   rows show a dash for open payouts or zero amounts, and **Cancelled** for cancellations.
+   Overdue uses issue text (UI patterns §10.1). See the
+   [public invoice rules](2026-09-participant-invoice-access.md#51-tier-1--read-one-invoice)
+   for the labels and amounts on printed links.
 4. **Staff screens.** Draft / Approved / Sent / Paid / Cancelled (and Partly
    paid) stay, as one neutral `.badge-tag` (`InvoiceStatusBadge`, via the `invoice`
    domain in `badgeTones.ts`) instead of a coloured capsule per row.

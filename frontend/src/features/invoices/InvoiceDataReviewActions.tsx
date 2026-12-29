@@ -81,7 +81,7 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
     })
     if (!canManage) return null
     if (isAllowed(invoice, 'correct')) {
-        return <div className="actions-row actions-row-end"><InvoiceCorrectionButton invoice={invoice} onChanged={onChanged} /></div>
+        return <div className="actions-row actions-row-end"><InvoiceCorrectionButton invoice={invoice} /></div>
     }
     if (!canReplace && !canGenerate) return null
     const operation = canReplace ? 'replace' : 'generate'

@@ -2,13 +2,14 @@
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from unittest import mock, skipUnless
 
 from django.core import mail
 from django.core.files.base import ContentFile
-from django.db import connection, connections
+from django.db import connection, connections, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext, override_settings
@@ -22,11 +23,12 @@ from invoices.models import (
     Credit, CreditApplication, CreditKind, CreditStatus, Invoice, InvoiceStatus, Payment, billed_invoices,
 )
 from invoices.pdf import _build_qr_svg
-from invoices.tasks import send_invoice_email_task
+from invoices.tasks import generate_credit_pdf_task, send_invoice_email_task
 from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev, pdf_text
 from invoices.test_pdf import _render_invoice_markup
 from invoices.pdf_translations import INVOICE_TRANSLATIONS
 from invoices.workflow import (
+    InvoiceConflict,
     InvoiceWorkflowError,
     apply_open_credits,
     approve_invoice,
@@ -42,8 +44,9 @@ from metering.models import MeterReading, ReadingDirection
 from tariffs.models import BillingMode, Tariff, TariffCategory
 from testing import factories
 from testing.helpers import authenticate as auth, clear_vat_rates, create_managed_zev
+from testing.postgres import blocked_call
 from zev.models import (
-    MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant, VatMode, ZevAccessGrant, ZevAccessRole,
+    MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant, VatMode, Zev, ZevAccessGrant, ZevAccessRole,
 )
 
 INVOICES = "/api/v1/invoices/invoices"
@@ -254,6 +257,23 @@ class CorrectionWithAppliedCreditTests(TestCase):
         mark_invoice_paid(invoice)
         return invoice
 
+    def test_failed_reversal_audit_restores_invoice_application_and_note_number(self):
+        invoice = self._part_credit_paid()
+        client = APIClient()
+        auth(client, self.owner)
+        url = f"{INVOICES}/{invoice.pk}/confirm-correction/"
+        body = {"kind": "reversal", "reason": "Wrong readings"}
+        with mock.patch.object(generate_credit_pdf_task, "delay") as enqueue, self.captureOnCommitCallbacks(execute=True):
+            with mock.patch("invoices.views.record_audit_event", side_effect=RuntimeError("audit failed")):
+                with self.assertRaisesMessage(RuntimeError, "audit failed"):
+                    client.post(url, body, format="json")
+        enqueue.assert_not_called()
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, InvoiceStatus.PAID)
+        self.assertIsNone(invoice.credit_applications.get().released_at)
+        self.assertFalse(invoice.credits.exists())
+        self.assertEqual(client.post(url, body, format="json").data["credit"]["credit_number"], "CN-00001")
+
     def test_a_reversal_releases_the_applications_and_credits_the_cash_only(self):
         invoice = self._part_credit_paid()
         before = correct_invoice(invoice, kind=CreditKind.REVERSAL, reason="Wrong readings")
@@ -370,7 +390,10 @@ class RefundWorkflowTests(TestCase):
     def test_refunding_books_the_remainder(self):
         credit = _credit(self.zev, self.participant, "100.00")
         _apply(credit, _invoice(self.zev, self.participant, InvoiceStatus.SENT, total="30.00", applied="30.00"), "30.00")
-        booked = refund_credit(credit, refunded_on=self.today, note=" IBAN CH93 ", user=self.owner)
+        booked = refund_credit(
+            credit, expected_remaining_chf=Decimal("70.00"), expected_refunded_chf=Decimal("0"),
+            refunded_on=self.today, note=" IBAN CH93 ", user=self.owner,
+        )
         self.assertEqual(booked["amount"], Decimal("70.00"))
         credit.refresh_from_db()
         self.assertEqual(
@@ -383,14 +406,20 @@ class RefundWorkflowTests(TestCase):
 
     def test_nothing_remains_to_refund_twice(self):
         credit = _credit(self.zev, self.participant, "100.00")
-        refund_credit(credit, refunded_on=self.today)
+        refund_credit(credit, expected_remaining_chf=Decimal("100.00"), expected_refunded_chf=Decimal("0"), refunded_on=self.today)
         with self.assertRaisesMessage(InvoiceWorkflowError, "Nothing remains to refund."):
-            refund_credit(credit, refunded_on=self.today)
+            refund_credit(
+                credit, expected_remaining_chf=Decimal("0.00"), expected_refunded_chf=Decimal("100.00"),
+                refunded_on=self.today,
+            )
 
     def test_the_refund_date_cannot_be_in_the_future(self):
         credit = _credit(self.zev, self.participant, "100.00")
         with self.assertRaisesMessage(InvoiceWorkflowError, "cannot be in the future"):
-            refund_credit(credit, refunded_on=self.today + timedelta(days=1))
+            refund_credit(
+                credit, expected_remaining_chf=Decimal("100.00"), expected_refunded_chf=Decimal("0"),
+                refunded_on=self.today + timedelta(days=1),
+            )
         credit.refresh_from_db()
         self.assertEqual(credit.refunded_chf, Decimal("0.00"))
 
@@ -399,9 +428,12 @@ class RefundWorkflowTests(TestCase):
         draft = _invoice(self.zev, self.participant, InvoiceStatus.DRAFT, total="80.00", applied="50.00")
         _apply(credit, draft, "50.00")
         with self.assertRaisesMessage(InvoiceWorkflowError, "Nothing remains to refund."):
-            refund_credit(credit, refunded_on=self.today)
+            refund_credit(credit, expected_remaining_chf=Decimal("0.00"), expected_refunded_chf=Decimal("0"), refunded_on=self.today)
         draft.delete()
-        self.assertEqual(refund_credit(credit, refunded_on=self.today)["amount"], Decimal("50.00"))
+        booked = refund_credit(
+            credit, expected_remaining_chf=Decimal("50.00"), expected_refunded_chf=Decimal("0"), refunded_on=self.today,
+        )
+        self.assertEqual(booked["amount"], Decimal("50.00"))
 
     def test_a_partly_used_credit_reads_open_until_refunded(self):
         credit = _credit(self.zev, self.participant, "100.00")
@@ -425,12 +457,14 @@ class RefundAndCreditApiTests(TestCase):
 
     def _refund(self, credit=None, **body):
         body.setdefault("refunded_on", self.today)
-        return self.client.post(f"{CREDITS}/{(credit or self.credit).pk}/refund/", body, format="json")
+        body.setdefault("expected_remaining_chf", "100.00")
+        body.setdefault("expected_refunded_chf", "0.00")
+        return self.client.post(f"{CREDITS}/{(credit or self.credit).pk}/confirm-refund/", body, format="json")
 
     def test_a_manager_refunds_the_remainder(self):
         invoice = _invoice(self.zev, self.participant, InvoiceStatus.SENT, total="30.00", applied="30.00")
         _apply(self.credit, invoice, "30.00")
-        response = self._refund(note="Bank transfer")
+        response = self._refund(expected_remaining_chf="70.00", note="Bank transfer")
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["remaining_chf"], "0.00")
         self.assertEqual(response.data["status"], "refunded")
@@ -446,17 +480,66 @@ class RefundAndCreditApiTests(TestCase):
         self.assertEqual(event.target_type, "invoices.Credit")
         self.assertEqual(event.metadata_json, {"amount_chf": "70.00", "refunded_on": self.today})
 
-    def test_nothing_remains_returns_400_and_audits_the_denial(self):
+    def test_repeated_refund_conflicts_and_audits_the_denial(self):
         self.assertEqual(self._refund().status_code, 200)
         response = self._refund()
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.data["error"], "Nothing remains to refund.")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["code"], "credit_balance_changed")
         denied = AuditEvent.objects.filter(action_type="credit.refund", status=AuditEventStatus.DENIED)
         self.assertEqual(denied.count(), 1)
 
+    def test_refund_requires_the_reviewed_remainder_even_after_a_draft_releases_credit(self):
+        draft = _invoice(self.zev, self.participant, InvoiceStatus.DRAFT, total="60.00", applied="60.00")
+        _apply(self.credit, draft, "60.00")
+        url = f"{CREDITS}/{self.credit.pk}/"
+        reviewed = self.client.get(url).data["remaining_chf"]
+        self.assertEqual(reviewed, "40.00")
+        # A new reservation can also shrink the remainder after the form opens.
+        self.assertEqual(self._refund(expected_remaining_chf="100.00").status_code, 409)
+        draft.delete()
+        response = self._refund(expected_remaining_chf=reviewed, note="Do not save")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["code"], "credit_balance_changed")
+        self.credit.refresh_from_db()
+        self.assertEqual((self.credit.refunded_chf, self.credit.refunded_on, self.credit.refund_note), (0, None, ""))
+        events = AuditEvent.objects.filter(action_type="credit.refund", target_id=str(self.credit.pk))
+        self.assertEqual(events.filter(status=AuditEventStatus.DENIED).count(), 2)
+        self.assertFalse(events.filter(status=AuditEventStatus.SUCCESS).exists())
+        current = self.client.get(url).data["remaining_chf"]
+        self.assertEqual(current, "100.00")
+        self.assertEqual(self._refund(expected_remaining_chf=current).status_code, 200)
+
+    def test_a_released_draft_cannot_make_a_lost_refund_repeatable(self):
+        draft = _invoice(self.zev, self.participant, InvoiceStatus.DRAFT, total="50.00", applied="50.00")
+        _apply(self.credit, draft, "50.00")
+        self.assertEqual(self._refund(expected_remaining_chf="50.00", note="First").status_code, 200)
+        draft.delete()
+        self.assertEqual(credit_remaining(self.credit.pk), Decimal("50.00"))
+        self.assertEqual(self._refund(expected_remaining_chf="50.00", note="Retry").status_code, 409)
+        self.credit.refresh_from_db()
+        self.assertEqual((self.credit.refunded_chf, self.credit.refund_note), (Decimal("50.00"), "First"))
+        second = self._refund(expected_remaining_chf="50.00", expected_refunded_chf="50.00", note="Second")
+        self.assertEqual(second.status_code, 200, second.data)
+        self.assertEqual(second.data["refunded_chf"], "100.00")
+
+    def test_a_failed_refund_audit_rolls_back_the_booking(self):
+        with mock.patch("invoices.views.record_audit_event", side_effect=RuntimeError("audit failed")):
+            with self.assertRaisesMessage(RuntimeError, "audit failed"):
+                self._refund(note="Do not keep")
+        self.credit.refresh_from_db()
+        self.assertEqual((self.credit.refunded_chf, self.credit.refunded_on, self.credit.refund_note), (0, None, ""))
+        self.assertEqual(self._refund().status_code, 200)
+
     def test_the_body_is_validated(self):
-        response = self.client.post(f"{CREDITS}/{self.credit.pk}/refund/", {}, format="json")
-        self.assertEqual(response.status_code, 400)
+        url = f"{CREDITS}/{self.credit.pk}/refund/"
+        valid = {"refunded_on": self.today, "expected_remaining_chf": "100.00", "expected_refunded_chf": "0.00"}
+        for missing in valid:
+            body = {key: value for key, value in valid.items() if key != missing}
+            self.assertEqual(self.client.post(url, body, format="json").status_code, 400)
+        for invalid in ("0", "-1", "99.999", None):
+            self.assertEqual(self._refund(expected_remaining_chf=invalid).status_code, 400)
+        for invalid in ("-1", "0.001", None):
+            self.assertEqual(self._refund(expected_refunded_chf=invalid).status_code, 400)
         self.assertEqual(self._refund(refunded_on="2999-01-01").status_code, 400)
         self.credit.refresh_from_db()
         self.assertEqual(self.credit.refunded_chf, Decimal("0.00"))
@@ -490,7 +573,7 @@ class RefundAndCreditApiTests(TestCase):
         used = _credit(self.zev, self.participant, "20.00")
         _apply(used, _invoice(self.zev, self.participant, InvoiceStatus.SENT, total="20.00", applied="20.00"), "20.00")
         refunded = _credit(self.zev, self.participant, "10.00")
-        self.assertEqual(self._refund(refunded).status_code, 200)
+        self.assertEqual(self._refund(refunded, expected_remaining_chf="10.00").status_code, 200)
 
         def ids(status):
             response = self.client.get(f"{CREDITS}/", {"status": status})
@@ -720,6 +803,57 @@ class ParticipantDeletionTests(TestCase):
 
 @skipUnless(connection.vendor == "postgresql", "needs row locks, which SQLite does not have")
 class ConcurrentApplicationTests(TransactionTestCase):
+    def test_confirmations_wait_for_restore_before_locking_invoice_or_credit(self):
+        zev = make_zev(make_user("restore_owner", UserRole.USER), "Concurrent restore")
+        participant = make_participant(zev)
+        invoice = _invoice(zev, participant, InvoiceStatus.SENT)
+        credit = _credit(zev, participant, "20.00")
+        today = django_timezone.localdate()
+
+        def pay():
+            return record_payment(
+                invoice, amount_chf=Decimal("10"), paid_on=today,
+                expected_outstanding_chf=invoice.total_chf, expected_updated_at=invoice.updated_at,
+            )
+
+        def adjust():
+            return correct_invoice(
+                invoice, kind=CreditKind.ADJUSTMENT, reason="Discount", amount_chf=Decimal("5"), expected_credit_count=0,
+            )
+
+        def refund():
+            return refund_credit(
+                credit, expected_remaining_chf=Decimal("20"), expected_refunded_chf=Decimal("0"), refunded_on=today,
+            )
+
+        with mock.patch.object(generate_credit_pdf_task, "delay"), ThreadPoolExecutor(max_workers=1) as pool:
+            for write, child in ((pay, invoice), (adjust, invoice), (refund, credit)):
+                with transaction.atomic():
+                    Zev.objects.select_for_update().get(pk=zev.pk)
+                    pending = blocked_call(pool, write, 'FROM "zev_zev"')
+                    type(child).objects.select_for_update(nowait=True).get(pk=child.pk)
+                pending.result(timeout=10)
+
+    def test_refund_waits_for_draft_and_checks_the_committed_reservation(self):
+        zev = make_zev(make_user("refund_owner", UserRole.USER), "Concurrent refund")
+        participant = make_participant(zev)
+        credit = _credit(zev, participant, "100.00")
+        draft = _invoice(zev, participant, InvoiceStatus.DRAFT, total="60.00")
+
+        def refund():
+            return refund_credit(
+                credit, expected_remaining_chf=Decimal("100.00"), expected_refunded_chf=Decimal("0"),
+                refunded_on=django_timezone.localdate(),
+            )
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                apply_open_credits(draft)
+                pending = blocked_call(pool, refund, 'FROM "invoices_credit"')
+            with self.assertRaises(InvoiceConflict):
+                pending.result(timeout=10)
+        self.assertEqual(credit_remaining(credit.pk), Decimal("40.00"))
+
     def test_two_generations_do_not_use_one_credit_twice(self):
         owner = make_user("ca_conc_owner", UserRole.USER)
         zev = make_zev(owner, "Credit Concurrency ZEV")
@@ -732,7 +866,6 @@ class ConcurrentApplicationTests(TransactionTestCase):
 
         def run_first():
             try:
-                from django.db import transaction
                 with transaction.atomic():
                     apply_open_credits(Invoice.objects.get(pk=first.pk))
                     holding.set()
@@ -745,7 +878,6 @@ class ConcurrentApplicationTests(TransactionTestCase):
 
         def run_second():
             try:
-                from django.db import transaction
                 holding.wait(10)
                 with transaction.atomic():
                     apply_open_credits(Invoice.objects.get(pk=second.pk))

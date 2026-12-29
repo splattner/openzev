@@ -11,6 +11,7 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { formatChf } from '../../lib/numbers'
 import type { BankTransaction } from '../../types/api'
+import { useInvoiceAmount } from '../invoices/invoiceAmounts'
 import { assignmentChoices, defaultAmount, type BankInvoiceChoice } from './bankPayments'
 
 type AssignPaymentDialogProps = {
@@ -50,23 +51,15 @@ function AssignPaymentForm({ payment, isPending, onSubmit, onClose }: AssignPaym
   // Two quick clicks come before `isPending`, and would book a part of the payment twice.
   const busy = useRef(false)
 
-  const value = Number(amount)
-  const limit = Number(defaultAmount(payment, chosen))
-  const amountError = !(value > 0)
-    ? t('pages.invoiceDetail.payments.amountPositive')
-    : !/^\d+(?:\.\d{1,2})?$/.test(amount)
-      ? t('pages.bankPayments.assign.amountPrecision')
-      : value > limit
-        ? t('pages.bankPayments.assign.amountTooHigh', { amount: formatChf(limit) })
-        : null
+  const { value, focusEvents, error: amountError } = useInvoiceAmount(amount, defaultAmount(payment, chosen), 'bankPayments.assign')
   const invoiceMissing = submitted && !chosen
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     setSubmitted(true)
-    if (!chosen || amountError || busy.current) return
+    if (!chosen || !value || busy.current) return
     busy.current = true
-    void onSubmit({ invoice: chosen.id, amount_chf: value.toFixed(2) }).finally(() => { busy.current = false })
+    void onSubmit({ invoice: chosen.id, amount_chf: value }).finally(() => { busy.current = false })
   }
   const option = (choice: BankInvoiceChoice) => (
     <option key={choice.id} value={choice.id}>
@@ -115,11 +108,9 @@ function AssignPaymentForm({ payment, isPending, onSubmit, onClose }: AssignPaym
       <label>
         <span>{t('pages.invoiceDetail.payments.amount')}</span>
         <input
-          type="number"
+          type="text"
           inputMode="decimal"
-          step="0.01"
-          min="0.01"
-          max={limit}
+          {...focusEvents}
           value={amount}
           disabled={isPending || invoicesQuery.isLoading}
           onChange={(event) => { setSelection(invoiceId); setTypedAmount(event.target.value) }}
@@ -132,7 +123,7 @@ function AssignPaymentForm({ payment, isPending, onSubmit, onClose }: AssignPaym
       <FormModalFooter
         onCancel={onClose}
         isPending={isPending}
-        disabled={invoicesQuery.isLoading || invoicesQuery.isError}
+        disabled={!value || invoicesQuery.isLoading || invoicesQuery.isError}
         submitIcon={<FontAwesomeIcon icon={faMoneyBillWave} fixedWidth />}
         submitLabel={t('pages.bankPayments.assign.submit')}
       />

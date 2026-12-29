@@ -7,7 +7,9 @@ import type {
   BatchApprovalResult,
   CorrectInvoiceResponse,
   Credit,
-  CreditKind,
+  CorrectInvoiceRequest,
+  RecordPaymentRequest,
+  RefundCreditRequest,
   CreditStatus,
   DashboardStats,
   EmailTemplateResponse,
@@ -241,9 +243,9 @@ export async function markInvoicePaid(invoiceId: string, paidOn?: string): Promi
 
 export async function recordPayment(
   invoiceId: string,
-  body: { amount_chf: string; paid_on?: string; note?: string },
+  body: RecordPaymentRequest,
 ): Promise<Invoice> {
-  const { data } = await api.post<Invoice>(`/invoices/invoices/${invoiceId}/payments/`, body)
+  const { data } = await api.post<Invoice>(`/invoices/invoices/${invoiceId}/confirm-payment/`, body)
   return data
 }
 
@@ -255,9 +257,9 @@ export async function deletePayment(invoiceId: string, paymentId: string): Promi
 /** Corrects a paid invoice with a credit note: a full reversal (cancels it) or a partial credit. */
 export async function correctInvoice(
   invoiceId: string,
-  body: { kind: CreditKind; reason: string; amount_chf?: string },
+  body: CorrectInvoiceRequest,
 ): Promise<CorrectInvoiceResponse> {
-  const { data } = await api.post<CorrectInvoiceResponse>(`/invoices/invoices/${invoiceId}/correct/`, body)
+  const { data } = await api.post<CorrectInvoiceResponse>(`/invoices/invoices/${invoiceId}/confirm-correction/`, body)
   return data
 }
 
@@ -266,8 +268,8 @@ export async function listCredits(params?: { zev_id?: string; participant_id?: s
 }
 
 /** Pays out what remains of a credit note (managers). */
-export async function refundCredit(creditId: string, body: { refunded_on: string; note?: string }): Promise<Credit> {
-  const { data } = await api.post<Credit>(`/invoices/credits/${creditId}/refund/`, body)
+export async function refundCredit(creditId: string, body: RefundCreditRequest): Promise<Credit> {
+  const { data } = await api.post<Credit>(`/invoices/credits/${creditId}/confirm-refund/`, body)
   return data
 }
 
