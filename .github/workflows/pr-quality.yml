@@ -104,7 +104,8 @@ jobs:
                     --set secretKey.existingSecret.name=openzev-django-secret \
                     --set database.existingSecret.name=openzev-db-secret \
                     --set frontendUrl=https://openzev.example.com \
-                    --set backend.numProxies=1
+                    --set backend.numProxies=1 \
+                    --set-string 'backend.trustedProxyCidrs[0]=192.0.2.10'
 
     production-image-smoke:
         name: Production image runtime checks

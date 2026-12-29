@@ -193,7 +193,7 @@ class SeedDemoGuardTests(TestCase):    # TestCase, not SimpleTestCase: @transact
             call_command("seed_demo")
 
 
-def _proxy_header_in_subprocess(num_proxies):
+def _proxy_header_in_subprocess(num_proxies, cidrs=""):
     """Import settings in an isolated interpreter (in-process reload leaks
     attributes between cases depending on test order)."""
     env = os.environ.copy()
@@ -203,6 +203,7 @@ def _proxy_header_in_subprocess(num_proxies):
             "DEBUG": "True",
             "SECRET_KEY": "test-settings-guard-key",
             "NUM_PROXIES": num_proxies,
+            "TRUSTED_PROXY_CIDRS": cidrs,
         }
     )
     result = subprocess.run(
@@ -211,7 +212,7 @@ def _proxy_header_in_subprocess(num_proxies):
             "-c",
             "import json, django; django.setup(); "
             "from django.conf import settings; "
-            "print(json.dumps(getattr(settings, 'SECURE_PROXY_SSL_HEADER', None)))",
+            "print(json.dumps([settings.SECURE_PROXY_SSL_HEADER, settings.REST_FRAMEWORK['NUM_PROXIES']]))",
         ],
         cwd=Path(__file__).resolve().parents[1],
         env=env,
@@ -225,10 +226,15 @@ def _proxy_header_in_subprocess(num_proxies):
 
 class ProxySettingsTests(SimpleTestCase):
     def test_forwarded_proto_is_not_trusted_without_configured_proxy(self):
-        self.assertIsNone(_proxy_header_in_subprocess("0"))
+        self.assertEqual(_proxy_header_in_subprocess("0"), [None, 0])
 
     def test_forwarded_proto_is_trusted_when_configured(self):
         self.assertEqual(
-            _proxy_header_in_subprocess("1"),
-            ["HTTP_X_FORWARDED_PROTO", "https"],
+            _proxy_header_in_subprocess("1", "10.0.0.1"),
+            [["openzev.forwarded_proto", "https"], 0],
         )
+
+    def test_positive_count_requires_explicit_trust(self):
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            _proxy_header_in_subprocess("1")
+        self.assertIn("TRUSTED_PROXY_CIDRS", error.exception.stderr)

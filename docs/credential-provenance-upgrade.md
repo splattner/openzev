@@ -17,8 +17,9 @@ Old and new authentication code must not run together after the backfill.
    then remove the maintenance response.
 
 For the published release stack (`deploy/docker-compose.yml`, downloaded as
-`docker-compose.yml`), set the new image version in `.env`, then use these commands
-while maintenance traffic blocking remains in place:
+`docker-compose.yml`), follow the [Compose upgrade instructions](user-guide/01-getting-started.md#6-back-up-and-update)
+for proxy settings, the release file and image pins. Use the commands below
+while maintenance traffic blocking remains in place.
 
 ```bash
 docker compose pull
@@ -36,7 +37,8 @@ docker compose up -d app worker beat
 
 The fullstack image's normal startup runs migrations again; that is idempotent.
 For source builds, build the updated images first. The fullstack file also uses
-`app`; pass `-f docker-compose.fullstack.yml` to its Compose commands. The
+`app`. Pass `-f docker-compose.fullstack.yml` and, if using the proxy network
+override, `-f docker-compose.override.yml` to every Compose command. The
 two-container `docker-compose.yml` uses `backend` instead of `app` and requires
 stopping/starting `frontend` too. Keep database/broker services running. On Kubernetes, drain
 and scale old web/worker/scheduler deployments to zero before the migration job;

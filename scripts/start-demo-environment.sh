@@ -32,6 +32,7 @@ else
 fi
 
 echo "Using compose command: $COMPOSE_CMD_RESOLVED"
+COMPOSE_CMD_RESOLVED="$COMPOSE_CMD_RESOLVED -f docker-compose.yml -f docker/compose.demo.yml"
 # The demo needs dev defaults: refuse a production .env rather than seeding it.
 if [ ! -f "$ROOT_DIR/backend/.env" ]; then
     echo "Creating backend/.env from backend/.env.example (development defaults)..."

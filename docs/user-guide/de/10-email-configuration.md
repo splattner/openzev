@@ -56,8 +56,10 @@ Quellcode-Builds im Hauptverzeichnis des Repositorys.
 | Stack | Umgebungsdatei | Befehl |
 | --- | --- | --- |
 | Release | `.env` | `docker compose up -d app worker` |
-| Fullstack-Quellcode-Build | `backend/.env` | `docker compose -f docker-compose.fullstack.yml up -d app worker` |
+| Fullstack-Quellcode-Build | `backend/.env` | `docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d app worker` |
 | Getrenntes Frontend und Backend | `backend/.env` | `docker compose up -d backend worker` |
+
+Bei einem Fullstack-Build ohne Zusatzdatei lassen Sie `-f docker-compose.override.yml` weg.
 
 Der Entwicklungs-Stack nutzt das Konsolen-Backend. Lesen Sie Nachrichten in den Backend- und
 Worker-Logs mit `docker compose -f docker-compose.dev.yml logs backend worker`. Behalten Sie

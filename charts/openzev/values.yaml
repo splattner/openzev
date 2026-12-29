@@ -108,8 +108,10 @@ backend:
   # Defaults to corsAllowedOrigins when left empty.
   # Example: "https://openzev.example.com"
   csrfTrustedOrigins: ""
-  # Trusted forwarded-address count; also gates HTTPS detection. See the README.
+  # Count retained hops from the edge. A positive count also requires the
+  # observed source IPs or dedicated CIDRs of all proxies, including ingress.
   numProxies: 0
+  trustedProxyCidrs: []
 
 # One instance-wide exporter. Keep this unauthenticated port off all ingress.
 metrics:

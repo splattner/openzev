@@ -23,8 +23,9 @@ known development defaults unless `debug: true`.
 
 | Setting | Default and behavior |
 |---|---|
-| `NUM_PROXIES` | Env integer, default `0`; negative values fail startup. Also used by DRF throttling and `config.client_ip` hop counting. |
-| `SECURE_PROXY_SSL_HEADER` | `("HTTP_X_FORWARDED_PROTO", "https")` only when `NUM_PROXIES > 0`; otherwise unset. |
+| `NUM_PROXIES` | Env integer, default `0`. Negative values fail startup. Counts proxy-added addresses retained in XFF. |
+| `TRUSTED_PROXY_CIDRS` | Comma-separated IPs or strict networks, trimmed of spaces and tabs and parsed once with `ip_network`. Defaults to empty. Required for a positive count. Reject invalid entries, scoped addresses, IPv4-mapped IPv6 entries and /0. |
+| `SECURE_PROXY_SSL_HEADER` | `("openzev.forwarded_proto", "https")` only for a positive count. The private marker comes from `TrustedProxyMiddleware`. |
 | `SECURE_SSL_REDIRECT` | Env boolean, default `not DEBUG`. |
 | `SECURE_HSTS_SECONDS` | Env integer, default `0` in debug, otherwise `31536000`. |
 | `SECURE_HSTS_INCLUDE_SUBDOMAINS` | Env boolean, default `false`. |
@@ -34,22 +35,40 @@ known development defaults unless `debug: true`.
 
 ### Deployment boundaries
 
-- **Production Compose and fullstack:** publish `127.0.0.1:8080:8080` for a
-  host-installed TLS proxy; a containerized proxy instead uses a private
-  network with no app port published. The separate backend has no published
-  port. Bundled nginx overwrites `X-Forwarded-For` with `$remote_addr`, and
-  Django trusts one retained address (`NUM_PROXIES=1`). The outer proxy must
-  overwrite `X-Forwarded-Proto` with the external scheme. The nginx map accepts
-  `https`; otherwise it uses `$scheme`.
-- **Helm:** `backend.numProxies` defaults to `0`. Redirect and HSTS render
-  exactly as configured, irrespective of debug or proxy count. Set
-  `numProxies: 1` behind an ingress that sanitizes forwarded headers;
-  local HTTP needs explicit `secureSslRedirect: false` and `hstsSeconds: 0`.
-- **Dev Compose and direct local use:** With `NUM_PROXIES=0`, forwarded headers
-  cannot claim HTTPS. Dev Compose binds PostgreSQL (`5432`) and Valkey (`6379`)
+[ADR 0069](../adr/0069-trusted-proxy-chain.md) defines one boundary.
+`config.client_ip.TrustedProxyMiddleware` runs before audit and Django
+security. Parse the socket peer, then walk `X-Forwarded-For` (XFF) right to
+left, for at most `NUM_PROXIES` entries. Before each step require the current
+sender to be in `TRUSTED_PROXY_CIDRS`. Parse the next bare IP, stripping spaces
+and tabs. Reject zones, normalize IPv4-mapped IPv6 to IPv4 and stringify
+canonically. Ignore earlier entries. A missing or invalid entry or untrusted
+sender ends the walk at the last verified address. Store the canonical string
+in `REMOTE_ADDR`. Omit the key for an invalid socket peer so audit and DRF
+read `None`. DRF's own `NUM_PROXIES` is always zero. Clear any previous HTTPS
+marker and remove XFF, `Forwarded`, `X-Real-IP` and `X-Forwarded-Proto`.
+Set the private HTTPS marker only for a complete trusted walk and a single
+`https` scheme. Otherwise Django uses the actual connection scheme.
+See [bounded proxy diagnostics](2026-09-observability-logging-and-metrics.md#5-http-boundary).
+
+- **Production Compose and fullstack** publish `127.0.0.1:8080:8080` for
+  a host TLS proxy. A containerized proxy uses a private network without a
+  published app port. The separate backend has no published port. The edge
+  replaces XFF with the client IP and sets the external scheme. Bundled nginx
+  appends its peer with `$proxy_add_x_forwarded_for` and forwards only a
+  single `http` or `https` value. It omits a missing or ambiguous scheme.
+  Compose sets `NUM_PROXIES=2`. Operators list loopback, the
+  edge as seen by nginx and, in the split stack, the frontend container IP.
+- **Helm** defaults to zero hops and an empty trust list. A sanitizing TLS
+  ingress needs `backend.numProxies: 1` and its source address or dedicated
+  range in `backend.trustedProxyCidrs`. Redirect and HSTS render as configured.
+  Local HTTP needs explicit `secureSslRedirect: false` and `hstsSeconds: 0`.
+- **Dev Compose and direct local use** keep `NUM_PROXIES=0`. Dev Compose binds PostgreSQL (`5432`) and Valkey (`6379`)
   to `127.0.0.1`. The backend, worker and Beat use `db:5432` and `valkey:6379`
   internally. The API (`8001:8000`) and Vite (`5173:5173`) still publish
   on all host interfaces by default.
+- The demo launcher
+  adds `docker/compose.demo.yml` to the split stack to set zero hops and
+  clear the proxy list for the backend, worker and beat.
 
 Both entrypoints load `/app/gunicorn.conf.py`, which disables Gunicorn's
 independent scheme inference with `secure_scheme_headers = {}`. Django alone
@@ -196,7 +215,9 @@ worker and beat created but never started, which no restart policy repairs.
 The probe is inline Python: the Python images have no curl or wget, and
 `OPENZEV_VERSION` can select an image older than the compose file. It requests the
 public `/api/v1/auth/oauth/providers/` with the first `ALLOWED_HOSTS` entry as
-`Host` and `X-Forwarded-Proto: https`. That view always queries the database,
+`Host` and `X-Forwarded-Proto: https`. It supplies one loopback XFF entry
+through nginx (which appends loopback) or two directly to the backend.
+That view always queries the database,
 unlike `registration-enabled/`, which a `FEATURE_` variable can short-circuit. Any
 answer other than 200 fails. Docker only displays the result. Probes appear in the
 access log and the HTTP request metrics.
@@ -217,7 +238,12 @@ DNS server from `/etc/resolv.conf`. Only `nginx.compose.conf` includes it.
 - `values.schema.json` requires boolean `debug` and
   `backend.secureSslRedirect`, and non-negative integer `backend.numProxies`
   and `backend.hstsSeconds`.
-- Backend receives `DEBUG`, `FRONTEND_URL`, `NUM_PROXIES`,
+- A positive count requires a nonempty `backend.trustedProxyCidrs` list.
+  Helm joins it with commas for the backend's `TRUSTED_PROXY_CIDRS`.
+  Zero-hop upgrades with `--reuse-values` may omit the key and render an
+  empty string. The schema checks characters and prefix bounds (1–128).
+  Django validates the actual addresses and strict network boundaries.
+  Backend also receives `DEBUG`, `FRONTEND_URL`, `NUM_PROXIES`,
   `SECURE_SSL_REDIRECT`, and `SECURE_HSTS_SECONDS`. Worker and beat receive
   `DEBUG` too. HSTS uses Helm's `int` filter to produce a decimal integer.
   Chart-managed transport names are rejected in `backend.extraEnv`, even in
@@ -235,7 +261,10 @@ DNS server from `/etc/resolv.conf`. Only `nginx.compose.conf` includes it.
 
 ## 5. Upgrade and validation
 
-The [Docker upgrade guide](../user-guide/01-getting-started.md#6-back-up-and-update)
+Upgrade the Compose file, environment and images together. A positive count
+now requires a trusted address list. Restore the previous deployment as a unit
+for rollback. No schema change or historical backfill is involved. Existing
+per-IP cache keys expire with their windows. The [Docker upgrade guide](../user-guide/01-getting-started.md#6-back-up-and-update)
 covers container ports, loopback publication, ownership migration to
 `10001:10001`, and the one-year HSTS default. Verify HTTPS with HSTS disabled
 before enabling the persistent browser policy. PVC guidance is in the
@@ -287,7 +316,8 @@ Regression coverage:
   original bytes, entry and asset cache headers, and 404s for missing assets
   with and without a fingerprint. API responses, token pages and errors,
   including over-limit uploads, must carry one `Cache-Control: private, no-store`
-  header. Proxy checks cover connection refusal and
+  header. Proxy checks cover distinct clients sharing nginx, ignored prefixes,
+  malformed forwarding, connection refusal and
   a truncated body after a 200 header. Both Python images start worker and beat as UID/GID
   10001. A smoke-only task retries once and queues OAuth-token cleanup.
   A separate cleanup task checks that request context was cleared.

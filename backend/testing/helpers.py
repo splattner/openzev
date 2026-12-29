@@ -11,12 +11,12 @@ from __future__ import annotations
 from contextlib import contextmanager
 from unittest.mock import patch
 
-from django.conf import settings as dj_settings
 from django.test import override_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.jwt_utils import SESSION_CLAIM
 from accounts.models import User, UserRole, VatRate
+from config.client_ip import trusted_proxy_networks
 from zev.access import bump_generation, grant_manager
 from zev.models import Participant, Zev
 
@@ -122,14 +122,11 @@ def clear_vat_rates() -> None:
 
 
 @contextmanager
-def trusted_proxies(num_proxies):
-    """Set the trusted X-Forwarded-For hop count for tests.
-
-    ``config.client_ip`` and DRF throttling both read the effective
-    ``REST_FRAMEWORK["NUM_PROXIES"]`` setting (single source of truth, wired
-    from the ``NUM_PROXIES`` env var in ``config/settings.py``), so tests
-    only need to override that one key.
-    """
-    rest_framework = {**dj_settings.REST_FRAMEWORK, "NUM_PROXIES": num_proxies}
-    with override_settings(REST_FRAMEWORK=rest_framework):
+def trusted_proxies(num_proxies, cidrs="127.0.0.1,10.0.0.1"):
+    """Use the same trust boundary as production without changing DRF rates."""
+    with override_settings(
+        NUM_PROXIES=num_proxies,
+        TRUSTED_PROXY_CIDRS=trusted_proxy_networks(cidrs, num_proxies),
+        SECURE_PROXY_SSL_HEADER=("openzev.forwarded_proto", "https") if num_proxies else None,
+    ):
         yield

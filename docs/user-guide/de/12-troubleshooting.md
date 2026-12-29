@@ -125,21 +125,23 @@ in Sekunden. Erreichen Personen aus verschiedenen Netzen gleichzeitig das Limit,
 Anfragen möglicherweise gegen eine Proxy-Adresse.
 
 Vergleichen Sie als Plattform-Admin `ip_address` in neueren `auth.login`-Ereignissen aus
-verschiedenen Netzen in der [Audit-API](14-admin-console.md#audit-logs). Eine ungültige Adresse
-erscheint als `null`. Prüfen Sie, welche `X-Forwarded-For`-Einträge das Backend erreichen und wie
-vielen es vertraut (`NUM_PROXIES`).
+verschiedenen Netzen in der [Audit-API](14-admin-console.md#audit-logs). Erscheint
+dort eine Proxy-Adresse, fehlt möglicherweise die Client-Adresse oder sie konnte nicht
+geprüft werden. Eine ungültige Verbindungsadresse erscheint als `null`.
 
-- **Direkte Verbindungen** nutzen standardmässig `0`. Belassen Sie `0`, wenn Clients das Backend
-  direkt erreichen können oder Sie dem Proxy nicht vertrauen.
-- **Produktiv-Compose** nutzt `1`, die äusserste rechte Adresse. Das mitgelieferte nginx ersetzt den
-  Header durch die Adresse seines Peers. Mit einem vorgeschalteten TLS-Proxy ist das die
-  Proxy-Adresse. Ein Erhöhen des Werts kann verworfene Client-Adressen nicht wiederherstellen.
+Belassen Sie `NUM_PROXIES=0` bei direkten Verbindungen. Prüfen Sie bei
+[Compose im Produktivbetrieb](01-getting-started.md#4-https-vorschalten) nach Netzwerkänderungen
+beide vertrauenswürdigen Proxys und `TRUSTED_PROXY_CIDRS`. Prüfen Sie bei
+[Kubernetes](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
+die tatsächliche Ingress-Quelladresse und die Anzahl der weitergeleiteten Adressen.
 
-Zählen Sie bei eigenen Deployments nur vertrauenswürdige Adressen von rechts. Ein positiver Wert
-aktiviert zudem das Vertrauen in `X-Forwarded-Proto`. Beschränken Sie den Backend-Zugriff auf
-vertrauenswürdige Proxys und folgen Sie dem
-[Proxy-Konfigurationsleitfaden](../../../charts/openzev/README.md#reverse-proxies-and-num_proxies),
-bevor Sie die Zahl ändern. Behalten Sie Ratenbegrenzungen bei.
+Suchen Sie in den JSON-Protokollen des Backends nach `proxy-chain-rejected`.
+Die Warnung nennt in `error.code` den Grund und in `openzev.proxy_hop` die
+Position des Proxys, vom Backend aus gezählt. Sie erscheint höchstens einmal
+pro Minute und Middleware-Instanz. Prüfen Sie bei wiederholten Weiterleitungen
+ohne Warnung, ob der TLS-Proxy `X-Forwarded-Proto: https` sendet. Der Wert
+`http` löst eine Weiterleitung ohne Warnung aus. Lassen Sie die Ratenlimits
+aktiviert und protokollieren Sie keine unverarbeiteten Header.
 
 ## Datenimport & Messung
 
@@ -301,10 +303,18 @@ Wählen Sie im ursprünglichen Projektverzeichnis die bisher genutzte Datei. Ers
 Beispiel-Projektnamen. Prüfen Sie zuerst `docker compose ls -a` und `docker volume ls`. Die
 Quell-Volumes müssen existieren, neuer Projektname und beide Ziel-Volumes müssen unbenutzt sein.
 
+Geben Sie in `COMPOSE_FILE` für beide Projekte die jeweils verwendeten Dateien an.
+Mit Netzwerk-Override verwenden Sie in der folgenden Shell `docker-compose.yml:docker-compose.override.yml`.
+Das alte Netz bleibt nach dem Stoppen bestehen. Wählen Sie für das neue Projekt ein freies
+Subnetz und passen Sie die [Proxy-Adressen](01-getting-started.md#proxy-adressen-reservieren) an.
+
 ```bash
 old=openzev
 new=openzev-migrated
 export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
 docker compose ls -a
 docker volume ls
 docker volume inspect "${old}_postgres_data" "${old}_backend_media"
@@ -339,12 +349,15 @@ docker compose -p "$old" stop db
 
 #### 3. In das neue Projekt wiederherstellen
 
-Wechseln Sie ins Verzeichnis der neuen Konfiguration und setzen `COMPOSE_FILE` auf deren Dateinamen.
+Wechseln Sie ins Verzeichnis der neuen Konfiguration und setzen `COMPOSE_FILE` auf die neue Dateiliste.
 Starten Sie nur die Datenbank. Erstellen Sie das Medien-Volume mit den Projektlabels, damit Compose
 es vor dem Start eines Workers wiederverwendet.
 
 ```bash
 export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
 docker compose -p "$new" up -d db
 docker volume create --label "com.docker.compose.project=$new" \
   --label com.docker.compose.volume=backend_media "${new}_backend_media"

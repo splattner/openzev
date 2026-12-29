@@ -58,6 +58,8 @@ spec:
             {{- end }}
             - name: NUM_PROXIES
               value: {{ .Values.backend.numProxies | quote }}
+            - name: TRUSTED_PROXY_CIDRS
+              value: {{ .Values.backend.trustedProxyCidrs | default (list) | join "," | quote }}
             - name: SECURE_SSL_REDIRECT
               value: {{ .Values.backend.secureSslRedirect | quote }}
             - name: SECURE_HSTS_SECONDS

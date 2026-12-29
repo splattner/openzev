@@ -12,6 +12,9 @@ from gunicorn.config import Config
 from gunicorn.http.parser import RequestParser
 from gunicorn.http.wsgi import create
 
+from config.client_ip import TrustedProxyMiddleware
+from testing.helpers import trusted_proxies
+
 
 def transport_probe(request):
     return HttpResponse("ok")
@@ -34,7 +37,7 @@ def gunicorn_response(headers):
     ).encode("ascii")
     request = next(RequestParser(config, [raw_request], peer))
     _, environ = create(request, None, peer, ("127.0.0.1", 8000), config)
-    return SecurityMiddleware(transport_probe)(WSGIRequest(environ))
+    return TrustedProxyMiddleware(SecurityMiddleware(transport_probe))(WSGIRequest(environ))
 
 
 @override_settings(
@@ -61,14 +64,39 @@ class TransportBehaviorTests(SimpleTestCase):
         self.assertEqual(response.status_code, 301)
         self.assertEqual(response["Location"], "https://testserver/transport/")
 
-    @override_settings(SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"))
     def test_trusted_forwarded_https_avoids_redirect_and_sets_hsts(self):
-        response = self.client.get(
-            "/transport/",
-            secure=False,
-            HTTP_X_FORWARDED_PROTO="https",
-        )
+        with trusted_proxies(2):
+            response = self.client.get(
+                "/transport/", HTTP_X_FORWARDED_FOR="203.0.113.7, 10.0.0.1",
+                HTTP_X_FORWARDED_PROTO="https",
+            )
 
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Strict-Transport-Security"], "max-age=31536000")
+
+    def test_untrusted_or_incomplete_chain_and_ambiguous_scheme_still_redirect(self):
+        with trusted_proxies(2):
+            for peer, xff, proto in (
+                ("192.0.2.1", "203.0.113.7, 10.0.0.1", "https"),
+                ("127.0.0.1", "203.0.113.7, 192.0.2.1", "https"),
+                ("127.0.0.1", "10.0.0.1", "https"),
+                ("127.0.0.1", "invalid, 10.0.0.1", "https"),
+                ("127.0.0.1", "203.0.113.7, 10.0.0.1", "https,http"),
+                ("127.0.0.1", "203.0.113.7, 10.0.0.1", "http"),
+            ):
+                with self.subTest(peer=peer, xff=xff, proto=proto):
+                    response = self.client.get(
+                        "/transport/", REMOTE_ADDR=peer, HTTP_X_FORWARDED_FOR=xff,
+                        HTTP_X_FORWARDED_PROTO=proto, HTTP_OPENZEV_FORWARDED_PROTO="https",
+                    )
+                    self.assertEqual(response.status_code, 301)
+                    self.assertNotIn("Strict-Transport-Security", response)
+
+    def test_untrusted_headers_cannot_downgrade_real_https(self):
+        with trusted_proxies(1):
+            response = self.client.get(
+                "/transport/", secure=True, REMOTE_ADDR="192.0.2.1", HTTP_X_FORWARDED_PROTO="http",
+            )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Strict-Transport-Security"], "max-age=31536000")
 
@@ -84,9 +112,11 @@ class TransportBehaviorTests(SimpleTestCase):
                 self.assertEqual(response.status_code, 301)
                 self.assertNotIn("Strict-Transport-Security", response)
 
-    @override_settings(SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"))
     def test_gunicorn_preserves_django_trusted_https_detection(self):
-        response = gunicorn_response({"X-Forwarded-Proto": "https", "X-Forwarded-SSL": "off"})
+        with trusted_proxies(1):
+            response = gunicorn_response({
+                "X-Forwarded-For": "203.0.113.7", "X-Forwarded-Proto": "https", "X-Forwarded-SSL": "off",
+            })
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Strict-Transport-Security"], "max-age=31536000")

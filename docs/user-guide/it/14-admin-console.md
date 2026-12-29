@@ -767,7 +767,8 @@ docker compose up -d
 
 Se usa le immagini create dai sorgenti, modifichi `backend/.env` ed esegua il comando nella
 cartella principale del progetto. Per l’immagine fullstack usi
-`docker compose -f docker-compose.fullstack.yml up -d`.
+`docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d`.
+Ometta `-f docker-compose.override.yml` se non usa un file di override.
 
 ### Esempio di disattivazione della registrazione autonoma dei RCP
 

@@ -18,8 +18,8 @@ services:
       DATABASE_URL: postgres://openzev:openzev@db:5432/openzev
       CELERY_BROKER_URL: redis://valkey:6379/0
       CACHE_URL: redis://valkey:6379/1
-      # Bundled nginx overwrites X-Forwarded-For.
-      NUM_PROXIES: 1
+      # Set TRUSTED_PROXY_CIDRS in the env file for nginx and the TLS edge.
+      NUM_PROXIES: 2
     depends_on:
       - db
       - valkey
@@ -37,7 +37,7 @@ services:
         - -c
         - |
           import http.client, os
-          headers = {"Host": os.environ.get("ALLOWED_HOSTS", "localhost").split(",")[0], "X-Forwarded-Proto": "https"}
+          headers = {"Host": os.environ.get("ALLOWED_HOSTS", "localhost").split(",")[0], "X-Forwarded-Proto": "https", "X-Forwarded-For": "127.0.0.1"}
           connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=8)
           connection.request("GET", "/api/v1/auth/oauth/providers/", headers=headers)
           raise SystemExit(connection.getresponse().status != 200)

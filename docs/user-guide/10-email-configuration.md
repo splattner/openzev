@@ -56,8 +56,10 @@ Compose file. For source builds, run it from the repository root.
 | Stack | Environment file | Command |
 | --- | --- | --- |
 | Release | `.env` | `docker compose up -d app worker` |
-| Fullstack source build | `backend/.env` | `docker compose -f docker-compose.fullstack.yml up -d app worker` |
+| Fullstack source build | `backend/.env` | `docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d app worker` |
 | Separate frontend and backend | `backend/.env` | `docker compose up -d backend worker` |
+
+For a fullstack build without an override file, omit `-f docker-compose.override.yml`.
 
 The development stack uses the console backend. Read messages in the
 backend and worker logs with `docker compose -f docker-compose.dev.yml logs backend worker`.

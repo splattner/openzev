@@ -56,8 +56,10 @@ dai sorgenti, lo esegua dalla cartella principale del repository.
 | Stack | File ambiente | Comando |
 | --- | --- | --- |
 | Release | `.env` | `docker compose up -d app worker` |
-| Immagine fullstack dai sorgenti | `backend/.env` | `docker compose -f docker-compose.fullstack.yml up -d app worker` |
+| Immagine fullstack dai sorgenti | `backend/.env` | `docker compose -f docker-compose.fullstack.yml -f docker-compose.override.yml up -d app worker` |
 | Frontend e backend separati | `backend/.env` | `docker compose up -d backend worker` |
+
+Per una build fullstack senza file di override, ometta `-f docker-compose.override.yml`.
 
 Lo stack di sviluppo usa il backend della console. Legga i messaggi nei log del backend e dei worker
 con `docker compose -f docker-compose.dev.yml logs backend worker`. Non inserisca le credenziali

@@ -19,6 +19,7 @@ ERROR_CODES = frozenset({
     "destination_unavailable", "encryption_failed", "invalid_archive", "restore_blocked", "restore_requires_review",
     "database_rejected", "unexpected", "restore_failed", "import_url",
     "mfa_key_missing", "mfa_key_invalid", "mfa_key_mismatch",
+    "proxy_untrusted", "proxy_chain_short", "proxy_address_invalid", "proxy_scheme_invalid",
 })
 
 
@@ -40,6 +41,7 @@ class Event(StrEnum):
     ALERT_QUEUE_FAILED = "Could not queue job failure alert"
     ALERT_DELIVERY_FAILED = "Could not deliver job failure alert"
     REQUEST_REJECTED = "Request rejected"
+    PROXY_CHAIN_REJECTED = "Forwarded request information rejected"
     REQUEST_FAILED = "Request failed"
     INVOICE_GENERATED = "Generated invoice"
     INVOICE_FAILED = "Invoice generation failed"
@@ -132,7 +134,7 @@ def _event_fields(record):
     for key in ("invoice_id", "credit_id", "zev_id", "job_id", "source_id", "email_log_id"):
         if value := uuid_string(record.__dict__.get(key)):
             fields[key] = value
-    for key in ("generated", "failed", "omitted", "pdf_failed", "size_bytes",
+    for key in ("generated", "failed", "omitted", "pdf_failed", "size_bytes", "proxy_hop",
                 "personal_consumption", "personal_production", "community_consumption", "community_production"):
         value = record.__dict__.get(key)
         if type(value) is int and 0 <= value < 2**63:

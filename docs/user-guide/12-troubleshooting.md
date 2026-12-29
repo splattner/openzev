@@ -124,21 +124,20 @@ limit together, openZEV may be counting their requests against a proxy's address
 
 As a platform admin, compare `ip_address` on recent `auth.login` events
 from different networks in the [audit API](14-admin-console.md#audit-logs).
-An invalid address appears as `null`. Check which `X-Forwarded-For` entries
-reach the backend and how many it trusts (`NUM_PROXIES`).
+A proxy address means the client address may be missing or unverified.
+An invalid connection address appears as `null`.
 
-- **Direct connections** use `0` by default. Keep it at `0` if clients can
-  reach the backend directly or you cannot trust the proxy.
-- **Production Compose** uses `1`, the rightmost address. Bundled nginx
-  replaces the header with its peer's address. With a TLS proxy in front,
-  that is the proxy's address. Increasing the count cannot recover a
-  discarded client address.
+Keep `NUM_PROXIES=0` for direct connections. For [production Compose](01-getting-started.md#4-put-https-in-front-of-it),
+check the two trusted hops and `TRUSTED_PROXY_CIDRS` after network changes.
+For [Kubernetes](../../charts/openzev/README.md#reverse-proxies-and-num_proxies),
+check the actual ingress source and the number of retained addresses.
 
-For custom deployments, count only trusted addresses from the right.
-A positive count also enables trust in `X-Forwarded-Proto`. Restrict
-backend access to trusted proxies and follow the
-[proxy configuration guide](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
-before changing the count. Keep rate limits in place.
+Look for `proxy-chain-rejected` in the backend's JSON logs. The warning
+reports the reason in `error.code` and the hop counted from the backend in
+`openzev.proxy_hop`, at most once per minute per middleware instance.
+If redirects repeat without a warning, verify that the TLS edge sends
+`X-Forwarded-Proto: https`. An explicit `http` triggers a redirect without
+a warning. Keep rate limits enabled and avoid logging raw headers.
 
 ## Data Import & Metering
 
@@ -299,10 +298,18 @@ Replace the example project names. Check `docker compose ls -a` and
 `docker volume ls` first. The source volumes must exist and the new project
 name and both target volumes must be unused.
 
+For both projects set `COMPOSE_FILE` to the files actually used. With the network
+override use `docker-compose.yml:docker-compose.override.yml` in the shell below.
+The old network still exists after a stop. Choose a free subnet for the new project
+and update its [trusted addresses](01-getting-started.md#reserve-proxy-addresses).
+
 ```bash
 old=openzev
 new=openzev-migrated
 export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
 docker compose ls -a
 docker volume ls
 docker volume inspect "${old}_postgres_data" "${old}_backend_media"
@@ -339,11 +346,14 @@ docker compose -p "$old" stop db
 #### 3. Restore into the new project
 
 Switch to the directory with the new configuration and set `COMPOSE_FILE`
-to its filename. Start only the database. Create the media volume with the
+to the new file list. Start only the database. Create the media volume with the
 project labels so Compose can reuse it before any worker runs.
 
 ```bash
 export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
 docker compose -p "$new" up -d db
 docker volume create --label "com.docker.compose.project=$new" \
   --label com.docker.compose.volume=backend_media "${new}_backend_media"

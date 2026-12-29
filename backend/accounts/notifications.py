@@ -161,7 +161,8 @@ def compose(user, event: str, *, detail: str = "", when: str | None = None, ip: 
         "",
         f"{time_label}: {moment}",
     ]
-    if ip:
+    # Older queued notices may still contain an administrator's IP.
+    if ip and audience == SELF:
         lines.append(f"{origin_label}: {ip}")
     lines += [
         "",
@@ -200,10 +201,9 @@ def notify(user, event: str, *, request=None, detail: str = "") -> None:
     context = {
         "detail": detail,
         "when": timezone.now().isoformat(),
-        # Set by the audit middleware; may be an internal address behind a proxy
-        # that is not configured, in which case it is at worst uninformative.
-        "ip": getattr(request, "audit_ip_address", None) if request is not None else None,
     }
+    if EVENTS[event][2] == SELF:
+        context["ip"] = getattr(request, "audit_ip_address", None)
     try:
         if request is not None:
             context["language"] = request_language(request)

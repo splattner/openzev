@@ -68,7 +68,7 @@ def ecs_records(container, private_ids=()):
 
 
 def request(container, path="/", body=None, https=True, referer=False, request_id=None, accept_gzip=False,
-            extra_headers=None):
+            extra_headers=None, forwarded_for="192.0.2.1"):
     port = docker("port", container, "8000" if container.endswith("backend") else "8080").rsplit(":", 1)[1]
     headers = {"Host": "localhost", **(extra_headers or {})}
     if accept_gzip:
@@ -77,9 +77,14 @@ def request(container, path="/", body=None, https=True, referer=False, request_i
         headers["Referer"] = f"https://localhost/signin/{CANARY}"
     if request_id:
         headers.update({
-            "X-Request-ID": request_id, "User-Agent": CANARY, "X-Forwarded-For": CANARY,
+            "X-Request-ID": request_id, "User-Agent": CANARY,
             "Authorization": f"Bearer {CANARY}", "Cookie": f"sessionid={CANARY}",
         })
+        forwarded_for = f"{CANARY}, {forwarded_for}"
+    # Model the outer edge. Direct backend requests also stand in for nginx.
+    if container.endswith("backend"):
+        forwarded_for += ", 127.0.0.1"
+    headers["X-Forwarded-For"] = forwarded_for
     if https:
         headers["X-Forwarded-Proto"] = "https"
     if body is not None:
@@ -316,6 +321,8 @@ def main():
     with ExitStack() as cleanup:
         network = docker("network", "create", prefix)
         cleanup.callback(docker, "network", "rm", network)
+        # Only disposable smoke containers and the test driver share this network.
+        subnet = docker("network", "inspect", "-f", "{{(index .IPAM.Config 0).Subnet}}", network)
         cache = f"{prefix}-valkey"
         docker("run", "-d", "--name", cache, "--network", network,
                "--network-alias", "valkey", "valkey/valkey:9-alpine")
@@ -354,7 +361,9 @@ def main():
                            "-R", "10001:10001", "/app/media")
                 environment = {
                     "DJANGO_SETTINGS_MODULE": "config.settings", "DEBUG": "True", "DATABASE_URL": "sqlite:////app/media/smoke.sqlite3",
-                    "NUM_PROXIES": "1", "SECURE_SSL_REDIRECT": "True", "SECURE_HSTS_SECONDS": "31536000",
+                    "NUM_PROXIES": "2", "TRUSTED_PROXY_CIDRS": f"127.0.0.1,{subnet}",
+                    "SECURE_SSL_REDIRECT": "True", "SECURE_HSTS_SECONDS": "31536000",
+                    "INVOICE_LINK_THROTTLE_RATE": "1/hour",
                     "LOG_FORMAT": "json", "SECRET_KEY": CANARY,
                     "GUNICORN_WORKERS": "1", "ALLOWED_HOSTS": "localhost,127.0.0.1",
                     "CACHE_URL": "redis://valkey:6379/1",
@@ -429,7 +438,14 @@ def main():
                 check_private_response(name, f"/api/missing/{CANARY}/?secret={CANARY}", 404,
                                        referer=True, request_id=key)
                 body = json.dumps({"unused": "x" * 65536}).encode()
-                check_private_response(name, "/api/v1/public/magic-link/consume/", 400, body=body)
+                path = "/api/v1/public/magic-link/consume/"
+                # Distinct addresses per component because they share Valkey.
+                client = f"192.0.2.{10 + len(containers)}"
+                other = f"192.0.2.{20 + len(containers)}"
+                check_private_response(name, path, 400, body=body, forwarded_for=client)
+                check_private_response(name, path, 429, body=b"{}", forwarded_for=f"198.51.100.7, {client}")
+                check_private_response(name, path, 400, body=b"{}", forwarded_for=other)
+                check_private_response(name, path, 301, body=b"{}", forwarded_for="invalid")
             if component in ("backend", "fullstack"):
                 docker("exec", name, "test", "-S", "/tmp/gunicorn.ctl")
                 docker("exec", name, "python", "manage.py", "migrate", "--check")

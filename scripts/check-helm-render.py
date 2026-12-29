@@ -299,7 +299,13 @@ def main():
         reject(["--set-string", f"{key}=false"], key)
     for key in ("backend.numProxies", "backend.hstsSeconds"):
         reject(value_args({key: -1}), key)
-    for key in ("DEBUG", "NUM_PROXIES", "SECURE_SSL_REDIRECT", "SECURE_HSTS_SECONDS"):
+    # Removing the new default simulates a pre-upgrade release with --reuse-values.
+    legacy = render(*value_args({**PRODUCTION, "backend.trustedProxyCidrs": None}))
+    assert environment(legacy, "backend")["TRUSTED_PROXY_CIDRS"] == ""
+    for cidrs in (None, [], "192.0.2.10", [""], ["192.0.2.1,192.0.2.2"], ["0.0.0.0/0"], ["::/0"], ["::/129"]):
+        reject(value_args({"debug": True, "backend.numProxies": 1, "backend.trustedProxyCidrs": cidrs}),
+               "backend.trustedProxyCidrs")
+    for key in ("DEBUG", "NUM_PROXIES", "TRUSTED_PROXY_CIDRS", "SECURE_SSL_REDIRECT", "SECURE_HSTS_SECONDS"):
         reject(value_args({"debug": True, f"backend.extraEnv.{key}": "false"}), f"backend.extraEnv.{key}")
 
     for debug, proxies, redirect, hsts in (
@@ -307,8 +313,10 @@ def main():
         (False, 0, True, 31536000), (False, 1, True, 31536000),
         (False, 1, False, 0), (False, 2, True, 1234),
     ):
+        cidrs = ["192.0.2.10", "2001:db8::/64"][:proxies]
         documents = render(*value_args({
             **PRODUCTION, "debug": debug, "backend.numProxies": proxies,
+            "backend.trustedProxyCidrs": cidrs,
             "backend.secureSslRedirect": redirect, "backend.hstsSeconds": hsts,
             "backend.extraEnv.OAUTH_ALLOW_PRIVATE_HOSTS": "True",
             "backend.extraEnv.DJANGO_ADMIN_ENABLED": "True",
@@ -317,6 +325,9 @@ def main():
         backend = environment(documents, "backend")
         assert backend["DEBUG"] == str(debug).lower()
         assert backend["NUM_PROXIES"] == str(proxies)
+        assert backend["TRUSTED_PROXY_CIDRS"] == ",".join(cidrs)
+        for role in ("worker", "beat"):
+            assert "TRUSTED_PROXY_CIDRS" not in environment(documents, role)
         assert backend["SECURE_SSL_REDIRECT"] == str(redirect).lower()
         assert backend["SECURE_HSTS_SECONDS"] == str(hsts)
         assert backend["OAUTH_ALLOW_PRIVATE_HOSTS"] == "True"
