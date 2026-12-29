@@ -6455,8 +6455,11 @@ export const de = {
         },
         regional: {
             title: 'Standard-Datumsformatierung',
-            description: 'Steuern Sie die Standard-Datumsformatierung in ganz openZEV.',
+            unsaved: 'Beim Verlassen gehen auch Ihre Änderungen an den regionalen Einstellungen verloren.',
             loading: 'Regionale Einstellungen werden geladen…',
+            offline: 'Sie sind offline. Die regionalen Einstellungen werden geladen, sobald die Verbindung wieder besteht.',
+            superseded: 'Die gespeicherten Formate haben sich geändert. Speichern Sie erneut, um die neuen Werte zu überschreiben, oder verwerfen Sie Ihren Entwurf, um sie anzuzeigen.',
+            loadError: 'Die regionalen Einstellungen konnten nicht geladen werden.',
             shortDate: 'Kurzes Datumsformat',
             longDate: 'Langes Datumsformat',
             dateTime: 'Datums- und Zeitformat',

@@ -6455,8 +6455,11 @@ export const fr = {
         },
         regional: {
             title: 'Format de date par défaut',
-            description: 'Contrôlez le formatage des dates affiché dans tout openZEV.',
+            unsaved: 'Vous perdrez aussi vos modifications des paramètres régionaux.',
             loading: 'Chargement des paramètres régionaux…',
+            offline: 'Vous êtes hors ligne. Les paramètres régionaux seront chargés dès que la connexion sera rétablie.',
+            superseded: 'Les formats enregistrés ont changé. Enregistrez à nouveau pour remplacer les nouvelles valeurs ou abandonnez votre brouillon pour les voir.',
+            loadError: 'Impossible de charger les paramètres régionaux.',
             shortDate: 'Format de date court',
             longDate: 'Format de date long',
             dateTime: 'Format date et heure',

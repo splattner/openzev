@@ -6466,8 +6466,11 @@ export const en = {
         },
         regional: {
             title: 'Default date formatting',
-            description: 'Control the default date formatting shown throughout openZEV.',
+            unsaved: 'Leaving also discards your regional settings draft.',
             loading: 'Loading regional settings…',
+            offline: 'You’re offline. Regional settings will load when you reconnect.',
+            superseded: 'The saved formats have changed. Save again to overwrite the newer values or discard your draft to see them.',
+            loadError: 'Could not load the regional settings.',
             shortDate: 'Short date format',
             longDate: 'Long date format',
             dateTime: 'Date & time format',

@@ -29,7 +29,7 @@ import {
     useAppSettings,
 } from '../lib/appSettings'
 import { useToast } from '../lib/toast'
-import type { DateTimeFormat, LongDateFormat, OAuthProviderConfig, OAuthProviderConfigInput, ShortDateFormat } from '../types/api'
+import type { AppSettings, AppSettingsInput, DateTimeFormat, LongDateFormat, OAuthProviderConfig, OAuthProviderConfigInput, ShortDateFormat } from '../types/api'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../components/ConfirmDialog'
 import { FormModal } from '../components/FormModal'
 import { BackupSettingsSection } from '../features/backups/BackupSettingsSection'
@@ -40,11 +40,25 @@ import { PrivacySettingsSection } from '../features/settings/PrivacySettingsSect
 import { VatSettingsSection } from '../features/settings/VatSettingsSection'
 import { PageHeader } from '../components/PageHeader'
 import { FormModalCancelButton } from '../components/FormModalFooter'
-import { Notice } from '../components/Notice'
+import { Notice, QueryErrorNotice } from '../components/Notice'
+import { DraftNavigationContext, useDraftConfirm, useDraftNavigationScope } from '../components/useDraftGuard'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { EmptyState } from '../components/EmptyState'
 
 type SystemSettingsTab = 'regional' | 'features' | 'oauth' | 'security' | 'privacy' | 'vat' | 'backup'
+const REGIONAL_FIELDS = ['date_format_short', 'date_format_long', 'date_time_format'] as const
+type RegionalDraft = Pick<AppSettingsInput, typeof REGIONAL_FIELDS[number]>
+
+// A refresh can confirm a save whose response never reached the page.
+function unconfirmedEdits(draft: RegionalDraft, settings: RegionalDraft) {
+    let next = draft
+    for (const field of REGIONAL_FIELDS) {
+        if (draft[field] === undefined || draft[field] !== settings[field]) continue
+        if (next === draft) next = { ...draft }
+        delete next[field]
+    }
+    return next
+}
 
 const EMPTY_OAUTH_FORM: OAuthProviderConfigInput = {
     name: '',
@@ -72,16 +86,22 @@ export function AdminSystemSettingsPage() {
     const { searchParams, updateParams } = usePageNavigation()
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
-    const { settings, isLoading: appSettingsLoading, applySettings } = useAppSettings()
+    const { settings, hasSettings, query, isError: appSettingsError, applySettings } = useAppSettings()
+    const regionalSection = useRef<HTMLElement>(null)
+    const restoreFocus = useRef<'retry' | 'save' | null>(null)
+    const showLoadError = appSettingsError || (!hasSettings && query.isFetched && !query.isPaused)
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
     const activeTab = getValidTab(searchParams.get('tab'))
 
-    const [regionalForm, setRegionalForm] = useState({
-        date_format_short: settings.date_format_short,
-        date_format_long: settings.date_format_long,
-        date_time_format: settings.date_time_format,
-    })
+    // Keep only edits locally so a refresh can update the other formats.
+    const [regionalDraft, setRegionalDraft] = useState<RegionalDraft>({})
+    const regionalForm = { ...settings, ...regionalDraft }
+    const regionalDirty = Object.keys(regionalDraft).length > 0
+
+    useEffect(() => {
+        if (hasSettings) setRegionalDraft(previous => unconfirmedEdits(previous, settings))
+    }, [hasSettings, settings])
 
     const [showOAuthForm, setShowOAuthForm] = useState(false)
     const [oauthEditTarget, setOauthEditTarget] = useState<OAuthProviderConfig | null>(null)
@@ -89,14 +109,6 @@ export function AdminSystemSettingsPage() {
     const [oauthFormError, setOauthFormError] = useState<Error | null>(null)
     const tokenUrlInput = useRef<HTMLInputElement>(null)
     const staticVerifier = apiErrorPayload(oauthFormError)?.code === 'oauth_static_verifier'
-
-    useEffect(() => {
-        setRegionalForm({
-            date_format_short: settings.date_format_short,
-            date_format_long: settings.date_format_long,
-            date_time_format: settings.date_time_format,
-        })
-    }, [settings.date_format_long, settings.date_format_short, settings.date_time_format])
 
     const featureFlagsQuery = useQuery({
         queryKey: queryKeys.auth.featureFlags(),
@@ -110,10 +122,36 @@ export function AdminSystemSettingsPage() {
 
     const saveRegionalMutation = useMutation({
         mutationFn: updateAppSettings,
-        onSuccess: (data) => {
-            if (applySettings(data)) pushToast(t('adminSystemSettings.regional.updated'), 'success')
+        onSuccess: (data, submitted) => {
+            if (!applySettings(data)) return
+            // A newer read can supersede only some of the submitted formats.
+            const latest = queryClient.getQueryData<AppSettings>(queryKeys.auth.appSettings())
+            const remaining = unconfirmedEdits(submitted, latest ?? data)
+            setRegionalDraft(remaining)
+            if (!Object.keys(remaining).length) pushToast(t('adminSystemSettings.regional.updated'), 'success')
         },
-        onError: () => pushToast(t('adminSystemSettings.regional.updateFailed'), 'error'),
+    })
+
+    useEffect(() => {
+        const action = restoreFocus.current
+        if (!action) return
+        if (action === 'retry' ? query.isFetching || query.isPaused : saveRegionalMutation.isPending) return
+        restoreFocus.current = null
+        if (document.activeElement !== document.body) return
+        const section = regionalSection.current
+        const selector = action === 'save' ? 'form button[type="submit"]:enabled' : showLoadError ? 'button' : 'select'
+        const target = section?.querySelector<HTMLElement>(selector) ?? section?.querySelector('select')
+        target?.focus()
+    }, [query.isFetching, query.isPaused, saveRegionalMutation.isPending, showLoadError])
+
+    const regionalGuard = useDraftConfirm({
+        dirty: regionalDirty, saving: saveRegionalMutation.isPending, confirm, bypass: useRef(false),
+    })
+    const registerDraft = useDraftNavigationScope({
+        shouldBlock: ({ currentLocation, nextLocation }) =>
+            currentLocation.pathname !== nextLocation.pathname && regionalGuard.isActive(),
+        ask: regionalGuard.ask,
+        additionalMessage: t('adminSystemSettings.regional.unsaved'),
     })
 
     const featureToggleMutation = useMutation({
@@ -244,9 +282,16 @@ export function AdminSystemSettingsPage() {
         }))
     }
 
+    function editRegional<K extends keyof RegionalDraft>(field: K, value: RegionalDraft[K]) {
+        if (!saveRegionalMutation.isIdle) saveRegionalMutation.reset()
+        setRegionalDraft(previous => unconfirmedEdits({ ...previous, [field]: value }, settings))
+    }
+
     function submitRegionalSettings(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        saveRegionalMutation.mutate(regionalForm)
+        if (!hasSettings || !regionalDirty || saveRegionalMutation.isPending) return
+        if (event.currentTarget.contains(document.activeElement)) restoreFocus.current = 'save'
+        saveRegionalMutation.mutate(regionalDraft)
     }
 
     function submitOAuthForm(event: FormEvent<HTMLFormElement>) {
@@ -274,7 +319,7 @@ export function AdminSystemSettingsPage() {
         })
     }
 
-    return (
+    const page = (
         <div className="page-stack">
             <PageHeader
                 eyebrow={t('nav.platformScope')}
@@ -298,23 +343,32 @@ export function AdminSystemSettingsPage() {
                 </AppTabs.List>
 
                 <AppTabs.Panel value="regional">
-                <section className="card">
-                    <div className="settings-intro mb-1">
-                        <h3>{t('adminSystemSettings.regional.title')}</h3>
-                        <p className="muted m-0">{t('adminSystemSettings.regional.description')}</p>
-                    </div>
-                    {appSettingsLoading ? (
-                        <p className="muted m-0">{t('adminSystemSettings.regional.loading')}</p>
-                    ) : (
-                        <form onSubmit={submitRegionalSettings} className="page-stack">
+                <section ref={regionalSection} className="card">
+                    <h3 className="mt-0">{t('adminSystemSettings.regional.title')}</h3>
+                    {!hasSettings && !showLoadError && (
+                        <p role="status" className="muted m-0">
+                            {t(query.isPaused ? 'adminSystemSettings.regional.offline' : 'adminSystemSettings.regional.loading')}
+                        </p>
+                    )}
+                    {showLoadError && (
+                        <QueryErrorNotice
+                            query={query}
+                            messageKey="adminSystemSettings.regional.loadError"
+                            beforeRetry={() => { restoreFocus.current = 'retry' }}
+                        />
+                    )}
+                    {hasSettings && (
+                        <form
+                            onSubmit={submitRegionalSettings}
+                            className={appSettingsError ? 'page-stack mt-1' : 'page-stack'}
+                            aria-busy={saveRegionalMutation.isPending || undefined}
+                        >
                             <label>
                                 <span>{t('adminSystemSettings.regional.shortDate')}</span>
                                 <select
                                     value={regionalForm.date_format_short}
-                                    onChange={(event) => setRegionalForm((previous) => ({
-                                        ...previous,
-                                        date_format_short: event.target.value as ShortDateFormat,
-                                    }))}
+                                    disabled={saveRegionalMutation.isPending}
+                                    onChange={event => editRegional('date_format_short', event.target.value as ShortDateFormat)}
                                 >
                                     {SHORT_DATE_FORMAT_OPTIONS.map((option) => (
                                         <option key={option.value} value={option.value}>{option.label}</option>
@@ -326,10 +380,8 @@ export function AdminSystemSettingsPage() {
                                 <span>{t('adminSystemSettings.regional.longDate')}</span>
                                 <select
                                     value={regionalForm.date_format_long}
-                                    onChange={(event) => setRegionalForm((previous) => ({
-                                        ...previous,
-                                        date_format_long: event.target.value as LongDateFormat,
-                                    }))}
+                                    disabled={saveRegionalMutation.isPending}
+                                    onChange={event => editRegional('date_format_long', event.target.value as LongDateFormat)}
                                 >
                                     {LONG_DATE_FORMAT_OPTIONS.map((option) => (
                                         <option key={option.value} value={option.value}>{option.label}</option>
@@ -341,10 +393,8 @@ export function AdminSystemSettingsPage() {
                                 <span>{t('adminSystemSettings.regional.dateTime')}</span>
                                 <select
                                     value={regionalForm.date_time_format}
-                                    onChange={(event) => setRegionalForm((previous) => ({
-                                        ...previous,
-                                        date_time_format: event.target.value as DateTimeFormat,
-                                    }))}
+                                    disabled={saveRegionalMutation.isPending}
+                                    onChange={event => editRegional('date_time_format', event.target.value as DateTimeFormat)}
                                 >
                                     {DATE_TIME_FORMAT_OPTIONS.map((option) => (
                                         <option key={option.value} value={option.value}>{option.label}</option>
@@ -361,19 +411,29 @@ export function AdminSystemSettingsPage() {
                                     <strong>{t('adminSystemSettings.regional.previewLong')}</strong> {formatDateByPattern(previewDate, regionalForm.date_format_long)}
                                 </p>
                                 <p>
-                                    <strong>{t('adminSystemSettings.regional.previewDateTime')}</strong> {formatDateTime(previewDateTime, {
-                                        ...settings,
-                                        date_format_short: regionalForm.date_format_short,
-                                        date_format_long: regionalForm.date_format_long,
-                                        date_time_format: regionalForm.date_time_format,
-                                    })}
+                                    <strong>{t('adminSystemSettings.regional.previewDateTime')}</strong> {formatDateTime(previewDateTime, regionalForm)}
                                 </p>
                             </div>
 
+                            {regionalDirty && saveRegionalMutation.isError && (
+                                <Notice tone="error">{t('adminSystemSettings.regional.updateFailed')}</Notice>
+                            )}
+                            {regionalDirty && saveRegionalMutation.isSuccess && (
+                                <Notice tone="warning" actions={
+                                    <button type="button" className="button button-secondary button-compact" onClick={() => {
+                                        setRegionalDraft({})
+                                        regionalSection.current?.querySelector('select')?.focus()
+                                    }}>
+                                        {t('common.unsavedChanges.discard')}
+                                    </button>
+                                }>
+                                    {t('adminSystemSettings.regional.superseded')}
+                                </Notice>
+                            )}
                             <div className="actions-row actions-row-end actions-row-wrap">
-                                <button className="button button-primary" type="submit" disabled={saveRegionalMutation.isPending}>
+                                <button className="button button-primary" type="submit" disabled={!regionalDirty || saveRegionalMutation.isPending}>
                                     <FontAwesomeIcon icon={faCheck} fixedWidth />
-                                    {t('adminSystemSettings.regional.save')}
+                                    {saveRegionalMutation.isPending ? t('common.saving') : t('adminSystemSettings.regional.save')}
                                 </button>
                             </div>
                         </form>
@@ -693,4 +753,5 @@ export function AdminSystemSettingsPage() {
             )}
         </div>
     )
+    return <DraftNavigationContext.Provider value={registerDraft}>{page}</DraftNavigationContext.Provider>
 }

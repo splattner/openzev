@@ -6455,8 +6455,11 @@ export const it = {
         },
         regional: {
             title: 'Formattazione data predefinita',
-            description: 'Controlli la formattazione predefinita delle date mostrata in tutto openZEV.',
+            unsaved: 'Andranno perse anche le modifiche alle impostazioni regionali.',
             loading: 'Caricamento impostazioni regionali…',
+            offline: 'È offline. Le impostazioni regionali verranno caricate al ripristino della connessione.',
+            superseded: 'I formati salvati sono cambiati. Salvi di nuovo per sovrascrivere i nuovi valori o scarti la bozza per visualizzarli.',
+            loadError: 'Impossibile caricare le impostazioni regionali.',
             shortDate: 'Formato data breve',
             longDate: 'Formato data esteso',
             dateTime: 'Formato data e ora',

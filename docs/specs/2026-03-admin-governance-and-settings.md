@@ -431,8 +431,8 @@ Account and dynamic-source overflow use an ellipsis.
 
 **File:** `frontend/src/lib/appSettings.tsx`
 
-- `useAppSettings()` provides `{ settings, isLoading, isError, applySettings }`. Pending password setup disables fetching and loading/error indicators. For other authenticated users the initial load stays pending while offline. Authenticated fetch failures set `isError`, including failed refreshes with cached settings.
-- Regional, MFA, analytics and privacy saves call `applySettings(data)`. It checks `isCurrentSession()` before writing the admin response to `queryKeys.auth.appSettings()`. A late response after a session change returns `false` and leaves the new session's cache untouched.
+- `useAppSettings()` provides `{ settings, hasSettings, query, isLoading, isError, applySettings }`. `hasSettings` is true when the query holds server data. Otherwise `settings` supplies display defaults. `query` exposes `data`, `isFetched`, `isFetching`, `isPaused` and `refetch` for load and retry notices. Pending password setup disables fetching and loading/error indicators. For other authenticated users the initial load stays pending while offline. Authenticated fetch failures set `isError`, including failed refreshes with cached settings.
+- Regional, MFA, analytics and privacy saves call `applySettings(data)`. It checks `isCurrentSession()` and caches the admin response under `queryKeys.auth.appSettings()` unless the cached `updated_at` is newer, even within the same millisecond. Skipping that write preserves any refresh error. Restart an overlapping GET to pick up other edits and prevent an older read from undoing the save. A late response after a session change returns `false` and leaves the new session's cache untouched.
 - `DEFAULT_APP_SETTINGS`: `date_format_short: 'dd.MM.yyyy'`, `date_format_long: 'd MMMM yyyy'`, `date_time_format: 'dd.MM.yyyy HH:mm'`. Defaults omit MFA policy fields.
 - `SHORT_DATE_FORMAT_OPTIONS`, `LONG_DATE_FORMAT_OPTIONS`, `DATE_TIME_FORMAT_OPTIONS` — arrays of `{ value, label }` for dropdowns.
 - `formatDateByPattern(value, pattern)` — Formats ISO dates using the configured pattern. Month names use the app's Swiss locale.
@@ -532,17 +532,20 @@ are configured outside AppSettings and the health response.
 - Renders one standard Mantine `Tabs` strip (`.app-tabs` contract, bare under the
   page header — no wrapping card, no strip-level description) with one
   `Tabs.Panel` per tab; `keepMounted={false}` unmounts inactive panels. Each
-  panel is full-width and carries its own title and description.
+  panel is full-width and carries its own title.
 - `TAB_ORDER = ['regional', 'features', 'oauth', 'security', 'privacy', 'vat', 'backup']`. `getValidTab()` falls back to `regional`.
-- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, [preview loading, cancellation and retry](2026-12-installation-statistics.md#7-acceptance), token URL and map field errors, provider reset, the discard prompt, built-in and custom flag descriptions and query invalidation after toggles.
+- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, [preview loading, cancellation and retry](2026-12-installation-statistics.md#7-acceptance), token URL and map field errors, provider reset, the shared discard prompt, regional load recovery, partial and superseded saves, built-in and custom flag descriptions and query invalidation after toggles.
 - **Regional tab:**
-    - Loads current settings from `useAppSettings()`.
+    - Show the form only with server settings. Explain a paused initial load and resume when back online. An initial failure offers **Retry**. A failed refresh keeps the form and draft visible with a warning and **Retry**.
     - Form with 3 dropdowns: short date format, long date format, date & time format.
     - Live preview section showing formatted output for a sample date (`2026-03-18`) and datetime (`2026-03-18T14:35:00Z`).
-    - Saves via `updateAppSettings` and applies the response through the provider (§9.1).
+    - Overlay edits on the latest settings. Remove reverted or confirmed edits. Preserve drafts across tab switches and guard unsaved changes and pending saves on navigation away or reload.
+    - Disable save without edits. Freeze the form and show progress during submission. PATCH only edited fields via `updateAppSettings` and apply the response through the provider (§9.1). Show an inline error on failure.
+    - If newer settings superseded any submitted values, retain only those edits and warn instead of announcing success. **Discard** shows the current settings. Saving again submits the remaining edits. Unrelated newer values do not prevent confirmation.
+    - If focus is lost during retry or save, return it to the action when still available, otherwise to the first format.
 - **Privacy tab** (#796, #1034)
     - `InstallationStatisticsSection` follows the settings form. Opening its lazy `Disclosure` loads `queryKeys.auth.installationStatisticsPreview()` and shows total and enabled ZEVs, total and current participations and the complete JSON. The preview has no save or enable action.
-    - `PrivacySettingsSection` edits four public texts, tile template and credit. Explain foreign transfers and tile visibility. Show localized errors beside the affected field. **Use OpenStreetMap** clears both tile inputs in the draft. `useDraftGuard` protects unsaved edits and pending saves. Send changed fields via `updateAppSettings`, apply the response (§9.1) and invalidate the public notice and map configuration.
+    - `PrivacySettingsSection` edits four public texts, tile template and credit. Explain foreign transfers and tile visibility. Show localized errors beside the affected field. **Use OpenStreetMap** clears both tile inputs in the draft. Share a navigation guard with Regional, warning before a tab change loses a privacy draft. Send changed fields via `updateAppSettings`, apply the response (§9.1) and invalidate the public notice and map configuration.
     - `PrivacyNotice` calls `fetchPrivacyNotice()` without credentials or referrer. Render plain text with line breaks. Prefer the page language (document language on valid invoices), then the first nonblank translation in `APP_LANGUAGES` order (EN, DE, FR, IT). Mark the text's language. Show a localized placeholder if all four fields are blank. Request failures offer a retry in the page language without blocking the document.
     - `PrivacyPage` at `/privacy` is public with a language selector. Both the login footer and the signed-in sidebar account menu link to it. Invitation and invoice links render the notice inline, including invalid links.
 - **Features tab:**
@@ -985,7 +988,7 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
 - AdminSystemSettingsPage: tab selector switches between regional settings, feature flags, OAuth providers, and VAT rates. Regional format selector renders all 4 options per format type, preview updates live, and save mutation calls `updateAppSettings`.
 - `frontend/tests/analytics-privacy-section.test.ts` (11 tests): platform default as placeholder and the floor as `min`, a stored value, save payload, clearing sends `null`, six out-of-range inputs refused client-side without a request, disabled until the admin settings load. The card sits under the Security tab below the two-factor policy.
 - `frontend/tests/mfa-policy-section.test.ts` (5 cases): disabled controls before loading, initial fetch-error recovery (including `false` and `0`), preserved local edits and the Save payload after a failed refresh, and a polite missing-key or malformed-key warning with disabled controls.
-- `frontend/tests/app-settings-provider.test.ts` covers four cases including late admin saves after a session change, initial fetch failure and recovery, retained policy after a failed refresh and in-place retry.
+- `frontend/tests/app-settings-provider.test.ts` covers six cases including late admin saves after a session change, paused initial loading, stale reads and same-millisecond saves, initial fetch failure and recovery, retained policy after a failed refresh and in-place retry.
 - VatSettingsSection (VAT tab): the dialog validates percentage 0–100, converts
   to a fraction, and retains the draft on save errors. Edit pre-fills the rate.
 - `frontend/tests/settings-load-states.test.ts` covers the VAT list's load

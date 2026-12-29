@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Notice } from '../../components/Notice'
 import { PageState } from '../../components/PageState'
-import { useDraftGuard, type ConfirmOptions } from '../../components/useDraftGuard'
+import { useDraftConfirm, useRegisterDraftNavigation, type ConfirmOptions } from '../../components/useDraftGuard'
 import { updateAppSettings } from '../../lib/api/auth'
 import { apiErrorPayload } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
@@ -32,7 +32,8 @@ export function PrivacySettingsSection({ confirm }: { confirm: (options: Confirm
     })
     const dirty = Object.keys(draft).length > 0
     const bypass = useRef(false)
-    useDraftGuard({ dirty, saving: save.isPending, confirm, bypass })
+    const guard = useDraftConfirm({ dirty, saving: save.isPending, confirm, bypass })
+    useRegisterDraftNavigation({ ...guard, bypass })
 
     function edit(field: keyof PrivacySettings, value: string) {
         if (save.isError) save.reset()
