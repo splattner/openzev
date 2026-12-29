@@ -270,6 +270,10 @@ Link auf **Meine Dokumente** ohne Anhang, und das Ergebnis nennt die Anzahl eing
 übersprungener Teilnehmer ohne E-Mail-Adresse. Den Text bearbeiten Admins unter **Plattform →
 Vorlagen → E-Mail-Vorlagen**.
 
+Auch wenn eine E-Mail übersprungen wird oder ihr Warteschlangenstatus unklar ist,
+liegt das Dokument bereits unter **Meine Dokumente**. Erneutes Hochladen oder
+Ausstellen kann eine zweite Zustellung auslösen.
+
 - **Zurückziehen** neben **Herunterladen** nimmt eine hochgeladene Mitteilung von den Teilnehmern
   zurück (z. B. an die falsche Person gesandt). Eintrag und Datei bleiben hier als zurückgezogen
   erhalten. Rechnungen, Abrechnungen und andere ausgestellte Dokumente werden durch erneutes

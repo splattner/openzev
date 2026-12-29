@@ -3,6 +3,7 @@ import logging
 from celery import shared_task
 
 from config.job_alerts import mark_job_failed
+from config.logging import Event
 from zev.models import Zev
 
 from .backfill import backfill_credits, backfill_invoices
@@ -34,7 +35,7 @@ def inbox_backfill_task(zev_id: str | None = None, dry_run: bool = False) -> dic
 @shared_task(bind=True, max_retries=3)
 def send_document_email_task(self, document_id: str) -> bool:
     """Email one participant that a document is in their inbox (retries on a send failure)."""
-    from .emails import record_email_failure, send_document_email
+    from .emails import DocumentEmailUnconfirmed, record_email_failure, send_document_email
     from .models import DeliveredDocument
 
     document = (
@@ -48,8 +49,10 @@ def send_document_email_task(self, document_id: str) -> bool:
         return send_document_email(document)
     except Exception as exc:
         error_class = type(exc).__name__
-        logger.warning("Emailing document %s failed: %s", document_id, error_class)
-        if self.request.retries >= self.max_retries:
+        logger.warning(Event.DOCUMENT_EMAIL_FAILED, extra={
+            "document_id": document.pk, "exception_class": type(exc),
+        })
+        if isinstance(exc, (ValueError, DocumentEmailUnconfirmed)) or self.request.retries >= self.max_retries:
             record_email_failure(document, exc)
             mark_job_failed(exc)
             return False

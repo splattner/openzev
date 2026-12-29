@@ -280,6 +280,10 @@ indica quante e-mail sono in coda e quanti partecipanti sono stati esclusi perch
 indirizzo e-mail. Gli amministratori possono modificare il testo in **Piattaforma → Modelli →
 Modelli e-mail**.
 
+Anche se un’e-mail viene saltata o il suo inserimento in coda è incerto, il documento
+è già disponibile in **I miei documenti**. Caricarlo o emetterlo di nuovo può
+causare una seconda consegna.
+
 - **Ritira**, accanto a **Scarica**, rende inaccessibile ai partecipanti un avviso caricato, ad
   esempio se lo ha inviato alla persona sbagliata. I dati e il file vengono conservati. La riga
   rimane nell’elenco con l’indicazione del ritiro. Per correggere fatture, conteggi e altri

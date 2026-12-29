@@ -155,6 +155,12 @@ class DeliveryResultSerializer(serializers.Serializer):
     without_account = serializers.IntegerField()
     emailed = serializers.IntegerField(help_text="Emails queued. Zero unless `notify` is true.")
     without_email = serializers.IntegerField(help_text="Recipients skipped for lack of email. Zero unless `notify` is true.")
+    email_queue_unconfirmed = serializers.ListField(
+        child=serializers.UUIDField(), help_text="Delivered document IDs for which email queueing could not be confirmed.",
+    )
+    email_queue_skipped = serializers.ListField(
+        child=serializers.UUIDField(), help_text="Delivered document IDs skipped during email queueing.",
+    )
     documents = DeliveredDocumentSerializer(many=True)
 
 

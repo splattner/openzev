@@ -69,6 +69,13 @@ class Event(StrEnum):
     EMAIL_SUPERSEDED = "Skipped invoice email attempt that is no longer open"
     EMAIL_UNCONFIRMED = "Invoice email delivery is unknown"
     DELIVERY_FAILED = "Invoice sent but recording delivery failed"
+    DOCUMENT_EMAIL_TEMPLATE_FALLBACK = "Document email template failed, using defaults"
+    DOCUMENT_EMAIL_QUEUE_UNCONFIRMED = "Could not confirm document email queueing"
+    DOCUMENT_EMAIL_BROKER_FAILED = "Document email broker connection failed"
+    DOCUMENT_EMAIL_QUEUE_SKIPPED = "Skipped queueing document emails"
+    DOCUMENT_EMAIL_FAILED = "Document email attempt failed"
+    DOCUMENT_EMAIL_SENT_AUDIT_FAILED = "Document email sent but recording delivery failed"
+    DOCUMENT_EMAIL_AUDIT_FAILED = "Could not record document email failure"
     PDF_SUPERSEDED = "Invoice PDF generation superseded"
     PDF_QUEUE_FAILED = "Could not queue PDF generation"
     PDF_STATUS_FAILED = "Could not record PDF status"
@@ -139,7 +146,7 @@ def log_access(logger, fields, method, status, seconds):
 def _event_fields(record):
     # Never stringify an arbitrary object or trust extras to set correlation.
     fields = {}
-    for key in ("invoice_id", "credit_id", "zev_id", "job_id", "source_id", "email_log_id"):
+    for key in ("invoice_id", "credit_id", "zev_id", "job_id", "source_id", "email_log_id", "document_id"):
         if value := uuid_string(record.__dict__.get(key)):
             fields[key] = value
     for key in ("generated", "failed", "omitted", "pdf_failed", "size_bytes", "proxy_hop",

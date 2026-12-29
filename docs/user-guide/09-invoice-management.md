@@ -274,6 +274,9 @@ many emails were queued and how many participants were skipped because they have
 no email address. The text of that email is edited by admins under **Platform →
 Templates → Email templates**.
 
+Even if an email is skipped or its queue status is unknown, the document is
+already in **My documents**. Repeating the upload or issue can create a duplicate.
+
 - **Withdraw**, beside **Download**, takes an uploaded notice back from participants (for example sent
   to the wrong person). The record and the file are kept and the row stays here,
   marked as withdrawn. Invoices, statements and the other issued documents are
