@@ -748,7 +748,7 @@ eligible live participant link. Otherwise DELETE returns 409
 `TwoFactorSection` disables removal of the only required factor. For
 optional removal the confirmation explains the effect on sessions and keys.
 
-**Other credentials and audit.** `accounts.0033_mfa_issuance` depends on
+**Other credentials and audit.** `accounts.0038_mfa_issuance` depends on
 `0032_appsettings_map_and_privacy`. Both new noneditable Boolean fields default
 to false in Django and the database so older processes can insert rows during
 rollout or rollback. `ApiKey.issued_with_mfa` records issuance proof. REST and MCP return
@@ -804,7 +804,7 @@ traffic, reverting code and migrating back to the parent if necessary. Old
 code loses enforcement and dropping the fields loses proof history. Revoke
 old keys and sessions before restoring traffic. Never undo resets by restoring
 old credentials. Roll back both app migrations together. When integrating,
-merge `accounts.0033_mfa_issuance` by full name with any parallel leaves.
+merge `accounts.0038_mfa_issuance` by full name with any parallel leaves.
 
 `test_privileged_mfa.py` covers sign-in doors, grants, keys, rollout,
 recovery and deadlines. `test_admin_route.py` covers the separate site.
