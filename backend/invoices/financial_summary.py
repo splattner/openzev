@@ -1,11 +1,4 @@
-"""Financial summary PDF export for energy producers in a ZEV.
-
-This report shows the taxable revenue for any producer participant:
-1. Local energy sold — income from selling energy to the ZEV (producer credits).
-2. Local energy consumed — what the producer bought from the ZEV (self-consumption).
-3. Net local energy revenue — sold minus consumed.
-4. Feed-in compensation — income from energy fed into the grid.
-"""
+"""Producer tax overview PDF covering local energy sales, purchases and grid exports."""
 
 from collections import defaultdict
 from datetime import date
@@ -23,17 +16,21 @@ FINANCIAL_SUMMARY_TEMPLATE = "invoices/financial_summary_pdf.html"
 FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
     "de": {
         "title": "Steuerübersicht",
-        "subtitle": "Steuerpflichtige Einnahmen aus dem Zusammenschluss zum Eigenverbrauch (ZEV)",
+        "subtitle": "Stromverkauf und Eigenverbrauch im ZEV",
         "year": "Jahr",
         "zev": "ZEV",
         "producer": "Produzent",
         "generated_on": "Erstellt am",
-        "taxable_income": "Steuerpflichtiges Einkommen",
+        "energy_proceeds": "Nettoerlös aus Strom",
         "local_sold": "Verkauf Solarstrom an ZEV",
         "local_consumed": "Bezug Solarstrom aus ZEV",
         "net_local": "Netto Erlös Eigenverbrauch",
         "feed_in": "Einspeisevergütung (Netzeinspeisung)",
-        "total_taxable": "Total steuerpflichtiges Einkommen",
+        "net_proceeds": "Nettoerlös gesamt",
+        "zero_export_note": (
+            "Mindestens eine Rechnung weist trotz Mengen in den Tarifpositionen 0 kWh Netzeinspeisung aus. "
+            "Die Übersicht übernimmt die Gesamtmenge der Rechnung."
+        ),
         "kwh": "kWh",
         "chf": "CHF",
         "monthly_breakdown": "Aufstellung pro Monat",
@@ -41,24 +38,27 @@ FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
         "tariff_detail": "Angewandte Tarife",
         "tariff_category": "Kategorie",
         "tariff_name": "Tarif",
-        "tariff_price": "Preis/kWh",
+        "tariff_price": "Ø Preis/kWh",
         "no_data": "Keine Rechnungsdaten für dieses Jahr.",
-        "taxable_note": "Dieses Einkommen ist steuerpflichtig gemäss Schweizer Steuerrecht.",
         "months": ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"],
     },
     "fr": {
         "title": "Aperçu fiscal",
-        "subtitle": "Revenus imposables du regroupement dans le cadre de la consommation propre (RCP)",
+        "subtitle": "Vente et autoconsommation d’électricité dans le RCP",
         "year": "Année",
         "zev": "RCP",
         "producer": "Producteur",
         "generated_on": "Généré le",
-        "taxable_income": "Revenu imposable",
+        "energy_proceeds": "Recettes nettes de l’électricité",
         "local_sold": "Vente d'énergie solaire au RCP",
         "local_consumed": "Achat d'énergie solaire du RCP",
         "net_local": "Revenu net autoconsommation",
         "feed_in": "Rémunération injection (réseau)",
-        "total_taxable": "Total revenu imposable",
+        "net_proceeds": "Total net",
+        "zero_export_note": (
+            "Au moins une facture indique 0 kWh injecté malgré les quantités figurant dans les lignes tarifaires. "
+            "L’aperçu reprend le total de la facture."
+        ),
         "kwh": "kWh",
         "chf": "CHF",
         "monthly_breakdown": "Détail par mois",
@@ -66,9 +66,8 @@ FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
         "tariff_detail": "Tarifs appliqués",
         "tariff_category": "Catégorie",
         "tariff_name": "Tarif",
-        "tariff_price": "Prix/kWh",
+        "tariff_price": "Prix moyen/kWh",
         "no_data": "Aucune donnée de facture pour cette année.",
-        "taxable_note": "Ce revenu est imposable selon le droit fiscal suisse.",
         "months": ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"],
     },
     "it": {
@@ -78,12 +77,16 @@ FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
         "zev": "RCP",
         "producer": "Produttore",
         "generated_on": "Generata il",
-        "taxable_income": "Proventi e costi",
+        "energy_proceeds": "Proventi e costi",
         "local_sold": "Vendita di energia locale al RCP",
         "local_consumed": "Acquisto di energia locale dal RCP",
         "net_local": "Ricavo netto dall’energia locale",
         "feed_in": "Remunerazione dell’immissione in rete",
-        "total_taxable": "Saldo complessivo",
+        "net_proceeds": "Saldo complessivo",
+        "zero_export_note": (
+            "Almeno una fattura indica 0 kWh immessi in rete anche se le voci tariffarie riportano quantità. "
+            "Il riepilogo usa il totale della fattura."
+        ),
         "kwh": "kWh",
         "chf": "CHF",
         "monthly_breakdown": "Dettaglio per mese",
@@ -91,24 +94,27 @@ FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
         "tariff_detail": "Tariffe applicate",
         "tariff_category": "Categoria",
         "tariff_name": "Tariffa",
-        "tariff_price": "Prezzo/kWh",
+        "tariff_price": "Prezzo medio/kWh",
         "no_data": "Nessuna fattura per quest’anno.",
-        "taxable_note": "Verifichi il trattamento fiscale degli importi indicati con l’autorità fiscale competente.",
         "months": ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"],
     },
     "en": {
         "title": "Tax Overview",
-        "subtitle": "Taxable revenue from the community for self-consumption (ZEV)",
+        "subtitle": "Electricity sales and self-consumption in the ZEV",
         "year": "Year",
         "zev": "ZEV",
         "producer": "Producer",
         "generated_on": "Generated on",
-        "taxable_income": "Taxable Income",
+        "energy_proceeds": "Net energy proceeds",
         "local_sold": "Energy sold to ZEV",
         "local_consumed": "Energy consumed from ZEV",
         "net_local": "Net local energy revenue",
         "feed_in": "Feed-in compensation (grid export)",
-        "total_taxable": "Total taxable income",
+        "net_proceeds": "Total net proceeds",
+        "zero_export_note": (
+            "At least one invoice records 0 kWh exported despite quantities on its tariff lines. "
+            "The overview uses the invoice total."
+        ),
         "kwh": "kWh",
         "chf": "CHF",
         "monthly_breakdown": "Breakdown by month",
@@ -116,20 +122,20 @@ FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
         "tariff_detail": "Applied tariffs",
         "tariff_category": "Category",
         "tariff_name": "Tariff",
-        "tariff_price": "Price/kWh",
+        "tariff_price": "Avg. price/kWh",
         "no_data": "No invoice data for this year.",
-        "taxable_note": "This income is taxable under Swiss tax law.",
         "months": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
     },
 }
 
 
 def _fmt_money(value: Decimal) -> str:
-    return f"{value:.2f}"
+    return f"{value:z.2f}"
 
 
 def _fmt_kwh(value: Decimal) -> str:
-    return f"{value:.2f}"
+    rounded = f"{value:z.2f}"
+    return f"{value:.4f}" if value and rounded == "0.00" else rounded
 
 
 def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
@@ -139,7 +145,7 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
     - local_sold:  signed proceeds of local production
     - local_consumed: signed cost of local consumption
     - net_local:  local_sold - local_consumed
-    - feed_in:   abs(FEED_IN items) — grid export compensation
+    - feed_in:   signed proceeds of grid exports
     """
     lang = zev.invoice_language or "de"
     tr = FINANCIAL_SUMMARY_TRANSLATIONS.get(lang, FINANCIAL_SUMMARY_TRANSLATIONS["de"])
@@ -154,8 +160,6 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
     )
 
     # ── deduplicate overlapping periods ─────────────────────────────
-    # When invoices are regenerated with a different billing interval,
-    # stale invoices for the old interval may still exist as drafts.
     # Keep the most recently created invoice for any overlapping window.
     invoices: list[Invoice] = []
     for inv in sorted(all_invoices, key=lambda x: x.created_at, reverse=True):
@@ -173,13 +177,13 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
     total_local_sold_kwh = Decimal("0")
     total_local_consumed_kwh = Decimal("0")
     total_feed_in_kwh = Decimal("0")
+    has_zero_export_with_lines = False
 
     monthly_local_sold: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
     monthly_local_consumed: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
     monthly_feed_in: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
 
-    # Tariff detail lines: keyed by (item_type_category, description, unit_price)
-    tariff_details: dict[tuple[str, str, Decimal], dict] = {}
+    tariff_details: dict[tuple[str, str], dict] = {}
 
     for invoice in invoices:
         # Determine covered months for even distribution in monthly breakdown.
@@ -188,21 +192,24 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
         covered_months = list(range(start_month, end_month + 1))
         n_months = len(covered_months)
 
+        # A base tariff and an add-on can cover the same exports.
+        total_feed_in_kwh += invoice.total_feed_in_kwh
         items = list(invoice.items.all())
-        # Older lines have no direction. Newer invoices count each kWh once, even with a local levy.
-        directed = any(item.is_local_sale is not None for item in items)
-        if directed:
+        # Only legacy local lines need the sign-based quantity fallback.
+        local_items = [item for item in items if item.item_type == InvoiceItem.ItemType.LOCAL_ENERGY]
+        legacy_local = bool(local_items) and all(item.is_local_sale is None for item in local_items)
+        if not legacy_local:
             total_local_sold_kwh += invoice.total_local_sold_kwh
             total_local_consumed_kwh += invoice.total_local_kwh
 
         for item in items:
             if item.item_type == InvoiceItem.ItemType.LOCAL_ENERGY:
-                if not directed and not item.total_chf:
+                if legacy_local and not item.total_chf:
                     continue
                 amount = -item.total_chf if item.sold else item.total_chf
                 if item.sold:
                     total_local_sold += amount
-                    if not directed:
+                    if legacy_local:
                         total_local_sold_kwh += item.quantity_kwh
                     per_month = amount / n_months
                     for m in covered_months:
@@ -210,18 +217,18 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
                     category = "local_sold"
                 else:
                     total_local_consumed += amount
-                    if not directed:
+                    if legacy_local:
                         total_local_consumed_kwh += item.quantity_kwh
                     per_month = amount / n_months
                     for m in covered_months:
                         monthly_local_consumed[m] += per_month
                     category = "local_consumed"
             elif item.item_type == InvoiceItem.ItemType.FEED_IN:
-                # Feed-in items are negative on invoices (credits);
-                # abs() gives the revenue received from the grid.
-                amount = abs(item.total_chf)
+                if not invoice.total_feed_in_kwh and item.quantity_kwh:
+                    has_zero_export_with_lines = True
+                # A negative rate charges the producer and reduces proceeds.
+                amount = -item.total_chf
                 total_feed_in += amount
-                total_feed_in_kwh += item.quantity_kwh
                 per_month = amount / n_months
                 for m in covered_months:
                     monthly_feed_in[m] += per_month
@@ -244,7 +251,7 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
             tariff_details[key]["total_chf"] += amount
 
     net_local = total_local_sold - total_local_consumed
-    total_taxable = net_local + total_feed_in
+    net_proceeds = net_local + total_feed_in
 
     # ── build template rows ──────────────────────────────────────────
     monthly_rows = []
@@ -275,12 +282,12 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
         detail = tariff_details[key]
         qty = detail["quantity_kwh"]
         total = detail["total_chf"]
-        unit_price = (total / qty).quantize(Decimal("0.00001")) if qty else Decimal("0")
+        unit_price = total / qty if qty else Decimal("0")
         tariff_rows.append({
             "category": category_labels.get(detail["category"], detail["category"]),
             "description": detail["description"],
             "quantity_kwh": _fmt_kwh(qty),
-            "unit_price": _fmt_money(unit_price),
+            "unit_price": f"{unit_price:z.5f}",
             "total_chf": _fmt_money(total),
         })
 
@@ -299,14 +306,21 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
             "consumption_effect": _fmt_money(Decimal(0) - total_local_consumed),
             "net_local": _fmt_money(net_local),
             "feed_in": _fmt_money(total_feed_in),
-            "total_taxable": _fmt_money(total_taxable),
+            "net_proceeds": _fmt_money(net_proceeds),
             "local_sold_kwh": _fmt_kwh(total_local_sold_kwh),
             "local_consumed_kwh": _fmt_kwh(total_local_consumed_kwh),
             "feed_in_kwh": _fmt_kwh(total_feed_in_kwh),
         },
-        "monthly_rows": monthly_rows,
+        "monthly_rows": monthly_rows if tariff_rows else [],
         "tariff_rows": tariff_rows,
-        "has_data": bool(tariff_rows),
+        "has_zero_export_with_lines": has_zero_export_with_lines,
+        # Invoices can record local energy or grid exports without a matching tariff.
+        "has_data": (
+            bool(tariff_rows)
+            or total_local_sold_kwh > 0
+            or total_local_consumed_kwh > 0
+            or total_feed_in_kwh > 0
+        ),
     }
 
     html_string = _render_template(FINANCIAL_SUMMARY_TEMPLATE, context)

@@ -90,7 +90,7 @@
         {% else %}
 
         <section class="chart-section">
-            <h3>{{ tr.taxable_income }}</h3>
+            <h3>{{ tr.energy_proceeds }}</h3>
             <div class="summary-box">
                 <table>
                     <tr>
@@ -114,13 +114,15 @@
                         <td class="numeric">{{ totals.feed_in }} {{ tr.chf }}</td>
                     </tr>
                     <tr class="grand-total">
-                        <td>{{ tr.total_taxable }}</td>
+                        <td>{{ tr.net_proceeds }}</td>
                         <td class="numeric"></td>
-                        <td class="numeric">{{ totals.total_taxable }} {{ tr.chf }}</td>
+                        <td class="numeric">{{ totals.net_proceeds }} {{ tr.chf }}</td>
                     </tr>
                 </table>
             </div>
-            <p class="summary-note">{{ tr.taxable_note }}</p>
+            {% if has_zero_export_with_lines %}
+            <p class="summary-note">{{ tr.zero_export_note }}</p>
+            {% endif %}
         </section>
 
         {% if tariff_rows %}
@@ -151,6 +153,7 @@
         </section>
         {% endif %}
 
+        {% if monthly_rows %}
         <section class="chart-section">
             <h3>{{ tr.monthly_breakdown }}</h3>
             <table class="doc-table">
@@ -161,7 +164,7 @@
                         <th class="numeric">{{ tr.local_consumed }}</th>
                         <th class="numeric">{{ tr.net_local }}</th>
                         <th class="numeric">{{ tr.feed_in }}</th>
-                        <th class="numeric">{{ tr.total_taxable }}</th>
+                        <th class="numeric">{{ tr.net_proceeds }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -178,6 +181,7 @@
                 </tbody>
             </table>
         </section>
+        {% endif %}
 
         {% endif %}
     </main>
