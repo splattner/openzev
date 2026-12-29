@@ -102,7 +102,7 @@ export function ReportsPage() {
                         key={user.id}
                         userId={user.id}
                         zevId={participantZevId}
-                        year={year}
+                        year={selectedYear}
                         onYearChange={setYear}
                     />
                 )}
