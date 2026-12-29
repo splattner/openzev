@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
+import { canResumeSignup } from '../lib/communityAccess'
 import { useQueryClient } from '@tanstack/react-query'
 import { usePageNavigation } from '../lib/usePageNavigation'
 import { AppTabs } from '../components/AppTabs'
@@ -34,7 +36,7 @@ export function AccountProfilePage() {
     const oauthHandled = useRef(false)
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
-    const activeTab = resolveAccountTab(searchParams, { mustChangePassword: Boolean(user?.must_change_password) })
+    const activeTab = resolveAccountTab(searchParams)
 
     // Handle oauth_linked / oauth_error query params (the OAuth link callback
     // redirects here). resolveAccountTab has already opened Security for them.
@@ -68,15 +70,12 @@ export function AccountProfilePage() {
 
     return (
         <div className="page-stack">
-            <PageHeader title={t('account.title')} description={t('account.titleDescription')} />
+            <PageHeader title={t('account.title')} description={t('account.titleDescription')}
+                actions={canResumeSignup(user) && (
+                    <Link to="/?setup=zev" className="button button-primary">{t('auth.verify.zevTitle')}</Link>
+                )}
+            />
             {isImpersonating && <Notice tone="warning">{t('account.impersonationRestrictions')}</Notice>}
-
-            {user?.must_change_password && (
-                <div className="warning-banner" role="alert" style={{ display: 'grid', gap: '0.35rem', maxWidth: '1000px' }}>
-                    <strong>{t('account.passwordChangeRequired')}</strong>
-                    <p className="m-0">{t('account.passwordChangeRequiredDescription')}</p>
-                </div>
-            )}
 
             <AppTabs
                 value={activeTab}

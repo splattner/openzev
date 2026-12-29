@@ -60,7 +60,9 @@ openZEV creates the community, a participant record for the issuer and the liste
 metering points. The issuer’s account can manage the community.
 
 For a **new account**, copy the temporary password shown once at the end and pass it
-to the responsible person. They choose their own password at first sign-in.
+securely to the responsible person. They have **24 hours** to sign in and
+choose a different password. If the password expires, they can
+[request a reset link](12-troubleshooting.md#forgot-password).
 An **existing account** keeps its name and email address and receives no
 temporary password. A pending invitation must still be accepted.
 When openZEV first protects an account for management

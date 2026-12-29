@@ -79,7 +79,10 @@ Wenn Backend und Datenbank funktionieren, liefert er `200` und einen Eintrag pro
 Wählen Sie auf der Anmeldeseite **Passwort vergessen?**, geben Ihre Konto-E-Mail-Adresse ein und
 klicken auf **Link zum Zurücksetzen senden**. Der Link funktioniert einmalig und läuft nach einer
 Stunde ab. Sie können ihn auch nutzen, wenn Sie Ihr Konto über Registrierung oder Zugangseinladung
-aktiviert, aber noch kein Passwort gewählt haben.
+aktiviert, aber noch kein Passwort gewählt haben. Das gilt auch, wenn Ihr temporäres Passwort
+abgelaufen ist. Ohne E-Mail-Adresse wenden Sie sich für die
+[Kontowiederherstellung](11-roles-and-permissions.md#eine-person-kann-sich-nicht-anmelden)
+an den Betreiber.
 
 Das Setzen eines neuen Passworts meldet Sie auf allen Geräten ab. Melden Sie sich erneut mit dem
 neuen Passwort an. Falls Sie einen zweiten Faktor eingerichtet haben, verwenden Sie ihn wie gewohnt.

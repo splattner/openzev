@@ -52,7 +52,7 @@ Global settings (date formats, VAT rates) and ZEV-level configuration (billing i
 | `participant` | Read only | No access | No access | No access | No access | No access | No access |
 | `guest` | Read only | No access | No access | No access | No access | No access | No access |
 
-The frontend `AppSettingsProvider` loads `GET /api/v1/auth/app-settings/` after sign-in. Non-admins receive only date formats and the update time. Anonymous readers use the separate notice endpoint (§5.1).
+The frontend `AppSettingsProvider` loads `GET /api/v1/auth/app-settings/` after sign-in and any required password setup. Non-admins receive only date formats and the update time. Anonymous readers use the separate notice endpoint (§5.1).
 
 Admin-only frontend routes are wrapped in `<ProtectedRoute allowedRoles={['admin']}>`. On the backend, VAT rates, the invoice dashboard, PDF templates, the email-template list, and email-template mutations use `IsAdmin`. The invoice-email detail `GET` is the one exception: `EmailTemplateView.get_permissions()` returns `HasZevAccess` for `invoice_email` GET, allowing ZEV owners to read their effective global fallback and catalog; other global email-template details remain admin-only. This intentional read exception exposes only global template text and static catalog metadata needed for the per-ZEV editor, not per-ZEV overrides, recipient data, credentials, or other communities' data. Participants receive `403` and unauthenticated callers `401`. The `app_settings` endpoint uses `IsAuthenticated` with a manual `request.user.is_admin` check in the view body.
 
@@ -421,7 +421,7 @@ Account and dynamic-source overflow use an ellipsis.
 
 **File:** `frontend/src/lib/appSettings.tsx`
 
-- `useAppSettings()` provides `{ settings, isLoading, isError, applySettings }`. For authenticated users the initial load stays pending while offline. Authenticated fetch failures set `isError`, including failed refreshes with cached settings.
+- `useAppSettings()` provides `{ settings, isLoading, isError, applySettings }`. Pending password setup disables fetching and loading/error indicators. For other authenticated users the initial load stays pending while offline. Authenticated fetch failures set `isError`, including failed refreshes with cached settings.
 - Regional, MFA, analytics and privacy saves call `applySettings(data)`. It checks `isCurrentSession()` before writing the admin response to `queryKeys.auth.appSettings()`. A late response after a session change returns `false` and leaves the new session's cache untouched.
 - `DEFAULT_APP_SETTINGS`: `date_format_short: 'dd.MM.yyyy'`, `date_format_long: 'd MMMM yyyy'`, `date_time_format: 'dd.MM.yyyy HH:mm'`. Defaults omit MFA policy fields.
 - `SHORT_DATE_FORMAT_OPTIONS`, `LONG_DATE_FORMAT_OPTIONS`, `DATE_TIME_FORMAT_OPTIONS` — arrays of `{ value, label }` for dropdowns.
@@ -838,7 +838,10 @@ type EmailTemplateMutationResponse = Omit<EmailTemplateResponse, 'fields'> & { d
 | `AppSettingsAdmin` | `AppSettings` | `date_format_short`, `date_format_long`, `date_time_format`, `updated_at` |
 | `VatRateAdmin` | `VatRate` | `rate`, `valid_from`, `valid_to`, `updated_at` (ordering: `-valid_from`, `-created_at`) |
 
-`CustomUserAdmin` extends Django's `UserAdmin` with extra fieldsets for `role` and `must_change_password`.
+The optional Django admin uses `StaffSite` and refuses staff with pending password
+setup at login and on existing sessions. `CustomUserAdmin` exposes `role` and
+read-only `must_change_password`. Creating a user here with a usable password
+requires [first password setup](2026-03-community-and-access.md#58-first-password-setup).
 
 ---
 

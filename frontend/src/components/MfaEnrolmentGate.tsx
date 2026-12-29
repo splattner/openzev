@@ -13,7 +13,8 @@ import { mfaGateState } from '../lib/mfaGate'
  * During the grace period users can dismiss the prompt for the session. Keep /account open for
  * enrolment and exempt impersonating admins, who cannot enrol for someone else.
  */
-export function MfaEnrolmentGate({ children }: { children: ReactNode }) {
+export function MfaEnrolmentGate({ children, waitForStatus = false }: { children: ReactNode; waitForStatus?: boolean }) {
+    const { t } = useTranslation()
     const { isAuthenticated, isImpersonating, logout } = useAuth()
     const location = useLocation()
     const [dismissed, setDismissed] = useState(false)
@@ -28,6 +29,22 @@ export function MfaEnrolmentGate({ children }: { children: ReactNode }) {
     })
 
     const status = statusQuery.data
+    // An enrolment prompt would unmount the signup form and lose the user's input.
+    if (waitForStatus && !status) {
+        return (
+            <main className="center-screen">
+                {statusQuery.isError ? (
+                    <div className="card verify-card">
+                        <p role="alert">{t('auth.verify.mfaStatusFailed')}</p>
+                        <button className="button button-primary" onClick={() => void statusQuery.refetch()}>
+                            {t('common.retry')}
+                        </button>
+                        <Link className="text-link" to="/account">{t('pages.guest.accountLink')}</Link>
+                    </div>
+                ) : <p role="status">{t('common.loading')}</p>}
+            </main>
+        )
+    }
     const state = mfaGateState(status, { now, dismissed, impersonating: isImpersonating, pathname: location.pathname })
     if (state === 'pass' || !status) return <>{children}</>
     const inGrace = state === 'grace'

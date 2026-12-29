@@ -231,7 +231,7 @@ Password/passkey login and session renewal preserve `src=participant_link` witho
 granting or renewing that permission. Recovery writes a participant-derived password,
 retires sessions and links, and never supplies independent proof for promotion.
 
-`has_independent_login_credentials` accepts an unmarked usable password, unmarked
+`has_independent_login_credentials` accepts an unmarked, unexpired usable password, unmarked
 passkey, or unmarked social identity on an enabled provider. TOTP and recovery
 codes alone do not qualify. Otherwise access creation uses an inactive-account
 invitation; direct promotion fails until an invitation exists. Verification
@@ -385,7 +385,10 @@ the current account. A request waiting behind password recovery cannot use a
 token read before its revocation. Both onboarding and magic-link consumption
 use `accounts.magic_links.retire_pending_password` to clear the password and flag
 only when `must_change_password=True`, after full authentication, including MFA.
-Issuing a challenge, failing it, or abandoning it leaves both unchanged.
+Retirement also clears the temporary deadline, revokes previous sessions and
+discards OAuth exchange codes before issuing the participant session. The
+issued first password remains ineligible for reuse. Issuing a challenge,
+failing it, or abandoning it leaves credentials unchanged.
 An unflagged chosen password survives sign-in. Inactive accounts are refused by
 both link doors without changing pending credentials.
 

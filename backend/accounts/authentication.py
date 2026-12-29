@@ -1,3 +1,5 @@
+from django.core.cache import cache
+from redis.exceptions import RedisError
 from rest_framework import exceptions
 from rest_framework.authentication import BaseAuthentication, SessionAuthentication, get_authorization_header
 from rest_framework.permissions import SAFE_METHODS
@@ -5,7 +7,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from .api_keys import split_key, touch_last_used, verify_secret
 from .jwt_utils import IMPERSONATOR_CLAIM, impersonator_of
-from .session_revocation import is_session_current
+from .session_revocation import is_session_current, lock_current_session
 
 ACCESS_COOKIE = "openzev_access"
 
@@ -17,13 +19,15 @@ def enforce_csrf(request) -> None:
 class CookieJWTAuthentication(JWTAuthentication):
     """JWT authentication that prefers the Authorization header and falls back to the httpOnly cookie."""
 
+    ending_impersonation = False
+
     def get_user(self, validated_token):
         user = super().get_user(validated_token)
         # A token issued before the account was last signed out everywhere.
         # Tokens minted before the claim existed carry none, which reads as 0 —
         # the value every account starts at, so they stay valid until the first
         # revocation and never after it.
-        if not is_session_current(validated_token, user):
+        if not is_session_current(validated_token, user, ending_impersonation=self.ending_impersonation):
             raise exceptions.AuthenticationFailed("This session has been signed out.", code="session_revoked")
         return user
 
@@ -65,8 +69,64 @@ class CookieJWTAuthentication(JWTAuthentication):
             # Audit events inside authentication cannot read request.auth without recursing.
             request.impersonator_id = impersonator_of(result[1])
             enforce_impersonation_limits(request, *result)
+            enforce_initial_password(request, result[0])
             enforce_mfa_enrolment(request, *result)
         return result
+
+
+# Finish or leave setup, or provide independent proof. Enrol new factors afterwards.
+SETUP_METHODS = {
+    "GET": {"me", "mfa-status", "oauth-providers-public", "oauth-callback", "registration-enabled"},
+    "POST": {
+        "change-password", "set-initial-password", "reset-password",
+        "password-reset-request", "password-reset-confirm", "sessions-revoke-own",
+        "token_refresh", "token-mfa", "stop-impersonation", "verify-email",
+        "passkey-authenticate-begin", "passkey-authenticate-complete",
+        "oauth-login-initiate", "oauth-token-exchange",
+    },
+}
+
+
+def enforce_initial_password(request, user) -> None:
+    """Enforce the live account state for every JWT, including safe methods."""
+    if not user.must_change_password:
+        return
+    match = getattr(request, "resolver_match", None)
+    method = "GET" if request.method == "HEAD" else request.method
+    if (_view_is_in_accounts_app(request)
+            and getattr(match, "url_name", None) in SETUP_METHODS.get(method, ())):
+        return
+    # Authentication precedes throttling. Record the first refusal per minute
+    # separately for reads and writes. Cache outages must never allow access.
+    key = f"setup-denied:{user.pk}:{user.session_version}:{method in SAFE_METHODS}"
+    try:
+        record = cache.add(key, True, timeout=60)
+    except (RedisError, OSError):
+        record = True
+    if record:
+        _audit_enrolment_required(request, user, password=True)
+    raise exceptions.PermissionDenied({
+        "code": "initial_password_required",
+        "detail": "Set your password before continuing.",
+    })
+
+
+def lock_credential_issuer(request):
+    """Recheck a credential-issuing request inside the write transaction."""
+    from .models import ApiKey, User
+
+    if isinstance(request.auth, ApiKey):
+        # Writable API keys may create supplementary sources.
+        user = User.objects.locked().filter(pk=request.user.pk, is_active=True).first()
+        key = ApiKey.objects.select_for_update().filter(pk=request.auth.pk, user=user).first()
+        if user is None or key is None or not key.is_active or key.read_only:
+            raise exceptions.AuthenticationFailed("Invalid API key.")
+    else:
+        user = lock_current_session(request)
+    if user.must_change_password:
+        # The credential was accepted before the transaction, then invalidated.
+        raise exceptions.AuthenticationFailed("This session has been signed out.", code="session_revoked")
+    return user
 
 
 # Default-deny account writes during impersonation, including newly added URLs.
@@ -199,7 +259,7 @@ def enforce_mfa_enrolment(request, user, token) -> None:
     })
 
 
-def _audit_enrolment_required(request, user) -> None:
+def _audit_enrolment_required(request, user, *, password=False) -> None:
     from audit.models import AuditActionCategory, AuditEventStatus
     from audit.services import record_audit_event
 
@@ -207,13 +267,16 @@ def _audit_enrolment_required(request, user) -> None:
     record_audit_event(
         request=request,
         action_category=AuditActionCategory.AUTH,
-        action_type="auth.mfa.enrolment_required",
+        action_type="auth.initial_password_required" if password else "auth.mfa.enrolment_required",
         target_type="accounts.User",
         target=user,
         target_id=str(user.pk),
         target_display=user.email or user.username,
-        summary=f"Refused {request.method} {url_name or request.path} for "
-                f"{user.email or user.username}: two-factor authentication is overdue.",
+        summary=(
+            f"Password setup required before {request.method} {url_name or 'this action'}."
+            if password else f"Refused {request.method} {url_name or request.path} for "
+            f"{user.email or user.username}: two-factor authentication is overdue."
+        ),
         user=user,
         status=AuditEventStatus.DENIED,
         metadata={"method": request.method, "url_name": url_name},
@@ -342,7 +405,8 @@ class ApiKeyAuthentication(BaseAuthentication):
 
         if not verify_secret(secret, api_key.hashed_key):
             raise invalid
-        if not api_key.is_active:
+        # Shared with MCP, which has its own authenticate() implementation.
+        if not api_key.is_active or api_key.user.must_change_password:
             raise invalid
 
         return api_key

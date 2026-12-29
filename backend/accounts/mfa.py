@@ -102,6 +102,11 @@ def resolve_challenge(token: object, *, lock: bool = False) -> MfaChallenge:
         if lock:
             # Recheck expiry after waiting for the user lock.
             payload = _challenge_payload(token)
+        # Check before spending a recovery code. A link challenge has its
+        # own proof and can still retire an expired temporary password.
+        if (payload.get("method") in (None, "password") and not payload.get("password_recovery")
+                and user.temporary_password_expired):
+            raise MfaChallengeError("expired_challenge")
         if payload["sv"] != user.session_version:
             raise MfaChallengeError("invalid_challenge")
         return MfaChallenge(

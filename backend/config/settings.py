@@ -54,7 +54,7 @@ METRICS_PATH = env("METRICS_PATH", default="/metrics")
 
 # ── Applications ─────────────────────────────────────────────────────────────
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "config.apps.StaffAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -181,6 +181,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
     {"NAME": "accounts.passwords.AllowedCharactersValidator"},
+    {"NAME": "accounts.initial_password.InitialPasswordValidator"},
 ]
 
 # ── Internationalisation ──────────────────────────────────────────────────────

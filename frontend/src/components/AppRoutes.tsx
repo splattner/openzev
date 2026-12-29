@@ -1,5 +1,5 @@
 import { Children, Suspense, isValidElement, lazy as reactLazy, type ComponentType, type ReactNode } from 'react'
-import { Route, Routes, createRoutesFromChildren, matchRoutes } from 'react-router-dom'
+import { Route, Routes, createRoutesFromChildren, matchRoutes, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Layout } from './Layout'
 import { MfaEnrolmentGate } from './MfaEnrolmentGate'
@@ -7,8 +7,9 @@ import { MeteringAlertScope } from './MeteringAlertScope'
 import { ProtectedRoute } from './ProtectedRoute'
 import { AliasNavigate, InvoiceDetailAlias, MeteringDataAlias } from './RouteAliases'
 import { PageSkeleton } from './PageSkeleton'
+import { useAuth } from '../lib/auth'
 import { ManagedZevProvider } from '../lib/managedZev'
-import type { ShellRole } from '../lib/communityAccess'
+import { canResumeSignup, type ShellRole } from '../lib/communityAccess'
 
 /** Management views of the selected community: readable by admins, managers and viewers (#761). */
 const ZEV_SCOPE: ShellRole[] = ['admin', 'manager', 'viewer']
@@ -48,6 +49,7 @@ const TariffsHubPage = lazy(async () => ({ default: (await import('../pages/Tari
 const ConfirmEmailChangePage = lazy(async () => ({ default: (await import('../pages/ConfirmEmailChangePage')).ConfirmEmailChangePage }))
 const ForgotPasswordPage = lazy(async () => ({ default: (await import('../pages/ForgotPasswordPage')).ForgotPasswordPage }))
 const ResetPasswordPage = lazy(async () => ({ default: (await import('../pages/ResetPasswordPage')).ResetPasswordPage }))
+const InitialCommunityPage = lazy(async () => ({ default: (await import('../pages/InitialCommunityPage')).InitialCommunityPage }))
 const VerifyEmailPage = lazy(async () => ({ default: (await import('../pages/VerifyEmailPage')).VerifyEmailPage }))
 const ZevSettingsTabRoute = lazy(async () => ({ default: (await import('../pages/ZevSettingsPage')).ZevSettingsTabRoute }))
 const OAuthCallbackPage = lazy(async () => ({ default: (await import('../pages/OAuthCallbackPage')).OAuthCallbackPage }))
@@ -55,6 +57,19 @@ const OAuthCallbackPage = lazy(async () => ({ default: (await import('../pages/O
 function AuthRouteFallback() {
   const { t } = useTranslation()
   return <div className="app-route-loading">{t('common.loading')}</div>
+}
+
+/** A verified signup can return to / after MFA without replaying its email link. */
+function CommunityRoot({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  const { pathname, search } = useLocation()
+  const setup = pathname === '/' && canResumeSignup(user)
+    && (user?.memberships?.length === 0 || new URLSearchParams(search).get('setup') === 'zev')
+  return (
+    <MfaEnrolmentGate waitForStatus={setup}>
+      {setup ? <InitialCommunityPage /> : <ManagedZevProvider>{children}</ManagedZevProvider>}
+    </MfaEnrolmentGate>
+  )
 }
 
 const appRoutes = (
@@ -77,17 +92,15 @@ const appRoutes = (
           path="/"
           element={
             <ProtectedRoute allowUnlinked>
-              <MfaEnrolmentGate>
-                <ManagedZevProvider>
-                  <Suspense fallback={<PageSkeleton variant="page" />}>
-                    <MeteringAlertScope>
-                      <ProtectedRoute>
-                        <Layout />
-                      </ProtectedRoute>
-                    </MeteringAlertScope>
-                  </Suspense>
-                </ManagedZevProvider>
-              </MfaEnrolmentGate>
+              <CommunityRoot>
+                <Suspense fallback={<PageSkeleton variant="page" />}>
+                  <MeteringAlertScope>
+                    <ProtectedRoute>
+                      <Layout />
+                    </ProtectedRoute>
+                  </MeteringAlertScope>
+                </Suspense>
+              </CommunityRoot>
             </ProtectedRoute>
           }
         >

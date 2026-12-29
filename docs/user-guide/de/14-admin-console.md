@@ -60,7 +60,10 @@ openZEV erstellt die Gemeinschaft, einen Teilnehmer-Eintrag für den Rechnungsst
 aufgeführten Messpunkte. Das Konto des Rechnungsstellers kann die Gemeinschaft verwalten.
 
 Bei einem **neuen Konto** kopieren Sie das am Ende einmalig angezeigte temporäre Passwort und
-übergeben es der verantwortlichen Person; sie wählt beim ersten Anmelden ihr eigenes. Ein **bestehendes
+übergeben es der verantwortlichen Person auf sicherem Weg. Sie hat **24 Stunden** Zeit,
+sich anzumelden und ein anderes Passwort zu wählen. Nach Ablauf kann sie einen
+[Link zum Zurücksetzen anfordern](12-troubleshooting.md#passwort-vergessen).
+Ein **bestehendes
 Konto** behält Namen und E-Mail-Adresse und erhält kein temporäres Passwort. Eine offene Einladung
 muss weiterhin angenommen werden. Schützt openZEV ein Konto erstmals für Verwaltungszugriff, behält
 es eigenständige Anmeldemethoden, entfernt über Teilnehmer-Links eingerichtete Zugangsdaten, beendet

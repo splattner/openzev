@@ -52,7 +52,12 @@ can turn it off under **Platform → Settings → Functions**).
 
 1. Enter a new password (minimum 8 characters)
 2. Confirm the password
-3. Click **Set password & continue**
+3. Click **Set password**.
+
+If prompted, finish two-factor enrolment in **Account → Security**. Choose
+**Set up your ZEV** in Account to continue, even if you already participate
+in another community. You can return to **Account settings** if you are
+waiting to join an existing community. You don't need to reopen the email link.
 
 **Step 4: Create your ZEV (Step 2 of 2)**
 

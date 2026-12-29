@@ -409,8 +409,8 @@ deren Code bereits widerrufen wurde. Das Upgrade kann auch Codes auf Nachdrucken
 Ein Zurücksetzen aktiviert sie nicht wieder. Suchen Sie im [Audit-Log](14-admin-console.md#audit-logs)
 nach `invoice_link.legacy_retired`, um zu prüfen, wer ein [Ersatz-PDF](09-invoice-management.md#link-widerrufen) braucht.
 
-> **Upgrade der Zugangsdaten-Herkunft (Credential Provenance):** Bei einem Upgrade über
-> `accounts.0028`/`0029` hinweg verwenden Sie das
+> **Anmeldung aktualisieren** — Wenn das Upgrade `accounts.0028`/`0029` oder
+> `accounts.0034` umfasst, verwenden Sie das
 > [Wartungs-Rollout](../../credential-provenance-upgrade.md) statt der normalen Neustart-Befehle
 > unten. Alte und neue Authentifizierungs-Worker dürfen sich nicht überschneiden.
 
@@ -595,9 +595,9 @@ separates Chart).
 
 4. [Legen Sie das erste Admin-Konto an](#erstes-admin-konto-anlegen).
 
-Bei einer bestehenden Installation, die die Grenze der Zugangsdaten-Herkunft überschreitet, befolgen
-Sie das [Wartungs-Rollout](../../credential-provenance-upgrade.md); ein normales rollendes
-Helm-Upgrade reicht nicht aus.
+Für Upgrades über `accounts.0028`/`0029` oder `accounts.0034` ist das
+[Wartungs-Rollout](../../credential-provenance-upgrade.md) erforderlich.
+Ein normales rollendes Helm-Upgrade reicht nicht aus.
 
 Der Ingress benötigt aus demselben Grund wie oben TLS (`Secure`-Cookies), und das Backend führt beim
 Start dieselbe Konfigurationsprüfung aus. Alle Chart-Werte, einschliesslich TLS, bestehender Secrets
@@ -748,10 +748,17 @@ aus, nur ohne Daten.
 1. Öffnen Sie http://localhost:8080 (oder die `https://`-URL Ihrer Instanz)
 2. Melden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Wenn Sie Ihr Passwort vergessen
    haben, wählen Sie [**Passwort vergessen?**](12-troubleshooting.md#passwort-vergessen).
-3. Verwalter landen auf **Übersicht** und Teilnehmer auf ihrem persönlichen Dashboard. Nicht
-   verknüpfte Gastkonten sehen eine Erklärung und einen Link zu den **Kontoeinstellungen**.
+3. Verwalter landen auf **Übersicht** und Teilnehmer auf ihrem persönlichen Dashboard. Nach einer
+   Selbstregistrierung ohne Gemeinschaft können Sie Ihren ZEV einrichten. Andere
+   Konten ohne Gemeinschaft sehen einen Link zu den **Kontoeinstellungen**.
 
 ![Anmeldeseite](../screenshots/01-login.png)
+
+Ein temporäres Passwort gilt 24 Stunden ab Kontoerstellung. Schliessen Sie
+eine allfällige Zwei-Faktor-Prüfung ab und wählen Sie ein anderes Passwort,
+bevor Sie auf Ihr Konto oder Ihre Gemeinschaft zugreifen. Ist das Passwort
+abgelaufen, [fordern Sie einen Link zum Zurücksetzen an](12-troubleshooting.md#passwort-vergessen).
+Sie können sich während der Einrichtung auch abmelden.
 
 Um Ihre eigene Gemeinschaft einzurichten, wählen Sie **Konto erstellen**, falls die
 [Selbstregistrierung](02-zev-setup.md#option-a-selbstregistrierung) aktiviert ist. Wenn Sie eine

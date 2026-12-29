@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import APIException, PermissionDenied
 
+from accounts.authentication import lock_credential_issuer
 from zev import access
 from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, Participant, Zev
 from zev.parties import participant_name
@@ -442,7 +443,10 @@ class SupplementarySourceSerializer(serializers.ModelSerializer):
                 source.provider, source.external_id, api_key, history=source.provides_history
             )
             source.set_credential(credential)
-        elif source.provider == SupplementaryProvider.PUSH:
+        # Vendor calls can take seconds. Recheck the session afterwards and
+        # hold the issuer lock only for the local credential write.
+        lock_credential_issuer(request)
+        if source.provider == SupplementaryProvider.PUSH:
             self.push_token = source.issue_push_token()
         if source.participant_id and not Participant.objects.select_for_update().filter(
             pk=source.participant_id, anonymized_at__isnull=True,

@@ -420,8 +420,8 @@ Annullare la migrazione non li riattiva. Cerchi `invoice_link.legacy_retired` ne
 [registro di audit](14-admin-console.md#registro-di-audit) per individuare le fatture per cui
 potrebbe servire un [nuovo PDF](09-invoice-management.md#revoca-di-un-link).
 
-> **Aggiornamento della provenienza delle credenziali.** Se l’aggiornamento include
-> `accounts.0028`/`0029`, segua la [procedura di
+> **Aggiornamenti dell’autenticazione.** Se l’aggiornamento include
+> `accounts.0028`/`0029` o `accounts.0034`, segua la [procedura di
 > manutenzione](../../credential-provenance-upgrade.md) al posto dei normali comandi di riavvio
 > riportati sotto. I processi di autenticazione della vecchia versione e quelli della nuova non
 > devono mai essere attivi contemporaneamente.
@@ -604,8 +604,8 @@ chart dedicati.
 
 4. [Crei il primo account amministratore](#creazione-del-primo-account-amministratore).
 
-Se aggiorna un’installazione esistente a una versione che introduce il controllo della provenienza
-delle credenziali, segua la [procedura di manutenzione](../../credential-provenance-upgrade.md). Un
+Se l’aggiornamento include `accounts.0028`/`0029` o `accounts.0034`,
+segua la [procedura di manutenzione](../../credential-provenance-upgrade.md). Un
 normale aggiornamento Helm non è sufficiente.
 
 Anche l’Ingress richiede TLS per i cookie `Secure`. All’avvio il backend esegue lo stesso controllo
@@ -763,11 +763,16 @@ inizialmente senza dati.
 1. Passi a http://localhost:8080 (o all’URL `https://` della sua istanza)
 2. Acceda con il suo indirizzo e-mail e la password. Se ha dimenticato la password, selezioni
    [**Password dimenticata?**](12-troubleshooting.md#password-dimenticata).
-3. I gestori accedono a **Panoramica**, i partecipanti al **Pannello di controllo** personale. Gli
-   utenti ospiti con un account non collegato vedono una spiegazione e un link alle **Impostazioni
-   account**.
+3. I gestori accedono a **Panoramica**, i partecipanti al **Pannello di controllo** personale.
+   Chi si è registrato autonomamente e non fa ancora parte di una comunità può configurare il
+   proprio RCP. Gli altri utenti senza comunità vedono un link alle **Impostazioni account**.
 
 ![Pagina di accesso](../screenshots/01-login.png)
+
+La password temporanea scade **24 ore dopo la creazione dell’account**. Al primo accesso
+completi l’eventuale verifica a due fattori e scelga una password diversa per accedere
+all’account o alla comunità. Può anche selezionare **Esci**. Se la password è scaduta,
+[richieda un link per reimpostarla](12-troubleshooting.md#password-dimenticata).
 
 Per configurare la sua comunità selezioni **Crea account**, se la [registrazione
 autonoma](02-zev-setup.md#opzione-a-registrazione-autonoma) è abilitata. Se ha ricevuto un invito,

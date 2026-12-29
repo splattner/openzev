@@ -121,10 +121,11 @@ describe('account action guards', () => {
         expect(canDeleteAccount(account({ memberships: [member('a')] }))).toBe(false)
     })
 
-    it('impersonates any active non-admin account (#761), never an admin or an inactive one', () => {
-        expect(canImpersonateAccount({ role: 'user', is_active: true })).toBe(true)
-        expect(canImpersonateAccount({ role: 'admin', is_active: true })).toBe(false)
-        expect(canImpersonateAccount({ role: 'user', is_active: false })).toBe(false)
+    it('impersonates only active non-admin accounts that completed setup', () => {
+        expect(canImpersonateAccount(account())).toBe(true)
+        expect(canImpersonateAccount(account({ role: 'admin' }))).toBe(false)
+        expect(canImpersonateAccount(account({ is_active: false }))).toBe(false)
+        expect(canImpersonateAccount(account({ must_change_password: true }))).toBe(false)
     })
 })
 

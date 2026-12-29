@@ -36,6 +36,7 @@ from zev import access
 from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, Zev
 from zev.scoping import ZevScopedQuerySetMixin, assert_zev_not_disabled
 
+from accounts.authentication import lock_credential_issuer
 from accounts.permissions import NotWhileImpersonating
 
 from ..live import store as live_store
@@ -456,6 +457,7 @@ class SupplementarySourceViewSet(
     def rotate_push_token(self, request, pk=None):
         """Issue a new push token, returned once. The old one stops working at once."""
         with transaction.atomic():
+            lock_credential_issuer(request)
             source = self._locked_connection()
             if source.provider != "push":
                 raise ValidationError({"detail": "Only push sources have a push token."})

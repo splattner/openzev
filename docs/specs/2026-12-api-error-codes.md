@@ -91,6 +91,12 @@ or a late collision returns 409 with the same code. The wizard prompts for a
 fresh preview. See [metering import §5.6](2026-03-metering-import-and-quality.md)
 for rejected logs and replay.
 
+[First password setup](2026-03-community-and-access.md#58-first-password-setup)
+returns 403 `initial_password_required` on restricted JWT requests and 400 with
+the same code for impersonating a pending target. Reusing an issued first
+password on setup, change or recovery returns 400 `initial_password_reused`.
+Expired password login retains the generic 401 `invalid_credentials` response.
+
 ## Client behavior
 
 `frontend/src/lib/api/errors.ts` translates known codes. Only positive safe integer

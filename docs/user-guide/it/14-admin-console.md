@@ -63,8 +63,11 @@ openZEV crea la comunità, una scheda di partecipante per l’emittente e i punt
 L’account dell’emittente può gestire la comunità.
 
 Per un **nuovo account**, copi la password temporanea, visibile una sola volta alla fine della
-procedura, e la comunichi alla persona responsabile. Al primo accesso questa persona sceglierà la
-propria password. Un **account esistente** conserva il nome e l’indirizzo e-mail e non riceve una
+procedura, e la comunichi alla persona responsabile tramite un canale sicuro. La persona ha
+**24 ore** per accedere e scegliere una password diversa. Se la password temporanea scade,
+può [richiedere un link per reimpostarla](12-troubleshooting.md#password-dimenticata).
+
+Un **account esistente** conserva il nome e l’indirizzo e-mail e non riceve una
 password temporanea. Un eventuale invito in sospeso deve ancora essere accettato.
 
 Quando per la prima volta un account richiede un accesso indipendente per la gestione, openZEV

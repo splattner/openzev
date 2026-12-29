@@ -161,19 +161,20 @@ export function toDayJsDateFormat(pattern: ShortDateFormat): string {
 }
 
 export function AppSettingsProvider({ children }: { children: ReactNode }) {
-    const { isAuthenticated, isCurrentSession } = useAuth()
+    const { isAuthenticated, isCurrentSession, user } = useAuth()
+    const enabled = isAuthenticated && !user?.must_change_password
     const queryClient = useQueryClient()
     const settingsQuery = useQuery({
         queryKey: queryKeys.auth.appSettings(),
         queryFn: fetchAppSettings,
-        enabled: isAuthenticated,
+        enabled,
     })
 
     const value = useMemo<AppSettingsContextValue>(
         () => ({
             settings: settingsQuery.data ?? DEFAULT_APP_SETTINGS,
-            isLoading: isAuthenticated ? settingsQuery.isPending : false,
-            isError: isAuthenticated ? settingsQuery.isError : false,
+            isLoading: enabled ? settingsQuery.isPending : false,
+            isError: enabled ? settingsQuery.isError : false,
             // Every PATCH returns admin-only fields. Ignore late saves after a session change.
             applySettings(data) {
                 if (!isCurrentSession()) return false
@@ -181,7 +182,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
                 return true
             },
         }),
-        [isAuthenticated, isCurrentSession, queryClient, settingsQuery.data, settingsQuery.isPending, settingsQuery.isError],
+        [enabled, isCurrentSession, queryClient, settingsQuery.data, settingsQuery.isPending, settingsQuery.isError],
     )
 
     return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>

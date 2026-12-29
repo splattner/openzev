@@ -13,6 +13,9 @@ REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 # Shared by audit metadata and operational log fields.
 SENSITIVE_KEYS = {
     "password",
+    "initial_password_hash",
+    "temporary_password",
+    "generated_password",
     "user_password",
     "token",
     "access_token",

@@ -46,7 +46,6 @@ const defaultEditUserForm: UserInput = {
     first_name: '',
     last_name: '',
     role: 'user',
-    must_change_password: false,
 }
 
 const defaultCreateUserForm: CreateUserInput = {
@@ -249,7 +248,6 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
             first_name: account.first_name || '',
             last_name: account.last_name || '',
             role: account.role,
-            must_change_password: account.must_change_password,
         })
         setEditUserError(null)
         setShowEditUserModal(true)

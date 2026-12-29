@@ -80,7 +80,14 @@ def complete_sign_in(
     with transaction.atomic(savepoint=False):
         if password_recovery:
             magic_links.retire_pending_password(user)
-        tokens = make_jwt_for_user(user, participant_link=participant_link, password_recovery=password_recovery)
+        # A session obtained with a temporary password must not outlive it.
+        # Other credentials (including verified email) remain recovery routes.
+        deadline = user.temporary_password_expires_at if method is SignInMethod.PASSWORD else None
+        tokens = make_jwt_for_user(
+            user, participant_link=participant_link, password_recovery=password_recovery,
+            setup_until=deadline.timestamp() if deadline else None,
+            independent_setup=method in {SignInMethod.PASSKEY, SignInMethod.OAUTH, SignInMethod.EMAIL_VERIFICATION},
+        )
         response = Response({"detail": "Login successful."} if success_body is None else success_body)
         set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
         record_login(user)

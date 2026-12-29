@@ -24,7 +24,7 @@ Migration `tariffs.0025_price_feed_token` adds `PriceFeedToken` with a UUID prim
 | No participant | Admin or account with `zev.access.can_view` for this ZEV (including managers and viewers) |
 | Participant UUID | Only the account linked to that exact participant in that ZEV. Use `access.live_participant_q()` as for membership, including future starts and excluding ended links. A grant cannot substitute for this check. |
 
-Both require an active creator and enabled community. Failed access checks suspend use until access returns. Explicit revocation is permanent. Independent-login protection (`protect_account_login`) retires price credentials alongside API keys. Transfer archives and backups exclude them so a restore cannot reactivate a revoked token. Issue replacements after restore.
+Both require an active creator with password setup complete and an enabled community. Failed access checks suspend use until access returns. Explicit revocation is permanent. Independent-login protection (`protect_account_login`) retires price credentials alongside API keys. Transfer archives and backups exclude them so a restore cannot reactivate a revoked token. Issue replacements after restore.
 
 All paths below are under `/api/v1/price-feed/`. Credential management uses `CookieJWTAuthentication`, `IsAuthenticated` and `NotWhileImpersonating` with `destroy` exempt. The views apply `never_cache` at dispatch. The [API response middleware](2026-09-production-hardening.md#http-response-caching) sets the final `Cache-Control: private, no-store` header, including on errors.
 
@@ -72,6 +72,6 @@ The [guide](../user-guide/23-price-feed.md) maps `price` to evcc’s `value` wit
 
 ## 6. Validation and recovery
 
-`tariffs/test_price_feed.py` covers the contract, credential isolation and pricing (25 functions, 46 cases). [Tokens & keys](2026-10-tokens-and-keys.md) covers UI tests. Verify client recipes against complete and missing prices.
+`tariffs/test_price_feed.py` covers the contract, credential isolation and pricing (25 functions, 47 cases). [Tokens & keys](2026-10-tokens-and-keys.md) covers UI tests. Verify client recipes against complete and missing prices.
 
 Disable the flag to suspend access. Revoke affected tokens before re-enabling. Keep the additive table on application rollback. Dropping it discards all token records.

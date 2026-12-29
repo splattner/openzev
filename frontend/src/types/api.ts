@@ -23,7 +23,7 @@ export interface User {
     can_change_email?: boolean
     password_recovery_expires_at?: string | null
     impersonated_by?: User
-    /** From /auth/me: every community the account relates to (#761). */
+    /** From /auth/me: the account’s communities, withheld until required password setup is complete. */
     memberships?: Membership[]
     /** From /auth/me: whether the account may set up a ZEV of its own. */
     may_create_zev?: boolean
@@ -177,7 +177,8 @@ export interface UserInput {
     first_name: string
     last_name: string
     role: UserRole
-    must_change_password?: boolean
+    /** An admin can require a change. Only a credential replacement can clear it. */
+    must_change_password?: true
     is_active?: boolean
 }
 

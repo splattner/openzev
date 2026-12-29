@@ -139,7 +139,7 @@ must use their own sign-in method.
 
 ## Admin Impersonation
 
-Admins can act as an active non-admin account. A gold strip at the top identifies
+Admins can act as an active non-admin account after password setup. A gold strip at the top identifies
 the account and stays visible while scrolling. Select **Stop** to return to your
 admin account. If your admin session has expired, sign in again. This does not
 sign the other account out on other devices.
@@ -217,11 +217,15 @@ not tied to any community — a second administrator, a service account, or any
 account you want ready before it is needed. Enter a username, email, first and
 last name, and the platform role, then click **Create account**.
 
-There is no password field: openZEV generates one and shows it once, with a
-**Copy** button beside it — share it with the account holder however you
-normally would, then select **Saved, remove**. They set their own password the first time they sign in.
+openZEV shows the temporary password once. Use **Copy**, share it securely
+with the account holder, then select **Saved, remove**. It expires **24 hours
+after creation**. If it expires, the account holder can
+[request a reset link](12-troubleshooting.md#forgot-password).
 
-If the form identifies a field error, correct it and submit again without reopening the form.
+When a password change is required, existing API keys, analytics tokens
+and price feeds pause. Credentials revoked during the
+[setup migration](../credential-provenance-upgrade.md#initial-password-setup)
+must be replaced after setup.
 
 To create an account **for a specific participant**, use the community's
 Participants page instead — see below.
@@ -276,7 +280,7 @@ access remains; participant links stay refused. Use [account recovery](#user-can
 Open **More** on an account row for:
 
 - **Impersonate** — view the platform as that account sees it, in every
-  community it belongs to (any active account except an admin).
+  community it belongs to (active non-admin accounts that have completed password setup).
 - **Reset two-factor** — removes the account's passkeys, authenticator app and
   recovery codes, so someone locked out can sign in with their password again.
 - **View activity** — opens the platform audit log filtered to this account's

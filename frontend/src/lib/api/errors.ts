@@ -70,6 +70,10 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
         line: data.params?.line, field: data.params?.field, defaultValue: t('pages.participants.csv.failed'),
       })
     }
+    case 'initial_password_required':
+      return t('account.passwordChangeRequired')
+    case 'initial_password_reused':
+      return t('account.initialPasswordReused')
     case 'invalid_credentials':
       return t('auth.invalid')
     case 'totp_unavailable':

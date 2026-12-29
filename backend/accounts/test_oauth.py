@@ -753,6 +753,24 @@ class CallbackExistingAccountTests(OAuthTestCase):
         self.assertEqual(OAuthExchangeCode.objects.get().user, user)
         self.assertTrue(resp.url.startswith(f"{FRONTEND}/oauth/callback?code="))
 
+    def test_verified_email_does_not_persist_an_identity_during_setup_or_a_refused_login(self):
+        user = make_user("pending_oauth")
+        User.objects.filter(pk=user.pk).update(is_active=False)
+        response = self._attempt("inactive", user, email_verified=True)
+        self.assertIn("account_inactive", response.url)
+        self.assertFalse(user.social_accounts.exists())
+        User.objects.filter(pk=user.pk).update(is_active=True, must_change_password=True)
+        response = self._attempt("setup", user, email_verified=True)
+        self.assertTrue(response.url.startswith(f"{FRONTEND}/oauth/callback?code="))
+        self.assertTrue(OAuthExchangeCode.objects.filter(user=user).exists())
+        self.assertFalse(user.social_accounts.exists())
+        User.objects.filter(pk=user.pk).update(must_change_password=False)
+        self.provider.require_mfa_claim = True
+        self.provider.save(update_fields=["require_mfa_claim"])
+        response = self._attempt("denied", user, email_verified=True)
+        self.assertIn("mfa_claim_missing", response.url)
+        self.assertFalse(user.social_accounts.exists())
+
     def test_an_absent_email_verified_claim_is_refused(self):
         """Most of the real risk: a provider that simply omits the claim."""
         victim = make_user("victim_absent", UserRole.ADMIN)

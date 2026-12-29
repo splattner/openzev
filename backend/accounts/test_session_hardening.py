@@ -50,8 +50,6 @@ def _session(user) -> dict:
 class SelfServiceProfileTests(TestCase):
     def setUp(self):
         self.user = make_user("ss_user", UserRole.USER)
-        self.user.must_change_password = True
-        self.user.save()
         self.client = APIClient()
         authenticate(self.client, self.user)
 
@@ -60,7 +58,7 @@ class SelfServiceProfileTests(TestCase):
             "email": "attacker@example.com",
             "username": "renamed",
             "role": "admin",
-            "must_change_password": False,
+            "must_change_password": True,
             "is_active": False,
         }
         for field, value in attempts.items():
@@ -72,7 +70,7 @@ class SelfServiceProfileTests(TestCase):
         self.assertEqual(self.user.email, "ss_user@example.com")
         self.assertEqual(self.user.username, "ss_user")
         self.assertEqual(self.user.role, UserRole.USER)
-        self.assertTrue(self.user.must_change_password)
+        self.assertFalse(self.user.must_change_password)
         self.assertTrue(self.user.is_active)
         self.assertEqual(self.user.first_name, "")  # the whole request failed, not just the field
 
@@ -80,7 +78,7 @@ class SelfServiceProfileTests(TestCase):
         response = self.client.patch(
             ME,
             {"email": "SS_USER@example.com", "username": "ss_user", "role": "user",
-             "must_change_password": True, "is_active": True, "first_name": "Ada"},
+             "must_change_password": False, "is_active": True, "first_name": "Ada"},
             format="json",
         )
         self.assertEqual(response.status_code, 200, response.content)

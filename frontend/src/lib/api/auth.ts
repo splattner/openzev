@@ -6,6 +6,7 @@ import type {
   FeatureFlag,
   FeatureFlagInput,
   ImpersonationResult,
+  MfaChallenge,
   MfaResetResult,
   MfaStatus,
   Passkey,
@@ -26,6 +27,7 @@ import type {
   VatRate,
   VatRateInput,
 } from '../../types/api'
+import type { LinkChallenge } from './public'
 import { api } from './client'
 import type { CreationOptionsJSON, RequestOptionsJSON } from '../webauthn'
 import { fetchAllPages } from './pagination'
@@ -280,9 +282,15 @@ export async function register(payload: RegisterInput): Promise<{ detail: string
 /** Which kind of link was used: a self-registration or a ZEV-access invitation (#761). */
 export type VerificationPurpose = 'signup' | 'invitation'
 
-export async function verifyEmail(token: string): Promise<VerificationPurpose> {
-  const { data } = await api.post<{ purpose?: VerificationPurpose }>('/auth/verify-email/', { token })
-  return data.purpose ?? 'signup'
+export async function verifyEmail(token: string): Promise<{ purpose: VerificationPurpose; challenge?: LinkChallenge }> {
+  const { data } = await api.post<{ purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })>(
+    '/auth/verify-email/', { token },
+  )
+  const purpose = data.purpose ?? 'signup'
+  if (data.mfa_required) {
+    return { purpose, challenge: { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods } }
+  }
+  return { purpose }
 }
 
 export async function setInitialPassword(newPassword: string): Promise<void> {

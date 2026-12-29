@@ -5,6 +5,7 @@ from django.db import transaction
 
 from zev.onboarding import revoke_active_for_user
 
+from .initial_password import InitialPasswordValidator
 from .magic_links import revoke_for_user
 from .models import User
 from .session_revocation import revoke_sessions
@@ -25,6 +26,8 @@ class AllowedCharactersValidator:
 def recover_password(user: User, password: str | None) -> User:
     """Set an independent password and revoke sessions and sign-in links."""
     user = User.objects.locked().get(pk=user.pk)
+    if password is not None:
+        InitialPasswordValidator().validate(password, user)
     user.set_password(password)
     user.password_from_participant_link = False
     user.must_change_password = False

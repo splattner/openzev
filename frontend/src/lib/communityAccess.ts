@@ -16,6 +16,13 @@ export function shellRoleFor(user: Pick<User, 'role'> | null | undefined, relati
     return relation ?? 'none'
 }
 
+/** Mirror self-setup eligibility for ordinary accounts. A viewer or participant may still create a ZEV. */
+export function canResumeSignup(user: User | null): boolean {
+    return user?.role === 'user' && !user.impersonated_by && !user.must_change_password
+        && Boolean(user.may_create_zev) && user.memberships !== undefined
+        && !user.memberships.some(m => m.access === 'manager' && !m.zev_disabled)
+}
+
 export interface CommunityAccess {
     shellRole: ShellRole
     /** Show the selected community's management view (read): admin, manager, viewer. */

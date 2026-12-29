@@ -38,7 +38,7 @@ export function OAuthCallbackPage() {
 
         oauthTokenExchange(code)
             .then(() => {
-                return refreshUser()
+                return refreshUser({ newSession: true })
             })
             .then(() => {
                 navigate(consumeOAuthAlert(), { replace: true })

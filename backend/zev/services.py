@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import secrets
-import string
 from typing import TYPE_CHECKING
 
 from django.contrib.auth import get_user_model
@@ -11,19 +10,13 @@ from django.db.models import Exists
 from django.utils import timezone
 from django.utils.text import slugify
 
+from accounts.initial_password import generate_temporary_password
 from accounts.models import EmailVerificationToken, UserRole
 
 if TYPE_CHECKING:
     from .models import ParticipantOnboardingToken
 
 User = get_user_model()
-
-_PASSWORD_ALPHABET = string.ascii_letters + string.digits
-
-
-def generate_temporary_password(length: int = 12) -> str:
-    return ''.join(secrets.choice(_PASSWORD_ALPHABET) for _ in range(length))
-
 
 def build_unique_participant_username(*, first_name: str, last_name: str, email: str | None = None) -> str:
     return build_unique_username(first_name=first_name, last_name=last_name, email=email, fallback='participant')
@@ -270,7 +263,7 @@ def link_account_for(participant):
 def has_independent_login_credentials(user):
     """Return whether the account has an independent login credential."""
     return (
-        (user.has_usable_password() and not user.password_from_participant_link)
+        (user.has_usable_password() and not user.temporary_password_expired and not user.password_from_participant_link)
         or user.social_accounts.filter(provider__enabled=True, from_participant_link=False).exists()
         or user.webauthn_credentials.filter(from_participant_link=False).exists()
     )
@@ -405,7 +398,9 @@ def create_zev_with_owner_setup(*, zev_data: dict, owner_data: dict, metering_po
         if not username:
             username = build_unique_username(first_name=first_name, last_name=last_name, email=email, fallback='owner')
 
-        temporary_password = generate_temporary_password()
+        temporary_password = generate_temporary_password(
+            username=username, email=email, first_name=first_name, last_name=last_name,
+        )
         owner_user = User.objects.create_user(
             username=username,
             password=temporary_password,
