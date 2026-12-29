@@ -439,9 +439,10 @@ noch nicht abgelaufene JWTs wieder gültig machen.
 ### Auf einer neuen Installation
 
 1. **Installieren Sie openZEV und legen Sie eine leere Datenbank an.** Verwenden Sie wenn möglich
-   die Version, mit der die Sicherung erstellt wurde: Eine Sicherung lässt sich nur in die
-   Datenbankstruktur wiederherstellen, aus der sie stammt. `openzev_backup_verify` gibt diese
-   Version aus, und der Wiederherstellungsbefehl sagt Ihnen genau, was bei Abweichungen zu tun ist.
+   die Version, mit der die Sicherung erstellt wurde. `openzev_backup_verify` gibt diese
+   Version aus. Der Wiederherstellungsbefehl prüft die Kompatibilität. Verlangt er
+   eine separate Installation, stellen Sie die Sicherung dort wieder her und
+   aktualisieren Sie anschliessend diese Installation.
 2. **Setzen Sie die nötigen Schlüssel** in der Umgebung der neuen Installation:
    - `BACKUP_ENCRYPTION_KEYS` — der Schlüssel, mit dem die Sicherung verschlüsselt wurde, falls
      zutreffend.

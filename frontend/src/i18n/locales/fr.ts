@@ -2691,8 +2691,12 @@ export const fr = {
                 failed: 'Échoué',
                 unknown: 'Remise incertaine',
             },
-                unknownHint: 'L’envoi a été interrompu. L’e-mail est peut-être arrivé.',
+                unknownHint: 'L’e-mail est peut-être arrivé. Vérifiez avant de le renvoyer.',
                 errorCodes: {
+                    cancelled: 'Facture annulée avant l’envoi.',
+                    invalid_subject: 'Supprimez les sauts de ligne du modèle d’objet ou des valeurs insérées, puis réessayez.',
+                    not_sent: 'Le service de messagerie n’a envoyé aucun message.',
+                    unexpected_result: 'Le service de messagerie n’a pas confirmé la livraison.',
                     interrupted: 'Interrompu avant l’envoi. Cet e-mail n’a pas été envoyé.',
                     replaced: 'Remplacé par un e-mail plus récent. Celui-ci n’a pas été envoyé.',
                 },

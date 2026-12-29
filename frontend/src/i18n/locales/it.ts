@@ -2691,8 +2691,12 @@ export const it = {
                 failed: 'Fallito',
                 unknown: 'Consegna incerta',
             },
-                unknownHint: 'L’invio è stato interrotto. L’e-mail potrebbe essere arrivata.',
+                unknownHint: 'L’e-mail potrebbe essere arrivata. Verifichi prima di rinviarla.',
                 errorCodes: {
+                    cancelled: 'Fattura annullata prima dell’invio.',
+                    invalid_subject: 'Elimini le interruzioni di riga dal modello dell’oggetto o dai valori inseriti, poi riprovi.',
+                    not_sent: 'Il servizio di posta non ha inviato alcun messaggio.',
+                    unexpected_result: 'Il servizio di posta non ha confermato la consegna.',
                     interrupted: 'Interrotta prima dell’invio. Questa e-mail non è stata inviata.',
                     replaced: 'Sostituita da un’e-mail più recente. Questa non è stata inviata.',
                 },

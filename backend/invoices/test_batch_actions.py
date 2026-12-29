@@ -143,7 +143,7 @@ class TestInvoiceBatchActions:
 
         def claim_before_update(**lookup):
             if lookup.get("invoice") == busy:
-                assert email_attempts.claim(attempt.pk, subject="Invoice")
+                assert email_attempts.claim(attempt.pk, invoice=busy, subject="Invoice")
                 if outcome == "sent":
                     EmailLog.objects.filter(pk=attempt.pk).update(status=EmailLog.Status.SENT, sent_at=timezone.now())
                 elif outcome == "unknown":

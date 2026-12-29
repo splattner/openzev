@@ -8,16 +8,22 @@ from smtplib import SMTPDataError
 from unittest import mock
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
+from django.db import DataError
+from django.db.migrations.exceptions import IrreversibleError
 from django.utils import timezone
 
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
 from config.logging import Event, SafeFormatter
+from invoices import email_attempts
 from invoices.models import EmailLog, EmailTemplate, Invoice, InvoiceStatus
 from invoices.pdf import InvoicePdfSupersededError
+from invoices.serializers import EmailLogSerializer
 from invoices.tasks import send_invoice_email_task
 from invoices.workflow import InvoicePaymentError
 from testing import factories
+from testing.migrations import MigrationTestCase
 from zev.models import Participant
 
 pytestmark = pytest.mark.django_db
@@ -276,6 +282,92 @@ def test_overrides_apply_to_every_language(mailoutbox):
     invoice.zev.save(update_fields=["email_subject_template"])
     send_invoice_email_task.run(str(invoice.pk), "recipient@example.com")
     assert mailoutbox[1].subject.startswith("Mine ")
+
+
+@pytest.mark.parametrize("override", ["global", "zev"])
+def test_invoice_email_sends_and_logs_the_full_expanded_subject(mailoutbox, override):
+    invoice = _approved_invoice_with_pdf()
+    template = "Bill: " + " ".join(["{zev_name}"] * 45)
+    invoice.zev.name = "Sonnenhof Zürich"
+    invoice.zev.email_subject_template = template if override == "zev" else ""
+    invoice.zev.save(update_fields=["name", "email_subject_template"])
+    EmailTemplate.objects.create(
+        template_key="invoice_email", subject=template if override == "global" else "Global", body="Invoice attached.",
+    )
+    expected = template.replace("{zev_name}", invoice.zev.name)
+    assert len(template) == 500 < len(expected)
+    attempt = email_attempts.replace(invoice, invoice.participant.email)
+
+    with mock.patch.object(send_invoice_email_task, "retry", side_effect=AssertionError("must not retry")):
+        send_invoice_email_task.run(str(invoice.pk), attempt.recipient, str(attempt.pk))
+
+    assert [message.subject for message in mailoutbox] == [expected]
+    log = invoice.email_logs.get()
+    # SQLite alone would accept an overlong value in a varchar(500) column.
+    log.full_clean()
+    assert log.pk == attempt.pk and log.status == EmailLog.Status.SENT
+    assert log.subject == EmailLogSerializer(log).data["subject"] == expected
+    invoice.refresh_from_db()
+    assert invoice.status == InvoiceStatus.SENT
+
+
+@pytest.mark.parametrize("line_break", ["\r", "\n", "\r\n"])
+def test_multiline_rendered_subject_fails_before_connection_or_claim(mailoutbox, line_break):
+    invoice = _approved_invoice_with_pdf()
+    invoice.zev.name = f"Sonnenhof{line_break}Zürich"
+    invoice.zev.email_subject_template = "Invoice from {zev_name}"
+    invoice.zev.save(update_fields=["name", "email_subject_template"])
+    attempt = email_attempts.replace(invoice, invoice.participant.email)
+
+    with (
+        mock.patch("django.core.mail.backends.locmem.EmailBackend.open") as connect,
+        mock.patch.object(send_invoice_email_task, "retry") as retry,
+        pytest.raises(ValueError, match="line break"),
+    ):
+        send_invoice_email_task.run(str(invoice.pk), attempt.recipient, str(attempt.pk))
+
+    connect.assert_not_called()
+    retry.assert_not_called()
+    assert not mailoutbox
+    log = invoice.email_logs.get()
+    assert (log.status, log.send_started_at) == (EmailLog.Status.FAILED, None)
+    assert log.error_code == EmailLog.ErrorCode.INVALID_SUBJECT
+    assert log.error_message == "The invoice email subject contains a line break."
+
+
+@pytest.mark.parametrize("error", [DataError("value too long"), ValidationError("invalid field"), ValueError("NUL byte")])
+def test_claim_data_errors_fail_once_before_sending(mailoutbox, error):
+    invoice = _approved_invoice_with_pdf()
+    attempt = email_attempts.replace(invoice, invoice.participant.email)
+    with (
+        mock.patch.object(email_attempts, "claim", side_effect=error),
+        mock.patch.object(send_invoice_email_task, "retry") as retry,
+        pytest.raises(type(error)),
+    ):
+        send_invoice_email_task.run(str(invoice.pk), attempt.recipient, str(attempt.pk))
+
+    retry.assert_not_called()
+    assert not mailoutbox
+    log = invoice.email_logs.get()
+    assert (log.status, log.send_started_at, log.sent_at) == (EmailLog.Status.FAILED, None, None)
+    invoice.refresh_from_db()
+    assert invoice.status == InvoiceStatus.APPROVED
+
+
+class EmailLogMigrationTests(MigrationTestCase):
+    def test_rollback_preserves_complete_subjects(self):
+        before = [("invoices", "0041_encrypt_invoice_links")]
+        invoice = factories.InvoiceFactory()
+        log = EmailLog.objects.create(invoice=invoice, recipient=invoice.participant.email, subject="ü" * 500 + " ")
+        with self.assertRaisesMessage(IrreversibleError, "500"):
+            self.migrate(before)
+        log.refresh_from_db()
+        self.assertEqual(log.subject, "ü" * 500 + " ")
+
+        log.subject = "ü" * 500
+        log.save(update_fields=["subject"])
+        previous = self.migrate(before).get_model("invoices", "EmailLog")
+        self.assertEqual(previous.objects.get(pk=log.pk).subject, log.subject)
 
 
 def test_a_broken_template_falls_back_to_the_default_in_the_invoice_language(mailoutbox):

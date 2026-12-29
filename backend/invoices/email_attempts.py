@@ -16,6 +16,10 @@ from .job_recovery import queued_deadline, running_deadline
 from .models import EmailLog, Invoice, InvoiceStatus
 
 
+class InvoiceEmailNotSent(RuntimeError):
+    """The mail backend explicitly reported that it sent zero messages."""
+
+
 class EmailInProgress(APIException):
     """The mail server may be accepting the previous attempt right now."""
 
@@ -141,11 +145,17 @@ def requeue(log_id) -> None:
     _unclaimed(pk=log_id).update(pending_until=queued_deadline())
 
 
-def claim(log_id, *, subject) -> bool:
-    """Take the exclusive right to send this attempt."""
-    return bool(_unclaimed(pk=log_id).update(
-        send_started_at=timezone.now(), pending_until=running_deadline(), subject=subject,
-    ))
+def claim(log_id, *, invoice, subject) -> bool:
+    """Serialize the handoff with cancellation, then release both locks before SMTP."""
+    with transaction.atomic():
+        locked = _lock(invoice)
+        attempt = _unclaimed(pk=log_id, invoice_id=locked.pk)
+        if locked.status == InvoiceStatus.CANCELLED:
+            attempt.update(status=EmailLog.Status.FAILED, error_code=EmailLog.ErrorCode.CANCELLED)
+            return False
+        return bool(attempt.update(
+            send_started_at=timezone.now(), pending_until=running_deadline(), subject=subject,
+        ))
 
 
 def was_refused(exc) -> bool:
@@ -156,12 +166,12 @@ def was_refused(exc) -> bool:
     (RFC 5321 section 4.5.3.2.6).
     """
     return (
-        isinstance(exc, (SMTPRecipientsRefused, SMTPNotSupportedError, ValueError))
+        isinstance(exc, (InvoiceEmailNotSent, SMTPRecipientsRefused, SMTPNotSupportedError, ValueError))
         or getattr(exc, "smtp_code", 0) >= 400
     )
 
 
-def fail_sending(log, message, *, claimed, retry) -> tuple[bool, EmailLog | None]:
+def fail_sending(log, message, *, claimed, retry, error_code="") -> tuple[bool, EmailLog | None]:
     """The message was not accepted. Returns whether the attempt was still
     open, and the attempt for the automatic retry if there is one.
 
@@ -171,17 +181,19 @@ def fail_sending(log, message, *, claimed, retry) -> tuple[bool, EmailLog | None
     participant would get two emails.
     """
     with transaction.atomic():
-        _lock(log.invoice)
+        locked = _lock(log.invoice)
         still_open = bool(EmailLog.objects.filter(
             pk=log.pk, status=EmailLog.Status.PENDING, send_started_at__isnull=not claimed,
-        ).update(status=EmailLog.Status.FAILED, error_message=message))
-        return still_open, _create(log.invoice, log.recipient) if still_open and retry else None
+        ).update(status=EmailLog.Status.FAILED, error_message=message, error_code=error_code))
+        if still_open and retry and locked.status != InvoiceStatus.CANCELLED:
+            return True, _create(locked, log.recipient)
+        return still_open, None
 
 
-def lose_track(log_id, message) -> None:
+def lose_track(log_id, message, *, error_code="") -> None:
     """The message may have been accepted. A person has to decide what happens next."""
     EmailLog.objects.filter(pk=log_id, status=EmailLog.Status.PENDING).update(
-        status=EmailLog.Status.UNKNOWN, error_message=message,
+        status=EmailLog.Status.UNKNOWN, error_message=message, error_code=error_code,
     )
 
 

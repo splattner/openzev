@@ -746,6 +746,11 @@ Sobald eine Rechnung freigegeben ist, können Sie sie dem Teilnehmer per E-Mail 
 
 Bei einer `Versandt`-Rechnung sendet **Mehr → E-Mail erneut senden** eine weitere Kopie.
 
+Wenn Sie eine Rechnung stornieren oder ersetzen, stoppt openZEV eine noch
+wartende E-Mail. Sobald die Übergabe an den Mailserver begonnen hat, kann die
+E-Mail noch ankommen. Fragen Sie im Zweifel vor dem Versand der Ersatzrechnung
+beim Empfänger nach.
+
 Haben Sie die Rechnung anders zugestellt (gedruckt, persönlich übergeben), wählen Sie bei der
 freigegebenen Rechnung stattdessen **Mehr → Als versendet markieren**: Sie wechselt ohne E-Mail zu
 `Versandt`.

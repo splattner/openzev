@@ -2691,8 +2691,12 @@ export const de = {
                 failed: 'Fehlgeschlagen',
                 unknown: 'Zustellung unklar',
             },
-                unknownHint: 'Der Versand wurde unterbrochen. Die E-Mail ist möglicherweise angekommen.',
+                unknownHint: 'Die E-Mail ist möglicherweise angekommen. Prüfen Sie dies vor einem erneuten Versand.',
                 errorCodes: {
+                    cancelled: 'Rechnung vor dem Versand storniert.',
+                    invalid_subject: 'Entfernen Sie Zeilenumbrüche aus der Betreffvorlage oder den eingesetzten Werten und versuchen Sie es erneut.',
+                    not_sent: 'Der E-Mail-Dienst hat keine Nachricht gesendet.',
+                    unexpected_result: 'Der E-Mail-Dienst hat die Zustellung nicht bestätigt.',
                     interrupted: 'Vor dem Versand unterbrochen. Diese E-Mail wurde nicht gesendet.',
                     replaced: 'Durch eine neuere E-Mail ersetzt. Diese wurde nicht gesendet.',
                 },

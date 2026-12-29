@@ -2702,8 +2702,12 @@ export const en = {
                 failed: 'Failed',
                 unknown: 'Delivery unknown',
             },
-                unknownHint: 'Sending was interrupted. The email may or may not have arrived.',
+                unknownHint: 'The email may have arrived. Check before sending again.',
                 errorCodes: {
+                    cancelled: 'Invoice cancelled before sending.',
+                    invalid_subject: 'Remove line breaks from the subject template or its field values, then retry.',
+                    not_sent: 'The mail service sent no message.',
+                    unexpected_result: 'The mail service didn’t confirm delivery.',
                     interrupted: 'Interrupted before sending. This email was not sent.',
                     replaced: 'Replaced by a newer email. This one was not sent.',
                 },

@@ -3,8 +3,8 @@
 ## Email Overview
 
 openZEV sends invoice emails in the background. Each community can customize the
-subject and body. openZEV records delivery attempts and failures and automatically
-retries failed sends up to three times.
+subject and body. openZEV records each attempt and retries up to three times
+if the mail server refuses the message or cannot be reached.
 
 ![Email delivery and retries](screenshots/08e-billing-emails.png)
 
@@ -145,11 +145,12 @@ Kind regards,
 
 If a template contains an invalid placeholder (typo or unsupported variable), the system logs a warning and falls back to the default template above.
 
-Use plain named placeholders; attribute/item expressions are refused. Templates
-may contain up to 20,000 characters. Format widths and precision may contain at
-most four digits and have a value no greater than 1,000; larger values also fall
-back to the default. Subject and body fall back independently. These limits do
-not cap total rendered output; repeating a variable can amplify it.
+The subject template can contain up to 500 characters, including placeholders.
+
+Use plain named placeholders. Attribute and item expressions are refused.
+The body template can contain up to 20,000 characters. Format widths and
+precision may contain at most four digits and have a value no greater than
+1,000. Larger values trigger the default for the affected field.
 
 ## Metering alerts
 

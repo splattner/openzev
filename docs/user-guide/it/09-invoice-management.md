@@ -774,6 +774,11 @@ Una volta approvata una fattura, può inviarla via e-mail al partecipante.
 Per inviare un’altra copia di una fattura già inviata, scelga **Altro → Invia nuovamente
 e-mail**.
 
+Se annulla o sostituisce una fattura, openZEV interrompe l’invio delle e-mail
+ancora in coda. Se il trasferimento al server di posta è già iniziato, l’e-mail
+potrebbe comunque arrivare. In caso di dubbio, chieda al destinatario prima
+di inviare la fattura sostitutiva.
+
 Se ha già consegnato la fattura in altro modo, ad esempio su carta, scelga **Altro → Segna come
 inviata** sulla fattura approvata. Lo stato passa a **Inviata** senza che venga spedita
 un’e-mail.

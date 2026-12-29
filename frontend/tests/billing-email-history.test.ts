@@ -100,14 +100,16 @@ describe('billing email invoice deep links', () => {
         { status: 'paid', participant_anonymized_at: '2026-10-01T00:00:00Z' },
     ])('keeps an ineligible invoice read-only (%o)', async fields => {
         const invoice = { ...failed, ...fields } as Invoice
+        const log: EmailLog = fields.status === 'cancelled' ? { ...failedLog, error_code: 'cancelled' } : failedLog
         vi.mocked(fetchInvoices).mockResolvedValue([invoice])
-        vi.mocked(fetchInvoice).mockResolvedValue({ ...invoice, email_logs: [failedLog] })
+        vi.mocked(fetchInvoice).mockResolvedValue({ ...invoice, email_logs: [log] })
         await render('/billing/emails?invoice_id=1')
         expect(fetchInvoices).toHaveBeenLastCalledWith('42', { invoice_id: '1' })
         expect(historyButtons()).toHaveLength(1)
         act(() => historyButtons()[0].click())
         await waitForCondition(() => !!container.querySelector('.email-log'), 'history')
         expect(modalTitle()).toBe('pages.invoices.emailLogs.title:Linked')
+        if (fields.status === 'cancelled') expect(container.textContent).toContain('pages.invoices.emailLogs.errorCodes.cancelled')
         expect(retryButton()).toBeNull()
     })
 
@@ -279,17 +281,26 @@ describe('billing email with unknown delivery', () => {
         const invoice = { ...failed, last_email_log_id: 'newest' }
         vi.mocked(fetchInvoices).mockResolvedValue([invoice])
         vi.mocked(fetchInvoice).mockResolvedValueOnce({ ...invoice, email_logs: [
-            log('newest', 3, { error_code: 'interrupted' }), log('lost', 2, { status: 'unknown' }), log('old', 1, { error_message: 'smtp down' }),
+            log('newest', 5, { error_code: 'interrupted' }),
+            log('lost', 4, { status: 'unknown', error_code: 'unexpected_result' }),
+            log('zero', 3, { error_code: 'not_sent', error_message: 'backend diagnostic' }),
+            log('invalid', 2, { error_code: 'invalid_subject', error_message: 'invalid header' }),
+            log('old', 1, { error_message: 'smtp down' }),
         ] })
         await render('/billing/emails?invoice_id=1')
         act(() => historyButtons()[0].click())
-        await waitForCondition(() => container.querySelectorAll('.email-log').length === 3, 'email history')
-        const [newest, lost, old] = Array.from(container.querySelectorAll('.email-log'))
+        await waitForCondition(() => container.querySelectorAll('.email-log').length === 5, 'email history')
+        const [newest, lost, zero, invalid, old] = Array.from(container.querySelectorAll('.email-log'))
         expect(newest.textContent).toContain('pages.invoices.emailLogs.errorCodes.interrupted')
         expect(newest.querySelector('button')).not.toBeNull()
         expect(lost.textContent).toContain('pages.invoices.emailLogs.unknownHint')
+        expect(lost.textContent).toContain('pages.invoices.emailLogs.errorCodes.unexpected_result')
+        expect(zero.textContent).toContain('pages.invoices.emailLogs.errorCodes.not_sent')
+        expect(zero.textContent).not.toContain('backend diagnostic')
+        expect(invalid.textContent).toContain('pages.invoices.emailLogs.errorCodes.invalid_subject')
+        expect(invalid.textContent).not.toContain('invalid header')
         expect(old.textContent).toContain('smtp down')
-        expect(lost.querySelector('button') ?? old.querySelector('button')).toBeNull()
+        expect(container.querySelectorAll('.email-log button')).toHaveLength(1)
     })
 })
 

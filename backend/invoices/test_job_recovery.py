@@ -18,6 +18,7 @@ from django.core.files.base import ContentFile
 from django.utils import timezone
 
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
+from inbox.models import DeliveredDocument
 from invoices import email_attempts, job_recovery
 from invoices.models import (
     Credit, CreditKind, EmailLog, Invoice, InvoiceGenerationRun, InvoicePdfStatus, InvoiceStatus,
@@ -27,7 +28,7 @@ from invoices.tasks import (
     _render_pdfs, generate_credit_pdf_task, generate_zev_invoices_task, send_invoice_email_task,
     sweep_interrupted_invoice_jobs,
 )
-from invoices.workflow import correct_invoice, mark_invoice_paid
+from invoices.workflow import cancel_invoice, correct_invoice, mark_invoice_paid
 from notifications.models import Notification
 from testing.factories import InvoiceFactory, OwnerFactory, ParticipantFactory, ZevFactory
 from zev.models import Participant, Zev
@@ -280,6 +281,121 @@ class TestSweepingEmails:
 
 
 class TestSendingEmails:
+    @pytest.mark.parametrize("when", ["queued", "connecting"])
+    @pytest.mark.parametrize("legacy", [False, True])
+    def test_cancellation_before_claim_stops_a_ready_pdf(self, mailoutbox, when, legacy):
+        invoice = _invoice(pdf=True)
+        attempt = None if legacy else email_attempts.replace(invoice, invoice.participant.email)
+        if when == "queued":
+            cancel_invoice(invoice)
+
+        def connect():
+            assert when == "connecting"
+            cancel_invoice(invoice)
+
+        with mock.patch(OPEN_CONNECTION, side_effect=connect), mock.patch.object(send_invoice_email_task, "retry") as retry:
+            if legacy:
+                send_invoice_email_task.run(str(invoice.pk), invoice.participant.email)
+            else:
+                _send(invoice, attempt)
+
+        retry.assert_not_called()
+        assert not mailoutbox
+        assert not DeliveredDocument.objects.filter(invoice=invoice).exists()
+        invoice.refresh_from_db()
+        assert (invoice.status, invoice.sent_at) == (InvoiceStatus.CANCELLED, None)
+        if not legacy or when == "connecting":
+            log = invoice.email_logs.get()
+            assert (log.status, log.send_started_at) == (EmailLog.Status.FAILED, None)
+            assert log.error_code == EmailLog.ErrorCode.CANCELLED
+
+    @pytest.mark.django_db(transaction=True)
+    def test_cancellation_during_smtp_does_not_hide_delivery_or_reopen_the_invoice(self):
+        from django.db import connection
+
+        invoice = _invoice(pdf=True)
+        attempt = email_attempts.replace(invoice, invoice.participant.email)
+
+        def accept():
+            assert not connection.in_atomic_block
+            cancel_invoice(invoice)
+            return 1
+
+        with mock.patch("invoices.tasks.EmailMessage.send", side_effect=accept):
+            _send(invoice, attempt)
+        invoice.refresh_from_db()
+        attempt.refresh_from_db()
+        assert (invoice.status, attempt.status) == (InvoiceStatus.CANCELLED, EmailLog.Status.SENT)
+        assert invoice.sent_at == attempt.sent_at is not None
+        assert DeliveredDocument.objects.filter(invoice=invoice).exists()
+
+    @pytest.mark.parametrize("status", [InvoiceStatus.SENT, InvoiceStatus.PAID])
+    def test_a_resend_or_paid_invoice_retry_can_still_be_claimed(self, mailoutbox, status):
+        invoice = _invoice(status=status, pdf=True, sent_at=_ago(hours=1))
+        failed = _attempt(invoice, status=EmailLog.Status.FAILED)
+        _send(invoice, email_attempts.replace_failed(failed))
+        invoice.refresh_from_db()
+        assert invoice.status == status
+        assert len(mailoutbox) == 1
+
+    def test_zero_messages_is_a_refusal_and_only_the_retry_can_deliver(self, mailoutbox):
+        invoice = _invoice(pdf=True)
+        attempt = email_attempts.replace(invoice, invoice.participant.email)
+        with (
+            mock.patch("invoices.tasks.EmailMessage.send", return_value=0),
+            mock.patch.object(send_invoice_email_task, "retry", side_effect=Retry()),
+            pytest.raises(Retry),
+        ):
+            _send(invoice, attempt)
+
+        invoice.refresh_from_db()
+        attempt.refresh_from_db()
+        assert (invoice.status, invoice.sent_at) == (InvoiceStatus.APPROVED, None)
+        assert (attempt.status, attempt.sent_at) == (EmailLog.Status.FAILED, None)
+        assert attempt.error_code == EmailLog.ErrorCode.NOT_SENT
+        assert not DeliveredDocument.objects.filter(invoice=invoice).exists()
+        assert AuditEvent.objects.get(action_type="invoice.email_sent").status == AuditEventStatus.FAILED
+        waiting = invoice.email_logs.get(status=EmailLog.Status.PENDING)
+        _send(invoice, attempt)
+        _send(invoice, waiting)
+        assert len(mailoutbox) == 1
+        invoice.refresh_from_db()
+        assert invoice.status == InvoiceStatus.SENT
+
+    def test_zero_messages_after_cancellation_cannot_schedule_a_retry(self):
+        invoice = _invoice(pdf=True)
+        attempt = email_attempts.replace(invoice, invoice.participant.email)
+
+        def refuse():
+            cancel_invoice(invoice)
+            return 0
+
+        with (
+            mock.patch("invoices.tasks.EmailMessage.send", side_effect=refuse),
+            mock.patch.object(send_invoice_email_task, "retry") as retry,
+            pytest.raises(email_attempts.InvoiceEmailNotSent),
+        ):
+            _send(invoice, attempt)
+        retry.assert_not_called()
+        assert invoice.email_logs.get().status == EmailLog.Status.FAILED
+        assert not DeliveredDocument.objects.filter(invoice=invoice).exists()
+        invoice.refresh_from_db()
+        assert (invoice.status, invoice.sent_at) == (InvoiceStatus.CANCELLED, None)
+
+    @pytest.mark.parametrize("result", [None, True, False, 2])
+    def test_an_unexpected_send_result_is_not_retried(self, result):
+        invoice = _invoice(pdf=True)
+        attempt = email_attempts.replace(invoice, invoice.participant.email)
+        with (
+            mock.patch("invoices.tasks.EmailMessage.send", return_value=result),
+            mock.patch.object(send_invoice_email_task, "retry", side_effect=AssertionError("must not retry")),
+        ):
+            _send(invoice, attempt)
+        log = invoice.email_logs.get()
+        assert (log.status, log.error_code) == (EmailLog.Status.UNKNOWN, EmailLog.ErrorCode.UNEXPECTED_RESULT)
+        invoice.refresh_from_db()
+        assert (invoice.status, invoice.sent_at) == (InvoiceStatus.APPROVED, None)
+
     def test_an_attempt_is_sent_once_even_if_the_job_is_delivered_twice(self, mailoutbox):
         invoice = _invoice(pdf=True)
         attempt = email_attempts.replace(invoice, "recipient@example.com")
@@ -324,6 +440,7 @@ class TestSendingEmails:
 
         def swept_while_sending(_message):
             assert _sweep_after_deadline(attempt) == _emails(uncertain=1)
+            return 1
 
         with mock.patch("invoices.tasks.EmailMessage.send", autospec=True, side_effect=swept_while_sending):
             _send(invoice, attempt)
@@ -354,9 +471,22 @@ class TestSendingEmails:
         event = AuditEvent.objects.get(action_type="invoice.email_sent")
         assert (event.status, event.metadata_json["delivery"]) == (AuditEventStatus.FAILED, "unknown")
 
+    def test_invalid_header_is_a_definite_failure_without_retry(self):
+        invoice = _invoice(pdf=True)
+        attempt = email_attempts.replace(invoice, "recipient@example.com")
+        with (
+            mock.patch("invoices.tasks.EmailMessage.send", side_effect=ValueError("Invalid address")),
+            mock.patch.object(send_invoice_email_task, "retry") as retry,
+            pytest.raises(ValueError, match="Invalid address"),
+        ):
+            _send(invoice, attempt)
+
+        retry.assert_not_called()
+        assert invoice.email_logs.get().status == EmailLog.Status.FAILED
+
     @pytest.mark.parametrize("error", [
         REFUSED, SMTPSenderRefused(550, b"no", "sender@example.com"),
-        SMTPRecipientsRefused({"recipient@example.com": (550, b"unknown user")}), ValueError("Invalid address"),
+        SMTPRecipientsRefused({"recipient@example.com": (550, b"unknown user")}),
     ], ids=lambda error: type(error).__name__)
     def test_a_refused_email_is_tried_again(self, error):
         invoice = _invoice(pdf=True)
@@ -395,7 +525,7 @@ class TestSendingEmails:
         attempt = email_attempts.replace(invoice, "recipient@example.com")
 
         def claimed_by_the_first_copy(*_args):
-            assert email_attempts.claim(attempt.pk, subject="Invoice")
+            assert email_attempts.claim(attempt.pk, invoice=invoice, subject="Invoice")
             raise TimeoutError("timed out")
 
         with (

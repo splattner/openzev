@@ -3,8 +3,8 @@
 ## E-Mail-Übersicht
 
 openZEV versendet Rechnungs-E-Mails im Hintergrund. Jede Gemeinschaft kann Betreff und Text
-anpassen. openZEV protokolliert Zustellversuche und Fehler und wiederholt fehlgeschlagene Sendungen
-automatisch bis zu dreimal.
+anpassen. openZEV protokolliert jeden Versuch. Lehnt der Mailserver die Nachricht ab oder ist
+er nicht erreichbar, wiederholt openZEV den Versand bis zu dreimal.
 
 ![E-Mail-Versand und Wiederholungen](../screenshots/08e-billing-emails.png)
 
@@ -145,11 +145,12 @@ Freundliche Grüsse
 Enthält eine Vorlage einen ungültigen Platzhalter (Tippfehler oder nicht unterstützte Variable),
 protokolliert das System eine Warnung und fällt auf die obige Standardvorlage zurück.
 
-Nutzen Sie einfache benannte Platzhalter; Attribut-/Indexausdrücke werden abgelehnt. Vorlagen dürfen
-bis zu 20'000 Zeichen enthalten. Formatbreiten und -genauigkeiten dürfen höchstens vier Ziffern
-umfassen und nicht grösser als 1'000 sein; grössere Werte fallen ebenfalls auf den Standard zurück.
-Betreff und Text fallen unabhängig voneinander zurück. Diese Grenzen deckeln nicht die gesamte
-gerenderte Ausgabe; wiederholte Variablen können sie vergrössern.
+Die Betreffvorlage darf einschliesslich der Platzhalter bis zu 500 Zeichen enthalten.
+
+Nutzen Sie einfache benannte Platzhalter. Attribut- und Indexausdrücke werden abgelehnt.
+Die Vorlage für den Nachrichtentext darf bis zu 20'000 Zeichen enthalten. Formatbreiten
+und -genauigkeiten dürfen höchstens vier Ziffern umfassen und nicht grösser als 1'000 sein.
+Bei grösseren Werten verwendet openZEV für das betroffene Feld den Standard.
 
 ## Warnmeldungen bei Messdatenlücken
 

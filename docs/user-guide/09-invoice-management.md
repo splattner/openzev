@@ -754,6 +754,10 @@ Once an invoice is approved, you can email it to the participant.
 
 For a `Sent` invoice, **More → Resend Email** sends another copy.
 
+Cancelling or replacing an invoice stops an email that is still waiting in the
+queue. Once openZEV starts handing it to the mail server, the email may still
+arrive. If in doubt, check with the recipient before sending a replacement.
+
 If you delivered the invoice some other way (printed, handed over), use
 **More → Mark as Sent** on the approved invoice instead: it moves to `Sent`
 without an email.
