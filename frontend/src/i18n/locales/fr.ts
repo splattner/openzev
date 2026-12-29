@@ -6658,6 +6658,7 @@ export const fr = {
         triggerUnread: 'Notifications, {{count}} non lues',
         markAllRead: 'Tout marquer comme lu',
         markAllReadError: 'Impossible de marquer toutes les notifications comme lues.',
+        unreadOnly: 'Non lues uniquement',
         empty: 'Rien de nouveau.',
         loadError: 'Les notifications n\'ont pas pu être chargées.',
         unreadMarker: 'Non lu :',

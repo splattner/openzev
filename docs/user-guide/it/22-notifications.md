@@ -37,8 +37,8 @@ controllo e le istruzioni per ricevere gli avvisi anche per e-mail.
 ## Uso della campanella
 
 - Selezioni una notifica per aprire la voce corrispondente. La notifica viene contrassegnata come letta.
+- **Solo non lette** appare quando ci sono più di 20 notifiche. Riaprendo la campanella si azzera il filtro.
 - **Segna tutte come lette** azzera il contatore.
-- Se fa parte di più comunità, ogni riga indica la comunità interessata.
 - Finché la pagina è aperta, il contatore si aggiorna circa una volta al minuto.
 
 Le notifiche scompaiono quando termina la partecipazione, viene revocato l’accesso di gestione o

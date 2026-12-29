@@ -6658,6 +6658,7 @@ export const de = {
         triggerUnread: 'Benachrichtigungen, {{count}} ungelesen',
         markAllRead: 'Alle als gelesen markieren',
         markAllReadError: 'Die Benachrichtigungen konnten nicht alle als gelesen markiert werden.',
+        unreadOnly: 'Nur ungelesene',
         empty: 'Nichts Neues.',
         loadError: 'Die Benachrichtigungen konnten nicht geladen werden.',
         unreadMarker: 'Ungelesen:',

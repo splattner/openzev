@@ -9,9 +9,9 @@ export const queryKeys = {
   teams: (accountId?: number) => ['teams', accountId] as const,
   teamOffers: (zev: string, accountId?: number) => ['team-offers', zev, accountId] as const,
   notifications: {
-    all: ['notifications'] as const,
     unreadCount: () => ['notifications', 'unread-count'] as const,
-    list: () => ['notifications', 'list'] as const,
+    lists: ['notifications', 'list'] as const,
+    list: (page = 1, unreadOnly = false) => ['notifications', 'list', page, unreadOnly] as const,
     meteringEmail: (userId: number, zev: string) => ['notifications', 'metering-email', userId, zev] as const,
   },
   public: {

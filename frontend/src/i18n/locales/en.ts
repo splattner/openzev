@@ -6669,6 +6669,7 @@ export const en = {
         triggerUnread: 'Notifications, {{count}} unread',
         markAllRead: 'Mark all as read',
         markAllReadError: 'Could not mark all notifications as read.',
+        unreadOnly: 'Unread only',
         empty: 'Nothing new.',
         loadError: 'Notifications could not be loaded.',
         unreadMarker: 'Unread:',

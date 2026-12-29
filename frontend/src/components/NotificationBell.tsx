@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import axios from 'axios'
 import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -11,14 +12,17 @@ import {
     markNotificationRead,
 } from '../lib/api/notifications'
 import { queryKeys } from '../lib/api/queryKeys'
+import { isAccessLost } from '../lib/api/errors'
 import { formatDateTime, useOptionalAppSettings } from '../lib/appSettings'
 import { notificationLink, notificationText } from '../lib/notifications'
 import type { Notification } from '../types/api'
 import { Notice, QueryErrorNotice } from './Notice'
 import { IconSvg } from './IconSvg'
+import { TablePaginationFooter } from './TablePaginationFooter'
 
 const POLL_INTERVAL_MS = 60_000
 const BADGE_CAP = 99
+const PAGE_SIZE = 20 // Matches the backend page size.
 
 function BellIcon() {
     return <IconSvg path="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9m4.3 13a1.94 1.94 0 0 0 3.4 0" />
@@ -31,18 +35,24 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
     const navigate = useNavigate()
     const queryClient = useQueryClient()
     const [open, setOpen] = useState(false)
+    const [page, setPage] = useState(1)
+    const [unreadOnly, setUnreadOnly] = useState(false)
     const rootRef = useRef<HTMLDivElement | null>(null)
     const triggerRef = useRef<HTMLButtonElement | null>(null)
     const panelId = useId()
     const headingRef = useRef<HTMLHeadingElement>(null)
 
-    // A background count refresh can remove the focused button without a click.
-    const markAllRef = useCallback((button: HTMLButtonElement | null) => {
-        if (!button) return
-        return () => {
-            if (document.activeElement === button) headingRef.current?.focus()
+    // A poll can remove or disable a nested control while its row, pagination
+    // footer or retry notice stays mounted.
+    const panelFocus = useRef<HTMLElement | null>(null)
+    useLayoutEffect(() => {
+        const focused = panelFocus.current
+        if (!open) panelFocus.current = null
+        else if (focused && (!focused.isConnected || focused.matches(':disabled')) &&
+            (document.activeElement === document.body || document.activeElement === focused)) {
+            headingRef.current?.focus()
         }
-    }, [])
+    })
 
     // Polled while the tab is visible (no websockets in this version).
     const countQuery = useQuery({
@@ -52,14 +62,52 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
         refetchIntervalInBackground: false,
     })
     const listQuery = useQuery({
-        queryKey: queryKeys.notifications.list(),
-        queryFn: () => fetchNotifications(),
+        queryKey: queryKeys.notifications.list(page, unreadOnly),
+        queryFn: async () => {
+            try {
+                return await fetchNotifications({ page: page > 1 ? page : undefined, unread: unreadOnly || undefined })
+            } catch (error) {
+                // Replace an inaccessible cached page, even if a later retry
+                // fails offline. Transient failures alone retain cached rows.
+                if (page > 1 && axios.isAxiosError(error) && error.response?.status === 404) {
+                    return { count: 0, results: [], next: null, previous: null }
+                }
+                if (isAccessLost(error)) return null
+                throw error
+            }
+        },
         enabled: open,
+        // Preserve the controls on page turns without showing stale clickable rows.
+        placeholderData: (previous, query) => previous && query?.queryKey[3] === unreadOnly
+            ? { ...previous, results: [] } : undefined,
+        refetchInterval: query => query.state.status === 'success' && query.state.data?.results.length
+            ? POLL_INTERVAL_MS : false,
     })
 
-    const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all })
-    const readOne = useMutation({ mutationFn: markNotificationRead, onSuccess: invalidate })
-    const readAll = useMutation({ mutationFn: () => markAllNotificationsRead(), onSuccess: invalidate })
+    function resetList() {
+        setPage(1)
+        setUnreadOnly(false)
+    }
+
+    const { lists, unreadCount, list: listKey } = queryKeys.notifications
+    const readOne = useMutation({
+        mutationFn: markNotificationRead,
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: lists })
+            void queryClient.invalidateQueries({ queryKey: unreadCount() })
+        },
+    })
+    const readAll = useMutation({
+        mutationFn: () => markAllNotificationsRead(),
+        onSuccess: async () => {
+            // Retire old reads without fetching an unread page that no longer exists.
+            await queryClient.cancelQueries({ queryKey: lists })
+            void queryClient.invalidateQueries({ queryKey: lists, refetchType: 'none' })
+            resetList()
+            void queryClient.invalidateQueries({ queryKey: unreadCount() })
+            void queryClient.invalidateQueries({ queryKey: listKey() })
+        },
+    })
 
     useEffect(() => {
         if (!open) return
@@ -67,7 +115,7 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
             if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false)
         }
         function onKeyDown(event: KeyboardEvent) {
-            if (event.key === 'Escape') {
+            if (event.key === 'Escape' && !event.defaultPrevented) {
                 setOpen(false)
                 triggerRef.current?.focus()
             }
@@ -83,12 +131,26 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
     }, [open])
 
     const unread = countQuery.data ?? 0
-    const items = listQuery.data?.results ?? []
-    const loading = listQuery.isPending || (!items.length && listQuery.isFetching)
-    const empty = listQuery.isSuccess && !items.length && !listQuery.isFetching
+    const list = listQuery.data
+    const items = list?.results ?? []
+    const multiplePages = !!list && list.count > PAGE_SIZE
+    const loading = listQuery.isPending || listQuery.isPlaceholderData || (!items.length && listQuery.isFetching)
+    const empty = listQuery.isSuccess && !loading && list !== null && !items.length
+    // Reading elsewhere can remove the last row of a later page.
+    useEffect(() => {
+        if (open && empty && page > 1) {
+            headingRef.current?.focus()
+            setPage(1)
+        }
+    }, [open, empty, page])
     // The count can advance independently of the cached page.
-    const listFailed = !loading && (listQuery.isError || (empty && unread > 0))
+    const listFailed = !loading && (list === null || listQuery.isError || (empty && page === 1 && unread > 0))
     const showCommunity = new Set(items.map((item) => item.zev)).size > 1
+
+    function showPage(next: number) {
+        headingRef.current?.focus()
+        setPage(next)
+    }
 
     function openNotification(notification: Notification, link: string | null) {
         if (notification.read_at === null) readOne.mutate(notification.id)
@@ -109,6 +171,10 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
                     aria-label={triggerLabel}
                     onClick={() => {
                         if (readAll.isError) readAll.reset()
+                        if (!open) {
+                            resetList()
+                            void countQuery.refetch()
+                        }
                         setOpen((previous) => !previous)
                     }}
                 >
@@ -121,12 +187,12 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
                 </button>
             </ActionTooltip>
             {open && (
-                <div className="notification-panel" id={panelId} role="dialog" aria-label={t('notifications.title')}>
+                <div className="notification-panel" id={panelId} role="dialog" aria-label={t('notifications.title')}
+                    onFocusCapture={event => { panelFocus.current = event.target }}>
                     <div className="notification-panel-header">
                         <h2 ref={headingRef} tabIndex={-1}>{t('notifications.title')}</h2>
                         {unread > 0 && (
                             <button
-                                ref={markAllRef}
                                 type="button"
                                 className="button button-secondary button-compact"
                                 disabled={readAll.isPending}
@@ -139,6 +205,15 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
                             </button>
                         )}
                     </div>
+                    {(unreadOnly || multiplePages) && (
+                        <label className="checkbox-row notification-filter">
+                            <input type="checkbox" checked={unreadOnly} onChange={event => {
+                                setPage(1)
+                                setUnreadOnly(event.target.checked)
+                            }} />
+                            {t('notifications.unreadOnly')}
+                        </label>
+                    )}
                     {readAll.isError && unread > 0 && (
                         <Notice tone="error">{t('notifications.markAllReadError')}</Notice>
                     )}
@@ -156,11 +231,11 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
                     {loading && (
                         <p className="notification-panel-empty" role="status">{t('common.loading')}</p>
                     )}
-                    {empty && unread === 0 && (
+                    {empty && page === 1 && !listFailed && (
                         <p className="notification-panel-empty">{t('notifications.empty')}</p>
                     )}
                     {items.length > 0 && (
-                        <ul className="notification-list">
+                        <ul className="notification-list" key={page}>
                             {items.map((notification) => {
                                 const isUnread = notification.read_at === null
                                 const link = notificationLink(notification)
@@ -180,7 +255,7 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
                                                 {notificationText(t, notification, settings)}
                                             </span>
                                             <span className="notification-item-meta">
-                                                {(showCommunity || notification.type === 'metering.gap') && <span>{notification.zev_name} · </span>}
+                                                {(showCommunity || notification.audience === 'manager') && <span>{notification.zev_name} · </span>}
                                                 {formatDateTime(notification.created_at, settings)}
                                             </span>
                                         </Item>
@@ -188,6 +263,12 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
                                 )
                             })}
                         </ul>
+                    )}
+                    {multiplePages && (
+                        <div className="notification-pages">
+                            <TablePaginationFooter pageIndex={page - 1} pageSize={PAGE_SIZE} rowCount={list.count}
+                                loading={listQuery.isFetching} onPageChange={index => showPage(index + 1)} />
+                        </div>
                     )}
                 </div>
             )}

@@ -119,6 +119,8 @@ test('the switcher and bell are operable at the desktop boundary and the bell mo
     await expect(bell).toHaveCount(1)
     await bell.click()
     await expect(panel).toBeVisible()
+    await expect(panel.locator('.notification-item-meta')).toContainText(longName)
+    expect(await panel.locator('.notification-list').evaluate(list => list.scrollWidth <= list.clientWidth)).toBe(true)
     // Chromium can include the reserved scrollbar gutter in the root's clientWidth.
     const availableWidth = await page.evaluate(() => document.body.clientWidth)
     const box = (await panel.boundingBox())!
@@ -173,4 +175,31 @@ test('My metering points aligns a plain scope and Account retains a separate bel
   await expect(page.getByRole('banner')).toHaveCSS('position', 'sticky')
   const availableWidth = await page.evaluate(() => document.body.clientWidth)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(availableWidth)
+})
+
+test('the unread filter and page controls fit a phone with more than twenty rows', async ({ page }) => {
+  await mockApi(page, { role: 'manager' })
+  await page.setViewportSize({ width: 400, height: 860 })
+  await page.route('**/api/v1/notifications/?*', route => route.fulfill({ json: {
+    count: 21, next: null, previous: '?page=1', results: [row(21)],
+  } }))
+  function row(id: number) {
+    return {
+      id: String(id), type: 'import.failed', audience: 'manager', zev: '42', zev_name: 'Review ZEV',
+      payload: { issues: 1, rows_skipped: 3, import_log_id: String(id) }, target_type: 'import_log', target_id: String(id),
+      created_at: '2026-10-02T10:00:00Z', read_at: null,
+    }
+  }
+  await page.route('**/api/v1/notifications/', route => route.fulfill({ json: {
+    count: 21, next: '?page=2', previous: null, results: Array.from({ length: 20 }, (_, i) => row(i)),
+  } }))
+  await page.goto('/dashboard')
+  await page.locator('.notification-bell-trigger').tap()
+  const panel = page.locator('.notification-panel')
+  await expect(panel.getByRole('checkbox', { name: 'Unread only' })).toBeVisible()
+  await expect(panel.locator('.notification-item')).toHaveCount(20)
+  await expect.poll(() => panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await panel.locator('.table-page-controls button').last().tap()
+  await expect(panel.locator('.notification-item')).toHaveCount(1)
+  await expect(panel.locator('h2')).toBeFocused()
 })

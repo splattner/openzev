@@ -6658,6 +6658,7 @@ export const it = {
         triggerUnread: 'Notifiche non lette: {{count}}',
         markAllRead: 'Segna tutte come lette',
         markAllReadError: 'Impossibile contrassegnare tutte le notifiche come lette.',
+        unreadOnly: 'Solo non lette',
         empty: 'Nessuna novità.',
         loadError: 'Impossibile caricare le notifiche.',
         unreadMarker: 'Non letta:',
