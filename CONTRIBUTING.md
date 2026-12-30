@@ -330,7 +330,10 @@ the [review examples](.claude/skills/pr-review/references/examples.md).
 
 Releases are automated through GitHub Actions (see `.github/workflows/`):
 
-- Pull requests run lint, checks and tests, plus a container build without pushing.
+- Pull requests run lint, checks and tests on PostgreSQL and Node 26, and build and
+  start the production images without pushing.
+- A nightly run repeats the tests on SQLite and Node 24. Start it by hand for a change
+  that could affect them: `gh workflow run nightly.yml --ref <branch>`.
 - Commits to `main` build, sign and push preview images (`main`, `main-<sha>`).
 - Release Please manages SemVer tags and the changelog. A published release builds
   and pushes the versioned images to GHCR and attaches the deployment files.
