@@ -20,6 +20,13 @@ vi.mock('../src/lib/api/auth', () => ({
     deleteOAuthProviderConfig: vi.fn(),
     fetchFeatureFlags: flagApi.fetchFeatureFlags,
     fetchInstallationStatisticsPreview: vi.fn(),
+    fetchInstallationReportingStatus: vi.fn().mockResolvedValue({
+        state: 'off', stop_reason: '', blockers: ['not_configured'], disclosure: {}, last_outcome: '',
+    }),
+    enableInstallationReporting: vi.fn(),
+    approveInstallationReporting: vi.fn(),
+    disableInstallationReporting: vi.fn(),
+    deleteInstallationReporting: vi.fn(),
     fetchOAuthProviderConfigs: vi.fn().mockResolvedValue([]),
     fetchSystemHealth: vi.fn().mockResolvedValue({ mfa: { status: 'ok', encryption_key_configured: true } }),
     updateAppSettings: vi.fn(),

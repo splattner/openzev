@@ -45,7 +45,8 @@ td.oauth-scope {
   align-items: start;
 }
 
-.installation-statistics pre {
+.installation-statistics pre,
+.installation-report {
   margin: 0;
   padding: var(--space-16);
   background: var(--surface);

@@ -6,6 +6,8 @@ import type {
   FeatureFlag,
   FeatureFlagInput,
   ImpersonationResult,
+  InstallationReportingConfirmation,
+  InstallationReportingStatus,
   InstallationStatisticsPreview,
   MfaChallenge,
   MfaResetResult,
@@ -145,6 +147,23 @@ export async function fetchInstallationStatisticsPreview(signal: AbortSignal): P
   const { data } = await api.get<InstallationStatisticsPreview>('/auth/installation-statistics/preview/', { signal })
   return data
 }
+
+export async function fetchInstallationReportingStatus(signal?: AbortSignal): Promise<InstallationReportingStatus> {
+  const { data } = await api.get<InstallationReportingStatus>('/installation-reporting/', { signal })
+  return data
+}
+
+async function postInstallationReporting(action: string, body?: object): Promise<InstallationReportingStatus> {
+  const { data } = await api.post<InstallationReportingStatus>(`/installation-reporting/${action}/`, body)
+  return data
+}
+
+export const enableInstallationReporting = (body: InstallationReportingConfirmation & { invitation: string }) =>
+  postInstallationReporting('enable', body)
+export const approveInstallationReporting = (body: InstallationReportingConfirmation) =>
+  postInstallationReporting('approve', body)
+export const disableInstallationReporting = () => postInstallationReporting('disable')
+export const deleteInstallationReporting = () => postInstallationReporting('delete')
 
 export async function fetchSystemHealth(): Promise<SystemHealth> {
   const { data } = await api.get<SystemHealth>('/auth/system-health/')

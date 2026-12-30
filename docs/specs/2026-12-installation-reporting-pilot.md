@@ -14,8 +14,8 @@ and no collector is running: `INSTALLATION_REPORTING` is empty until the
 | Part | State |
 |---|---|
 | [Local preview](2026-12-installation-statistics.md), [wire contract](#4-wire-contract) | Implemented |
-| openZEV backend: §5 without the frontend of §5.8 | Implemented |
-| Settings UI and user guide (§5.8) | Not implemented |
+| openZEV backend: §5 | Implemented |
+| Settings UI and user guide (§5.8) | Implemented |
 | Collector (§6) | Not implemented in this repository; separate repository |
 | Launch conditions (§7) | Open |
 
@@ -360,10 +360,15 @@ No response ever contains the credential or invitation.
 `installation_reporting`), with the actor and policy version. Omit the
 installation ID, credential, invitation and payload. No event per heartbeat.
 
-**Frontend.** Extend `InstallationStatisticsSection` on
-`/admin/system-settings?tab=privacy` with disclosure, consent box, invitation
-field, status, last sent report, blockers and actions. Confirm delete in a
-dialog. API functions live in `frontend/src/lib/api/auth.ts`, the query key is
+**Frontend.** `InstallationStatisticsSection` on
+`/admin/system-settings?tab=privacy` contains `InstallationReportingPanel`
+with disclosure, consent box, invitation field, status, last sent report,
+blockers and actions. Confirm delete in a dialog. While `off`, any blocker
+replaces the form; with `not_configured` one line says reporting is not
+available yet, and the preview stays. Resume and approval show the disclosure
+and an unchecked box without an invitation field. The collector's errors, the
+states and the blockers are translated; `reporting_*` API codes are in
+`translateApiError`. API functions live in `frontend/src/lib/api/auth.ts`, the query key is
 `queryKeys.auth.installationReporting()`, mutations replace that entry with the
 returned status, and copy uses `adminSystemSettings.installationReporting` in
 every locale. The admin user-guide chapter gains a short entry in every
@@ -579,9 +584,9 @@ Client, in `backend/installation_reporting/`:
 | `test_commands.py` (2) | `test_dry_run_has_no_network_or_writes`, `test_reset_erases_without_network` |
 | `test_recovery.py` (3) | `test_backup_excludes_state_and_restore_keeps_live_row`, `test_zev_transfer_excludes_state`, `test_key_rotation_and_missing_keys` |
 
-Frontend, `frontend/tests/installation-reporting.test.ts` (4): consent box
+Frontend, `frontend/tests/installation-reporting.test.ts` (5): consent box
 unchecked and required, blocked states, payload and status display, disable and
-delete flows.
+delete flows, resume after withdrawal.
 
 Collector repository:
 

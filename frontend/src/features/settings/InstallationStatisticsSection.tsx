@@ -6,6 +6,7 @@ import { PageState } from '../../components/PageState'
 import { StatCard } from '../../components/StatCard'
 import { fetchInstallationStatisticsPreview } from '../../lib/api/auth'
 import { queryKeys } from '../../lib/api/queryKeys'
+import { InstallationReportingPanel } from './InstallationReportingPanel'
 
 export function InstallationStatisticsSection() {
     const { t } = useTranslation()
@@ -15,6 +16,7 @@ export function InstallationStatisticsSection() {
                 <h3 id="installation-statistics-title">{t('adminSystemSettings.installationStatistics.title')}</h3>
                 <p className="muted m-0">{t('adminSystemSettings.installationStatistics.description')}</p>
             </div>
+            <InstallationReportingPanel />
             <Disclosure summary={t('adminSystemSettings.installationStatistics.preview')} lazy>
                 <StatisticsPreview />
             </Disclosure>

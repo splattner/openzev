@@ -277,6 +277,21 @@ Vorschau, um die Zahlen zu aktualisieren. Betreiber mit Shell-Zugriff auf
 das Backend erhalten mit `python manage.py preview_installation_statistics`
 dieselben JSON-Daten.
 
+Die Übermittlung dieser Statistik ist freiwillig und braucht eine Einladung des
+Betreibers des Sammeldienstes. Sie wird erst angeboten, wenn eine Version einen
+Sammeldienst nennt.
+
+- Eine auf einem neuen Server wiederhergestellte Sicherung enthält weder
+  Zustimmung noch Kennung. Aktivieren Sie die Übermittlung dort erneut. Sie
+  zählt als neue Installation.
+- Eine direkte Kopie der Datenbank enthält beides. Setzen Sie vor dem Start
+  eines Klons dort `OPENZEV_TELEMETRY_DISABLED=true` und führen Sie dann
+  `python manage.py reset_installation_reporting --yes` aus. Setzen Sie die
+  Variable auch auf Testumgebungen.
+- Ohne Celery beat führen Sie stündlich
+  `python manage.py report_installation_statistics` aus. Mit `--dry-run` sehen
+  Sie die nächste Meldung, ohne sie zu senden.
+
 ### MWST
 
 Konfigurieren Sie MWST-Sätze unter **Plattform → Einstellungen → MWST**. Siehe
