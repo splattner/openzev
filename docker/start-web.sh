@@ -50,11 +50,18 @@ if ! prepare_metrics 2>/dev/null; then
   directory=""
 fi
 
+# Compose gates first startup on the migration job. On a daemon restart,
+# Docker starts the workloads directly, without evaluating depends_on.
+if enabled "$OPENZEV_COMPOSE_DB"; then
+  python manage.py migrate --check
+elif ! $workload; then
+  python manage.py migrate
+fi
+
 if $workload; then
   [[ -n $directory && $directory != /run/openzev-metrics ]] || exec "$@"
   reader=(python -m metrics_http)
 else
-  python manage.py migrate
   reader=(python manage.py run_metrics_server)
 fi
 

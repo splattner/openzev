@@ -722,11 +722,16 @@ python manage.py generate_metering_data CH1234567890120000000006666665030 consum
     --start 2026-01-01 --days 7 --dry-run
 ```
 
-Bei Ausführung in Docker:
+Verwenden Sie für die Demo den gespeicherten Projektnamen. Für die Entwicklung
+nutzen Sie stattdessen `docker compose -f docker-compose.dev.yml exec backend`.
 
 ```bash
-docker compose exec backend python manage.py generate_metering_data \
+(
+  unset COMPOSE_PROJECT_NAME OPENZEV_DB_SECRETS_DIR
+  docker compose --env-file .db-secrets-demo/compose.env -f docker-compose.yml \
+    exec backend python manage.py generate_metering_data \
     CH1234567890120000000006666665030 consumption --start 2026-01-01 --days 30
+)
 ```
 
 ### Datenprofile

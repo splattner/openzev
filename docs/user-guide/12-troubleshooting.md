@@ -16,9 +16,9 @@ docker compose logs
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Port already in use | Another app on 8080 (dev stack: 5173, 8001, 5432, 6379) | `lsof -i :8080` and stop the conflicting process, or change the port mapping in the compose file |
-| App fails to start, log names `accounts.E0xx`, `SECRET_KEY` or `JWT_SIGNING_KEY` | A required production setting in `.env` (`backend/.env` when built from source) is missing or wrong | Check [production settings](01-getting-started.md#2-configure-env) and [signing key upgrades](01-getting-started.md#signing-key-upgrades-and-rotation). Replace any reused signing key and preserve the encryption keys. |
+| Migration or app log names `accounts.E0xx`, `SECRET_KEY` or `JWT_SIGNING_KEY` | A required production setting in `.env` (`backend/.env` when built from source) is missing or wrong | Check [production settings](01-getting-started.md#2-configure-env) and [signing key upgrades](01-getting-started.md#signing-key-upgrades-and-rotation). Replace any reused signing key and preserve the encryption keys. |
 | Database connection error | PostgreSQL not running | `docker compose ps` to check db service |
-| "permission denied" | File permissions issue | `docker compose down && docker compose up -d` |
+| Database setup or access denied | Missing secret, wrong password or incomplete upgrade | Check [PostgreSQL startup](#database-wont-start) |
 
 ### Can't Access Frontend
 
@@ -262,17 +262,141 @@ to retry, send to a corrected address or deliver the PDF manually.
 ### Database won't start
 
 ```bash
-docker compose logs db
+docker compose ps -a
+docker compose logs db bootstrap migrate
 ```
 
-Common errors:
-- **Permission denied:** Database volume ownership issue
-  ```bash
-  docker compose down
-  docker compose up -d  # Fresh start
-  ```
-- **Disk full:** Clean up old data or expand volume
-- **Corruption:** May need to restore from backup ([how](18-backups.md#restoring-an-instance))
+Use the installation's project name (`-p`) and Compose file for every command.
+Never delete a volume or grant the runtime role administrator rights to fix startup.
+
+- **Missing secret.** Check [permissions](01-getting-started.md#postgresql-secrets)
+  and SELinux labels. Restore matching files. Recreate running containers after replacing mounts.
+- **Cannot connect.** Check the PostgreSQL logs, network, readiness and SCRAM settings.
+- **Cannot authenticate.** PostgreSQL sets the initial password only on an empty volume.
+  For an old installation follow the [upgrade procedure](#upgrade-an-existing-compose-database).
+  For lost credentials after adoption, [rotate the passwords](#rotate-postgresql-passwords).
+  If a **new, empty** installation initialized with a malformed administrator file,
+  correct the files, follow the rotation steps through the local `\password` command,
+  then run `docker compose -p "$old" up -d`. Skip the community query and `rotate`
+  when there are no tables or application roles yet. Confirm the empty database
+  with `\dt` and the intended volume before resetting the password.
+- **Unexpected roles, memberships or owners.** Inspect `\du` and `\dt+` with
+  `docker compose exec db psql -X -U openzev`. If the database was recreated
+  inside an existing cluster, [restore to fresh volumes](#move-a-compose-database-and-its-media-to-fresh-volumes).
+- **Migration or grant failed.** Keep writers stopped, fix the error and rerun
+  `docker compose up -d`. The migration job refreshes grants on every run.
+- **Disk full or corruption.** Expand storage or [restore from backup](18-backups.md#restoring-an-instance).
+
+### Upgrade an existing Compose database
+
+**Changing PostgreSQL majors or mount paths?** [Move both volumes](#move-a-compose-database-and-its-media-to-fresh-volumes)
+instead, including for PostgreSQL 18 to 19. In-place adoption is for the stock,
+dedicated cluster with unchanged `PGDATA`. It transfers all public tables and
+owned sequences to `openzev_migrate`.
+
+Block traffic, drain jobs and follow [backup steps 1 and 2](#1-check-the-source-and-stop-writes)
+with the old configuration. Verify the database and media together in isolation.
+Keep the matching version, configuration and keys. Encrypt retained copies and
+remove temporary plaintext after verification. **Stop on any error. Never run `down -v`.**
+
+Stay in that shell with `old` set to the verified project. Install the matching
+Compose file and [create three secrets](01-getting-started.md#postgresql-secrets).
+Remove `OPENZEV_VERSION` from `.env`. Confirm the resolved images match the release
+before pulling. For source builds set `COMPOSE_FILE` to the chosen file and
+substitute `build` for `pull`. The last command checks the files without connecting.
+
+```bash
+unset OPENZEV_VERSION OPENZEV_DB_SECRETS_DIR
+docker compose -p "$old" config --images
+docker compose -p "$old" pull
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py check
+```
+
+Start only the database. Verify the mount is `${old}_postgres_data` at
+`/var/lib/postgresql/data`, then check communities, databases, roles and grants.
+
+```bash
+docker compose -p "$old" up -d --wait db
+docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{println}}{{end}}' "$(docker compose -p "$old" ps -q db)"
+docker compose -p "$old" exec -T db psql -X -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
+docker compose -p "$old" exec -T db psql -X -U openzev -c '\l' -c '\du' -c '\dn+' -c '\dp public.*'
+```
+
+A DBA must investigate and move unsupported customizations before adoption,
+including extra roles, extensions, views and public or default grants.
+If compromise is suspected, recover from a trusted backup on a clean cluster.
+
+Reset the administrator over the stock local socket, then adopt. Keep shell
+tracing off. The two lines answer the hidden password prompts. For custom
+authentication use your DBA's recovery procedure.
+
+```bash
+awk '{print; print}' .db-secrets/openzev |
+  docker compose -p "$old" exec -T db psql -X -v ON_ERROR_STOP=1 -U openzev -c '\password openzev'
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py adopt
+```
+
+If this upgrade also encrypts OAuth secrets and reusable links, return to
+the [credential checks](18-backups.md#migrate-and-check-credentials-in-compose)
+after `adopt`. Keep the app, worker and scheduler stopped until both checks pass.
+
+Only after success run `docker compose -p "$old" up -d` and check
+`docker compose -p "$old" ps -a`. Both jobs must exit with code 0.
+Verify health, workers, sign-in, communities, invoice PDFs and a backup
+before reopening traffic.
+
+**Interruption.** Ownership and roles change atomically. Inspect `\du` and
+`\dt+`. If ownership transferred, resume after `adopt`. Otherwise correct
+the error and retry adoption. The administrator password changes separately.
+
+**Rollback.** Before migration, an isolated old stack can reconnect using the
+new administrator password in its configuration and connection URLs. After
+migration restore the verified database, media and keys to separate volumes
+with the previous release and a unique password. Never use the published password.
+Reverting YAML alone leaves ownership, credentials and schema changes in place.
+
+### Rotate PostgreSQL passwords
+
+Schedule downtime for rotation or lost-file recovery. Keep a verified backup.
+Select the actual project and file, then check the containers and volumes.
+
+```bash
+old=openzev
+export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
+docker compose -p "$old" ps -a
+docker volume inspect "${old}_postgres_data" "${old}_backend_media"
+```
+
+Block traffic, drain jobs and run `docker compose -p "$old" stop`. Protect and
+move aside the current secret directory if available. [Generate three new files](01-getting-started.md#postgresql-secrets).
+Use the same release throughout.
+
+```bash
+unset OPENZEV_DB_SECRETS_DIR
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py check
+docker compose -p "$old" up -d --wait --force-recreate db
+docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{println}}{{end}}' "$(docker compose -p "$old" ps -q db)"
+docker compose -p "$old" exec -T db psql -X -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
+docker compose -p "$old" exec -T db psql -X -U openzev -c '\du'
+```
+
+**Stop on any error or unexpected mount, community or role.** With tracing off,
+reset the administrator over the stock local socket, then rotate both logins.
+
+```bash
+awk '{print; print}' .db-secrets/openzev |
+  docker compose -p "$old" exec -T db psql -X -v ON_ERROR_STOP=1 -U openzev -c '\password openzev'
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py rotate
+```
+
+After success run `docker compose -p "$old" up -d --force-recreate app worker beat`
+(use `backend worker beat frontend` for the split build). Verify health and
+a backup before resuming traffic. If interrupted, repeat with the same files.
+To roll back, repeat with the protected previous set only if still trusted.
+Retire superseded credentials securely.
 
 ### Database backup
 
@@ -334,7 +458,7 @@ accepting connections.
 ```bash
 docker compose -p "$old" stop
 docker compose -p "$old" start db
-docker compose -p "$old" exec -T db pg_isready -h 127.0.0.1 -U openzev
+docker compose -p "$old" exec -T db pg_isready -h 127.0.0.1 -U openzev -d openzev
 ```
 
 #### 2. Back up both volumes
@@ -347,7 +471,7 @@ the volumes.
 docker compose -p "$old" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
 umask 077
 backup=$(mktemp -d "$HOME/openzev-move.XXXXXXXX")
-docker compose -p "$old" exec -T db pg_dump -U openzev openzev > "$backup/database.sql"
+docker compose -p "$old" exec -T db pg_dump --no-owner --no-privileges -U openzev openzev > "$backup/database.sql"
 docker run --rm -v "${old}_backend_media:/media:ro" postgres:19-alpine \
   tar -C /media -cf - . > "$backup/media.tar"
 ls -lh "$backup"
@@ -356,20 +480,25 @@ docker compose -p "$old" stop db
 
 #### 3. Restore into the new project
 
-Switch to the directory with the new configuration and set `COMPOSE_FILE`
-to the new file list. Start only the database. Create the media volume with the
-project labels so Compose can reuse it before any worker runs.
+Switch to the directory with the new configuration, generate fresh
+[PostgreSQL secrets](01-getting-started.md#postgresql-secrets) and set `COMPOSE_FILE`
+to its filename. Remove `OPENZEV_VERSION` from `.env`, verify the images
+before pulling, and use `build` instead of `pull` for source builds.
+Create the media volume with the project labels before starting workers.
 
 ```bash
 export COMPOSE_FILE=docker-compose.yml
 if [ -f docker-compose.override.yml ]; then
   COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
 fi
-docker compose -p "$new" up -d db
+unset OPENZEV_VERSION OPENZEV_DB_SECRETS_DIR
+docker compose -p "$new" config --images
+docker compose -p "$new" pull
+docker compose -p "$new" run --rm --no-deps bootstrap python compose_postgres.py check
+docker compose -p "$new" up -d --wait db
 docker volume create --label "com.docker.compose.project=$new" \
   --label com.docker.compose.volume=backend_media "${new}_backend_media"
 docker volume inspect "${new}_postgres_data" "${new}_backend_media"
-docker compose -p "$new" exec -T db pg_isready -h 127.0.0.1 -U openzev
 ```
 
 Wait for the database to accept connections. Check that the volumes belong
@@ -390,6 +519,20 @@ docker run --rm -i -v "${new}_backend_media:/media" postgres:19-alpine \
 docker compose -p "$new" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
 ```
 
+Only if the communities match, adopt the restored schema.
+
+```bash
+docker compose -p "$new" run --rm --no-deps bootstrap python compose_postgres.py adopt
+```
+
+If this upgrade also encrypts OAuth secrets and reusable links, return to
+the [credential checks](18-backups.md#migrate-and-check-credentials-in-compose)
+after `adopt`. Keep the app, worker and scheduler stopped until both checks pass.
+
+The dump omits role ownership and permissions so it can load before the
+application roles exist. Adoption assigns the restored tables to the
+migration role. Startup then applies the matching application grants.
+
 #### 4. Check the restored application
 
 Start the new stack with `docker compose -p "$new" up -d`. Sign in, check
@@ -397,6 +540,8 @@ recent invoices and open several PDFs before admitting traffic. Keep using
 the new project name for future Compose commands. Keep the old volumes
 until the migration is verified. If checks fail, stop the new project and
 restart the original with its original file, project name and environment.
+Encrypt the recovery copies you retain and securely dispose of the temporary
+plaintext dump, media archive and superseded configuration after verification.
 
 ## Email & Async Jobs
 

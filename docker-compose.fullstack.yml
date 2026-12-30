@@ -1,28 +1,63 @@
 # Single-container self-hosting stack. Requires backend/.env — see docs/user-guide/01-getting-started.md ("Building from source").
 # Publish nginx on loopback for a trusted local TLS proxy.
-# Every service restarts after a crash, a Docker restart or a host reboot, until
-# you stop it with `docker compose stop`. App and beat rely on this at startup:
-# they exit while the database is not ready or not yet migrated. A configuration
-# error repeats in `docker compose logs app` until it is fixed.
+# Follow the database upgrade guide before reusing existing volumes.
+x-python: &python
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+
+x-settings: &settings
+  DATABASE_URL: postgres://openzev_runtime@db:5432/openzev
+  OPENZEV_COMPOSE_DB: "true"
+  CELERY_BROKER_URL: redis://valkey:6379/0
+  CACHE_URL: redis://valkey:6379/1
+
+x-runtime: &runtime
+  <<: *python
+  restart: unless-stopped
+  env_file:
+    - backend/.env
+  environment: *settings
+  secrets: [openzev_runtime]
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    valkey:
+      condition: service_started
+
 services:
+  bootstrap:
+    <<: *python
+    command: python compose_postgres.py bootstrap
+    secrets: [openzev, openzev_migrate, openzev_runtime]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  migrate:
+    <<: *python
+    command: python compose_postgres.py migrate
+    env_file:
+      - backend/.env
+    environment:
+      <<: *settings
+      DATABASE_URL: postgres://openzev_migrate@db:5432/openzev
+    secrets: [openzev_migrate]
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+
   app:
-    restart: unless-stopped
+    <<: *runtime
     build:
       context: .
       dockerfile: Dockerfile.fullstack
       args:
         VITE_API_BASE_URL: /api/v1
-    env_file:
-      - backend/.env
     environment:
-      DATABASE_URL: postgres://openzev:openzev@db:5432/openzev
-      CELERY_BROKER_URL: redis://valkey:6379/0
-      CACHE_URL: redis://valkey:6379/1
+      <<: *settings
       # Set TRUSTED_PROXY_CIDRS in the env file for nginx and the TLS edge.
       NUM_PROXIES: 2
-    depends_on:
-      - db
-      - valkey
     # Only a trusted local TLS proxy may reach this port.
     ports:
       - "127.0.0.1:8080:8080"
@@ -44,53 +79,34 @@ services:
       interval: 1m
       timeout: 10s
       retries: 2
-      # Migrations run before the first answer.
-      start_period: 5m
+      start_period: 1m
 
   worker:
-    restart: unless-stopped
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
+    <<: *runtime
     command: celery -A config --quiet worker
-    env_file:
-      - backend/.env
-    environment:
-      DATABASE_URL: postgres://openzev:openzev@db:5432/openzev
-      CELERY_BROKER_URL: redis://valkey:6379/0
-      CACHE_URL: redis://valkey:6379/1
     volumes:
       - backend_media:/app/media
-    depends_on:
-      - app
-      - valkey
     # Let a running invoice batch or backup finish. An idle worker stops at once.
     stop_grace_period: 5m
 
   beat:
-    restart: unless-stopped
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
+    <<: *runtime
     command: celery -A config --quiet beat
-    env_file:
-      - backend/.env
-    environment:
-      DATABASE_URL: postgres://openzev:openzev@db:5432/openzev
-      CELERY_BROKER_URL: redis://valkey:6379/0
-      CACHE_URL: redis://valkey:6379/1
-    depends_on:
-      - app
-      - valkey
 
   db:
     restart: unless-stopped
     image: postgres:19-alpine
+    secrets: [openzev]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "openzev", "-d", "openzev"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
     environment:
       POSTGRES_DB: openzev
       POSTGRES_USER: openzev
-      # Fixed password is deliberate — this port is never published.
-      POSTGRES_PASSWORD: openzev
+      POSTGRES_PASSWORD_FILE: /run/secrets/openzev
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
       # Keep in step with docker-compose.yml — see the note there.
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
@@ -105,3 +121,11 @@ services:
 volumes:
   postgres_data:
   backend_media:
+
+secrets:
+  openzev:
+    file: ./.db-secrets/openzev
+  openzev_migrate:
+    file: ./.db-secrets/openzev_migrate
+  openzev_runtime:
+    file: ./.db-secrets/openzev_runtime

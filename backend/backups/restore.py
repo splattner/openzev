@@ -149,9 +149,10 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
             )
     behind = sorted(f"{app}.{n}" for app, names in required.items() for n in names - current.get(app, set()))
     if behind:
+        command = "docker compose up -d migrate" if settings.OPENZEV_COMPOSE_DB else "python manage.py migrate"
         raise RestoreError(
             f"The database has not applied migrations required for restore ({_sample(behind)}). "
-            "Run `python manage.py migrate` first."
+            f"Run `{command}` first and verify that migration succeeded."
         )
 
     # A scoped restore leaves the destination's audit history in place.
@@ -178,13 +179,19 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
     ahead = {app: sorted(names - required.get(app, set())) for app, names in current.items()}
     ahead = {app: names for app, names in ahead.items() if names}
     if ahead:
+        listed = _sample([f"{app}.{name}" for app, names in sorted(ahead.items()) for name in names])
+        if settings.OPENZEV_COMPOSE_DB:
+            raise RestoreError(
+                f"The database schema is newer than the backup ({listed}). "
+                "Restore on isolated volumes using the release and Compose file that created the backup, "
+                "then upgrade that installation."
+            )
         # The newest state with nothing the backup lacks before it.
         targets = {
             app: list(takewhile(required[app].__contains__, sorted(current[app])))[-1]
             for app in sorted(ahead) if archived.get(app)
         }
         steps = "; ".join(f"python manage.py migrate {app} {name}" for app, name in targets.items())
-        listed = _sample([f"{app}.{name}" for app, names in sorted(ahead.items()) for name in names])
         raise RestoreError(
             f"The database schema is newer than the backup ({listed}). A backup restores only into the schema it "
             "was taken from, because rows are loaded through the current models. Migrate this database back "

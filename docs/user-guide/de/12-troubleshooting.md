@@ -16,9 +16,9 @@ docker compose logs
 | Symptom | Ursache | Behebung |
 | --- | --- | --- |
 | Port bereits belegt | Andere App auf 8080 (Dev-Stack: 5173, 8001, 5432, 6379) | `lsof -i :8080` und den blockierenden Prozess stoppen oder Portzuordnung in der Compose-Datei ändern |
-| App startet dauernd neu, Log nennt `accounts.E0xx`, `SECRET_KEY` oder `JWT_SIGNING_KEY` | Eine Produktiveinstellung fehlt oder ist ungültig | Prüfen Sie die [Konfiguration](01-getting-started.md#2-env-konfigurieren) und die [Signaturschlüssel](01-getting-started.md#signaturschlüssel-wechseln). Ersetzen Sie mehrfach verwendete Signaturschlüssel und behalten Sie die Verschlüsselungsschlüssel. |
+| Migrations- oder Anwendungslog nennt `accounts.E0xx`, `SECRET_KEY` oder `JWT_SIGNING_KEY` | Eine Produktiveinstellung fehlt oder ist ungültig | Prüfen Sie die [Konfiguration](01-getting-started.md#2-env-konfigurieren) und die [Signaturschlüssel](01-getting-started.md#signaturschlüssel-wechseln). Ersetzen Sie mehrfach verwendete Signaturschlüssel und behalten Sie die Verschlüsselungsschlüssel. |
 | Datenbankverbindungsfehler | PostgreSQL läuft nicht | Dienst `db` mit `docker compose ps` prüfen |
-| «permission denied» | Dateiberechtigungsproblem | `docker compose down && docker compose up -d` |
+| Datenbankeinrichtung oder Zugriff fehlgeschlagen | Fehlende Datei, falsches Passwort oder unvollständiges Upgrade | [PostgreSQL-Start](#datenbank-startet-nicht) prüfen |
 
 ### Kein Zugriff auf das Frontend
 
@@ -267,18 +267,150 @@ um erneut zu versuchen, an eine korrigierte Adresse zu senden oder das PDF manue
 ### Datenbank startet nicht
 
 ```bash
-docker compose logs db
+docker compose ps -a
+docker compose logs db bootstrap migrate
 ```
 
-Häufige Fehler:
-- **Permission denied:** Besitzrechte des Datenbank-Volumes
-  ```bash
-  docker compose down
-  docker compose up -d  # Frischer Start
-  ```
-- **Datenträger voll:** Alte Daten bereinigen oder Volume vergrössern
-- **Beschädigung:** Eventuell Wiederherstellung aus einer Sicherung nötig
-  ([wie](18-backups.md#instanz-wiederherstellen))
+Verwenden Sie bei jedem Befehl den Projektnamen (`-p`) und die Compose-Datei der Installation.
+Löschen Sie keine Volumes und erteilen Sie der Anwendungsrolle keine Administratorrechte.
+
+- **Fehlende Datei.** Prüfen Sie [Berechtigungen](01-getting-started.md#postgresql-passwörter)
+  und SELinux-Labels. Stellen Sie die passenden Dateien wieder her und erstellen Sie laufende
+  Container nach einem Dateiaustausch neu.
+- **Keine Verbindung.** Prüfen Sie PostgreSQL-Logs, Netzwerk, Start und SCRAM-Einstellungen.
+- **Anmeldung fehlgeschlagen.** PostgreSQL setzt das erste Passwort nur bei leerem Volume.
+  Für bestehende Installationen gilt das [Upgrade-Verfahren](#bestehende-compose-datenbank-übernehmen).
+  Nach der Übernahme können Sie [verlorene Passwörter ersetzen](#postgresql-passwörter-ändern).
+  Hat eine **neue, leere** Installation eine fehlerhafte Administrator-Datei eingelesen,
+  korrigieren Sie die Dateien. Folgen Sie dem Passwortwechsel bis zum lokalen Befehl
+  `\password` und führen Sie danach `docker compose -p "$old" up -d` aus.
+  Fehlen Tabellen und Anwendungsrollen noch, überspringen Sie die Gemeinschaftsabfrage und
+  `rotate`. Prüfen Sie vor dem Zurücksetzen das Volume und mit `\dt` die leere Datenbank.
+- **Unerwartete Rollen, Mitgliedschaften oder Eigentümer.** Prüfen Sie `\du` und `\dt+`
+  in `docker compose exec db psql -X -U openzev`. Wurde die Datenbank im bestehenden Cluster
+  neu angelegt, [stellen Sie sie auf neuen Volumes wieder her](#compose-datenbank-und-medien-auf-neue-volumes-verschieben).
+- **Migration oder Rechtevergabe fehlgeschlagen.** Lassen Sie Schreibprozesse gestoppt,
+  beheben Sie den Fehler und wiederholen Sie `docker compose up -d`. Der Migrationsjob
+  aktualisiert die Rechte bei jedem Lauf.
+- **Datenträger voll oder beschädigt.** Erweitern Sie den Speicher oder
+  [stellen Sie eine Sicherung wieder her](18-backups.md#instanz-wiederherstellen).
+
+### Bestehende Compose-Datenbank übernehmen
+
+**Andere PostgreSQL-Hauptversion oder anderer Mount-Pfad?** [Verschieben Sie beide Volumes](#compose-datenbank-und-medien-auf-neue-volumes-verschieben),
+auch beim Wechsel von PostgreSQL 18 auf 19. Die direkte Übernahme gilt für einen
+dedizierten Standardcluster mit unverändertem `PGDATA`. Sie überträgt alle Tabellen
+im Schema `public` und deren Sequenzen an `openzev_migrate`.
+
+Sperren Sie den Zugriff, lassen Sie Aufträge abschliessen und führen Sie die
+[Sicherungsschritte 1 und 2](#1-quelle-prüfen-und-schreibvorgänge-stoppen)
+mit der alten Konfiguration aus. Prüfen Sie Datenbank und Medien zusammen in einer
+isolierten Installation. Bewahren Sie Version, Konfiguration und Schlüssel auf.
+Verschlüsseln Sie aufbewahrte Kopien und entfernen Sie temporäre Klartextkopien
+nach der Prüfung. **Stoppen Sie bei jedem Fehler. Führen Sie niemals `down -v` aus.**
+
+Arbeiten Sie in derselben Shell mit dem geprüften Projektnamen in `old` weiter.
+Installieren Sie die passende Compose-Datei und [erstellen Sie drei Passwörter](01-getting-started.md#postgresql-passwörter).
+Entfernen Sie `OPENZEV_VERSION` aus `.env`. Vergleichen Sie die Images vor dem
+Herunterladen mit dem Release. Für Quellcode-Builds setzen Sie `COMPOSE_FILE` auf die
+gewählte Datei und ersetzen `pull` durch `build`. Der letzte Befehl prüft die Dateien offline.
+
+```bash
+unset OPENZEV_VERSION OPENZEV_DB_SECRETS_DIR
+docker compose -p "$old" config --images
+docker compose -p "$old" pull
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py check
+```
+
+Starten Sie nur die Datenbank. Prüfen Sie, ob `${old}_postgres_data` unter
+`/var/lib/postgresql/data` eingebunden ist. Prüfen Sie Gemeinschaften, Datenbanken,
+Rollen und Rechte.
+
+```bash
+docker compose -p "$old" up -d --wait db
+docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{println}}{{end}}' "$(docker compose -p "$old" ps -q db)"
+docker compose -p "$old" exec -T db psql -X -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
+docker compose -p "$old" exec -T db psql -X -U openzev -c '\l' -c '\du' -c '\dn+' -c '\dp public.*'
+```
+
+Lassen Sie nicht unterstützte Anpassungen wie weitere Rollen, Erweiterungen, Views,
+öffentliche Rechte und Standardrechte vor der Übernahme durch eine Datenbankfachperson
+prüfen und auslagern. Bei Verdacht auf einen Angriff stellen Sie eine vertrauenswürdige
+Sicherung in einem sauberen Cluster wieder her.
+
+Ändern Sie das Administratorpasswort über den lokalen Socket und übernehmen Sie die
+Datenbank. Lassen Sie Shell-Tracing ausgeschaltet. Die zwei Zeilen beantworten die
+verdeckten Passwortabfragen. Bei eigener Authentifizierung gilt Ihr Wiederherstellungsverfahren.
+
+```bash
+awk '{print; print}' .db-secrets/openzev |
+  docker compose -p "$old" exec -T db psql -X -v ON_ERROR_STOP=1 -U openzev -c '\password openzev'
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py adopt
+```
+
+Wenn dieses Upgrade auch OAuth-Secrets und wiederverwendbare Links verschlüsselt,
+fahren Sie nach `adopt` mit den [Schlüsselprüfungen](18-backups.md#migration-und-schlüsselprüfung-mit-compose)
+fort. Lassen Sie App, Worker und Scheduler bis zum Erfolg beider Prüfungen gestoppt.
+
+Führen Sie erst nach Erfolg `docker compose -p "$old" up -d` aus und prüfen Sie
+`docker compose -p "$old" ps -a`. Beide Jobs müssen mit Code 0 enden. Prüfen Sie
+Zustand, Worker, Anmeldung, Gemeinschaften, Rechnungs-PDFs und eine Sicherung vor der Freigabe.
+
+**Unterbruch.** Eigentümer und Rollen ändern sich in einer Transaktion. Prüfen Sie
+`\du` und `\dt+`. Wurde das Eigentum übertragen, fahren Sie nach `adopt` fort.
+Andernfalls beheben Sie den Fehler und wiederholen die Übernahme. Die Änderung des
+Administratorpassworts bleibt unabhängig davon bestehen.
+
+**Rollback.** Vor der Migration kann ein isolierter alter Stack das neue Administratorpasswort
+in Konfiguration und Verbindungs-URLs verwenden. Nach der Migration stellen Sie die geprüfte
+Datenbank, Medien und Schlüssel mit der vorherigen Version und einem eigenen Passwort auf
+separaten Volumes wieder her. Nutzen Sie niemals das veröffentlichte Passwort. Das Zurücksetzen
+der YAML-Datei allein lässt Eigentümer, Zugangsdaten und Schema unverändert.
+
+### PostgreSQL-Passwörter ändern
+
+Planen Sie für den Wechsel oder den Verlust von Passwörtern ein Wartungsfenster ein.
+Halten Sie eine geprüfte Sicherung bereit. Wählen Sie das tatsächliche Projekt und
+die zugehörige Datei. Prüfen Sie Container und Volumes.
+
+```bash
+old=openzev
+export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
+docker compose -p "$old" ps -a
+docker volume inspect "${old}_postgres_data" "${old}_backend_media"
+```
+
+Sperren Sie den Zugriff, lassen Sie Aufträge abschliessen und führen Sie
+`docker compose -p "$old" stop` aus. Verschieben und schützen Sie das bisherige
+Passwortverzeichnis, sofern vorhanden. [Erstellen Sie drei neue Dateien](01-getting-started.md#postgresql-passwörter).
+Verwenden Sie durchgehend dasselbe Release.
+
+```bash
+unset OPENZEV_DB_SECRETS_DIR
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py check
+docker compose -p "$old" up -d --wait --force-recreate db
+docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{println}}{{end}}' "$(docker compose -p "$old" ps -q db)"
+docker compose -p "$old" exec -T db psql -X -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
+docker compose -p "$old" exec -T db psql -X -U openzev -c '\du'
+```
+
+**Stoppen Sie bei Fehlern oder unerwarteten Mounts, Gemeinschaften oder Rollen.**
+Ändern Sie ohne Shell-Tracing über den lokalen Socket zuerst das Administratorpasswort
+und danach beide Anwendungszugänge.
+
+```bash
+awk '{print; print}' .db-secrets/openzev |
+  docker compose -p "$old" exec -T db psql -X -v ON_ERROR_STOP=1 -U openzev -c '\password openzev'
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py rotate
+```
+
+Führen Sie nach Erfolg `docker compose -p "$old" up -d --force-recreate app worker beat` aus
+(beim Zwei-Container-Build `backend worker beat frontend`). Prüfen Sie Zustand und Sicherung vor
+der Freigabe. Wiederholen Sie bei Unterbruch den Vorgang mit denselben Dateien. Für ein Rollback
+nutzen Sie nur einen weiterhin vertrauenswürdigen alten Satz. Entsorgen Sie ersetzte Passwörter sicher.
 
 ### Datenbanksicherung
 
@@ -340,7 +472,7 @@ Verbindungsbereitschaft meldet.
 ```bash
 docker compose -p "$old" stop
 docker compose -p "$old" start db
-docker compose -p "$old" exec -T db pg_isready -h 127.0.0.1 -U openzev
+docker compose -p "$old" exec -T db pg_isready -h 127.0.0.1 -U openzev -d openzev
 ```
 
 #### 2. Beide Volumes sichern
@@ -352,7 +484,7 @@ SQL-Dump und Medienarchiv zusammen in einem privaten Verzeichnis ausserhalb der 
 docker compose -p "$old" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
 umask 077
 backup=$(mktemp -d "$HOME/openzev-move.XXXXXXXX")
-docker compose -p "$old" exec -T db pg_dump -U openzev openzev > "$backup/database.sql"
+docker compose -p "$old" exec -T db pg_dump --no-owner --no-privileges -U openzev openzev > "$backup/database.sql"
 docker run --rm -v "${old}_backend_media:/media:ro" postgres:19-alpine \
   tar -C /media -cf - . > "$backup/media.tar"
 ls -lh "$backup"
@@ -361,20 +493,24 @@ docker compose -p "$old" stop db
 
 #### 3. In das neue Projekt wiederherstellen
 
-Wechseln Sie ins Verzeichnis der neuen Konfiguration und setzen `COMPOSE_FILE` auf die neue Dateiliste.
-Starten Sie nur die Datenbank. Erstellen Sie das Medien-Volume mit den Projektlabels, damit Compose
-es vor dem Start eines Workers wiederverwendet.
+Wechseln Sie zur neuen Konfiguration, erstellen Sie [neue Passwörter](01-getting-started.md#postgresql-passwörter)
+und setzen Sie `COMPOSE_FILE` auf die richtige Datei. Entfernen Sie `OPENZEV_VERSION` aus
+`.env`. Prüfen Sie vor dem Herunterladen die Images. Ersetzen Sie bei Quellcode-Builds
+`pull` durch `build`. Erstellen Sie das Medien-Volume mit den Projektlabels vor dem Worker-Start.
 
 ```bash
 export COMPOSE_FILE=docker-compose.yml
 if [ -f docker-compose.override.yml ]; then
   COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
 fi
-docker compose -p "$new" up -d db
+unset OPENZEV_VERSION OPENZEV_DB_SECRETS_DIR
+docker compose -p "$new" config --images
+docker compose -p "$new" pull
+docker compose -p "$new" run --rm --no-deps bootstrap python compose_postgres.py check
+docker compose -p "$new" up -d --wait db
 docker volume create --label "com.docker.compose.project=$new" \
   --label com.docker.compose.volume=backend_media "${new}_backend_media"
 docker volume inspect "${new}_postgres_data" "${new}_backend_media"
-docker compose -p "$new" exec -T db pg_isready -h 127.0.0.1 -U openzev
 ```
 
 Warten Sie, bis die Datenbank Verbindungen annimmt. Prüfen Sie, ob die Volumes zum neuen Projekt
@@ -395,13 +531,27 @@ docker run --rm -i -v "${new}_backend_media:/media" postgres:19-alpine \
 docker compose -p "$new" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
 ```
 
+Übernehmen Sie das Schema erst, wenn die Gemeinschaften übereinstimmen.
+Der Dump lässt Eigentümer und Rechte aus. Bei der Übernahme wechselt das Eigentum
+an den Tabellen zur Migrationsrolle. Beim Start erhält die Anwendung ihre Rechte.
+
+```bash
+docker compose -p "$new" run --rm --no-deps bootstrap python compose_postgres.py adopt
+```
+
+Wenn dieses Upgrade auch OAuth-Secrets und wiederverwendbare Links verschlüsselt,
+fahren Sie nach `adopt` mit den [Schlüsselprüfungen](18-backups.md#migration-und-schlüsselprüfung-mit-compose)
+fort. Lassen Sie App, Worker und Scheduler bis zum Erfolg beider Prüfungen gestoppt.
+
 #### 4. Wiederhergestellte Anwendung prüfen
 
 Starten Sie den neuen Stack mit `docker compose -p "$new" up -d`. Melden Sie sich an, prüfen Sie
 aktuelle Rechnungen und öffnen Sie mehrere PDFs, bevor Sie wieder Datenverkehr zulassen. Nutzen Sie für künftige
 Compose-Befehle weiter den neuen Projektnamen. Behalten Sie die alten Volumes bis zur
 abgeschlossenen Prüfung. Schlagen Prüfungen fehl, stoppen Sie das neue Projekt und starten das
-ursprüngliche mit Originaldatei, Projektname und Umgebung neu.
+ursprüngliche mit Originaldatei, Projektname und Umgebung neu. Verschlüsseln Sie aufbewahrte
+Kopien und entsorgen Sie den temporären Klartext-Dump, das Medienarchiv und die alte
+Konfiguration nach der Prüfung sicher.
 
 ## E-Mail & asynchrone Jobs
 

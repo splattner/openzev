@@ -200,7 +200,14 @@ jobs:
                   docker build -f frontend/Dockerfile -t openzev-smoke-frontend .
                   build_python_image Dockerfile.fullstack openzev-smoke-fullstack
 
-            - name: Check startup, media migration, transport, and logs
+            - name: Ensure Docker Compose is available for the release stack
+              run: |
+                  if ! docker compose version; then
+                    sudo apt-get update
+                    sudo apt-get install -y --no-install-recommends docker-compose-v2
+                  fi
+
+            - name: Check startup, PostgreSQL roles, media migration, transport, and logs
               run: python scripts/check-production-images.py
 
             - name: Setup Node for the browser checks

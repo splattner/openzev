@@ -4,5 +4,6 @@ services:
     environment:
       NUM_PROXIES: 0
       TRUSTED_PROXY_CIDRS: ""
+  migrate: *direct
   worker: *direct
   beat: *direct

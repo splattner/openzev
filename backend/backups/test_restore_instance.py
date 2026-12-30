@@ -501,6 +501,12 @@ class RefusalTests(RestoreTestCase):
             self.assertRaisesMessage(restore.RestoreError, "migrate"),
         ):
             restore_from(self.raw)
+        with (
+            override_settings(OPENZEV_COMPOSE_DB=True),
+            mock.patch.object(restore.MigrationRecorder, "applied_migrations", return_value=without),
+            self.assertRaisesMessage(restore.RestoreError, "docker compose up -d migrate"),
+        ):
+            restore_from(self.raw)
 
     def test_credential_upgrade_never_suggests_downgrading_for_an_old_backup(self):
         for app, name in restore._CREDENTIAL_MIGRATIONS.items():
@@ -512,6 +518,18 @@ class RefusalTests(RestoreTestCase):
             self.assertIn("separate installation", str(caught.exception))
             self.assertNotIn("manage.py migrate", str(caught.exception))
             self.assertEqual(snapshot(), self.original)
+
+    def test_newer_compose_schema_requires_an_isolated_restore(self):
+        applied = restore.MigrationRecorder(connection).applied_migrations()
+        newer = {**applied, ("zev", "9999_future"): None}
+        with (
+            override_settings(OPENZEV_COMPOSE_DB=True),
+            mock.patch.object(restore.MigrationRecorder, "applied_migrations", return_value=newer),
+            self.assertRaisesMessage(restore.RestoreError, "isolated volumes") as caught,
+        ):
+            restore_from(self.raw, force=True)
+        self.assertNotIn("manage.py migrate", str(caught.exception))
+        self.assertEqual(snapshot(), self.original)
 
     def test_unrelated_apps_migrating_does_not_block_a_restore(self):
         def edit(members, manifest):

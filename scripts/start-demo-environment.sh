@@ -7,7 +7,9 @@ if [ "${1:-}" = "--help" ]; then
     cat <<'EOF'
 Usage: scripts/start-demo-environment.sh
 
-Starts the local demo stack and seeds the reusable demo dataset.
+Starts this checkout's demo project and seeds the reusable demo dataset.
+Previous demos under other project names are left intact. Stop those first
+to free port 8080. For real data follow the existing-volume upgrade guide.
 
 Environment variables:
   COMPOSE_CMD  Override compose command, e.g. "docker compose" or "docker-compose"
@@ -32,7 +34,6 @@ else
 fi
 
 echo "Using compose command: $COMPOSE_CMD_RESOLVED"
-COMPOSE_CMD_RESOLVED="$COMPOSE_CMD_RESOLVED -f docker-compose.yml -f docker/compose.demo.yml"
 # The demo needs dev defaults: refuse a production .env rather than seeding it.
 if [ ! -f "$ROOT_DIR/backend/.env" ]; then
     echo "Creating backend/.env from backend/.env.example (development defaults)..."
@@ -42,23 +43,49 @@ elif grep -Eqi '^[[:space:]]*(export[[:space:]]+)?DEBUG[[:space:]]*=[[:space:]]*
     echo "development defaults — back up and remove backend/.env, or set DEBUG=True." >&2
     exit 1
 fi
-echo "Starting openZEV demo stack..."
-(cd "$ROOT_DIR" && sh -lc "$COMPOSE_CMD_RESOLVED up -d --build")
 
-echo "Waiting for database migrations to finish..."
-attempts=0
-until (cd "$ROOT_DIR" && sh -lc "$COMPOSE_CMD_RESOLVED exec -T backend python manage.py migrate --check >/dev/null 2>&1"); do
-    attempts=$((attempts + 1))
-    if [ "$attempts" -ge 60 ]; then
-        echo "Timed out waiting for migrations to finish; last probe output:" >&2
-        (cd "$ROOT_DIR" && sh -lc "$COMPOSE_CMD_RESOLVED exec -T backend python manage.py migrate --check") >&2 || true
+# Keep the project and credentials together across runs, separate from
+# production and from demo volumes created by other checkouts on this host.
+secrets="$ROOT_DIR/.db-secrets-demo"
+if [ ! -e "$secrets" ]; then
+    (
+        umask 077
+        stage=$(mktemp -d "$ROOT_DIR/.db-secrets-demo.XXXXXXXX")
+        trap 'exit 1' HUP INT TERM
+        trap 'rm -f "$stage"/openzev* "$stage/compose.env"; rmdir "$stage"' EXIT
+        for role in openzev openzev_migrate openzev_runtime; do
+            openssl rand -hex 32 > "$stage/$role"
+            chmod 0444 "$stage/$role"
+        done
+        suffix=$(openssl rand -hex 6)
+        printf 'COMPOSE_PROJECT_NAME=openzev-demo-%s\nOPENZEV_DB_SECRETS_DIR=.db-secrets-demo\n' "$suffix" > "$stage/compose.env"
+        mv "$stage" "$secrets"
+        trap - EXIT
+    )
+fi
+for file in compose.env openzev openzev_migrate openzev_runtime; do
+    if [ ! -s "$secrets/$file" ]; then
+        echo "Missing demo file $file. Restore the saved .db-secrets-demo directory before restarting." >&2
         exit 1
     fi
-    sleep 2
 done
+cd "$ROOT_DIR"
+unset COMPOSE_PROJECT_NAME OPENZEV_DB_SECRETS_DIR
+project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$secrets/compose.env")
+if ! printf '%s\n' "$project" | grep -Eq '^openzev-demo-[0-9a-f]{12}$'; then
+    echo "Invalid demo project name in .db-secrets-demo/compose.env" >&2
+    exit 1
+fi
+demo_compose() {
+    # Preserve COMPOSE_CMD overrides without sourcing a login profile.
+    sh -c "$COMPOSE_CMD_RESOLVED \"\$@\"" sh -p "$project" \
+        --env-file .db-secrets-demo/compose.env -f docker-compose.yml -f docker/compose.demo.yml "$@"
+}
+echo "Starting openZEV demo stack and waiting for the backend health check..."
+demo_compose up -d --build --wait
 
 echo "Seeding demo data..."
-(cd "$ROOT_DIR" && sh -lc "$COMPOSE_CMD_RESOLVED exec -T backend python manage.py seed_demo")
+demo_compose exec -T backend python manage.py seed_demo
 
 echo
 echo "openZEV demo environment is ready."

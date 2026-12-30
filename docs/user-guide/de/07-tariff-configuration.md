@@ -603,7 +603,8 @@ Rechnungserstellung und Wartung; eine lange Rechnungstransaktion kann Abruf oder
 4. Lassen Sie bei verifizierten, noch nicht abgerechneten Daten den Administrator die geprüfte
    Korrektur bei pausierten Schreibprozessen anwenden. Protokollieren Sie die ursprünglichen Zeilen
    und die Korrektur.
-   Wiederholen Sie `python manage.py migrate`; die Vorabprüfung läuft erneut, bevor Constraints
+   Wiederholen Sie `python manage.py migrate` (im Produktivbetrieb mit Compose
+   `docker compose up -d migrate`). Die Vorabprüfung läuft erneut, bevor Constraints
    hinzugefügt werden. Setzen Sie Jobs erst nach erfolgreicher Migration fort.
 
 Migration 0015 kann ebenso eine Exakt-URL-Quelle ablehnen, die fälschlich

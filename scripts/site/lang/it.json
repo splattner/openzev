@@ -92,7 +92,7 @@
   "install": "openZEV è software libero (AGPL-3.0). Per l’accesso pubblico servono un dominio e HTTPS. Per inviare le fatture per e-mail occorre un accesso SMTP.",
   "demo": "Demo locale",
   "demo_text": "Lo script incluso nel codice sorgente crea un RCP di esempio con Docker Compose. Le password sono pubbliche, quindi la demo è adatta solo a dati di prova.",
-  "compose_text": "Il file Compose e il modello di configurazione della stessa versione permettono di installare openZEV, PostgreSQL e Valkey su un unico server.",
+  "compose_text": "Il file Compose e il modello di configurazione della stessa versione permettono di installare openZEV, PostgreSQL e Valkey su un unico server. Prima dell’avvio, crei tre file per le password del database.",
   "helm_text": "Il chart Helm richiede un cluster Kubernetes con accesso a PostgreSQL e a Valkey o Redis.",
   "admin": "Creare il primo account di amministrazione",
   "origin": "Sviluppato da un gestore svizzero di RCP per la propria comunità, con il supporto dell’IA.",

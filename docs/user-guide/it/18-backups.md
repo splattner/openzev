@@ -132,20 +132,41 @@ aiutano a trovare le chiavi mancanti, ma possono omettere quelle più vecchie.
    file multimediali corrispondenti.
 2. Generi una chiave indipendente come indicato nella [guida iniziale](01-getting-started.md).
    Imposti le stesse `CREDENTIAL_ENCRYPTION_KEYS` per migrazione, backend e worker.
-3. Arresti i vecchi processi prima della migrazione. Per Compose scarichi il
-   nuovo file Compose, aggiorni `.env` ed esegua i comandi seguenti. Si fermi
-   al primo errore. Aggiunga le chiavi mancanti e ripeta i passaggi prima di
-   riaprire l’accesso.
+3. Arresti i vecchi processi. Per lo stack Compose pubblicato esegua
+   `docker compose stop app worker beat` con la vecchia configurazione.
+
+Al primo passaggio ai ruoli PostgreSQL separati, segua le istruzioni per
+[aggiornare la banca dati](12-troubleshooting.md#aggiornare-postgresql)
+o [trasferirla su nuovi volumi](12-troubleshooting.md#trasferimento-della-banca-dati-compose-e-dei-file-multimediali-su-nuovi-volumi)
+fino al comando `adopt` incluso. **Non avvii ancora l’applicazione.**
+
+##### Migrazione e verifica delle chiavi con Compose
+
+Dopo `adopt` rimanga nella stessa shell e nella cartella di destinazione.
+Esegua `export COMPOSE_PROJECT_NAME="$old"` se ha mantenuto i volumi o
+`export COMPOSE_PROJECT_NAME="$new"` dopo il trasferimento.
+
+Usi il file Compose della nuova versione e imposti `CREDENTIAL_ENCRYPTION_KEYS`
+nel relativo file `.env`. Il servizio `migrate` usa il ruolo proprietario delle
+tabelle. I due comandi successivi verificano che l’applicazione e il worker possano
+leggere le credenziali salvate. Al primo errore si fermi e ne corregga la causa
+prima di riprovare.
 
 ```bash
-docker compose pull
-docker compose stop app worker beat
-docker compose up -d --wait --wait-timeout 120 db valkey
-docker compose run --rm --no-deps app python manage.py migrate
-docker compose run --rm --no-deps app python manage.py rotate_credential_key --check-only
+docker compose pull &&
+docker compose up -d --wait --wait-timeout 120 db valkey &&
+docker compose run --rm migrate &&
+docker compose run --rm --no-deps app python manage.py rotate_credential_key --check-only &&
 docker compose run --rm --no-deps worker python manage.py rotate_credential_key --check-only
+```
+
+Avvii i servizi solo se **entrambe le verifiche hanno avuto esito positivo**.
+
+```bash
 docker compose up -d app worker beat
 ```
+
+##### Helm
 
 Con Helm porti a zero le repliche di backend, worker e scheduler. Esegua
 la migrazione e le due verifiche come job singoli con la nuova immagine e
@@ -427,6 +448,16 @@ di firma può rendere nuovamente validi i JWT non ancora scaduti.
    python manage.py migrate
    ```
 
+   Con Compose in produzione configuri i [segreti](01-getting-started.md#segreti-di-postgresql)
+   ed esegua invece `docker compose up -d valkey migrate`. Verifichi con `docker compose ps -a`
+   che `bootstrap` e `migrate` siano terminati con codice 0. Lasci fermi app, worker e Beat.
+   Per il ripristino usi il ruolo di esecuzione con l’archivio accessibile all’UID 10001.
+   Per le immagini separate usi `backend` al posto di `app`. Al passo 6 ometta `--dry-run`.
+
+   ```bash
+   docker compose run --rm --no-deps -v "$PWD/recovery:/recovery:ro" app \
+       python manage.py openzev_restore --mode instance --from /recovery/backup.zip.enc --dry-run
+   ```
    Non crei utenti o comunità. Se ha già creato un superutente per la configurazione, gli account
    del backup lo sostituiranno.
 4. **Copi l’archivio sul server** oppure lo legga direttamente dallo spazio di archiviazione
@@ -528,11 +559,11 @@ Se pensa di aver ancora bisogno dei dati attuali, ne faccia prima un backup.
 | *not a backup* | Archivio di trasferimento di una comunità | Lo importi da **Piattaforma → Panoramica → RCP**. |
 | *single community* | Backup di una sola comunità | Per l’intera istanza occorre un backup completo. Per la singola comunità usi **Backup → Ripristinare una comunità**. |
 | *newer version of openZEV* | Backup creato con una versione più recente | Aggiorni openZEV ed esegua il ripristino. |
-| *has not applied migrations* | Schema della banca dati precedente a quello del backup | Esegua `python manage.py migrate`. |
+| *has not applied migrations* | Schema della banca dati precedente a quello del backup | Esegua `python manage.py migrate` o il servizio Compose `migrate`. |
 | *lacks migrations required by stored credential protection* | Manca una migrazione necessaria | Ripristini l’archivio con la versione originale in isolamento, aggiorni e crei un nuovo backup. |
 | *Cannot read stored provider or link credentials* | Una credenziale è danneggiata o manca una chiave | Verifichi le `CREDENTIAL_ENCRYPTION_KEYS` originali e [provi il ripristino](#protezione-di-oauth-e-dei-link-riutilizzabili). |
 | *predates migrations required by SDAT reception* | Il ritorno allo schema del backup eliminerebbe la casella SDAT e i canali di ricezione | Ripristini il backup in un’installazione separata con la versione di openZEV che ha creato il backup, poi aggiorni quell’installazione. |
-| *schema is newer than the backup* | Schema della banca dati più recente di quello del backup | Segua le istruzioni del messaggio. |
+| *schema is newer than the backup* | Schema della banca dati più recente di quello del backup | Ripristini il backup su volumi isolati con la release originale e aggiorni in seguito. Non annulli le migrazioni sul posto. |
 | *already has data* | L’installazione contiene già dati | Usi un’installazione vuota o aggiunga `--force` se intende sostituire i dati esistenti. |
 | *encrypted under a key this instance does not have* | In `BACKUP_ENCRYPTION_KEYS` manca la chiave necessaria | Aggiunga la chiave identificata dall’impronta indicata nel messaggio. |
 | *failed verification* | File danneggiato o incompleto | Consulti l’elenco dei problemi e usi un’altra copia. |

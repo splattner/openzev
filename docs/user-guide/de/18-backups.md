@@ -139,20 +139,41 @@ Fingerabdrücke geben Hinweise auf fehlende Schlüssel. Ältere können fehlen.
    native Datenbanksicherung und eine Kopie der zugehörigen Mediendateien.
 2. Erzeugen Sie einen eigenen Schlüssel wie in der [Einführung](01-getting-started.md).
    Setzen Sie dieselben `CREDENTIAL_ENCRYPTION_KEYS` für Migration, Backend und Worker.
-3. Stoppen Sie alte Prozesse vor der Migration. Laden Sie für Compose die neue
-   Compose-Datei herunter, passen Sie `.env` an und führen Sie die Befehle unten aus.
-   Halten Sie bei Fehlern an. Ergänzen Sie fehlende Schlüssel und wiederholen
-   Sie die Schritte vor der Freigabe.
+3. Stoppen Sie die alten Prozesse. Führen Sie beim veröffentlichten Compose-Stack
+   `docker compose stop app worker beat` mit der alten Konfiguration aus.
+
+Folgen Sie beim ersten Wechsel auf getrennte PostgreSQL-Rollen der Anleitung zur
+[Übernahme der Datenbank](12-troubleshooting.md#bestehende-compose-datenbank-übernehmen)
+oder zum [Umzug auf neue Volumes](12-troubleshooting.md#compose-datenbank-und-medien-auf-neue-volumes-verschieben)
+bis einschliesslich `adopt`. **Starten Sie die Anwendung noch nicht.**
+
+##### Migration und Schlüsselprüfung mit Compose
+
+Bleiben Sie nach `adopt` in derselben Shell und im Zielverzeichnis.
+Führen Sie bei der Übernahme `export COMPOSE_PROJECT_NAME="$old"` aus,
+nach einem Umzug `export COMPOSE_PROJECT_NAME="$new"`.
+
+Verwenden Sie die Compose-Datei des neuen Releases und setzen Sie
+`CREDENTIAL_ENCRYPTION_KEYS` in der zugehörigen `.env`. Der Job `migrate` läuft
+als Tabelleneigentümer. Die beiden folgenden Befehle prüfen, ob App und Worker
+die gespeicherten Zugangsdaten lesen können. Brechen Sie bei Fehlern ab und
+beheben Sie die Ursache vor dem nächsten Versuch.
 
 ```bash
-docker compose pull
-docker compose stop app worker beat
-docker compose up -d --wait --wait-timeout 120 db valkey
-docker compose run --rm --no-deps app python manage.py migrate
-docker compose run --rm --no-deps app python manage.py rotate_credential_key --check-only
+docker compose pull &&
+docker compose up -d --wait --wait-timeout 120 db valkey &&
+docker compose run --rm migrate &&
+docker compose run --rm --no-deps app python manage.py rotate_credential_key --check-only &&
 docker compose run --rm --no-deps worker python manage.py rotate_credential_key --check-only
+```
+
+Starten Sie die Dienste erst, wenn **beide Prüfungen erfolgreich sind**.
+
+```bash
 docker compose up -d app worker beat
 ```
+
+##### Helm
 
 Setzen Sie bei Helm die Replikazahl für Backend, Worker und Scheduler auf null.
 Führen Sie die Migration und beide Prüfungen als einmalige Jobs mit dem neuen
@@ -437,6 +458,12 @@ noch nicht abgelaufene JWTs wieder gültig machen.
    python manage.py migrate
    ```
 
+   Für den Produktivbetrieb mit Compose richten Sie die [PostgreSQL-Passwörter](01-getting-started.md#postgresql-passwörter)
+   ein und nutzen stattdessen `docker compose up -d valkey migrate`. Prüfen Sie mit
+   `docker compose ps -a`, ob `bootstrap` und `migrate` erfolgreich beendet wurden.
+   Lassen Sie Webdienst, Worker und Beat gestoppt. Verwenden Sie für Sicherung,
+   Prüfung und Wiederherstellung die Anwendungsrolle. Sie darf die Zähler anpassen.
+
    Legen Sie keine Benutzer oder Gemeinschaften an. Ein für die Einrichtung erstellter Superuser
    stört nicht; er wird durch die Konten der Sicherung ersetzt.
 4. **Bringen Sie das Archiv auf den Server** — kopieren Sie die Datei, oder lesen Sie sie direkt aus
@@ -457,7 +484,16 @@ noch nicht abgelaufene JWTs wieder gültig machen.
        --from /var/backups/openzev/openzev-backup-….zip.enc --dry-run
    ```
 
-   Er prüft das Archiv und ob es zu dieser Installation passt, liest jeden Datensatz und listet auf,
+   Binden Sie für Compose ein privates, für UID 10001 lesbares Archivverzeichnis
+   schreibgeschützt ein. Ersetzen Sie beim Zwei-Container-Build `app` durch `backend`.
+   Wiederholen Sie den Befehl in Schritt 6 ohne `--dry-run`.
+
+   ```bash
+   docker compose run --rm --no-deps -v "$PWD/recovery:/recovery:ro" app \
+       python manage.py openzev_restore --mode instance --from /recovery/backup.zip.enc --dry-run
+   ```
+
+   Der Befehl prüft das Archiv und ob es zu dieser Installation passt, liest jeden Datensatz und listet auf,
    was wiederhergestellt würde. Stimmt etwas nicht, stoppt er hier und nennt den Grund. Auf
    Kubernetes führen Sie ihn im Backend-Pod aus:
 
@@ -543,14 +579,21 @@ Der Befehl gibt seine Meldungen auf Englisch aus.
 | *not a backup* | Es ist ein Transfer-Archiv einer Gemeinschaft, keine Sicherung | Importieren Sie es stattdessen als [ZEV-Archiv](17-zev-transfer.md) |
 | *single community* | Es ist die Sicherung einer einzelnen Gemeinschaft | Für eine ganze Instanz braucht es eine Instanzsicherung; stellen Sie diese Gemeinschaft unter **Datensicherung → Gemeinschaft wiederherstellen** wieder her |
 | *newer version of openZEV* | Die Sicherung stammt aus einer neueren Version als dieser | Aktualisieren Sie openZEV und stellen Sie dann wieder her |
-| *has not applied migrations* | Die Datenbankstruktur ist älter als jene der Sicherung | Führen Sie `python manage.py migrate` aus |
+| *has not applied migrations* | Die Datenbankstruktur ist älter als jene der Sicherung | Führen Sie `python manage.py migrate` oder den Compose-Job `migrate` aus |
 | *predates migrations required by SDAT reception* | Eine Rückkehr zur Datenbankstruktur der Sicherung würde den SDAT-Eingang und seine Routen löschen | Stellen Sie die Sicherung in einer separaten Installation mit der openZEV-Version wieder her, mit der die Sicherung erstellt wurde. Aktualisieren Sie anschliessend diese Installation. |
 | *lacks migrations required by stored credential protection* | Eine Migration zum Schutz der Zugangsdaten oder eine Voraussetzung fehlt | Stellen Sie die Sicherung isoliert mit der bisherigen Version wieder her, aktualisieren Sie diese und sichern Sie erneut |
 | *Cannot read stored provider or link credentials* | Ein Eintrag ist beschädigt oder ein Schlüssel fehlt | Prüfen Sie die ursprünglichen `CREDENTIAL_ENCRYPTION_KEYS` und [testen Sie die Wiederherstellung](#oauth-und-wiederverwendbare-links-schützen) |
-| *schema is newer than the backup* | Die Datenbankstruktur ist neuer als jene der Sicherung | Folgen Sie den Anweisungen in der Meldung. |
+| *schema is newer than the backup* | Die Datenbankstruktur ist neuer als jene der Sicherung | Stellen Sie die Sicherung mit der passenden Version auf separaten Volumes wieder her. |
 | *already has data* | Die Installation ist nicht leer | Stellen Sie in eine neue wieder her oder ergänzen Sie bewusst `--force` |
 | *encrypted under a key this instance does not have* | In `BACKUP_ENCRYPTION_KEYS` fehlt der Schlüssel | Fügen Sie den Schlüssel hinzu (sein Fingerabdruck steht in der Meldung) |
 | *failed verification* | Die Datei ist beschädigt oder unvollständig | Verwenden Sie eine andere Kopie; die Probleme sind aufgelistet |
+
+Bei älterem Schema verwenden Sie separate Volumes sowie das Release und die Compose-Datei,
+mit denen die Sicherung erstellt wurde. [Ersetzen Sie fest eingetragene Passwörter](12-troubleshooting.md#bestehende-compose-datenbank-übernehmen)
+älterer Releases. Führen Sie das Upgrade nach der Wiederherstellung durch. Vermeiden Sie
+`manage.py migrate APP NAME` auf der laufenden Installation. Eine Rückwärtsmigration kann
+Daten löschen oder Tabellen ohne Zugriffsrechte für die Anwendung anlegen. Übertragen Sie
+der Anwendung niemals das Eigentum an den Tabellen.
 
 ### Üben Sie den Ernstfall
 
