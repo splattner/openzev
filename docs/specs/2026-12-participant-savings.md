@@ -91,8 +91,10 @@ the [VSE comparison](2026-09-vse-tariff-import.md#91-elcom-comparison).
 Refresh offline via `manage.py fetch_elcom_profiles 2026 2027`. For each
 [ElCom standard product](https://energy.ld.admin.ch/elcom/electricityprice)
 subtract metering from the total in Rp/kWh, then subtract annual energy
-and grid base and power fees in CHF × 100 / profile kWh. Store net Rp/kWh to
-nine decimal places, half up. Omit conflicting, discounted or incomplete observations.
+and grid base and power fees in CHF × 100 / profile kWh. The shared
+[ElCom fixture](2026-12-elcom-advisory.md) retains the municipality, published
+total, metering and summed annual fees. Derive net variable Rp/kWh to nine
+decimal places, half up. Omit conflicting, discounted or incomplete observations.
 Use the profile volumes in [ElCom's guide, §7.3](https://www.elcom.admin.ch/dam/de/sd-web/r2cyvoFjFaT1/Wegleitung%20zur%20Tarifdeklaration%20f%C3%BCr%20Tarife%202027%20-%20DE.pdf).
 
 Require a VAT record covering each selected year segment. Add VAT and

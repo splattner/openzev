@@ -6,6 +6,7 @@ import { YearPicker } from '../../components/YearPicker'
 import { issueAnnualStatements, issueFinancialSummaries, issueTariffOverview } from '../../lib/api/inbox'
 import { reportYears } from '../../lib/dateRangePresets'
 import { useBusinessDate } from '../../lib/useBusinessDate'
+import { ElcomComparison } from '../tariffs/ElcomComparison'
 import { OverviewNoteField } from '../tariffs/OverviewNoteField'
 import { saveOverviewNote } from '../tariffs/overviewNote'
 import { AudienceFields, useAudience } from './AudienceFields'
@@ -69,6 +70,7 @@ export function IssueReportsDialog({ onClose, zevId, recipients, savedNote = '' 
             <span>{t('inbox.issue.asOf')}</span>
             <CivilDateInput value={asOf} onChange={(iso) => setAsOf(iso ?? today)} clearable={false} disabled={delivery.isPending} />
           </label>
+          <ElcomComparison zevId={zevId} previewDate={asOf} />
           <OverviewNoteField value={note} onChange={setNote} disabled={delivery.isPending} />
         </>
       ) : (

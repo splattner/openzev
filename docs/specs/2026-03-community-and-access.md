@@ -113,7 +113,7 @@ links there (§4.1), never from the role.
 | `name` | `CharField(200)` | Community display name |
 | `start_date` | `DateField` | Community start date |
 | `zev_type` | `CharField(10)` | `zev` or `vzev` |
-| `postal_code` | `CharField(10)`, blank | Connection postcode used for operator suggestions and the VSE preview comparison |
+| `postal_code` | `CharField(10)`, blank | Connection postcode used for operator suggestions, VSE preview, savings and the [ElCom advisory](2026-12-elcom-advisory.md) |
 | `grid_operator` | `CharField(200)`, blank | Name of the VNB — free text (see §3.4a) |
 | `grid_operator_elcom_id` | `PositiveIntegerField`, null | ElCom operator id when the name was picked from the official list; null when typed |
 | `tariff_source_url` | `URLField(500)`, blank | Where this operator publishes its machine-readable tariffs (Art. 7b StromVV); used by the tariff import — see `2026-09-vse-tariff-import.md` |

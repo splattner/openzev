@@ -16,6 +16,21 @@ Sugli schermi stretti le tariffe appaiono in schede senza comandi di ordinamento
 l’anteprima di un’importazione, le selezioni e le modalità di fatturazione scelte rimangono
 invariate.
 
+## Confrontare un prezzo con ElCom
+
+Nelle impostazioni della comunità scelga il gestore di rete dall’elenco e
+inserisca il codice postale dell’allacciamento. Consideri anche apparecchi
+e allacciamento. H3 e H4 consumano entrambi 4500 kWh all’anno, ma solo
+H3 ha un boiler elettrico.
+
+Il [prodotto standard ElCom](https://energy.ld.admin.ch/elcom/electricityprice)
+include le spese annue. Uno scarto nel prezzo variabile da solo non dimostra
+che manchi un tributo. Verifichi il tariffario. Anche senza confronto annuo
+è possibile un avviso sulla tariffa locale fissa del giorno scelto.
+Ponderi i prezzi variabili in base al consumo effettivo. Per locatari e
+affittuari verifichi l’accordo e tutti i costi interni rispetto al costo
+della stessa quantità senza partecipazione.
+
 ## Che cos’è una tariffa?
 
 Una **tariffa** stabilisce come fatturare l’energia ai partecipanti.
@@ -1240,6 +1255,9 @@ Quando openZEV genera una fattura:
 Nella barra degli strumenti di **Tariffe**, scelga **Panoramica tariffe (PDF)** e poi **Valide a una
 data…**. Scelga la data (è preselezionata quella odierna) per scaricare le tariffe valide quel giorno, raggruppate per categoria (Energia, Costi di rete,
 Tributi, Tariffa di misura) nello stesso ordine delle posizioni in fattura.
+
+Il confronto ElCom segue la data scelta per il download o l’invio alla
+casella. Se scarica tutte le versioni, il confronto non le valuta singolarmente.
 
 - Ogni fascia occupa una riga. Le diciture coincidono con quelle del contratto di partecipazione,
   comprese le indicazioni HT/NT, i mesi delle fasce stagionali e gli orari delle altre fasce.

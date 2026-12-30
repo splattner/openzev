@@ -13,6 +13,21 @@ wird nicht sortiert.
 Schmale Ansichten zeigen Karten ohne Sortiersteuerungen. Das Sortieren einer Importvorschau behält
 Ihre Auswahl und Abrechnungswahl bei.
 
+## Preis mit ElCom vergleichen
+
+Wählen Sie in den Einstellungen der Gemeinschaft den Netzbetreiber aus der
+Liste und geben Sie die Anschluss-PLZ ein. Beachten Sie bei der Profilwahl
+auch Geräte und Anschluss. H3 und H4 verbrauchen beide 4500 kWh pro Jahr,
+aber nur H3 hat einen Elektroboiler.
+
+Das [ElCom-Standardprodukt](https://energy.ld.admin.ch/elcom/electricityprice)
+enthält Jahreskosten. Eine Differenz beim variablen Preis allein belegt
+keine fehlende Abgabe. Prüfen Sie das Tarifblatt. Auch ohne Jahresvergleich
+ist ein Hinweis zum lokalen Einheitstarif am gewählten Tag möglich.
+Gewichten Sie wechselnde Preise nach dem tatsächlichen Verbrauch. Prüfen Sie
+bei Miete und Pacht die Vereinbarung und alle internen Kosten anhand der
+Kosten für dieselbe Menge ohne Teilnahme.
+
 ## Was ist ein Tarif?
 
 Ein **Tarif** ist eine Preisregel, die festlegt, wie Energie gegenüber Teilnehmern abgerechnet wird.
@@ -1230,6 +1245,9 @@ Klicken Sie in der Symbolleiste der Tarifseite auf **Tarifübersicht (PDF)** und
 einem Datum…**. Wählen Sie das Datum (heute ist vorausgewählt), um alle an diesem Tag gültigen Tarife
 herunterzuladen. Für die Preise des nächsten Jahres wählen Sie ein Datum in jenem Jahr. Die Kategorien **Energie**, **Netzgebühren**,
 **Abgaben** und **Messtarif** erscheinen in derselben Reihenfolge wie auf der Rechnung.
+
+Der ElCom-Vergleich folgt dem gewählten Datum für Download oder Zustellung
+ins Postfach. Er prüft beim Download aller Versionen nicht jede Version.
 
 - Jede Tarifperiode wird auf einer eigenen Zeile mit exakt demselben Wortlaut wie im
   Teilnahmevertrag aufgeführt (HT/NT, Monatsbereich einer Saisonperiode oder Zeitfenster einer

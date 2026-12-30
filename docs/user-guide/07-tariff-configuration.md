@@ -12,6 +12,20 @@ month or year. **Applies** can show several schedules and does not sort.
 Narrow layouts show cards without sorting controls. Sorting an import preview
 preserves your selections and billing choices.
 
+## Compare a price with ElCom
+
+Choose the listed grid operator and enter the connection postcode in
+community settings. Match the participant’s equipment and connection as
+well as consumption. H3 and H4 both use 4,500 kWh per year, but only H3
+has an electric water heater.
+
+The [ElCom standard product](https://energy.ld.admin.ch/elcom/electricityprice)
+includes annual charges. A gap in the variable price alone cannot identify
+a missing levy. Check the tariff sheet. A dated warning can cover one
+flat local price even when annual ratios are unavailable. Weight varying
+rates by actual consumption. For tenants and lessees, check the agreement
+and all internal costs against the same quantity without participation.
+
 ## What is a Tariff?
 
 A **tariff** is a pricing rule that defines how to charge participants for energy.
@@ -1245,6 +1259,9 @@ Click **Tariff overview (PDF)** on the Tariffs page toolbar and choose
 **Valid on a date…**. Pick the date (today is preselected) and download every tariff in force on it,
 grouped by category (Energy, Grid Fees, Levies, Metering) — the same grouping and order as an invoice's line
 items. To give participants next year's prices, pick a date in that year.
+
+The ElCom comparison follows the date chosen for download or inbox delivery.
+It does not assess every version in an all-versions download.
 
 - Each price band is listed and named on its own line, using the exact same
   wording as the participation contract (HT/NT, a seasonal band's month

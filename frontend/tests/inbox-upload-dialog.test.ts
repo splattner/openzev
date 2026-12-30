@@ -9,6 +9,7 @@ import type { DeliveryResult, Participant } from '../src/types/api'
 import type { Recipients } from '../src/features/inbox/AudienceFields'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('../src/features/tariffs/ElcomComparison', () => ({ ElcomComparison: () => null }))
 vi.mock('../src/lib/appSettings', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../src/lib/appSettings')>()),
     useAppSettings: () => ({ settings: { date_format_short: 'DD.MM.YYYY' }, isLoading: false, isError: false }),

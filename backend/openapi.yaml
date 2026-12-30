@@ -495,6 +495,64 @@ paths:
               schema:
                 $ref: '#/components/schemas/NotificationUnreadCount'
           description: ''
+  /api/v1/tariffs/elcom-advisory/:
+    get:
+      operationId: tariffs_elcom_advisory_retrieve
+      description: |-
+        Compare a Swiss day's per-kWh prices with offline annual standard profiles.
+
+        Decimal strings use Rp/kWh unless marked CHF or percent. Compare the
+        final local price with the profile including VAT. An unavailable or
+        partial comparison still returns 200 and never affects document issue.
+      parameters:
+      - in: query
+        name: as_of
+        schema:
+          type: string
+          format: date
+        description: Defaults to today in Europe/Zurich.
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - tariffs
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ElcomAdvisory'
+          description: Dated comparison or reason it is unavailable.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: Invalid date or community ID.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: Authentication required.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: No community read access.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: Community missing or inaccessible.
   /api/v1/tariffs/imports/vse/apply/:
     post:
       operationId: tariffs_imports_vse_apply_create
@@ -1305,6 +1363,119 @@ paths:
           description: ''
 components:
   schemas:
+    AdvisoryPrices:
+      type: object
+      properties:
+        grid_names:
+          type: array
+          items:
+            type: string
+        local_names:
+          type: array
+          items:
+            type: string
+        fixed_share:
+          type: boolean
+        local_reviewable:
+          type: boolean
+          description: A dated local outlier check is possible.
+        cap_percent:
+          type:
+          - string
+          - 'null'
+          description: Grid cap in percent, e.g. 80.
+        grid_base_rp:
+          type:
+          - string
+          - 'null'
+        grid_rp:
+          type:
+          - string
+          - 'null'
+          description: Final direct grid base without percentage add-ons.
+        local_base_rp:
+          type:
+          - string
+          - 'null'
+        local_rp:
+          type:
+          - string
+          - 'null'
+          description: Minimum final local rate on the chosen day.
+        local_high_rp:
+          type:
+          - string
+          - 'null'
+          description: Maximum final local rate on the chosen day.
+      required:
+      - cap_percent
+      - fixed_share
+      - grid_base_rp
+      - grid_names
+      - grid_rp
+      - local_base_rp
+      - local_high_rp
+      - local_names
+      - local_reviewable
+      - local_rp
+    AdvisoryProfile:
+      type: object
+      properties:
+        code:
+          type: string
+        annual_kwh:
+          type: integer
+        total_net_rp:
+          type: string
+        meter_net_rp:
+          type: string
+        annual_net_chf:
+          type: string
+        variable_net_rp:
+          type: string
+        variable_rp:
+          type:
+          - string
+          - 'null'
+        total_rp:
+          type:
+          - string
+          - 'null'
+        example_rp:
+          type:
+          - string
+          - 'null'
+        local_percent:
+          type:
+          - string
+          - 'null'
+        grid_difference_rp:
+          type:
+          - string
+          - 'null'
+        review:
+          description: |-
+            First matching check in order, at 0.001 Rp/kWh display precision.
+
+            * `total` - Above the full profile
+            * `example` - Above 80% of the full profile
+            * `variable` - Above the variable price only
+          oneOf:
+          - $ref: '#/components/schemas/ReviewEnum'
+          - $ref: '#/components/schemas/NullEnum'
+      required:
+      - annual_kwh
+      - annual_net_chf
+      - code
+      - example_rp
+      - grid_difference_rp
+      - local_percent
+      - meter_net_rp
+      - review
+      - total_net_rp
+      - total_rp
+      - variable_net_rp
+      - variable_rp
     ApiError:
       type: object
       description: API error with a code and fallback message.
@@ -1649,6 +1820,69 @@ components:
       - reference_from
       - reference_to
       - status
+    ElcomAdvisory:
+      type: object
+      properties:
+        as_of:
+          type: string
+          format: date
+        operator_id:
+          type:
+          - integer
+          - 'null'
+        operator_name:
+          type: string
+        municipality_id:
+          type:
+          - integer
+          - 'null'
+        vat_mode:
+          $ref: '#/components/schemas/VatModeEnum'
+        vat_percent:
+          type:
+          - string
+          - 'null'
+          description: Dated VAT in percent, e.g. 8.1.
+        status:
+          $ref: '#/components/schemas/ElcomAdvisoryStatusEnum'
+        prices:
+          oneOf:
+          - $ref: '#/components/schemas/AdvisoryPrices'
+          - type: 'null'
+        profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdvisoryProfile'
+      required:
+      - as_of
+      - municipality_id
+      - operator_id
+      - operator_name
+      - prices
+      - profiles
+      - status
+      - vat_mode
+      - vat_percent
+    ElcomAdvisoryStatusEnum:
+      enum:
+      - unavailable
+      - vat
+      - missing
+      - nonpositive
+      - varying
+      - changing
+      - metering
+      - ready
+      type: string
+      description: |-
+        * `unavailable` - No unambiguous annual reference
+        * `vat` - No unique VAT rate for this day
+        * `missing` - Incomplete energy rates
+        * `nonpositive` - Zero or negative rate
+        * `varying` - Time bands or dynamic inputs
+        * `changing` - Partial or changing year
+        * `metering` - Metering included per kWh
+        * `ready` - Annual ratios available
     ElcomReference:
       type: object
       properties:
@@ -2292,6 +2526,16 @@ components:
         * `high` - High tariff (HT)
         * `low` - Low tariff (NT)
         * `band` - Time band
+    ReviewEnum:
+      enum:
+      - total
+      - example
+      - variable
+      type: string
+      description: |-
+        * `total` - Above the full profile
+        * `example` - Above 80% of the full profile
+        * `variable` - Above the variable price only
     SourceComponentEnum:
       enum:
       - base
@@ -2944,6 +3188,16 @@ components:
       - file
       - title
       - zev
+    VatModeEnum:
+      enum:
+      - not_registered
+      - registered
+      - inclusive
+      type: string
+      description: |-
+        * `not_registered` - Not VAT-registered (prices are final as entered)
+        * `registered` - VAT-registered (VAT added on top of net prices)
+        * `inclusive` - Not registered — upstream VAT folded into prices
     VseTariffCandidate:
       type: object
       properties:

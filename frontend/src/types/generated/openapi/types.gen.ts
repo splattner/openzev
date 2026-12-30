@@ -4,6 +4,56 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type AdvisoryPrices = {
+    grid_names: Array<string>;
+    local_names: Array<string>;
+    fixed_share: boolean;
+    /**
+     * A dated local outlier check is possible.
+     */
+    local_reviewable: boolean;
+    /**
+     * Grid cap in percent, e.g. 80.
+     */
+    cap_percent: string | null;
+    grid_base_rp: string | null;
+    /**
+     * Final direct grid base without percentage add-ons.
+     */
+    grid_rp: string | null;
+    local_base_rp: string | null;
+    /**
+     * Minimum final local rate on the chosen day.
+     */
+    local_rp: string | null;
+    /**
+     * Maximum final local rate on the chosen day.
+     */
+    local_high_rp: string | null;
+};
+
+export type AdvisoryProfile = {
+    code: string;
+    annual_kwh: number;
+    total_net_rp: string;
+    meter_net_rp: string;
+    annual_net_chf: string;
+    variable_net_rp: string;
+    variable_rp: string | null;
+    total_rp: string | null;
+    example_rp: string | null;
+    local_percent: string | null;
+    grid_difference_rp: string | null;
+    /**
+     * First matching check in order, at 0.001 Rp/kWh display precision.
+     *
+     * * `total` - Above the full profile
+     * * `example` - Above 80% of the full profile
+     * * `variable` - Above the variable price only
+     */
+    review: ReviewEnum | NullEnum;
+};
+
 /**
  * API error with a code and fallback message.
  */
@@ -139,6 +189,33 @@ export type DynamicPriceSummary = {
      */
     premium_chf_per_kwh: string | null;
 };
+
+export type ElcomAdvisory = {
+    as_of: string;
+    operator_id: number | null;
+    operator_name: string;
+    municipality_id: number | null;
+    vat_mode: VatModeEnum;
+    /**
+     * Dated VAT in percent, e.g. 8.1.
+     */
+    vat_percent: string | null;
+    status: ElcomAdvisoryStatusEnum;
+    prices: AdvisoryPrices | null;
+    profiles: Array<AdvisoryProfile>;
+};
+
+/**
+ * * `unavailable` - No unambiguous annual reference
+ * * `vat` - No unique VAT rate for this day
+ * * `missing` - Incomplete energy rates
+ * * `nonpositive` - Zero or negative rate
+ * * `varying` - Time bands or dynamic inputs
+ * * `changing` - Partial or changing year
+ * * `metering` - Metering included per kWh
+ * * `ready` - Annual ratios available
+ */
+export type ElcomAdvisoryStatusEnum = 'unavailable' | 'vat' | 'missing' | 'nonpositive' | 'varying' | 'changing' | 'metering' | 'ready';
 
 export type ElcomReference = {
     year: number;
@@ -445,6 +522,13 @@ export type PercentageBaseSummary = {
 export type PeriodTypeEnum = 'flat' | 'high' | 'low' | 'band';
 
 /**
+ * * `total` - Above the full profile
+ * * `example` - Above 80% of the full profile
+ * * `variable` - Above the variable price only
+ */
+export type ReviewEnum = 'total' | 'example' | 'variable';
+
+/**
  * * `base` - Base price (Grundpreis)
  * * `energy` - Energy price (Arbeitspreis)
  */
@@ -749,6 +833,13 @@ export type UploadDocumentRequest = {
     participant_ids?: Array<string>;
     notify?: boolean;
 };
+
+/**
+ * * `not_registered` - Not VAT-registered (prices are final as entered)
+ * * `registered` - VAT-registered (VAT added on top of net prices)
+ * * `inclusive` - Not registered — upstream VAT folded into prices
+ */
+export type VatModeEnum = 'not_registered' | 'registered' | 'inclusive';
 
 export type VseTariffCandidate = {
     key: string;
@@ -1179,6 +1270,49 @@ export type NotificationsUnreadCountRetrieveResponses = {
 };
 
 export type NotificationsUnreadCountRetrieveResponse = NotificationsUnreadCountRetrieveResponses[keyof NotificationsUnreadCountRetrieveResponses];
+
+export type TariffsElcomAdvisoryRetrieveData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Defaults to today in Europe/Zurich.
+         */
+        as_of?: string;
+        zev_id: string;
+    };
+    url: '/api/v1/tariffs/elcom-advisory/';
+};
+
+export type TariffsElcomAdvisoryRetrieveErrors = {
+    /**
+     * Invalid date or community ID.
+     */
+    400: TariffErrorResponse;
+    /**
+     * Authentication required.
+     */
+    401: TariffErrorResponse;
+    /**
+     * No community read access.
+     */
+    403: TariffErrorResponse;
+    /**
+     * Community missing or inaccessible.
+     */
+    404: TariffErrorResponse;
+};
+
+export type TariffsElcomAdvisoryRetrieveError = TariffsElcomAdvisoryRetrieveErrors[keyof TariffsElcomAdvisoryRetrieveErrors];
+
+export type TariffsElcomAdvisoryRetrieveResponses = {
+    /**
+     * Dated comparison or reason it is unavailable.
+     */
+    200: ElcomAdvisory;
+};
+
+export type TariffsElcomAdvisoryRetrieveResponse = TariffsElcomAdvisoryRetrieveResponses[keyof TariffsElcomAdvisoryRetrieveResponses];
 
 export type TariffsImportsVseApplyCreateData = {
     body: VseTariffImportApplyRequestRequest;

@@ -55,7 +55,9 @@ place, and the list never disappears behind it.
 ### Out of scope
 
 - Billing and tariff calculation, versioning semantics, API shapes and permissions.
-- The tariff overview PDF and its scope choice at download (unchanged).
+- The tariff overview PDF and its scope choice at download. The separate
+  [ElCom advisory](2026-12-elcom-advisory.md) sits below page actions and
+  can also appear before download without changing the selected scope.
 - Other drawers, wizards and dialogs (later phases of the rollout).
 - Billing's layout. The tooltip rule in §4 should guide it when it is next revisited.
 

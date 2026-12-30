@@ -437,6 +437,10 @@ Reuses `_pdf_response(..., disposition="attachment")`.
 **File:** `frontend/src/pages/TariffsPage.tsx`
 
 - `useMutation` over `downloadTariffOverview`, `onSuccess` → `downloadBlob`.
+- The valid-date dialog shows the [ElCom comparison](2026-12-elcom-advisory.md)
+  for its selected date at configured sites. The page comparison date is
+  independent. No profile enters the PDF request. Choosing **All versions**
+  downloads directly without a comparison or date parameter.
 - The mutation takes the scope chosen at the download. It is not taken from
   the list: it is grouped Current · Upcoming · History rather than filtered, and
   "all" is what also adds every superseded version to the PDF.
@@ -636,7 +640,7 @@ writer and none to a viewer; the download is a full-size scope menu
 
 ### Acceptance criteria
 
-- [x] An owner downloads a tariff overview from the Tariffs page in one click
+- [x] An owner downloads a tariff overview from the Tariffs page after choosing the scope and, where shown, confirming the download
 - [x] The PDF lists every tariff in force today, grouped by category in the
       invoice's order, with one row per price band
 - [x] Band labels are byte-identical to the participation contract's for the
