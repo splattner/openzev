@@ -178,6 +178,43 @@ splits and benchmark the longest range. Review the windows, fraction, weekly
 threshold and minimum worthwhile saving with participants. Keep identifiers
 and traces private. This check is still pending.
 
+### Public measurement experiment (2026-12-29)
+
+This example uses Huber et al.’s
+[iHomeLab RAPT v1](https://doi.org/10.5281/zenodo.3581895)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+The [paper](https://doi.org/10.3390/data5010017) documents Swiss local
+timestamps and preprocessing. No household files are included here.
+
+Group the A, D and E total load series and only the E solar production series
+as a hypothetical shared plant. Use the first 28 days of each month from
+April 2017 to September 2018 with all four preprocessed series complete
+and nonnegative. Treat five-minute timestamps as interval ends. For each
+quarter sum the watts at +5, +10 and +15 minutes and divide by 12,000. Round kWh to
+six decimals. The ten complete windows were May, July, October and December
+2017 and January, February, April, July, August and September 2018. None
+crossed a clock change. Upstream preprocessing can include interpolated data.
+
+Use the §1 example prices, no other charges and the normal `compare_windows`
+calculation. Move one household at a time, then treat the summed loads as
+one customer to model all three moving together. The latter removes
+intra-pool distribution and rounds the combined cost once.
+
+| Assumed share | Personal runs passing the weekly rule | Personal saving per 28 days | Combined runs passing |
+|---|---|---|---|
+| 10% | 30 of 30 | CHF 0.12–2.17, 19 below CHF 1 | 7 of 10 |
+| 25% | 30 of 30 | CHF 0.26–5.02, 7 below CHF 1 | 7 of 10 |
+
+All winning shifts moved demand from 18:00–22:00 to 11:00–15:00. At both
+shares the combined December and January cases saved nothing. February returned
+`unstable`. At 25% in January 2018 the individual savings added to CHF 3.41.
+The combined replay found no saving. An individual can receive a larger
+share of existing solar energy without increasing total local use.
+
+Each personal estimate holds everyone else's load fixed. Never sum these
+estimates or promise lower connection demand. The experiment cannot establish
+a feasible movable share, invoice agreement or completeness for a real ZEV.
+
 ## 9. Test plan
 
 `metering/test_load_shifting.py` has 22 `LoadShiftingTests` and 2
