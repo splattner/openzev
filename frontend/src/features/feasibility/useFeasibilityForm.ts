@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '../../lib/zod'
 import type { FeasibilityInput, FeasibilityPrefill } from '../../types/api'
 
 export type InternalEnergyPriceMode = 'absolute' | 'percentage_of_retail'

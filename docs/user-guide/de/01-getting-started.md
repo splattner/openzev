@@ -113,6 +113,7 @@ Füllen Sie jeden Wert aus. Die Beispiele unten gehen davon aus, dass die Instan
 | `TRUSTED_PROXY_CIDRS` | Siehe [Proxy-Adressen](#proxy-adressen-reservieren) | Für Compose erforderlich. Nur die tatsächlichen Proxy-Adressen und Loopback eintragen. |
 | `CORS_ALLOWED_ORIGINS` | *(leer)* | Leer lassen: nginx liefert Oberfläche und API von derselben Origin aus |
 | `FRONTEND_URL` | `https://zev.example.ch` | JWT-Aussteller, Links in E-Mails und Weiterleitungen |
+| `SECURE_HSTS_SECONDS` | `0` | Vor dem ersten Start setzen und HSTS am Proxy bis Schritt 4 deaktiviert lassen. |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | Ihr SMTP-Konto | Erforderlich für Einladungen, Passwort-Zurücksetzungen und Rechnungs-E-Mails — siehe [E-Mail-Konfiguration](10-email-configuration.md) |
 | `JOB_FAILURE_ALERT_EMAIL` | *(leer)* | Optionale [Warnmeldungen bei kritischen Jobs](10-email-configuration.md#betreiber-warnmeldungen) an ein Betreiber-Postfach |
 | `SDAT_TRANSPORTS` | `{}` | Optionaler automatischer Abruf für den [SDAT-Eingang](05-metering-import.md#sdat-eingang). Siehe [Einstellungen für Betreiber](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract) |
@@ -387,15 +388,25 @@ Header kann eine HTTPS-Weiterleitungsschleife verursachen.
 Öffnen Sie die App über die öffentliche `https://`-URL. Nur für einen explizit isolierten
 lokalen Smoke-Test sollte `SECURE_SSL_REDIRECT=False` gesetzt werden.
 
-Setzen Sie zunächst `SECURE_HSTS_SECONDS=0`. Nachdem Sie die öffentliche HTTPS-Origin verifiziert
-haben, setzen Sie den Wert auf `31536000`: Browser erzwingen dann nach Erhalt des Headers über eine
-gültige HTTPS-Verbindung ein Jahr lang HTTPS.
+**HSTS am HTTPS-Proxy.** Belassen Sie `SECURE_HSTS_SECONDS=0` in Django.
+Erstellen Sie nach Änderungen an `.env` die Container mit `docker compose up -d` neu.
+Prüfen Sie Weiterleitungen, Zertifikatserneuerung und Anmeldung. Entfernen
+Sie dann die Kommentarzeichen der HSTS-Zeilen für Ihren Proxy unten.
+Prüfen Sie, ob HTTPS-Seiten, statische Dateien, API-Antworten und Fehlerseiten
+genau einen Header `Strict-Transport-Security` mit `max-age=300` enthalten.
+Erhöhen Sie den Wert erst danach auf `31536000` (ein Jahr).
+
+Verzichten Sie auf Preloading. Aktivieren Sie `includeSubDomains` nur, wenn
+alle heutigen und künftigen Subdomains HTTPS unterstützen. Um HSTS zurückzunehmen,
+senden Sie `max-age=0` über HTTPS. Entfernen Sie nur den Header, bleibt die Regel
+im Browser bis zum Ablauf gültig. Die Regel einer übergeordneten Domain kann weiter gelten.
 
 **Caddy** beschafft und erneuert das Zertifikat selbständig. Ist Caddy auf demselben Host
 installiert, genügt dieses gesamte `Caddyfile`:
 
 ```caddyfile
 zev.example.ch {
+    # header Strict-Transport-Security "max-age=300"
     reverse_proxy 127.0.0.1:8080
 }
 ```
@@ -423,6 +434,8 @@ services:
       - traefik.http.routers.openzev.rule=Host(`zev.example.ch`)
       - traefik.http.routers.openzev.entrypoints=websecure
       - traefik.http.routers.openzev.tls.certresolver=letsencrypt
+      # - traefik.http.middlewares.openzev-hsts.headers.stsseconds=300
+      # - traefik.http.routers.openzev.middlewares=openzev-hsts
       - traefik.http.services.openzev.loadbalancer.server.port=8080
 
 networks:
@@ -605,9 +618,18 @@ Zwei-Faktor-Schritt, starten Sie die Anmeldung neu; die alte Challenge wird nich
 **Erstes Upgrade auf die gehärteten Images:** Der HTTP-Port des Containers ändert sich von 80 auf
 8080, die Host-Veröffentlichung wird auf Loopback beschränkt, und Prozesse laufen unter UID/GID 10001.
 Ersetzen Sie die Release-Compose-Datei und aktualisieren Sie eigene Proxy-Ports; der direkte
-LAN-Zugriff auf `http://server:8080` wird durch den HTTPS-Proxy oben ersetzt. HTTP leitet nun
-standardmässig weiter, und HSTS ist standardmässig auf ein Jahr eingestellt. Prüfen Sie HTTPS mit
-`SECURE_HSTS_SECONDS=0`, bevor Sie HSTS aktivieren.
+LAN-Zugriff auf `http://server:8080` wird durch den HTTPS-Proxy oben ersetzt. HTTP leitet standardmässig weiter. Prüfen Sie vor der Freigabe die HSTS-Einstellungen
+in [Schritt 4](#4-https-vorschalten). Ältere Vorlagen aktivieren HSTS für ein Jahr.
+
+**Umstellung auf Cookies mit Präfix.** Nehmen Sie alte Instanzen aus dem Betrieb
+und aktualisieren Sie Frontend und Backend gemeinsam. Laden Sie offene Tabs neu,
+melden Sie sich erneut an und starten Sie laufende OAuth-Anmeldungen neu.
+Nach einer Rückkehr zur alten Version können noch gültige alte Cookies wieder
+funktionieren. Löschen Sie die Websitedaten und widerrufen Sie frühere Sitzungen,
+wenn diese abgemeldet bleiben müssen.
+
+Verwenden Sie für openZEV einen eigenen Hostnamen. Browser senden Anmelde-Cookies
+an alle Pfade dieses Hosts. Schliessen Sie Cookies aus den Protokollen aus.
 
 Sichern Sie Datenbank und Medien und stoppen Sie dann alle schreibenden Anwendungsprozesse, bevor
 Sie die Besitzrechte bestehender Medien migrieren. Für den heruntergeladenen Release-Stack:

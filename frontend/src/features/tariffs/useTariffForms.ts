@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '../../lib/zod'
 import { todayBusinessIso } from '../../lib/dates'
 import type { InitialTariffPeriodInput, Tariff, TariffBillingMode, TariffInput, TariffPeriod, TariffPeriodInput, TariffPeriodType } from '../../types/api'
 

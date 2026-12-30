@@ -189,9 +189,9 @@ OAuth**.
   fornitore.
 - **URL di reindirizzamento** — indirizzo di callback registrato presso il fornitore, ad esempio
   `https://app.example.com/api/v1/auth/oauth/callback/github/`. Il percorso deve essere
-  `/api/v1/auth/oauth/callback/<slug>/`. Il cookie che associa la richiesta al browser è limitato
-  a `/api/v1/auth/oauth/callback/`. Se un proxy inverso riscrive questo prefisso, il browser non
-  invia il cookie e l’accesso fallisce con `invalid_state`.
+  `/api/v1/auth/oauth/callback/<slug>/` sull’host API da cui è iniziato l’accesso.
+  In produzione il cookie vale per l’intero host. Se manca al momento del callback,
+  l’accesso fallisce con `invalid_state`.
 - **Scope** — ambiti OIDC separati da spazi (valore predefinito `openid email profile`).
 - **Abilitato** — attiva o disattiva il fornitore.
 

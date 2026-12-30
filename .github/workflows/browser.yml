@@ -41,7 +41,7 @@ jobs:
                   npx playwright install --with-deps --no-shell chromium
 
             - name: Build frontend
-              run: npm run build
+              run: VITE_API_BASE_URL=/api/v1 npm run build
 
             - name: Run browser regression tests
               run: npm run test:browser:ci

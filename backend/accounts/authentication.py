@@ -6,10 +6,9 @@ from rest_framework.permissions import SAFE_METHODS
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from .api_keys import split_key, touch_last_used, verify_secret
+from .cookies import ACCESS_COOKIE, read_cookie
 from .jwt_utils import IMPERSONATOR_CLAIM, impersonator_of
 from .session_revocation import is_session_current, lock_current_session
-
-ACCESS_COOKIE = "openzev_access"
 
 
 def enforce_csrf(request) -> None:
@@ -43,7 +42,7 @@ class CookieJWTAuthentication(JWTAuthentication):
             result = super().authenticate(request)
         else:
             # Fall back to the httpOnly cookie set by the login endpoint
-            raw_token = request.COOKIES.get(ACCESS_COOKIE)
+            raw_token = read_cookie(request, ACCESS_COOKIE)
             if raw_token is None:
                 return None
 

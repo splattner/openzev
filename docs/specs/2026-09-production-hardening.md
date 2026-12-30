@@ -30,7 +30,7 @@ known development defaults unless `debug: true`.
 | `SECURE_HSTS_SECONDS` | Env integer, default `0` in debug, otherwise `31536000`. |
 | `SECURE_HSTS_INCLUDE_SUBDOMAINS` | Env boolean, default `false`. |
 | `SECURE_HSTS_PRELOAD` | `false`. |
-| `SESSION_COOKIE_SECURE` / `SESSION_COOKIE_SAMESITE` | `not DEBUG` / `Lax`; CSRF settings unchanged. |
+| `SESSION_COOKIE_SECURE` / `CSRF_COOKIE_SECURE` | Both `not DEBUG`. Both use `SameSite=Lax`. Production names are `__Host-sessionid` and `__Host-csrftoken`. The session is HttpOnly, the CSRF secret is readable by Axios. |
 | `DATABASE_URL` | Required with `DEBUG=False` and must use PostgreSQL. See [ADR 0048](../adr/0048-require-postgresql-at-production-startup.md) for the engine and test settings. |
 
 ### Signing keys
@@ -143,6 +143,45 @@ WOFF2 files matching Vite's eight-character fingerprint convention under
 `/assets/` are public and immutable for one year. Missing assets return 404.
 Only static JS and CSS negotiate gzip, keeping authenticated responses out
 of compression. Ordinary SPA entry HTML revalidates with `no-cache`.
+
+### Browser policy
+
+The standalone, Compose and fullstack servers include the same header
+directives at server level and again wherever a location sets its own
+`add_header` (see [ADR 0070](../adr/0070-browser-policy.md)). The JSON 413
+handler also includes them explicitly. Use `always` for local files and
+errors, including missing assets, missing token entry HTML and failed proxy
+connections. Nginx supplies `X-Content-Type-Options: nosniff` and
+`Referrer-Policy: no-referrer` for local responses and fills in either field
+if missing upstream. Preserve Django's own CSP when present. Django's CSP
+middleware disallows framing, base URLs and objects on all responses,
+including redirects and opt-in API documentation pages. Both nginx proxies
+reserve 8 KiB for response headers on the general API route to fit the
+four JWT cookies and CSRF cookie returned during impersonation.
+
+The Vite plugin in `frontend/scripts/browser-policy.ts` emits nginx maps and
+the preview policy from the build's `VITE_API_BASE_URL`. Changing the
+environment at preview time cannot change the policy. The CSP denies resources
+by default, ancestors, base URLs, objects and workers. Scripts, fonts and
+forms are restricted to the same origin. Zod runs with `jitless: true`
+to avoid generating functions at runtime. Inline styles support Mantine,
+Leaflet and charts. Only blob frames are allowed for authenticated PDF
+previews. Images may use the same origin, data URLs and HTTPS, so changing
+the validated tile provider needs no rebuild. Leaflet explicitly sends the
+origin for tile attribution. WebAuthn uses the top-level app origin, and
+OAuth uses a top-level navigation and a callback API exchange.
+
+Connections allow the same origin. A separate absolute API build argument
+adds only its canonical HTTPS origin (HTTP also allowed for localhost and
+127.0.0.1). Use a DNS name or IPv4 address. Empty values, IPv6 literals,
+wildcards and embedded credentials fail the build. The default is `/api/v1`. Cookie
+sessions still need a shared host and the usual CORS and CSRF checks.
+Never derive CSP sources from incoming host or forwarding headers.
+
+Use a browser supporting HTTPS, CSP, cookie prefixes and HSTS. The
+[production template](../../backend/.env.production.example) and Helm example
+leave HSTS to the TLS proxy. See the [rollout guide](../user-guide/01-getting-started.md#4-put-https-in-front-of-it)
+and [cookie contract](2026-03-community-and-access.md#5-authentication-and-account-lifecycle).
 
 ### API documentation pages
 
@@ -301,8 +340,8 @@ now requires a trusted address list. Restore the previous deployment as a unit
 for rollback. No schema change or historical backfill is involved. Existing
 per-IP cache keys expire with their windows. The [Docker upgrade guide](../user-guide/01-getting-started.md#6-back-up-and-update)
 covers container ports, loopback publication, ownership migration to
-`10001:10001`, and the one-year HSTS default. Verify HTTPS with HSTS disabled
-before enabling the persistent browser policy. PVC guidance is in the
+`10001:10001`, coordinated cookie migration and the previous template's one-year
+HSTS setting. PVC guidance is in the
 [chart README](../../charts/openzev/README.md#media-pvc).
 
 Regression coverage:
@@ -316,7 +355,8 @@ Regression coverage:
   MySQL, MariaDB, PostGIS and malformed-port URLs with the PostgreSQL setup hint.
   Both `postgres://` and `postgresql://` work. Debug defaults to SQLite and
   `config.settings_test` accepts it with debug off. Separate tests cover proxy trust.
-- `config/test_transport_behavior.py`: redirects, HSTS, spoofed headers, and
+- `config/test_transport_behavior.py`: redirects, HSTS and its omission in the
+  production template, cookie middleware order and replacement, spoofed headers, and
   real Gunicorn parsing into Django middleware, including legacy conflicts.
 - `config/test_http.py` covers cache header precedence, streamed responses,
   static assets, HTTPS redirects and unresolved routes. Endpoint tests cover
@@ -355,7 +395,13 @@ Regression coverage:
   original bytes, entry and asset cache headers, and 404s for missing assets
   with and without a fingerprint. API responses, token pages and errors,
   including over-limit uploads, must carry one `Cache-Control: private, no-store`
-  header. Proxy checks cover distinct clients sharing nginx, ignored prefixes,
+  header. Browser headers are checked on SPA routes, JS and CSS, token pages,
+  API success and method errors, rejected uploads (413) and proxy failures (502).
+  Both nginx proxies serve an impersonation response with over 4 KiB of cookies.
+  The image job runs `browser-policy.spec.ts`
+  against the frontend image with intercepted test origins, Chromium's PDF
+  viewer, a virtual passkey, mock tiles and a mock identity provider.
+  Proxy checks cover distinct clients sharing nginx, ignored prefixes,
   malformed forwarding, connection refusal and
   a truncated body after a 200 header. Both Python images start worker and beat as UID/GID
   10001. A smoke-only task retries once and queues OAuth-token cleanup.
@@ -370,5 +416,5 @@ readers mount only the metrics volume read-only and receive no application
 credentials. A chart-managed policy also requires explicit backend HTTP
 peers when workload metrics are enabled. General policies still
 depend on the deployment's ingress, database/Valkey, SMTP and egress
-requirements. CSP, read-only root filesystems and object-store smoke tests
+requirements. Read-only root filesystems and object-store smoke tests
 are outside this change.

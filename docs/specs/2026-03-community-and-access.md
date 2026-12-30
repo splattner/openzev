@@ -520,7 +520,7 @@ Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, partici
 | `src` | `"participant_link"` when `participant_link=True`; retains participant origin through credential login and session renewal, independently of recovery authority |
 | `password_recovery_until` | set only with `password_recovery=True`: absolute Unix deadline, 15 minutes after completed participant-link login; preserved without extension by refresh, absent after recovery |
 
-**Session version check:** `CookieJWTAuthentication.get_user` refuses an access token whose `sv` (a missing claim reads as `0`) differs from `user.session_version` (`401`, code `session_revoked`) — see §5.6b. That check, and token validation generally, applies to an `Authorization: Bearer` header as before; an invalid, expired or signed-out **`openzev_access` cookie** is instead treated as no credentials (the browser sends it unprompted), so public `AllowAny` endpoints — the login page's `registration-enabled/` and `oauth/providers/` — keep answering `200`, while protected views answer `401` and drive the client's refresh.
+**Session version check:** `CookieJWTAuthentication.get_user` refuses an access token whose `sv` (a missing claim reads as `0`) differs from `user.session_version` (`401`, code `session_revoked`) — see §5.6b. That check, and token validation generally, applies to an `Authorization: Bearer` header as before; an invalid, expired or signed-out **access cookie** is instead treated as no credentials (the browser sends it unprompted), so public `AllowAny` endpoints — the login page's `registration-enabled/` and `oauth/providers/` — keep answering `200`, while protected views answer `401` and drive the client's refresh.
 **MFA policy enforcement:** `CookieJWTAuthentication.authenticate` also refuses (`403`) an unsafe request from an account whose role requires two-factor authentication and is past its grace period with no factor enrolled, with a short exemption list for self-service security actions and every admin action on another account excluded — see `2026-09-two-factor-authentication.md` §7.3a. Not reached by `ApiKeyAuthentication` at all.
 
 ### 5.1b API key authentication
@@ -563,13 +563,40 @@ leave `last_login` as it was.
 Surfaced only on `AdminUserSerializer` (§6.1); `/auth/me/`, impersonation
 responses, and the detail view do not carry it.
 
-**Token refresh:** `POST /api/v1/auth/token/refresh/` reads `openzev_refresh` cookie; CSRF via `CookieJWTAuthentication` (`SessionAuthentication.enforce_csrf` on unsafe methods) + `CsrfViewMiddleware` kept for admin/Django views. Before rotating, `CookieTokenRefreshView` also requires the refresh token's `sv` to match the account's and the account to be active; otherwise `401` and the auth cookies are cleared.
+`POST /api/v1/auth/token/refresh/` reads the refresh cookie and checks
+CSRF even when the access token expired. Before rotating, `CookieTokenRefreshView`
+requires a valid refresh token, a matching `sv` and an active account.
+Invalid tokens return 401 and clear the main pair. A missing token returns 401.
 
-**Cookie transport:** httpOnly cookies `openzev_access` / `openzev_refresh` + `csrftoken` via `django.middleware.csrf.get_token` (`CsrfViewMiddleware` sets cookie). `CSRF_TRUSTED_ORIGINS` defaults to `CORS_ALLOWED_ORIGINS` in development. A `DEBUG=False` deployment must instead provide at least one public HTTPS trusted origin; `accounts.E005` rejects an empty or insecure list so HTTPS cookie sessions do not depend on an unverified deployment assumption.
+**Cookie transport** uses these root cookie names. All omit Domain, use
+`Path=/` and `SameSite=Lax`, and set Secure outside debug. Only the CSRF
+cookie is JavaScript-readable. `get_token` asks `CsrfViewMiddleware` to issue it.
+
+| Purpose | Production | Debug |
+|---|---|---|
+| Access and refresh | `__Host-openzev_access`, `__Host-openzev_refresh` | `openzev_access`, `openzev_refresh` |
+| Parked admin pair | `__Host-openzev_admin_access`, `__Host-openzev_admin_refresh` | `openzev_admin_access`, `openzev_admin_refresh` |
+| Django session and CSRF | `__Host-sessionid`, `__Host-csrftoken` | `sessionid`, `csrftoken` |
+
+Production never authenticates legacy names. `accounts.cookies.read_cookie`
+uses the same prefix selection as issuance and deletion. The
+`browser_cookie_middleware` wraps Django's session and CSRF middleware.
+It rejects duplicate prefixed names and names that only match after
+non-HTTP whitespace normalization. Space and tab may separate cookie pairs.
+When a replacement is written or cleared, expire the corresponding old
+host-only cookie if present. A main-pair change retires both old JWT pairs.
+So does a refresh with no current refresh token. In that case, never
+expire new names from a late response.
+The [OAuth binding](2026-10-account-creation-and-sign-in.md#57-oauth) has
+its own path in debug only. `CSRF_TRUSTED_ORIGINS` defaults to `CORS_ALLOWED_ORIGINS` in
+development. Production requires a public HTTPS trusted origin (`accounts.E005`).
 
 **Production configuration checks:** `accounts.checks.production_hosts_configured` rejects empty, wildcard, or loopback-only `ALLOWED_HOSTS` (`accounts.E003`) and requires `FRONTEND_URL` to be a public HTTPS origin (`accounts.E004`). `production_configuration_configured` rejects the console email backend and incomplete SMTP settings (`accounts.E006`/`E007`), and rejects empty or development WebAuthn relying-party settings (`accounts.E008`/`E009`). These checks are skipped when `DEBUG=True`, which is the development `.env.example` mode.
 
-**Frontend:** `frontend/src/lib/api/client.ts` `api = axios.create({withCredentials:true, xsrfCookieName:'csrftoken', xsrfHeaderName:'X-CSRFToken'})` scoped to instance (no `axios.defaults`).
+The Axios instance uses `withCredentials` and `X-CSRFToken`. Its request
+interceptor selects `__Host-csrftoken` whenever present, otherwise `csrftoken`
+for development and older servers. It opts into cross-port CSRF only for the
+configured API origin on the same scheme and hostname.
 
 **Audit.** Completed sessions follow the
 [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
@@ -1007,7 +1034,7 @@ participant row). Impersonating an admin or an inactive account returns 400
 metadata `is_admin` / `is_active`).
 
 **Flow:**
-1. Issue the target refresh and access pair with `impersonated_by = request.user.id` and `impersonator_sv = request.user.session_version`. Set as httpOnly cookies `openzev_access` / `openzev_refresh` (+ `csrftoken` via `get_token`); park caller tokens in `ADMIN_ACCESS_COOKIE` / `ADMIN_REFRESH_COOKIE`.
+1. Issue the target's JWT pair with `impersonated_by = request.user.id` and `impersonator_sv = request.user.session_version`, request the CSRF cookie via `get_token`, and park the caller's tokens in the admin pair using the cookie names in §5.
 2. Return `{ impersonated_user, impersonator }` (tokens are cookies, not body).
 
 **Frontend flow (`AuthContext.startImpersonation`):**
@@ -2245,10 +2272,10 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 
 | Method | URL | Permission | Description |
 |---|---|---|---|
-| POST | `/token/` | AllowAny | JWT login (sets httpOnly cookies `openzev_access` / `openzev_refresh` + `csrftoken` via `get_token`; header `Authorization: Api-Key` is case-insensitive) |
+| POST | `/token/` | AllowAny | JWT login issues the HttpOnly access and refresh cookies and the CSRF cookie (§5) |
 | POST | `/token/mfa/` | AllowAny | Complete a two-factor login: `{mfa_token, code}` (TOTP or recovery code) → sets the same cookies as `/token/`; `503 totp_unavailable` when the TOTP secret cannot be read |
 | POST | `/passkeys/authenticate/begin/`, `/passkeys/authenticate/complete/` | AllowAny | Passwordless passkey sign-in (user verification required); sets the same cookies as `/token/` |
-| POST | `/token/refresh/` | AllowAny | JWT refresh (reads `openzev_refresh` cookie; CSRF via `CookieJWTAuthentication` + `CsrfViewMiddleware`) |
+| POST | `/token/refresh/` | AllowAny | Reads the refresh cookie and enforces CSRF (§5) |
 | POST | `/register/` | AllowAny | Self-register an account that may set up a ZEV (`may_create_zev`) |
 | POST | `/verify-email/` | AllowAny | Consume verification token, activate user |
 | GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. During setup only a limited profile read is available (§5.6) |
@@ -2601,6 +2628,7 @@ functions and count each parametrized case separately.
 |---|---|---|---|
 | `test_jwt_signing.py` | 1 | 2 | Login signatures and refresh rotation, issuer and audience, cookie and Bearer validation, rejection of old sessions |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
+| `test_browser_cookies.py` | 1 | 5 | Production cookie names, malformed and duplicate name rejection, refusal and retirement of legacy cookies, CSRF, impersonation, refresh and logout |
 | `test_independent_password_recovery.py` | 1 | 18 | Operator/admin recovery and password disabling, provenance, stale writes, source containment and OAuth exchange-code retirement |
 | `test_security_notifications.py` | 5 | 29 | Administrator IPs omitted from tasks and notices. Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
@@ -2619,7 +2647,7 @@ functions and count each parametrized case separately.
 | `test_throttling.py` | 4 | 17 | Auth and upload limits, MCP fan-out, zero-hop wiring and login bucket isolation for direct clients, one and two proxies, IPv6 aliases, mapped IPv4, spoofed prefixes and malformed forwarding |
 | `test_login_limits.py` | 1 and 1 module-level function | 39 cases | Password delay progression and window boundaries, alias changes, Unicode case rules, audit identifiers, account isolation, successful checks, recovery, MFA, network identity, bounded name slots, collisions, account changes between reads, outages, configuration errors, confirmed conflicts, a lost EXEC reply and late cleanup. Concurrent POSTs exercise network, name and mixed-alias admission with LocMemCache and Valkey on PostgreSQL. |
 
-**`config/test_settings_guards.py`** (4 classes and 8 test functions, 67 cases):
+**`config/test_settings_guards.py`** (4 classes and 9 test functions, 69 cases):
 
 | Class or function | Cases | Description |
 |---|---:|---|
@@ -2631,13 +2659,15 @@ functions and count each parametrized case separately.
 | `test_key_reuse_blocks_startup_without_disclosing_values` | 12 | Compare both signing keys to three database password sources and three encryption key lists without printing secrets |
 | `test_only_the_effective_database_password_is_compared` | 2 | Respect Django and libpq password precedence |
 | `test_ambiguous_database_password_fails_without_disclosing_values` | 1 | Reject repeated password query parameters without exposing values |
+| `test_browser_cookie_defaults_at_startup` | 2 | Production and debug cookie names, Secure and HSTS defaults |
 | `ProductionHostsCheckTests` | 11 | Rejects unsafe hosts and frontend origins; accepts a complete production configuration; preserves distinct system-check IDs |
 | `ProductionConfigurationCheckTests` / `SeedDemoGuardTests` | 7 | Rejects empty/insecure CSRF origins, console or incomplete SMTP mail, and empty WebAuthn settings; refuses demo seeding in production |
 | `ProxySettingsTests` | 3 | Isolated settings imports check private HTTPS marker configuration, zero DRF hops and the required proxy allowlist |
 
-**`config/test_transport_behavior.py`** (`TransportBehaviorTests`, 7 tests)
+**`config/test_transport_behavior.py`** (`TransportBehaviorTests`, 10 tests)
 covers HTTP redirects, native TLS, trusted forwarded HTTPS with HSTS, incomplete
-and untrusted chains, ambiguous schemes and real Gunicorn parsing with legacy
+and untrusted chains, ambiguous schemes, the template’s HSTS opt-out,
+cookie middleware order, session and CSRF cookie replacement and real Gunicorn parsing with legacy
 scheme headers.
 
 **`zev/tests.py`** (33 test classes)

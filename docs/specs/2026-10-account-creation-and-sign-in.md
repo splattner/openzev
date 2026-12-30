@@ -80,6 +80,8 @@ Other ways access is *attached* to an existing account:
 Sessions are JWTs in httpOnly cookies (access 60 minutes, refresh 7 days, rotated) or a
 `Bearer` header. `CookieJWTAuthentication` enforces CSRF for cookie-borne unsafe requests.
 Access and refresh tokens require the [session signing key, issuer and audience](2026-03-community-and-access.md#51-jwt-authentication).
+Production uses `__Host-` names for both tokens, the parked admin pair and
+Django's session and CSRF cookies. Upgrade requires a fresh sign-in.
 
 Credentials an account can end up holding: password, passkeys (many), one TOTP device plus
 recovery codes, linked OAuth identities, API keys. `has_independent_login_credentials(user)`
@@ -216,8 +218,11 @@ restore and failure handling.
   includes `code_verifier`, alongside the code, client ID, client secret, grant type
   and same redirect URI. Reject a verifier in the token URL. See
   [ADR 0067](../adr/0067-oauth-s256-pkce.md).
-- **Cookie:** `openzev_oauth_binding` carries the raw secret: `HttpOnly`, `SameSite=Lax`,
-  `Secure` outside `DEBUG`, path `/api/v1/auth/oauth/callback/`, and a ten-minute expiry
+- **Cookie:** The binding cookie is `__Host-openzev_oauth_binding` on `/` in production and
+  `openzev_oauth_binding` in debug. Production initiation expires the old
+  name on the callback path and only the prefixed name is accepted. The
+  raw secret has `HttpOnly`, `SameSite=Lax`, `Secure` outside `DEBUG`,
+  path `/api/v1/auth/oauth/callback/` in debug, and a ten-minute expiry
   matching `OAuthState.TTL`. Callbacks never clear it: an in-flight response could otherwise
   erase a newer attempt's cookie. Starting another attempt replaces the binding for callbacks
   not yet validated; an already accepted callback can still finish.

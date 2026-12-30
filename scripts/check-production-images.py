@@ -10,6 +10,7 @@ from contextlib import ExitStack
 from datetime import datetime
 from hashlib import sha256
 from http.client import IncompleteRead
+from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -113,20 +114,77 @@ def check_private_response(name, path, expected, expected_json=None, **kwargs):
     return headers
 
 
+def check_browser_headers(headers):
+    assert headers.get_all("X-Content-Type-Options") == ["nosniff"]
+    assert headers.get_all("Referrer-Policy") == ["no-referrer"]
+    assert len(headers.get_all("Content-Security-Policy", [])) == 1
+    directives = headers["Content-Security-Policy"].split("; ")
+    assert sorted(directives) == sorted([
+        "default-src 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
+        "form-action 'self'", "script-src 'self'", "worker-src 'none'", "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'", "img-src 'self' data: https:", "frame-src blob:", "connect-src 'self'",
+    ]), directives
+    # Only the outer TLS terminator knows the transport of a static request.
+    assert "Strict-Transport-Security" not in headers
+
+
+def check_api_headers(headers):
+    assert headers.get_all("Strict-Transport-Security") == ["max-age=31536000"]
+    assert headers.get_all("X-Content-Type-Options") == ["nosniff"]
+    assert headers.get_all("Referrer-Policy") == ["same-origin"]
+    assert len(headers.get_all("Content-Security-Policy", [])) == 1
+    assert set(headers["Content-Security-Policy"].split("; ")) == {
+        "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'",
+    }
+
+
+def check_impersonation(proxy, backend, prefix):
+    # Exercise a response larger than nginx's default 4 KiB on Linux. Both
+    # pairs of JWTs carry the account holders' JSON-escaped display names.
+    password = uuid.uuid4().hex
+    target = docker("exec", backend, "python", "-c", """
+import django, sys
+django.setup()
+from accounts.models import User
+User.objects.create_user('smoke-admin', password=sys.argv[1], role='admin', first_name='Σ' * 70)
+print(User.objects.create_user('smoke-member', first_name='Λ' * 70).pk)
+""", password).splitlines()[-1]
+    login = check_private_response(proxy, "/api/v1/auth/token/", 200,
+                                   body=json.dumps({"username": "smoke-admin", "password": password}).encode())
+    cookies = SimpleCookie()
+    for header in login.get_all("Set-Cookie"):
+        cookies.load(header)
+    headers = check_private_response(proxy, f"/api/v1/auth/users/{int(target)}/impersonate/", 200, body=b"{}",
+                                     extra_headers={
+                                         "Cookie": "; ".join(f"{k}={v.value}" for k, v in cookies.items()),
+                                         "X-CSRFToken": cookies[prefix + "csrftoken"].value,
+                                         "Origin": "https://localhost",
+                                     })
+    check_api_headers(headers)
+    issued = headers.get_all("Set-Cookie")
+    assert sum(map(len, issued)) > 4096
+    for name in ("openzev_access", "openzev_refresh", "openzev_admin_access", "openzev_admin_refresh", "csrftoken"):
+        assert any(cookie.startswith(prefix + name + "=") for cookie in issued)
+
+
 def check_frontend_assets(name):
-    for path in ("/", "/login"):
+    for path in ("/", "/index.html", "/participants", "/login"):
         status, headers, html = request(name, path)
+        check_browser_headers(headers)
         assert status == 200 and headers.get("Cache-Control") == "no-cache", (name, path, status, dict(headers))
 
-    for extension in ("js", "css"):
+    for extension, types in (("js", {"text/javascript", "application/javascript"}), ("css", {"text/css"})):
         paths = re.findall(rf'(?:src|href)="(/assets/[^"]+\.{extension})"', html.decode())
         assert paths, (name, "no entry asset", extension)
         for path in paths:
             status, headers, plain = request(name, path)
+            check_browser_headers(headers)
+            assert headers.get_content_type() in types, (path, headers.get("Content-Type"))
             assert status == 200 and not headers.get("Content-Encoding"), (name, path, status, dict(headers))
             if len(plain) < 1024:
                 continue
             status, headers, compressed = request(name, path, accept_gzip=True)
+            check_browser_headers(headers)
             details = (name, path, status, dict(headers))
             assert status == 200 and headers.get("Content-Encoding") == "gzip", details
             assert "Accept-Encoding" in headers.get("Vary", ""), details
@@ -138,6 +196,7 @@ def check_frontend_assets(name):
 
     for path, expected in (("/favicon.svg", 200), ("/assets/missing.js", 404), ("/assets/missing-12345678.js", 404)):
         status, headers, _ = request(name, path)
+        check_browser_headers(headers)
         assert status == expected and "immutable" not in headers.get("Cache-Control", ""), (name, path, status, dict(headers))
 
 
@@ -411,9 +470,12 @@ def main():
                 docker("exec", name, "sh", "-c", "test ! -w /etc/nginx/conf.d/default.conf")
                 check_frontend_assets(name)
                 # Exercise the error_page redirect. nginx rejects the declared size before the upload starts.
-                check_private_response(name, "/api/v1/auth/token/", 413, body=b"",
-                                       extra_headers={"Expect": "100-continue", "Content-Length": str(10 * 1024**2 + 1)},
-                                       expected_json={"detail": "File too large."})
+                headers = check_private_response(
+                    name, "/api/v1/auth/token/", 413, body=b"",
+                    extra_headers={"Expect": "100-continue", "Content-Length": str(10 * 1024**2 + 1)},
+                    expected_json={"detail": "File too large."},
+                )
+                check_browser_headers(headers)
                 token_paths = [
                     f"/signin/{CANARY}", f"/SIGNIN/{CANARY}", f"/SiGnIn/{CANARY}",
                     f"/i/invoice?s={CANARY}", f"/I/invoice?s={CANARY}", f"/JoIn/participant?token={CANARY}",
@@ -423,19 +485,24 @@ def main():
                 ]
                 for path in token_paths:
                     headers = check_private_response(name, path, 200)
-                    assert headers["Referrer-Policy"] == "no-referrer"
+                    check_browser_headers(headers)
                 docker("exec", "--user", "root", name, "mv", "/usr/share/nginx/html/index.html", "/tmp/smoke-index.html")
                 try:
                     for path in token_paths:
                         headers = check_private_response(name, path, 404)
-                        assert headers["Referrer-Policy"] == "no-referrer"
+                        check_browser_headers(headers)
                 finally:
                     docker("exec", "--user", "root", name, "mv", "/tmp/smoke-index.html", "/usr/share/nginx/html/index.html")
             if component in ("backend", "fullstack", "compose"):
-                check_private_response(name, "/api/v1/auth/oauth/providers/", 200)
-                check_private_response(name, "/api/v1/auth/token/", 301, https=False)
+                check_api_headers(check_private_response(name, "/api/v1/auth/oauth/providers/", 200))
+                headers = check_private_response(name, "/api/v1/auth/token/", 301, https=False)
+                assert "Strict-Transport-Security" not in headers
                 headers = check_private_response(name, f"/api/v1/auth/token/?token={CANARY}", 405, referer=True)
-                assert headers["Strict-Transport-Security"] == "max-age=31536000"
+                check_api_headers(headers)
+                if component == "compose":
+                    check_impersonation(name, containers[0], "__Host-")
+                elif component == "fullstack":
+                    check_impersonation(name, name, "")
                 key = str(uuid.uuid4())
                 access_ids[key] = containers[0] if component == "compose" else name
                 check_private_response(name, f"/api/missing/{CANARY}/?secret={CANARY}", 404,
@@ -528,9 +595,9 @@ def main():
         wait_for(proxy, "/", 200)
         for name in (proxy, compose):
             wait_for(name, f"/api/v1/public/invoices/prefix/?s={CANARY}", 502)
-            check_private_response(name, f"/api/v1/auth/token/?s={CANARY}", 502, referer=True)
+            check_browser_headers(check_private_response(name, f"/api/v1/auth/token/?s={CANARY}", 502, referer=True))
         for path in IMPORT_PATHS:
-            check_private_response(proxy, path, 502)
+            check_browser_headers(check_private_response(proxy, path, 502))
         check_truncated_response(proxy)
         for name in containers:
             access = [row for row in ecs_records(name, access_ids) if row["event"].get("action") == "access"]

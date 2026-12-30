@@ -68,6 +68,8 @@ from .cookies import (
     ADMIN_REFRESH_COOKIE,
     REFRESH_COOKIE,
     clear_auth_cookies,
+    read_cookie,
+    retire_legacy_jwts,
     set_auth_cookies,
 )
 from .permissions import IsAdmin
@@ -224,9 +226,12 @@ class CookieTokenRefreshView(APIView):
     throttle_classes = [AuthRefreshThrottle]
 
     def post(self, request, *args, **kwargs):
-        refresh_token = request.COOKIES.get(REFRESH_COOKIE)
+        refresh_token = read_cookie(request, REFRESH_COOKIE)
         if not refresh_token:
-            return Response({"detail": "Refresh token not found."}, status=status.HTTP_401_UNAUTHORIZED)
+            response = Response({"detail": "Refresh token not found."}, status=status.HTTP_401_UNAUTHORIZED)
+            # Never clear a new session from a late, pre-login 401.
+            retire_legacy_jwts(request, response)
+            return response
 
         enforce_csrf(request)
 
@@ -286,8 +291,8 @@ def _user_for_logout(request):
     still clears cookies, it just revokes nothing.
     """
     for raw, token_cls in (
-        (request.COOKIES.get(REFRESH_COOKIE), RefreshToken),
-        (request.COOKIES.get(ACCESS_COOKIE), AccessToken),
+        (read_cookie(request, REFRESH_COOKIE), RefreshToken),
+        (read_cookie(request, ACCESS_COOKIE), AccessToken),
     ):
         if not raw:
             continue

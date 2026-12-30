@@ -116,6 +116,7 @@ sull’interfaccia di loopback (`127.0.0.1:8080`) per un proxy TLS sullo stesso 
 | `TRUSTED_PROXY_CIDRS` | Si veda [Riservare gli indirizzi dei proxy](#riservare-gli-indirizzi-dei-proxy) | Obbligatorio per Compose. Indichi solo gli indirizzi effettivi dei proxy e l’indirizzo di loopback. |
 | `CORS_ALLOWED_ORIGINS` | *(vuoto)* | Lasci vuoto il campo. nginx serve l’interfaccia utente e l’API dalla stessa origine |
 | `FRONTEND_URL` | `https://zev.example.ch` | Identifica l’emittente dei JWT e serve per i link nelle e-mail e i reindirizzamenti |
+| `SECURE_HSTS_SECONDS` | `0` | Imposti questo valore prima del primo avvio e lasci HSTS disattivato sul proxy fino al passaggio 4. |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | il suo account SMTP | Necessari per inviti, reimpostazione delle password ed e-mail di fatturazione — si veda [Configurazione della posta elettronica](10-email-configuration.md) |
 | `JOB_FAILURE_ALERT_EMAIL` | *(vuoto)* | Casella di posta facoltativa del gestore per gli [avvisi sui processi critici](10-email-configuration.md#avvisi-per-il-gestore-dellistanza) |
 | `SDAT_TRANSPORTS` | *(vuoto)* | Ritiro automatico facoltativo delle consegne per la [ricezione SDAT](05-metering-import.md#ricezione-sdat). Si vedano le [impostazioni per il gestore dell’istanza](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract). |
@@ -397,15 +398,25 @@ possono causare reindirizzamenti ciclici.
 Apra l’app all’indirizzo pubblico `https://`. Usi `SECURE_SSL_REDIRECT=False` solo
 per una prova locale in un ambiente isolato.
 
-Inizialmente imposti `SECURE_HSTS_SECONDS=0`. Dopo aver verificato l’origine HTTPS pubblica, porti
-il valore a `31536000`. Una volta ricevuta l’intestazione tramite una connessione HTTPS valida, i
-browser richiederanno HTTPS per un anno.
+**HSTS sul proxy HTTPS.** Lasci `SECURE_HSTS_SECONDS=0` in Django.
+Se modifica `.env`, ricrei i container con `docker compose up -d`. Verifichi i
+reindirizzamenti, il rinnovo del certificato e l’accesso, poi tolga i simboli
+di commento dalle righe HSTS del suo proxy negli esempi seguenti. Verifichi che
+le pagine HTTPS, i file statici, le risposte API e le pagine di errore contengano
+una sola intestazione `Strict-Transport-Security` con `max-age=300`. Solo allora
+aumenti il valore a `31536000` (un anno).
+
+Lasci disattivato il precaricamento. Attivi `includeSubDomains` solo se tutti i
+sottodomini attuali e futuri supportano HTTPS. Per revocare HSTS invii `max-age=0`
+tramite HTTPS. Se rimuove solo l’intestazione, il browser conserva la regola fino
+alla scadenza. Può restare in vigore la regola di un dominio superiore.
 
 **Caddy** ottiene e rinnova il certificato da solo. Con Caddy installato sullo stesso host, questo è
 l’intero `Caddyfile`:
 
 ```caddyfile
 zev.example.ch {
+    # header Strict-Transport-Security "max-age=300"
     reverse_proxy 127.0.0.1:8080
 }
 ```
@@ -434,6 +445,8 @@ services:
       - traefik.http.routers.openzev.rule=Host(`zev.example.ch`)
       - traefik.http.routers.openzev.entrypoints=websecure
       - traefik.http.routers.openzev.tls.certresolver=letsencrypt
+      # - traefik.http.middlewares.openzev-hsts.headers.stsseconds=300
+      # - traefik.http.routers.openzev.middlewares=openzev-hsts
       - traefik.http.services.openzev.loadbalancer.server.port=8080
 
 networks:
@@ -619,9 +632,18 @@ richiesta di verifica precedente non è più valida.
 da 80 a 8080, sull’host viene esposta solo sull’interfaccia di loopback e i processi vengono
 eseguiti con UID/GID 10001. Sostituisca il file Compose della release e aggiorni le porte degli
 eventuali proxy personalizzati. Per l’accesso dalla rete locale usi il proxy HTTPS descritto sopra
-al posto dell’indirizzo diretto `http://server:8080`. Per impostazione predefinita le richieste HTTP
-vengono ora reindirizzate e la durata di HSTS è di un anno. Prima di attivare HSTS verifichi HTTPS
-con `SECURE_HSTS_SECONDS=0`.
+al posto dell’indirizzo diretto `http://server:8080`. Le richieste HTTP vengono reindirizzate per impostazione
+predefinita. Prima di pubblicare il sito verifichi le impostazioni HSTS del
+[passaggio 4](#4-configurare-laccesso-https). I modelli precedenti attivano HSTS per un anno.
+
+**Passaggio ai cookie con prefisso.** Tolga dal servizio le vecchie istanze
+e aggiorni insieme frontend e backend. Ricarichi le schede aperte, acceda di
+nuovo e riavvii gli accessi OAuth in corso. Se ripristina la versione precedente,
+i vecchi cookie ancora validi possono tornare a funzionare. Cancelli i dati del
+sito e revochi le sessioni precedenti se devono rimanere chiuse.
+
+Usi un nome host dedicato per openZEV. Il browser invia i cookie di accesso a
+tutti i percorsi di questo host. Escluda i cookie dai registri.
 
 Esegua un backup della banca dati e dei file multimediali. Prima di cambiare la proprietà dei file
 esistenti arresti tutti i processi che possono scrivervi. Per lo stack della release scaricata usi i

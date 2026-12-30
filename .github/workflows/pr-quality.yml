@@ -157,6 +157,34 @@ jobs:
             - name: Check startup, media migration, transport, and logs
               run: python scripts/check-production-images.py
 
+            - name: Setup Node for the browser checks
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: .node-version
+                  cache: npm
+                  cache-dependency-path: frontend/package-lock.json
+
+            - name: Exercise the shipped nginx browser policy in Chromium
+              working-directory: frontend
+              run: |
+                  # Shell-only runners may skip setup-node.
+                  pin=$(cat ../.node-version)
+                  runner=()
+                  if [[ "$(node --version)" != "v$pin" ]]; then
+                    runner=(npm exec --yes --package="node@$pin" --)
+                  fi
+                  "${runner[@]}" bash -euc '
+                    node --version
+                    npm ci
+                    npx playwright install --with-deps --no-shell chromium
+                    server=$(docker run -d --rm -p 127.0.0.1::8080 openzev-smoke-frontend)
+                    trap "docker stop $server" EXIT
+                    address=$(docker port "$server" 8080)
+                    export SCREENSHOT_BASE_URL="http://$address"
+                    curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 "$SCREENSHOT_BASE_URL/login" >/dev/null
+                    npm run test:browser -- --no-deps screenshots/browser-policy.spec.ts
+                  '
+
     backend-check-test:
         name: Backend checks and tests (${{ matrix.database }})
         runs-on: ubuntu-latest

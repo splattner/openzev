@@ -542,7 +542,6 @@ On missing, malformed or untrusted forwarding it stops at the last verified
 address for audit and rate limits. It accepts forwarded HTTPS only after a
 complete chain and a single `https` value. Incorrect settings can cause
 redirect loops. Keep `backend.hstsSeconds: 0` until public HTTPS works.
-The default `31536000` commits browsers to HTTPS for one year.
 
 Check the backend's JSON logs for `proxy-chain-rejected`. The warning gives
 the reason in `error.code` and the hop from the backend in `openzev.proxy_hop`,
@@ -562,6 +561,16 @@ Password sign-in shares one fallback budget for unreadable or missing
 addresses and logs `Password sign-in using shared fallback network limit`.
 Ensure the selected entry contains a bare IP address. IPv4-mapped addresses
 use the IPv4 budget. Each IPv6 /64 shares one password sign-in network budget.
+
+The chart defaults to one year of HSTS from Django. Set `backend.hstsSeconds: 0`
+**before deployment** when the ingress handles HSTS, as in the example below.
+Check its defaults with the cluster operator first. A controller-wide change
+can affect other hosts and their subdomains. Follow the
+[staged rollout](../../docs/user-guide/01-getting-started.md#4-put-https-in-front-of-it)
+and verify one header on HTTPS pages, assets, API responses and errors.
+
+For the [cookie upgrade](../../docs/user-guide/01-getting-started.md#6-back-up-and-update),
+switch both deployments together and drain old replicas before resuming sign-in.
 
 ## Email configuration
 
@@ -657,7 +666,7 @@ backend:
   numProxies: 1
   trustedProxyCidrs: ["192.0.2.10"]  # replace with the ingress source
   secureSslRedirect: true
-  hstsSeconds: 31536000
+  hstsSeconds: 0  # Set HSTS at the TLS ingress after verifying HTTPS.
 
 webauthn:
   rpId: openzev.example.com

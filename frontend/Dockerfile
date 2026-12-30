@@ -5,7 +5,7 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend .
-RUN npm run build
+RUN npm run build && mv dist/.vite/browser-policy.conf /tmp/openzev-browser-policy.conf
 
 FROM nginx:1.31-alpine
 ARG OCI_TITLE="openZEV Frontend"
@@ -34,6 +34,8 @@ LABEL org.opencontainers.image.title="$OCI_TITLE" \
 ARG NGINX_CONF=nginx.conf
 COPY docker/nginx-logging.conf /etc/nginx/openzev-logging.conf
 COPY docker/nginx-assets.conf /etc/nginx/openzev-assets.conf
+COPY docker/nginx-browser-headers.conf /etc/nginx/openzev-browser-headers.conf
+COPY --from=build /tmp/openzev-browser-policy.conf /etc/nginx/openzev-browser-policy.conf
 COPY frontend/$NGINX_CONF /etc/nginx/conf.d/default.conf
 # The base image's entrypoint fills in the DNS server from /etc/resolv.conf.
 # Only nginx.compose.conf includes the result.

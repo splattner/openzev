@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '../../lib/zod'
 import i18n from '../../i18n'
 import { todayBusinessIso } from '../../lib/dates'
 import type { Participant, ParticipantInput, PartyKind } from '../../types/api'

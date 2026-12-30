@@ -96,4 +96,4 @@ class HelmExampleValuesTests(SimpleTestCase):
         self.assertEqual(backend.get("numProxies"), 1)
         self.assertTrue(trusted_proxy_networks(",".join(backend["trustedProxyCidrs"]), backend["numProxies"]))
         self.assertIs(backend.get("secureSslRedirect"), True)
-        self.assertEqual(backend.get("hstsSeconds"), 31536000)
+        self.assertEqual(backend.get("hstsSeconds"), 0)  # The ingress owns HSTS.

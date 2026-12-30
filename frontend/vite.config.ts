@@ -1,8 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { browserPolicy } from './scripts/browser-policy'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), browserPolicy],
   build: {
     rolldownOptions: {
       output: {

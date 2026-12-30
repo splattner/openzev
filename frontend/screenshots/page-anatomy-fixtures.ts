@@ -11,6 +11,8 @@ const impersonator: User = {
 }
 export type ApiState = {
   language?: string
+  /** Require a host cookie from sign-in or refresh before returning the identity. */
+  requireAccessCookie?: boolean
   role?: 'admin' | 'manager' | 'viewer' | 'participant' | 'former' | 'none'
   impersonating?: boolean
   roleByZev?: Record<string, 'manager' | 'viewer' | 'participant' | 'former'>
@@ -109,6 +111,19 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     const failure = (message: string) => {
       errors.push(message)
       return route.fulfill({ status: 501, json: { detail: message } })
+    }
+    const refreshing = path.endsWith('/auth/token/refresh/')
+    if (state.requireAccessCookie && (path.endsWith('/auth/me/') || refreshing)) {
+      const cookies = (await request.headerValue('cookie'))?.split(/;[ \t]*/) ?? []
+      if (refreshing && cookies.includes('__Host-openzev_refresh=valid')) {
+        return route.fulfill({
+          headers: { 'Set-Cookie': '__Host-openzev_access=test; Secure; HttpOnly; SameSite=Lax; Path=/' }, json: {},
+        })
+      }
+      if (refreshing || !cookies.includes('__Host-openzev_access=test')) {
+        expectedFailures.add(request.url())
+        return route.fulfill({ status: 401, json: {} })
+      }
     }
     if (path.endsWith('/auth/me/') && request.method() === 'PATCH') {
       const preferred = request.postDataJSON().preferred_zev

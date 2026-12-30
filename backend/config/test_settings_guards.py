@@ -139,6 +139,27 @@ def test_ambiguous_database_password_fails_without_disclosing_values():
     assert key not in result.stdout + result.stderr
 
 
+def _settings_process(expression, *, module="config.settings", debug="0", url="postgres://db/test", **extra):
+    # Isolate settings imports from the checkout's .env and earlier tests.
+    env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
+    env.update(
+        DJANGO_SETTINGS_MODULE=module, DEBUG=debug,
+        SECRET_KEY=secrets.token_hex(32), JWT_SIGNING_KEY=secrets.token_urlsafe(50),
+        **extra,
+    )
+    if url is not None:
+        env["DATABASE_URL"] = url
+    return subprocess.run(
+        [
+            sys.executable, "-c",
+            "import environ, json; environ.Env.read_env = lambda *a, **kw: None; "
+            f"from django.conf import settings as s; print(json.dumps({expression}))",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env, capture_output=True, text=True, timeout=15,
+    )
+
+
 @pytest.mark.parametrize(
     ("module", "debug", "url", "expected_engine"),
     [
@@ -156,30 +177,27 @@ def test_ambiguous_database_password_fails_without_disclosing_values():
     ],
 )
 def test_database_configuration_at_startup(module, debug, url, expected_engine):
-    env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
-    env.update(
-        DJANGO_SETTINGS_MODULE=module, DEBUG=debug,
-        SECRET_KEY=secrets.token_hex(32), JWT_SIGNING_KEY=secrets.token_urlsafe(50),
-    )
-    if url is not None:
-        env["DATABASE_URL"] = url
-
-    # Ignore the checkout's .env, including when testing an absent URL.
-    result = subprocess.run(
-        [
-            sys.executable, "-c",
-            "import environ; environ.Env.read_env = lambda *a, **kw: None; "
-            "from django.conf import settings; print(settings.DATABASES['default']['ENGINE'])",
-        ],
-        cwd=Path(__file__).resolve().parents[1],
-        env=env, capture_output=True, text=True, timeout=15,
-    )
+    result = _settings_process("s.DATABASES['default']['ENGINE']", module=module, debug=debug, url=url)
     if expected_engine is None:
         assert result.returncode != 0
         assert "ImproperlyConfigured: Set DATABASE_URL to a PostgreSQL URL" in result.stderr
     else:
         assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == f"django.db.backends.{expected_engine}"
+        assert json.loads(result.stdout) == f"django.db.backends.{expected_engine}"
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_browser_cookie_defaults_at_startup(debug):
+    result = _settings_process(
+        "[s.SESSION_COOKIE_NAME, s.SESSION_COOKIE_SECURE, s.CSRF_COOKIE_NAME, "
+        "s.CSRF_COOKIE_SECURE, s.SECURE_HSTS_SECONDS, s.SECURE_HSTS_INCLUDE_SUBDOMAINS, s.SECURE_HSTS_PRELOAD]",
+        debug=str(debug),
+    )
+    assert result.returncode == 0, result.stderr
+    prefix = "" if debug else "__Host-"
+    assert json.loads(result.stdout) == [
+        prefix + "sessionid", not debug, prefix + "csrftoken", not debug, 0 if debug else 31536000, False, False,
+    ]
 
 
 class ProductionHostsCheckTests(SimpleTestCase):
@@ -302,33 +320,11 @@ class SeedDemoGuardTests(TestCase):    # TestCase, not SimpleTestCase: @transact
 
 
 def _proxy_header_in_subprocess(num_proxies, cidrs=""):
-    """Import settings in an isolated interpreter (in-process reload leaks
-    attributes between cases depending on test order)."""
-    env = os.environ.copy()
-    env.update(
-        {
-            "DJANGO_SETTINGS_MODULE": "config.settings",
-            "DEBUG": "True",
-            "SECRET_KEY": "test-settings-guard-key",
-            "NUM_PROXIES": num_proxies,
-            "TRUSTED_PROXY_CIDRS": cidrs,
-        }
+    result = _settings_process(
+        "[s.SECURE_PROXY_SSL_HEADER, s.REST_FRAMEWORK['NUM_PROXIES']]",
+        debug="1", url=None, NUM_PROXIES=num_proxies, TRUSTED_PROXY_CIDRS=cidrs,
     )
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import json, django; django.setup(); "
-            "from django.conf import settings; "
-            "print(json.dumps([settings.SECURE_PROXY_SSL_HEADER, settings.REST_FRAMEWORK['NUM_PROXIES']]))",
-        ],
-        cwd=Path(__file__).resolve().parents[1],
-        env=env,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    result.check_returncode()
     return json.loads(result.stdout)
 
 
