@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { ElcomAdvisory } from '../src/types/api'
 import { apiErrors, mockApi, refetchOnFocus } from './page-anatomy-fixtures'
 
@@ -32,6 +32,13 @@ async function setup(page: Page, role: 'viewer' | 'manager' | 'admin', data = re
   })
 }
 
+async function chooseFirstDay(page: Page, dialog: Locator) {
+  await dialog.locator('button[data-dates-input]').click()
+  const calendar = page.getByRole('dialog', { name: 'Valid on', exact: true })
+  await calendar.locator('td button:not([data-outside]):not([disabled])').first().click()
+  await expect(calendar).toBeHidden()
+}
+
 test('viewer can compare profiles by keyboard and preview the current overview', async ({ page }) => {
   await setup(page, 'viewer')
   await page.setViewportSize({ width: 400, height: 900 })
@@ -49,10 +56,9 @@ test('viewer can compare profiles by keyboard and preview the current overview',
   await expect(panel).toContainText('H3 2026 variable')
   await page.getByRole('button', { name: 'Tariff overview (PDF)' }).press('Enter')
   await page.getByRole('menuitem', { name: 'Valid on a date' }).press('Enter')
-  const dialog = page.getByRole('dialog')
+  const dialog = page.getByRole('dialog', { name: 'Tariff overview (PDF)' })
   await expect(dialog).toContainText('H3 2026 variable')
-  await dialog.locator('button[data-dates-input]').click()
-  await page.getByRole('dialog').locator('td button:not([data-outside]):not([disabled])').first().click()
+  await chooseFirstDay(page, dialog)
   await dialog.locator('summary').click()
   await expect(dialog).toContainText('Dated utility')
   await expect(dialog).toContainText('H3 2026 variable')
@@ -118,14 +124,13 @@ test('the delivery preview and issue request use the chosen date without assigni
   })
   await page.goto('/documents')
   await page.getByRole('button', { name: 'Issue documents' }).first().click()
-  const dialog = page.getByRole('dialog')
+  const dialog = page.getByRole('dialog', { name: 'Issue documents' })
   await dialog.locator('select').first().selectOption('tariff_overview')
   await expect(dialog).toContainText('Local check for this date only')
   await expect(dialog).not.toContainText('of the variable price')
   await dialog.locator('summary').click()
   await dialog.locator('.elcom-controls select').selectOption('H3')
-  await dialog.locator('button[data-dates-input]').click()
-  await page.getByRole('dialog').locator('td button:not([data-outside]):not([disabled])').first().click()
+  await chooseFirstDay(page, dialog)
   await expect(dialog).toContainText('Dated utility')
   await expect(dialog).toContainText('H3 2026 variable')
   await dialog.getByRole('button', { name: 'Issue', exact: true }).click()
