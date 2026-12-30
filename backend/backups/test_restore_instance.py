@@ -155,6 +155,16 @@ class RestoreTestCase(TestCase):
 
 
 class RoundTripTests(RestoreTestCase):
+    def test_restore_with_new_signing_keys_preserves_all_rows(self):
+        self.assertNotIn("jwt_signing_key", self.manifest["secret_fingerprints"])
+        wipe()
+        with override_settings(
+            SECRET_KEY="new-django-key", JWT_SIGNING_KEY="new-jwt-key",
+            SIMPLE_JWT={**settings.SIMPLE_JWT, "SIGNING_KEY": "new-jwt-key"},
+        ):
+            restore_from(self.raw)
+        self.assertEqual(snapshot(), self.original)
+
     def test_teams_and_grants_survive_whole_instance_restore(self):
         from zev import access
         from zev.models import Team, TeamAccessOffer, TeamMembership, ZevAccessGrant
@@ -712,6 +722,7 @@ class CommandTests(RestoreTestCase):
         wipe()
         out, _ = self.run_command(self.backup_file())
         self.assertIn("Restore complete.", out)
+        self.assertIn("fresh SECRET_KEY and JWT_SIGNING_KEY", out)
         self.assertIn("zev.Zev", out)
         self.assertIn(f"version       {self.manifest['openzev_version']}", out)
         self.assertEqual(snapshot()["zev.Zev"], self.original["zev.Zev"])
@@ -720,6 +731,7 @@ class CommandTests(RestoreTestCase):
         wipe()
         out, _ = self.run_command(self.backup_file(), "--dry-run")
         self.assertIn("nothing was changed", out)
+        self.assertNotIn("JWT_SIGNING_KEY", out)
         self.assertEqual(Zev.objects.count(), 0)
 
     def test_a_forced_restore_names_what_it_replaced(self):

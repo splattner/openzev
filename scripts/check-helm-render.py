@@ -1,20 +1,24 @@
 """Check chart routing, transport values, overrides, and development-default guards."""
 import json
 import re
+import secrets
 import subprocess
 from pathlib import Path
 
 import yaml
 
 CHART = Path(__file__).resolve().parents[1] / "charts" / "openzev"
-RELEASE = "security-check-openzev"
+RELEASE = "security-check"
+FULLNAME = f"{RELEASE}-openzev"
 PRODUCTION = {
     "secretKey.existingSecret.name": "openzev-django-secret",
+    "jwtSigningKey.existingSecret.name": "openzev-jwt-secret",
     "database.existingSecret.name": "openzev-db-secret",
     "frontendUrl": "https://openzev.example.com",
 }
 INLINE_PRODUCTION = {
-    "secretKey.value": "real-secret-for-render-check",
+    "secretKey.value": secrets.token_hex(32),
+    "jwtSigningKey.value": secrets.token_urlsafe(32),
     "database.url": "postgres://user:pass@db.example:5432/openzev",
     "frontendUrl": PRODUCTION["frontendUrl"],
 }
@@ -26,13 +30,13 @@ def value_args(values):
 
 def render(*options):
     manifest = subprocess.check_output(
-        ["helm", "template", "security-check", str(CHART), *options], text=True, timeout=30,
+        ["helm", "template", RELEASE, str(CHART), *options], text=True, timeout=30,
     )
     return [doc for doc in yaml.safe_load_all(manifest) if doc]
 
 
 def resource(documents, kind, component):
-    document, = [doc for doc in documents if doc["kind"] == kind and doc["metadata"]["name"] == f"{RELEASE}-{component}"]
+    document, = [doc for doc in documents if doc["kind"] == kind and doc["metadata"]["name"] == f"{FULLNAME}-{component}"]
     return document
 
 
@@ -48,8 +52,8 @@ def check_public_routes(documents):
     ingress, = [doc for doc in documents if doc["kind"] == "Ingress"]
     paths = [path for rule in ingress["spec"]["rules"] for path in rule["http"]["paths"]]
     assert {(path["path"], path["pathType"], path["backend"]["service"]["name"]) for path in paths} == {
-        ("/", "Prefix", f"{RELEASE}-frontend"),
-        ("/api", "Prefix", f"{RELEASE}-backend"),
+        ("/", "Prefix", f"{FULLNAME}-frontend"),
+        ("/api", "Prefix", f"{FULLNAME}-backend"),
     }, "Public /admin routes must use the frontend; only /api belongs to the backend."
     assert resource(documents, "Service", "backend")["spec"]["type"] == "ClusterIP"
     frontend = resource(documents, "Service", "frontend")
@@ -61,12 +65,44 @@ def check_public_routes(documents):
 
 def reject(options, expected):
     result = subprocess.run(
-        ["helm", "template", "security-check", str(CHART), *options],
+        ["helm", "template", RELEASE, str(CHART), *options],
         capture_output=True, text=True, timeout=30, check=False,
     )
     assert result.returncode != 0, f"Expected render failure for {expected}"
     slash = expected.replace(".", "/")
     assert expected in result.stderr or slash in result.stderr, result.stderr
+
+
+def check_signing_keys():
+    keys = {"SECRET_KEY": "secretKey", "JWT_SIGNING_KEY": "jwtSigningKey"}
+    for production in (PRODUCTION, INLINE_PRODUCTION):
+        documents = render(*value_args({
+            **production, "metrics.enabled": True, "metrics.networkPolicy.enabled": True,
+        }))
+        for component in ("backend", "worker", "beat", "metrics"):
+            deployment = resource(documents, "Deployment", component)
+            labels = deployment["metadata"]["labels"]
+            assert labels["app.kubernetes.io/instance"] == RELEASE
+            assert labels["app.kubernetes.io/component"] == component
+            pod = deployment["spec"]["template"]["spec"]
+            env = {entry["name"]: entry for entry in pod["containers"][0]["env"]}
+            assert env["FRONTEND_URL"]["value"] == production["frontendUrl"]
+            for name, field in keys.items():
+                if production is PRODUCTION:
+                    assert env[name]["valueFrom"]["secretKeyRef"] == {
+                        "name": production[f"{field}.existingSecret.name"], "key": name,
+                    }
+                else:
+                    assert env[name]["value"] == production[f"{field}.value"]
+    for override in ("backend.extraEnv.SECRET_KEY", "worker.extraEnv.JWT_SIGNING_KEY", "beat.extraEnv.FRONTEND_URL"):
+        reject(value_args({**PRODUCTION, override: "override"}), override)
+    reject(value_args({**INLINE_PRODUCTION, "jwtSigningKey.value": "django-insecure-dev"}), "jwtSigningKey.value")
+    reject(value_args({**PRODUCTION, "jwtSigningKey.existingSecret.key": " "}), "jwtSigningKey.existingSecret")
+    reject(value_args({**INLINE_PRODUCTION, "jwtSigningKey.value": INLINE_PRODUCTION["secretKey.value"]}), "jwtSigningKey")
+    reject(value_args({
+        **PRODUCTION, "jwtSigningKey.existingSecret.name": PRODUCTION["secretKey.existingSecret.name"],
+        "jwtSigningKey.existingSecret.key": "SECRET_KEY",
+    }), "jwtSigningKey")
 
 
 def check_encryption_keys():
@@ -156,7 +192,7 @@ def check_metrics():
     assert service["spec"]["type"] == "ClusterIP"
     assert service["spec"]["ports"] == [{"name": "scrape", "port": 9123, "targetPort": "scrape", "protocol": "TCP"}]
     selector = service["spec"]["selector"]
-    assert selector == {"app.kubernetes.io/instance": "security-check", "app.kubernetes.io/component": "metrics"}
+    assert selector == {"app.kubernetes.io/instance": RELEASE, "app.kubernetes.io/component": "metrics"}
     assert selector.items() <= pod["metadata"]["labels"].items()
     assert selector.items() <= service["metadata"]["labels"].items()
     monitor = resource(documents, "ServiceMonitor", "metrics")
@@ -286,6 +322,7 @@ def check_sdat_mounts():
 
 
 def main():
+    check_signing_keys()
     check_sdat_mounts()
     check_metrics()
     check_workload_metrics()

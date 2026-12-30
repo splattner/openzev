@@ -107,14 +107,15 @@ sull’interfaccia di loopback (`127.0.0.1:8080`) per un proxy TLS sullo stesso 
 
 | Impostazione | Esempio | Note |
 |---|---|---|
-| `SECRET_KEY` | *(da generare, si veda sotto)* | Senza questa chiave il backend non si avvia |
+| `SECRET_KEY` | *(da generare, si veda sotto)* | Necessaria per le firme di Django |
+| `JWT_SIGNING_KEY` | *(da generare separatamente)* | Necessaria per i token di accesso e di rinnovo. [Istruzioni per l’aggiornamento](#rotazione-delle-chiavi-di-firma) |
 | `DJANGO_ADMIN_ENABLED` | `False` | Disattiva l’accesso separato a Django tramite `/admin/`. Per l’amministrazione ordinaria usi le pagine della piattaforma. Abiliti l’amministrazione Django solo in una rete privata o limitando gli accessi con un elenco di indirizzi autorizzati in ingress/nginx. |
 | `API_DOCS_ENABLED` | `False` | Disattiva Swagger UI e ReDoc. Attivarli **può comportare rischi**. Entrambe le pagine eseguono l’ultima versione di script provenienti da una CDN pubblica. Questi script potrebbero agire a nome dell’utente autenticato che apre la pagina. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Nomi host separati da virgole, senza protocollo né porta |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Origine pubblica completa. La imposti anche se CORS rimane vuoto |
 | `TRUSTED_PROXY_CIDRS` | Si veda [Riservare gli indirizzi dei proxy](#riservare-gli-indirizzi-dei-proxy) | Obbligatorio per Compose. Indichi solo gli indirizzi effettivi dei proxy e l’indirizzo di loopback. |
 | `CORS_ALLOWED_ORIGINS` | *(vuoto)* | Lasci vuoto il campo. nginx serve l’interfaccia utente e l’API dalla stessa origine |
-| `FRONTEND_URL` | `https://zev.example.ch` | Utilizzato per i link nelle e-mail e per i reindirizzamenti |
+| `FRONTEND_URL` | `https://zev.example.ch` | Identifica l’emittente dei JWT e serve per i link nelle e-mail e i reindirizzamenti |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | il suo account SMTP | Necessari per inviti, reimpostazione delle password ed e-mail di fatturazione — si veda [Configurazione della posta elettronica](10-email-configuration.md) |
 | `JOB_FAILURE_ALERT_EMAIL` | *(vuoto)* | Casella di posta facoltativa del gestore per gli [avvisi sui processi critici](10-email-configuration.md#avvisi-per-il-gestore-dellistanza) |
 | `SDAT_TRANSPORTS` | *(vuoto)* | Ritiro automatico facoltativo delle consegne per la [ricezione SDAT](05-metering-import.md#ricezione-sdat). Si vedano le [impostazioni per il gestore dell’istanza](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract). |
@@ -130,16 +131,20 @@ amministratore abilita **Consenti l’assenza dell’indicazione di verifica e-m
 di fiducia che omette il campo. Prima di aggiornare un’installazione esistente, consulti i
 [requisiti per l’aggiornamento di OAuth](14-admin-console.md#oauth).
 
-Generi le tre chiavi su un computer con Python 3. Solo il secondo comando richiede il pacchetto
-`cryptography`.
+Generi ogni chiave separatamente in un terminale privato con Python 3. Solo il
+comando per l’app di autenticazione richiede il pacchetto `cryptography`.
+Non riporti i valori nei log, nelle richieste di assistenza o nel codice sorgente.
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # SECRET_KEY
+python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # JWT_SIGNING_KEY
 python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # MFA_ENCRYPTION_KEYS
 python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"    # BACKUP_ENCRYPTION_KEYS
 ```
 
-Conservi una copia di tutte e tre le chiavi al di fuori del server. La perdita di
+Generi valori casuali diversi per ogni installazione. Non usi mai la password
+della banca dati o una chiave di cifratura per firmare. Conservi le chiavi
+in un luogo sicuro fuori dal server. La perdita di
 `MFA_ENCRYPTION_KEYS` rende inutilizzabili le app di autenticazione registrate e la perdita di
 `BACKUP_ENCRYPTION_KEYS` rende illeggibili i backup crittografati.
 
@@ -150,7 +155,8 @@ Conseguenze della perdita delle singole chiavi
 | `BACKUP_ENCRYPTION_KEYS` | Archivi di backup **e credenziali salvate per le destinazioni** | I backup e i dati di accesso a S3 cifrati con la chiave persa diventano illeggibili. Conservi le vecchie chiavi finché esistono archivi o credenziali che ne dipendono. Creare nuovi backup non basta per cifrare nuovamente le credenziali già salvate. Consulti [Backup](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | Chiavi API di Solar Manager dei partecipanti | openZEV non può più leggere le credenziali dei collegamenti interessati e mostra **Riconnessione necessaria**. Solo i partecipanti interessati devono reinserire la chiave. Durante la rotazione (`manage.py rotate_integration_key`) mantenga le vecchie chiavi nell’elenco. |
 | `MFA_ENCRYPTION_KEYS` | Segreti per l’autenticazione a due fattori (TOTP) | La chiave serve a ripristinare l’accesso con i dispositivi di autenticazione registrati. Per aprire l’archivio di backup occorre la chiave di backup. |
-| `SECRET_KEY` | Firma e stato di autenticazione | La sostituzione può invalidare le sessioni e i token. I dati della comunità nel backup restano decifrabili. |
+| `SECRET_KEY` | Sessioni di amministrazione di Django e firme di breve durata, ad esempio per i link di reimpostazione della password | Sostituendo la chiave si invalidano queste firme. Dopo l’aggiornamento, la sostituzione di questa sola chiave mantiene valide le sessioni JWT. |
+| `JWT_SIGNING_KEY` | Token di accesso e di rinnovo, anche quando un amministratore assume l’identità di un utente | Tutte le sessioni JWT terminano. Gli utenti devono accedere di nuovo. Non occorre cifrare nuovamente i dati. |
 
 Il backend verifica la configurazione a ogni avvio. Se manca un valore obbligatorio o un’impostazione
 punta ancora a un host di sviluppo, la migrazione della banca dati si interrompe con un errore come
@@ -471,6 +477,42 @@ Prima di eseguire l’aggiornamento, verifichi le [impostazioni del proxy in
 uscita](#proxy-per-le-connessioni-in-uscita) e conservi un [backup verificato per tornare alla
 versione precedente](18-backups.md#aggiornamento-e-ritorno-alla-versione-precedente).
 
+#### Rotazione delle chiavi di firma
+
+**Prima dell’aggiornamento**, aggiunga una nuova `JWT_SIGNING_KEY` come indicato
+al [passo 2](#2-configurare-env). Mantenga la `SECRET_KEY` se è robusta e sa
+come è stata generata. Ogni chiave di firma richiede almeno 32 byte casuali.
+Vanno bene anche 32 byte casuali già codificati in Base64 o in esadecimale.
+Conservi la password della banca dati e le chiavi di cifratura.
+
+Imposti i valori direttamente. openZEV non risolve più i riferimenti `$VARIABLE`
+per queste chiavi. Nel file `.env` di Compose racchiuda tra apici singoli i
+valori contenenti `$` per evitare che Compose li interpreti come variabili.
+
+1. Pianifichi una finestra di manutenzione e chieda agli utenti di salvare il lavoro.
+   Blocchi il traffico, attenda la fine delle richieste in corso e arresti i vecchi
+   processi applicativi. Il primo aggiornamento termina tutte le sessioni JWT,
+   compresi i token Bearer e quelli dell’amministratore conservati durante
+   l’accesso con l’identità di un altro utente.
+2. Ricrei insieme tutti i processi Django con le stesse chiavi e lo stesso
+   `FRONTEND_URL`, compresi i worker, Beat e l’eventuale esportatore di metriche.
+   - **Compose** — esegua `docker compose up -d`. `docker compose restart` mantiene il vecchio ambiente.
+   - **Kubernetes** — segua le [istruzioni di aggiornamento del chart](../../../charts/openzev/README.md#django-and-jwt-signing-keys).
+3. Verifichi l’accesso e il rinnovo dei token prima di riaprire il traffico.
+
+Segua la stessa procedura per la rotazione. Cambiando `JWT_SIGNING_KEY` o
+l’emittente, le sessioni JWT terminano subito. Sostituisca separatamente
+`SECRET_KEY` per le firme di Django. Se entrambe le chiavi potrebbero essere
+state divulgate, le sostituisca entrambe. Le chiavi API restano valide.
+[Revochi quelle che non riconosce](16-api-keys.md#revoca-di-una-chiave).
+
+**Ritorno alla versione precedente.** La modifica non richiede migrazioni della
+banca dati. Prima di avviare una versione precedente compatibile che firma i JWT
+con `SECRET_KEY`, generi una nuova `SECRET_KEY`. La vecchia chiave potrebbe
+rendere di nuovo validi i token non ancora scaduti.
+
+#### Altri requisiti per l’aggiornamento
+
 Se usa una cache HTTP condivisa, applichi le [esclusioni dalla cache](#4-configurare-laccesso-https)
 prima dell’aggiornamento.
 
@@ -703,7 +745,7 @@ Celery Beat, un Ingress e un volume per i file delle fatture. **Non** installa P
 (è possibile usare anche Redis). Li metta a disposizione separatamente tramite servizi gestiti o
 chart dedicati.
 
-1. Crei i Secret per l’URL della banca dati, la `SECRET_KEY` di Django, la password SMTP e le chiavi
+1. Crei i Secret per l’URL della banca dati, `SECRET_KEY`, `JWT_SIGNING_KEY`, la password SMTP e le chiavi
    di cifratura. Generi le chiavi come indicato al [passo 2](#2-configurare-env).
 2. Crei un file `values-prod.yaml` con il dominio, le origini attendibili, il dominio delle passkey,
    gli endpoint della banca dati e di Valkey, le impostazioni SMTP e l’Ingress. Può partire
@@ -718,6 +760,7 @@ chart dedicati.
 
 4. [Crei il primo account amministratore](#creazione-del-primo-account-amministratore).
 
+Prima di aggiornare, verifichi le [chiavi di firma](#rotazione-delle-chiavi-di-firma).
 Se l’aggiornamento include `accounts.0028`/`0029` o `accounts.0034`,
 segua la [procedura di manutenzione](../../credential-provenance-upgrade.md). Un
 normale aggiornamento Helm non è sufficiente.

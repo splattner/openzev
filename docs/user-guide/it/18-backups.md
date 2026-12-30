@@ -103,8 +103,8 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
   non serve più né per aprire i backup da conservare né per leggere le credenziali salvate delle
   destinazioni. La creazione di nuovi backup non cifra nuovamente le credenziali esistenti.
 - **Conservi una copia della chiave al di fuori del server.** Senza la chiave nessuno, nemmeno il
-  team di openZEV, può aprire un backup cifrato. Questa chiave è distinta da `MFA_ENCRYPTION_KEYS`
-  e `SECRET_KEY` e non è inclusa nel backup.
+  team di openZEV, può aprire un backup cifrato. Questa chiave è distinta da `MFA_ENCRYPTION_KEYS`,
+  `INTEGRATION_ENCRYPTION_KEYS`, `SECRET_KEY` e `JWT_SIGNING_KEY` e non è inclusa nel backup.
 - Conservi anche i valori originali di `MFA_ENCRYPTION_KEYS` per le app di autenticazione e di
   `INTEGRATION_ENCRYPTION_KEYS` per le credenziali salvate delle fonti di dati energetici. Il
   [ripristino di un’istanza](#ripristino-di-unistanza) può concludersi anche senza queste chiavi.
@@ -302,6 +302,11 @@ un’installazione a uno stato precedente**.
 L’operazione richiede un comando sul server perché sostituisce tutti gli account, compreso quello
 dell’amministratore che avvia il ripristino.
 
+Dopo il ripristino usi nuove [chiavi di firma](01-getting-started.md#rotazione-delle-chiavi-di-firma)
+e mantenga le chiavi di cifratura originali per decifrare i dati.
+Ripristinare una versione precedente della sessione con la vecchia chiave
+di firma può rendere nuovamente validi i JWT non ancora scaduti.
+
 ### Su una nuova installazione
 
 1. **Installi openZEV e crei una banca dati vuota.** Se possibile, usi la versione che ha creato
@@ -376,8 +381,11 @@ dell’amministratore che avvia il ripristino.
        --from s3://my-bucket/openzev/openzev-backup-….zip.enc \
        --region eu-central-1 [--endpoint-url https://s3.example.com]
    ```
-7. **Avvii i processi web e worker** e acceda con uno degli account del backup. Su Kubernetes
-   riavvii il backend, ripristini il numero di repliche e riapra il traffico.
+7. **Imposti nuovi valori per `SECRET_KEY` e `JWT_SIGNING_KEY`.** Conservi
+   tutte le chiavi di cifratura. Ricrei i container o i pod dell’applicazione
+   e ripristini il numero di repliche. Acceda con un account ripristinato.
+   Prima di riaprire il traffico, controlli quali chiavi API sono state
+   revocate dopo il backup e [le revochi di nuovo](16-api-keys.md#revoca-di-una-chiave).
 
 Il ripristino avviene in un’unica operazione. In caso di errore i dati restano invariati e i PDF
 delle fatture già scritti durante il ripristino vengono rimossi. Al termine, il comando indica

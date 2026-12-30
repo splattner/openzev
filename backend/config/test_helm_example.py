@@ -12,7 +12,6 @@ from django.core.management import call_command
 from django.test import SimpleTestCase, override_settings
 
 from config.client_ip import trusted_proxy_networks
-from config.settings import validate_secret_key
 
 README = Path(__file__).resolve().parents[2] / "charts" / "openzev" / "README.md"
 
@@ -84,19 +83,13 @@ class HelmExampleValuesTests(SimpleTestCase):
         with override_settings(DEBUG=False, **_effective_settings(_example_values())):
             call_command("check")
 
-    def test_example_secret_key_is_not_the_insecure_placeholder(self):
-        """The template would otherwise boot with the placeholder key and die.
-
-        `validate_secret_key` runs at settings import time, which is already
-        past by the time tests execute, so invoke it with the effective value
-        the template renders: a Kubernetes secret, or `secretKey.value`.
-        """
-        secret = _example_values().get("secretKey") or {}
-        if (secret.get("existingSecret") or {}).get("name"):
-            effective_key = "a-real-key-from-the-kubernetes-secret"
-        else:
-            effective_key = str(secret.get("value") or "")
-        validate_secret_key(False, effective_key)
+    def test_example_references_separate_signing_secrets(self):
+        values = _example_values()
+        django = values["secretKey"]["existingSecret"]
+        jwt = values["jwtSigningKey"]["existingSecret"]
+        self.assertTrue(django["name"] and jwt["name"])
+        self.assertEqual(django["key"], "SECRET_KEY")
+        self.assertEqual(jwt["key"], "JWT_SIGNING_KEY")
 
     def test_example_enables_trusted_https_transport(self):
         backend = _example_values().get("backend") or {}

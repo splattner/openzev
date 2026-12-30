@@ -1,7 +1,25 @@
 {{- if not .Values.debug }}
 {{/* Reject empty values and known development defaults outside debug mode. */}}
-{{- if and (not .Values.secretKey.existingSecret.name) (or (empty (trim .Values.secretKey.value)) (eq .Values.secretKey.value "change-me-in-production-use-a-long-random-string")) }}
-{{- fail "secretKey.value is empty or the placeholder; set secretKey.existingSecret.name or secretKey.value" }}
+{{- range $name := list "secretKey" "jwtSigningKey" }}
+{{- $setting := index $.Values $name }}
+{{- $ref := $setting.existingSecret }}
+{{- if $ref.name }}
+{{- if or (empty $ref.key) (regexMatch "[[:space:]]" $ref.name) (regexMatch "[[:space:]]" $ref.key) }}
+{{- fail (printf "Set %s.existingSecret.name and key" $name) }}
+{{- end }}
+{{- else }}
+{{- $key := $setting.value | default "" }}
+{{- if or (not (kindIs "string" $key)) (empty (trim $key)) (regexMatch "(?i)^(change-me|django-insecure-)" $key) }}
+{{- fail (printf "Set %s.existingSecret.name or generate an independent production key for %s.value" $name $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $django := .Values.secretKey.existingSecret }}
+{{- $jwt := .Values.jwtSigningKey.existingSecret }}
+{{- $sameRef := and $django.name (eq $django.name $jwt.name) (eq $django.key $jwt.key) }}
+{{- $sameValue := and (not $django.name) (not $jwt.name) (eq .Values.secretKey.value .Values.jwtSigningKey.value) }}
+{{- if or $sameRef $sameValue }}
+{{- fail "jwtSigningKey and secretKey must use independent signing keys" }}
 {{- end }}
 {{- if and (not .Values.database.existingSecret.name) (or (empty (trim .Values.database.url)) (eq .Values.database.url "postgres://openzev:openzev@db:5432/openzev")) }}
 {{- fail "database.url is empty or the local default; set database.existingSecret.name or database.url" }}
@@ -13,12 +31,17 @@
 {{- if and .Values.backend.numProxies (empty .Values.backend.trustedProxyCidrs) }}
 {{- fail "Set backend.trustedProxyCidrs to the trusted proxies when backend.numProxies is positive" }}
 {{- end }}
-{{- range $key := list "DEBUG" "NUM_PROXIES" "TRUSTED_PROXY_CIDRS" "SECURE_SSL_REDIRECT" "SECURE_HSTS_SECONDS" }}
+{{- range $key := list "NUM_PROXIES" "TRUSTED_PROXY_CIDRS" "SECURE_SSL_REDIRECT" "SECURE_HSTS_SECONDS" }}
 {{- if hasKey $.Values.backend.extraEnv $key }}
 {{- fail (printf "backend.extraEnv.%s duplicates a chart-managed setting; use debug or backend transport values" $key) }}
 {{- end }}
 {{- end }}
 {{- range $component := list "backend" "worker" "beat" }}
+{{- range $key := list "DEBUG" "FRONTEND_URL" "SECRET_KEY" "JWT_SIGNING_KEY" }}
+{{- if hasKey (index $.Values $component).extraEnv $key }}
+{{- fail (printf "%s.extraEnv.%s duplicates a chart-managed setting" $component $key) }}
+{{- end }}
+{{- end }}
 {{- range $key := list "METRICS_ENABLED" "METRICS_PORT" "METRICS_PATH" "METRICS_WORKLOADS_ENABLED" "PROMETHEUS_MULTIPROC_DIR" }}
 {{- if hasKey (index $.Values $component).extraEnv $key }}
 {{- fail (printf "%s.extraEnv.%s bypasses the private exporter; use metrics values" $component $key) }}

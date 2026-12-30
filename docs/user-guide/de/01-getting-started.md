@@ -104,14 +104,15 @@ Füllen Sie jeden Wert aus. Die Beispiele unten gehen davon aus, dass die Instan
 
 | Einstellung | Beispiel | Hinweise |
 |---|---|---|
-| `SECRET_KEY` | *(generiert, siehe unten)* | Das Backend startet ohne diesen Wert nicht |
+| `SECRET_KEY` | *(generiert, siehe unten)* | Erforderlich für Django-Signaturen |
+| `JWT_SIGNING_KEY` | *(separat generieren)* | Erforderlich für Zugriffs- und Aktualisierungstokens. [Hinweise zum Upgrade](#signaturschlüssel-wechseln) |
 | `DJANGO_ADMIN_ENABLED` | `False` | Lässt Djangos separates `/admin/`-Login deaktiviert. Nutzen Sie die Plattformseiten für die normale Verwaltung; aktivieren Sie den Django-Admin nur hinter einem privaten Netzwerk oder einer Ingress-/nginx-Allowlist. |
 | `API_DOCS_ENABLED` | `False` | Lässt Swagger UI und ReDoc deaktiviert. Das Einschalten ist **potenziell unsicher**: Beide Seiten laden die neuesten Skripte von einem öffentlichen CDN, die im Kontext jeder angemeldeten Person agieren könnten, die sie öffnet. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Reine Hostnamen, kommagetrennt, ohne Protokoll oder Port |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Vollständige öffentliche Origin — auch dann setzen, wenn CORS leer bleibt |
 | `TRUSTED_PROXY_CIDRS` | Siehe [Proxy-Adressen](#proxy-adressen-reservieren) | Für Compose erforderlich. Nur die tatsächlichen Proxy-Adressen und Loopback eintragen. |
 | `CORS_ALLOWED_ORIGINS` | *(leer)* | Leer lassen: nginx liefert Oberfläche und API von derselben Origin aus |
-| `FRONTEND_URL` | `https://zev.example.ch` | Wird für Links in E-Mails und für Weiterleitungen verwendet |
+| `FRONTEND_URL` | `https://zev.example.ch` | JWT-Aussteller, Links in E-Mails und Weiterleitungen |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | Ihr SMTP-Konto | Erforderlich für Einladungen, Passwort-Zurücksetzungen und Rechnungs-E-Mails — siehe [E-Mail-Konfiguration](10-email-configuration.md) |
 | `JOB_FAILURE_ALERT_EMAIL` | *(leer)* | Optionale [Warnmeldungen bei kritischen Jobs](10-email-configuration.md#betreiber-warnmeldungen) an ein Betreiber-Postfach |
 | `SDAT_TRANSPORTS` | `{}` | Optionaler automatischer Abruf für den [SDAT-Eingang](05-metering-import.md#sdat-eingang). Siehe [Einstellungen für Betreiber](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract) |
@@ -127,16 +128,20 @@ E-Mail-Verifizierungsangabe zulassen** für einen vertrauenswürdigen Anbieter, 
 Prüfen Sie vor dem Upgrade einer bestehenden Installation die
 [OAuth-Upgrade-Anforderungen](14-admin-console.md#oauth).
 
-Generieren Sie die drei Schlüssel mit Python (auf jedem Rechner mit Python 3; das Paket
-`cryptography` wird nur für die zweite Zeile benötigt):
+Generieren Sie jeden Schlüssel separat in einem privaten Terminal mit Python 3.
+Nur der Befehl für die Authenticator-App benötigt das Paket `cryptography`.
+Halten Sie die Ausgabe aus Logs, Tickets und der Versionsverwaltung fern.
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # SECRET_KEY
+python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # JWT_SIGNING_KEY
 python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # MFA_ENCRYPTION_KEYS
 python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"    # BACKUP_ENCRYPTION_KEYS
 ```
 
-Bewahren Sie eine Kopie aller drei Schlüssel ausserhalb des Servers auf. Ein Verlust von
+Verwenden Sie für jede Installation eigene Zufallswerte. Verwenden Sie weder das
+Datenbankpasswort noch einen Verschlüsselungsschlüssel zum Signieren.
+Bewahren Sie die Schlüssel sicher ausserhalb des Servers auf. Ein Verlust von
 `MFA_ENCRYPTION_KEYS` macht eingerichtete Authenticator-Apps unbrauchbar, und ein Verlust von
 `BACKUP_ENCRYPTION_KEYS` macht verschlüsselte Sicherungen unlesbar.
 
@@ -147,7 +152,8 @@ Was jeder Schlüssel schützt und was ein Verlust bedeutet:
 | `BACKUP_ENCRYPTION_KEYS` | Sicherungsarchive **und gespeicherte Ziel-Zugangsdaten** | Verschlüsselte Sicherungen und gespeicherte S3-Geheimnisse, die diesen Schlüssel benötigen, können nicht mehr geöffnet werden. Behalten Sie alte Schlüssel, solange aufbewahrte Archive oder gespeicherte Geheimnisse davon abhängen; neue Sicherungen allein verschlüsseln gespeicherte Zugangsdaten nicht neu. Siehe [Sicherungen](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | Solar-Manager-API-Schlüssel der Teilnehmer | Diese Verbindungen können nicht mehr gelesen werden und zeigen *Neu verbinden*; jede betroffene Person muss ihren Schlüssel erneut eingeben. Sonst ist nichts betroffen. Behalten Sie alte Schlüssel während der Rotation (`manage.py rotate_integration_key`) in der Liste. |
 | `MFA_ENCRYPTION_KEYS` | Zwei-Faktor-(TOTP-)Geheimnisse | Der Authenticator-Zugriff ist betroffen; dies ist nicht der Schlüssel für ein Sicherungsarchiv. Er wird beim Wiederherstellen dieser Geräte benötigt. |
-| `SECRET_KEY` | Signatur- und Authentifizierungszustand | Ein Austausch kann Sitzungen und Tokens ungültig machen; gesicherte Geschäftsdaten bleiben weiterhin lesbar. |
+| `SECRET_KEY` | Django-Admin-Sitzungen und kurzlebige Signaturen, etwa für Links zum Zurücksetzen des Passworts | Ein Wechsel macht diese Signaturen ungültig. Nach dem Upgrade bleiben JWT-Sitzungen beim alleinigen Wechsel dieses Schlüssels gültig. |
+| `JWT_SIGNING_KEY` | Zugriffs- und Aktualisierungstokens, auch beim Benutzerwechsel | Alle JWT-Sitzungen enden. Die Benutzer müssen sich neu anmelden. Gespeicherte Daten müssen nicht neu verschlüsselt werden. |
 
 Das Backend prüft diese Konfiguration bei jedem Start. Fehlt ein Pflichtwert oder verweist er noch
 auf einen Entwicklungs-Host, bricht der Migrationsschritt mit einem Fehler wie `accounts.E003`
@@ -489,6 +495,40 @@ bewahren Sie eine
 Falls Sie einen gemeinsamen HTTP-Cache verwenden, aktivieren Sie vor dem Upgrade die
 [Ausnahmen für private Antworten](#4-https-vorschalten).
 
+#### Signaturschlüssel wechseln
+
+**Vor dem Upgrade** ergänzen Sie `JWT_SIGNING_KEY` mit einem neuen Wert aus
+[Schritt 2](#2-env-konfigurieren). Behalten Sie einen starken `SECRET_KEY`,
+wenn Sie wissen, wie er erzeugt wurde. Jeder Signaturschlüssel braucht mindestens
+32 Zufallsbytes. Bestehende Base64- oder Hex-Werte aus 32 Zufallsbytes sind
+geeignet. Behalten Sie das Datenbankpasswort und die Verschlüsselungsschlüssel.
+
+Setzen Sie die Werte direkt ein. openZEV löst `$VARIABLE` für diese Schlüssel
+nicht mehr auf. In der Compose-Datei `.env` verhindern einfache Anführungszeichen,
+dass Compose ein `$` im Wert als Variablenverweis interpretiert.
+
+1. Planen Sie ein Wartungsfenster und bitten Sie die Benutzer, ihre Arbeit zu speichern.
+   Sperren Sie den Zugriff, lassen Sie laufende Anfragen abschliessen und stoppen Sie
+   die alten Anwendungsprozesse. Das erste Upgrade beendet alle JWT-Sitzungen,
+   einschliesslich Bearer-Tokens und hinterlegter Admin-Tokens beim Benutzerwechsel.
+2. Erstellen Sie alle Django-Prozesse mit denselben Schlüsseln und derselben
+   `FRONTEND_URL` neu, auch Worker, Beat und den optionalen Metrikexporter.
+   - **Compose** — `docker compose up -d` übernimmt die Änderungen. `docker compose restart` behält die alte Umgebung.
+   - **Kubernetes** — folgen Sie der [Anleitung zum Chart-Upgrade](../../../charts/openzev/README.md#django-and-jwt-signing-keys).
+3. Prüfen Sie Anmeldung und Token-Erneuerung, bevor Sie den Zugriff wieder freigeben.
+
+Gehen Sie beim Schlüsselwechsel gleich vor. Ein Wechsel von `JWT_SIGNING_KEY`
+oder des Ausstellers beendet JWT-Sitzungen sofort. Wechseln Sie `SECRET_KEY` für
+Django-Signaturen separat. Falls beide offengelegt worden sein könnten, ersetzen
+Sie beide. API-Schlüssel bleiben gültig. [Widerrufen Sie unbekannte Schlüssel](16-api-keys.md#schlüssel-widerrufen).
+
+**Rollback.** Diese Änderung erfordert keine Datenbankmigration. Erzeugen Sie vor
+dem Start einer kompatiblen älteren Version, die JWTs mit `SECRET_KEY` signiert,
+einen neuen `SECRET_KEY`. Der alte Schlüssel kann noch nicht abgelaufene Tokens
+wieder gültig machen.
+
+#### Weitere Voraussetzungen für das Upgrade
+
 **Der Produktivbetrieb erfordert PostgreSQL.** Setzen Sie bei `DEBUG=False` `DATABASE_URL` vor dem
 Upgrade auf eine `postgres://`- oder `postgresql://`-URL. Compose setzt dies automatisch. Bei Helm
 verwenden Sie `database.url` oder das bestehende Datenbank-Secret. Beide Anwendungs-Images enthalten
@@ -688,7 +728,7 @@ einen Ingress und ein Volume für Rechnungsdateien. Es installiert **nicht** Pos
 (Redis funktioniert ebenfalls) — stellen Sie beide selbst bereit (als verwalteten Dienst oder
 separates Chart).
 
-1. Erstellen Sie Secrets für die Datenbank-URL, den Django-`SECRET_KEY`, das SMTP-Passwort und die
+1. Erstellen Sie Secrets für die Datenbank-URL, `SECRET_KEY`, `JWT_SIGNING_KEY`, das SMTP-Passwort und die
    Verschlüsselungsschlüssel (generieren Sie die Schlüssel wie oben in
    [Schritt 2](#2-env-konfigurieren) gezeigt).
 2. Schreiben Sie eine `values-prod.yaml` mit Ihrer Domain, vertrauenswürdigen Origins,
@@ -705,6 +745,7 @@ separates Chart).
 
 4. [Legen Sie das erste Admin-Konto an](#erstes-admin-konto-anlegen).
 
+Prüfen Sie vor einem Upgrade die [Signaturschlüssel](#signaturschlüssel-wechseln).
 Für Upgrades über `accounts.0028`/`0029` oder `accounts.0034` ist das
 [Wartungs-Rollout](../../credential-provenance-upgrade.md) erforderlich.
 Ein normales rollendes Helm-Upgrade reicht nicht aus.

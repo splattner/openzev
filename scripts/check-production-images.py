@@ -2,6 +2,7 @@
 import gzip
 import json
 import re
+import secrets
 import subprocess
 import time
 import uuid
@@ -365,6 +366,7 @@ def main():
                     "SECURE_SSL_REDIRECT": "True", "SECURE_HSTS_SECONDS": "31536000",
                     "INVOICE_LINK_THROTTLE_RATE": "1/hour",
                     "LOG_FORMAT": "json", "SECRET_KEY": CANARY,
+                    "JWT_SIGNING_KEY": f"{CANARY}-{secrets.token_urlsafe(32)}",
                     "GUNICORN_WORKERS": "1", "ALLOWED_HOSTS": "localhost,127.0.0.1",
                     "CACHE_URL": "redis://valkey:6379/1",
                     "CELERY_BROKER_URL": "redis://valkey:6379/0",
@@ -374,7 +376,8 @@ def main():
                     environment.update({
                         "DEBUG": "False",
                         "DATABASE_URL": "postgres://openzev:openzev@db:5432/openzev",
-                        "SECRET_KEY": uuid.uuid4().hex + uuid.uuid4().hex,
+                        "SECRET_KEY": secrets.token_hex(32),
+                        "JWT_SIGNING_KEY": secrets.token_urlsafe(50),
                         "ALLOWED_HOSTS": "localhost,openzev.example.com",
                         "FRONTEND_URL": origin,
                         "CSRF_TRUSTED_ORIGINS": origin,

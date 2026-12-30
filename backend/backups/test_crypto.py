@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import secrets
 import subprocess
 import sys
 
@@ -338,7 +339,8 @@ class BackupRequireEncryptionDefaultTests(SimpleTestCase):
             "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
             "PYTHONPATH": str(backend),
             "DJANGO_SETTINGS_MODULE": "config.settings",
-            "SECRET_KEY": "a-long-random-secret-key-for-isolated-settings-test",
+            "SECRET_KEY": secrets.token_urlsafe(50),
+            "JWT_SIGNING_KEY": secrets.token_urlsafe(50),
             "DEBUG": debug,
             "DATABASE_URL": "postgresql://test:test@unused/test",
         }

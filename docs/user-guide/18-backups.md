@@ -102,7 +102,8 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
   needs it, since new backups do not re-encrypt stored credentials.
 - **Keep a copy of the key somewhere other than the server.** Without it an
   encrypted backup cannot be opened — by anyone, including us. It is a separate
-  secret from `MFA_ENCRYPTION_KEYS` and `SECRET_KEY`, and it is not stored in the
+  secret from `MFA_ENCRYPTION_KEYS`, `INTEGRATION_ENCRYPTION_KEYS`, `SECRET_KEY`
+  and `JWT_SIGNING_KEY`, and it is not stored in the
   backup.
 - Keep the original `MFA_ENCRYPTION_KEYS` for authenticator apps and
   `INTEGRATION_ENCRYPTION_KEYS` for stored energy source credentials.
@@ -297,6 +298,11 @@ backup**, and **replacing an installation with an earlier state of itself**.
 It is a command on the server, not a button, on purpose: it replaces every
 account, including the administrator who would be pressing the button.
 
+Use fresh [signing keys](01-getting-started.md#signing-key-upgrades-and-rotation)
+after an instance restore. Keep the original encryption keys for decryption.
+Restoring an earlier session version can make unexpired JWTs valid again if
+you keep the old signing key.
+
 ### On a fresh installation
 
 1. **Install openZEV and create an empty database.** Use the version that made the
@@ -369,9 +375,10 @@ account, including the administrator who would be pressing the button.
        --from s3://my-bucket/openzev/openzev-backup-….zip.enc \
        --region eu-central-1 [--endpoint-url https://s3.example.com]
    ```
-7. **Start the web and worker processes** and sign in with an account from the
-   backup. On Kubernetes, restart the backend, restore the replica counts, then
-   reopen traffic.
+7. **Use fresh `SECRET_KEY` and `JWT_SIGNING_KEY` values.** Preserve all encryption
+   keys. Recreate the application containers or pods and restore the replica
+   counts. Sign in with a restored account. Before reopening traffic, check
+   for API keys revoked since the backup and [revoke them again](16-api-keys.md#revoking-a-key).
 
 The restore happens in a single step: if anything fails, nothing is changed, and
 the invoice PDFs it had already written are removed again. When it finishes it

@@ -487,6 +487,14 @@ All API responses use [`Cache-Control: private, no-store`](2026-09-production-ha
 
 ### 5.1 JWT authentication
 
+Simple JWT signs and verifies access and refresh tokens with HS256 and
+`JWT_SIGNING_KEY`. The issuer (`iss`) is the configured `FRONTEND_URL` with
+surrounding whitespace and trailing slashes removed. The audience (`aud`) is
+`openzev-api`. The same validation applies to cookies, Bearer authentication,
+refresh and saved impersonation credentials. Tokens from the former Django
+key or without the required claims fail validation. See
+[ADR 0075](../adr/0075-independent-jwt-signing.md) for the cutover.
+
 **Token endpoint:** `POST /api/v1/auth/token/`
 
 **Payload:** `{ email, password }` (preferred) or `{ username, password }` (backward-compatible)
@@ -2538,6 +2546,7 @@ functions and count each parametrized case separately.
 
 | Module | Classes | Tests | Coverage |
 |---|---|---|---|
+| `test_jwt_signing.py` | 1 | 2 | Login signatures and refresh rotation, issuer and audience, cookie and Bearer validation, rejection of old sessions |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
 | `test_independent_password_recovery.py` | 1 | 18 | Operator/admin recovery and password disabling, provenance, stale writes, source containment and OAuth exchange-code retirement |
 | `test_security_notifications.py` | 5 | 29 | Administrator IPs omitted from tasks and notices. Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
@@ -2556,12 +2565,18 @@ functions and count each parametrized case separately.
 | `test_impersonation.py` | 6 | 38 | Permissions, audit, cookie round-trip, stop-impersonation; parked identity binding before rotation, unavailable accounts during refresh, and invalid refresh ending only the browser session; credential issuers (API key, TOTP, recovery codes, passkey, OAuth link, password change) refused while impersonating over bearer *and* cookie sessions with nothing written and a `DENIED` `auth.impersonation.refused` event, reads and `PATCH /auth/me/` unaffected, key revocation, refresh, logout and stop allowed |
 | `test_throttling.py` | 4 | 17 | Auth and upload limits, MCP fan-out, zero-hop wiring and login bucket isolation for direct clients, one and two proxies, IPv6 aliases, mapped IPv4, spoofed prefixes and malformed forwarding |
 
-**`config/test_settings_guards.py`** (5 classes and 1 parameterized function, 36 cases):
+**`config/test_settings_guards.py`** (4 classes and 8 test functions, 67 cases):
 
 | Class or function | Cases | Description |
 |---|---:|---|
 | `test_database_configuration_at_startup` | 11 | Production requires PostgreSQL. SQLite works in development and test settings. See [production hardening](2026-09-production-hardening.md#5-upgrade-and-validation). |
-| `ValidateSecretKeyTests` | 4 | Rejects empty and placeholder production keys while allowing them in development |
+| `test_unsafe_signing_keys_are_rejected` | 11 | Both production keys reject short, blank, placeholder, repetitive and whitespace-containing values |
+| `test_signing_configuration` | 5 | Generated and literal keys from the environment or `.env`, temporary and persistent debug keys, HS256, issuer and audience |
+| `test_production_requires_signing_settings` | 3 | Reject missing signing keys and a blank issuer |
+| `test_signing_keys_must_be_independent` | 1 | Reject identical keys |
+| `test_key_reuse_blocks_startup_without_disclosing_values` | 12 | Compare both signing keys to three database password sources and three encryption key lists without printing secrets |
+| `test_only_the_effective_database_password_is_compared` | 2 | Respect Django and libpq password precedence |
+| `test_ambiguous_database_password_fails_without_disclosing_values` | 1 | Reject repeated password query parameters without exposing values |
 | `ProductionHostsCheckTests` | 11 | Rejects unsafe hosts and frontend origins; accepts a complete production configuration; preserves distinct system-check IDs |
 | `ProductionConfigurationCheckTests` / `SeedDemoGuardTests` | 7 | Rejects empty/insecure CSRF origins, console or incomplete SMTP mail, and empty WebAuthn settings; refuses demo seeding in production |
 | `ProxySettingsTests` | 3 | Isolated settings imports check private HTTPS marker configuration, zero DRF hops and the required proxy allowlist |

@@ -109,7 +109,8 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
   nicht neu.
 - **Bewahren Sie eine Kopie des Schlüssels ausserhalb des Servers auf.** Ohne ihn kann niemand eine
   verschlüsselte Sicherung öffnen, auch wir nicht. Er ist ein eigenes Geheimnis neben
-  `MFA_ENCRYPTION_KEYS` und `SECRET_KEY` und nicht in der Sicherung enthalten.
+  `MFA_ENCRYPTION_KEYS`, `INTEGRATION_ENCRYPTION_KEYS`, `SECRET_KEY` und `JWT_SIGNING_KEY`.
+  Er ist nicht in der Sicherung enthalten.
 - Behalten Sie die ursprünglichen `MFA_ENCRYPTION_KEYS` für Authenticator-Apps und
   `INTEGRATION_ENCRYPTION_KEYS` für gespeicherte Zugangsdaten von Energiequellen. Die
   [Wiederherstellung einer Instanz](#instanz-wiederherstellen) kann ohne diese Schlüssel
@@ -304,6 +305,11 @@ Installation durch einen früheren Stand ihrer selbst ersetzen**.
 Dafür gibt es bewusst einen Befehl auf dem Server und keine Schaltfläche: Die Wiederherstellung
 ersetzt alle Konten, auch jenes des Admins, der die Schaltfläche drücken würde.
 
+Verwenden Sie nach einer Wiederherstellung neue [Signaturschlüssel](01-getting-started.md#signaturschlüssel-wechseln)
+und zum Entschlüsseln die ursprünglichen Verschlüsselungsschlüssel.
+Eine ältere Sitzungsversion kann zusammen mit dem alten Signaturschlüssel
+noch nicht abgelaufene JWTs wieder gültig machen.
+
 ### Auf einer neuen Installation
 
 1. **Installieren Sie openZEV und legen Sie eine leere Datenbank an.** Verwenden Sie wenn möglich
@@ -379,9 +385,12 @@ ersetzt alle Konten, auch jenes des Admins, der die Schaltfläche drücken würd
        --from s3://my-bucket/openzev/openzev-backup-….zip.enc \
        --region eu-central-1 [--endpoint-url https://s3.example.com]
    ```
-7. **Starten Sie die Web- und Worker-Prozesse** und melden Sie sich mit einem Konto aus der
-   Sicherung an. Auf Kubernetes starten Sie das Backend neu, stellen die Anzahl Replikate wieder her
-   und geben dann den Zugriff frei.
+7. **Setzen Sie neue Werte für `SECRET_KEY` und `JWT_SIGNING_KEY`.** Behalten
+   Sie alle Verschlüsselungsschlüssel. Erstellen Sie die Anwendungscontainer oder
+   Pods neu und stellen Sie die Anzahl Replikate wieder her. Melden Sie sich mit
+   einem wiederhergestellten Konto an. Prüfen Sie vor der Freigabe, welche
+   API-Schlüssel seit der Sicherung widerrufen wurden, und [widerrufen Sie sie
+   erneut](16-api-keys.md#schlüssel-widerrufen).
 
 Die Wiederherstellung geschieht in einem einzigen Schritt: Schlägt etwas fehl, wird nichts geändert,
 und bereits geschriebene Rechnungs-PDFs werden wieder entfernt. Am Ende gibt der Befehl aus, wie
