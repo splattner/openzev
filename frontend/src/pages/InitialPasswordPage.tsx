@@ -48,7 +48,7 @@ export function InitialPasswordPage({ signup = false, exchange }: { signup?: boo
                 }
                 if (!isCurrent() || !isCurrentSession()) return
                 const account = await refreshUser({ isCurrent })
-                if (!isCurrent() || !isCurrentSession() || account.id !== user?.id) return
+                if (!account || !isCurrent() || !isCurrentSession() || account.id !== user?.id) return
                 navigate(signup ? '/?setup=zev' : '/', { replace: true, state: signup ? { signup } : null })
             }
             if (exchange) await exchange(save)
