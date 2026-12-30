@@ -28,6 +28,7 @@ urlpatterns = [
     path("api/v1/analytics/", include("analytics.urls")),
     path("api/v1/notifications/", include("notifications.urls")),
     path("api/v1/inbox/", include("inbox.urls")),
+    path("api/v1/installation-reporting/", include("installation_reporting.urls")),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
 ]
 if settings.ADMIN_ENABLED:

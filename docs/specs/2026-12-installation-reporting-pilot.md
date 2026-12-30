@@ -1,15 +1,23 @@
 # Feature spec: Voluntary installation reporting pilot
 
 - Spec ID: SPEC-2026-12-installation-reporting-pilot
-- Status: Approved
+- Status: In Progress
 - Scope: Major · Type: Feature · Owners: Core maintainers
 - Created: 2026-12-30 · Target release: Unscheduled
 - Related: [#1034](https://github.com/splattner/openzev/issues/1034), [ADR 0083](../adr/0083-installation-reporting-pilot.md), [local preview](2026-12-installation-statistics.md), [stored credentials](2026-12-stored-credentials.md)
 - Impacted areas: backend, frontend, async jobs, backups, infra and a separate collector
 
-**Nothing in this spec has shipped.** Only the [local preview](2026-12-installation-statistics.md)
-and the [wire contract files](#4-wire-contract) exist. No openZEV version sends
-installation statistics, and no collector is running.
+**Implementation state.** No openZEV version can send installation statistics
+and no collector is running: `INSTALLATION_REPORTING` is empty until the
+[launch conditions](#7-launch-conditions) hold.
+
+| Part | State |
+|---|---|
+| [Local preview](2026-12-installation-statistics.md), [wire contract](#4-wire-contract) | Implemented |
+| openZEV backend: §5 without the frontend of §5.8 | Implemented |
+| Settings UI and user guide (§5.8) | Not implemented |
+| Collector (§6) | Not implemented in this repository; separate repository |
+| Launch conditions (§7) | Open |
 
 ## 1. Outcome and scope
 
@@ -180,7 +188,7 @@ need the same ring.
 | `active` | approve | `active`, record the new approval, `generation+1`, drop pending report, due now |
 | `registering` | approve | As above, staying `registering` |
 | `stopped` / `withdrawn` | approve | Resume the same identity: `active`, or `registering` while `registered_at` is empty. Clear `stop_reason`, record the new approval, `generation+1`, due now. |
-| `registering`, `active`, `stopped`, `delete_failed` | delete | `deleting`, `generation+1`, drop pending report and lease, set `deletion_requested_at`, due now. With `last_submission_at` empty, erase identity instead. |
+| `registering`, `active`, `stopped`, `delete_failed` | delete | `deleting`, `generation+1`, drop pending report and lease, set `deletion_requested_at`, due now. With `last_submission_at` empty, erase identity instead, `deleted`. |
 | `deleting` | 204 | Erase identity, `deleted`. |
 | `deleting` | 7 days after `deletion_requested_at` without 204, not blocked | `delete_failed`. A new delete request restarts the 7 days. |
 | `stopped`, `deleting`, `delete_failed` | 120 days after `last_submission_at` | Erase identity, `unconfirmed`. |
@@ -262,8 +270,11 @@ An intermediary's 401, 403 or 2xx page is a transient failure.
 | `invalid_payload` | The local body fails the contract | Send nothing, retry in 24 h |
 | `keys_unavailable` | Ciphertext unreadable | Blocker |
 
-Success clears `last_error` and `attempt_count`. Never log bodies, credentials,
-invitations or response text. Log events carry only state and error code.
+Success clears `last_error` and `attempt_count`. `last_success_at` records
+accepted reports only. A deletion answered with anything but 204 is retried as
+a transient failure. Never log bodies, credentials,
+invitations or response text. Log events carry only a fixed message and an
+error code.
 
 ### 5.7 Settings
 
@@ -276,8 +287,9 @@ invitations or response text. Log events carry only state and error code.
 | `CREDENTIAL_ENCRYPTION_KEYS` | env | empty | Existing ring |
 
 `DEBUG` covers development and test. Staging cannot be detected: its operator
-must set the variable. `deploy/docker-compose.yml`, the Helm chart and
-`.env.example` forward it to every backend and worker process.
+must set the variable. The Compose files pass it through their env file. In the
+Helm chart, `installationReporting.disabled` sets it on backend and worker, the
+two processes that send; `extraEnv` may not override it.
 
 ### 5.8 Admin API
 
@@ -562,6 +574,7 @@ Client, in `backend/installation_reporting/`:
 | `test_contract.py` (4) | `test_valid_examples_pass`, `test_invalid_examples_are_rejected`, `test_built_report_matches_schema`, `test_release_pattern_matches_config_release` |
 | `test_api.py` (5) | `test_only_admin_sessions_have_access` (roles, API key, impersonation), `test_enable_requires_current_disclosure_and_invitation`, `test_each_blocker_refuses_enable`, `test_status_never_exposes_secrets`, `test_actions_are_audited_without_identity` |
 | `test_state.py` (8) | `test_fresh_and_upgraded_installations_send_nothing`, `test_hard_off_parsing_and_zero_egress`, `test_withdrawal_stops_sends_and_late_results`, `test_only_a_new_approval_resumes_after_withdrawal`, `test_rejected_credential_never_reregisters`, `test_delete_retries_fails_and_expires_unconfirmed`, `test_delete_waits_after_unconfirmed_registration`, `test_policy_and_destination_changes_suspend` |
+| `test_races.py` (2, PostgreSQL) | `test_concurrent_enables_create_one_identity`, `test_disable_does_not_wait_for_a_request_in_flight` |
 | `test_delivery.py` (6) | `test_concurrent_workers_send_once`, `test_stale_lease_and_generation_are_ignored`, `test_retry_resends_identical_body_and_expires`, `test_intermediary_responses_are_transient`, `test_outage_does_not_raise`, `test_transport_is_pinned_without_redirects` |
 | `test_commands.py` (2) | `test_dry_run_has_no_network_or_writes`, `test_reset_erases_without_network` |
 | `test_recovery.py` (3) | `test_backup_excludes_state_and_restore_keeps_live_row`, `test_zev_transfer_excludes_state`, `test_key_rotation_and_missing_keys` |

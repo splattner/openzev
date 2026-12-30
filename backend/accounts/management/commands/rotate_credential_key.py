@@ -8,6 +8,7 @@ from accounts import credential_v1, stored_credentials
 from accounts.models import OAuthProvider
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
+from installation_reporting.models import ReportingState
 from invoices.models import InvoiceAccessToken
 from zev.models import ParticipantOnboardingToken
 
@@ -28,7 +29,7 @@ def _rotate(rows, field, ring):
 
 
 class Command(BaseCommand):
-    help = "Rotate provider and link secrets onto the first key in CREDENTIAL_ENCRYPTION_KEYS."
+    help = "Rotate provider, link and installation reporting secrets onto the first key in CREDENTIAL_ENCRYPTION_KEYS."
     # The worker has no browser origins. Validate its keyring explicitly below.
     requires_system_checks = [Tags.models]
 
@@ -63,10 +64,13 @@ class Command(BaseCommand):
                 (OAuthProvider, "client_secret_encrypted"),
                 (ParticipantOnboardingToken, "secret_encrypted"),
                 (InvoiceAccessToken, "secret_encrypted"),
+                (ReportingState, "secret_ciphertext"),
             ):
                 rows = model.objects.order_by("pk")
                 if model is OAuthProvider:
                     rows = rows.exclude(client_secret_encrypted="")
+                elif model is ReportingState:
+                    rows = rows.exclude(secret_ciphertext="")
                 if check_only:
                     count, failures = self._check(rows, field, ring)
                     unreadable += failures

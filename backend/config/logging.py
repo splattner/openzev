@@ -22,6 +22,8 @@ ERROR_CODES = frozenset({
     "proxy_untrusted", "proxy_chain_short", "proxy_address_invalid", "proxy_scheme_invalid",
     "oauth_token_request", "oauth_token_response", "oauth_userinfo",
     "credential_key_missing", "credential_key_invalid", "credential_unreadable",
+    "network", "tls", "redirect", "rate_limited", "server_error", "unexpected_response",
+    "request_rejected", "conflict", "credential_rejected", "invalid_payload",
 })
 
 
@@ -117,6 +119,7 @@ class Event(StrEnum):
     CREDENTIAL_UNREADABLE = "Could not read a stored provider or link credential"
     TOTP_SECRET_UNREADABLE = "Could not read authenticator secret"
     TOTP_SETUP_FAILED = "Could not start authenticator setup"
+    INSTALLATION_REPORTING_FAILED = "Installation reporting attempt failed"
     FETCH_PARTIAL = "Some tariff windows could not be fetched"
     SDAT_PICKUP_FAILED = "SDAT pickup failed"
     SDAT_FAILED = "SDAT processing attempt failed"

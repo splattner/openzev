@@ -209,6 +209,11 @@ Django admin can still write counters directly.
 and `IsAdmin`. Its [local counts, sample IDs and runtime version](2026-12-installation-statistics.md)
 are unavailable to API keys and excluded from both settings serializers.
 
+`/api/v1/installation-reporting/` holds the opt-in state and its admin actions
+([reporting pilot §5.8](2026-12-installation-reporting-pilot.md#58-admin-api)):
+session admins only, outside `AppSettings`, and unavailable until a release
+configures a collector.
+
 ### 5.2 VAT Rates
 
 | Endpoint | Method | Permission | Behaviour |

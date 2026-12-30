@@ -24,12 +24,13 @@ class InstallationStatisticsPreviewSerializer(serializers.Serializer):
     participations_current = serializers.IntegerField(min_value=0, read_only=True)
 
 
-def installation_statistics_preview():
+def installation_counts() -> dict:
+    """The four counts, shared by the preview and the opt-in reporter."""
     today = civil_date(now())
     enabled = Q(disabled_at__isnull=True)
     # One statement keeps a concurrent change to a ZEV's status consistent across
     # all counts. The outer join repeats a ZEV once per participation.
-    counts = Zev.objects.aggregate(
+    return Zev.objects.aggregate(
         zevs_total=Count("pk", distinct=True),
         zevs_enabled=Count("pk", distinct=True, filter=enabled),
         participations_total=Count("participants"),
@@ -37,10 +38,13 @@ def installation_statistics_preview():
             "participants", filter=enabled & Q(participants__pk__in=Participant.objects.active_on(today)),
         ),
     )
+
+
+def installation_statistics_preview():
     return InstallationStatisticsPreviewSerializer({
         "schema_version": SCHEMA_VERSION,
         "installation_id": INSTALLATION_ID,
         "report_id": REPORT_ID,
         "release_version": release_version(),
-        **counts,
+        **installation_counts(),
     }).data

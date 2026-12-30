@@ -48,6 +48,8 @@ def _context(row) -> bytes:
         target = [row.name, row.client_id, row.token_url]
     elif label in LINK_MODELS:
         target = [str(row.pk), str(getattr(row, LINK_MODELS[label])), row.prefix]
+    elif label == "installation_reporting.ReportingState":
+        target = [str(row.installation_id), row.destination]
     else:
         raise ValueError("Unsupported credential type.")
     return json.dumps([1, label, target], separators=(",", ":")).encode() + b"\0"

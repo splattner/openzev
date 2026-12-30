@@ -56,6 +56,7 @@ prefix after authentication. The property decrypts on demand.
 | `accounts.OAuthProvider` | `client_secret_encrypted`, blank allowed | name, client ID, token URL | `client_secret` for provider exchange |
 | `zev.ParticipantOnboardingToken` | `secret_encrypted` | string PK, string participant ID, prefix | `secret` for copying, emailing and checking the same link |
 | `invoices.InvoiceAccessToken` | `secret_encrypted` | string PK, string invoice ID, prefix | `secret` for QR reprints and checks |
+| `installation_reporting.ReportingState` | `secret_ciphertext`, blank allowed | installation ID, destination | Collector credential and unconfirmed invitation ([reporting pilot §5.3](2026-12-installation-reporting-pilot.md#53-secret-storage)) |
 
 Preserve blank provider rows. Admin create requires a nonblank secret (up to
 500 characters). Lock the row during updates, retain a blank or omitted
@@ -88,8 +89,8 @@ Retain independent eligibility, expiry, revocation and usage checks.
   every credential without row locks or writes. On failure exit nonzero.
   For a usable ring, list unreadable rows by model and PK on operator stderr
   with the parent ID for links. Emit one aggregate error event.
-- Rotation locks rows by PK in provider, onboarding and invoice order and
-  updates only ciphertext in batches of 500. Record model counts under
+- Rotation locks rows by PK in provider, onboarding, invoice and installation
+  reporting order and updates only ciphertext in batches of 500. Record model counts under
   `auth.credential_key_rotated` on `accounts.CredentialKeyring`. Commit all
   changes and the audit together. Never change printed or emailed values.
 - `retire_unreadable_link` requires explicit confirmation, a valid keyring
@@ -131,6 +132,7 @@ for deployment, rotation, recovery and disposal of old plaintext copies.
 The tests in `accounts/test_stored_credentials.py` cover upgrades,
 one-time use, failure modes, redaction, destination binding, revocation and
 rotation. The account, invitation and invoice tests use outbound links.
+`installation_reporting/test_recovery.py` covers the reporting secret.
 Restore tests cover mixed keys, historical schemas and both scopes.
 
 The storage and rotation controls relate to [ASVS 5.0.0 V13.3](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x22-V13-Configuration.md)

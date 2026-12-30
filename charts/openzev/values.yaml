@@ -79,6 +79,12 @@ integrationEncryptionKeys:
     name: ""
     key: INTEGRATION_ENCRYPTION_KEYS
 
+# Voluntary installation statistics are off until a platform admin opts in in the
+# app. Set disabled to true to override consent: backend and worker then send
+# nothing to the collector, deletion requests included. Always set it on staging.
+installationReporting:
+  disabled: false
+
 # For passkeys, set rpId to the public domain without scheme or port.
 # Set origin to the full frontend origin. Mismatches can block passkey registration
 # and sign-in. Empty values use localhost for development.

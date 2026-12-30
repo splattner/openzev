@@ -164,9 +164,9 @@ when the capability changes; do not treat them as baselines.
 | Operational logging and Prometheus metrics | [2026-09-observability-logging-and-metrics.md](2026-09-observability-logging-and-metrics.md) |
 | Local installation statistics preview | [2026-12-installation-statistics.md](2026-12-installation-statistics.md) |
 
-## Approved, not yet implemented
+## Approved, being implemented
 
-- [Voluntary installation reporting pilot](2026-12-installation-reporting-pilot.md) (Approved) — [#1034](https://github.com/splattner/openzev/issues/1034), consent, collection, deletion and analysis. [ADR 0083](../adr/0083-installation-reporting-pilot.md). Only the wire contract files exist.
+- [Voluntary installation reporting pilot](2026-12-installation-reporting-pilot.md) (In Progress) — [#1034](https://github.com/splattner/openzev/issues/1034), consent, collection, deletion and analysis. [ADR 0083](../adr/0083-installation-reporting-pilot.md). Wire contract and openZEV backend implemented; no destination is configured.
 
 ## Drafts
 

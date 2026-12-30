@@ -42,6 +42,13 @@ interactive invoice regeneration in the backend.
 
 See the [hardening spec](../../docs/specs/2026-09-production-hardening.md) for logging boundaries and upgrade requirements.
 
+## Installation statistics
+
+Nothing is sent unless a platform admin opts in. Set
+`installationReporting.disabled: true` to override consent: the backend and the
+worker then get `OPENZEV_TELEMETRY_DISABLED=true` and send nothing to the
+collector. Set it on staging releases.
+
 ## Application logs
 
 Set `LOG_LEVEL` and `LOG_FORMAT` in each component’s `extraEnv` (backend,
