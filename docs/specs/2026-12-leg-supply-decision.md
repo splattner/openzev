@@ -12,7 +12,7 @@
 - Related ADRs: 0013, 0016, 0037, 0046. New ADR pending G2
 - Impacted Areas: docs | billing policy
 
-[Overview and sources](2026-06-leg-billing-model.md#validation-register) · [Operator examples](2026-06-leg-billing-model.md#operator-practice)
+[Overview](2026-06-leg-billing-model.md) · [Sources](2026-12-leg-sources.md) · [Operator examples](2026-12-leg-sources.md#operator-practice)
 
 ## 1. Working answers for the first offer
 
@@ -29,7 +29,7 @@
 
 Agree [matching](2026-12-leg-pricing-preview.md#financial-matching), [quantity basis](2026-12-leg-pricing-preview.md#quantity-basis), prices and [partial payments](2026-12-leg-invoices-and-settlements.md#2-entitlement-collection-and-payment). Honour payment designations. OR Arts. 86–87 give no general allocation across creditors. openZEV records payments without holding or forwarding funds.
 
-**Pricing.** V1 uses one price per seller–buyer pair. [Operator examples](2026-06-leg-billing-model.md#operator-practice) illustrate deductions, guarantees and price spreads outside v1. Two prices alone do not establish resale. A future spread requires agreement on who earns or funds it, VAT, default risk and corrections.
+**Pricing.** V1 uses one price per seller–buyer pair. [Operator examples](2026-12-leg-sources.md#operator-practice) illustrate deductions, guarantees and price spreads outside v1. Two prices alone do not establish resale. A future spread requires agreement on who earns or funds it, VAT, default risk and corrections.
 
 **Why defer B?** The basis for reselling another member's generation to basic-supply customers remains unclear. Before offering B, establish eligible parties and markets, title, HKN terms, contracts and tax treatment for both sales.
 
@@ -39,7 +39,7 @@ Agree [matching](2026-12-leg-pricing-preview.md#financial-matching), [quantity b
 
 The [27 December decision](https://github.com/splattner/openzev/pull/1536#issuecomment-8120240358) replaces October's requirement with an internal check for A. The [quantity pilot](2026-12-leg-settlement-import.md) proceeds independently under G2–G5.
 
-Maintainers compare rendered versions of the [worked example](#4-worked-contract-example) and proposed mandates with the [published sources](2026-06-leg-billing-model.md#law-and-interpretation). Record build, date, reviewer, source editions, evidence, uncertainties and supported cases. Resolve discrepancies or exclude affected cases before release.
+Maintainers compare rendered versions of the [worked example](#4-worked-contract-example) and proposed mandates with the [published sources](2026-12-leg-sources.md#law-and-interpretation). Record build, date, reviewer, source editions, evidence, uncertainties and supported cases. Resolve discrepancies or exclude affected cases before release.
 
 | Evidence for A | What to compare | What the sources leave open |
 |---|---|---|
@@ -67,14 +67,15 @@ Under StromVG Arts. 17d–17e and StromVV Arts. 19e–19h (effective 1 January 2
 | Check with the VNB and parties | Consequence for the arrangement |
 |---|---|
 | Allocation and collective bill (19g, BD LEG §7.1) | VNB allocates the smaller quarter-hour flow proportionally. VNB or LEG may request an itemised collective network and basic-supply bill. Members remain debtors. Agree any different internal split. Metering is separate (FAQ §9.5). |
-| Eligibility (19e, FAQ §§9.2–3) | Same municipality and network area, qualifying proximity and connection levels, no exchange above 36 kV. Different upstream NE5 owners alone need not exclude NE7 members. VNB provides smart metering, topology within 15 working days of a planning request and connection information. |
+| Eligibility (19e, FAQ §§9.2–3) | Same municipality and network area, qualifying proximity and connection levels, no exchange above 36 kV. Different upstream NE5 owners alone need not exclude NE7 members. VNB provides smart metering. For planning, the VNB discloses the necessary network topology within 15 working days of the request and provides connection information (19g(3)). |
 | Capacity | At least 5% of participating consumers' connection capacity, excluding plants operating ≤500 hours/year from generation capacity. VNB ceases LEG treatment on failure of 19e(1), (3) or (4). |
 | Roles (FAQ §§2.22–23, 9.7) | One LEG per site, plant or storage unit. Distinct confirmed boundaries can separate withdrawal and generation. A (v)ZEV participates as one consumer. Individual producers retain EnG Art. 15 rights absent another agreement. |
-| Written terms (19f) | Specify representation, internal prices, entry/exit, data, administration, billing, network, metering and supply cost allocation. Avoid importing ZEV joint liability. Notify formation/dissolution three months ahead and member changes one month ahead for month-end. Report representation, plant/storage details and capacity shortfalls. Confirm effective dates and data mandates separately. |
+| Written terms (19f) | Specify representation, internal prices, entry/exit, data, administration, billing, network, metering and supply cost allocation. Avoid importing ZEV joint liability. |
+| Notices to the VNB (19g(1)) | The representative must notify formation/dissolution three months ahead and member changes one month ahead for month-end. Report representation, plant/storage details and capacity shortfalls. Confirm effective dates and data mandates separately. |
 | Discount (19h, BD LEG §6.1) | VNB reduces eligible network use by 40%, or 20% for everyone if any path requires transformation. Exclude metering, system services, reserve, grid surcharge and public charges/services. |
 | Storage (FAQ §9.1, BD LEG §§8–9) | Internal sales may not exceed internal purchases per billing period for the discount. Exclude systematic grid arbitrage. Check topology, grid charging, metering, refunds and offtake. The §8.2 production/consumption case without refund dispenses with a separate balance check while retaining operator responsibility. |
 
-**Guarantees of origin (HKN).** Couple HKN to internal supply and prevent double sale (19f, BD LEG §10). Exclude EVS plants already in 2026 under [Pronovo guidance](2026-06-leg-billing-model.md#operator-practice). Participation forfeits the feed-in premium, retroactively for any applicable assessment period.
+**Guarantees of origin (HKN).** Couple HKN to internal supply and prevent double sale (19f, BD LEG §10). Exclude EVS plants already in 2026 under [Pronovo guidance](2026-12-leg-sources.md#operator-practice). Participation forfeits the feed-in premium, retroactively for any applicable assessment period.
 
 **From 1 January 2027**, AS 2026 765 explicitly excludes EVS plants and requires internal sale with HKN as far as possible. Art. 12a covers VNB formation, operation and termination through network costs without individual billing. Check ongoing metering, competitive services and BFE 12915 exceptions separately. Existing calculated shares are transmitted free (FAQ §9.8). No default VNB fee.
 

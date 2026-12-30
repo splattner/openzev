@@ -28,7 +28,7 @@ Keep `invoices.pricing.price_invoice` for ordinary allocations (ADR 0046). Propo
 
 Include departed and unpaid producers. Flag missing fields with owner, next action and due date. Hold totals until the affected claims are known.
 
-**Origin.** Freeze asset, roster version, EVS status and contractual HKN allocation reference by supply date. Reconcile surplus separately. Missing or conflicting HKN coverage blocks affected prices (`leg_terms_missing`). Record VNB discrepancies and recheck dependent months after resolution. VNB reporting and Pronovo cancellation stay external ([BD LEG §10](2026-06-leg-billing-model.md#industry-recommendations-and-standards)).
+**Origin.** Freeze asset, roster version, EVS status and contractual HKN allocation reference by supply date. Reconcile surplus separately. Missing or conflicting HKN coverage blocks affected prices (`leg_terms_missing`). Record VNB discrepancies and recheck dependent months after resolution. VNB reporting and Pronovo cancellation stay external ([BD LEG §10](2026-12-leg-sources.md#industry-recommendations-and-standards)).
 
 **Supplier VAT.** `LegAgreement.vat_periods[]` records `valid_from`, nullable `valid_to`, `status` (`registered` or `unregistered`) and `vat_number` (nonblank if registered, null otherwise). Require one consistent status across agreements for every [supply date](2026-06-leg-billing-model.md#access-and-history), including services. Never infer registration from `accounts.VatRate`, agent or community.
 

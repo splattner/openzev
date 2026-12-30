@@ -13,6 +13,8 @@ from xml.parsers import expat
 
 from lxml import etree
 
+from metering.importers.sdat_schema import E66_SCHEMAS
+
 GZIP_LIMIT = 50_000_000
 XML_LIMIT = 500_000_000
 BLOCK_LIMIT = 8 * 1024**2
@@ -396,3 +398,20 @@ def read_envelope(chunks: Iterable[bytes]) -> Iterator[Header | Block]:
     except (expat.ExpatError, LookupError, UnicodeError):
         raise InvalidEnvelope("invalid_xml") from None
     yield from reader.ready
+
+
+def validate_schema(header, block):
+    """Check one header and block against the bundled XSD. There is no E31 bundle.
+
+    Both E66 schemas are one header followed by independent, unbounded MeteringData
+    elements, so this needs only one bounded tree at a time.
+    """
+    schema = E66_SCHEMAS.get(header.root)
+    if schema:
+        root = etree.Element(f"{{{_NS}}}{header.root}")
+        root.append(etree.fromstring(header.xml))
+        root.append(etree.fromstring(block.xml))
+        try:
+            schema.assert_valid(root)
+        except etree.DocumentInvalid:
+            raise InvalidEnvelope("invalid_schema") from None
