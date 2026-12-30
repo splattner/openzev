@@ -828,6 +828,8 @@ scheduler, an Ingress and a volume for invoice files. It does **not** deploy
 PostgreSQL or Valkey (Redis works too) — provide both yourself (a managed service or a separate
 chart).
 
+Before upgrading an existing release, check the [one-time Beat migration](../../charts/openzev/README.md#celery-beat).
+
 1. Create secrets for the database URL, `SECRET_KEY`, `JWT_SIGNING_KEY`, the SMTP password
    and the encryption keys (generate the keys as shown in
    [step 2](#2-configure-env) above).

@@ -429,9 +429,33 @@ mounting. Keep the gateway separate from public media.
 
 ## Celery Beat
 
-The chart runs one Beat scheduler using `django_celery_beat` by default.
-Keep `beat.replicaCount: 1` to avoid scheduling duplicate tasks. Set
-`beat.enabled: false` only if you run an external scheduler.
+The chart runs one `django_celery_beat` scheduler by default. Keep
+`beat.replicaCount: 1` to [avoid duplicate tasks](https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html#introduction).
+For an external scheduler, set `beat.enabled: false` without quotes.
+
+**Before upgrading an existing Beat Deployment from `RollingUpdate`**, switch
+it to `Recreate` once. Skip this for fresh installs, external schedulers and
+Deployments already using `Recreate`. Adjust the namespace and Deployment
+name for your release.
+
+```bash
+kubectl -n openzev get deployment openzev-beat -o jsonpath='{.spec.strategy}'
+kubectl -n openzev patch deployment openzev-beat --type=merge \
+  -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+```
+
+The [merge patch](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/update-api-object-kubectl-patch/#use-a-json-merge-patch-to-update-a-deployment)
+removes the old rolling settings in the same request. Server-side apply can
+retain them and Kubernetes rejects that combination. A connected Helm upgrade
+stops before applying changes if Beat still uses `RollingUpdate`. Offline
+renderers cannot check the live Deployment.
+
+During a [`Recreate` rollout](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment),
+scheduling pauses until the old pod exits and its replacement starts. If the
+replacement fails, scheduling stays paused. With workload metrics enabled,
+check that `openzev_celery_beat_last_tick_timestamp_seconds` advances.
+Manually deleting the pod can still cause overlap. A crash before Beat saves
+its progress can cause a task to run again.
 
 ## Media PVC
 

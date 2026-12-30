@@ -344,12 +344,15 @@ def main():
     check_metrics()
     check_workload_metrics()
     check_encryption_keys()
+    for settings in (PRODUCTION, {"debug": True}):
+        for replicas in (0, 2):
+            reject(value_args({**settings, "beat.replicaCount": replicas}), "beat.replicaCount")
     for key in INLINE_PRODUCTION:
         other_values = {name: value for name, value in INLINE_PRODUCTION.items() if name != key}
         reject(value_args(other_values), key)
         for empty_value in ("", " "):
             reject(value_args({**INLINE_PRODUCTION, key: empty_value}), key)
-    for key in ("debug", "backend.secureSslRedirect"):
+    for key in ("debug", "backend.secureSslRedirect", "beat.enabled"):
         reject(["--set-string", f"{key}=false"], key)
     for key in ("backend.numProxies", "backend.hstsSeconds"):
         reject(value_args({key: -1}), key)
@@ -388,6 +391,10 @@ def main():
         assert backend["DJANGO_ADMIN_ENABLED"] == "True"
 
     documents = render(*value_args(PRODUCTION))
+    for rendered in (documents, render("--is-upgrade", *value_args(PRODUCTION))):
+        beat = resource(rendered, "Deployment", "beat")["spec"]
+        assert beat["replicas"] == 1
+        assert beat["strategy"] == {"type": "Recreate"}
     for component in ("backend", "worker", "beat", "frontend"):
         pod = resource(documents, "Deployment", component)["spec"]["template"]["spec"]
         assert pod["securityContext"]["runAsUser"] == 10001

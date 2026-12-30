@@ -830,6 +830,8 @@ einen Ingress und ein Volume für Rechnungsdateien. Es installiert **nicht** Pos
 (Redis funktioniert ebenfalls) — stellen Sie beide selbst bereit (als verwalteten Dienst oder
 separates Chart).
 
+Prüfen Sie vor dem Upgrade einer bestehenden Installation die [einmalige Umstellung von Beat](../../../charts/openzev/README.md#celery-beat).
+
 1. Erstellen Sie Secrets für die Datenbank-URL, `SECRET_KEY`, `JWT_SIGNING_KEY`, das SMTP-Passwort und die
    Verschlüsselungsschlüssel (generieren Sie die Schlüssel wie oben in
    [Schritt 2](#2-env-konfigurieren) gezeigt).

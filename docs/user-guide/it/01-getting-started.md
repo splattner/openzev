@@ -826,6 +826,9 @@ Celery Beat, un Ingress e un volume per i file delle fatture. **Non** installa P
 (è possibile usare anche Redis). Li metta a disposizione separatamente tramite servizi gestiti o
 chart dedicati.
 
+Prima di aggiornare un’installazione esistente, verifichi se occorre
+[migrare Beat](../../../charts/openzev/README.md#celery-beat) una tantum.
+
 1. Crei i Secret per l’URL della banca dati, `SECRET_KEY`, `JWT_SIGNING_KEY`, la password SMTP e le chiavi
    di cifratura. Generi le chiavi come indicato al [passo 2](#2-configurare-env).
 2. Crei un file `values-prod.yaml` con il dominio, le origini attendibili, il dominio delle passkey,
