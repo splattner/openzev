@@ -134,7 +134,7 @@ def test_admin_change_post_saves_after_deleting_a_conflicting_band(client):
     tariff = TariffFactory()
     flat = TariffPeriod.objects.create(tariff=tariff, **FLAT)
     high = TariffPeriod.objects.create(tariff=tariff, **HIGH)
-    client.force_login(get_user_model().objects.create_superuser("tariff-admin", password="test-password"))
+    client.force_login(get_user_model().objects.create_superuser("tariff-admin", password="flat rate sample phrase"))
 
     response = client.post(reverse("admin:tariffs_tariff_change", args=[tariff.pk]), {
         "name": "Repaired tariff",

@@ -607,6 +607,13 @@ die Regeln für `/api/v1/public/invoices/`. Anfragen für Rechnungen, Diagramme 
 verwenden `Authorization` bereits für den Rechnungslink. Im selben Header können sie
 keine zusätzlichen Basic-Zugangsdaten senden.
 
+**Passwörter beim Upgrade.** Auch per Skript mit `createsuperuser`
+gesetzte Passwörter benötigen mindestens 15 Zeichen. Ältere Versionen entfernten
+teils Leerzeichen am Anfang und Ende. Falls die Anmeldung scheitert, versuchen
+Sie es ohne diese Leerzeichen. Nach einem Rollback kann bei neuen Passwörtern mit
+solchen Leerzeichen ein Zurücksetzen per E-Mail nötig sein. Widerrufene Sitzungen
+und Anmeldelinks bleiben ungültig.
+
 **Der Produktivbetrieb erfordert PostgreSQL.** Setzen Sie bei `DEBUG=False` `DATABASE_URL` vor dem
 Upgrade auf eine `postgres://`- oder `postgresql://`-URL. Compose setzt dies automatisch. Bei Helm
 verwenden Sie `database.url` oder das bestehende Datenbank-Secret. Beide Anwendungs-Images enthalten
@@ -886,14 +893,17 @@ kubectl -n openzev exec -it deploy/openzev-backend -- python manage.py createsup
 ```
 
 Das Konto erhält die Rolle **Admin**. Sie melden sich mit der **E-Mail-Adresse** an, nicht mit dem
-Benutzernamen. Das Passwort muss die üblichen Stärkeregeln erfüllen (mindestens 8 Zeichen, nicht nur
-Ziffern, kein gängiges Passwort).
+Benutzernamen. Wählen Sie ein eigenes Passwort mit 15 bis 1024 Zeichen. openZEV prüft es
+auch bei der Einrichtung per Skript. Bei einem schwachen Passwort legt openZEV kein Konto an,
+selbst wenn Sie die Prüfung in Django überspringen. Siehe [Passwörter](11-roles-and-permissions.md#passwörter).
 
-Um das Konto stattdessen aus einem Skript anzulegen, übergeben Sie das Passwort über die
-Umgebungsvariable:
+Um das Konto stattdessen aus einem Skript anzulegen, übergeben Sie das Passwort aus Ihrem Passwortmanager über die
+exportierte Umgebungsvariable `DJANGO_SUPERUSER_PASSWORD`.
 
 ```bash
-docker compose exec -e DJANGO_SUPERUSER_PASSWORD='choose-a-strong-password' app \
+: "${DJANGO_SUPERUSER_PASSWORD:?DJANGO_SUPERUSER_PASSWORD setzen und exportieren}"
+export DJANGO_SUPERUSER_PASSWORD
+docker compose exec -e DJANGO_SUPERUSER_PASSWORD app \
   python manage.py createsuperuser --noinput --username admin --email admin@example.ch
 ```
 

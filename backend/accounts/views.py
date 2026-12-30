@@ -307,6 +307,26 @@ def _user_for_logout(request):
     return None
 
 
+def _password_policy_error(exc: DjangoValidationError) -> Response:
+    return Response(
+        {"code": exc.error_list[0].code, "detail": " ".join(exc.messages)},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def _password_field_errors(serializer, field):
+    """Preserve DRF field lists and provide a translatable policy rejection."""
+    errors = serializer.errors
+    code = errors[field][0].code if errors.get(field) else ""
+    # DRF rejects these characters before the password policy runs.
+    if code in {"null_characters_not_allowed", "surrogate_characters_not_allowed"}:
+        code = "password_invalid"
+    if code.startswith("password_") or code == "initial_password_reused":
+        errors["code"] = code
+        errors["detail"] = " ".join(errors[field])
+    return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+
+
 class UserListCreateView(generics.ListCreateAPIView):
     """Admin: list and create users."""
     permission_classes = [IsAdmin]
@@ -338,7 +358,8 @@ class UserListCreateView(generics.ListCreateAPIView):
         # generated_password, which lives on the serializer instance
         # (UserCreateSerializer.validate), not in its declared output fields.
         serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        if not serializer.is_valid():
+            return _password_field_errors(serializer, "password")
         self.perform_create(serializer)
         data = dict(serializer.data)
         if getattr(serializer, "generated_password", None):
@@ -612,7 +633,8 @@ def change_password(request):
     with transaction.atomic():
         request.user = lock_current_session(request)
         serializer = ChangePasswordSerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
+        if not serializer.is_valid():
+            return _password_field_errors(serializer, "new_password")
         serializer.save()
         response, metadata = _finish_password_change(request, request.user)
         record_audit_event(
@@ -653,7 +675,7 @@ def reset_password(request):
         try:
             validate_replacement(new_password, user)
         except DjangoValidationError as exc:
-            return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            return _password_policy_error(exc)
         user.set_password(new_password)
         user.password_from_participant_link = True
         user.must_change_password = False
@@ -1093,7 +1115,7 @@ def set_initial_password(request):
     try:
         validate_replacement(new_password, user)
     except DjangoValidationError as exc:
-        return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+        return _password_policy_error(exc)
 
     was_pending = user.must_change_password
     user.set_password(new_password)

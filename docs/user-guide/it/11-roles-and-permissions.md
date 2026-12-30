@@ -371,6 +371,17 @@ di oggetto o ID.
   responsabilità.
 - Usi una password sicura e attivi l’autenticazione a due fattori in **Account → Sicurezza**.
 
+## Password
+
+In **Account → Sicurezza** può incollare una frase o usare un gestore di
+password. Contano anche gli spazi iniziali e finali. Se una password salvata
+in precedenza non funziona, riprovi senza questi spazi. Alcune versioni
+precedenti li eliminavano.
+
+openZEV confronta la nuova password in locale con password comuni o esposte
+in fughe di dati, termini di accesso e dati dell’account. Scelga parole non
+correlate o generi una nuova password. Non può mantenere la password temporanea.
+
 ## Autenticazione a due fattori
 
 Può proteggere il suo account con una **passkey**, un’**app di autenticazione** o entrambe. Le
@@ -558,9 +569,15 @@ accede.
    ```
 
    Il nome utente figura nella colonna **Account** dell’elenco degli account. L’operazione imposta
-   una password indipendente e chiude le sessioni esistenti. Il modulo di modifica della password
-   nell’amministrazione Django permette lo stesso recupero. Il comando standard `changepassword` di
-   Django modifica solo l’hash e non conferisce la titolarità indipendente dell’account.
+   una password indipendente e chiude le sessioni esistenti. Per una registrazione o un invito in sospeso,
+   occorre prima attivare l’account. La reimpostazione della password di un altro utente
+   dall’elenco utenti dell’amministrazione Django ha lo stesso effetto del comando.
+   Per il proprio account si apre il modulo che richiede la password attuale. Se cambia la propria password dal menu di
+   amministrazione Django, la sessione di amministrazione corrente resta aperta. Sia questa azione
+   sia `changepassword` chiudono le sessioni di openZEV e revocano i link di accesso dei partecipanti.
+   Le restrizioni di accesso e gli eventuali obblighi di modifica della password restano in vigore.
+   `changepassword` mantiene la scadenza originale. Se la password temporanea è scaduta,
+   verifichi l’identità del titolare dell’account e usi `recover_password`.
 5. **Problemi con il secondo fattore.** Si veda [Accesso bloccato?](#accesso-bloccato)
 
 ## Passi successivi

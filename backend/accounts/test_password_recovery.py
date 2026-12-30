@@ -301,12 +301,19 @@ class ParticipantPasswordRecoveryTests(TestCase):
     def test_invalid_password_does_not_spend_recovery_permission(self):
         self.choose_password()
         self.link_login()
-        for payload in ({"new_password": "short"}, {"new_password": None}, {"new_password": 42}, {}, []):
+        for payload in ({"new_password": "fourteen words"}, {"new_password": "openZEV-admin-2026"},
+                        {"new_password": None}, {"new_password": 42}, {}, []):
             with self.subTest(payload=payload):
                 self.assertEqual(self.client.post(RESET, payload, format="json").status_code, 400)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(PASSWORD))
         self.assertIsNotNone(self.client.get(ME).data["password_recovery_expires_at"])
+        replacement = "  lilac ridge and snow  "
+        self.assertEqual(self.client.post(RESET, {"new_password": replacement}).status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(replacement))
+        self.assertFalse(self.user.check_password(replacement.strip()))
+        self.assertIsNone(self.client.get(ME).data["password_recovery_expires_at"])
 
     def test_api_keys_and_missing_csrf_cannot_recover(self):
         self.choose_password()
@@ -457,7 +464,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
         with patch("accounts.views.record_audit_event", side_effect=RuntimeError("audit unavailable")), \
                 patch("accounts.views.notifications.notify") as notify, self.captureOnCommitCallbacks(execute=True):
             with self.assertRaises(RuntimeError):
-                self.client.post(ME + "change-password/", {"old_password": PASSWORD, "new_password": "Replacement42!"})
+                self.client.post(ME + "change-password/", {"old_password": PASSWORD, "new_password": "Replacement-new42!"})
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(PASSWORD))
         self.assertTrue(self.user.must_change_password)
@@ -672,7 +679,7 @@ class PasswordRecoveryLockTests(TransactionTestCase):
                             self.assertTrue(seeking_lock.wait(5))
                             self.assertFalse(future.done())
                             if action == "recovery":
-                                self.assertEqual(client.post(RESET, {"new_password": "Replacement42!"}).status_code, 200)
+                                self.assertEqual(client.post(RESET, {"new_password": "Replacement-new42!"}).status_code, 200)
                             else:
                                 ZevAccessGrant.objects.create(zev=participant.zev, user=user, role="viewer")
                             write_finished = timezone.now()

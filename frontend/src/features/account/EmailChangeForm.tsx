@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../lib/auth'
 import { requestEmailChange } from '../../lib/api/auth'
@@ -26,8 +25,7 @@ export function EmailChangeForm() {
     const { pushToast } = useToast()
 
     const [open, setOpen] = useState(false)
-    const [newEmail, setNewEmail] = useState('')
-    const [password, setPassword] = useState('')
+    const [pending, setPending] = useState(false)
     const available = !managed && !isImpersonating
     const errors = useFormErrors()
     const emailField = errors.field('new_email')
@@ -35,18 +33,21 @@ export function EmailChangeForm() {
 
     function close() {
         setOpen(false)
-        setNewEmail('')
-        setPassword('')
         errors.reset()
     }
 
-    const mutation = useMutation({
-        mutationFn: ({ email, password }: { email: string; password: string }) => requestEmailChange(email, password),
-        onSuccess: (_, { email }) => {
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+        if (!available || pending) return
+        errors.reset()
+        const data = new FormData(event.currentTarget)
+        const email = String(data.get('new_email') ?? '').trim()
+        setPending(true)
+        try {
+            await requestEmailChange(email, String(data.get('current_password') ?? ''))
             pushToast(t('account.emailChange.sent', { email }), 'success')
             close()
-        },
-        onError: (err) => {
+        } catch (err) {
             const code = apiErrorPayload(err)?.code
             if (code === 'bad_password') {
                 errors.setFieldErrors({ current_password: t('account.emailChange.invalidPassword') })
@@ -57,14 +58,9 @@ export function EmailChangeForm() {
             } else {
                 errors.showApiError(err, t('account.emailChange.failed'))
             }
-        },
-    })
-
-    function submit(event: FormEvent) {
-        event.preventDefault()
-        if (!available || mutation.isPending) return
-        errors.reset()
-        mutation.mutate({ email: newEmail.trim(), password })
+        } finally {
+            setPending(false)
+        }
     }
 
     return (
@@ -84,16 +80,16 @@ export function EmailChangeForm() {
                 </div>
             )}
 
-            <FormModal isOpen={available && open} title={t('account.emailChange.button')} onClose={close} size="xs" saving={mutation.isPending}>
+            <FormModal isOpen={available && open} title={t('account.emailChange.button')} onClose={close} size="xs" saving={pending}>
                 <form id={errors.formId} onSubmit={submit} className="page-stack">
                     <p className="muted m-0">{t('account.emailChange.hint')}</p>
-                    <fieldset className="form-grid" disabled={mutation.isPending}>
+                    <fieldset className="form-grid" disabled={pending}>
                         <label className="grid-span-full">
                             <span>{t('account.emailChange.newEmail')}</span>
                             <input
                                 type="email"
-                                value={newEmail}
-                                onChange={(event) => { setNewEmail(event.target.value); errors.clearField('new_email') }}
+                                name="new_email"
+                                onInput={() => errors.clearField('new_email')}
                                 autoComplete="off"
                                 required
                                 {...emailField.controlProps}
@@ -104,8 +100,8 @@ export function EmailChangeForm() {
                             <span>{t('account.emailChange.currentPassword')}</span>
                             <input
                                 type="password"
-                                value={password}
-                                onChange={(event) => { setPassword(event.target.value); errors.clearField('current_password') }}
+                                name="current_password"
+                                onInput={() => errors.clearField('current_password')}
                                 autoComplete="current-password"
                                 required
                                 {...passwordField.controlProps}
@@ -116,7 +112,7 @@ export function EmailChangeForm() {
                     {errors.message && <Notice tone="error">{errors.message}</Notice>}
                     <FormModalFooter
                         onCancel={close}
-                        isPending={mutation.isPending}
+                        isPending={pending}
                         submitLabel={t('account.emailChange.submit')}
                     />
                 </form>

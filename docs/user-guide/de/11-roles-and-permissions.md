@@ -344,6 +344,18 @@ Plattform-Log zusätzlich nach Aktionscode, Objekttyp oder ID filtern.
 - Verwenden Sie ein starkes Passwort und aktivieren Sie die Zwei-Faktor-Authentifizierung unter **Konto
   → Sicherheit**.
 
+## Passwörter
+
+Unter **Konto → Sicherheit** können Sie eine Passphrase einfügen oder einen
+Passwortmanager verwenden. Leerzeichen am Anfang und Ende zählen. Falls ein
+früher gespeichertes Passwort nicht funktioniert, versuchen Sie es ohne diese
+Leerzeichen. Ältere Versionen entfernten sie teilweise.
+
+openZEV prüft neue Passwörter lokal auf häufige und aus Datenlecks bekannte
+Passwörter sowie auf Anmeldebegriffe und Ihre Kontodaten. Wählen Sie unabhängige
+Wörter oder lassen Sie ein neues Passwort erstellen. Ein vorläufiges Passwort
+können Sie nicht beibehalten.
+
 ## Zwei-Faktor-Authentifizierung
 
 Jede Person kann ihr Konto mit einem **Passkey**, einer **Authenticator-App** oder beidem schützen.
@@ -520,9 +532,15 @@ früher schon angemeldet hat. Wählen Sie bei aktiven Konten die passende Wieder
    ```
 
    Der Benutzername steht in der Spalte **Konto** der Kontenliste. Diese Aktion setzt ein
-   eigenständiges Passwort und meldet bestehende Sitzungen ab. Das Passwortänderungsformular im
-   Django-Admin leistet dasselbe. Ein einfaches Django-`changepassword` ändert nur den Hash und
-   begründet keinen eigenständigen Besitz.
+   eigenständiges Passwort und meldet bestehende Sitzungen ab. Bei einer offenen Registrierung oder
+   Einladung muss das Konto zuerst aktiviert werden. Das Zurücksetzen des Passworts einer anderen
+   Person über die Benutzerliste im Django-Admin hat dieselbe Wirkung wie der Befehl.
+   Für Ihr eigenes Konto gelangen Sie zum Formular, das Ihr aktuelles Passwort verlangt. Wenn Sie Ihr eigenes Passwort über das
+   Django-Admin-Menü ändern, bleibt die aktuelle Admin-Sitzung offen. Diese Aktion und
+   `changepassword` beenden die openZEV-Sitzungen und widerrufen Anmeldelinks für Teilnehmer.
+   Die bisherigen Anmeldebeschränkungen und eine allfällige Pflicht zur Passwortänderung bleiben bestehen.
+   `changepassword` verlängert die Gültigkeitsdauer nicht. Ist das temporäre Passwort
+   abgelaufen, prüfen Sie die Identität der Person und verwenden Sie `recover_password`.
 5. **Durch Zwei-Faktor ausgesperrt:** siehe [Ausgesperrt?](#ausgesperrt)
 
 ## Nächste Schritte

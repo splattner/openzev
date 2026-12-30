@@ -95,6 +95,9 @@ abgelaufen ist. Ohne E-Mail-Adresse wenden Sie sich für die
 [Kontowiederherstellung](11-roles-and-permissions.md#eine-person-kann-sich-nicht-anmelden)
 an den Betreiber.
 
+Lehnt openZEV das Passwort ab, können Sie über denselben
+Link eine andere Passphrase versuchen, solange der Link gültig ist.
+
 Das Setzen eines neuen Passworts meldet Sie auf allen Geräten ab. Melden Sie sich erneut mit dem
 neuen Passwort an. Falls Sie einen zweiten Faktor eingerichtet haben, verwenden Sie ihn wie gewohnt.
 

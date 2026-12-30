@@ -46,9 +46,14 @@ unter **Plattform → Einstellungen → Funktionen** ausschalten).
 3. openZEV führt Sie zu **Passwort festlegen**. Meldet es einen unvollständigen Link, öffnen Sie den
    ursprünglichen Link direkt aus der E-Mail.
 
+Falls Ihr Konto nach der Bestätigung nicht geladen wird, wählen Sie **Erneut versuchen**.
+Falls das nicht hilft, wählen Sie **Passwort zurücksetzen** und geben Sie dieselbe E-Mail-Adresse
+ein. Melden Sie sich mit dem neuen Passwort an, um den ZEV einzurichten. Sie müssen den
+Bestätigungslink nicht erneut öffnen.
+
 **Schritt 3: Passwort festlegen (Schritt 1 von 2)**
 
-1. Geben Sie ein neues Passwort ein (mindestens 8 Zeichen)
+1. Geben Sie ein neues Passwort ein.
 2. Bestätigen Sie das Passwort
 3. Klicken Sie auf **Passwort setzen**.
 

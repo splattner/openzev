@@ -49,7 +49,7 @@ class UserModelTests(TestCase):
 		superuser = User.objects.create_superuser(
 			username="root",
 			email="root@example.com",
-			password="super-secret",
+			password="long-super-secret",
 		)
 
 		self.assertEqual(superuser.role, UserRole.ADMIN)
@@ -61,7 +61,7 @@ class UserModelTests(TestCase):
 			User.objects.create_superuser(
 				username="invalid-root",
 				email="invalid@example.com",
-				password="super-secret",
+				password="long-super-secret",
 				role=UserRole.USER,
 			)
 
@@ -90,7 +90,7 @@ class PasswordChangeFlagTests(TestCase):
 
 		change_resp = client.post(
 			"/api/v1/auth/me/change-password/",
-			{"old_password": "old-pass-123", "new_password": "new-pass-1234"},
+			{"old_password": "old-pass-123", "new_password": "new-password-1234"},
 		)
 
 		self.assertEqual(change_resp.status_code, 200)

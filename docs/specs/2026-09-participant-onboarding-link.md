@@ -408,8 +408,8 @@ Ordinary password/OAuth/passkey sessions, API keys and impersonation have no rec
 `POST /auth/me/reset-password/` takes `{new_password}`. Under the user lock it
 checks the JWT's account id, current session version, live deadline and independent
 login boundary. Missing/expired/ineligible authority returns 403 with
-`code=password_recovery_required`; stale sessions return 401. Password validation
-failures return 400 without changing credentials or spending permission.
+`code=password_recovery_required`; stale sessions return 401. [Password policy](2026-03-community-and-access.md#password-policy)
+failures return 400 with `code` and `detail` without changing credentials or spending permission.
 Success validates and stores the password, clears `must_change_password`, bumps
 the session version, revokes all unrevoked onboarding links and outstanding magic
 tokens across the account's communities, and reissues caller cookies without

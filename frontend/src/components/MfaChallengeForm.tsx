@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { submitMfaChallenge } from '../lib/api/auth'
 import { requestFailureMessage } from '../lib/api/errors'
-import type { User } from '../types/api'
 import type { LinkChallenge } from '../lib/api/public'
 import { useLinkExchange } from '../lib/linkVisit'
 import { useAuth } from '../lib/auth'
@@ -11,8 +10,9 @@ import { challengeInput } from '../lib/mfaChallenge'
 import { Notice } from './Notice'
 
 /** The second factor a sign-in link or an invitation asks for before it opens the account. */
-export function MfaChallengeForm({ challenge, prompt, className, children, onAuthenticated }: {
-    onAuthenticated?: (user: User) => void
+export function MfaChallengeForm({ challenge, prompt, className, children, onVerified }: {
+    /** Email verification owns the profile read, including retry and recovery. */
+    onVerified?: (current: () => boolean) => Promise<void>
     challenge: LinkChallenge
     prompt: string
     className?: string
@@ -47,11 +47,11 @@ export function MfaChallengeForm({ challenge, prompt, className, children, onAut
                         return
                     }
                 }
-                const user = await completeLinkSignIn()
-                if (!current()) return
-                if (onAuthenticated) {
-                    if (user) onAuthenticated(user)
-                } else navigate('/', { replace: true })
+                if (onVerified) await onVerified(current)
+                else {
+                    await completeLinkSignIn()
+                    if (current()) navigate('/', { replace: true })
+                }
             })
         } catch (err) {
             setError(requestFailureMessage(err, t) ?? t('auth.verify.profileFailed'))

@@ -49,11 +49,11 @@ class PasswordRecoveryTests(TestCase):
         self.user.save()
         self.user.refresh_from_db()
         self.assertFalse(self.user.has_usable_password())
-        recover_password(self.user, "RecoveredPassword42!")
+        recover_password(self.user, "Meadow-kite-sunrise42!")
         self.user.first_name = "Stale disabled instance"
         self.user.save()
         self.user.refresh_from_db()
-        self.assertTrue(self.user.check_password("RecoveredPassword42!"))
+        self.assertTrue(self.user.check_password("Meadow-kite-sunrise42!"))
 
     def test_participant_session_policy_has_bounded_query_cost(self):
         token = {"sv": self.user.session_version, "src": "participant_link"}
@@ -90,7 +90,7 @@ class PasswordRecoveryTests(TestCase):
     def test_recovery_discards_pending_oauth_exchange_codes(self):
         code = "pending-before-recovery"
         OAuthExchangeCode.objects.create(user=self.user, code=code)
-        recover_password(self.user, "RecoveredPassword42!")
+        recover_password(self.user, "Meadow-kite-sunrise42!")
         response = APIClient().post("/api/v1/auth/oauth/token-exchange/", {"code": code}, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertNotIn("openzev_access", response.cookies)

@@ -602,6 +602,12 @@ If your reverse proxy requires HTTP Basic authentication, check its rules for
 already use `Authorization` for the invoice link. They cannot send Basic
 credentials in the same header.
 
+**Password upgrade.** Scripted `createsuperuser` passwords now need at least 15
+characters. Older versions sometimes removed outer spaces. If a saved login
+fails, try it without those spaces. After a rollback, passwords newly created
+with outer spaces may require an email reset. Reverting cannot restore revoked
+sessions or sign-in links.
+
 **Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
 automatically. For Helm, use `database.url` or the existing database secret.
@@ -885,14 +891,17 @@ kubectl -n openzev exec -it deploy/openzev-backend -- python manage.py createsup
 ```
 
 The account gets the **admin** role. You sign in with the **email address**,
-not the username. The password must pass the usual strength checks (at least
-8 characters, not entirely numeric, not a common password).
+not the username. Choose a unique password of 15 to 1024 characters.
+openZEV also checks scripted setup. A weak password stops account creation
+even if you accept Django’s bypass prompt. See [passwords](11-roles-and-permissions.md#passwords).
 
 To create the account from a script instead of interactively, pass the
-password through the environment:
+password from your secret manager through the exported `DJANGO_SUPERUSER_PASSWORD` variable.
 
 ```bash
-docker compose exec -e DJANGO_SUPERUSER_PASSWORD='choose-a-strong-password' app \
+: "${DJANGO_SUPERUSER_PASSWORD:?Set and export DJANGO_SUPERUSER_PASSWORD}"
+export DJANGO_SUPERUSER_PASSWORD
+docker compose exec -e DJANGO_SUPERUSER_PASSWORD app \
   python manage.py createsuperuser --noinput --username admin --email admin@example.ch
 ```
 

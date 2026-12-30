@@ -106,7 +106,7 @@ export function AccountProfilePage() {
                     <fieldset className="form-grid" aria-label={t('account.tabs.security')} style={{ gap: '2rem', maxWidth: '1000px', alignItems: 'start' }}>
                         <div style={{ display: 'grid', gap: '2rem' }}>
                             <fieldset className="dialog-fieldset" disabled={isImpersonating}>
-                                <PasswordCard />
+                                <PasswordCard key={user?.id} />
                             </fieldset>
                             <LinkedAccountsCard
                                 readOnly={isImpersonating}

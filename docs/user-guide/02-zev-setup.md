@@ -48,9 +48,13 @@ can turn it off under **Platform → Settings → Functions**).
 3. openZEV takes you to **Set your password**. If it reports an incomplete
    link, open the original link directly from the email.
 
+If your account fails to load after verification, choose **Retry**. If that
+fails, choose **Reset your password** and use the same email address. Sign in
+with the new password to continue ZEV setup without reopening the verification link.
+
 **Step 3: Set your password (Step 1 of 2)**
 
-1. Enter a new password (minimum 8 characters)
+1. Enter a new password.
 2. Confirm the password
 3. Click **Set password**.
 

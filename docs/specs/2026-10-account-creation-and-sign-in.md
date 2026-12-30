@@ -61,6 +61,12 @@ Other ways access is *attached* to an existing account:
 - A grant for an existing email (`ZevAccessListView.post`): sends `send_granted_notice`
   when the account already has a login, an invitation when it has none.
 
+All new passwords follow the [local password policy](2026-03-community-and-access.md#password-policy).
+Admin creation and ZEV owner setup use the same generator. The verification
+flow sets the password after proving access to the address. Password login
+uses the exact value, including spaces, and accepts existing credentials under
+the previous policy.
+
 ## 4. Ways to authenticate
 
 | Method | Endpoint | Notes |

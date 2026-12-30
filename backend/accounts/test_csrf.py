@@ -14,7 +14,7 @@ from .api_keys import generate_key
 from .cookies import ACCESS_COOKIE, REFRESH_COOKIE
 from .models import ApiKey, User, UserRole
 
-_PW = {"old_password": "pass1234", "new_password": "new-pass-1234"}
+_PW = {"old_password": "pass1234", "new_password": "new-password-1234"}
 
 
 def _cookie_client(user, csrf_token=None):
