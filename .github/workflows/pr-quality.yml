@@ -32,6 +32,33 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
+    # Skips the backend tests, the slowest job, for frontend-only changes.
+    changes:
+        name: Check whether backend tests are needed
+        runs-on: ubuntu-latest
+        outputs:
+            backend: ${{ steps.areas.outputs.backend }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  # The pull request's merge commit and its parent on main.
+                  fetch-depth: 2
+                  persist-credentials: false
+
+            - name: Compare with the base branch
+              id: areas
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+              run: |
+                  set -euo pipefail
+                  if [ "$EVENT_NAME" != pull_request ]; then
+                    echo 'backend=true' >> "$GITHUB_OUTPUT"
+                    exit 0
+                  fi
+                  git diff --name-only --no-renames HEAD^1 HEAD | tee /dev/stderr |
+                    python3 scripts/ci_backend_needed.py | tee -a "$GITHUB_OUTPUT"
+
     frontend-lint-build:
         name: Frontend lint and build (Node ${{ matrix.node-version }})
         runs-on: ubuntu-latest
@@ -206,6 +233,8 @@ jobs:
 
     backend-check-test:
         name: Backend checks and tests (${{ matrix.database }})
+        needs: changes
+        if: needs.changes.outputs.backend == 'true'
         runs-on: ubuntu-latest
         strategy:
             fail-fast: false
