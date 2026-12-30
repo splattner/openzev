@@ -1,0 +1,43 @@
+import { expect, test } from '@playwright/test'
+import { mockApi } from './page-anatomy-fixtures'
+
+test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 400, height: 900 } })
+
+test('a manager can read and keep seasonal flat prices after switching billing modes', async ({ page }) => {
+  const errors = await mockApi(page, { language: 'it', role: 'manager', populated: true })
+  await page.goto('/tariffs')
+  await page.getByRole('button', { name: 'Nuova tariffa' }).click()
+  const add = page.getByRole('button', { name: 'Aggiungi fascia tariffaria', exact: true })
+  await add.click()
+  const editor = page.locator('.tariff-draft-band-editor')
+  const price = editor.getByRole('spinbutton')
+  await price.fill('0.24')
+  const months = editor.locator('.recurrence-chip')
+  await expect(months).toHaveCount(12)
+  await expect.poll(() => months.evaluateAll(labels => labels.every(label => label.scrollWidth <= label.clientWidth))).toBe(true)
+  await editor.getByText('giugno', { exact: true }).click()
+  const mode = page.locator('select[name="billing_mode"]')
+  await mode.selectOption('monthly_fee')
+  await expect(editor).toBeHidden()
+  await mode.selectOption('energy')
+  await expect(price).toHaveValue('0.24')
+  await expect(editor.getByRole('checkbox', { name: 'giugno' })).not.toBeChecked()
+  await price.press('Enter')
+  await expect(add).toBeFocused()
+  await expect(page.locator('.tariff-draft-bands .tariff-period-meta')).toContainText('luglio–magg.')
+  await add.click()
+  await editor.locator('select[name="period_type"]').selectOption('high')
+  await page.emulateMedia({ forcedColors: 'active' })
+  const days = editor.locator('[data-columns="7"] .recurrence-chip')
+  await expect(days).toHaveCount(7)
+  await expect.poll(() => days.evaluateAll(labels => labels.every(label => {
+    const icon = label.querySelector('svg')
+    return label.scrollWidth <= label.clientWidth && !!icon && icon.parentElement!.clientWidth >= icon.clientWidth
+  }))).toBe(true)
+  const height = () => days.last().evaluate(label => label.getBoundingClientRect().height)
+  const checkedHeight = await height()
+  await days.last().click()
+  await expect(editor.getByRole('checkbox', { name: 'dom', exact: true })).not.toBeChecked()
+  await expect.poll(height).toBe(checkedHeight)
+  expect(errors).toEqual([])
+})

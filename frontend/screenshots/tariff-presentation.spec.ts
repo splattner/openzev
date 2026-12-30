@@ -67,6 +67,86 @@ test('the open tariff emphasizes band figures and the scheduled preview formats 
   await expect(preview).toContainText('— / CHF 0.29455/kWh')
 })
 
+// Visibility alone can't tell whether a sticky bar intercepts a click.
+async function behindBar(control: Locator, bar: '.dialog-actions' | '.detail-pane-header') {
+  await control.evaluate(async (el, selector) => {
+    // Let the pane finish revealing the previously focused field before scrolling away.
+    await new Promise(requestAnimationFrame)
+    const pane = el.closest('.detail-pane')!
+    const scroller = pane.closest('.detail-split[data-layout="wide"]') ? pane : window
+    const center = (node: Element) => {
+      const { top, height } = node.getBoundingClientRect()
+      return top + height / 2
+    }
+    scroller.scrollBy({ top: center(el) - center(pane.querySelector(selector)!), behavior: 'instant' })
+  }, bar)
+  await expect.poll(() => control.evaluate((el, selector) => {
+    const { x, y, width, height } = el.getBoundingClientRect()
+    return !!document.elementFromPoint(x + width / 2, y + height / 2)?.closest(selector)
+  }, bar)).toBe(true)
+}
+
+async function expectRevealed(control: Locator) {
+  await expect(control).toBeFocused()
+  await expect.poll(() => control.evaluate(el => {
+    const pane = el.closest('.detail-pane')!
+    const { top, bottom, x, width, height } = el.getBoundingClientRect()
+    return top >= pane.querySelector('header')!.getBoundingClientRect().bottom
+      && bottom <= pane.querySelector('.dialog-actions')!.getBoundingClientRect().top
+      && el.contains(document.elementFromPoint(x + width / 2, top + height / 2))
+  })).toBe(true)
+}
+
+for (const width of [1440, 400]) {
+  test(`date controls scroll behind the tariff heading and actions at ${width}px`, async ({ page }) => {
+    await mockApi(page, { role: 'manager', populated: true })
+    await page.setViewportSize({ width, height: 600 })
+    await page.goto('/tariffs')
+    await page.getByRole('button', { name: 'New Tariff' }).click()
+    await expect(page.locator('.detail-split')).toHaveAttribute('data-layout', width === 1440 ? 'wide' : 'narrow')
+    const pane = page.locator('.detail-pane')
+    const end = pane.locator('button[data-dates-input]').last()
+    await end.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await end.click()
+    await page.getByRole('dialog').getByText('23', { exact: true }).click()
+    await pane.getByRole('button', { name: 'Add price band', exact: true }).click()
+    await pane.getByRole('spinbutton').fill('0.24')
+    await pane.locator('textarea').focus()
+    const clear = pane.locator('.mantine-InputClearButton-root').last()
+    await behindBar(clear, '.dialog-actions')
+    await behindBar(clear, '.detail-pane-header')
+    await page.keyboard.press('Shift+Tab')
+    await expectRevealed(clear)
+    await clear.click()
+    await expect(end).toHaveText('')
+    await expect(pane.getByRole('spinbutton')).toHaveValue('0.24')
+  })
+}
+
+test('keyboard focus reveals the effective date between wrapped pane bars', async ({ page }) => {
+  const name = 'Réseau régional pour les immeubles du quartier résidentiel avec production solaire et stockage collectif en été et en hiver'
+  const periods = Array.from({ length: 12 }, (_, i) => band(String(i), '0.25', { months: String(i + 1) }))
+  await tariffs(page, [{ ...grid, name, versions: [{ ...current, name, periods }], version_count: 1 }], 'fr')
+  await page.setViewportSize({ width: 1440, height: 650 })
+  await page.goto(`/tariffs?tariff=${encodeURIComponent('42:' + name)}&version=current`)
+  const pane = page.locator('.detail-pane')
+  await expect(page.locator('.detail-split')).toHaveAttribute('data-layout', 'wide')
+  await pane.getByRole('button', { name: 'Planifier un changement de prix' }).click()
+  const date = pane.locator('button[data-dates-input]')
+  const clear = pane.locator('.mantine-InputClearButton-root')
+  await pane.getByRole('spinbutton').first().focus()
+  await behindBar(clear, '.detail-pane-header')
+  await page.keyboard.press('Shift+Tab')
+  await expectRevealed(clear)
+
+  await page.setViewportSize({ width: 400, height: 600 })
+  await expect(page.locator('.detail-split')).toHaveAttribute('data-layout', 'narrow')
+  await pane.locator('header button').focus()
+  await behindBar(date, '.dialog-actions')
+  await page.keyboard.press('Tab')
+  await expectRevealed(date)
+})
+
 test('the scheduled fixed fee preview formats edited CHF amounts', async ({ page }) => {
   const fee: TariffVersion = { ...current, billing_mode: 'monthly_fee', fixed_price_chf: '12.50', periods: [] }
   await tariffs(page, [{ ...grid, billing_mode: 'monthly_fee', versions: [fee], version_count: 1 }])

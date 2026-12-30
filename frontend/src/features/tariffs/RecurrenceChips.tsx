@@ -9,8 +9,8 @@ type RecurrenceChipsProps = {
   value: string
   onChange: (next: string) => void
   options: Array<{ value: number; label: string }>
-  /** Columns to lay the chips out in — 7 for weekdays, 6 for months. */
-  columns: number
+  /** Full-width layout. Both groups wrap in narrow panes. */
+  columns: 6 | 7
 }
 
 /**
@@ -32,10 +32,7 @@ export function RecurrenceChips({ label, hint, value, onChange, options, columns
     <div className="recurrence-field grid-span-full" role="group" aria-labelledby={labelId}>
       <span id={labelId}>{label}</span>
       <Chip.Group multiple value={selected} onChange={handleChange}>
-        <div
-          className="recurrence-chips"
-          style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-        >
+        <div className="recurrence-chips" data-columns={columns}>
           {options.map((option) => (
             <Chip
               key={option.value}

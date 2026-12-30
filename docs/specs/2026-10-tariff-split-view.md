@@ -210,6 +210,11 @@ a gap in another.
   `<input type="time">`, which follows the browser's 12/24-hour setting; and the
   pane forms share the [form grid layout](2026-04-frontend-management-page-design.md)
   so inputs stay aligned when labels wrap or one field has a hint or error.
+- Each date label isolates its clear button below the sticky heading and footer
+  while scrolling. The calendar opens separately in a portal. On keyboard
+  focus, `DetailPane` measures the sticky bars and scrolls the pane (wide) or
+  page (narrow) to reveal the field. If the whole label cannot fit, it
+  prioritizes the focused control.
 - **Save** returns to viewing on the saved tariff or version. **Cancel** returns
   to the original viewing context, asking before discarding changed values.
   Cancelling creation restores the previous selection, or the list if there was
@@ -380,12 +385,20 @@ browser; `tariff-presentation.spec.ts` asserts, against mocked data:
 - the empty list gives only writers a creation button. Cancel and Escape
   return to that button.
 - Escape closes an open calendar and returns focus to the date field.
+- In the scheduled price change form, Tab reveals the date above a wrapped
+  action bar on a phone. Shift+Tab reveals its clear button below a long
+  heading on desktop. In the create form, both bars intercept clicks over
+  the clear button at 1440 and 400 px. Keyboard focus reveals the button,
+  and clearing the date keeps the draft price.
 - Escape on an untouched form and Cancel return to viewing with focus back on
   the control that opened the form; on a dirty form Escape asks, Keep editing
   keeps the draft, Discard returns to viewing, and a further Escape closes the
   pane.
 
 Browser CI runs the tariff specs against the production preview with the API mocked.
+
+`tariff-draft-bands.spec.ts` checks seasonal drafts across billing modes
+and the narrow Italian weekday and month controls.
 
 The category-header regression in `tariff-presentation.spec.ts` checks English,
 German and French at a narrow card width and immediately either side of the

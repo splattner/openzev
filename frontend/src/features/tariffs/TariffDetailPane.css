@@ -342,6 +342,12 @@
   align-items: start;
 }
 
+/* Keep the date clear button below the sticky heading and actions. The
+   calendar opens in a portal outside this stacking context. */
+.tariff-pane-form label:has([data-dates-input]) {
+  isolation: isolate;
+}
+
 /* A disabled fieldset is how a saving form stops taking input; it must not
    become a box of its own in the form's grid. */
 
