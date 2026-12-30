@@ -9,6 +9,7 @@ import { setInputValue } from './helpers/render'
 import { deferred, flush } from './pdf-test-utils'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('../src/features/tariffs/ElcomComparison', () => ({ ElcomComparison: () => null }))
 vi.mock('../src/lib/appSettings', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../src/lib/appSettings')>()),
     useAppSettings: () => ({ settings: { date_format_short: 'DD.MM.YYYY' }, isLoading: false, isError: false }),
