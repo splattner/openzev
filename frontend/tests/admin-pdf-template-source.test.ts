@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { waitForCondition } from './helpers/waitForCondition'
 import { deferred, pdfBlob } from './pdf-test-utils'
 
 const api = vi.hoisted(() => {
@@ -11,7 +12,7 @@ const api = vi.hoisted(() => {
         current,
         fetch: vi.fn(async () => ({ ...current, fields: [] })),
         save: vi.fn(async (content: string) => {
-            Object.assign(current, { content, is_customized: true })
+            Object.assign(current, { content, is_customized: true, is_stale: false })
             return { ...current, detail: 'saved' }
         }),
         reset: vi.fn(async () => {
@@ -24,6 +25,7 @@ const api = vi.hoisted(() => {
 const toastSpy = vi.hoisted(() => vi.fn())
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isCurrentSession: () => true }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: toastSpy }) }))
 vi.mock('../src/lib/api/invoices', () => ({
     fetchInvoicePdfTemplate: api.fetch,
@@ -68,10 +70,10 @@ async function renderEditor() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     await act(async () => root.render(createElement(MantineProvider, null,
         createElement(QueryClientProvider, { client },
-            createElement(AdminPdfTemplatesPage, { embedded: true, template: 'invoice' }),
+            createElement(AdminPdfTemplatesPage, { template: 'invoice' }),
         ),
     )))
-    await vi.waitFor(() => expect(container.querySelector('.template-source')).not.toBeNull())
+    await waitForCondition(() => !!container.querySelector('.template-source'), 'the template editor')
     await act(async () => {
         Array.from(container.querySelectorAll('button'))
             .find((button) => button.textContent === 'admin.backToEditor')!.click()
@@ -97,6 +99,30 @@ function click(container: ParentNode, label: string) {
 }
 
 describe('platform PDF template source', () => {
+    it('keeps built-in PDFs on the default unless the source changes', async () => {
+        const { container, editor } = await renderEditor()
+        const save = container.querySelector<HTMLButtonElement>('button.button-primary')!
+        expect(save.disabled).toBe(true)
+        edit(editor, 'New PDF')
+        expect(save.disabled).toBe(false)
+        edit(editor, 'Default PDF')
+        expect(save.disabled).toBe(true)
+        save.click()
+        expect(api.save).not.toHaveBeenCalled()
+    })
+
+    it('allows an unchanged stale override to acknowledge the latest built-in version once', async () => {
+        Object.assign(api.current, { content: 'Existing PDF', is_customized: true, is_stale: true })
+        const { container } = await renderEditor()
+        const save = container.querySelector<HTMLButtonElement>('button.button-primary')!
+        expect(save.disabled).toBe(false)
+        await act(async () => { save.click() })
+        await waitForCondition(() => !container.querySelector('.warning-banner'), 'stale warning to clear')
+        expect(api.save).toHaveBeenCalledOnce()
+        expect(api.save.mock.calls[0][0]).toBe('Existing PDF')
+        expect(save.disabled).toBe(true)
+    })
+
     it.each(['success', 'error'])('keeps the newer preview %s when an older error finishes parsing', async (outcome) => {
         const { container } = await renderEditor()
         vi.useFakeTimers()
@@ -135,7 +161,7 @@ describe('platform PDF template source', () => {
         expect(editor.value).toBe('Draft PDF')
 
         await act(async () => click(container, 'common.save'))
-        await vi.waitFor(() => expect(container.textContent).toContain('templates.source.customized'))
+        await waitForCondition(() => !!container.textContent?.includes('templates.source.customized'), 'the saved override')
         api.fetch.mockRejectedValueOnce(new Error('refresh failed'))
         await act(async () => { await client.invalidateQueries() })
         expect(editor.value).toBe('Draft PDF')
@@ -143,7 +169,7 @@ describe('platform PDF template source', () => {
 
         await act(async () => click(container, 'admin.resetBuiltIn'))
         await act(async () => click(container.querySelector('[role="dialog"]')!, 'admin.resetBuiltIn'))
-        await vi.waitFor(() => expect(container.textContent).toContain('templates.source.builtIn'))
+        await waitForCondition(() => !!container.textContent?.includes('templates.source.builtIn'), 'the built-in template')
         api.fetch.mockRejectedValueOnce(new Error('refresh failed'))
         await act(async () => { await client.invalidateQueries() })
         expect(editor.value).toBe('Default PDF')

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { EMAIL_TEMPLATE_KEYS } from '../src/lib/emailTemplateFields'
+import { EMAIL_TEMPLATE_KEYS, EMAIL_TEMPLATE_LABEL_KEYS } from '../src/lib/emailTemplateFields'
 import { en } from '../src/i18n/locales/en'
 
 /** Keep frontend email routes aligned with backend templates and translations. */
@@ -43,13 +43,10 @@ describe('admin email templates', () => {
         expect([...EMAIL_TEMPLATE_KEYS].sort()).toEqual([...keys].sort())
     })
 
-    it('gives every template a tab label', () => {
-        const page = readFileSync(
-            join(ROOT, 'frontend', 'src', 'pages', 'AdminEmailTemplatesPage.tsx'),
-            'utf8',
-        )
-        for (const key of keys) {
-            expect(page, `no tab renders '${key}'`).toContain(`key: '${key}'`)
+    it('has translated labels for every email tab and reset confirmation', () => {
+        for (const key of EMAIL_TEMPLATE_KEYS) {
+            expect(en).toHaveProperty(`pages.adminTemplates.items.${key}`, expect.any(String))
+            expect(en).toHaveProperty(EMAIL_TEMPLATE_LABEL_KEYS[key], expect.any(String))
         }
     })
 

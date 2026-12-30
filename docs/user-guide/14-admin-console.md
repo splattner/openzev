@@ -572,13 +572,16 @@ openZEV uses eight email templates.
 | **ZEV Access Notice Email** | Sent when an existing account is given access to a community |
 | **Document Delivered Email** | Sent when a manager ticks **Also notify participants by email** while delivering a document (see [Delivered documents](09-invoice-management.md#delivered-documents)); a link to **My documents**, without the file |
 
-The sign-in link, the two access emails and the document email are sent in each community's invoice
-language until you save your own text, which then replaces all four languages.
-Team invitations use the sender’s app language. Participant invitations and registration
-verification emails default to Italian when the sender uses openZEV in Italian and to English
-otherwise. A custom template replaces all translations of that message. The editor shows the
-English default. Password resets, email changes and security notices also use the app language
-of the person making the request (Italian or English fallback). These notices have fixed text.
+Invoice emails, sign-in links, access emails and document notifications use the community’s
+invoice language by default. Team invitations use the sender’s app language. Participant
+invitations and registration verification emails use Italian when the sender uses openZEV in
+Italian and English otherwise.
+
+If you change only the subject of a built-in template, the English body also becomes
+the default for every language.
+
+Password resets, email changes and security notices use the requester’s app language
+(Italian or English fallback). These notices have fixed text.
 
 The **Sign-in Link Email** is the one template whose recipient never sees a copy
 of anything else you send — it exists only to carry `{link_url}`. If your edit
@@ -597,7 +600,7 @@ Administrators can edit the default subject and body for each template. Managers
 ### Editing a Template
 
 1. Select the tab for the template you want to edit (e.g. **Invoice Email**)
-2. Edit the **Subject** and **Body** fields
+2. Edit the **Subject** or **Body**. Placeholders count towards the 500-character subject limit.
 3. Click **Save**
 
 The body editor uses a monospace font to make placeholder variables easier to read and edit.

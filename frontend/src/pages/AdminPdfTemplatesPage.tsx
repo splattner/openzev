@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { Notice } from '../components/Notice'
@@ -20,18 +20,13 @@ import {
     updateAnnualStatementPdfTemplate,
 } from '../lib/api/invoices'
 import { queryKeys } from '../lib/api/queryKeys'
-import { formatApiError } from '../lib/api/errors'
 import type { PdfTemplateMutationResponse, PdfTemplateResponse, TemplateField, TemplateFieldGroup } from '../types/api'
-import { useToast } from '../lib/toast'
 import { PdfPreview } from '../components/PdfPreview'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
+import { TemplateNavigation, TemplateWriteFailure } from '../components/TemplateNavigation'
 import { TemplateSourceStatus } from '../components/TemplateSourceStatus'
-import { useTemplateDraft } from '../lib/useTemplateDraft'
-import { PageHeader } from '../components/PageHeader'
-
-const PDF_TEMPLATE_TABS = ['invoice', 'contract', 'annual_statement', 'credit_note'] as const
-
-export type PdfTemplateTab = (typeof PDF_TEMPLATE_TABS)[number]
+import { useTemplateDraft, useTemplateWrites } from '../lib/useTemplateDraft'
+import type { PdfTemplateTab } from '../lib/adminTemplateTabs'
 
 const PDF_TEMPLATE_CONFIG = {
     invoice: {
@@ -68,7 +63,8 @@ const PDF_TEMPLATE_CONFIG = {
 const selectPdfContent = (data: PdfTemplateResponse) => data.content
 const equalPdfContent = (left: string, right: string) => left === right
 
-export interface TemplateTextareaHandle {
+interface TemplateTextareaHandle {
+    focus: () => void
     insert: (variable: string, keepFocus: boolean) => void
 }
 
@@ -112,6 +108,7 @@ const TemplateTextarea = forwardRef(function TemplateTextarea(
     }, [groups])
 
     useImperativeHandle(ref, () => ({
+        focus: () => textareaRef.current?.focus(),
         insert(variable: string, keepFocus: boolean) {
             insertToken(variable, keepFocus)
         },
@@ -221,36 +218,22 @@ const TemplateTextarea = forwardRef(function TemplateTextarea(
     )
 })
 
-function TemplateEditor({
-    data,
-    isLoading,
-    isError,
-    onRetry,
-    isRetrying,
-    onSave,
-    onReset,
-    isSaving,
-    isResetting,
-    templateType,
-}: {
-    data: PdfTemplateResponse | undefined
-    isLoading: boolean
-    isError: boolean
-    onRetry: () => void
-    isRetrying: boolean
-    onSave: (content: string) => Promise<PdfTemplateMutationResponse>
-    onReset: () => Promise<PdfTemplateMutationResponse>
-    isSaving: boolean
-    isResetting: boolean
-    templateType: PdfTemplateTab
-}) {
+export function AdminPdfTemplatesPage({ template: templateType }: { template: PdfTemplateTab }) {
     const { t } = useTranslation()
-    const [mutationError, setMutationError] = useState<string | null>(null)
+    const templateLabel = t({
+        invoice: 'admin.invoiceTemplate',
+        contract: 'admin.contractTemplate',
+        annual_statement: 'admin.annualStatementTemplate',
+        credit_note: 'admin.creditNoteTemplate',
+    }[templateType])
+    const config = PDF_TEMPLATE_CONFIG[templateType]
+    const queryKey = config.queryKey()
+    const { data, isLoading, isError, refetch, isFetching } = useQuery({ queryKey, queryFn: config.fetch })
+    const writes = useTemplateWrites(queryKey, templateLabel, config.save, config.reset)
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
-    const busy = isSaving || isResetting || dialogLoading
-    const { draft, setDraft, saved, accept } = useTemplateDraft(data, busy, selectPdfContent, equalPdfContent)
+    const busy = writes.busy || dialogLoading
+    const { draft, setDraft, changed, accept } = useTemplateDraft(data, busy, selectPdfContent, equalPdfContent)
     const content = draft ?? ''
-    const savedContent = saved
     const setContent = setDraft
     const [showPreview, setShowPreview] = useState(true)
     const [debugSource, setDebugSource] = useState(false)
@@ -266,36 +249,20 @@ function TemplateEditor({
     // The loaded template's first preview must not wait for the edit debounce.
     const firstPreviewRef = useRef(true)
 
-    async function save() {
-        if (busy) return
-        setMutationError(null)
-        try {
-            const result = await onSave(content)
-            accept(result.content)
-        } catch (error) {
-            setMutationError(formatApiError(error, t('common.error')))
-        }
+    // Saving a stale override acknowledges the new built-in version without changing the override.
+    const canSave = !busy && draft !== null && (changed || data?.is_stale === true)
+
+    function save() {
+        if (canSave) writes.save(content, result => accept(result.content))
     }
 
     function askReset() {
         if (busy || !data?.is_customized) return
         confirm({
-            title: t('admin.resetBuiltInConfirmTitle', {
-                template: t(templateType === 'invoice' ? 'admin.invoiceTemplate'
-                    : templateType === 'contract' ? 'admin.contractTemplate'
-                        : templateType === 'credit_note' ? 'admin.creditNoteTemplate' : 'admin.annualStatementTemplate'),
-            }),
+            title: t('admin.resetBuiltInConfirmTitle', { template: templateLabel }),
             message: t('admin.resetBuiltInConfirmMessage'),
             confirmText: t('admin.resetBuiltIn'),
-            onConfirm: async () => {
-                setMutationError(null)
-                try {
-                    const result = await onReset()
-                    accept(result.content)
-                } catch (error) {
-                    setMutationError(formatApiError(error, t('common.error')))
-                }
-            },
+            onConfirm: () => writes.reset(result => accept(result.content)),
         })
     }
 
@@ -367,16 +334,19 @@ function TemplateEditor({
 
     return (
         <>
+        <TemplateNavigation category="pdf" active={templateType} dirty={changed} saving={writes.saving} resetting={writes.resetting}
+            failed={!!writes.error || !!writes.failedAway} focusEditor={() => textareaHandleRef.current?.focus()} />
+        {writes.failedAway && <TemplateWriteFailure template={templateLabel} onDismiss={writes.clearError} />}
         <div className="content-with-aside">
-            <section className="card page-stack">
+            <section className="card page-stack" aria-busy={busy}>
                 {isLoading && <PageSkeleton variant="card" />}
                 {isError && !data && (
-                    <Notice tone="error" onRetry={onRetry} isRetrying={isRetrying}>
+                    <Notice tone="error" onRetry={() => void refetch()} isRetrying={isFetching}>
                         {t('admin.templateLoadError')}
                     </Notice>
                 )}
                 {isError && data && (
-                    <Notice tone="warning" onRetry={onRetry} isRetrying={isRetrying}>
+                    <Notice tone="warning" onRetry={() => void refetch()} isRetrying={isFetching}>
                         {t('common.refreshError')}
                     </Notice>
                 )}
@@ -384,10 +354,10 @@ function TemplateEditor({
                     <>
                         <TemplateSourceStatus
                             source={data.is_customized ? 'customized' : 'builtIn'}
-                            changed={savedContent !== null && content !== savedContent}
+                            changed={changed}
                             description={t('admin.platformPdfScope')}
                         />
-                        {mutationError && <Notice tone="error">{mutationError}</Notice>}
+                        {writes.error && <Notice tone="error">{writes.error.message}</Notice>}
                         {data.is_stale && (
                             <div className="warning-banner" role="alert">
                                 {t('admin.staleTemplate')}
@@ -469,10 +439,10 @@ function TemplateEditor({
                             <button
                                 className="button button-primary"
                                 type="button"
-                                disabled={busy}
-                                onClick={() => void save()}
+                                disabled={!canSave}
+                                onClick={save}
                             >
-                                {isSaving ? t('common.saving') : t('common.save')}
+                                {writes.saving ? t('common.saving') : t('common.save')}
                             </button>
                             <button
                                 className="button button-secondary"
@@ -488,7 +458,7 @@ function TemplateEditor({
                                     disabled={busy}
                                     onClick={askReset}
                                 >
-                                    {isResetting ? t('common.loading') : t('admin.resetBuiltIn')}
+                                    {writes.resetting ? t('admin.templateResetting') : t('admin.resetBuiltIn')}
                                 </button>
                             )}
                         </div>
@@ -507,89 +477,5 @@ function TemplateEditor({
         </div>
         {dialog && <ConfirmDialog {...dialog} isLoading={dialogLoading} onConfirm={handleConfirm} onCancel={handleCancel} />}
         </>
-    )
-}
-
-export function AdminPdfTemplatesPage({ embedded = false, template }: {
-    embedded?: boolean
-    template?: PdfTemplateTab
-}) {
-    const { t } = useTranslation()
-    const { pushToast } = useToast()
-    const queryClient = useQueryClient()
-    const [selectedTemplate, setSelectedTemplate] = useState<PdfTemplateTab>('invoice')
-    const activeTab = template ?? selectedTemplate
-
-    const tabLabels: Record<PdfTemplateTab, string> = {
-        invoice: t('admin.invoiceTemplate'),
-        contract: t('admin.contractTemplate'),
-        annual_statement: t('admin.annualStatementTemplate'),
-        credit_note: t('admin.creditNoteTemplate'),
-    }
-
-
-    const selectedConfig = PDF_TEMPLATE_CONFIG[activeTab]
-    const templateQuery = useQuery({
-        queryKey: selectedConfig.queryKey(),
-        queryFn: selectedConfig.fetch,
-    })
-
-    async function acceptResult(result: PdfTemplateMutationResponse, templateType: PdfTemplateTab) {
-        const key = PDF_TEMPLATE_CONFIG[templateType].queryKey()
-        await queryClient.cancelQueries({ queryKey: key })
-        queryClient.setQueryData<PdfTemplateResponse>(key, (previous) =>
-            previous ? { ...previous, ...result, is_stale: result.is_stale ?? false } : previous)
-    }
-
-    const saveMutation = useMutation({
-        mutationFn: ({ templateType, content }: { templateType: PdfTemplateTab; content: string }) =>
-            PDF_TEMPLATE_CONFIG[templateType].save(content),
-        onSuccess: async (result, { templateType }) => {
-            await acceptResult(result, templateType)
-            pushToast(result.detail ?? t('common.save'), 'success')
-        },
-    })
-
-    const resetMutation = useMutation({
-        mutationFn: (templateType: PdfTemplateTab) => PDF_TEMPLATE_CONFIG[templateType].reset(),
-        onSuccess: async (result, templateType) => {
-            await acceptResult(result, templateType)
-            pushToast(result.detail ?? t('admin.resetToDefault'), 'success')
-        },
-    })
-
-    return (
-        <div className="page-stack">
-            {!embedded && (
-                <PageHeader
-                    eyebrow={t('nav.platformScope')}
-                    title={t('admin.pdfTemplates')}
-                    description={t('admin.pdfTemplatesDescription')}
-                />
-            )}
-
-            {!embedded && (
-                <label>
-                    <span>{t('pages.adminTemplates.selectTemplate')}</span>
-                    <select value={activeTab} onChange={(event) => setSelectedTemplate(event.target.value as PdfTemplateTab)}>
-                        {PDF_TEMPLATE_TABS.map((tab) => <option key={tab} value={tab}>{tabLabels[tab]}</option>)}
-                    </select>
-                </label>
-            )}
-
-            <TemplateEditor
-                key={activeTab}
-                data={templateQuery.data}
-                isLoading={templateQuery.isLoading}
-                isError={templateQuery.isError}
-                onRetry={() => void templateQuery.refetch()}
-                isRetrying={templateQuery.isFetching}
-                onSave={(content) => saveMutation.mutateAsync({ templateType: activeTab, content })}
-                onReset={() => resetMutation.mutateAsync(activeTab)}
-                isSaving={saveMutation.isPending && saveMutation.variables?.templateType === activeTab}
-                isResetting={resetMutation.isPending && resetMutation.variables === activeTab}
-                templateType={activeTab}
-            />
-        </div>
     )
 }

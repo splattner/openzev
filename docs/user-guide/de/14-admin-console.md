@@ -570,14 +570,17 @@ openZEV nutzt acht E-Mail-Vorlagen.
 | **E-Mail Zugangsmitteilung** | Wird gesendet, wenn ein bestehendes Konto Zugriff auf eine Gemeinschaft erhält |
 | **E-Mail Dokument zugestellt** | Wird gesendet, wenn eine Verwaltung bei der Dokumentenzustellung **Teilnehmer zusätzlich per E-Mail benachrichtigen** anhakt (siehe [Zugestellte Dokumente](09-invoice-management.md#zugestellte-dokumente)); ein Link zu **Meine Dokumente** ohne Datei |
 
-Anmeldelink-, Zugangs- und Dokumenten-E-Mails werden in der Rechnungssprache jeder Gemeinschaft
-versandt, bis Sie eigenen Text speichern, der dann alle vier Sprachen ersetzt. Teameinladungen
-verwenden die in openZEV gewählte Sprache des Absenders. Einladungen zur Teilnahme und
-Bestätigungsanfragen bei der Registrierung sind bei italienischer Oberfläche auf Italienisch,
-sonst auf Englisch. Eigene Vorlagen ersetzen alle Übersetzungen der jeweiligen Nachricht.
-Der Editor zeigt die englische Standardvorlage. Auch beim Zurücksetzen des Passworts, bei
-Änderungen der E-Mail-Adresse und für Sicherheitshinweise gilt die Sprache der Person, die
-den Vorgang auslöst (Italienisch, sonst Englisch). Diese Texte sind vorgegeben.
+Rechnungs-E-Mails, Anmeldelinks, Zugangs- und Dokumentenmitteilungen verwenden standardmässig
+die Rechnungssprache der Gemeinschaft. Teameinladungen verwenden die in openZEV gewählte
+Sprache des Absenders. Einladungen zur Teilnahme und Bestätigungsanfragen bei der Registrierung
+sind bei italienischer Oberfläche auf Italienisch, sonst auf Englisch.
+
+Ändern Sie bei einer Standardvorlage nur den Betreff, wird auch der englische Text
+zum Standard für alle Sprachen.
+
+Beim Zurücksetzen des Passworts, bei Änderungen der E-Mail-Adresse und für Sicherheitshinweise
+gilt die Sprache der Person, die den Vorgang auslöst (Italienisch, sonst Englisch).
+Diese Texte sind vorgegeben.
 
 Die **Anmeldelink-E-Mail** ist die einzige Vorlage, deren Empfänger sonst keine Kopie erhält — sie
 dient allein dazu, `{link_url}` zu übermitteln. Enthält Ihre Bearbeitung einen nicht existierenden
@@ -596,7 +599,7 @@ der Rechnungs-E-Mail unabhängig voneinander für ihre Gemeinschaft überschreib
 ### Vorlage bearbeiten
 
 1. Wählen Sie den Tab der gewünschten Vorlage (z. B. **Rechnungs-E-Mail**)
-2. Bearbeiten Sie **Betreff** und **Text**
+2. Bearbeiten Sie **Betreff** oder **Nachricht**. Im Betreff zählen Platzhalter zu den maximal 500 Zeichen.
 3. Klicken Sie auf **Speichern**
 
 Der Texteditor nutzt eine Monospace-Schrift, damit Platzhalter leicht lesbar sind.
