@@ -81,7 +81,7 @@ it.each(['community', 'permission', 'account', 'role'])('resets write dialogs an
 it.each(['version', 'band'])('tells at the %s delete confirmation that existing invoices are not recalculated', kind => {
     act(() => {
         if (kind === 'version') crud.confirmDeleteTariff(tariff, '2026')
-        else crud.confirmDeletePeriod({ id: 'period-1', tariff: tariff.id } as TariffPeriod)
+        else crud.confirmDeletePeriod({ id: 'period-1', tariff: tariff.id } as TariffPeriod, 'Peak')
     })
     expect(confirmation.message).toContain('pages.tariffs.deleteHint')
 })

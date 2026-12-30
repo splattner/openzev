@@ -898,7 +898,7 @@ Other downloads and exports remain available.
 |---|---|---|
 | `ParticipantsPage` → `ParticipantToolbar`, `ParticipantCardsSection` (`readOnly`) | New participant, [CSV import](2026-03-community-and-access.md#821-participant-csv-import) (also hidden for disabled ZEVs), the name as edit link, the fix controls on missing details, the whole row menu (edit, contract delivery, participant data export, onboarding links, link/unlink account, delete), the empty state's create action | Contract PDF through `downloadIssuedParticipantContractPdf` (GET of the latest issued version, 404 before the first), assignment history and individual issued PDF downloads |
 | `MeteringPointsPage` → `MeteringPointsToolbar`, `MeteringPointsList`, `MeteringPointsEmptyState` (`readOnly`) | New metering point, assign, point and assignment edit/delete menus, selection, bulk activation/deactivation and inventory CSV export | assignment history, summary stats, chart links |
-| `TariffsPage` → `TariffActions`, `TariffEmptyState`, `TariffDetailPane` (`readOnly`; the list rows carry no write actions) | New tariff, VSE import, Edit, new version / rename / duplicate, version edit/delete, add/edit/delete band | tariff overview PDF, version history |
+| `TariffsPage` → `TariffActions`, `TariffDetailPane` (`readOnly`, no write actions in the rows or empty state) | New tariff, VSE import, Edit, new version / rename / duplicate, version edit/delete, add/edit/delete band | tariff overview PDF, version history |
 | `InvoicesPage` | row and batch writes | conflict, correction and draft review, stored PDFs, email history and Download all PDFs |
 | `InvoiceDetailPage` (decided by the invoice's own ZEV, `shellRoleForZev`) | Generate PDF, revoke access link | the PDF, back link |
 | `BillingEmailsPage` | Retry in delivery history | delivery history |
@@ -1238,9 +1238,9 @@ rules) and `tests/templates-hub.test.ts` (PDF and email template tabs).
   badge; a viewer gets no actions; a manager gives access by email (invited
   toast); "Make manager" acts at once, "Make viewer" asks first; the
   last-manager refusal is shown from the server message.
-- `tests/viewer-readonly.test.ts` (4): Participants toolbar, Tariffs
-  toolbar (overview PDF stays) and empty state, and the import history empty
-  state hide their create actions when read-only.
+- `tests/viewer-readonly.test.ts` checks the Participants and Tariffs toolbars,
+  invoice setup and empty import history. `screenshots/tariff-presentation.spec.ts`
+  checks that the empty tariff list keeps the PDF action and hides creation for viewers.
 - The PR 5 tests (`verify-email`, MFA switch, account chips) are unchanged.
 
 Plus `npm run lint`, `lint:style`, hex check, `test:unit`, `build`.

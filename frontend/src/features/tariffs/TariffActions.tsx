@@ -47,7 +47,7 @@ export function TariffActions({
         />
       )}
       {!readOnly && (
-        <button className="button button-primary" type="button" onClick={onOpenCreateTariff}>
+        <button className="button button-primary" type="button" data-action-key="new-tariff" onClick={onOpenCreateTariff}>
           <FontAwesomeIcon icon={faPlus} fixedWidth />
           {t('pages.tariffs.newTariff')}
         </button>

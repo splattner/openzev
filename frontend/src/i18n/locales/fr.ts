@@ -3583,7 +3583,7 @@ export const fr = {
             deleteHint: 'Les factures existantes ne sont pas recalculées. Pour des prix futurs, utilisez « Planifier un changement de prix ».',
             deleteConfirm: 'Supprimer la version',
             deletePeriodTitle: 'Supprimer la période tarifaire',
-            deletePeriodMessage: 'Supprimer cette période tarifaire de "{{name}}" ?',
+            deletePeriodMessage: 'Supprimer la période tarifaire "{{band}}" de "{{name}}" ?',
             deletePeriodConfirm: 'Supprimer la période tarifaire',
             messages: {
                 created: 'Tarif créé.',

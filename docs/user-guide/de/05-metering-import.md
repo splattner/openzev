@@ -120,8 +120,7 @@ erlaubt.
      Protokolle lesen, aber keine Importe starten oder löschen.
    - Wählen Sie Ihre CSV- oder Excel-Datei aus — oder mehrere auf einmal (Strg-/Shift-Klick im
      Dateidialog). Jede Datei erhält eine eigene Karte mit einer Schaltfläche **Entfernen**
-   - Klicken Sie auf **Weiter: Konfiguration**. Auf einem Smartphone scrollen Sie in der
-     Vorschautabelle seitwärts, um alle Spalten zu sehen.
+   - Klicken Sie auf **Weiter: Konfiguration**.
 
    Alle ausgewählten Dateien werden mit **denselben Einstellungen** (Spaltenzuordnung, Datumsformat,
    Überschreibmodus) importiert; wählen Sie daher Dateien mit identischem Layout. Jede Datei erhält
@@ -176,6 +175,9 @@ erlaubt.
      Vorschauen der anderen gültig. Bei mehreren Dateien
      erhält jede einen eigenen Vorschauabschnitt; eine Datei mit Fehlern blockiert den gesamten
      Import, und jeder fehlende Zähler wird einmal aufgeführt.
+   - Auf schmalen Bildschirmen scrollen Sie in der Vorschautabelle seitwärts.
+     Mit der Tastatur drücken Sie **Tab**, bis die Tabelle den Fokus hat, und nutzen
+     dann die Pfeiltasten nach links und rechts.
    - Prüfen Sie bei den Beispielen Quellwert, Intervall und umgerechnete Energie. Die Summen zeigen
      Bezug und Einspeisung in der Datei. Die Änderung zeigt, wie stark jede Summe in openZEV steigt
      oder sinkt, nachdem bestehende Messwerte übersprungen oder ersetzt wurden.

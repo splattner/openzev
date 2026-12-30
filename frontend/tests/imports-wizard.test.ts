@@ -137,6 +137,7 @@ function loadPreview() {
 function succeedPreview(preview: ImportPreviewResult) {
     act(() => {
         const { files } = mutateCalls[mutateCalls.length - 1].vars as { files: File[] }
+        mutationOptions[0].onSettled()
         mutateCalls[mutateCalls.length - 1].opts?.onSuccess?.(files.map((file) => ({ file, value: preview, error: null })))
     })
 }
@@ -410,6 +411,16 @@ describe('ImportsPage wizard gating', () => {
         attachFile()
         expect(buttons('pages.imports.wizard.nextConfig')[0].disabled).toBe(true)
         expect(container.textContent).toContain('pages.imports.messages.selectZevFirst')
+    })
+
+    it('ignores repeated preview activation before pending renders and allows a later retry', () => {
+        goToStep2()
+        loadPreview()
+        loadPreview()
+        expect(mutateCalls).toHaveLength(1)
+        succeedPreview(cleanPreview())
+        loadPreview()
+        expect(mutateCalls).toHaveLength(2)
     })
 
     it('sends zev_id with the preview request', () => {

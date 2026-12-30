@@ -119,8 +119,7 @@ tabulazione). Per la tabulazione può anche digitare `\t`.
      accesso in lettura possono consultare i protocolli, ma non avviare o eliminare importazioni.
    - Selezioni un file CSV o Excel oppure più file tenendo premuto Ctrl o Maiusc mentre fa clic.
      Ogni file ha una scheda con il pulsante **Rimuovi**.
-   - Scelga **Avanti: Configurazione**. Sul telefono faccia scorrere la tabella di anteprima per
-     vedere tutte le colonne.
+   - Scelga **Avanti: Configurazione**.
 
    A tutti i file si applicano **le stesse impostazioni** per l’assegnazione delle colonne, il
    formato della data e la sovrascrittura. Selezioni quindi file con la stessa struttura. Ogni
@@ -173,6 +172,9 @@ tabulazione). Per la tabulazione può anche digitare `\t`.
      seleziona nuovi file, ricarichi l’anteprima prima di importare. Se rimuove un file, le
      anteprime degli altri restano valide. Ogni file ha una sezione distinta. Un errore in un solo
      file blocca l’intera importazione. Ogni contatore mancante è elencato una sola volta.
+   - Su uno schermo stretto, scorra la tabella di anteprima in orizzontale.
+     Con la tastiera, prema **Tab** fino a selezionare la tabella, poi usi le frecce
+     sinistra e destra.
    - Controlli i valori di origine, l’intervallo e l’energia convertita negli esempi. I totali
      indicano il prelievo e l’immissione nel file. La variazione indica di quanto aumenterà o
      diminuirà ciascun totale in openZEV dopo aver saltato o sostituito le letture esistenti.

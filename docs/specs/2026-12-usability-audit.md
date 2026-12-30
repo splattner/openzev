@@ -15,8 +15,8 @@
 | --- | --- | --- |
 | Screen inventory | Initial Chromium review of 60 seeded route and role combinations at 1440 × 900 and 400 × 900, mainly in German. Follow-up captures of changed screens covered owner, viewer, participant and administrator. There were no console errors in the follow-up captures. | The guide captures are separate. Only images illustrating a changed control, label or layout are updated. |
 | Warning keys | At both widths, keys appeared on documents, emails, accounts, communities, people, energy sources, personal connections and metering points. Filtering emails and folding tariff history hid the last warning and its key. Reversing each action restored both. | Browser fixtures supplied warning states absent from the demo. |
-| Import wizard | Writers had one start action and viewers had none, including on empty history. All six CSV columns fit the 1080 px dialog. At 400 px the preview scrolled internally. | Import submission was outside the sizing check. |
-| Tariffs | After a version change, Escape and Back returned focus to the scheduled change. Cancel and Escape returned to Rename. On desktop, closing after folding history focused its summary. Forced-colours emulation preserved selection at 1440 px. At 1024 and 400 px the pane replaced the list. | See §1.1 for removal of the original row and the remaining native contrast check. |
+| Import wizard | Writers had one start action and viewers had none, including on empty history. The original six CSV columns fit the 1080 px dialog. See §1.2 for the interval column. At 400 px the preview scrolled internally. | Import submission was outside the sizing check. |
+| Tariffs | After a version change, Escape and Back returned focus to the scheduled change. Cancel and Escape returned to Rename. On desktop, closing after folding history focused its summary. Forced-colours emulation preserved selection at 1440 px. At 1024 and 400 px the pane replaced the list. | See §1.1 for removal of the original row and §1.3 for the remaining native contrast check. |
 | Assistive technology | The initial GNOME Orca speech log distinguished version dates and band names but repeated action names. The tooltip also consumed Escape. Both were reproduced and rechecked in §1.1. | Scripted keyboard input and speech logs only. |
 
 The review covered main tasks, relevant empty states, access denials and
@@ -44,12 +44,46 @@ rules 5, 10, 11 and 12. Targeted browser walkthroughs used fixtures at 1440 and 
   and its label fit at 400 px. Forced-colours emulation showed the focus ring,
   label border and desktop selection outline.
 
-**Manual checks**
+### 1.2 Keyboard and naming review (2026-12-29–30)
 
-- Listen across two versions and their bands at both widths. Check that Escape
-  and Back give enough context to resume, including from a scheduled change.
-- Check the selection, Close focus ring and wrapped label in a native Windows
-  contrast theme at both widths.
+Targeted checks used Chromium 161.0.8219.4 with synthetic API responses.
+The December 30 recheck used [59d008ecb](https://github.com/splattner/openzev/commit/59d008ecbba30968c8b93437a142c3bdf4a7e2e9) as the baseline.
+
+| Finding | Decision and evidence |
+| --- | --- |
+| Edit and Delete could identify several bands. A flat band can retain hours and weekdays that billing ignores. | Use the effective schedule and distinguish remaining ties by rate or position. Two “Peak” actions identified 07:00–12:00 and 17:00–21:00. The confirmation named the selected band and tariff. Multi-version actions included the dates once in the accessibility tree. |
+| A scheduled price change crowded its actions at 320 px. A 60-character name in the German coverage warning pushed the page 188 px beyond the viewport. | Let both actions wrap together and break the long name. The 320 px page then fit, including the warning. [Forced-colours emulation](https://developer.chrome.com/docs/devtools/rendering/emulate-css) showed the focus outline and tooltip border. |
+| The empty list repeated **New Tariff**. Cancelling creation lost focus. | Keep one toolbar opener for writers. Cancel on desktop and Escape at 400 px returned to it. Clear old return targets on a scope change. |
+| Loading lost focus and Tab skipped the one-row preview in the dialog. | Keep the loading button focusable and each table a named keyboard stop. Rapid Enter presses sent two preview requests before the pending state rendered. A synchronous guard reduced this to one and allowed a later retry. Moving to Back retained focus. Tab reached both same-named files in order. |
+
+At 1440 px the 1080 px dialog fit seven standard columns including **Interval
+(Swiss time)** and six daily-profile columns. At 400 and 320 px arrow keys
+reached **Existing data** inside the table. No import was submitted.
+Escape and browser Back returned to the scheduled change at all three widths.
+The historical miss in §1.1 did not justify another announcement or delay.
+
+### 1.3 Screen-reader evidence and outstanding human checks
+
+On 2026-12-29 an English combined build including #529 and #690 (exact revision
+unrecorded) ran on Debian 13 with Chromium 156.0.8078.159, GNOME Orca 48.1
+and AT-SPI 2.56.2. The silent speech log recorded one name per Edit and
+Delete action (12 per width) and the correct opener on all eight returns.
+This was before the latest changes and does not establish what a listener heard.
+
+Use a test manager at **1440 and 400 CSS px**. Give the current and scheduled
+versions the same two bands, one with a 60-character name. Change one price.
+
+1. **Listen with a screen reader.** Record OS, browser, reader version and
+   [mode](https://help.gnome.org/orca/commands_reading.html). Open the name
+   with Enter, expand the next version and Tab through both versions and bands.
+   Check each Edit and Delete is spoken once with its target. Exit with Escape,
+   repeat with Back, then repeat both from the scheduled change. Record focus
+   and spoken words separately, especially after Escape at 400 px.
+2. **Use a native [Windows contrast theme](https://support.microsoft.com/en-us/accessibility/windows/change-color-contrast-in-windows).**
+   Open the change. Check desktop selection and the hidden phone list. Tab
+   from the title to Close and check its ring. Focus the long band's pencil,
+   check the wrapped label and border, then press F2 and check focus remains
+   visible. Repeat wrapping at 320 px and restore the previous theme.
 
 ## 2. Reading the inventory
 
@@ -64,8 +98,8 @@ an explanation. Aliases share the destination's entry.
 
 | Screen | Audience | Finding or justified exception |
 | --- | --- | --- |
-| Import history and wizard | Manager, viewer | 1, 8, 10, 12. Writers get one **New Import** in the empty state or beside filters. A filtered miss retains the toolbar. Viewers can read protocols. Closing a protocol returns focus to its eye button when present. Keep **Delete imports** explicit to distinguish bulk deletion (5). |
-| Tariff components | Manager, viewer | 5, 7, 10, 11, 12. Name each band action once, explain visible symbols, outline selection in forced colours and return focus to the opener. History can fold because it contains past prices and a chart (3). **Schedule price change** creates a version (5). See the [pilot](2026-10-tariff-split-view.md). |
+| Import history and wizard | Manager, viewer | 1, 8, 10, 12. Writers get one **New Import** in the empty state or beside filters. A filtered miss retains the toolbar. Tab reaches each file’s preview even with one row. Viewers can read protocols. Closing a protocol returns focus to its eye button when present. Keep **Delete imports** explicit to distinguish bulk deletion (5). |
+| Tariff components | Manager, viewer | 5, 7, 10, 11, 12. One creation button for writers. Identify band actions by version and distinguish repeated names by schedule. Explain visible symbols, outline selection in forced colours and return focus to the opener. History can fold because it contains past prices and a chart (3). **Schedule price change** creates a version (5). See the [pilot](2026-10-tariff-split-view.md). |
 | Overview | Manager | 9. Pluralize the invoice shortfall by billable population, assignment warnings by readings and conflicts by affected participants. Completed checks can fold to prioritize open work (3). |
 | Energy balance | Manager | 12. Repeat the participant identity beside results so a previous selection remains identifiable while loading. |
 | Participants | Manager, viewer | 5. Distinguish assigning a point from editing a person. Keep readiness explanations available to viewers. |
@@ -113,8 +147,13 @@ an explanation. Aliases share the destination's entry.
 | Dynamic prices | 1, 8, 12. One heading and one creation action. Retain filter recovery and distinguish clearing prices from deleting a source (5). |
 | Tokens & keys | 1, 8. Hide counts and filters until results exist. Keep active filters and **Clear filters** on a miss. Owners create credentials in their own account. |
 | Audit, PDF templates, email templates | 3, 9. Fold long payloads and variable references. Preserve executable placeholder names. |
-| Regional settings, features, OAuth | 9. Preserve literal formats, configuration keys and callback URLs for copying. Server-supplied feature descriptions still need localization review. |
+| Regional settings, features, OAuth | 9. Preserve literal formats, configuration keys and callback URLs for copying. Six English feature descriptions remain on main. See the recheck below. |
 | Security, VAT and backups | 5, 12. Name policy changes, destination tests and backup runs. Effective dates distinguish identical rates. Repeat destructive targets for confirmation. |
+
+Draft [#1584](https://github.com/splattner/openzev/pull/1584) still supplied
+the six mappings on 2026-12-30. After integration, check all eight descriptions
+on `/admin/system-settings?tab=features` as an administrator in each enabled
+locale at 1440 and 400 px.
 
 ## 7. Shared behaviour
 

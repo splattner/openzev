@@ -3583,7 +3583,7 @@ export const it = {
             deleteHint: 'Le fatture esistenti non vengono ricalcolate. Per i prezzi futuri, usi «Pianifica una modifica di prezzo».',
             deleteConfirm: 'Elimina versione',
             deletePeriodTitle: 'Elimina fascia tariffaria',
-            deletePeriodMessage: 'Eliminare questa fascia tariffaria per "{{name}}"?',
+            deletePeriodMessage: 'Eliminare la fascia tariffaria "{{band}}" da "{{name}}"?',
             deletePeriodConfirm: 'Elimina fascia tariffaria',
             messages: {
                 created: 'Tariffa creata.',

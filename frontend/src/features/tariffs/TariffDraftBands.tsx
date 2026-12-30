@@ -6,9 +6,8 @@ import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { IconActionButton } from '../../components/IconActionButton'
 import type { ItemFieldErrors } from '../../lib/api/errors'
-import { bandName } from './bands'
-import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
-import { formatBandSchedule, kwhPriceLabel } from './rateLines'
+import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
+import { bandDisplayRows, formatBandSchedule, kwhPriceLabel } from './rateLines'
 import type { BandSeed } from './bandCoverage'
 import { TariffBandCoverage } from './TariffBandCoverage'
 import { TariffBandFields, toCoverageBand, useWatchedBand } from './TariffBandFields'
@@ -70,7 +69,7 @@ export function TariffDraftBands({
   const monthNames = MONTH_KEYS.map((key) => t(`pages.tariffs.monthsShort.${key}` as Parameters<typeof t>[0]))
   const dayNames = WEEKDAY_KEYS.map((key) => t(`pages.tariffs.weekdaysShort.${key}` as Parameters<typeof t>[0]))
   // Keep the submitted index for edits, removals and server errors.
-  const rows = bandsForDisplay(bands.map((band, index) => ({ ...band, index })))
+  const rows = bandDisplayRows(bands.map((band, index) => ({ ...band, index })), t, dayNames, monthNames)
 
   function open(next: number | 'new' | null, from?: BandSeed) {
     setEditing(next)
@@ -123,10 +122,9 @@ export function TariffDraftBands({
       <fieldset className="tariff-pane-fieldset" disabled={disabled}>
         {bands.length > 0 && (
           <div className="tariff-period-list">
-            {rows.map(({ index, ...band }) => {
+            {rows.map(({ period: { index, ...band }, name, actionLabel }) => {
               if (editing === index) return editor(band, index)
               const messages = rowErrors(index)
-              const name = bandName(band, t(`pages.tariffs.periodTypes.${band.period_type}` as Parameters<typeof t>[0]))
               return (
                 <div key={index} className={`tariff-period-row${messages.length > 0 ? ' has-error' : ''}`}>
                   <div className="tariff-period-main">
@@ -140,10 +138,10 @@ export function TariffDraftBands({
                     ))}
                   </div>
                   <div className="tariff-period-actions">
-                    <IconActionButton label={t('common.editNamed', { name })} onClick={() => open(index)}>
+                    <IconActionButton label={t('common.editNamed', { name: actionLabel })} onClick={() => open(index)}>
                       <FontAwesomeIcon icon={faPen} fixedWidth />
                     </IconActionButton>
-                    <IconActionButton danger label={t('common.deleteNamed', { name })} onClick={() => remove(index)}>
+                    <IconActionButton danger label={t('common.deleteNamed', { name: actionLabel })} onClick={() => remove(index)}>
                       <FontAwesomeIcon icon={faTrash} fixedWidth />
                     </IconActionButton>
                   </div>

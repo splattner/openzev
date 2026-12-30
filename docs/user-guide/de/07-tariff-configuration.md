@@ -987,11 +987,12 @@ Liste angezeigte Version.
 
 ![Tarifversionsverlauf und Preisdiagramm](../screenshots/07b-tariff-versions.png)
 
-Nutzen Sie den Stift zum Bearbeiten oder den Papierkorb zum Löschen. Fahren Sie über ein Symbol oder
-tabben Sie darauf, um Versionsdaten oder Periodennamen zu sehen. Drücken Sie **F2**, um die
-Beschriftung ohne Fokusverlust auszublenden. Das Löschen einer gespeicherten Version oder Periode
-verlangt eine Bestätigung und weist darauf hin, dass bestehende Rechnungen nicht neu berechnet
-werden. Sie können jede Version bearbeiten, auch das Enddatum einer abgelösten Version.
+Nutzen Sie den Stift zum Bearbeiten oder den Papierkorb zum Löschen. Prüfen Sie bei
+gleichnamigen Tarifperioden das Zeitfenster und die Gültigkeitsdaten, indem Sie mit
+der Maus oder **Tab** zum Symbol wechseln. **F2** blendet die Beschriftung aus,
+ohne den Fokus zu verschieben. Prüfen Sie vor dem Löschen die Tarifperiode oder
+Version in der Bestätigung. Bestehende Rechnungen werden nicht neu berechnet.
+Sie können jede Version bearbeiten, auch das Enddatum einer abgelösten Version.
 
 Der Detailbereich bleibt beim Neuladen oder über einen geteilten Link offen. Mit Fokus im Bereich
 schliessen Sie ihn mit **Escape** oder **X**. Haben Sie ihn aus der Liste oder dem Vergleich

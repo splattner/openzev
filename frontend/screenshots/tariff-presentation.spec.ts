@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { apiErrors, mockApi } from './page-anatomy-fixtures'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { apiErrors, mockApi, type ApiState } from './page-anatomy-fixtures'
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../src/types/api'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
@@ -160,6 +160,48 @@ test('a fully priced tariff needs no warning key', async ({ page }) => {
 const peak = { ...current, periods: [band('peak', '0.295', { period_type: 'band', label: 'Peak' })] }
 const namedGrid = { ...grid, versions: [peak], version_count: 1 }
 
+test('only writers have a single New Tariff opener, including on an empty list', async ({ page }) => {
+  const state: ApiState = { role: 'manager', preferred: '42' }
+  await mockApi(page, state)
+  const create = page.getByRole('button', { name: 'New Tariff', exact: true })
+  for (const width of [1440, 400]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/tariffs')
+    await expect(page.getByText('No tariffs yet.')).toBeVisible()
+    await expect(page.getByText('Configure rates and time bands for billing calculations.')).toHaveCount(1)
+    await create.press('Enter')
+    await expect(page.locator('.detail-pane input[name="name"]')).toBeFocused()
+    if (width === 400) await page.keyboard.press('Escape')
+    else await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
+    await expect(create).toBeFocused()
+  }
+  state.role = 'viewer'
+  await page.reload()
+  await expect(page.getByText('No tariffs yet.')).toBeVisible()
+  await expect(create).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Tariff overview (PDF)' })).toBeVisible()
+})
+
+test('bands sharing a name within a version identify their schedules', async ({ page }) => {
+  const periods = [
+    band('am', '0.25', { period_type: 'band', label: 'Peak', time_from: '07:00', time_to: '12:00' }),
+    band('pm', '0.29', { period_type: 'band', label: 'Peak', time_from: '17:00', time_to: '21:00' }),
+  ]
+  await tariffs(page, [{ ...namedGrid, versions: [{ ...current, periods }] }])
+  await page.goto('/tariffs?tariff=42%3AGrid')
+  for (const hours of ['07:00–12:00', '17:00–21:00']) {
+    for (const action of ['Edit', 'Delete']) {
+      await expect(page.getByRole('button', { name: `${action}: Peak ${hours}`, exact: true })).toBeVisible()
+    }
+  }
+  const remove = page.getByRole('button', { name: 'Delete: Peak 17:00–21:00' })
+  await remove.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Delete price band "Peak 17:00–21:00" from "Grid"?')
+  await dialog.getByRole('button', { name: 'Cancel' }).press('Enter')
+  await expect(remove).toBeFocused()
+})
+
 test('a pointer can move from a band action onto its label and then away', async ({ page }) => {
   await tariffs(page, [namedGrid])
   await page.goto('/tariffs?tariff=42%3AGrid')
@@ -216,6 +258,11 @@ for (const width of [1440, 400]) {
     await tariffs(page, [namedGrid])
     await page.goto('/tariffs')
     await page.locator('.tariff-select').press('Enter')
+    await expect(page.locator('.detail-pane h2')).toBeFocused()
+    await page.keyboard.press('Tab')
+    const close = page.locator('.detail-pane header').getByRole('button', { name: 'Close' })
+    await expect(close).toBeFocused()
+    await expect(close).toHaveCSS('outline-style', 'solid')
     if (width === 1440) await expect(page.locator('.tariff-table tr.is-selected')).toHaveCSS('outline-style', 'solid')
     await page.getByRole('button', { name: 'Edit: Peak' }).press('Tab')
     await expect(page.getByRole('button', { name: 'Delete: Peak' })).toHaveCSS('outline-style', 'solid')
@@ -223,28 +270,65 @@ for (const width of [1440, 400]) {
   })
 }
 
-test('a full-length band name and its tooltip fit on a phone', async ({ page }) => {
+async function expectTextToFit(element: Locator) {
+  await expect(element).toBeInViewport({ ratio: 1 })
+  await expect.poll(() => element.evaluate(node => {
+    const box = node.getBoundingClientRect()
+    const text = document.createRange()
+    text.selectNodeContents(node)
+    return [...text.getClientRects()].every(r =>
+      r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom)
+  })).toBe(true)
+}
+
+test('a full-length band name and its version fit on a phone in forced colours', async ({ page }) => {
   const label = 'Solarspitzenstromtarif_2026_Sonnenstunden_Montag_bis_Freitag'
-  const named = { ...current, periods: [band('peak', '0.295', { period_type: 'band', label })] }
-  await tariffs(page, [{ ...grid, versions: [named], version_count: 1 }], 'de')
-  await page.setViewportSize({ width: 400, height: 900 })
-  await page.goto('/tariffs?tariff=42%3AGrid')
-  const edit = page.getByRole('button', { name: `Bearbeiten: ${label}` })
-  await edit.focus()
-  await expect(edit).toBeInViewport({ ratio: 1 })
-  const tooltip = page.locator('.action-tooltip')
-  await expect(tooltip).toHaveText(`Bearbeiten: ${label}`)
-  for (const element of [page.locator('.detail-pane .tariff-band-name'), tooltip]) {
-    await expect(element).toBeInViewport({ ratio: 1 })
-    await expect.poll(() => element.evaluate(node => {
-      const box = node.getBoundingClientRect()
-      const text = document.createRange()
-      text.selectNodeContents(node)
-      return [...text.getClientRects()].every(r =>
-        r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom)
-    })).toBe(true)
+  const versions = [next, current].map(version => ({
+    ...version, periods: [{ ...version.periods[0], period_type: 'band' as const, label, time_from: '07:00', time_to: '21:00' }],
+  }))
+  await tariffs(page, [{ ...grid, versions, version_count: 2 }], 'de')
+  await page.emulateMedia({ forcedColors: 'active' })
+  for (const width of [400, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/tariffs')
+    const change = page.locator('.tariff-next-change')
+    await change.press('Enter')
+    for (const year of [2026, 2027]) {
+      const dates = `01.01.${year} – 31.12.${year}`
+      const card = page.getByRole('region', { name: dates, exact: true })
+      const name = `Bearbeiten: ${label} · ${dates}`
+      const edit = card.getByRole('button', { name, exact: true })
+      await edit.focus()
+      await expect(edit).toHaveAccessibleDescription('')
+      await expect(edit).toHaveCSS('outline-style', 'solid')
+      await expect(edit).toBeInViewport({ ratio: 1 })
+      await expect(card.getByRole('button', { name: `Löschen: ${label} · ${dates}`, exact: true })).toBeVisible()
+      await expect(card.getByRole('button', { name: `Tarifperiode hinzufügen · ${dates}` })).toBeVisible()
+      const tooltip = page.locator('.action-tooltip')
+      await expect(tooltip).toHaveText(name)
+      await expect(tooltip).toHaveCSS('border-top-width', '1px')
+      expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+      await expectTextToFit(card.locator('.tariff-band-name'))
+      await expectTextToFit(tooltip)
+      await expect(card.getByRole('status')).toContainText(label)
+      expect(await card.evaluate(node => {
+        const cardBox = node.getBoundingClientRect()
+        const actions = node.querySelector('.tariff-period-actions')!.getBoundingClientRect()
+        const style = getComputedStyle(document.activeElement!)
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+        return actions.left - ring >= cardBox.left && actions.right + ring <= cardBox.right
+          && [...node.querySelectorAll('.tariff-period-price, .tariff-change')].every(element => {
+            const box = element.getBoundingClientRect()
+            return box.left >= cardBox.left && box.right <= cardBox.right
+              && (box.right <= actions.left || box.bottom <= actions.top)
+          })
+      })).toBe(true)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(change).toBeFocused()
+    await expect(change).toHaveAccessibleName('Ab 01.01.2027: CHF 0.315 pro kWh (+6.8 %)')
   }
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
 test('Escape closes the calendar, then the editor, then the pane with its edit tooltip', async ({ page }) => {

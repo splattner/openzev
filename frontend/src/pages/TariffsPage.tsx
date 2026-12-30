@@ -7,7 +7,7 @@ import { TariffTimeline } from '../features/tariffs/TariffTimeline'
 import { TariffDetailPane } from '../features/tariffs/TariffDetailPane'
 import { DetailPane } from '../components/DetailPane'
 import { useTariffCrud } from '../features/tariffs/useTariffCrud'
-import { TariffEmptyState } from '../features/tariffs/TariffEmptyState'
+import { EmptyState } from '../components/EmptyState'
 import { TariffForm } from '../features/tariffs/TariffForm'
 import { VseTariffImportModal } from '../features/tariffs/VseTariffImportModal'
 import { TariffPeriodForm } from '../features/tariffs/TariffPeriodForm'
@@ -319,6 +319,7 @@ export function TariffsPage() {
         lastScopeKey.current = scopeKey
         if (previous === scopeKey || previous.startsWith('|')) return
         returnFocusTo.current = null
+        returnFocusAction.current = null
         allowNavigation(bypassGuard, () => setSearchParams(withParams((params) => {
             params.delete(TARIFF_PARAM)
             params.delete(VERSION_PARAM)
@@ -370,6 +371,8 @@ export function TariffsPage() {
             paneTitleRef.current?.focus()
             return
         }
+        // The previous selection may have disappeared while creating a tariff.
+        if (!paneOpen && returnFocusAction.current === 'new-tariff') returnFocusTo.current = null
         if (!paneOpen && returnFocusTo.current) {
             const { seriesKey, versionId, trigger } = returnFocusTo.current
             returnFocusTo.current = null
@@ -547,7 +550,7 @@ export function TariffsPage() {
                             tabIndex={-1}
                         >
                             {tariffs.length === 0 ? (
-                                <TariffEmptyState onOpenCreateTariff={createTariff} readOnly={readOnly} />
+                                <EmptyState titleKey="pages.tariffs.noTariffs" />
                             ) : (
                                 <>
                                     <TariffOverview

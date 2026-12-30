@@ -995,10 +995,11 @@ la versione mostrata nell’elenco resta invariata.
 
 ![Cronologia delle versioni tariffarie e grafico dei prezzi](../screenshots/07b-tariff-versions.png)
 
-Usi la matita per modificare e il cestino per eliminare. Passi il puntatore su un’icona o la
-selezioni con la tastiera per vedere le date della versione o il nome della fascia. Prema **F2**
-per nascondere l’etichetta mantenendo la selezione. Per eliminare una versione o una fascia già
-salvata, confermi l’operazione. L’avviso ricorda che le fatture esistenti non vengono ricalcolate.
+Usi la matita per modificare e il cestino per eliminare. Per le fasce con lo stesso
+nome, passi il puntatore sull’icona o la selezioni con **Tab** per controllare gli
+orari e le date di validità. **F2** nasconde l’etichetta mantenendo la selezione.
+Prima di confermare l’eliminazione, verifichi la fascia o la versione indicata.
+Le fatture esistenti non vengono ricalcolate.
 Può modificare qualsiasi versione, anche la data di fine di una versione sostituita.
 
 Il riquadro rimane aperto anche se ricarica la pagina o apre un link condiviso. Per chiuderlo, con

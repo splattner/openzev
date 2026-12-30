@@ -15,6 +15,8 @@ type TariffBandCoverageProps = {
     onAddBand?: (seed: BandSeed) => void
     /** The offer's `data-action-key`, so focus can come back to it. */
     addBandActionKey?: string
+    /** Distinguish offers on different versions of the same tariff. */
+    addBandContext?: string
 }
 
 /** Seconds into the day as `07:00`; the end of the day is `24:00`. */
@@ -26,7 +28,7 @@ const clock = (seconds: number) => [Math.floor(seconds / 3600), Math.floor(secon
  * twice, said in the user's words: which months, days and hours, and what
  * those hours are priced at instead.
  */
-export function TariffBandCoverage({ bands, validity, showCovered = false, onAddBand, addBandActionKey }: TariffBandCoverageProps) {
+export function TariffBandCoverage({ bands, validity, showCovered = false, onAddBand, addBandActionKey, addBandContext }: TariffBandCoverageProps) {
     const { t } = useTranslation()
     if (bands.length === 0) return null
     const { uncovered, overlaps, gaps, fallbacks } = bandCoverage(bands, validity)
@@ -87,6 +89,7 @@ export function TariffBandCoverage({ bands, validity, showCovered = false, onAdd
                         data-action-key={addBandActionKey} onClick={() => onAddBand(seed)}>
                         <FontAwesomeIcon icon={faPlus} fixedWidth aria-hidden="true" />
                         {t('pages.tariffs.coverage.addBand')}
+                        {addBandContext && <span className="visually-hidden"> · {addBandContext}</span>}
                     </button>
                 )}
             </div>
