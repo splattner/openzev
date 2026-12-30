@@ -830,22 +830,29 @@ chart).
 
 Before upgrading an existing release, check the [one-time Beat migration](../../charts/openzev/README.md#celery-beat).
 
-1. Create secrets for the database URL, `SECRET_KEY`, `JWT_SIGNING_KEY`, the SMTP password
-   and the encryption keys (generate the keys as shown in
-   [step 2](#2-configure-env) above).
-2. Write a `values-prod.yaml` with your domain, trusted origins, passkey
-   domain, database and Valkey endpoints, SMTP settings and ingress. The
-   [chart README](../../charts/openzev/README.md#example-values) has a
-   complete example — start from it.
-3. Install:
+1. If the namespace does not exist, run `kubectl create namespace openzev`.
+   For a different namespace, change its name here and after each `-n`.
+2. Copy the [chart example](../../charts/openzev/README.md#example-values) to `values-prod.yaml`.
+   Set your domain, trusted origins, passkey domain, database and Valkey endpoints,
+   SMTP settings and ingress. Production [backups](../../charts/openzev/README.md#backup-encryption-key)
+   require a key by default. Add its Secret reference and those for
+   [authenticator apps](../../charts/openzev/README.md#two-factor-encryption-key) and
+   [pull integrations](../../charts/openzev/README.md#integration-encryption-key) if you use them.
+3. [Generate the keys](#2-configure-env) and [create the Secrets](../../charts/openzev/README.md#use-as-a-helm-repo)
+   for the database URL, `SECRET_KEY`, `JWT_SIGNING_KEY`, SMTP password and configured keys
+   in the `openzev` namespace.
+4. Install the chart in the same namespace.
 
    ```bash
-   helm repo add openzev https://splattner.github.io/openzev
+   helm repo add openzev \
+     https://splattner.github.io/openzev
    helm repo update
-   helm upgrade --install openzev openzev/openzev -n openzev --create-namespace -f values-prod.yaml
+   helm upgrade --install openzev \
+     openzev/openzev -n openzev \
+     --wait -f values-prod.yaml
    ```
 
-4. [Create the first admin account](#creating-the-first-admin-account).
+5. [Create the first admin account](#creating-the-first-admin-account).
 
 For an existing installation, check [signing key upgrades and rotation](#signing-key-upgrades-and-rotation)
 before deploying.

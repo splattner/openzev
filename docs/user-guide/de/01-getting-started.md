@@ -832,22 +832,30 @@ separates Chart).
 
 Prüfen Sie vor dem Upgrade einer bestehenden Installation die [einmalige Umstellung von Beat](../../../charts/openzev/README.md#celery-beat).
 
-1. Erstellen Sie Secrets für die Datenbank-URL, `SECRET_KEY`, `JWT_SIGNING_KEY`, das SMTP-Passwort und die
-   Verschlüsselungsschlüssel (generieren Sie die Schlüssel wie oben in
-   [Schritt 2](#2-env-konfigurieren) gezeigt).
-2. Schreiben Sie eine `values-prod.yaml` mit Ihrer Domain, vertrauenswürdigen Origins,
-   Passkey-Domain, Datenbank- und Valkey-Endpunkten, SMTP-Einstellungen und Ingress. Die
-   [Chart-README](../../../charts/openzev/README.md#example-values) enthält ein vollständiges
-   Beispiel — starten Sie damit.
-3. Installieren:
+1. Falls der Namespace noch nicht existiert, erstellen Sie ihn mit `kubectl create namespace openzev`.
+   Für einen anderen Namespace ändern Sie den Namen hier und nach jedem `-n`.
+2. Kopieren Sie das [Chart-Beispiel](../../../charts/openzev/README.md#example-values) in `values-prod.yaml`.
+   Tragen Sie Ihre Domain, vertrauenswürdige Origins, Passkey-Domain, Datenbank- und
+   Valkey-Endpunkte, SMTP-Einstellungen und Ingress ein. Im Produktivbetrieb benötigen
+   [Backups](../../../charts/openzev/README.md#backup-encryption-key) standardmässig einen Schlüssel.
+   Ergänzen Sie den Verweis auf das zugehörige Secret und bei Bedarf die Verweise für
+   [Authentifizierungs-Apps](../../../charts/openzev/README.md#two-factor-encryption-key) und
+   [Pull-Integrationen](../../../charts/openzev/README.md#integration-encryption-key).
+3. [Generieren Sie die Schlüssel](#2-env-konfigurieren) und [erstellen Sie die Secrets](../../../charts/openzev/README.md#use-as-a-helm-repo)
+   für die Datenbank-URL, `SECRET_KEY`, `JWT_SIGNING_KEY`, das SMTP-Passwort und die
+   konfigurierten Schlüssel im Namespace `openzev`.
+4. Installieren Sie das Chart im selben Namespace.
 
    ```bash
-   helm repo add openzev https://splattner.github.io/openzev
+   helm repo add openzev \
+     https://splattner.github.io/openzev
    helm repo update
-   helm upgrade --install openzev openzev/openzev -n openzev --create-namespace -f values-prod.yaml
+   helm upgrade --install openzev \
+     openzev/openzev -n openzev \
+     --wait -f values-prod.yaml
    ```
 
-4. [Legen Sie das erste Admin-Konto an](#erstes-admin-konto-anlegen).
+5. [Legen Sie das erste Admin-Konto an](#erstes-admin-konto-anlegen).
 
 Prüfen Sie vor einem Upgrade die [Signaturschlüssel](#signaturschlüssel-wechseln).
 Stoppen Sie vor den Migrationen die alten Pods. Bei einem rollenden

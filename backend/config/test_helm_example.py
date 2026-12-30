@@ -74,6 +74,24 @@ def _effective_settings(values: dict) -> dict:
 
 
 class HelmExampleValuesTests(SimpleTestCase):
+    def test_production_install_creates_the_namespace_before_secrets(self):
+        section = README.read_text(encoding="utf-8").split("## Use as a Helm repo", 1)[1].split("\n## ", 1)[0]
+        commands = [
+            " ".join(line.split())
+            for block in re.findall(r"```bash\n(.*?)```", section, re.S)
+            for line in block.replace("\\\n", " ").splitlines()
+            if line.lstrip().startswith(("kubectl ", "helm install ", "helm upgrade "))
+        ]
+        database = _example_values()["database"]["existingSecret"]
+        self.assertEqual(
+            commands,
+            [
+                "kubectl create namespace openzev",
+                f"kubectl -n openzev create secret generic {database['name']} --from-file={database['key']}",
+                "helm upgrade --install openzev openzev/openzev -n openzev --wait -f values-prod.yaml",
+            ],
+        )
+
     def test_example_passes_production_system_checks(self):
         """The documented example must satisfy every DEBUG=False check.
 
