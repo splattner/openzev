@@ -1,0 +1,21 @@
+name: Nightly Compatibility
+
+# Pull requests test the production setup only: PostgreSQL and the current
+# Node major. This runs the same jobs on the other supported setups, so a
+# failure here means something merged since the last run broke one of them.
+
+on:
+    schedule:
+        - cron: "17 2 * * *"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    compatibility:
+        name: Compatibility
+        uses: ./.github/workflows/pr-quality.yml
+        with:
+            node-versions: '["24.15.0", "24.20.0"]'
+            databases: '["sqlite"]'

@@ -11,9 +11,25 @@ on:
             - "docs/**"
             - "**/*.md"
             - ".claude/**"
+    # nightly.yml reuses the test jobs for the setups pull requests skip.
+    workflow_call:
+        inputs:
+            node-versions:
+                description: JSON list of Node versions
+                required: true
+                type: string
+            databases:
+                description: JSON list of sqlite and/or postgresql
+                required: true
+                type: string
 
 permissions:
     contents: read
+
+# A newer push to a pull request makes the running checks obsolete.
+concurrency:
+    group: pr-quality-${{ github.event.pull_request.number || github.run_id }}
+    cancel-in-progress: true
 
 jobs:
     frontend-lint-build:
@@ -22,7 +38,8 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                node-version: ["24.15.0", "24.20.0", "26"]
+                # 26 is what the images ship; nightly.yml covers 24.x.
+                node-version: ${{ fromJSON(inputs.node-versions || '["26"]') }}
         defaults:
             run:
                 working-directory: frontend
@@ -75,6 +92,7 @@ jobs:
 
     helm-lint-template:
         name: Helm lint and template
+        if: github.event_name == 'pull_request'
         runs-on: ubuntu-latest
         steps:
             - name: Checkout
@@ -110,6 +128,7 @@ jobs:
 
     production-image-smoke:
         name: Production image runtime checks
+        if: github.event_name == 'pull_request'
         runs-on: ubuntu-latest
         steps:
             - name: Checkout
@@ -191,17 +210,14 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                # The whole suite on both: SQLite is the zero-setup local
-                # default, PostgreSQL is what production runs, and failures
-                # that only PostgreSQL shows (plans, isolation levels, bytea)
-                # would otherwise go unnoticed.
-                include:
-                    - database: sqlite
-                      database-url: sqlite:///db.sqlite3
-                    - database: postgresql
-                      database-url: postgres://openzev:openzev@localhost:5432/openzev
+                # PostgreSQL is what production runs, and it shows failures
+                # SQLite cannot (plans, isolation levels, bytea). nightly.yml
+                # runs the whole suite on SQLite, the zero-setup local default.
+                database: ${{ fromJSON(inputs.databases || '["postgresql"]') }}
         env:
-            DATABASE_URL: ${{ matrix.database-url }}
+            DATABASE_URL: >-
+                ${{ matrix.database == 'sqlite' && 'sqlite:///db.sqlite3'
+                || 'postgres://openzev:openzev@localhost:5432/openzev' }}
             TEST_VALKEY_URL: redis://localhost:6379/15
         services:
             valkey:

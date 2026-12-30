@@ -1,5 +1,6 @@
 """Check the GitHub Actions trust boundaries without executing any workflow."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -45,7 +46,7 @@ def test_checkouts_drop_credentials_and_pr_jobs_are_read_only():
 
 
 @pytest.mark.parametrize("name, permissions", [
-    ("container-build", {"build": READ, "publish": READ | SIGN}),
+    ("container-build", {"publish": READ | SIGN}),
     ("release-please", {
         "release-please": WRITE | {"pull-requests": "write"},
         "release-images": WRITE | SIGN,
@@ -66,23 +67,34 @@ def test_job_permissions(name, permissions):
 
 def test_pr_builds_have_no_publish_path():
     containers = workflow("container-build")
-    assert set(containers["on"]) == {"pull_request", "push"}
-    for trigger in containers["on"].values():
-        assert trigger["branches"] == ["main"]
-    build = containers["jobs"]["build"]
+    assert set(containers["on"]) == {"push"}
+    assert containers["on"]["push"]["branches"] == ["main"]
     publish = containers["jobs"]["publish"]
-    assert build["if"] == "github.event_name == 'pull_request'"
     assert publish["if"] == MAIN_PUSH
-    assert build["strategy"] == publish["strategy"]
-    inputs = action(build, "docker/build-push-action")["with"]
-    assert inputs["push"] == "false"
-    assert not {"outputs", "tags", "secrets"} & inputs.keys()
-    assert inputs["build-args"] == action(publish, "docker/build-push-action")["with"]["build-args"]
 
-    for job in (build, workflow("pr-quality")["jobs"]["production-image-smoke"]):
-        for step in job["steps"]:
-            assert not step.get("uses", "").startswith(("docker/login-action@", "sigstore/cosign-installer@"))
-            assert "docker push" not in step.get("run", "")
+    # The only image build a pull request gets, so it must cover every
+    # Dockerfile that a merge publishes.
+    smoke = workflow("pr-quality")["jobs"]["production-image-smoke"]
+    commands = "\n".join(step.get("run", "") for step in smoke["steps"])
+    for item in publish["strategy"]["matrix"]["include"]:
+        assert f"{item['dockerfile']} " in commands
+    assert "docker push" not in commands
+    for step in smoke["steps"]:
+        assert not step.get("uses", "").startswith(("docker/login-action@", "sigstore/cosign-installer@"))
+
+
+def test_nightly_covers_the_setups_pull_requests_skip():
+    nightly = workflow("nightly")
+    assert set(nightly["on"]) == {"schedule", "workflow_dispatch"}
+    assert nightly["permissions"] == READ
+    job = nightly["jobs"]["compatibility"]
+    assert job["uses"] == "./.github/workflows/pr-quality.yml"
+    assert json.loads(job["with"]["databases"]) == ["sqlite"]
+    assert json.loads(job["with"]["node-versions"]) == ["24.15.0", "24.20.0"]
+
+    jobs = workflow("pr-quality")["jobs"]
+    assert """|| '["postgresql"]'""" in jobs["backend-check-test"]["strategy"]["matrix"]["database"]
+    assert """|| '["26"]'""" in jobs["frontend-lint-build"]["strategy"]["matrix"]["node-version"]
 
 
 def test_release_calls_require_a_new_release():
