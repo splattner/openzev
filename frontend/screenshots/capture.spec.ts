@@ -188,6 +188,23 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02d-dashboard-completed-checks')
   })
 
+  test('02e-grid-balance', async ({ page }) => {
+    // Show the guide's 10 − 6 versus 6 kWh example without changing demo readings.
+    const date = '2026-01-01'
+    const total = {
+      expected: 96, matched: 96, missing_boundary: 0, missing_internal: 0, invalid: 0, estimated: 0,
+      import_kwh: '6', export_kwh: '0', consumption_kwh: '10', production_kwh: '6',
+      residual_kwh: '2', absolute_residual_kwh: '2', deviation_pct: '33.3333', warning: true,
+    }
+    await page.route('**/metering/zevs/*/grid-balance/**', route => route.fulfill({ json: {
+      threshold_pct: '2', minimum_kwh: '1', total, internal: { consumption_kwh: '10', production_kwh: '6' },
+      days: [{ ...total, date, meter_ids: ['CH123'], missing_meter_ids: [], invalid_meter_ids: [], missing_directions: {}, first_grid_gap: null }],
+    } }))
+    await navigateTo(page, `/dashboard?tab=grid-balance&period_start=${date}&period_end=${date}`)
+    await expect(page.locator('.grid-day')).toBeVisible()
+    await screenshotViewport(page, '02e-grid-balance')
+  })
+
   test('02c-energy-balance', async ({ page }) => {
     await navigateTo(page, '/dashboard')
     await page.waitForSelector('.period-selector', { timeout: 10_000 })

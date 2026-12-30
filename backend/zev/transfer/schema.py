@@ -10,6 +10,7 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
+# Version 20 carries physical grid meter identities, profiles and all revisions.
 # Version 19 carries the payments of imported bank files. Without them, a bank
 # file imported again after a move would book the same money twice.
 # Version 18 carries the price cap of a fixed-share local tariff.
@@ -41,8 +42,8 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-FORMAT_VERSION = 19
-SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19})
+FORMAT_VERSION = 20
+SUPPORTED_FORMAT_VERSIONS = frozenset(range(1, FORMAT_VERSION + 1))
 
 MANIFEST_NAME = "manifest.json"
 READINGS_DIR = "readings"
@@ -143,6 +144,13 @@ BUILDINGS_FILE = "buildings.json"
 # Format 19: the payments of imported bank files travel with the invoices they paid.
 BANK_TRANSACTIONS_FILE = "bank_transactions.json"
 
+BOUNDARY_CONFIG_FILE = "boundary_config.json"
+BOUNDARY_READINGS_FILE = "boundary_readings.csv"
+BOUNDARY_COUNTS = ("boundary_meters", "boundary_profiles", "boundary_readings")
+BOUNDARY_READING_CSV_COLUMNS = (
+    "meter_id", "timestamp", "import_kwh", "export_kwh", "quality", "batch_id", "filename", "created_at", "current",
+)
+
 # Manifest counts that belong to a section without being one.
 SUBCOUNT_SECTIONS = {
     "assignments": SECTION_METERING_POINTS,
@@ -154,6 +162,7 @@ SUBCOUNT_SECTIONS = {
     "bank_transactions": SECTION_INVOICES,
     "supplementary_readings": SECTION_SUPPLEMENTARY,
     "quarantined_readings": SECTION_READINGS,
+    **dict.fromkeys(BOUNDARY_COUNTS, SECTION_READINGS),
 }
 
 # ── Field lists ────────────────────────────────────────────────────────────

@@ -152,6 +152,52 @@ source window. Missing or insufficient data replaces the monthly solar
 value and the solar total with a dash.
 You can still compare purchases and check other months.
 
+## Grid meter check
+
+For a physical ZEV, **Energy balance → Grid meter check** compares the grid operator's meter with all
+internal meters. A persistent difference can point to a missing meter, a wrong direction or a wrong
+service date. The check never changes invoices or blocks approval, and it always uses the latest
+readings, even for closed periods.
+
+- **Period totals** needs only the two figures from the operator's statement. The dates must match exactly
+  and all internal readings must be complete.
+- **15-minute readings** needs a CSV import and shows on which days the difference arises.
+
+The difference is **(grid import − grid export) − (consumption − production)**. With 10 kWh consumed and
+6 kWh produced, 4 kWh of grid import balances exactly. With 6 kWh, 2 kWh are unexplained, a third of the
+grid flow. A warning appears only when the difference is above both 2% of the grid flow and 1 kWh. You can
+check up to one year at a time.
+
+![Grid meter check showing a 2 kWh difference over 96 quarter-hours](screenshots/02e-grid-balance.png)
+
+### Importing grid readings
+
+Convert the operator's file, including SDAT-CH, to these five columns:
+
+```csv
+meter_id,start,import_kwh,export_kwh,quality
+CH123,2026-01-01T00:00:00+01:00,1.25,0,W
+CH123,2026-01-01T00:15:00+01:00,0,0.1,E
+```
+
+Enter 0 for a measured zero and leave out intervals with unknown values. Use `end` instead of `start` if
+the operator labels the end of each quarter-hour. The UTC offset is required because one hour repeats
+when the clocks go back. A file can hold up to 8 MiB, about three years. The instance's
+row limit (200,000 by default) also applies.
+
+Do not also add the grid meter under **Metering points**, or its energy counts twice. After a meter
+replacement, import the new meter's file: it takes over the quarter-hours it contains.
+
+Removing an import leaves a gap. The values it had replaced do not come back, so import the correct
+file again. Before switching to a vZEV, remove all grid imports and reset the internal meters.
+
+### Internal meters
+
+The check expects a reading from every internal meter for every quarter-hour. Enter service dates for a
+meter that was installed or removed during the period. A bidirectional meter needs both IN and OUT. Choose
+**One signed reading** only if the source reports a single net value per quarter-hour. These settings
+affect only this check.
+
 ## Data Visualization
 
 Open **Metering** to chart consumption and production for each metering point.

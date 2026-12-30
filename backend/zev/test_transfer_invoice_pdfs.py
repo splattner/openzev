@@ -38,11 +38,11 @@ def _attach_pdf(invoice, content=b"%PDF-1.4 fake invoice"):
 
 
 class FormatVersionTests(TestCase):
-    def test_format_version_is_19(self):
-        self.assertEqual(FORMAT_VERSION, 19)
+    def test_format_version_is_20(self):
+        self.assertEqual(FORMAT_VERSION, 20)
 
-    def test_versions_1_through_19_remain_supported(self):
-        self.assertEqual(SUPPORTED_FORMAT_VERSIONS, frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}))
+    def test_versions_1_through_20_are_supported(self):
+        self.assertEqual(SUPPORTED_FORMAT_VERSIONS, frozenset(range(1, 21)))
 
     def test_invoice_pdfs_is_a_known_section_depending_on_invoices(self):
         from zev.transfer.schema import SECTION_DEPENDENCIES, SECTION_INVOICE_PDFS, SECTION_INVOICES

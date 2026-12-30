@@ -33,7 +33,8 @@ export type DashboardBodyProps = {
     period: BillingRange
     onPeriodChange: (range: BillingRange, preset?: string) => void
     periodReady: boolean
-    tab?: 'balance' | 'analysis' | 'savings'
+    tab?: 'balance' | 'analysis' | 'savings' | 'grid-balance'
+    gridZevId?: string
     savingsScope?: SavingsScope
 }
 

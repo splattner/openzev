@@ -160,6 +160,7 @@ when the capability changes; do not treat them as baselines.
 | Feasibility participant allocation | `2026-12-feasibility-participant-allocation.md` |
 | Feasibility operating break-even | `2026-12-feasibility-operating-break-even.md` |
 | Participant retention and anonymisation | `2026-12-participant-retention.md` |
+| Physical ZEV grid balance | [2026-12-physical-zev-reconciliation.md](2026-12-physical-zev-reconciliation.md) |
 | Operational logging and Prometheus metrics | [2026-09-observability-logging-and-metrics.md](2026-09-observability-logging-and-metrics.md) |
 | Local installation statistics preview | [2026-12-installation-statistics.md](2026-12-installation-statistics.md) |
 

@@ -4,7 +4,7 @@ import { AppTabs } from '../../components/AppTabs'
 import { ChoiceFilter } from '../../components/ChoiceFilter'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { PeriodSelector } from '../../components/PeriodSelector'
-import type { BillingRange } from '../../lib/billingPeriod'
+import { isBillingAlignedPeriod, shiftBillingPeriod, type BillingRange } from '../../lib/billingPeriod'
 import { useBusinessDate } from '../../lib/useBusinessDate'
 import { usePageNavigation } from '../../lib/usePageNavigation'
 import { MAX_DAYS, type ComparisonMode } from '../analysis/consumption'
@@ -15,6 +15,8 @@ const AnalysisPanel = lazy(async () => ({ default: (await import('../analysis/An
 
 const SavingsPanel = lazy(async () => ({ default: (await import('./SavingsPanel')).SavingsPanel }))
 
+const GridBalancePanel = lazy(async () => ({ default: (await import('./GridBalancePanel')).GridBalancePanel }))
+
 type Props = DashboardBodyProps & {
     participantFilter?: ReactNode
     participantId?: string
@@ -22,8 +24,9 @@ type Props = DashboardBodyProps & {
     children: ReactNode
 }
 
-export function DashboardViews({ tab = 'balance', savingsScope, interval, period, periodReady, onPeriodChange, participantFilter, participantId, resolution, children }: Props) {
+export function DashboardViews({ tab = 'balance', savingsScope, gridZevId, interval, period, periodReady, onPeriodChange, participantFilter, participantId, resolution, children }: Props) {
     const analysis = tab === 'analysis'
+    const grid = tab === 'grid-balance'
     const savings = tab === 'savings'
     const { t } = useTranslation()
     const today = useBusinessDate()
@@ -44,6 +47,18 @@ export function DashboardViews({ tab = 'balance', savingsScope, interval, period
     })) : savings && interval ? Object.entries(savingsPeriods(today, interval))
         .map(([id, range]) => ({ id, label: labels[id], range })) : undefined
 
+    const gridInterval = grid && periodReady && (['annual', 'quarterly', 'monthly'] as const)
+        .find(unit => isBillingAlignedPeriod(period.from, period.to, unit))
+    const selector = interval && (
+        <PeriodSelector
+            interval={interval} from={period.from} to={period.to} onChange={onPeriodChange}
+            shortcuts={shortcuts} activeShortcut={analysis ? active : undefined}
+            onShortcut={analysis ? selectShortcut : undefined}
+            stepRange={gridInterval ? direction => shiftBillingPeriod(period.from, gridInterval, direction) : step}
+            onStep={analysis && days <= MAX_DAYS ? stepPeriod : undefined}
+        />
+    )
+
     return (
         <AppTabs
             value={tab}
@@ -51,24 +66,18 @@ export function DashboardViews({ tab = 'balance', savingsScope, interval, period
             // The participant home route becomes Overview when switching to a managed ZEV.
             // Open Analysis on the shared dashboard route so that the tab stays available.
             onChange={tab => updateParams(params => {
-                if (tab === 'analysis' || tab === 'savings') params.set('tab', tab)
+                if (tab && tab !== 'balance') params.set('tab', tab)
                 else params.delete('tab')
-            }, { pathname: tab === 'analysis' || tab === 'savings' ? '/dashboard' : undefined, replace: false })}
+            }, { pathname: tab && tab !== 'balance' ? '/dashboard' : undefined, replace: false })}
         >
-            <AppTabs.List>
+            <AppTabs.List className={gridZevId && savingsScope ? 'dashboard-tabs-full' : undefined}>
                 <AppTabs.Tab value="balance">{overview}</AppTabs.Tab>
                 <AppTabs.Tab value="analysis">{t('nav.analysis')}</AppTabs.Tab>
                 {savingsScope && <AppTabs.Tab value="savings">{t('savings.tab')}</AppTabs.Tab>}
+                {gridZevId && <AppTabs.Tab value="grid-balance">{t('pages.gridBalance.title')}</AppTabs.Tab>}
             </AppTabs.List>
-            <section className={analysis ? 'filter-bar analysis-filters' : 'filter-bar'}>
-                {interval && (
-                    <PeriodSelector
-                        interval={interval} from={period.from} to={period.to} onChange={onPeriodChange}
-                        shortcuts={shortcuts} activeShortcut={analysis ? active : undefined}
-                        onShortcut={analysis ? selectShortcut : undefined} stepRange={step}
-                        onStep={analysis && days <= MAX_DAYS ? stepPeriod : undefined}
-                    />
-                )}
+            {!grid && <section className={analysis ? 'filter-bar analysis-filters' : 'filter-bar'}>
+                {selector}
                 {!savings && <div className="filter-bar-fields">
                     {participantFilter}
                     {analysis ? periodReady && (
@@ -85,7 +94,7 @@ export function DashboardViews({ tab = 'balance', savingsScope, interval, period
                         </div>
                     ) : resolution}
                 </div>}
-            </section>
+            </section>}
             <AppTabs.Panel value="balance">{children}</AppTabs.Panel>
             <AppTabs.Panel value="analysis">
                 <Suspense fallback={<PageSkeleton variant="card" />}>
@@ -103,6 +112,12 @@ export function DashboardViews({ tab = 'balance', savingsScope, interval, period
                     </Suspense>
                 </AppTabs.Panel>
             )}
+            {gridZevId && <AppTabs.Panel value="grid-balance">
+                <Suspense fallback={<PageSkeleton variant="card" />}>
+                    {periodReady && <GridBalancePanel key={gridZevId}
+                        zevId={gridZevId} period={period} selector={selector} />}
+                </Suspense>
+            </AppTabs.Panel>}
         </AppTabs>
     )
 }

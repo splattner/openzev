@@ -151,6 +151,54 @@ Die standardmässige Mindestabdeckung beträgt 95 % der erwarteten Intervalle in
 Fehlende oder unzureichende Daten ersetzen den monatlichen Solarwert und das Solartotal durch einen
 Strich. Sie können weiterhin Bezüge vergleichen und andere Monate prüfen.
 
+## Netzabgleich
+
+Bei einem physischen ZEV vergleicht **Energiebilanz → Netzabgleich** den Zähler des Netzbetreibers mit
+allen internen Zählern. Eine anhaltende Differenz kann auf einen fehlenden Zähler, eine falsche Richtung
+oder ein falsches Betriebsdatum hinweisen. Der Abgleich verändert keine Rechnungen und blockiert keine
+Freigabe. Er verwendet immer die neuesten Messwerte, auch für abgeschlossene Perioden.
+
+- **Periodensummen** braucht nur die beiden Werte aus der Abrechnung des Netzbetreibers. Der Zeitraum muss
+  genau übereinstimmen und alle internen Messwerte müssen vollständig sein.
+- **Viertelstundenwerte** braucht einen CSV-Import und zeigt, an welchen Tagen die Differenz entsteht.
+
+Die Differenz beträgt **(Netzbezug − Einspeisung) − (Verbrauch − Produktion)**. Bei 10 kWh Verbrauch und
+6 kWh Produktion geht die Rechnung mit 4 kWh Netzbezug genau auf. Bei 6 kWh bleiben 2 kWh ungeklärt, also
+ein Drittel des Netzaustauschs. Ein Hinweis erscheint nur, wenn die Differenz sowohl 2 % des Netzaustauschs als
+auch 1 kWh überschreitet. Sie können höchstens ein Jahr auf einmal prüfen.
+
+![Netzabgleich mit 2 kWh Differenz über 96 Viertelstunden](../screenshots/02e-grid-balance.png)
+
+### Netzmesswerte importieren
+
+Wandeln Sie die Datei des Netzbetreibers, auch SDAT-CH, in diese fünf Spalten um:
+
+```csv
+meter_id,start,import_kwh,export_kwh,quality
+CH123,2026-01-01T00:00:00+01:00,1.25,0,W
+CH123,2026-01-01T00:15:00+01:00,0,0.1,E
+```
+
+Tragen Sie für gemessene Nullwerte 0 ein und lassen Sie Intervalle mit unbekannten Werten weg. Verwenden Sie
+`end` statt `start`, wenn der Netzbetreiber das Ende jeder Viertelstunde angibt. Der UTC-Versatz ist nötig,
+weil sich bei der Umstellung auf Winterzeit eine Stunde wiederholt. Eine Datei darf bis zu 8 MiB gross sein,
+das entspricht rund drei Jahren. Zusätzlich gilt die Zeilengrenze der Installation (standardmässig 200’000).
+
+Erfassen Sie den Netzzähler nicht zusätzlich unter **Messpunkte**, sonst zählt seine Energie doppelt.
+Importieren Sie nach einem Zählerwechsel die Datei des neuen Zählers. Er übernimmt die Viertelstunden, die
+sie enthält.
+
+Wenn Sie einen Import entfernen, bleibt eine Lücke. Zuvor ersetzte Werte kommen nicht zurück. Importieren Sie
+deshalb die richtige Datei erneut. Entfernen Sie vor dem Wechsel zum vZEV alle Netzimporte und setzen Sie die
+internen Zähler zurück.
+
+### Interne Zähler
+
+Der Abgleich erwartet von jedem internen Zähler für jede Viertelstunde einen Messwert. Geben Sie Betriebsdaten
+an, wenn ein Zähler während der Periode ein- oder ausgebaut wurde. Ein bidirektionaler Zähler braucht IN und OUT.
+Wählen Sie **Ein Messwert mit Vorzeichen** nur, wenn die Quelle pro Viertelstunde einen einzigen Nettowert
+liefert. Diese Einstellungen gelten nur für den Netzabgleich.
+
 ## Datenvisualisierung
 
 Öffnen Sie **Messdaten**, um Verbrauch und Produktion jedes Messpunkts als Diagramm darzustellen.

@@ -116,9 +116,21 @@ def put_lines(members, name, records):
     members[name] = ("\n".join(json.dumps(r) for r in records) + "\n").encode()
 
 
+def before_grid(members, manifest):
+    manifest["migrations"]["metering"].remove(restore._GRID_MIGRATION)
+
+
 def before_sdat_reception(members, manifest):
-    # No archived model changed in this migration.
-    manifest["migrations"]["metering"].remove(restore._SDAT_MIGRATION)
+    before_grid(members, manifest)
+    for name in (restore._SDAT_MIGRATION, restore._CSV_MIGRATION, restore._TIMESTAMP_MIGRATION):
+        manifest["migrations"]["metering"].remove(name)
+    for name in members:
+        if name.endswith("import_logs.jsonl"):
+            rows = lines(members, name)
+            for row in rows:
+                del row["fields"]["csv_decision"]
+                del row["fields"]["timestamp_position"]
+            put_lines(members, name, rows)
 
 
 def create_sdat_mandate(zev):
@@ -402,7 +414,7 @@ class RefusalTests(RestoreTestCase):
         ):
             restore_from(tamper(self.raw, before_sdat_reception), dry_run=True, force=True)
 
-    def test_old_backup_cannot_require_rolling_back_inbox_dependencies(self):
+    def test_old_backup_cannot_require_rolling_back_inbox_or_grid_dependencies(self):
         def drop(app, *names):
             def edit(members, manifest):
                 before_sdat_reception(members, manifest)

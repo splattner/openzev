@@ -93,6 +93,8 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
             ZevPart("zev.MeteringPoint", "zev"),
             ZevPart("zev.PvPlane", "metering_point__zev"),
             ZevPart("zev.MeteringPointAssignment", "metering_point__zev"),
+            ZevPart("metering.BoundaryMeter", "zev"),
+            ZevPart("metering.ReconciliationProfile", "metering_point__zev"),
         ),
     ),
     (
@@ -114,6 +116,7 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
         "readings",
         (
             ZevPart("metering.MeterReading", "metering_point__zev", ("metering_point_id", "timestamp", "direction")),
+            ZevPart("metering.BoundaryReading", "meter__zev", ("meter_id", "timestamp", "pk")),
             # Preserve held SDAT observations for later corrections.
             ZevPart(
                 "metering.QuarantinedReading",

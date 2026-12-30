@@ -45,6 +45,7 @@ from .restore import (
     _reconcile_sequences,
     _records,
     _restore_media,
+    _validate_boundary,
     check_migrations,
 )
 
@@ -168,7 +169,7 @@ def read_facts(zf, manifest: dict, entry: dict) -> ArchiveFacts:
                 facts.contract_issue_ids.add(record["pk"])
             elif canonical == "inbox.DeliveredDocument":
                 facts.delivered_document_ids.add(record["pk"])
-            elif canonical == "zev.MeteringPoint":
+            elif canonical == "zev.MeteringPoint" or (canonical == "metering.BoundaryMeter" and not fields.get("released")):
                 facts.meter_ids.update(value for value in (fields.get("meter_id"), fields.get("secondary_meter_id")) if value)
             elif canonical in ("zev.Party", "zev.Participant") and fields.get("user") is not None:
                 links.append((str(record["pk"] if canonical == "zev.Party" else fields["party"]), fields["user"]))
@@ -283,6 +284,11 @@ def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None, lock=False) 
         )
         .exclude(zev_id=facts.zev_id).values("meter_id", "zev__name")
     ]
+    stolen.extend(
+        f"{row['meter_id']} → {row['zev__name']}"
+        for row in apps.get_model("metering.BoundaryMeter").objects.filter(released=False, meter_id__in=facts.meter_ids)
+        .exclude(zev_id=facts.zev_id).values("meter_id", "zev__name")
+    )
     conflicts += [_conflict("meter_id_owned_by_other_zev", d, overridable=False) for d in _listed(stolen)]
 
     for label, ids in sorted(facts.external.items()):
@@ -541,6 +547,7 @@ def restore_zev(
                         ) from exc
                 _verify_counts(zev_id, report)
                 connection.check_constraints()
+                _validate_boundary(report, zev_id=zev_id)
                 progress("Restoring invoice PDFs…")
                 _restore_media(zf, manifest, referenced, report, undo, only_zev=zev_id)
                 _reconcile_sequences(report, [p.label for _, parts in _scoped_parts() for p in parts])

@@ -4,13 +4,98 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
-from zev.models import MeteringPoint, Participant, Zev
+from zev.models import MeteringPoint, MeteringPointType, Participant, Zev, ZevType, validate_meter_identities
 from .reception.models import (  # noqa: F401
     SdatChunk, SdatDelivery, SdatIntake, SdatMandate, SdatReceiptProof, SdatRoute,
 )
+
+
+class BoundaryMeter(models.Model):
+    """The operator's grid register pair. It cannot have a participant or feed the pool."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="boundary_meters")
+    meter_id = models.CharField(max_length=100)
+    released = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["zev", "meter_id"], name="unique_grid_meter_per_zev"),
+            models.UniqueConstraint(
+                fields=["meter_id"], condition=models.Q(released=False), name="unique_reserved_grid_meter",
+            ),
+        ]
+
+    def clean(self):
+        if not self.released and self.zev.zev_type != ZevType.ZEV:
+            raise ValidationError("A grid meter requires a physical ZEV.")
+        if not self.meter_id or self.meter_id != self.meter_id.strip() or not self.meter_id.isprintable():
+            raise ValidationError({"meter_id": "Invalid grid meter ID."})
+        if not self.released:
+            validate_meter_identities(meter_id=self.meter_id, exclude_boundary_pk=self.pk)
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        from zev.locks import lock_meter_identities
+
+        lock_meter_identities()
+        if not self._state.adding or type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Grid meter identities are immutable.")
+        self.zev = Zev.objects.select_for_update(no_key=True).get(pk=self.zev_id)
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class GridQuality(models.TextChoices):
+    MEASURED = "W", "Measured"
+    REPLACEMENT = "E", "Replacement"
+
+
+class BoundaryReading(models.Model):
+    """A quarter-hour pair. Corrections retire the old revision, retaining its evidence."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    meter = models.ForeignKey(BoundaryMeter, on_delete=models.CASCADE, related_name="readings")
+    timestamp = models.DateTimeField()
+    import_kwh = models.DecimalField(max_digits=12, decimal_places=4)
+    export_kwh = models.DecimalField(max_digits=12, decimal_places=4)
+    quality = models.CharField(max_length=1, choices=GridQuality.choices)
+    batch_id = models.UUIDField(db_index=True)
+    filename = models.CharField(max_length=255)
+    created_at = models.DateTimeField(default=timezone.now)
+    current = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["meter", "timestamp"], condition=models.Q(current=True), name="unique_current_grid_slot",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(import_kwh__gte=0, export_kwh__gte=0, quality__in=GridQuality.values),
+                name="valid_grid_energy_pair",
+            ),
+        ]
+
+
+class ReconciliationProfile(models.Model):
+    """Optional physical service window, independent of occupancy and billing."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    metering_point = models.OneToOneField(MeteringPoint, on_delete=models.CASCADE, related_name="reconciliation_profile")
+    valid_from = models.DateField(null=True, blank=True)
+    valid_to = models.DateField(null=True, blank=True)
+    signed = models.BooleanField(default=False)
+
+    def clean(self):
+        if self.metering_point.zev.zev_type != ZevType.ZEV:
+            raise ValidationError("Grid reconciliation requires a physical ZEV.")
+        if self.valid_from and self.valid_to and self.valid_to < self.valid_from:
+            raise ValidationError("The service window is reversed.")
+        if self.signed and self.metering_point.meter_type != MeteringPointType.BIDIRECTIONAL:
+            raise ValidationError("Only a bidirectional point can have a signed series.")
 
 
 class ReadingDirection(models.TextChoices):

@@ -882,7 +882,7 @@ participant row and `MeteringPoint` gain `gross_energy: GrossEnergy | null` /
 All counts are targets for the implementing PRs and are updated to the real numbers when
 each lands.
 
-### Backend — foundation (63 tests including follow-ups)
+### Backend — foundation (64 tests including follow-ups)
 
 **`metering/test_supplementary_models.py`: `SupplementaryModelTests`** (15):
 
@@ -919,8 +919,9 @@ assignment, a later holder does not inherit the earlier holder's data, community
 excluded, back-to-back assignments merge, a gap stays a gap, a disconnected source still counts,
 several flagged meters summed, timeline buckets, no timeline unless asked.
 
-**`metering/test_supplementary_isolation.py`** (8). `SupplementaryIsolationTests`
-(5) covers the billing file list, supplementary and live import boundaries,
+**`metering/test_supplementary_isolation.py`** (9). `SupplementaryIsolationTests`
+(6) covers the billing file list, separation of grid readings from both
+billing and live data, supplementary and live import boundaries,
 and isolation of billing and quality checks from savings and
 [load shifting](2026-12-load-shifting.md). `InvoiceInvariantTests`
 (3) covers identical invoice amounts and items with and without supplementary

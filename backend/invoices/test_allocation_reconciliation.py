@@ -4,6 +4,7 @@ Include mid-period handovers. Convert JSON floats with ``Decimal(str(value))``
 and compare exactly at invoice precision (0.0001 kWh).
 """
 
+import uuid
 from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
 
@@ -19,7 +20,7 @@ from invoices.engine import generate_invoice
 from invoices.pdf_stats import _compute_period_participant_stats
 from metering.analytics import owner_dashboard_summary, participant_dashboard_summary, zev_balance_timeline
 from metering.annual_balance import year_energy
-from metering.models import MeterReading, ReadingDirection
+from metering.models import BoundaryMeter, BoundaryReading, MeterReading, ReadingDirection
 from testing.helpers import make_named_participant, create_managed_zev, make_user
 from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, MeteringPointType
 
@@ -159,6 +160,27 @@ class EnginePdfStatsAnalyticsReconciliationTests(_ReconciliationBase):
         self._consumption(self.consumption_mp, date(2026, 1, 15), "3")  # gap
         self._consumption(self.consumption_mp, date(2026, 1, 20), "8")  # Bob
         self._production(self.production_mp, date(2026, 1, 5), "6")     # Alice
+
+    def test_boundary_measurements_do_not_reach_invoices_reports_or_dashboard(self):
+        self.zev.zev_type = "zev"
+        self.zev.save()
+
+        def snapshot():
+            invoices = self._invoices()
+            return [
+                (invoice.total_grid_kwh, invoice.total_local_kwh, invoice.total_feed_in_kwh,
+                 invoice.total_chf, list(invoice.items.values_list("quantity_kwh", "total_chf")),
+                 _compute_period_participant_stats(invoice))
+                for invoice in invoices
+            ], self._analytics()
+
+        before = snapshot()
+        grid = BoundaryMeter.objects.create(zev=self.zev, meter_id="CH-GRID")
+        BoundaryReading.objects.create(
+            meter=grid, timestamp=datetime(2026, 1, 5, 12, tzinfo=dt_timezone.utc),
+            import_kwh=700, export_kwh=300, batch_id=uuid.uuid4(), filename="grid.csv", quality="W",
+        )
+        self.assertEqual(snapshot(), before)
 
     def test_engine_bills_each_holder_exactly_their_readings(self):
         alice_invoice, bob_invoice = self._invoices()

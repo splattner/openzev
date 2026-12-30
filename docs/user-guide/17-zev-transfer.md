@@ -58,7 +58,7 @@ You get a file named `openzev-export-<community>-<date>.zip`.
 | **Metering points & assignments** | The community's buildings, meters (each in its building) and which participant held each one over which period |
 | **Tariffs** | Every tariff, all its versions, and their price bands |
 | **Charges** | The community's [one-off charges](07-tariff-configuration.md#one-off-charges) and who each is billed to — needs Participants |
-| **Meter readings** | Billable and held SDAT-CH readings, with delivery provenance and quality, as CSVs per meter |
+| **Meter readings** | Billable and held SDAT-CH readings, with delivery provenance and quality, as CSVs per meter. Includes physical grid readings and comparison settings. |
 | **Own energy data** | Personal and community-operated sources and any recorded 15-minute history — opt-in, see below |
 | **Invoices** | Invoices, line items, payments (also those from [bank files](09-invoice-management.md#importing-payments-from-the-bank)), and reading-correction review flags with their source evidence |
 | **Invoice PDFs** | The original rendered document for every invoice that has one — needs Invoices |
@@ -238,6 +238,8 @@ openzev-export-demo-community-2026-08-04.zip
   tariffs.json           versions and price bands
   invoices.json          invoices, line items and payments
   bank_transactions.json bank payments, shared balances and itemised batch identifiers
+  boundary_config.json   grid meters and internal comparison settings
+  boundary_readings.csv  grid readings including superseded versions
   readings/<meter>.csv   one file per meter (name includes a short checksum)
   supplementary_sources.json            energy data sources, if ticked
   supplementary_readings/<meter>.csv    15-minute readings, one file per meter with history

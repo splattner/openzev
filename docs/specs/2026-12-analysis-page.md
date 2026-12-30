@@ -27,6 +27,9 @@ switching from participant to manager does not lead to the manager's home page.
 `tab=analysis` activates the lazy `AnalysisPanel`. Accounts with a live personal
 link or management access in an enabled ZEV also see
 [Savings](2026-12-participant-savings.md) at `tab=savings`.
+Physical ZEVs in management or viewer scope also offer
+[Grid meter check](2026-12-physical-zev-reconciliation.md) at `tab=grid-balance`.
+The check uses the shared dates and always compares the whole community.
 Other values select the default.
 The active tab alone mounts its contents. The guarded `/analysis` alias replaces
 the URL with `/dashboard?tab=analysis`, retaining dates, comparison and fragment.

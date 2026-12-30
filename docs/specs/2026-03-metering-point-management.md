@@ -86,6 +86,10 @@ instance is rejected the same way.
 
 ### 3.1.1 Meter identity rules
 
+Both IDs must be distinct from reserved grid meter IDs. Reset any comparison
+profile before changing the internal point's ZEV or type.
+See [physical ZEV reconciliation](2026-12-physical-zev-reconciliation.md).
+
 `meter_id` and `secondary_meter_id` are each globally unique (instance-wide,
 not per ZEV). Validation also rejects cross-column collisions and a secondary
 ID equal to its own primary ID.
@@ -95,8 +99,8 @@ ID equal to its own primary ID.
   and the serializer use it; `save(update_fields=...)` normalizes secondary
   IDs only when that field is included. Primary IDs retain their existing semantics.
 - **Shared validation:** `validate_meter_identities(meter_id=...,
-  secondary_meter_id=..., exclude_pk=...)` checks both candidate IDs against
-  both columns in one query, excluding the edited point. It raises field-keyed
+  secondary_meter_id=..., exclude_pk=..., exclude_boundary_pk=...)` checks
+  both internal columns and reserved grid IDs, excluding the edited identity. It raises field-keyed
   Django `ValidationError` without revealing the other point or its ZEV.
   `MeteringPoint.clean()` serves admin and archive `full_clean()` paths;
   `MeteringPointSerializer.validate()` serves CRUD. Per-field uniqueness

@@ -135,6 +135,9 @@ The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_po
 
 ### 4.3 Zev governance fields
 
+Changing `zev_type` away from a physical ZEV is blocked while it has active grid
+readings or comparison profiles. See [physical ZEV reconciliation](2026-12-physical-zev-reconciliation.md).
+
 **Model:** `zev.models.Zev` (selected fields relevant to admin/governance)
 
 | Field | Type | Default | Notes |

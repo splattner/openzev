@@ -41,6 +41,7 @@ export type ApiState = {
   }>
   endpoint?: string
   failed?: boolean
+  expectedFailures?: Set<string>
   pending?: Promise<void>
   pendingScope?: string
   onPending?: () => void
@@ -66,7 +67,7 @@ export async function refetchOnFocus(page: Page) {
 export async function mockApi(page: Page, state: ApiState = {}) {
   const errors: string[] = []
   apiErrors.set(page, errors)
-  const expectedFailures = new Set<string>()
+  const expectedFailures = state.expectedFailures ?? new Set<string>()
   page.on('pageerror', error => errors.push(error.message))
   page.on('requestfailed', request => errors.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText}`))
   page.on('console', message => {

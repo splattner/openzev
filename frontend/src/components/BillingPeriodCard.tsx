@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { billingPeriodName } from '../lib/billingPeriod'
-import { appLocale } from '../lib/dates'
+import { appLocale, daysInPeriod } from '../lib/dates'
+import { MAX_GRID_DAYS } from '../lib/gridBalance'
 import { Disclosure } from './Disclosure'
 import { groupInvoiceAlerts, isOpenStep, primaryPeriodStep, type PeriodCardEntry } from '../features/overview/periodCards'
 import { attentionText, stepBreakdown, stepDetailText, type StepBreakdown } from '../features/overview/readinessPresentation'
@@ -37,7 +38,20 @@ function BreakdownList({ rows, more }: StepBreakdown) {
     )
 }
 
-export function BillingPeriodCard({ entry, readOnly = false }: { entry: PeriodCardEntry; readOnly?: boolean }) {
+export function GridBalanceLink({ period, rangeId }: { period: { start: string; end: string }; rangeId: string }) {
+    const { t } = useTranslation()
+    if (daysInPeriod(period.start, period.end) > MAX_GRID_DAYS) return null
+    return (
+        <p className="overview-period-grid-link">
+            <Link className="text-link" aria-describedby={rangeId}
+                to={`/dashboard?tab=grid-balance&period_start=${period.start}&period_end=${period.end}`}>
+                {t('pages.gridBalance.title')}
+            </Link>
+        </p>
+    )
+}
+
+export function BillingPeriodCard({ entry, readOnly = false, showGridBalance }: { entry: PeriodCardEntry; readOnly?: boolean; showGridBalance?: boolean }) {
     const { t } = useTranslation()
     const headingId = useId()
     const rangeId = useId()
@@ -116,6 +130,9 @@ export function BillingPeriodCard({ entry, readOnly = false }: { entry: PeriodCa
                 {actionLabel()}
             </Link>
             <footer>
+                {showGridBalance && period.ended !== false && (
+                    <GridBalanceLink period={period} rangeId={rangeId} />
+                )}
                 {(pendingSteps.length > 0 || alerts.length > 0 || (primary?.key === 'paid' && overdue > 0)) && (
                     <Disclosure className="overview-period-details" summary={t('pages.overview.cards.details')}>
                         <ul className="overview-period-pending" role="list">

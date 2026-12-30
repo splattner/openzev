@@ -78,6 +78,11 @@
   margin-top: var(--space-16);
 }
 
+.overview-period-grid-link {
+  font-size: var(--font-size-14);
+  margin: 0 0 var(--space-12);
+}
+
 .overview-step-link {
   justify-self: start;
   font-weight: 700;

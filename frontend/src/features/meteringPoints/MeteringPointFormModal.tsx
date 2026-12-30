@@ -1,8 +1,10 @@
 import { Switch } from '@mantine/core'
 import { type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import { FormModal } from '../../components/FormModal'
 import { FormModalFooter } from '../../components/FormModalFooter'
+import { Notice } from '../../components/Notice'
 import { METER_TYPE_OPTIONS } from '../../lib/options'
 import type { Building, MeteringPointInput } from '../../types/api'
 
@@ -42,6 +44,12 @@ export function MeteringPointFormModal({
   return (
     <FormModal isOpen={isOpen} title={title} onClose={onClose}>
       <form onSubmit={onSubmit} className="form-grid">
+        {fieldErrors.gridBalance && <div className="grid-span-full">
+          <Notice tone="error">
+            {fieldErrors.gridBalance}{' '}
+            <Link className="text-link" to="/dashboard?tab=grid-balance">{t('pages.gridBalance.title')}</Link>
+          </Notice>
+        </div>}
         <label>
           <span>{t('pages.meteringPoints.form.meterId')}</span>
           <input

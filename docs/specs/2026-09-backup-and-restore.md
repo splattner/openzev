@@ -45,6 +45,16 @@ checks the migration graph, including `metering.0013_production_forecast` and
 its dependency on `zev.0048_production_forecast`. Rolling back either would also
 drop the inbox. For such archives the command directs the operator to restore
 in a separate installation of the original release and then upgrade it.
+
+Both modes also require `metering.0015_csv_units`,
+`metering.0016_importlog_timestamp_position` and `metering.0017_grid_boundary`
+in the database. The first adds `ImportLog.csv_decision`, which defaults to an
+empty object for older archives as it did for existing rows, and a receipt table
+that is never archived. The second adds `ImportLog.timestamp_position`, which
+defaults to an empty string for older archives. The grid migration
+only adds tables, so older archives restore with no grid rows in the target
+scope. Rolling back this migration would drop other communities' grid history
+and leave the restore without tables it must clear and verify.
 Other schema mismatches still receive the usual migration instructions.
 
 ### Deviations from the first design
@@ -93,7 +103,7 @@ Made while implementing phases 1 to 4; each is reflected in the sections below.
     schema would silently drop or default columns the archive does not have. The
     restore instead compares the applied migrations of the apps that own backed-up
     tables (`accounts`, `audit`, `invoices`, `metering`, `tariffs`, `zev`) with the
-    manifest, allowing the [SDAT reception exclusion](#sdat-reception-exclusion).
+    manifest, allowing the [SDAT and grid additions](#sdat-reception-exclusion).
     It reports any other mismatch and gives recovery instructions. Other apps (a library
     upgrading its own tables) do not block a restore. Restoring across a schema
     change is therefore "restore into the old schema, then `migrate`".
@@ -543,8 +553,16 @@ zevs/<zev id>/account_refs.json    {"users": [{"id", "username", "email"}]}
 zevs/<zev id>/media/<name>         that community's invoice PDFs
 ```
 
-The `readings` section holds both `metering.MeterReading` and
-`metering.QuarantinedReading` rows. Every line is Django's own row
+The `metering_points` section includes `metering.BoundaryMeter` through its
+ZEV and `metering.ReconciliationProfile` through its internal point. The
+`readings` section holds `metering.MeterReading`, `metering.QuarantinedReading`
+and every revision of `metering.BoundaryReading` through its grid meter.
+On both instance and scoped writes, `validate_inventory` checks the restored
+physical ZEV type for reserved IDs and profiles, identity collisions, profile windows, signed-series rules,
+grid quarter-hours and quality, and the single current pair per ZEV and
+instant. Only meters with active pairs may reserve IDs. Invalid data rolls back the transaction before media restoration.
+
+Every line is Django's own row
 serialization, so SDAT-CH provenance (`source_creation`,
 `source_document_id`, `source_delivery_id`, `business_reason`,
 `condition`, `source_product`, `source_unit`, `source_meter_id`), meter
@@ -822,7 +840,7 @@ write is one transaction.
    - `scope` must be `instance`; a single-community backup is refused.
    - **Migrations** (`restore.check_migrations`): for the apps that own backed-up
      tables, the applied set must equal the archive's after accounting for the
-     [SDAT reception exclusion](#sdat-reception-exclusion). A migration the code does not
+     [SDAT and grid additions](#sdat-reception-exclusion). A migration the code does not
      know → *newer version of openZEV* (unsafe direction, refused). One the archive
      has but the database has not applied → *run `migrate`*. One the database has and
      the archive lacks → *schema is newer than the backup*, naming the steps
@@ -940,7 +958,8 @@ Rules, in the order enforced:
    `sent_invoice_reverted` (a sent/paid invoice whose backed-up status differs),
    `contract_issue_deleted` (an issued contract the backup lacks — documented as *"an
    immutable archive"*), `delivered_document_deleted` (a document already delivered to a
-   participant that the backup lacks, SPEC-2026-11-participant-document-inbox §6.4). *Hard* (never forceable): `meter_id_owned_by_other_zev`,
+   participant that the backup lacks, SPEC-2026-11-participant-document-inbox §6.4). *Hard* (never forceable): `meter_id_owned_by_other_zev`
+   (checks reserved grid meter IDs and internal primary and secondary IDs in both directions),
    `bank_payment_conflict` (the combined [bank payments](2026-12-bank-reconciliation-camt054.md)
    would disagree on the credit, overspend, spend a reversed credit, lose a
    shared reversal, reservation or batch link, or use both a total and its details),
@@ -1329,6 +1348,7 @@ only for weekly), `scheduleChanged`, `scheduleToForm`, `parseRetention`,
 | `test_restore_instance.py` | 65 | Check mixed credential keys. Restore rows, documents and audit history with new signing keys. Verify OZBK1 and restore both versions after key rotation. Verify plaintext under required encryption. Restore archives predating SDAT reception, require the current custody tables and refuse incompatible archives without recommending a downgrade that drops them. Reject unknown envelopes, incompatible schemas and corrupt archives before writes. Cover dry runs, `--force`, atomicity and post-restore inserts. Warn about unreadable authenticator secrets after a worker backup, a partial key rotation or with an unset or malformed key, and read them again once the original key is back. |
 | `test_restore_zev.py` | 59 | Missing link key and retry. Scoped planning, shared bank balances, conflicts, rollback, account mapping and media. Recommend an isolated upgrade for backups predating invoice link cleanup. Preserve inbox access and revoked links across two scoped restores. Restore a pre-reception archive and revoke the current SDAT mandate. Keep current grants, block live team links and discard archived links. |
 | `test_restore_runner.py` | 32 | Refuse safety copies with unreadable revoked links. The job lifecycle. A restore records its plan; **a safety backup of the damaged state is taken first, linked, and can undo the restore**; a dry run writes and backs up nothing; audited started/completed with what it did; **every earlier audit event unchanged**; a broken audit write does not undo a restore. A refused restore fails with its plan and takes no safety backup; `force` recorded and lets an overridable conflict through. A failing or missing safety destination stops before any write; **a safety backup refused by encryption policy stops the restore before any write** (safety job failed with no archive, community/database/media unchanged, bookkeeping kept); **a dry run needs no safety backup and gains no new key requirement, and neither does a real restore of a deleted community**; an explicit destination is used; **an unexpected error is generic on the row**; soft time limit; a missing file or deleted source row; **damaged-archive failures stored in the plan**; delivered twice runs once; **a late completion does not resurrect a failed job**. Sources: encrypted with and without its key, **S3 round trip through a fake client**, a local file standing in for the job. `fetch_from_destination`: **a location outside its destination is never followed** (local, traversal, other bucket or prefix), a provider error is a safe message |
+| `test_boundary_backup.py` | 6 | Both modes restore pre-grid backups and clear grid data added later. Scoped restore keeps other communities intact. Reject merged deliveries and repeated batch timestamps. Purge and recover grid meter identities, profiles and both revisions. Refuse cross-ZEV identity conflicts in both directions. An off-grid timestamp rolls back scoped and instance writes. |
 | `test_restore_api.py` | 24 | **Every endpoint refuses anonymous, owner and participant callers**; dry run by default; the safety destination defaults to the backup's; audited on the community; **naming the whole instance is a 400, not a downgrade**; validation matrix; another community's backup cannot restore this one; a missing safety destination is a 400 for a real restore only; **409 while a restore of that community is active or safety backup encryption is blocked**, with code and detail but no job, enqueue or audit event; previews and recreations still accepted without a key; broker outage → 503 and a failed job; list order, filter, limit; detail carries the plan; an API-created job runs end to end |
 | `test_restore_zev_command.py` | 22 | `--mode zev`: restore by id and by name with a safety backup written where told; recorded as a job and audited as a management command; a saved destination; **refused up front without a place for the safety backup or with a blocked encryption setting**, before creating a job; a deleted community named by id and a dry run need no safety backup key; unknown and ambiguous names; a safety path inside `MEDIA_ROOT` refused; S3 source; dry run prints the plan and changes nothing; **a dry run that would be refused exits non-zero**; each problem listed with whether `force` helps, and `--force` says it overrode; missing accounts warned; argument checks |
 | `test_retention.py` | 44 | **Retention:** nothing deleted unless switched on; the newest N kept per destination; the row outlives its file and says why; **the newest is never deleted, even at one**; **each kind counted separately** so a community backup cannot evict the instance backup; **safety backups never counted**; failed/running jobs ignored; destinations independent; **a backup a restore or a check is reading is not deleted**; dry run deletes nothing; audited with reason and location. **Expiry:** a safety backup gets one, no other does, `0` days disables it, an expired one goes and an unexpired one does not, **one on an ad-hoc `--path` or with its destination deleted is left alone without an error**. **Robustness:** a file already gone is recorded as deleted; a missing destination raises and leaves the row; **one unreachable destination does not stop the others**; an unexpected error is contained and counted; a broken audit write does not undo a deletion. **Storage guards:** a location outside its destination, a traversal, another bucket or prefix are never followed; S3 delete; provider errors are safe messages. **With backups:** **retention runs after the new backup exists, never before**; the start-of-run sweep only expires and recovers; a failing sweep never fails the backup. **Stalled jobs:** running past the limit, queued for hours, restores too, dead verification claims, dry run. The `openzev_backup_sweep` command |

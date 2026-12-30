@@ -50,6 +50,11 @@ Die Sicherung enthält importierte Messwerte und ihren Importverlauf. Dateien, E
 vor der Wiederherstellung, ausstehende Lieferungen zu prüfen und die benötigten Originaldateien
 aufzubewahren.
 
+Sicherungen enthalten importierte Messwerte, alle Versionen der Netzmesswerte und die
+Einstellungen für den Netzabgleich. Wenn Sie eine Sicherung aus der Zeit vor Einführung des
+Netzabgleichs wiederherstellen, verlieren die wiederhergestellten Gemeinschaften ihre Netzdaten.
+Erstellen Sie deshalb zuerst eine aktuelle Sicherung.
+
 ## Sicherungen verschlüsseln
 
 **Eine Sicherung ist die heikelste Datei, die openZEV erzeugen kann.** Unverschlüsselt enthält sie

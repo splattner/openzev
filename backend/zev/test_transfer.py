@@ -255,6 +255,10 @@ def as_format_version(raw, version, *, replace=None):
             members["invoices.json"] = invoices
         manifest["counts"].pop("bank_transactions", None)
         drop = (*drop, "bank_transactions.json")
+    if version < 20:
+        for key in ("boundary_meters", "boundary_readings", "boundary_profiles"):
+            manifest["counts"].pop(key, None)
+        drop = (*drop, "boundary_config.json", "boundary_readings.csv")
     members.update(replace or {})
     return rewrite_archive(raw, replace=members, drop=drop)
 
@@ -342,7 +346,10 @@ class ArchiveShapeTests(TestCase):
         )
         with zipfile.ZipFile(io.BytesIO(export_to_bytes(self.zev))) as archive:
             names = archive.namelist()
-        self.assertTrue(all(name.startswith(("readings/", "manifest", "zev.", "participants", "parties", "party_roles", "buildings", "metering", "tariffs", "charges", "invoices", "bank_transactions", "delivered_documents")) for name in names))
+        self.assertTrue(all(name.startswith((
+            "readings/", "manifest", "zev.", "participants", "parties", "party_roles", "buildings", "metering",
+            "tariffs", "charges", "invoices", "bank_transactions", "delivered_documents", "boundary_config.json", "boundary_readings.csv",
+        )) for name in names))
         self.assertNotIn("../../etc/passwd.csv", names)
         self.assertTrue(any(name.startswith("readings/.._.._etc_passwd-") for name in names))
 
@@ -1450,12 +1457,15 @@ class DynamicTariffTransferTests(TestCase):
             producer_share_percent=Decimal("12.34"), include_feed_in_add_ons=True, local_zero_floor=True,
             grid_price_cap_percent=Decimal("80"),
         )
-        result = import_archive(io.BytesIO(export_and_clear(zev)), owner=self.importer)
-        restored = Tariff.objects.get(zev_id=result["zev_id"])
-        self.assertEqual(restored.producer_share_percent, Decimal("12.34"))
-        self.assertTrue(restored.include_feed_in_add_ons)
-        self.assertTrue(restored.local_zero_floor)
-        self.assertEqual(restored.grid_price_cap_percent, Decimal("80"))
+        raw = export_and_clear(zev)
+        for version, archive in ((18, as_format_version(raw, 18)), (19, as_format_version(raw, 19)), (20, raw)):
+            with self.subTest(version=version):
+                result = import_archive(io.BytesIO(archive), owner=self.importer)
+                restored = Tariff.objects.get(zev_id=result["zev_id"])
+                self.assertEqual(restored.producer_share_percent, Decimal("12.34"))
+                self.assertTrue(restored.include_feed_in_add_ons)
+                self.assertTrue(restored.local_zero_floor)
+                self.assertEqual(restored.grid_price_cap_percent, Decimal("80"))
 
     def _zev_with_dynamic_tariff(self):
         from tariffs.dynamic.models import DynamicTariffSource
@@ -1959,6 +1969,13 @@ class SchemaParityTests(TestCase):
                 f"READING_CSV_COLUMNS names {name!r}, which is not a MeterReading field.",
             )
 
+
+    def test_boundary_csv_includes_all_revision_fields(self):
+        from metering.models import BoundaryReading
+        from zev.transfer import schema
+
+        model_fields = {field.attname for field in BoundaryReading._meta.fields}
+        self.assertEqual(set(schema.BOUNDARY_READING_CSV_COLUMNS), model_fields - {"id"})
 
     def test_supplementary_reading_columns_exist_on_the_reading_model(self):
         from metering.models import SupplementaryReading

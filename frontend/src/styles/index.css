@@ -106,6 +106,7 @@
 @import '../components/dashboard/OwnSystemKwh.css' layer(pages);
 @import '../components/InvoicePresentation.css' layer(pages);
 @import '../features/imports/ImportWizardModal.css' layer(pages);
+@import '../features/dashboard/GridBalancePanel.css' layer(pages);
 @import '../pages/AdminSystemSettingsPage.css' layer(pages);
 @import '../pages/AdminDashboardPage.css' layer(pages);
 @import '../features/meteringPoints/MeteringChart.css' layer(pages);

@@ -20,7 +20,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view, inline_serializer
 from config.ui_notices import UiNotice, notice_data
 from accounts.emails import request_language
 from accounts.permissions import IsAdmin
@@ -102,6 +102,10 @@ def _archive_error(exc_or_notice):
     return Response(_archive_payload(exc_or_notice), status=status.HTTP_400_BAD_REQUEST)
 
 
+@extend_schema_view(
+    update=extend_schema(responses={200: ZevSerializer, 400: ApiErrorSerializer}),
+    partial_update=extend_schema(responses={200: ZevSerializer, 400: ApiErrorSerializer}),
+)
 class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, ZevManagementPermission]
     zev_lookup = ""
@@ -1072,6 +1076,10 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+@extend_schema_view(
+    update=extend_schema(responses={200: MeteringPointSerializer, 400: ApiErrorSerializer}),
+    partial_update=extend_schema(responses={200: MeteringPointSerializer, 400: ApiErrorSerializer}),
+)
 class MeteringPointViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):
     serializer_class = MeteringPointSerializer
     permission_classes = [IsAuthenticated, MeteringPointPermission]
@@ -1108,7 +1116,7 @@ class MeteringPointViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevSco
                 serializer.validate(serializer.validated_data)
                 super().perform_update(serializer)
         except DjangoValidationError as exc:
-            raise serializers.ValidationError(exc.message_dict) from exc
+            raise django_validation_error(exc) from exc
         except IntegrityError:
             serializer.validate(serializer.validated_data)
             raise
