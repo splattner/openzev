@@ -16,7 +16,7 @@ and no collector is running: `INSTALLATION_REPORTING` is empty until the
 | [Local preview](2026-12-installation-statistics.md), [wire contract](#4-wire-contract) | Implemented |
 | openZEV backend: §5 | Implemented |
 | Settings UI and user guide (§5.8) | Implemented |
-| Collector (§6) | Not implemented in this repository; separate repository |
+| Collector (§6) | Implemented and tested locally in its own repository; not published or deployed |
 | Launch conditions (§7) | Open |
 
 ## 1. Outcome and scope
@@ -428,11 +428,15 @@ openZEV.
 | | `consumed_at`, `revoked_at` | timestamptz null |
 | `health_hour` | `hour` | timestamptz PK |
 | | `probes_ok`, `probes_total`, `accepted`, `duplicates`, `client_errors`, `server_errors` | integer, default 0 |
-| `deletion_journal` (separate store, §6.4) | `installation_id`, `deleted_at` | uuid, timestamptz |
+| `rate_window` | `key`, `expires_at`, `count` | one fixed limit window, unique on key and expiry |
+| `journal_link` | `identity` | uuid, the journal that belongs to this database |
+| `deletion_journal` (separate store, §6.4) | `installation_id`, `deleted_at` | uuid PK, timestamptz |
+| `journal_identity` (separate store) | `identity` | uuid |
 
 `invitation` rows do not reference installations. Purge them 30 days after
 `expires_at`: an unknown code is refused like a consumed one. No table holds an
-IP address, header or request body.
+IP address, header or request body. A `rate_window` key names an installation or
+a credential hash, so passed windows are removed when a new one starts.
 
 ### 6.2 Endpoints
 
@@ -449,7 +453,11 @@ Common errors: 400 `invalid_request` or `unsupported_schema_version`, 401
 `Content-Encoding`), 429 `rate_limited` with `Retry-After`, 503 `unavailable`.
 An error body is exactly `{"code":"…"}`, with no echo of input. No response
 carries commands, configuration or URLs, and there are no redirects or
-callbacks.
+callbacks. An unknown path (404) or method (405) is `invalid_request`.
+
+The credential header is checked first. Reports and deletions then take their
+rate budget before the body is read; a registration takes its budget only once
+its body is valid, so junk cannot use it up.
 
 **Registration.** Treat an installation past inactivity expiry as absent. In
 one transaction, if `installation_id` exists: 200 when both hashes equal the
@@ -480,7 +488,9 @@ so this is accepted; the next report corrects it.
 ### 6.3 Limits
 
 Server, proxy and database statement time out so that no request commits more
-than 30 seconds after it arrives. Body limit 2048 bytes. Rate limits use a
+than 30 seconds after it arrives. The application rolls a change back when it
+is older than 20 seconds, its workers time out at 25, and the operator limits
+the hops in front to 30. Body limit 2048 bytes. Rate limits use a
 shared store and no IP-derived key:
 
 | Budget | Initial limit |
@@ -497,7 +507,10 @@ admission control. Open registration needs its own review.
 
 Operator commands: `create_invitation`, `revoke_invitations [--all]` and
 `delete_installation <uuid>` (journaled, for support requests). An invitation
-is printed once and stored only as a hash.
+is printed once and stored only as a hash. Without `--all`,
+`revoke_invitations` reads codes from standard input, never from arguments.
+Further commands: `purge`, `replay_deletions [--journal-lost]`,
+`init_journal [--replace]`, `grant_reader <role>` and `probe --url`.
 
 ### 6.4 Privacy, retention and restore
 
@@ -519,6 +532,10 @@ backup may show consumed ones as unused), then open. If the current journal is
 lost, expose no restored installation data. Registrations made after the
 backup are lost and their clients get 401.
 
+Both databases carry the same journal identity, set by `init_journal`. When they
+differ, `/readyz` answers 503 and `replay_deletions` refuses;
+`--journal-lost` deletes all restored installation data.
+
 Reverse proxy, tunnel, ingress and application must each suppress source IPs,
 forwarded headers, `Authorization` and bodies in access logs, error logs,
 traces, metrics labels and error reporting. Verify with synthetic requests
@@ -531,7 +548,9 @@ third party operating a hop is named in the privacy notice.
 Grafana signs in as a role with `SELECT` on aggregate views only. The pilot
 keeps no series beyond the 90-day data: views are computed from current rows,
 so expiry and deletion also change past points. Say so on the dashboard. No
-public dashboard or export.
+public dashboard or export. External probes are the `probe` command, run on a
+schedule: it requests `/readyz` through the public address and counts the result
+per hour. It sees the public path from wherever it runs.
 
 For each completed UTC day `d`, the window is receipt days `d-6` to `d`. Each
 installation's latest snapshot in it counts once.
