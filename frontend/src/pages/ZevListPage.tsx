@@ -881,6 +881,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
                     <section className="card page-stack">
                         <ZevEmailTemplateFields
+                            language={editForm.invoice_language ?? 'de'}
                             subjectTemplate={editForm.email_subject_template ?? ''}
                             bodyTemplate={editForm.email_body_template ?? ''}
                             fieldErrors={editFieldErrors}
