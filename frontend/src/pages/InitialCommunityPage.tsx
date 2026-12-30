@@ -33,6 +33,7 @@ export function InitialCommunityPage() {
         owner_postal_code: '',
         owner_city: '',
     })
+    const recipientAddressRequired = Boolean(zevForm.bank_iban?.trim())
     const [created, setCreated] = useState(false)
     const [zevLoading, setZevLoading] = useState(false)
     const [zevError, setZevError] = useState<string | null>(null)
@@ -41,12 +42,13 @@ export function InitialCommunityPage() {
         e.preventDefault()
         setZevLoading(true)
         setZevError(null)
-        if (zevForm.bank_iban?.trim() && !isValidIban(zevForm.bank_iban)) {
+        if (recipientAddressRequired && !isValidIban(zevForm.bank_iban ?? '')) {
+            e.currentTarget.querySelector<HTMLInputElement>('[name="bank_iban"]')?.focus()
             setZevError(t('auth.verify.invalidIban'))
             setZevLoading(false)
             return
         }
-        if (zevForm.bank_iban?.trim() && (
+        if (recipientAddressRequired && (
             !zevForm.owner_address_line1?.trim()
             || !zevForm.owner_postal_code?.trim()
             || !zevForm.owner_city?.trim()
@@ -165,12 +167,33 @@ export function InitialCommunityPage() {
                     )}
                     <div className="payment-recipient-section">
                         <strong>{t('auth.verify.paymentRecipientHeader')}</strong>
-                        <p className="muted">{t('auth.verify.paymentRecipientHint')}</p>
+                        <p className="muted">{t('pages.zevs.form.paymentRecipientHint')}</p>
                         <div className="payment-fields-grid aligned-fields">
+                            <label className="grid-span-full">
+                                <span>{t('auth.verify.zevBankName')}</span>
+                                <input
+                                    name="bank_name"
+                                    value={zevForm.bank_name ?? ''}
+                                    maxLength={200}
+                                    onChange={(e) => setZevForm((f) => ({ ...f, bank_name: e.target.value }))}
+                                />
+                            </label>
+                            <label className="grid-span-full">
+                                <span>{t('auth.verify.zevIban')}</span>
+                                <input
+                                    name="bank_iban"
+                                    value={zevForm.bank_iban ?? ''}
+                                    maxLength={34}
+                                    onChange={(e) => setZevForm((f) => ({ ...f, bank_iban: e.target.value }))}
+                                    onBlur={(e) => setZevForm((f) => ({ ...f, bank_iban: normalizeIban(e.target.value) }))}
+                                />
+                                <small className="muted">{t('auth.verify.zevIbanHint')}</small>
+                            </label>
                             <label>
-                                <span>{t('auth.verify.addressLine1')}</span>
+                                <span>{t('auth.verify.addressLine1')}{recipientAddressRequired && ` ${t('common.required')}`}</span>
                                 <input
                                     name="owner_address_line1"
+                                    required={recipientAddressRequired}
                                     value={zevForm.owner_address_line1 ?? ''}
                                     maxLength={200}
                                     onChange={(e) => setZevForm((f) => ({ ...f, owner_address_line1: e.target.value }))}
@@ -186,44 +209,26 @@ export function InitialCommunityPage() {
                                 />
                             </label>
                             <label>
-                                <span>{t('auth.verify.postalCode')}</span>
+                                <span>{t('auth.verify.postalCode')}{recipientAddressRequired && ` ${t('common.required')}`}</span>
                                 <input
                                     name="owner_postal_code"
+                                    required={recipientAddressRequired}
                                     value={zevForm.owner_postal_code ?? ''}
                                     maxLength={10}
                                     onChange={(e) => setZevForm((f) => ({ ...f, owner_postal_code: e.target.value }))}
                                 />
                             </label>
                             <label>
-                                <span>{t('auth.verify.city')}</span>
+                                <span>{t('auth.verify.city')}{recipientAddressRequired && ` ${t('common.required')}`}</span>
                                 <input
                                     name="owner_city"
+                                    required={recipientAddressRequired}
                                     value={zevForm.owner_city ?? ''}
                                     maxLength={100}
                                     onChange={(e) => setZevForm((f) => ({ ...f, owner_city: e.target.value }))}
                                 />
                             </label>
-                            <label>
-                                <span>{t('auth.verify.zevBankName')}</span>
-                                <input
-                                    name="bank_name"
-                                    value={zevForm.bank_name ?? ''}
-                                    maxLength={200}
-                                    onChange={(e) => setZevForm((f) => ({ ...f, bank_name: e.target.value }))}
-                                />
-                            </label>
-                            <label>
-                                <span>{t('auth.verify.zevIban')}</span>
-                                <input
-                                    name="bank_iban"
-                                    value={zevForm.bank_iban ?? ''}
-                                    maxLength={34}
-                                    onChange={(e) => setZevForm((f) => ({ ...f, bank_iban: e.target.value }))}
-                                    onBlur={(e) => setZevForm((f) => ({ ...f, bank_iban: normalizeIban(e.target.value) }))}
-                                />
-                            </label>
                         </div>
-                        <small className="muted">{t('auth.verify.zevIbanHint')}</small>
                     </div>
                 </>}
                 {zevError ? <Notice tone="error">{zevError}</Notice> : null}

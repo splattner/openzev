@@ -68,11 +68,10 @@ auf Zugang zu einer bestehenden Gemeinschaft, gelangen Sie über
    - **Postleitzahl** — Postleitzahl des Netzanschlusses (optional); schlägt den Netzbetreiber unten
      aus dem offiziellen ElCom-Register vor
    - **Netzbetreiber** — Name Ihres VNB (optional)
-   - **Adresse des Zahlungsempfängers** — Ihre Adresse, aufgedruckt als Zahlungsempfänger der
-     QR-Rechnung
    - **Bankname** — Bank des Zahlungskontos (optional)
    - **Bank-IBAN** — Konto, auf das Teilnehmer einzahlen (optional; erforderlich für
      QR-Zahlungsdaten)
+   - **Adresse des Zahlungsempfängers** — steht als Gläubigeradresse auf der QR-Rechnung.
 2. Klicken Sie auf **ZEV erstellen & fertigstellen**
 3. Sie werden als Rechnungssteller und Verwaltung Ihres neuen ZEV auf das Dashboard weitergeleitet
 
@@ -103,6 +102,7 @@ einzigen Assistenten erstellen. Details finden Sie unter
 - **Abrechnung & Zahlung** — Abrechnungsintervall, Rechnungssprache, Zahlungsziel,
   Rechnungsdarstellung, Teilnehmer-QR-Code, Rechnungspräfix, Bankdaten, MWST
 - **Dokumente & E-Mails** — Rechnungs-E-Mail-Vorlage, Notizen, Vertragshinweise
+- **Energiedaten** — bei aktivierter Funktion die [Energiedatenquellen verwalten](20-energy-data.md).
 - **Audit-Log** — die Audit-Ereignisse dieses ZEV (siehe
   [Audit-Logs](14-admin-console.md#audit-logs))
 - **Export / Transfer** — Exportarchiv des gesamten ZEV (siehe

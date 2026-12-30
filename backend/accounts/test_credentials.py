@@ -91,6 +91,7 @@ class MyCredentialsTests(CredentialsTestCase):
 
     def test_a_push_token_shows_when_it_was_issued_and_last_used(self):
         row = self.rows()["energy_push"]
+        self.assertEqual(row["manage_url"], f"/me/metering-points?source={self.source_id}")
         self.assertIsNotNone(row["created_at"])
         self.assertIsNone(row["last_used_at"])
 
@@ -224,7 +225,7 @@ class ZevHeldPushTokenTests(CredentialsTestCase):
         self.assertIsNone(row["scope"]["participant"])
         self.assertEqual(row["scope"]["meter_id"], self.unheld.meter_id)
         self.assertEqual(row["actions"], ["rotate", "revoke"])
-        self.assertEqual(row["manage_url"], "/metering/points")
+        self.assertEqual(row["manage_url"], f"/zev-settings/energy?source={self.zev_source.pk}")
 
     def test_the_managers_list_does_not_gain_participants_tokens(self):
         self.assertEqual(set(self.energy_rows(self.manager)), {str(self.zev_source.pk)})
@@ -251,6 +252,8 @@ class ZevHeldPushTokenTests(CredentialsTestCase):
         manager = client_for(self.manager)
         rotated = manager.post(f"{SOURCES_URL}{self.zev_source.pk}/rotate-push-token/")
         self.assertEqual(rotated.status_code, 200, rotated.content)
+        self.assertFalse(rotated.json()["provides_history"])
+        self.assertTrue(rotated.json()["provides_live"])
         revoked = manager.post(f"{SOURCES_URL}{self.zev_source.pk}/revoke-push-token/")
         self.assertEqual(revoked.status_code, 200, revoked.content)
         self.assertNotIn(str(self.zev_source.pk), self.energy_rows(self.manager))

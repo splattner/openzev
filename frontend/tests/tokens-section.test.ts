@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TokensSection } from '../src/features/account/TokensSection'
 import { queryKeys } from '../src/lib/api/queryKeys'
 import type { AccessCredential, MyCredentialsResponse } from '../src/types/api'
-import { renderWithProviders, setInputValue } from './helpers/render'
+import { renderWithDataRouter, renderWithProviders, setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
 vi.mock('react-i18next', () => ({
@@ -17,6 +17,11 @@ vi.mock('../src/lib/appSettings', async (importOriginal) => {
 })
 vi.mock('../src/lib/clipboard', () => ({ copyToClipboard: vi.fn().mockResolvedValue(true) }))
 const auth = vi.hoisted(() => ({ role: 'user', isImpersonating: false, hasMemberships: true }))
+const community = vi.hoisted(() => ({
+    selectedZevId: 'z1', relation: 'manager', setSelectedZevId: vi.fn(),
+    entries: [{ id: 'z1', name: 'Sonnenhof', relation: 'manager' }, { id: 'z2', name: 'Aareblick', relation: 'manager' }],
+}))
+vi.mock('../src/lib/managedZev', () => ({ useManagedZev: () => community }))
 vi.mock('../src/lib/auth', () => ({
     useAuth: () => ({
         isImpersonating: auth.isImpersonating,
@@ -43,7 +48,12 @@ const authApi = vi.hoisted(() => ({ createApiKey: vi.fn() }))
 vi.mock('../src/lib/api/auth', () => authApi)
 const zevApi = vi.hoisted(() => ({ fetchZevs: vi.fn() }))
 vi.mock('../src/lib/api/zev', () => zevApi)
-const supplementaryApi = vi.hoisted(() => ({ rotateSupplementaryPushToken: vi.fn() }))
+const liveApi = vi.hoisted(() => ({ fetchLiveEnabled: vi.fn() }))
+vi.mock('../src/lib/api/live', () => liveApi)
+const supplementaryApi = vi.hoisted(() => ({
+    fetchEligibleOrNull: vi.fn(),
+    rotateSupplementaryPushToken: vi.fn(),
+}))
 vi.mock('../src/lib/api/supplementary', () => supplementaryApi)
 
 const noScope = { zev: null, zev_name: null, participant: null, participant_name: null, metering_point: null, meter_id: null }
@@ -55,7 +65,7 @@ const row = (overrides: Partial<AccessCredential>): AccessCredential => ({
 const energy = row({
     kind: 'energy_push', id: 's1', name: 'Home Assistant', prefix: 'ozs_cccc', access: 'write_readings',
     scope: { ...noScope, zev: 'z1', zev_name: 'Sonnenhof', participant: 'p1', participant_name: 'Pia', metering_point: 'mp1', meter_id: 'CH-1' },
-    created_at: null, actions: ['rotate', 'revoke'], manage_url: '/me/metering-points',
+    created_at: null, actions: ['rotate', 'revoke'], manage_url: '/me/metering-points?source=s1',
 })
 const analytics = row({
     kind: 'analytics', id: 'a1', name: 'Grafana', prefix: 'oza_bbbb', access: 'read',
@@ -83,9 +93,13 @@ const click = (element: HTMLElement) => act(async () => { element.click() })
 
 beforeEach(() => {
     vi.clearAllMocks()
+    community.selectedZevId = 'z1'
     auth.role = 'user'
     auth.isImpersonating = false
     auth.hasMemberships = true
+    supplementaryApi.fetchEligibleOrNull.mockResolvedValue([{ zev: 'z1', metering_point: 'mp1', source: null, eligible_capabilities: ['live'] }])
+    supplementaryApi.rotateSupplementaryPushToken.mockResolvedValue({ push_token: 'ozs_fresh', provides_history: false, provides_live: true })
+    liveApi.fetchLiveEnabled.mockResolvedValue(true)
     zevApi.fetchZevs.mockResolvedValue([
         { id: 'z1', name: 'Sonnenhof', disabled_at: null },
         { id: 'z2', name: 'Hölzliackerweg', disabled_at: null },
@@ -118,13 +132,20 @@ describe('TokensSection list', () => {
         respond([row({
             kind: 'energy_push', id: 's2', name: 'Common area', prefix: 'ozs_dddd', access: 'write_readings', held_by: 'zev',
             scope: { ...noScope, zev: 'z1', zev_name: 'Sonnenhof', metering_point: 'mp9', meter_id: 'CH-9' },
-            created_at: null, actions: ['rotate', 'revoke'], manage_url: '/metering/points',
+            created_at: null, actions: ['rotate', 'revoke'], manage_url: '/zev-settings/energy?source=s2',
         })])
         const { container } = await mount()
 
         const energyRow = container.querySelector('[data-testid="credential-energy_push"]')!.textContent!
+        expect(container.querySelector('[data-testid="credential-energy_push"] a')?.getAttribute('href')).toBe('/zev-settings/energy?source=s2')
         expect(energyRow).toContain('account.tokens.scopeHeldByZev')
         expect(energyRow).not.toContain('account.tokens.scopeWholeZev')
+    })
+
+    it('rejects a source link outside the expected local pane', async () => {
+        respond([{ ...energy, manage_url: 'https://example.org/me/metering-points?source=s1' }])
+        const { container } = await mount()
+        expect(container.querySelector('[data-testid="credential-energy_push"] a')).toBeNull()
     })
 
     it('filters by type with the chips', async () => {
@@ -184,7 +205,7 @@ describe('TokensSection list', () => {
 
         const energyRow = container.querySelector<HTMLElement>('[data-testid="credential-energy_push"]')!
         expect(buttonWith(energyRow, 'account.tokens.rotate')).toBeDefined()
-        expect(energyRow.querySelector('a')!.getAttribute('href')).toBe('/me/metering-points')
+        expect(energyRow.querySelector('a')!.getAttribute('href')).toBe('/me/metering-points?source=s1')
         const keyRow = container.querySelector<HTMLElement>('[data-testid="credential-api_key"]')!
         expect(buttons(keyRow).some((b) => b.textContent?.includes('account.tokens.rotate'))).toBe(false)
     })
@@ -208,7 +229,7 @@ describe('TokensSection actions', () => {
     })
 
     it('rotating an energy token shows the new token once', async () => {
-        supplementaryApi.rotateSupplementaryPushToken.mockResolvedValue({ push_token: 'ozs_cccc_fresh', push_token_prefix: 'cccc' })
+        supplementaryApi.rotateSupplementaryPushToken.mockResolvedValue({ push_token: 'ozs_cccc_fresh', push_token_prefix: 'cccc', provides_history: false, provides_live: true })
         const { container } = await mount()
 
         await click(buttonWith(container.querySelector<HTMLElement>('[data-testid="credential-energy_push"]')!, 'account.tokens.rotate'))
@@ -216,7 +237,71 @@ describe('TokensSection actions', () => {
         await waitForCondition(() => container.querySelector('[data-testid="push-token"]') !== null, 'the new token')
 
         expect(container.querySelector('[data-testid="push-token"]')!.textContent).toBe('ozs_cccc_fresh')
+        await waitForCondition(() => container.textContent!.includes('/metering/live/ingest/'), 'live instructions')
+        expect(container.textContent).not.toContain('/metering/supplementary/ingest/')
+        expect(container.textContent).not.toContain('supplementary.push.columns')
         expect(supplementaryApi.rotateSupplementaryPushToken).toHaveBeenCalledWith('s1')
+        const sourceLink = '[data-testid="credential-energy_push"] a'
+        expect(container.querySelector(sourceLink)).toBeNull()
+        expect(container.textContent).not.toContain('account.tokens.newApiKey')
+        expect(container.textContent).not.toContain('account.tokens.rotate')
+        await click(buttonWith(container, 'secretReveal.dismiss'))
+        expect(container.querySelector(sourceLink)).not.toBeNull()
+    })
+
+    it.each([true, false])('hides disabled live uploads while preserving the token and history (%s)', async history => {
+        liveApi.fetchLiveEnabled.mockResolvedValue(false)
+        supplementaryApi.rotateSupplementaryPushToken.mockResolvedValue({ push_token: 'ozs_fresh', provides_history: history, provides_live: true })
+        const { container, client } = await mount()
+        await click(buttonWith(container, 'account.tokens.rotate'))
+        await act(async () => { onRotate.mock.calls[0][0].onConfirm() })
+        await waitForCondition(() => client.getQueryData(queryKeys.live.enabled()) === false && (history
+            ? container.textContent!.includes('/metering/supplementary/ingest/')
+            : container.textContent!.includes('pages.live.disabled')), 'effective instructions')
+        expect(container.textContent).toContain('ozs_fresh')
+        expect(container.textContent).not.toContain('/metering/live/ingest/')
+        expect(container.textContent?.includes('/metering/supplementary/ingest/')).toBe(history)
+        expect(container.textContent?.includes('pages.live.disabled')).toBe(!history)
+        expect(container.textContent).not.toContain('supplementary.section.loadError')
+    })
+
+    it('retries just the live flag after rotating a shared token', async () => {
+        liveApi.fetchLiveEnabled.mockRejectedValueOnce(new Error('offline'))
+        supplementaryApi.rotateSupplementaryPushToken.mockResolvedValue({ push_token: 'ozs_fresh', provides_history: true, provides_live: true })
+        const { container } = await mount()
+        await click(buttonWith(container, 'account.tokens.rotate'))
+        await act(async () => { onRotate.mock.calls[0][0].onConfirm() })
+        await waitForCondition(() => container.textContent!.includes('pages.live.loadFailed'), 'live error')
+        expect(container.textContent).toContain('ozs_fresh')
+        expect(container.textContent).toContain('/metering/supplementary/ingest/')
+        await click(buttonWith(container, 'common.retry'))
+        await waitForCondition(() => container.textContent!.includes('/metering/live/ingest/'), 'live instructions')
+        expect(supplementaryApi.rotateSupplementaryPushToken).toHaveBeenCalledOnce()
+    })
+
+    it('prevents overlapping rotation and revocation and dismisses a revoked token', async () => {
+        let finish!: (response: { push_token: string }) => void
+        supplementaryApi.rotateSupplementaryPushToken.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+        const { container } = await mount()
+        const energyRow = container.querySelector<HTMLElement>('[data-testid="credential-energy_push"]')!
+        await click(buttonWith(energyRow, 'account.tokens.rotate'))
+        await act(async () => { onRotate.mock.calls[0][0].onConfirm() })
+        await waitForCondition(() => buttonWith(energyRow, 'account.tokens.revokeNamed').disabled, 'rotation pending')
+        expect(container.textContent).not.toContain('account.tokens.newApiKey')
+        await act(async () => finish({ push_token: 'ozs_fresh' }))
+        await waitForCondition(() => !!container.textContent?.includes('ozs_fresh'), 'token')
+        await click(buttonWith(energyRow, 'account.tokens.revokeNamed'))
+        await act(async () => { onRevoke.mock.calls[0][0].onConfirm() })
+        await waitForCondition(() => !container.textContent?.includes('ozs_fresh'), 'revoked token dismissed')
+    })
+
+    it('shows history instructions without a live lookup for a history-only source', async () => {
+        supplementaryApi.rotateSupplementaryPushToken.mockResolvedValue({ push_token: 'ozs_fresh', provides_history: true, provides_live: false })
+        const { container } = await mount()
+        await click(buttonWith(container, 'account.tokens.rotate'))
+        await act(async () => { onRotate.mock.calls[0][0].onConfirm() })
+        await waitForCondition(() => container.textContent!.includes('/metering/supplementary/ingest/'), 'CSV instructions')
+        expect(liveApi.fetchLiveEnabled).not.toHaveBeenCalled()
     })
 })
 
@@ -375,10 +460,64 @@ describe('TokensSection creating', () => {
         expect(buttonWith(container, 'account.tokens.newApiKey')).toBeDefined()
     })
 
+    it.each([true, false])('switches community for a source without persisting during impersonation (%s)', async impersonating => {
+        auth.isImpersonating = impersonating
+        community.selectedZevId = 'z2'
+        const { container, router } = await renderWithDataRouter(createElement(TokensSection, { onRevoke, onRotate }), cleanups)
+        await waitForCondition(() => !!buttonWith(container, 'pages.accounts.openInCommunity'), 'source action')
+        expect(!!buttonWith(container, 'account.tokens.connectInCommunity')).toBe(!impersonating)
+        expect(container.textContent!.includes('account.tokens.energyDataHint')).toBe(!impersonating)
+        expect(community.setSelectedZevId).not.toHaveBeenCalled()
+        await click(buttonWith(container, 'pages.accounts.openInCommunity'))
+        expect(community.setSelectedZevId).toHaveBeenCalledWith('z1', { persist: !impersonating })
+        expect(router.state.location).toMatchObject({ pathname: '/me/metering-points', search: '?source=s1' })
+    })
+
+    it('offers one explicit switch per eligible community even without a token', async () => {
+        respond([])
+        community.selectedZevId = 'z2'
+        supplementaryApi.fetchEligibleOrNull.mockResolvedValue([
+            { zev: 'z1', metering_point: 'mp1', source: null },
+            { zev: 'z1', metering_point: 'mp2', source: null },
+            { zev: 'unavailable', metering_point: 'mp3', source: null },
+        ])
+        const { container, router } = await renderWithDataRouter(createElement(TokensSection, { onRevoke, onRotate }), cleanups)
+        await waitForCondition(() => !!buttonWith(container, 'account.tokens.connectInCommunity'), 'connection action')
+        const actions = buttons(container).filter(button => button.textContent?.includes('account.tokens.connectInCommunity'))
+        expect(actions).toHaveLength(1)
+        expect(actions[0].textContent).toContain('Sonnenhof')
+        expect(community.setSelectedZevId).not.toHaveBeenCalled()
+        await click(actions[0])
+        expect(community.setSelectedZevId).toHaveBeenCalledWith('z1', { persist: true })
+        expect(router.state.location.pathname).toBe('/me/metering-points')
+    })
+
+    it('retries a failed eligibility check without hiding credentials', async () => {
+        supplementaryApi.fetchEligibleOrNull.mockRejectedValueOnce(new Error('offline'))
+        const { container } = await mount()
+        await waitForCondition(() => container.textContent!.includes('supplementary.section.eligibilityError'), 'eligibility error')
+        expect(container.textContent).toContain('Home Assistant')
+        expect(container.textContent).not.toContain('account.tokens.connectInCommunity')
+        await click(buttonWith(container, 'common.retry'))
+        await waitForCondition(() => container.textContent!.includes('account.tokens.connectInCommunity'), 'connection link')
+        expect(container.textContent).not.toContain('supplementary.section.eligibilityError')
+    })
+
+    it('keeps source management but hides Connect when every personal capability is occupied', async () => {
+        supplementaryApi.fetchEligibleOrNull.mockResolvedValue([
+            { zev: 'z1', metering_point: 'mp1', source: null, eligible_capabilities: ['live', 'history'], sources: { live: 's1', history: 's2' } },
+            { zev: 'z1', metering_point: 'mp2', source: 's3' },
+        ])
+        const { container } = await mount()
+        await waitForCondition(() => !!container.querySelector('[data-testid="credential-energy_push"] a'), 'source action')
+        expect(container.textContent).not.toContain('account.tokens.connectInCommunity')
+        expect(container.textContent).not.toContain('account.tokens.energyDataHint')
+    })
+
     it('points to the energy data page instead of creating an energy token', async () => {
         const { container } = await mount()
 
-        const link = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('account.tokens.energyDataLink'))!
+        const link = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('account.tokens.connectInCommunity'))!
         expect(link.getAttribute('href')).toBe('/me/metering-points')
     })
 })

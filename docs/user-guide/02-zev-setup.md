@@ -69,9 +69,9 @@ waiting to join an existing community. You don't need to reopen the email link.
    - **Postal Code** — Postal code of the grid connection (optional); suggests
      the grid operator below from ElCom's official register
    - **Grid Operator** — Your VNB name (optional)
-   - **Payment recipient address** — your address, printed as the QR-Rechnung creditor
    - **Bank Name** — Bank holding the payment account (optional)
    - **Bank IBAN** — Account receiving participant payments (optional; required for QR payment details)
+   - **Payment recipient address** — printed as the creditor address on QR-bills.
 2. Click **Create ZEV & finish**
 3. You are redirected to the dashboard as the issuer and manager of your new ZEV
 
@@ -95,6 +95,7 @@ Admins can create a ZEV together with a new responsible-person account in a sing
 - **Billing & payment** — billing interval, invoice language, payment term,
   invoice presentation, participant QR code, invoice prefix, bank details, VAT
 - **Documents & emails** — invoice email template, notes, contract notes
+- **Energy data** — manage [energy data sources](20-energy-data.md) when the feature is enabled.
 - **Audit log** — this ZEV's audit events (see
   [Audit Logs](14-admin-console.md#audit-logs))
 - **Export / transfer** — whole-ZEV export archive (see

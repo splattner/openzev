@@ -84,6 +84,7 @@ describe('public privacy notice', () => {
             expect(container.querySelector('input[autocomplete="one-time-code"]')).not.toBeNull()
         } else {
             expect(container.textContent).toContain('pages.onboarding.errorTitle')
+            expect(container.querySelector('a[href="/login"]')?.textContent).toBe('auth.oauth.backToLogin')
         }
     })
 

@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Badge } from '../../components/Badge'
 import { FormFieldError } from '../../components/FormFieldError'
 import { FormModal } from '../../components/FormModal'
 import { FormModalFooter } from '../../components/FormModalFooter'
-import { Notice } from '../../components/Notice'
+import { Notice, QueryErrorNotice } from '../../components/Notice'
 import { useFormErrors, type FormFieldFeedback } from '../../components/useFormErrors'
 import { FilterTabs } from '../../components/FilterTabs'
 import { SecretReveal } from '../../components/SecretReveal'
-import { PushTokenPanel } from '../supplementary/PushTokenPanel'
+import { PushTokenPanel, type PushCapabilities } from '../supplementary/PushTokenPanel'
 import { API_BASE_URL } from '../../lib/api/client'
 import { createApiKey } from '../../lib/api/auth'
 import { createAnalyticsToken, createPriceFeedToken, fetchMyCredentials, revokeCredential } from '../../lib/api/credentials'
@@ -20,8 +20,10 @@ import { rotateSupplementaryPushToken } from '../../lib/api/supplementary'
 import { fetchZevs } from '../../lib/api/zev'
 import { formatDateTime, useAppSettings } from '../../lib/appSettings'
 import { useAuth } from '../../lib/auth'
+import { useManagedZev } from '../../lib/managedZev'
+import { historyEligible, liveEligible, useEnergyDataEligibility } from '../../lib/supplementary'
 import { useToast } from '../../lib/toast'
-import type { AccessCredential, ApiKeyWithSecret } from '../../types/api'
+import type { AccessCredential, ApiKeyWithSecret, ScopedTokenWithSecret } from '../../types/api'
 import { apiKeyStatus, expiryFromDays } from './apiKeyStatus'
 import {
     analyticsScopeOptions,
@@ -43,7 +45,10 @@ const EXPIRY_CHOICES: Array<{ days: number | null; labelKey: string }> = [
 type ScopedKind = 'analytics' | 'price_feed'
 type Creating = null | 'api_key' | ScopedKind
 
-type FreshSecret = { kind: AccessCredential['kind']; secret: string }
+type FreshSecret = { id: string; secret: string } & (
+    | { kind: 'api_key' | ScopedKind }
+    | { kind: 'energy_push'; capabilities: PushCapabilities }
+)
 
 interface Props {
     onRevoke: (options: { name: string; kind: AccessCredential['kind']; onConfirm: () => void }) => void
@@ -68,21 +73,24 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
     const { pushToast } = useToast()
     const { user, isImpersonating } = useAuth()
     const queryClient = useQueryClient()
+    const navigate = useNavigate()
+    const { entries, selectedZevId, setSelectedZevId } = useManagedZev()
+    const eligibility = useEnergyDataEligibility()
+    const { eligible } = eligibility
+    const availableZevs = new Set(eligible.filter(point =>
+        (historyEligible(point) && !point.source && !point.sources?.history)
+        || (liveEligible(point) && !point.sources?.live),
+    ).map(point => point.zev))
+    const connectable = isImpersonating || user?.must_change_password ? []
+        : entries.filter(entry => entry.relation !== 'former' && availableZevs.has(entry.id))
 
     const [filter, setFilter] = useState<CredentialFilter>('all')
     const [creating, setCreating] = useState<Creating>(null)
     // Held in component state only, and only until dismissed: the backend stores a hash.
     const [fresh, setFresh] = useState<FreshSecret | null>(null)
-    const pricePanel = useRef<HTMLDivElement>(null)
-    useEffect(() => {
-        // Restoring focus to the trigger can leave the one-time secret above a narrow viewport.
-        pricePanel.current?.scrollIntoView?.({ block: 'center' })
-    }, [fresh])
-
     const query = useQuery({ queryKey: queryKeys.auth.credentials(), queryFn: fetchMyCredentials })
     const credentials = query.data?.credentials ?? []
     const canCreatePriceFeed = query.data?.can_create.price_feed ?? false
-    const canCreateAnalytics = query.data?.can_create.analytics ?? false
     const counts = credentialCounts(credentials)
     const visible = filterCredentials(credentials, filter)
 
@@ -94,7 +102,8 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
 
     const revoke = useMutation({
         mutationFn: (credential: AccessCredential) => revokeCredential(credential),
-        onSuccess: () => {
+        onSuccess: (_, credential) => {
+            setFresh(current => current?.kind === credential.kind && current.id === credential.id ? null : current)
             refresh()
             pushToast(t('account.tokens.revokeSuccess'), 'success')
         },
@@ -103,13 +112,17 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
 
     const rotate = useMutation({
         mutationFn: (credential: AccessCredential) => rotateSupplementaryPushToken(credential.id),
-        onSuccess: (data) => {
+        onSuccess: (data, credential) => {
             refresh()
-            setFresh({ kind: 'energy_push', secret: data.push_token })
+            setFresh({
+                kind: 'energy_push', secret: data.push_token, id: credential.id,
+                capabilities: { history: data.provides_history, live: data.provides_live },
+            })
         },
         onError: (error) => pushToast(formatApiError(error, t('common.error')), 'error'),
     })
 
+    const awaitingSecret = rotate.isPending || fresh !== null
     const tabs = [
         { value: 'all' as const, label: t('account.tokens.filterAll'), count: counts.all },
         { value: 'api_key' as const, label: t('account.tokens.kind.api_key'), count: counts.api_key },
@@ -117,6 +130,32 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
         { value: 'price_feed' as const, label: t('account.tokens.kind.price_feed'), count: counts.price_feed },
         { value: 'energy_push' as const, label: t('account.tokens.kind.energy_push'), count: counts.energy_push },
     ]
+
+    function openInCommunity(zev: string, to: string) {
+        setSelectedZevId(zev, { persist: !isImpersonating })
+        navigate(to)
+    }
+
+    function sourceAction(credential: AccessCredential) {
+        if (awaitingSecret || !credential.manage_url || credential.kind !== 'energy_push' || (user?.must_change_password && !isImpersonating)) return null
+        const entry = entries.find(item => item.id === credential.scope.zev)
+        if (!entry || entry.relation === 'former') return null
+        const communitySource = credential.held_by === 'zev'
+        if (communitySource && entry.relation !== 'manager' && entry.relation !== 'admin') return null
+        if (!communitySource && !eligible.some(point => point.zev === entry.id && point.metering_point === credential.scope.metering_point)) return null
+
+        // Only follow a local deep link to this credential's source.
+        const path = communitySource ? '/zev-settings/energy' : '/me/metering-points'
+        const to = credential.manage_url
+        if (to !== `${path}?source=${encodeURIComponent(credential.id)}`) return null
+        const className = 'button button-secondary button-compact'
+        if (entry.id === selectedZevId) return <Link className={className} to={to}>{t('account.tokens.manageSource')}</Link>
+        return (
+            <button type="button" className={className} onClick={() => openInCommunity(entry.id, to)}>
+                {t('pages.accounts.openInCommunity', { zev: entry.name })}
+            </button>
+        )
+    }
 
     function scopeLine(credential: AccessCredential): string | null {
         const { scope } = credential
@@ -165,7 +204,7 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                 </SecretReveal>
             )}
             {fresh?.kind === 'price_feed' && (
-                <div ref={pricePanel} className="mb-15">
+                <div className="mb-15">
                     <SecretReveal
                         secret={fresh.secret}
                         testId="price-feed-token-secret"
@@ -183,25 +222,27 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                     </SecretReveal>
                 </div>
             )}
-            {fresh?.kind === 'energy_push' && <PushTokenPanel token={fresh.secret} onDismiss={() => setFresh(null)} />}
+            {fresh?.kind === 'energy_push' && (
+                <PushTokenPanel token={fresh.secret} capabilities={fresh.capabilities} onDismiss={() => setFresh(null)} />
+            )}
 
             {!isImpersonating && creating === 'api_key' && (
                 <CreateApiKeyForm
                     onCancel={() => setCreating(null)}
                     onCreated={(created) => {
                         setCreating(null)
-                        setFresh({ kind: 'api_key', secret: created.key })
+                        setFresh({ kind: 'api_key', id: created.id, secret: created.key })
                         refresh()
                     }}
                 />
             )}
-            {!isImpersonating && ((creating === 'analytics' && canCreateAnalytics) || (creating === 'price_feed' && canCreatePriceFeed)) && (
+            {!isImpersonating && creating && creating !== 'api_key' && query.data?.can_create[creating] && (
                 <CreateScopedTokenForm
                     kind={creating}
                     onCancel={() => setCreating(null)}
-                    onCreated={(secret) => {
+                    onCreated={(created) => {
                         setCreating(null)
-                        setFresh({ kind: creating, secret })
+                        setFresh({ kind: creating, id: created.id, secret: created.token })
                         refresh()
                     }}
                     memberships={user?.memberships}
@@ -209,60 +250,50 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                 />
             )}
 
-            <div className="actions-row actions-row-wrap mb-15">
-                {(query.data?.can_create.api_key || isImpersonating) && (
-                    <button
-                        type="button"
-                        className="button button-primary"
-                        disabled={isImpersonating}
-                        title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
-                        onClick={() => setCreating('api_key')}
-                    >
-                        {t('account.tokens.newApiKey')}
-                    </button>
-                )}
-                {(canCreateAnalytics || isImpersonating) && (
-                    <button
-                        type="button"
-                        className="button button-secondary"
-                        disabled={isImpersonating}
-                        title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
-                        onClick={() => setCreating('analytics')}
-                    >
-                        {t('account.tokens.newAnalytics')}
-                    </button>
-                )}
-                {(canCreatePriceFeed || isImpersonating) && (
-                    <button
-                        type="button"
-                        className="button button-secondary"
-                        disabled={isImpersonating}
-                        title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
-                        onClick={() => setCreating('price_feed')}
-                    >
-                        {t('account.tokens.newPriceFeed')}
-                    </button>
-                )}
-                <Link className="button button-secondary" style={{ textDecoration: 'none' }} to="/me/metering-points">
-                    {t('account.tokens.energyDataLink')}
-                </Link>
-            </div>
-            <small className="muted" style={{ display: 'block', marginBottom: '1rem' }}>{t('account.tokens.energyDataHint')}</small>
+            {!awaitingSecret && (
+                <>
+                    <div className="actions-row actions-row-wrap mb-15">
+                        {([
+                            ['api_key', 'account.tokens.newApiKey'],
+                            ['analytics', 'account.tokens.newAnalytics'],
+                            ['price_feed', 'account.tokens.newPriceFeed'],
+                        ] as const).map(([kind, label]) => (query.data?.can_create[kind] || isImpersonating) && (
+                            <button
+                                key={kind}
+                                type="button"
+                                className={kind === 'api_key' ? 'button button-primary' : 'button button-secondary'}
+                                disabled={isImpersonating}
+                                title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
+                                onClick={() => setCreating(kind)}
+                            >
+                                {t(label)}
+                            </button>
+                        ))}
+                        {connectable.map(entry => {
+                            const label = entries.length > 1
+                                ? t('account.tokens.connectInCommunity', { zev: entry.name })
+                                : t('account.tokens.energyDataLink')
+                            const to = '/me/metering-points'
+                            return entry.id === selectedZevId
+                                ? <Link key={entry.id} className="button button-secondary" to={to}>{label}</Link>
+                                : <button key={entry.id} type="button" className="button button-secondary" onClick={() => openInCommunity(entry.id, to)}>{label}</button>
+                        })}
+                    </div>
+                    {eligibility.isError && (
+                        <Notice tone={eligibility.featureOn ? 'warning' : 'error'} onRetry={() => void eligibility.refetch()} isRetrying={eligibility.isFetching}>
+                            {t(eligibility.featureOn ? 'common.refreshError' : 'supplementary.section.eligibilityError')}
+                        </Notice>
+                    )}
+                    {connectable.length > 0 && <small className="muted" style={{ display: 'block', marginBottom: '1rem' }}>{t('account.tokens.energyDataHint')}</small>}
+                </>
+            )}
 
             <FilterTabs label={t('account.tokens.filterLabel')} tabs={tabs} value={filter} onChange={setFilter} />
 
-            {query.isError && query.data && (
-                <Notice tone="warning" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
-                    {t('common.refreshError')}
-                </Notice>
-            )}
+            {query.isError && <QueryErrorNotice query={query} messageKey="account.tokens.loadError" />}
             {query.isLoading ? (
                 <PageSkeleton variant="tableRows" />
-            ) : query.isError && !query.data ? (
-                <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
-                    {t('account.tokens.loadError')}
-                </Notice>
-            ) : filter !== 'all' && visible.length === 0 ? (
+            ) : !query.data ? null : filter !== 'all' && visible.length === 0 ? (
                 <p className="muted" role="status">{t('account.tokens.noFilteredResults')}</p>
             ) : credentials.length === 0 ? (
                 <EmptyState titleKey="account.tokens.emptyTitle" />
@@ -317,20 +348,12 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                                 </small>
                             </div>
                             <div className="actions-row actions-row-wrap">
-                                {credential.manage_url && (
-                                    <Link
-                                        className="button button-secondary button-compact"
-                                        style={{ textDecoration: 'none' }}
-                                        to={credential.manage_url}
-                                    >
-                                        {t('account.tokens.manageSource')}
-                                    </Link>
-                                )}
-                                {(credential.actions.includes('rotate') || (isImpersonating && credential.kind === 'energy_push')) && (
+                                {sourceAction(credential)}
+                                {!fresh && (credential.actions.includes('rotate') || (isImpersonating && credential.kind === 'energy_push')) && (
                                     <button
                                         type="button"
                                         className="button button-secondary button-compact"
-                                        disabled={rotate.isPending || isImpersonating}
+                                        disabled={rotate.isPending || revoke.isPending || isImpersonating}
                                         title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
                                         onClick={() => onRotate({ name: credential.name, onConfirm: () => rotate.mutate(credential) })}
                                     >
@@ -341,7 +364,7 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                                     <button
                                         type="button"
                                         className="button button-danger button-compact"
-                                        disabled={revoke.isPending}
+                                        disabled={revoke.isPending || rotate.isPending}
                                         aria-label={t('account.tokens.revokeNamed', { name: credential.name })}
                                         onClick={() =>
                                             onRevoke({
@@ -471,7 +494,7 @@ function CreateScopedTokenForm({
 }: {
     onCancel: () => void
     kind: ScopedKind
-    onCreated: (secret: string) => void
+    onCreated: (created: ScopedTokenWithSecret) => void
     memberships: Parameters<typeof analyticsScopeOptions>[0]
     user: { role?: string } | null | undefined
 }) {
@@ -513,7 +536,7 @@ function CreateScopedTokenForm({
             participant: scope.participant ?? null,
             expires_at: expiryFromDays(expiryDays),
         }),
-        onSuccess: (created) => onCreated(created.token),
+        onSuccess: onCreated,
         onError: (error) => errors.showApiError(error, t('common.error'), ['name', 'zev', 'participant', 'expires_at']),
     })
     const scopeField = errors.field('scope', undefined, [errors.fields.zev, errors.fields.participant].filter(Boolean).join(' '))

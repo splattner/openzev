@@ -1,6 +1,9 @@
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyButton } from '../../components/CopyButton'
+import { Notice, QueryErrorNotice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
+import { useLiveEnabled } from '../../lib/live'
 import { SecretReveal } from '../../components/SecretReveal'
 import { CSV_COLUMNS, ingestUrl, LIVE_EXAMPLE_PAYLOAD, liveIngestUrl } from '../../lib/supplementary'
 
@@ -41,6 +44,7 @@ export function PushEndpoints({ capabilities }: { capabilities: PushCapabilities
     const liveLabel = useId()
     const historyUrl = ingestUrl()
     const liveUrl = liveIngestUrl()
+    const live = useLiveEnabled({ enabled: capabilities.live })
     return (
         <>
             {capabilities.history && (
@@ -60,7 +64,15 @@ export function PushEndpoints({ capabilities }: { capabilities: PushCapabilities
                     </div>
                 </>
             )}
-            {capabilities.live && (
+            {capabilities.live && live.isLoading && <PageSkeleton variant="lines" />}
+            {capabilities.live && live.isPaused && live.data === undefined && (
+                <p role="status" className="muted">{t('common.offlineLoad')}</p>
+            )}
+            {capabilities.live && live.isError && <QueryErrorNotice query={live} messageKey="pages.live.loadFailed" />}
+            {capabilities.live && !capabilities.history && live.data === false && (
+                <Notice tone="warning">{t('pages.live.disabled')}</Notice>
+            )}
+            {capabilities.live && live.data && (
                 <>
                     <div style={{ display: 'grid', gap: '0.35rem' }} data-testid="live-endpoint">
                         <strong id={liveLabel}>{t('supplementary.push.liveEndpoint')}</strong>

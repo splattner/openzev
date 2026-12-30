@@ -18,10 +18,14 @@ vi.mock('../src/lib/auth', () => ({
 // which of them the page shows for which tab.
 vi.mock('../src/features/account/TeamsSection', () => ({ TeamsSection: () => createElement('div', null, 'teams-card') }))
 vi.mock('../src/features/account/ProfileCard', () => ({ ProfileCard: () => createElement('div', null, 'profile-card') }))
-vi.mock('../src/features/account/PasswordCard', () => ({ PasswordCard: () => createElement('div', null, 'password-card') }))
-vi.mock('../src/features/account/LinkedAccountsCard', () => ({ LinkedAccountsCard: () => createElement('div', null, 'linked-card') }))
-vi.mock('../src/features/account/SessionsCard', () => ({ SessionsCard: () => createElement('div', null, 'sessions-card') }))
-vi.mock('../src/features/account/TwoFactorSection', () => ({ TwoFactorSection: () => createElement('div', null, 'two-factor-card') }))
+vi.mock('../src/features/account/PasswordCard', () => ({ PasswordCard: () => createElement('button', null, 'password-card') }))
+vi.mock('../src/features/account/LinkedAccountsCard', () => ({
+    LinkedAccountsCard: ({ readOnly }: { readOnly: boolean }) => createElement('div', null,
+        createElement('button', { disabled: readOnly }, 'linked-card'),
+        createElement('button', null, 'retry')),
+}))
+vi.mock('../src/features/account/SessionsCard', () => ({ SessionsCard: () => createElement('button', null, 'sessions-card') }))
+vi.mock('../src/features/account/TwoFactorSection', () => ({ TwoFactorSection: ({ readOnly }: { readOnly: boolean }) => createElement('button', { disabled: readOnly }, 'two-factor-card') }))
 vi.mock('../src/features/account/TokensSection', () => ({ TokensSection: () => createElement('div', null, 'tokens-card') }))
 
 const params = (query: string) => new URLSearchParams(query)
@@ -102,9 +106,11 @@ describe('account page tabs', () => {
         const container = await render('/account?tab=security')
 
         const security = container.querySelector<HTMLFieldSetElement>('fieldset[aria-label="account.tabs.security"]')!
-        expect(security.disabled).toBe(isImpersonating)
+        const controls = Array.from(security.querySelectorAll('button'))
+        const disabled = (label: string) => controls.find(button => button.textContent === label)?.matches(':disabled')
+        expect(disabled('retry')).toBe(false)
         for (const card of ['password-card', 'linked-card', 'sessions-card', 'two-factor-card']) {
-            expect(security.textContent).toContain(card)
+            expect(disabled(card)).toBe(isImpersonating)
         }
         expect(security.textContent).not.toContain('profile-card')
         expect(container.querySelector('[role="status"]')?.textContent ?? '').toBe(

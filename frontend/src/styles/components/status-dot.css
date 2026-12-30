@@ -1,32 +1,17 @@
-/* Share badge status colours and scale dots with the surrounding font. */
-
-.dot {
-  display: inline-block;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: var(--radius-pill);
-  flex-shrink: 0;
-  background: var(--muted);
-}
-
-.dot-success {
-  background: var(--success-600);
-}
-
-/* Filled dots use the strongest fill available in the token set (600 for
-   success; the warning/info palettes stop at 300/200). */
-
-.dot-warning {
-  background: var(--warning-300);
-}
-
-.dot-info {
-  background: var(--info-200);
-}
-
-.system-health-probe h3 {
+.system-health-probe h3 + p {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
 
+.dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+  background: currentColor;
+}
+
+.dot-ok {
+  background: var(--success-600);
+}

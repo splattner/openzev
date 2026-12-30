@@ -490,8 +490,10 @@ platform-wide scope.
 
 - Query: `useQuery({ queryKey: queryKeys.auth.systemHealth(), queryFn: fetchSystemHealth, staleTime: 60_000 })`
   — a point-in-time snapshot fetched when the tab opens, no auto-refresh.
-- Six probe cards in `.grid.grid-3`, each with a status dot (`.dot` —
-  `.dot-success`/`.dot-warning`/`.dot-info` mapped from `ok`/`degraded`/`unknown`):
+- Six probe cards in `.grid.grid-3` show a dot beside the translated status
+  below the title. The dot is green for `ok`, muted for `unknown` and matches
+  the warning text for `degraded`. Screen readers get the status text once.
+  The cards cover
   Database (engine + `formatBytes` size; SQLite uses page count × page size,
   including in-memory databases), Celery (workers responding, Valkey/Redis
   default-queue depth shown even at zero and hidden when unknown,
@@ -637,8 +639,10 @@ draft and saved baseline tied to a ZEV id and selection epoch, with derived dirt
 state, persisted through a single save bar (one PATCH). Tab switches preserve
 the draft; same-ZEV refresh preserves a dirty draft and is accepted when
 clean; selecting another ZEV re-initializes and clears errors before editing
-is possible. Save submits the whole draft against its captured ZEV id and epoch;
-on success the returned `Zev`
+is possible. Save validates the whole draft and sends only changes from the baseline
+for the captured ZEV id and epoch. Both editors use `changedZevFields` and send
+`grid_operator` and `grid_operator_elcom_id` together if either changed, including
+a null id for a typed name. On success the returned `Zev`
 becomes draft and baseline, the list cache entry is updated in place, and list
 + both readiness queries invalidate. A refetch older than the accepted save's
 `updated_at` cannot replace its draft. Late responses for a previous selection
@@ -673,7 +677,10 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
   ZEVs). A QR-IBAN hides the checkbox without changing the saved preference.
   A hint explains that QRR applies automatically. Enter the six-digit prefix if the bank supplies one.
   The admin edit dialog shows field errors inline, reserves the banner for
-  other errors and prevents dismissal while saving.
+  other errors and prevents dismissal while saving. The row at opening is the
+  baseline. In both the admin list and settings, edit, enable and disable replace
+  the cached row with the response. Purge removes it. A failed list refresh keeps the updated rows
+  and offers Retry (`zev-manage-action.test.ts`, 9 cases).
   *VAT and rounding*:
   VAT treatment (`vat_mode`, its explanatory hint only for the fold-in mode),
   VAT number (only when registered) and rounding. An invalid IBAN shows its
@@ -687,6 +694,10 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
   `additional_contract_notes`, labelled fields, one note saying where they
   print) and *Notes* (`notes`, internal, with a note saying it appears on no
   document).
+- **Energy data** (`energy`) shows `ZevEnergySources`. The tab appears when
+  supplementary energy data is enabled or the route selects it directly.
+  The tab accepts `?source=<id>` to open a source in the
+  selected community. See [Live energy data](2026-10-live-energy-data.md).
 - **Audit log** (`audit`): embedded `AuditLogsPage scope="owner"`, locked to
   the selected ZEV; no platform-wide log. One filter row (search, category,
   actor, status, date range) and a filtered JSON download.

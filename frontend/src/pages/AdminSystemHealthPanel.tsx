@@ -15,18 +15,13 @@ type ProbeProps = {
     children: React.ReactNode
 }
 
-function HealthDot({ status }: { status: SystemHealthStatus }) {
-    return <span className={`dot dot-${status === 'ok' ? 'success' : status === 'degraded' ? 'warning' : 'info'}`} aria-hidden="true" />
-}
-
 function ProbeCard({ status, title, children }: ProbeProps) {
     const { t } = useTranslation()
     return (
         <div className="card system-health-probe">
-            <h3 className="mt-0">
-                <HealthDot status={status} /> {title}
-            </h3>
-            <p className="muted">
+            <h3 className="mt-0">{title}</h3>
+            <p className={status === 'degraded' ? 'muted warning-text' : 'muted'}>
+                <span className={`dot dot-${status}`} aria-hidden="true" />
                 {t(`pages.adminOverview.health.status.${status}`)}
             </p>
             {children}

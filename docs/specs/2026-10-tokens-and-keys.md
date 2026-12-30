@@ -146,8 +146,8 @@ During impersonation all `can_create` flags are false and each credential offers
 - Energy push tokens: `SupplementarySource` with a `push_token_prefix` and either `participant__user` = account,
   or `held_by = zev` in a ZEV the account manages (`zev.access.managed_zev_ids`; an admin without a grant sees
   those only in the admin list), only while the energy data feature is on
-  (`metering.supplementary.permissions.feature_enabled()`). `manage_url` is `/me/metering-points` for a
-  participant's source and `/metering/points` for a ZEV-held one; a ZEV-held row's `name` falls back to the
+  (`metering.supplementary.permissions.feature_enabled()`). `manage_url` is `/me/metering-points?source=<id>` for a
+  participant's source and `/zev-settings/energy?source=<id>` for a ZEV-held one. A ZEV-held row's `name` falls back to the
   meter id, or the ZEV name for the grid connection point. The managers rotate and revoke it through the
   source's own actions, on which they hold owner rights.
 
@@ -210,13 +210,25 @@ the old `?tab=api-keys` to `tokens`, so existing links keep working. `AccountPro
   `Read and write`, `Read`, `Delivers readings`); `prefix…`; created; last used (or "never used"); expiry (or "no
   expiry"); "expired" / "expires soon" badge as `apiKeyStatus` does today (reused for any row with `expires_at`).
 - Row actions by `actions`: **Revoke** (confirmation dialog, danger) calling the endpoint of §5.3; **Rotate** for
-  energy tokens (confirmation, opens the secret panel with the new token); a "Manage source" link for energy tokens.
+  energy tokens. Rotation and revocation cannot overlap. While a rotation is pending or a new secret
+  is visible, creation and source navigation are hidden. Revoking the displayed credential clears its secret.
+  The rotation response supplies `provides_history` and `provides_live` for the shared
+  `PushTokenPanel`. Retrying the live feature check keeps the token visible and does not rotate it again.
+  **Manage source** follows `manage_url` only when it exactly matches this source's local path, with
+  `?source=<id>` on `/me/metering-points` for a personally held meter in the eligibility response,
+  or `/zev-settings/energy` for a ZEV-held source the manager or admin can access.
+  A source in another selectable community gets **Open in** followed by the community name, switching with
+  `setSelectedZevId` before navigation. The switch is temporary during impersonation.
+  Former access and a required password change outside impersonation hide the action.
 - **New price feed token** uses the shared `CreateScopedTokenForm` when `can_create.price_feed` is true. `priceFeedOptions` offers one choice per eligible ZEV. The panel shows the secret once, with current and 15-minute forecast URLs. Impersonation keeps the creation button disabled.
 - The **New API key** (shown when `can_create.api_key`; name, expiry, read-only) and
   **New analytics token** (shown when `can_create.analytics`) buttons open `FormModal` forms.
   On success the form closes and the credential appears in the one-time secret panel.
-  **Connect energy data** is a link to the energy data page (`/me/metering-points`) with a hint that an
-  energy token is created with a source.
+  **Connect energy data** offers one destination per selectable, non-former community with a free
+  history or live capability on a personal meter. Both legacy and per-capability assignments count.
+  With multiple communities the actions name the destination. Choosing another community selects it
+  before opening `/me/metering-points`. Impersonation and forced password changes hide these actions.
+  An eligibility failure offers Retry independently of the credential list, retaining cached eligibility on refresh.
 - During impersonation, both "New" buttons and energy-token **Rotate** remain visible but disabled
   with the `account.impersonationRestrictions` tooltip, matching connect/rotate on the energy-data
   page. Revocation stays enabled. Ordinary sessions still use the capability flags and row actions.
@@ -282,7 +294,7 @@ The [price feed tests](2026-12-price-feed.md#6-validation-and-recovery) also cov
 
 | Module | Count | Covers |
 |---|---|---|
-| `accounts/test_credentials.py` | 24 | `MyCredentialsTests` (12): the three kinds in one row shape, no secret or hash listed, newest first, revoked excluded and expired flagged, push token created/last-used, a revoked push token leaves the list, flags off hide analytics and energy rows, only the account's own credentials appear, a manager sees no participant's tokens, `can_create`, impersonation offers revocation only, anonymous 401 and an API key or analytics token cannot list; `AdminCredentialsTests` (5): non-admin 403, every kind of every owner with the owner, revoked included and filterable, `kind`/`user` filters, bad filters 400; `ZevHeldPushTokenTests` (7): a manager of the ZEV sees the token in their own list with `held_by = zev` and the metering-points link, gains no participant's tokens, participants/viewers/strangers do not see it, an admin without a grant sees it only in the admin list with `owner = null`, the `user` filter leaves it out, participant-held rows say `account`, the manager rotates and revokes it |
+| `accounts/test_credentials.py` | 24 | Personal and admin lists, timestamps, scope, actions, source links, rotation and revocation |
 | `analytics/test_tokens.py` | 31 | updated: `test_a_manager_neither_sees_nor_revokes_a_participants_token` replaces the manager-sees-ZEV-tokens test, `test_a_manager_sees_the_tokens_they_made_themself` added; admin still sees all; impersonation refuses and audits creation but allows attributed revocation |
 | `metering/test_supplementary_api.py` | +9 | `RevokePushTokenTests`: creation time on issue, holder revokes and keeps source and readings, the token stops working, rotate issues a new one afterwards, revoking twice 400, admin only besides the holder, audited without the secret, solar manager source 400, a disabled ZEV hides the source from its participant |
 | `metering/test_supplementary_ingest.py` | +1 | `push_token_last_used_at` set on first use and not rewritten within the window |
@@ -292,11 +304,11 @@ Frontend (`frontend/tests/`):
 
 | File | Count | Covers |
 |---|---|---|
-| `tokens-section.test.ts` | 22 | price feed creation, empty administrator scope, scoped request and one-time secret, list rows with type, access, scope and prefix; filter chips; expiring badge; empty state; a failed load says so with a retry instead of the empty state; rotate and manage link only on energy tokens; revoke through confirmation and the kind's endpoint; rotate shows the new token once; create API key and analytics token (scope options, participant scope, ready-made command); an administrator can pick any community and an ordinary account triggers no community lookup; impersonation shows disabled creation/rotation with explanatory tooltips, including stale creation capabilities, and preserves revocation; link to the energy data page; a ZEV-held push token is marked as operated by the community |
+| `tokens-section.test.ts` | 33 | Lists, filters, creation, revocation, source navigation, rotation, live feature checks and retry |
 | `credentials-helpers.test.ts` | 6 | price feed option binding, counts and filters; `analyticsScopeOptions` for grants, roles, participant records, ended rows, disabled communities, the administrator's extra communities, no memberships |
 | `secret-reveal.test.ts` | 3 | shows, copies and dismisses; copy failure; caller wording and test id |
 | `admin-credentials-page.test.ts` | 10 | complete scope ordering; every kind with owner and counts; a ZEV-held push token shows the community as owner; revoke only for non-revoked; revoke as admin through the kind after confirmation; type filter reaches the server; initial load and error hide filters and counts, with retry on error; an empty inventory without filters versus a filter matching nothing, with Clear filters |
-| `account-tabs.test.ts` (14) | – | `tokens` tab, the old `?tab=api-keys` still opens it; `route-guard-matrix.test.ts` gains `/admin/accounts/tokens` |
+| `account-tabs.test.ts` | 18 | `tokens` tab, the old `?tab=api-keys` still opens it; `route-guard-matrix.test.ts` gains `/admin/accounts/tokens` |
 
 Validation: backend `ruff check .`, `manage.py check`, `makemigrations --check`, `pytest -q`; frontend `npm run lint`,
 `lint:style`, hex sweep, `test:unit`, `build`; the tab in the running dev stack at desktop and ~400 px, console clean.

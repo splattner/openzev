@@ -911,8 +911,8 @@ API contracts unchanged.
   (smaller on phones). Sheet titles — the first `h2/h3` of a sheet, the
   `h2/h3` of a sheet-leading unclassed `div` title block or of a leading
   `.toolbar`, `.card-header > h2/h3`, and `.section-title` — are set in
-  `--text-heading`, without decoration (a title may still carry its own status
-  `.dot`, e.g. health probes). `.card-header` lays out a title and a control
+  `--text-heading`, without decoration. Health probes pair a dot with the
+  status text below the title. `.card-header` lays out a title and a control
   on one line. A `form` directly in a sheet stacks its fields. Empty states
   are dashed blank sheets with centred text.
 - Filter bar (`.filter-bar`, `.filter-bar-fields`, `.filter-bar-note`): the

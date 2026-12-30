@@ -393,6 +393,8 @@ class UpdateAndRemoveTests(SupplementaryApiTestCase):
         response = client_for(self.holder_user).post(f"{self.url}rotate-push-token/")
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["push_token"].startswith("ozs_"))
+        self.assertTrue(response.json()["provides_history"])
+        self.assertFalse(response.json()["provides_live"])
         self.source.refresh_from_db()
         self.assertNotEqual(self.source.push_token_prefix, old_prefix)
 

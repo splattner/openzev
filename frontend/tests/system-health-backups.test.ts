@@ -71,20 +71,19 @@ describe('the backups card on the system health tab', () => {
         const c = card(await render({ status: 'unknown' }))
         expect(c.textContent).toContain('pages.adminOverview.health.status.unknown')
         expect(c.textContent).toContain('pages.adminOverview.health.backups.notSetUp')
-        expect(c.querySelector('.dot-info')).toBeTruthy()
     })
 
     it('shows when the last backup finished, and links to where they are managed', async () => {
         const c = card(await render({ status: 'ok', last_successful_at: '2026-09-22T02:00:00Z', stale: false, encrypted: true }))
         expect(c.textContent).toContain('pages.adminOverview.health.backups.last')
         expect(c.querySelector('a')?.getAttribute('href')).toBe('/admin/system-settings?tab=backup')
-        expect(c.querySelector('.dot-success')).toBeTruthy()
+        expect(c.textContent).toContain('pages.adminOverview.health.status.ok')
         expect(c.textContent).not.toContain('pages.adminOverview.health.backups.stale')
     })
 
     it('goes loudly degraded when the schedule has fallen behind', async () => {
         const c = card(await render({ status: 'degraded', last_successful_at: '2026-09-18T02:00:00Z', stale: true, encrypted: true }))
-        expect(c.querySelector('.dot-warning')).toBeTruthy()
+        expect(c.querySelector('.warning-text')?.textContent).toBe('pages.adminOverview.health.status.degraded')
         expect(c.textContent).toContain('pages.adminOverview.health.backups.stale')
     })
 
@@ -121,7 +120,6 @@ describe('the energy data card on the system health tab', () => {
         const c = energyCard(await render({ status: 'unknown' }))
         expect(c.textContent).toContain('pages.adminOverview.health.status.unknown')
         expect(c.textContent).toContain('pages.adminOverview.health.supplementary.off')
-        expect(c.querySelector('.dot-info')).toBeTruthy()
     })
 
     it('counts the connected sources and points to the Functions tab', async () => {
@@ -132,7 +130,7 @@ describe('the energy data card on the system health tab', () => {
         expect(c.textContent).toContain('pages.adminOverview.health.supplementary.sources')
         expect(c.textContent).toContain('pages.adminOverview.health.supplementary.oldest')
         expect(c.textContent).not.toContain('pages.adminOverview.health.supplementary.noKey')
-        expect(c.querySelector('.dot-success')).toBeTruthy()
+        expect(c.textContent).toContain('pages.adminOverview.health.status.ok')
         expect(c.querySelector('a')?.getAttribute('href')).toBe('/admin/system-settings?tab=features')
     })
 
@@ -149,7 +147,7 @@ describe('the energy data card on the system health tab', () => {
         }))
         expect(c.textContent).toContain('pages.adminOverview.health.supplementary.noKey')
         expect(c.textContent).toContain('pages.adminOverview.health.supplementary.stale')
-        expect(c.querySelector('.dot-warning')).toBeTruthy()
+        expect(c.querySelector('.warning-text')?.textContent).toBe('pages.adminOverview.health.status.degraded')
     })
 })
 
@@ -161,6 +159,8 @@ it.each([
     const container = await render({ status: 'unknown' }, undefined, 0, mfa)
     const c = Array.from(container.querySelectorAll('.system-health-probe'))
         .find((probe) => probe.textContent?.includes('pages.adminOverview.health.mfa.title'))!
+    expect(c.querySelector('h3 .dot')).toBeNull()
+    expect(c.querySelector(`h3 + p > .dot-${mfa.status}`)?.getAttribute('aria-hidden')).toBe('true')
     expect(Array.from(c.querySelectorAll('p')).map((p) => p.textContent))
         .toEqual([`pages.adminOverview.health.status.${mfa.status}`, `pages.adminOverview.health.mfa.${message}`])
 })

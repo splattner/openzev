@@ -292,10 +292,10 @@ describe('ZEV settings routed form', () => {
         expect(billingInput(container)!.value).toBe('CH9300762011623852957')
         await submitForm(container)
         expect(updateSpy).toHaveBeenCalledTimes(1)
-        expect(updateSpy).toHaveBeenCalledWith('z1', expect.objectContaining({
+        expect(updateSpy).toHaveBeenCalledWith('z1', {
             name: 'Unsaved name',
             bank_iban: 'CH9300762011623852957',
-        }))
+        })
     })
 
     it('shows the save bar only while dirty and discards edits across tabs without a request', async () => {
@@ -748,10 +748,13 @@ describe('ZEV settings routed form', () => {
         })
 
         it('refreshes the list and reports success for the original community', async () => {
+            const saved = fixtureZev({ disabled_at: disabled_at ? null : '2026-01-02T00:00:00Z' })
+            vi.mocked(request).mockResolvedValueOnce(saved)
             const { root, client } = await submit()
             expect(request).toHaveBeenCalledWith('z1')
+            expect(client.getQueryData(['zev', 'list'])).toEqual([saved])
             expect(client.getQueryState(['zev', 'list'])?.isInvalidated).toBe(true)
-            state.zev = fixtureZev({ disabled_at: disabled_at ? null : '2026-01-02T00:00:00Z' })
+            state.zev = saved
             await rerender(root, route, client)
             expect(toastSpy).toHaveBeenCalledWith(`pages.zevSettings.lifecycle.${action}Success`, 'success')
         })

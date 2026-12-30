@@ -1074,6 +1074,13 @@ export interface SupplementarySource {
 /** A create response: a push token is shown once and cannot be recovered. */
 export type SupplementarySourceCreated = SupplementarySource & { push_token?: string }
 
+export interface RotatedPushToken {
+    push_token: string
+    push_token_prefix: string
+    provides_history: boolean
+    provides_live: boolean
+}
+
 export interface SupplementarySourceInput {
     metering_point?: string
     provider: SupplementaryProvider

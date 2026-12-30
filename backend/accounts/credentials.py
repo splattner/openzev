@@ -157,7 +157,10 @@ def _energy_rows(users=None):
             "revoked_at": None,
             "status": "active",
             "actions": ["rotate", "revoke"],
-            "manage_url": "/metering/points" if held_by_zev else "/me/metering-points",
+            "manage_url": (
+                f"/zev-settings/energy?source={source.pk}" if held_by_zev
+                else f"/me/metering-points?source={source.pk}"
+            ),
         }
 
 

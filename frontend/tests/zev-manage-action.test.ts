@@ -7,7 +7,8 @@ import { MantineProvider } from '@mantine/core'
 import { ToastProvider } from '../src/lib/toast'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ZevListPage } from '../src/pages/ZevListPage'
-import { updateZev } from '../src/lib/api/zev'
+import { setInputValue } from './helpers/render'
+import { disableZev, enableZev, fetchZevs, purgeZev, updateZev } from '../src/lib/api/zev'
 import type { Zev } from '../src/types/api'
 
 vi.mock('react-i18next', () => ({
@@ -49,7 +50,7 @@ const ZEV = {
 } as Zev
 
 vi.mock('../src/lib/api/zev', () => ({
-    fetchZevs: () => Promise.resolve([ZEV]),
+    fetchZevs: vi.fn(() => Promise.resolve([ZEV])),
     fetchParticipants: () => Promise.resolve([]),
     fetchGridOperators: () => Promise.resolve({ operators: [], source: '', cube: '', licence: '', period: '', fetched_on: '' }),
     createZevWithOwner: vi.fn(),
@@ -71,17 +72,6 @@ vi.mock('../src/lib/appSettings', () => ({
     useAppSettings: () => ({ settings: {} }),
     formatShortDate: (d: string) => d,
     toDayJsDateFormat: () => 'DD.MM.YYYY',
-}))
-
-vi.mock('../src/components/ConfirmDialog', () => ({
-    ConfirmDialog: () => null,
-    useConfirmDialog: () => ({
-        dialog: null,
-        confirm: vi.fn(),
-        handleConfirm: vi.fn(),
-        handleCancel: vi.fn(),
-        isLoading: false,
-    }),
 }))
 
 const cleanups: Array<() => void> = []
@@ -167,6 +157,56 @@ describe('ZevListPage Manage action', () => {
         await act(async () => { finish(ZEV) })
         await flush()
         expect(dialog.isConnected).toBe(false)
+    })
+
+    it('keeps the saved IBAN when a refresh fails and the next edit only renames the community', async () => {
+        const { container, flush } = await mount()
+        const edit = () => container.querySelector<HTMLButtonElement>('button[aria-label="common.editNamed"]')!.click()
+        const input = (name: string) => document.querySelector<HTMLInputElement>(`[role="dialog"] input[name="${name}"]`)!
+        const save = () => document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click()
+        const saved = { ...ZEV, bank_iban: 'CH9300762011623852957' }
+        vi.mocked(fetchZevs).mockRejectedValueOnce(new Error('refresh failed'))
+        vi.mocked(updateZev).mockResolvedValueOnce(saved).mockResolvedValueOnce({ ...saved, name: 'Renamed' })
+        await act(async () => edit())
+        act(() => setInputValue(input('bank_iban'), saved.bank_iban))
+        await act(async () => save())
+        await vi.waitFor(async () => {
+            await flush()
+            expect(container.textContent).toContain('common.refreshError')
+        })
+        await act(async () => edit())
+        expect(input('bank_iban').value).toBe(saved.bank_iban)
+        act(() => setInputValue(input('name'), 'Renamed'))
+        await act(async () => save())
+        expect(updateZev).toHaveBeenLastCalledWith('z1', { name: 'Renamed' })
+    })
+
+    it.each(['enable', 'disable', 'purge'] as const)('keeps the result of %s when the list refresh fails', async action => {
+        const disabled = { ...ZEV, disabled_at: '2026-01-02T00:00:00Z' }
+        vi.mocked(fetchZevs).mockResolvedValueOnce([action === 'disable' ? ZEV : disabled])
+            .mockRejectedValueOnce(new Error('refresh failed'))
+        vi.mocked(enableZev).mockResolvedValue(ZEV)
+        vi.mocked(disableZev).mockResolvedValue(disabled)
+        vi.mocked(purgeZev).mockResolvedValue({ detail: 'Removed', deleted_counts: {}, media_files_deleted: 0 })
+        const { container, flush } = await mount()
+        const getAction = (name: string) => Array.from(container.querySelectorAll('tbody button'))
+            .find(button => button.textContent === `pages.zevs.${name}`)
+        await act(async () => getAction(action)!.click())
+        const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!
+        if (action === 'purge') act(() => setInputValue(dialog.querySelector('input')!, ZEV.name))
+        await act(async () => dialog.querySelector<HTMLButtonElement>('.button-primary, .button-danger')!.click())
+        await vi.waitFor(async () => {
+            await flush()
+            expect(container.textContent).toContain('common.refreshError')
+        })
+        if (action === 'purge') {
+            expect(purgeZev).toHaveBeenCalledWith(ZEV.id, ZEV.name)
+            expect(container.querySelector('tbody tr')).toBeNull()
+        } else {
+            expect(getAction(action)).toBeUndefined()
+            expect(getAction(action === 'enable' ? 'disable' : 'enable')).toBeDefined()
+            expect(!!getAction('purge')).toBe(action === 'disable')
+        }
     })
 
     it('invalidates billing readiness for the edited community', async () => {

@@ -222,8 +222,7 @@ describe('ZevPeopleSection', () => {
         vi.mocked(fetchZevAccess).mockResolvedValue([])
         const container = await render()
         const hans = rowOf(container, 'Hans')
-        expect(button(hans, 'common.edit') ?? hans.querySelector('button[aria-label="common.edit"]')).toBeTruthy()
-        expect(hans.querySelector('button[aria-label="common.edit"]')!.textContent).toBe('')
+        expect(hans.querySelector('button[aria-label="common.editNamed:Hans"]')?.textContent).toBe('')
         const remove = hans.querySelector('button[aria-label="common.deleteNamed:Hans"]')!
         expect(remove.textContent).toBe('')
         expect(remove.classList.contains('button-destructive')).toBe(true)

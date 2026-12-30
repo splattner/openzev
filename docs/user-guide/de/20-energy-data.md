@@ -121,10 +121,11 @@ Sie beim Verbinden **Eigenes System / Datei**. Sie erhalten ein **Push-Token**, 
 angezeigt wird: Kopieren Sie es, bevor Sie **Fertig** wählen. Senden Sie die Daten an die darunter
 angezeigten Adressen. **Fertig** schliesst das Fenster und öffnet die neue Quelle. openZEV speichert
 nur einen Hash. Verlieren Sie das Token, stellen Sie ein neues aus (**Neues Push-Token**); das alte
-funktioniert dann sofort nicht mehr. Das Token erscheint auch unter **Konto → Token & Schlüssel**
-mit Ausstellungsdatum und letzter Verwendung; dort können Sie ein neues ausstellen oder es
-widerrufen. Ein Widerruf entfernt nur das Token: Quelle und Messwerte bleiben, und das Gerät wird
-abgewiesen, bis Sie ein neues Token ausstellen.
+funktioniert dann sofort nicht mehr.
+
+Unter **Konto → Token & Schlüssel** können Sie ein neues Token ausstellen oder das
+bestehende widerrufen. Bei einem Widerruf bleiben die Quelle und ihre Messwerte erhalten.
+Das Gerät benötigt ein neues Token, um wieder Daten zu senden.
 
 Senden Sie Messwerte mit einem HTTP-`POST`:
 

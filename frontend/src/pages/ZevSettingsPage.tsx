@@ -22,6 +22,8 @@ import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 import { ZevPeopleSection } from '../features/zev/ZevPeopleSection'
 import {
     ZEV_FIELD_TABS,
+    cacheSavedZev,
+    changedZevFields,
     dirtyZevTabs,
     focusZevField,
     getDefaultZevForm,
@@ -209,7 +211,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
     }, [isDirty])
 
     const updateMutation = useMutation({
-        mutationFn: ({ id, payload }: { id: string; payload: ZevInput; epoch: number }) => updateZev(id, payload),
+        mutationFn: ({ id, payload }: { id: string; payload: Partial<ZevInput>; epoch: number }) => updateZev(id, payload),
         onSuccess: (saved: Zev, variables) => {
             const accepted = acceptedSaveRef.current.get(variables.id)
             const isOlder = Boolean(accepted && saved.updated_at
@@ -219,9 +221,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                 if (saved.updated_at) {
                     acceptedSaveRef.current.set(variables.id, { updatedAt: saved.updated_at, form: mapped })
                 }
-                queryClient.setQueryData<Zev[]>(queryKeys.zev.list(), (previous) =>
-                    previous?.map((zev) => (zev.id === variables.id ? saved : zev)) ?? previous,
-                )
+                cacheSavedZev(queryClient, saved)
             }
             void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
             void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readiness(variables.id) })
@@ -302,10 +302,11 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                 if (!submitted.isCurrentSession()) throw new Error(t('common.error'))
                 return change(submitted.scope.selectedZevId)
             },
-            onSuccess: (_saved: Zev, submitted: typeof lifecycle) => {
+            onSuccess: (saved: Zev, submitted: typeof lifecycle) => {
                 if (!submitted.isCurrentSession()) return
-                // Refreshing the list revokes a manager's write scope after disabling.
                 if (isCurrent(submitted.scope)) pushToast(success, 'success')
+                // Disabling must revoke the manager's write scope even if the refresh fails.
+                cacheSavedZev(queryClient, saved)
                 void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
             },
             onError: (error: unknown, submitted: typeof lifecycle) => {
@@ -341,7 +342,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
             }
             return
         }
-        updateMutation.mutate({ id: selectedZevId, payload: form, epoch: draft.epoch })
+        updateMutation.mutate({ id: selectedZevId, payload: changedZevFields(form, baseline), epoch: draft.epoch })
     }
 
     function submit(event: FormEvent<HTMLFormElement>) {
