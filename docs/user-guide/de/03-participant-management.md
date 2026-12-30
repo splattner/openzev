@@ -167,6 +167,10 @@ Neue Teilnehmer erhalten ein Konto. Für **reine Teilnehmer-Konten** verwalten S
 - **Einladungslink widerrufen** verlangt eine Bestätigung und macht den Link sofort ungültig. Das
   Konto bleibt unverändert.
 
+Geben Sie die vollständige Einladung nur an den Teilnehmer weiter. Kopieren Sie auch den Teil
+nach dem `#`. openZEV entfernt ihn beim Öffnen aus der Adresszeile. Verwenden Sie für die nächste
+Anmeldung die ursprüngliche Einladung.
+
 Das Symbol **Einladung** zeigt *Nicht eingeladen*, *Eingeladen* (mit Ablaufdatum), *Einladungslink
 benutzt*, *Abgelaufen* oder *Widerrufen*. Die Einladungsseite zeigt den
 [Datenschutzhinweis](14-admin-console.md#datenschutz) der Betreiber. Nach direkter Anmeldung wählen

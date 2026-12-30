@@ -1,10 +1,11 @@
+import { linkPage } from './helpers/link'
 import MockAdapter from 'axios-mock-adapter'
 import { act, createElement } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import i18n, { i18nReady } from '../src/i18n'
 import { api } from '../src/lib/api/client'
-import { AuthProvider } from '../src/lib/auth'
+import { AuthProvider, useAuth } from '../src/lib/auth'
 import { ToastProvider } from '../src/lib/toast'
 import { ConfirmEmailChangePage } from '../src/pages/ConfirmEmailChangePage'
 import { OAuthCallbackPage } from '../src/pages/OAuthCallbackPage'
@@ -143,8 +144,8 @@ it.each([
 })
 
 const links = [
-    ['/signin/:token', '/signin/example', '/public/magic-link/consume/', MagicSignInPage],
-    ['/join/:prefix', '/join/example?s=secret', '/public/onboarding/consume/', ParticipantOnboardingPage],
+    ['/signin/:token?', '/signin/example', '/public/magic-link/consume/', MagicSignInPage],
+    ['/join/:prefix', '/join/example#s=secret', '/public/onboarding/consume/', ParticipantOnboardingPage],
 ] as const
 
 const throttle = { code: 'throttled', detail: 'Throttled.', params: { wait_seconds: 45 } }
@@ -153,7 +154,10 @@ async function mountPublicPage(path: string, entry: string, Page: typeof MagicSi
     if (Page === ParticipantOnboardingPage) vi.stubGlobal('fetch', async () => Response.json({ de: 'Datenschutz' }))
     const { container, router } = await renderWithDataRouter(
         createElement(AuthProvider, null, createElement(Routes, null,
-            createElement(Route, { path, element: createElement(Page) }),
+            createElement(Route, {
+                path,
+                element: Page === OAuthCallbackPage ? createElement(Page) : linkPage(Page, Page === ParticipantOnboardingPage ? 's' : 'token'),
+            }),
             createElement(Route, { path: '*', element: null }))),
         cleanups,
         ['/before', entry],
@@ -222,4 +226,54 @@ it.each(links)('leads a passkey owner from the code form on %s to sign-in', asyn
     // The emailed link must not stay in the history: `/join` links can be reused.
     await act(async () => router.navigate(-1))
     expect(router.state.location.pathname).toBe('/before')
+})
+
+it('reconciles late link MFA before a new password login without redirecting the abandoned form', async () => {
+    const mock = mockSignedOutSession()
+    const mfa = Promise.withResolvers<[number, object]>()
+    mock.onPost('/public/magic-link/consume/').reply(200, { mfa_required: true, mfa_token: 'first', methods: ['totp'] })
+    mock.onPost('/auth/token/mfa/').reply(() => mfa.promise)
+    let account = 'participant'
+    mock.onPost('/auth/token/').reply(() => {
+        account = 'manager'
+        return [200, {}]
+    })
+
+    function OtherLogin() {
+        const { user, login } = useAuth()
+        return createElement('button', { onClick: () => void login('other@example.test', 'password') }, user?.username)
+    }
+    const { container, router, client } = await renderWithDataRouter(
+        createElement(AuthProvider, null, createElement(Routes, null,
+            createElement(Route, { path: '/signin/', element: linkPage(MagicSignInPage, 'token') }),
+            createElement(Route, { path: '/login', element: createElement(OtherLogin) }))),
+        cleanups, ['/signin/#token=first'],
+    )
+    await waitForCondition(() => !!container.querySelector('form input'), 'MFA challenge')
+    const identities: string[] = []
+    mock.onGet('/auth/me/').reply(() => {
+        identities.push(account)
+        return [200, { username: account }]
+    })
+    act(() => setInputValue(container.querySelector('form input')!, '123456'))
+    await submit(container)
+    expect(mock.history.post.at(-1)?.url).toBe('/auth/token/mfa/')
+    await act(async () => container.querySelector<HTMLAnchorElement>('a[href="/login"]')!.click())
+    client.setQueryData(['invoices'], ['old'])
+    await act(async () => container.querySelector('button')!.click())
+    expect(mock.history.post.some(request => request.url === '/auth/token/')).toBe(false)
+    await act(async () => mfa.resolve([200, {}]))
+    await waitForCondition(() => container.querySelector('button')?.textContent === 'manager', 'new account')
+    expect(router.state.location.pathname).toBe('/login')
+    expect(client.getQueryData(['invoices'])).toBeUndefined()
+    expect(identities).toEqual(['participant', 'manager'])
+})
+
+it('directs a spent magic link to a fresh request', async () => {
+    const mock = mockSignedOutSession()
+    mock.onPost('/public/magic-link/consume/').reply(400, {})
+    const { container } = await mountPublicPage('/signin/:token?', '/signin/#token=spent', MagicSignInPage)
+    await waitForCondition(() => !!container.querySelector('h1'), 'rejected magic link')
+    expect(container.textContent).toContain(i18n.t('pages.magicSignIn.errorBody'))
+    expect(container.textContent).not.toContain(i18n.t('pages.magicSignIn.missingLink'))
 })

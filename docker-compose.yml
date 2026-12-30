@@ -1,28 +1,60 @@
 # Requires backend/.env (copied from backend/.env.production.example) — see docs/user-guide/01-getting-started.md ("Building from source").
 # For local development use docker-compose.dev.yml instead.
-# Every service restarts after a crash, a Docker restart or a host reboot, until
-# you stop it with `docker compose stop`. Backend and beat rely on this at startup:
-# they exit while the database is not ready or not yet migrated. A configuration
-# error repeats in `docker compose logs backend` until it is fixed.
+# Follow the database upgrade guide before reusing existing volumes.
+x-python: &python
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+
+x-settings: &settings
+  DATABASE_URL: postgres://openzev_runtime@db:5432/openzev
+  OPENZEV_COMPOSE_DB: "true"
+  CELERY_BROKER_URL: redis://valkey:6379/0
+  CACHE_URL: redis://valkey:6379/1
+
+x-runtime: &runtime
+  <<: *python
+  restart: unless-stopped
+  env_file:
+    - backend/.env
+  environment: *settings
+  secrets: [openzev_runtime]
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    valkey:
+      condition: service_started
+
 services:
-  backend:
-    restart: unless-stopped
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
+  bootstrap:
+    <<: *python
+    command: python compose_postgres.py bootstrap
+    secrets: [openzev, openzev_migrate, openzev_runtime]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  migrate:
+    <<: *python
+    command: python compose_postgres.py migrate
     env_file:
       - backend/.env
     environment:
-      DATABASE_URL: postgres://openzev:openzev@db:5432/openzev
-      CELERY_BROKER_URL: redis://valkey:6379/0
-      CACHE_URL: redis://valkey:6379/1
+      <<: *settings
+      DATABASE_URL: postgres://openzev_migrate@db:5432/openzev
+    secrets: [openzev_migrate]
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+
+  backend:
+    <<: *runtime
+    environment:
+      <<: *settings
       # Set TRUSTED_PROXY_CIDRS in the env file for nginx and the TLS edge.
       NUM_PROXIES: 2
     volumes:
       - backend_media:/app/media
-    depends_on:
-      - db
-      - valkey
     # Ask Django for a public endpoint that reads the database.
     # This only informs `docker compose ps`. Docker ignores it otherwise.
     healthcheck:
@@ -39,44 +71,19 @@ services:
       interval: 1m
       timeout: 10s
       retries: 2
-      # Migrations run before the first answer.
-      start_period: 5m
+      start_period: 1m
 
   worker:
-    restart: unless-stopped
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
+    <<: *runtime
     command: celery -A config --quiet worker
-    env_file:
-      - backend/.env
-    environment:
-      DATABASE_URL: postgres://openzev:openzev@db:5432/openzev
-      CELERY_BROKER_URL: redis://valkey:6379/0
-      CACHE_URL: redis://valkey:6379/1
     volumes:
       - backend_media:/app/media
-    depends_on:
-      - backend
-      - valkey
     # Let a running invoice batch or backup finish. An idle worker stops at once.
     stop_grace_period: 5m
 
   beat:
-    restart: unless-stopped
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
+    <<: *runtime
     command: celery -A config --quiet beat
-    env_file:
-      - backend/.env
-    environment:
-      DATABASE_URL: postgres://openzev:openzev@db:5432/openzev
-      CELERY_BROKER_URL: redis://valkey:6379/0
-      CACHE_URL: redis://valkey:6379/1
-    depends_on:
-      - backend
-      - valkey
 
   frontend:
     restart: unless-stopped
@@ -95,11 +102,17 @@ services:
   db:
     restart: unless-stopped
     image: postgres:19-alpine
+    secrets: [openzev]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "openzev", "-d", "openzev"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
     environment:
       POSTGRES_DB: openzev
       POSTGRES_USER: openzev
-      # Fixed password is deliberate — this port is never published.
-      POSTGRES_PASSWORD: openzev
+      POSTGRES_PASSWORD_FILE: /run/secrets/openzev
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
       # Pinned rather than inherited: the image default is
       # /var/lib/postgresql/$PG_MAJOR/docker, so the major version is baked into
       # the path and the next major bump would point at an empty directory,
@@ -119,3 +132,11 @@ services:
 volumes:
   postgres_data:
   backend_media:
+
+secrets:
+  openzev:
+    file: ${OPENZEV_DB_SECRETS_DIR:-.db-secrets}/openzev
+  openzev_migrate:
+    file: ${OPENZEV_DB_SECRETS_DIR:-.db-secrets}/openzev_migrate
+  openzev_runtime:
+    file: ${OPENZEV_DB_SECRETS_DIR:-.db-secrets}/openzev_runtime

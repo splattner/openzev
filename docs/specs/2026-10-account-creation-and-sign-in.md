@@ -69,10 +69,10 @@ Other ways access is *attached* to an existing account:
 | Second factor | `POST /auth/token/mfa/` (`TokenMfaView`) | TOTP or recovery code against a 5-minute signed challenge (`mfa.MFA_CHALLENGE_TTL`). An unreadable TOTP secret answers [`503 totp_unavailable`](2026-12-api-error-codes.md). |
 | Passkey | `POST /auth/passkeys/authenticate/begin/` and `…/complete/` | Passwordless, `userVerification: required`; never asks for a further factor. Sign-count regression is refused and audited. |
 | OAuth / OIDC | `POST /auth/oauth/login/<slug>/` → provider → `GET /auth/oauth/callback/<slug>/` → `POST /auth/oauth/token-exchange/` | Providers are configured by an admin (`/auth/oauth/providers/config/`). State lives 10 minutes, the exchange code 60 seconds. Linking an identity to a signed-in account: `POST /auth/oauth/link/<slug>/`; unlinking: `DELETE /auth/me/social-accounts/<id>/`. |
-| Magic link | `POST /public/magic-link/request/` and `…/consume/` (`accounts/magic_links.py`) | Reached from an invoice link. The requester never types an address; the mail goes to the address on file. Single use, 15 minutes, a new request supersedes the old one. |
-| Onboarding link | `POST /public/onboarding/consume/` (`zev/onboarding.py`) | Sent or copied by a manager. **Reusable, not consumed**, 30 days, revocable. Frontend route `/join/:prefix?s=…`. |
+| Magic link | `POST /public/magic-link/request/` and `…/consume/` (`accounts/magic_links.py`) | Reached from an invoice link via `/signin/#token=…`. The requester never types an address; the mail goes to the address on file. Single use, 15 minutes, a new request supersedes the old one. |
+| Onboarding link | `POST /public/onboarding/consume/` (`zev/onboarding.py`) | Sent or copied by a manager. **Reusable, not consumed**, 30 days, revocable. Frontend route `/join/:prefix#s=…`. |
 | Password reset link | `POST /auth/password-reset/` and `…/confirm/` | Sets a password only; starts no session (section 5.9). |
-| Email verification | `POST /auth/verify-email/` | Signup (24 h) and invitation (7 days) tokens; consuming one activates the account and signs it in. |
+| Email verification | `POST /auth/verify-email/` | Signup (24 h) and invitation (7 days) tokens; consuming one activates the account. Complete any MFA challenge before password setup. |
 | API key | `Authorization: Api-Key ozv_…` | Created at `POST /auth/me/api-keys/`. Default expiry `API_KEY_DEFAULT_EXPIRY_DAYS` (365). Optional `read_only`. |
 | MCP | `Authorization: Api-Key ozv_…` or `Bearer ozv_…` on `/api/v1/mcp/` | Same keys, `McpApiKeyAuthentication`. Gated by the `mcp_server_enabled` feature flag. |
 | Impersonation | `POST /auth/users/<id>/impersonate/` (admin) | Not a credential: an admin session acting as an active non-admin account. |

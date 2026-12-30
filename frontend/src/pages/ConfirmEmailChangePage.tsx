@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { focusOnMount } from '../lib/useRouteFocus'
+import { useLinkCredential } from '../components/LinkEntry'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { confirmEmailChange } from '../lib/api/auth'
 import { requestFailureMessage } from '../lib/api/errors'
@@ -17,7 +18,7 @@ type Step = 'confirming' | 'done' | 'error'
  */
 export function ConfirmEmailChangePage() {
     const { t } = useTranslation()
-    const [searchParams] = useSearchParams()
+    const token = useLinkCredential()
     const [step, setStep] = useState<Step>('confirming')
     const [failure, setFailure] = useState<string>()
     // The link is single-use: React's dev double-effect must not spend it twice.
@@ -26,7 +27,6 @@ export function ConfirmEmailChangePage() {
     useEffect(() => {
         if (started.current) return
         started.current = true
-        const token = searchParams.get('token') ?? ''
         if (!token) {
             setStep('error')
             return
@@ -37,7 +37,7 @@ export function ConfirmEmailChangePage() {
                 setFailure(requestFailureMessage(err, t))
                 setStep('error')
             })
-    }, [searchParams, t])
+    }, [token, t])
 
     const errorTitle = failure ? 'account.emailChange.button' : 'auth.emailChange.errorTitle'
     useDocumentTitle(t({

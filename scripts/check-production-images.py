@@ -17,6 +17,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import yaml
 
+from compose_postgres_smoke import prepare_database
+
 ROOT = Path(__file__).resolve().parents[1]
 CANARY = "OPENZEV_LOG_SECRET_6b22f11d"
 IMPORT_PATHS = ("/api/v1/metering/import/csv/", "/api/v1/zev/zevs/import-archive/")
@@ -387,18 +389,6 @@ def main():
         docker("run", "-d", "--name", cache, "--network", network,
                "--network-alias", "valkey", "valkey/valkey:9-alpine")
         cleanup.callback(docker, "rm", "-f", cache)
-        database = f"{prefix}-postgres"
-        docker("run", "-d", "--name", database, "--network", network, "--network-alias", "db",
-               "-e", "POSTGRES_USER=openzev", "-e", "POSTGRES_PASSWORD=openzev", postgres_image)
-        cleanup.callback(docker, "rm", "-f", "-v", database)
-        deadline = time.monotonic() + 60
-        while subprocess.run(
-            ["docker", "exec", database, "pg_isready", "-h", "127.0.0.1", "-U", "openzev"],
-            stdout=subprocess.DEVNULL, timeout=5,
-        ).returncode:
-            assert time.monotonic() < deadline, f"{database} did not start:\n{logs(database)}"
-            time.sleep(0.5)
-
         containers = []
         access_ids = {}
         celery_options = {}
@@ -434,7 +424,6 @@ def main():
                     origin = "https://openzev.example.com"
                     environment.update({
                         "DEBUG": "False",
-                        "DATABASE_URL": "postgres://openzev:openzev@db:5432/openzev",
                         "SECRET_KEY": secrets.token_hex(32),
                         "JWT_SIGNING_KEY": secrets.token_urlsafe(50),
                         "ALLOWED_HOSTS": "localhost,openzev.example.com",
@@ -446,7 +435,9 @@ def main():
                         "EMAIL_HOST": "smtp.example.com",
                         "DEFAULT_FROM_EMAIL": "noreply@example.com",
                     })
-                env_args = [arg for key, value in environment.items() for arg in ("-e", f"{key}={value}")]
+                    env_args = prepare_database(cleanup, docker, network, environment, postgres_image)
+                else:
+                    env_args = [arg for key, value in environment.items() for arg in ("-e", f"{key}={value}")]
                 options += env_args
                 celery_options[component] = ["--network", network, "-v", f"{volume}:/app/media", *env_args]
                 if component == "backend":
@@ -477,6 +468,7 @@ def main():
                 )
                 check_browser_headers(headers)
                 token_paths = [
+                    "/signin/", "/i/invoice", "/join/participant",
                     f"/signin/{CANARY}", f"/SIGNIN/{CANARY}", f"/SiGnIn/{CANARY}",
                     f"/i/invoice?s={CANARY}", f"/I/invoice?s={CANARY}", f"/JoIn/participant?token={CANARY}",
                     f"/VeRiFy-EmAiL?token={CANARY}", f"/reset-password?token={CANARY}",
@@ -503,6 +495,15 @@ def main():
                     check_impersonation(name, containers[0], "__Host-")
                 elif component == "fullstack":
                     check_impersonation(name, name, "")
+                # All images share Valkey and allow one invoice request per IP per hour.
+                # Keep these independent probes separate from the throttle check below.
+                for offset, resource in enumerate(("", "pdf/", "charts/"), start=1):
+                    check_private_response(name, f"/api/v1/public/invoices/prefix/{resource}", 404,
+                                           forwarded_for=f"198.51.100.{10 * len(containers) + offset}",
+                                           extra_headers={"Authorization": f"Bearer {CANARY}"})
+                check_private_response(name, "/api/v1/public/magic-link/request/", 202,
+                                       forwarded_for=f"198.51.100.{10 * len(containers)}",
+                                       body=json.dumps({"prefix": "prefix", "s": CANARY}).encode())
                 key = str(uuid.uuid4())
                 access_ids[key] = containers[0] if component == "compose" else name
                 check_private_response(name, f"/api/missing/{CANARY}/?secret={CANARY}", 404,
@@ -519,6 +520,7 @@ def main():
             if component in ("backend", "fullstack"):
                 docker("exec", name, "test", "-S", "/tmp/gunicorn.ctl")
                 docker("exec", name, "python", "manage.py", "migrate", "--check")
+                assert request(name, "/api/v1/auth/oauth/providers/")[0] == 200
                 docker("exec", name, "python", "-c",
                        "import django; django.setup(); from invoices.pdf_render import render_pdf; "
                        "from django.core.files.storage import default_storage; "
@@ -595,6 +597,10 @@ def main():
         wait_for(proxy, "/", 200)
         for name in (proxy, compose):
             wait_for(name, f"/api/v1/public/invoices/prefix/?s={CANARY}", 502)
+            check_browser_headers(check_private_response(
+                name, "/api/v1/public/invoices/prefix/pdf/", 502,
+                extra_headers={"Authorization": f"Bearer {CANARY}"},
+            ))
             check_browser_headers(check_private_response(name, f"/api/v1/auth/token/?s={CANARY}", 502, referer=True))
         for path in IMPORT_PATHS:
             check_browser_headers(check_private_response(proxy, path, 502))

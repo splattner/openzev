@@ -19,3 +19,4 @@ backend/db.sqlite3
 backend/media
 **/.env
 **/.env.*
+**/.db-secrets*

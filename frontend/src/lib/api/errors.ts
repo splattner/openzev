@@ -129,14 +129,16 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       return t('apiErrors.emailInProgress')
     case 'email_attempt_outdated':
       return t('apiErrors.emailAttemptOutdated')
-    case 'throttled': {
-      const seconds = data.params?.wait_seconds
-      if (typeof seconds !== 'number' || !Number.isSafeInteger(seconds) || seconds <= 0) return t('apiErrors.throttled')
-      return seconds < 60
-        ? t('apiErrors.throttledWithWait', { seconds })
-        : t('apiErrors.throttledMinutes', { minutes: Math.ceil(seconds / 60) })
-    }
+    case 'throttled':
+      return throttleMessage(data.params?.wait_seconds, t)
   }
+}
+
+export function throttleMessage(seconds: unknown, t: Translate): string {
+  if (typeof seconds !== 'number' || !Number.isSafeInteger(seconds) || seconds <= 0) return t('apiErrors.throttled')
+  return seconds < 60
+    ? t('apiErrors.throttledWithWait', { seconds })
+    : t('apiErrors.throttledMinutes', { minutes: Math.ceil(seconds / 60) })
 }
 
 /** Translate coded and transient failures. Callers supply their own validation messages. */

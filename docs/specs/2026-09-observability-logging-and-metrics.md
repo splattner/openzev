@@ -247,13 +247,16 @@ use a two-second lock wait. The shared broker probe limits connection, socket
 and ping waits to one second each with retries disabled.
 
 The backend and fullstack images expose only web ports. `docker/start-web.sh`
-migrates before starting web processes. With metrics enabled, it also starts
+checks migrations in production Compose and applies them before starting
+web processes elsewhere. With metrics enabled, it also starts
 the exporter. An exporter bind failure or exit leaves the site up. The
 [required web processes](2026-09-production-hardening.md#process-lifetime) control
 container lifetime in both modes.
-The wrapper forwards shutdown and reaps children. Both the default `web`
-command and direct invocations of the original web scripts run migrations.
-The bundled Celery worker and Beat commands skip migrations. Other command
+The wrapper forwards shutdown and reaps children. In production Compose,
+web, worker and Beat use the [runtime database role](2026-09-production-hardening.md#compose-database-roles)
+and run `migrate --check`. Otherwise both the default `web` command and
+direct invocations of the original web scripts run migrations and the
+bundled Celery worker and Beat commands skip them. Other command
 overrides pass through. The standalone listener closes on SIGTERM or interrupt.
 
 Helm `metrics.enabled` defaults to false. Use one `Recreate` Deployment with

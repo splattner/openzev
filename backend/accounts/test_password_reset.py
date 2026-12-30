@@ -31,7 +31,7 @@ NEW_PASSWORD = "a-Much-better-passw0rd"
 
 
 def _token_from_mail(message) -> str:
-    return re.search(r"token=(\S+)", message.body).group(1)
+    return re.search(r"/reset-password#token=(\S+)", message.body).group(1)
 
 
 class PasswordResetBase(TestCase):

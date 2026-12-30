@@ -9,6 +9,7 @@ backend/.env
 frontend/node_modules/
 frontend/dist/
 .env
+.db-secrets*
 .DS_Store
 .vscode/
 .pytest_cache/

@@ -606,7 +606,8 @@ ritardare il recupero o l’eliminazione dei prezzi.
    Non esiste una procedura di correzione sicura valida per tutti i casi.
 4. Per i dati verificati e non ancora fatturati chieda all’amministratore di applicare la correzione
    concordata mentre i processi di scrittura sono ancora sospesi. Documenti le righe originali e
-   la correzione. Ripeta `python manage.py migrate`. Prima di aggiungere i vincoli, il sistema
+   la correzione. Ripeta `python manage.py migrate` (in produzione con Compose,
+   `docker compose up -d migrate`). Prima di aggiungere i vincoli, il sistema
    esegue di nuovo i controlli preliminari. Riavvii i processi solo a migrazione riuscita.
 
 Anche la migrazione 0015 può rifiutare una fonte se questa richiede un URL esatto ma risulta

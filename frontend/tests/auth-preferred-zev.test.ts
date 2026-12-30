@@ -289,6 +289,24 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         })
     }
 
+    it.each(['success', 'failure'])('keeps a completed link sign-in after a late boot %s', async outcome => {
+        const boot = Promise.withResolvers<User>()
+        apiAuth.fetchMe.mockReturnValueOnce(boot.promise)
+        const latest = renderProvider()
+        queryClient.setQueryData(['invoices'], [{ id: 'previous' }])
+        await act(async () => latest.current!.completeLinkSignIn())
+        expect(latest.current?.user?.id).toBe(1)
+        expect(latest.current?.isLoading).toBe(false)
+        expect(queryClient.getQueryData(['invoices'])).toBeUndefined()
+
+        await act(async () => {
+            if (outcome === 'success') boot.resolve(adminUser)
+            else boot.reject(new Error('Signed out'))
+        })
+        expect(latest.current?.user?.id).toBe(1)
+        expect(latest.current?.isCurrentSession()).toBe(true)
+    })
+
     it('drops cached data on logout', async () => {
         const latest = renderProvider()
         await flush()

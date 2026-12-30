@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { focusOnMount } from '../lib/useRouteFocus'
+import { useLinkCredential } from '../components/LinkEntry'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { confirmPasswordReset } from '../lib/api/auth'
 import { formatApiError } from '../lib/api/errors'
@@ -10,8 +11,7 @@ import { Notice } from '../components/Notice'
 /** The link works across devices. Resetting the password ends all sessions and requires a fresh sign-in. */
 export function ResetPasswordPage() {
     const { t } = useTranslation()
-    const [searchParams] = useSearchParams()
-    const token = searchParams.get('token') ?? ''
+    const token = useLinkCredential()
     const [password, setPassword] = useState('')
     const [confirmPassword, setConfirmPassword] = useState('')
     const [loading, setLoading] = useState(false)

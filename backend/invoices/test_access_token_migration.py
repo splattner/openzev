@@ -212,7 +212,10 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
 
         def statuses():
             return [
-                client.get(f"/api/v1/public/invoices/{token.prefix}/", {"s": token.secret}).status_code
+                client.get(
+                    f"/api/v1/public/invoices/{token.prefix}/",
+                    HTTP_AUTHORIZATION=f"Bearer {token.secret}",
+                ).status_code
                 for token in (older, current, other)
             ]
 

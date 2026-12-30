@@ -607,6 +607,8 @@ class ParticipantDataTests(TestCase):
     def test_a_pasted_token_of_any_kind_is_recognised(self):
         for namespace in (KEY_NAMESPACE, TOKEN_NAMESPACE, PUSH_TOKEN_NAMESPACE, PRICE_FEED_NAMESPACE):
             self.assertRegex(f"see {namespace}_prefix_example", _CREDENTIAL)
+        for fragment in ("prefix#s=example", "#s=example", "#token=example"):
+            self.assertRegex(fragment, _CREDENTIAL)
 
     def test_bank_payments_are_included_and_other_payers_are_not_named(self):
         self.member.party.title = "dr"

@@ -131,19 +131,40 @@ worth retrieving. The list may omit older keys.
    database backup and copy the matching media. Verify both before proceeding.
 2. Generate an independent key as shown in [Getting started](01-getting-started.md).
    Set the same `CREDENTIAL_ENCRYPTION_KEYS` for migration, backend and worker.
-3. Stop old processes before migrating. For the published Compose stack,
-   download the new Compose file, update `.env` and run the commands below.
-   Stop on error. Correct missing keys and rerun before reopening access.
+3. Stop the old processes. For the published Compose stack, run
+   `docker compose stop app worker beat` with the old configuration.
+
+On the first upgrade to separate PostgreSQL roles, follow the steps to
+[adopt the existing database](12-troubleshooting.md#upgrade-an-existing-compose-database)
+or [move to new volumes](12-troubleshooting.md#move-a-compose-database-and-its-media-to-fresh-volumes)
+through `adopt`. **Pause before starting the app.**
+
+##### Migrate and check credentials in Compose
+
+If you ran `adopt`, stay in the same shell and target directory. Run
+`export COMPOSE_PROJECT_NAME="$old"` for an in-place upgrade or
+`export COMPOSE_PROJECT_NAME="$new"` after a move.
+
+Use the new release’s Compose file and set `CREDENTIAL_ENCRYPTION_KEYS` in
+its `.env`. The `migrate` job runs as the table owner. The next two commands
+check that both the app and worker can read the stored credentials.
+Stop on any error and correct the problem before retrying.
 
 ```bash
-docker compose pull
-docker compose stop app worker beat
-docker compose up -d --wait --wait-timeout 120 db valkey
-docker compose run --rm --no-deps app python manage.py migrate
-docker compose run --rm --no-deps app python manage.py rotate_credential_key --check-only
+docker compose pull &&
+docker compose up -d --wait --wait-timeout 120 db valkey &&
+docker compose run --rm migrate &&
+docker compose run --rm --no-deps app python manage.py rotate_credential_key --check-only &&
 docker compose run --rm --no-deps worker python manage.py rotate_credential_key --check-only
+```
+
+Start the services only after **both checks pass**.
+
+```bash
 docker compose up -d app worker beat
 ```
+
+##### Helm
 
 For Helm, scale backend, worker and scheduler to zero. Run migration and
 the two checks as one-off jobs with the new image and each workload’s
@@ -202,6 +223,11 @@ deprecated `VACUUM FULL`. A rewrite requires exclusive locks and extra disk
 space and cannot guarantee erasure.
 
 ### Upgrading and rolling back
+
+Before rolling back, check [public link compatibility](01-getting-started.md#6-back-up-and-update).
+Regenerating an invoice cannot change an already delivered PDF. If the older
+version cannot read the new QR, give the participant a separate replacement
+and send fresh email links as needed.
 
 New encrypted backups, including safety backups, use **OZBK2**. Each backup
 gets its own encryption key derived from your existing backup key. The filename
@@ -412,6 +438,12 @@ you keep the old signing key.
    python manage.py migrate
    ```
 
+   With production Compose, configure [database secrets](01-getting-started.md#postgresql-secrets)
+   and use `docker compose up -d valkey migrate` instead. Check `docker compose ps -a`
+   for successful exits of `bootstrap` and `migrate`. Keep the web, worker
+   and Beat services stopped. Use the runtime role for the backup, verify and
+   restore commands. It can reconcile restored integer keys.
+
    Do not create users or communities. A superuser created for setup is fine; it
    is replaced by the backup's accounts.
 4. **Get the archive onto the server** — copy the file, or read it straight from
@@ -430,6 +462,15 @@ you keep the old signing key.
    ```bash
    python manage.py openzev_restore --mode instance \
        --from /var/backups/openzev/openzev-backup-….zip.enc --dry-run
+   ```
+
+   For example, mount a private, read-only archive directory accessible to
+   UID 10001 for this command. Use `backend` in place of `app` in the split
+   source build. Repeat without `--dry-run` in step 6.
+
+   ```bash
+   docker compose run --rm --no-deps -v "$PWD/recovery:/recovery:ro" app \
+       python manage.py openzev_restore --mode instance --from /recovery/backup.zip.enc --dry-run
    ```
 
    It verifies the archive, checks it fits this installation, reads every record,
@@ -512,14 +553,20 @@ Take a backup of the current state first if there is any chance you want it.
 | *not a backup* | It is a community transfer archive, not a backup | Import it from the community's settings instead |
 | *single community* | It is a backup of one community | Whole-instance restore needs an instance backup; restore that community from **Backup → Restore a community** instead |
 | *newer version of openZEV* | The backup was taken by a newer release than this one | Upgrade openZEV, then restore |
-| *has not applied migrations* | The database structure is older than the backup's | Run `python manage.py migrate` |
+| *has not applied migrations* | The database structure is older than the backup's | Run `python manage.py migrate` or the Compose `migrate` job |
 | *lacks migrations required by stored credential protection* | The backup lacks a required credential migration or prerequisite | Restore it on the original release in isolation, then upgrade and take a new backup |
 | *Cannot read stored provider or link credentials* | A credential is damaged or a key is missing | Check the original `CREDENTIAL_ENCRYPTION_KEYS` and [test recovery](#protecting-oauth-and-reusable-links) |
 | *predates migrations required by SDAT reception* | Matching this backup would drop the SDAT inbox and routes | Restore in a separate installation of the openZEV version that made the backup, then upgrade that installation. |
-| *schema is newer than the backup* | The database structure is newer than the backup's | Follow the steps in the message. |
+| *schema is newer than the backup* | The database structure is newer than the backup's | Prefer an isolated installation of the matching release. For Compose see below. |
 | *already has data* | The installation is not empty | Restore into a fresh one, or add `--force` deliberately |
 | *encrypted under a key this instance does not have* | `BACKUP_ENCRYPTION_KEYS` lacks the key | Add the key (its fingerprint is in the message) |
 | *failed verification* | The file is damaged or incomplete | Use another copy; the problems are listed |
+
+For an older schema, restore on isolated volumes with the release and Compose
+file that made the backup. [Replace any fixed password](12-troubleshooting.md#upgrade-an-existing-compose-database)
+in pre-split releases, then upgrade after restoring. Do not roll back tables
+in place with `manage.py migrate APP NAME`. A reverse migration can lose data
+or recreate tables without runtime grants. Never give the application ownership.
 
 ### Practise it
 

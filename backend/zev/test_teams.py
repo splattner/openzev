@@ -432,7 +432,7 @@ class TeamTests(TestCase):
         token = user.email_verification_tokens.get(consumed_at=None)
         self.assertNotEqual(old.pk, token.pk)
         issued = delivered_token(token)
-        self.assertIn(issued, mail.outbox[-1].body)
+        self.assertIn(f"/verify-email#token={issued}", mail.outbox[-1].body)
         accepted = APIClient().post("/api/v1/auth/verify-email/", {"token": issued})
         self.assertEqual(accepted.status_code, 200, accepted.content)
         self.assertTrue(access.can_manage(user, self.zev))

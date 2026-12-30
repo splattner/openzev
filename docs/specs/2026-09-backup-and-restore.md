@@ -846,6 +846,9 @@ write is one transaction.
      the archive lacks → *schema is newer than the backup*, naming the steps
      back. Backups missing a [credential migration](2026-12-stored-credentials.md) or one of its prerequisites
      require an isolated original-version restore and upgrade instead. See deviation 10.
+     In production Compose, direct operators to the `migrate` job for pending
+     migrations. For any older schema, require the matching release on isolated
+     volumes. Reversing migrations in place can recreate tables without runtime grants.
 3. **Empty-instance guard.** Refuse when any `Zev` or any non-superuser `User` exists,
    unless `--force`. A bootstrap superuser does not count and is replaced with the
    backup's accounts.

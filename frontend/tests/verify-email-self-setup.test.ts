@@ -1,3 +1,4 @@
+import { linkPage } from './helpers/link'
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { act, createElement, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -18,9 +19,10 @@ vi.mock('react-i18next', () => ({
     }),
 }))
 
+const account = vi.hoisted(() => ({ email: 'test@example.test', has_usable_password: true }))
 const refreshUser = vi.hoisted(() => vi.fn().mockResolvedValue({ must_change_password: true }))
 vi.mock('../src/lib/auth', () => ({
-    useAuth: () => ({ isAuthenticated: true, user: { email: 'test@example.test' }, refreshUser }),
+    useAuth: () => ({ isAuthenticated: true, user: account, refreshUser, completeLinkSignIn: refreshUser }),
 }))
 
 vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: {} }) }))
@@ -42,10 +44,11 @@ vi.mock('../src/lib/api/zev', async (importOriginal) => ({
 const cleanups: (() => void)[] = []
 afterEach(() => {
     cleanups.splice(0).forEach(cleanup => cleanup())
+    account.has_usable_password = true
     vi.clearAllMocks()
 })
 
-async function renderVerification(url = '/verify-email?token=tok', signup = true) {
+async function renderVerification(url = '/verify-email#token=tok', signup = true) {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
@@ -56,7 +59,7 @@ async function renderVerification(url = '/verify-email?token=tok', signup = true
         container.remove()
     })
     const routes = createElement(Routes, null,
-        createElement(Route, { path: '/verify-email', element: createElement(VerifyEmailPage) }),
+        createElement(Route, { path: '/verify-email', element: linkPage(VerifyEmailPage, 'token') }),
         createElement(Route, { path: '/account', element: createElement(Link, {
             to: '/', onClick: () => client.clear(),
         }, 'Finish enrolment') }),
@@ -87,6 +90,15 @@ describe('VerifyEmailPage', () => {
         const container = await renderVerification(url)
         expect(verifyEmail).not.toHaveBeenCalled()
         expect(container.querySelector('[role="alert"]')?.textContent).toBe('auth.verify.missingToken')
+    })
+
+    it('offers recovery without replaying verification after a reload', async () => {
+        account.has_usable_password = false
+        const container = await renderVerification('/verify-email')
+        expect(verifyEmail).not.toHaveBeenCalled()
+        expect(container.querySelector('[role=alert]')).toBeNull()
+        expect(container.querySelector('a[href="/account"]')).not.toBeNull()
+        expect(container.querySelector('a[href="/forgot-password"]')).not.toBeNull()
     })
 
     it('verifies once under Strict Mode and focuses both signup steps', async () => {

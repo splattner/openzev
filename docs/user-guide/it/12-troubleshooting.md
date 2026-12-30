@@ -16,7 +16,7 @@ docker compose logs
 | Sintomo | Causa | Correzione |
 | --- | --- | --- |
 | Porta già in uso | Un’altra applicazione usa la porta 8080 (nello stack di sviluppo 5173, 8001, 5432, 6379) | Con `lsof -i :8080` individui il processo e lo arresti oppure modifichi la mappatura della porta nel file Compose. |
-| L’app continua a riavviarsi e nei log compare `accounts.E0xx`, `SECRET_KEY` o `JWT_SIGNING_KEY` | Un’impostazione di produzione manca o non è valida | Verifichi la [configurazione](01-getting-started.md#2-configurare-env) e le [chiavi di firma](01-getting-started.md#rotazione-delle-chiavi-di-firma). Sostituisca le chiavi di firma riutilizzate e conservi le chiavi di cifratura. |
+| Nei log della migrazione o dell’app compare `accounts.E0xx`, `SECRET_KEY` o `JWT_SIGNING_KEY` | Un’impostazione di produzione manca o non è valida | Verifichi la [configurazione](01-getting-started.md#2-configurare-env) e le [chiavi di firma](01-getting-started.md#rotazione-delle-chiavi-di-firma). Sostituisca le chiavi di firma riutilizzate e conservi le chiavi di cifratura. |
 | Errore di connessione alla banca dati | PostgreSQL non è in esecuzione | Controlli il servizio `db` con `docker compose ps`. |
 | «Autorizzazione negata» | Permessi dei file | Individui nei log il file o il volume interessato e ne controlli il proprietario e i diritti di accesso. Dopo la correzione, se necessario, riavvii i servizi con `docker compose down && docker compose up -d` |
 
@@ -72,6 +72,9 @@ Se riceve una risposta diversa, proceda come segue.
 | Impossibile verificare i codici dell’app di autenticazione | Il server non riesce a leggere la configurazione, di solito dopo un ripristino o un cambio di chiave | Usi un codice di recupero o una passkey oppure si rivolga a un amministratore. Si veda [Accesso bloccato?](11-roles-and-permissions.md#accesso-bloccato). |
 | Tutte le sessioni si sono chiuse senza che lei abbia effettuato la disconnessione | La password o l’indirizzo e-mail sono cambiati, l’autenticazione a due fattori è stata reimpostata oppure qualcuno ha scelto **Disconnetti ovunque** per il suo account | Acceda di nuovo. Se non si aspettava la modifica, cambi la password e contatti l’amministratore |
 | Il link per cambiare indirizzo e-mail non funziona | Il link è già stato usato, sono trascorse più di 24 ore oppure la password o l’indirizzo sono cambiati dopo la richiesta. | Richieda nuovamente la modifica in **Account → Profilo**. |
+| Dopo aver ricaricato la pagina, la fattura o l’invito non si apre | Il browser ha rimosso la parte privata dell’indirizzo. | Scansioni di nuovo il codice QR o riapra l’invito completo, inclusa la parte dopo `#`. Se ha già usato il link monouso, ne richieda uno nuovo. |
+| L’accesso richiede molto tempo | Un tentativo precedente nella stessa scheda è ancora in attesa di risposta. | Verifichi la connessione, chiuda la scheda, riapra il link e controlli con quale account ha effettuato l’accesso. |
+| Indirizzo e-mail verificato, ma password non ancora impostata | La configurazione è stata interrotta. | Se ha già effettuato l’accesso, scelga **Apri il mio account**. Altrimenti usi **Password dimenticata?**. |
 | Il link per reimpostare la password non funziona | Il link è già stato usato, è trascorsa più di un’ora oppure la password o l’indirizzo sono cambiati dopo la richiesta. | Richieda un nuovo link con **Password dimenticata?** nella pagina di accesso. |
 | «La richiesta non è riuscita. Riprovi.» | Un problema di connessione o del server ha interrotto la richiesta. | Controlli la connessione. Se ha già usato un link ricevuto per e-mail, torni alla pagina di accesso o richieda un nuovo link. |
 | «Troppe richieste» (HTTP 429) | Troppi tentativi in poco tempo | Attenda il tempo indicato o riprovi più tardi. Se si tratta di un link di accesso o di conferma, lo riapra dall’e-mail dopo l’attesa. Se account diversi su reti diverse raggiungono lo stesso limite, chieda al gestore dell’istanza di [controllare le impostazioni del proxy](#errori-429-condivisi). |
@@ -263,22 +266,112 @@ Se la visualizzazione del grafico richiede molto tempo, provi le soluzioni segue
 ### La banca dati non si avvia
 
 ```bash
-docker compose logs db
+docker compose ps -a
+docker compose logs db bootstrap migrate
 ```
 
-Errori comuni:
-- **Autorizzazione negata** — verifichi a chi appartiene il volume della banca dati e corregga
-  le autorizzazioni se necessario. Il solo riavvio non le modifica.
+Verifichi il progetto, i volumi, i [segreti](01-getting-started.md#segreti-di-postgresql) e i
+permessi dei file. PostgreSQL legge la password iniziale solo se il volume è vuoto. In caso di
+errore di migrazione mantenga ferme le scritture, corregga la causa e ripeta `docker compose up -d`.
+Non elimini i volumi e non conceda diritti di amministrazione all’applicazione.
 
-  Per riavviare i servizi con i volumi esistenti usi questi comandi.
+### Aggiornare PostgreSQL
 
-  ```bash
-  docker compose down
-  docker compose up -d  # Riavvio con i volumi esistenti
-  ```
-- **Disco pieno** — liberi spazio eliminando dati obsoleti o aumenti la capacità del volume.
-- **Dati danneggiati** — potrebbe essere necessario [ripristinare un
-  backup](18-backups.md#ripristino-di-unistanza).
+Se cambia la versione principale di PostgreSQL (ad esempio da 18 a 19) o il percorso di montaggio,
+[trasferisca entrambi i volumi](#trasferimento-della-banca-dati-compose-e-dei-file-multimediali-su-nuovi-volumi).
+Per un cluster dedicato standard con lo stesso `PGDATA` e la stessa versione principale,
+esegua i passi 1 e 2 del trasferimento con la vecchia configurazione. Verifichi il backup in un
+ambiente isolato e conservi anche le chiavi. **Si fermi al primo errore. Non esegua `down -v`.**
+
+Nella stessa shell con `old` verificato installi il nuovo file Compose, rimuova `OPENZEV_VERSION`
+da `.env` e crei i [segreti](01-getting-started.md#segreti-di-postgresql). Verifichi le immagini
+prima di scaricarle. Per i sorgenti usi `build` al posto di `pull`.
+
+```bash
+unset OPENZEV_VERSION OPENZEV_DB_SECRETS_DIR
+docker compose -p "$old" config --images
+docker compose -p "$old" pull
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py check
+```
+
+Avvii solo PostgreSQL. Verifichi il volume `${old}_postgres_data` montato su
+`/var/lib/postgresql/data`, le comunità, i ruoli e le autorizzazioni.
+
+```bash
+docker compose -p "$old" up -d --wait db
+docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{println}}{{end}}' "$(docker compose -p "$old" ps -q db)"
+docker compose -p "$old" exec -T db psql -X -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
+docker compose -p "$old" exec -T db psql -X -U openzev -c '\l' -c '\du' -c '\dn+' -c '\dp public.*'
+```
+
+In caso di ruoli, viste, estensioni o permessi personalizzati si rivolga prima all’amministratore.
+Disattivi la traccia della shell. Con l’autenticazione locale standard reimposti la password
+dell’amministratore e trasferisca la proprietà delle tabelle e delle sequenze al ruolo di migrazione.
+
+```bash
+awk '{print; print}' .db-secrets/openzev |
+  docker compose -p "$old" exec -T db psql -X -v ON_ERROR_STOP=1 -U openzev -c '\password openzev'
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py adopt
+```
+
+Se questo aggiornamento cifra anche i segreti OAuth e i link riutilizzabili,
+dopo `adopt` torni alle [verifiche delle chiavi](18-backups.md#migrazione-e-verifica-delle-chiavi-con-compose).
+Avvii l’applicazione, il worker e lo scheduler solo dopo il successo di entrambe le verifiche.
+
+Solo dopo il successo esegua `docker compose -p "$old" up -d`. Verifichi con
+`docker compose -p "$old" ps -a` che entrambi i servizi di configurazione siano terminati con
+codice 0. Controlli accesso, comunità, worker, PDF e backup prima di riaprire il traffico.
+
+**In caso di interruzione.** I ruoli e la proprietà delle tabelle cambiano in un’unica
+transazione. Controlli `\du` e `\dt+` in `psql`. Se le tabelle appartengono già a
+`openzev_migrate`, prosegua dal passo successivo ad `adopt`. Altrimenti corregga
+l’errore e ripeta `adopt`. La password dell’amministratore cambia separatamente.
+
+**Ritorno alla versione precedente.** Prima della migrazione può riavviare la vecchia
+versione in un ambiente isolato impostando la nuova password dell’amministratore nella
+configurazione e negli URL di connessione. Dopo la migrazione ripristini la banca dati,
+i file e le chiavi su volumi separati con la versione precedente e una password univoca.
+Non riutilizzi la password pubblicata. Ripristinare solo il file Compose lascia invariati
+ruoli, password e schema.
+
+### Sostituire le password di PostgreSQL
+
+Pianifichi un’interruzione, verifichi il backup e selezioni il progetto e il file effettivi.
+
+```bash
+old=openzev
+export COMPOSE_FILE=docker-compose.yml
+if [ -f docker-compose.override.yml ]; then
+  COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
+fi
+docker compose -p "$old" ps -a
+docker volume inspect "${old}_postgres_data" "${old}_backend_media"
+```
+
+Blocchi il traffico, attenda la fine delle attività ed esegua `docker compose -p "$old" stop`.
+Conservi al sicuro la vecchia cartella dei segreti, se disponibile, e crei tre nuovi file
+come descritto nella [guida](01-getting-started.md#segreti-di-postgresql). Mantenga la stessa release.
+
+```bash
+unset OPENZEV_DB_SECRETS_DIR
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py check
+docker compose -p "$old" up -d --wait --force-recreate db
+docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{println}}{{end}}' "$(docker compose -p "$old" ps -q db)"
+docker compose -p "$old" exec -T db psql -X -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
+docker compose -p "$old" exec -T db psql -X -U openzev -c '\du'
+```
+
+Si fermi in caso di errore o di volumi, comunità o ruoli inattesi. Disattivi la traccia della shell.
+
+```bash
+awk '{print; print}' .db-secrets/openzev |
+  docker compose -p "$old" exec -T db psql -X -v ON_ERROR_STOP=1 -U openzev -c '\password openzev'
+docker compose -p "$old" run --rm --no-deps bootstrap python compose_postgres.py rotate
+```
+
+Esegua `docker compose -p "$old" up -d --force-recreate app worker beat` (per le immagini separate
+usi `backend worker beat frontend`). Verifichi lo stato e un backup. Se la procedura si interrompe,
+la ripeta con gli stessi file.
 
 ### Backup della banca dati
 
@@ -344,7 +437,7 @@ accetta connessioni.
 ```bash
 docker compose -p "$old" stop
 docker compose -p "$old" start db
-docker compose -p "$old" exec -T db pg_isready -h 127.0.0.1 -U openzev
+docker compose -p "$old" exec -T db pg_isready -h 127.0.0.1 -U openzev -d openzev
 ```
 
 #### 2. Eseguire il backup di entrambi i volumi
@@ -357,7 +450,7 @@ volumi.
 docker compose -p "$old" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
 umask 077
 backup=$(mktemp -d "$HOME/openzev-move.XXXXXXXX")
-docker compose -p "$old" exec -T db pg_dump -U openzev openzev > "$backup/database.sql"
+docker compose -p "$old" exec -T db pg_dump --no-owner --no-privileges -U openzev openzev > "$backup/database.sql"
 docker run --rm -v "${old}_backend_media:/media:ro" postgres:19-alpine \
   tar -C /media -cf - . > "$backup/media.tar"
 ls -lh "$backup"
@@ -366,8 +459,9 @@ docker compose -p "$old" stop db
 
 #### 3. Ripristinare nel nuovo progetto
 
-Passi alla cartella con la nuova configurazione e imposti `COMPOSE_FILE` sul nuovo elenco di file.
-Avvii solo la banca dati. Prima di avviare qualsiasi worker, crei il volume dei file multimediali
+Passi alla cartella con la nuova configurazione e imposti `COMPOSE_FILE` sul nome del nuovo file.
+Crei nuovi [segreti](01-getting-started.md#segreti-di-postgresql), rimuova `OPENZEV_VERSION`
+da `.env` e verifichi le immagini prima di scaricarle. Avvii solo la banca dati. Prima di avviare qualsiasi worker, crei il volume dei file multimediali
 con le etichette del progetto in modo che Compose possa riutilizzarlo.
 
 ```bash
@@ -375,11 +469,15 @@ export COMPOSE_FILE=docker-compose.yml
 if [ -f docker-compose.override.yml ]; then
   COMPOSE_FILE="$COMPOSE_FILE:docker-compose.override.yml"
 fi
-docker compose -p "$new" up -d db
+unset OPENZEV_VERSION OPENZEV_DB_SECRETS_DIR
+docker compose -p "$new" config --images
+docker compose -p "$new" pull
+docker compose -p "$new" run --rm --no-deps bootstrap python compose_postgres.py check
+docker compose -p "$new" up -d --wait db
 docker volume create --label "com.docker.compose.project=$new" \
   --label com.docker.compose.volume=backend_media "${new}_backend_media"
 docker volume inspect "${new}_postgres_data" "${new}_backend_media"
-docker compose -p "$new" exec -T db pg_isready -h 127.0.0.1 -U openzev
+docker compose -p "$new" exec -T db pg_isready -h 127.0.0.1 -U openzev -d openzev
 ```
 
 Attenda che la banca dati accetti connessioni. Verifichi che i volumi appartengano al nuovo
@@ -400,6 +498,18 @@ docker run --rm -i -v "${new}_backend_media:/media" postgres:19-alpine \
   tar -C /media -xf - < "$backup/media.tar"
 docker compose -p "$new" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
 ```
+
+Solo se le comunità corrispondono, assegni le tabelle ripristinate al ruolo di migrazione.
+
+```bash
+docker compose -p "$new" run --rm --no-deps bootstrap python compose_postgres.py adopt
+```
+
+Se questo aggiornamento cifra anche i segreti OAuth e i link riutilizzabili,
+dopo `adopt` torni alle [verifiche delle chiavi](18-backups.md#migrazione-e-verifica-delle-chiavi-con-compose).
+Avvii l’applicazione, il worker e lo scheduler solo dopo il successo di entrambe le verifiche.
+
+Cifri le copie da conservare ed elimini i file temporanei in chiaro dopo la verifica.
 
 #### 4. Verificare l’applicazione ripristinata
 

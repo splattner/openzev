@@ -614,7 +614,8 @@ a long invoice transaction can delay a fetch or clear operation.
    with the operator before proceeding. There is no safe generic repair.
 4. For verified unbilled data, have the administrator apply the reviewed
    correction while writers remain paused. Record the original rows and the
-   correction. Retry `python manage.py migrate`; the preflight checks again
+   correction. Retry `python manage.py migrate` (in production Compose,
+   `docker compose up -d migrate`). The preflight checks again
    before adding constraints. Resume jobs only after migration succeeds.
 
 Migration 0015 can similarly refuse an exact-URL source that incorrectly claims

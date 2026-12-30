@@ -5,6 +5,7 @@ import { submitMfaChallenge } from '../lib/api/auth'
 import { requestFailureMessage } from '../lib/api/errors'
 import type { User } from '../types/api'
 import type { LinkChallenge } from '../lib/api/public'
+import { useLinkExchange } from '../lib/linkVisit'
 import { useAuth } from '../lib/auth'
 import { challengeInput } from '../lib/mfaChallenge'
 import { Notice } from './Notice'
@@ -20,7 +21,8 @@ export function MfaChallengeForm({ challenge, prompt, className, children, onAut
 }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const { refreshUser } = useAuth()
+    const { completeLinkSignIn } = useAuth()
+    const exchange = useLinkExchange()
     const [code, setCode] = useState('')
     const [error, setError] = useState<string | null>(null)
     const [loading, setLoading] = useState(false)
@@ -33,21 +35,24 @@ export function MfaChallengeForm({ challenge, prompt, className, children, onAut
         event.preventDefault()
         setLoading(true)
         setError(null)
-        if (!verified) {
-            try {
-                await submitMfaChallenge(challenge.mfaToken, code)
-                setVerified(true)
-                setCode('')
-            } catch (err) {
-                setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
-                setLoading(false)
-                return
-            }
-        }
         try {
-            const user = await refreshUser({ newSession: true })
-            if (onAuthenticated) onAuthenticated(user)
-            else navigate('/', { replace: true })
+            await exchange(async current => {
+                if (!verified) {
+                    try {
+                        await submitMfaChallenge(challenge.mfaToken, code)
+                        setVerified(true)
+                        setCode('')
+                    } catch (err) {
+                        setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
+                        return
+                    }
+                }
+                const user = await completeLinkSignIn()
+                if (!current()) return
+                if (onAuthenticated) {
+                    if (user) onAuthenticated(user)
+                } else navigate('/', { replace: true })
+            })
         } catch (err) {
             setError(requestFailureMessage(err, t) ?? t('auth.verify.profileFailed'))
         } finally {

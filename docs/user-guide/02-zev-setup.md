@@ -431,10 +431,11 @@ payment** to add a second QR code to newly generated invoices. The setting
 is off by default. Existing PDFs stay unchanged.
 
 **Before issuing real links**, ask the operator to try a dummy invoice link.
-The page, invoice details, charts and PDF carry the secret in the URL.
-The sign-in link request sends it in the request body. Check that proxies,
-application logs and monitoring tools omit or mask the secret, even on
-failed requests. Anyone who finds a valid link in a log can use it.
+Keep the full QR link private. Older QR codes still work and can expose
+the secret in the first page request. New codes keep it after the `#`.
+Check that proxies forward the `Authorization` header to the API and
+that logs and monitoring omit private links, headers and request bodies,
+including on failed requests. Disable email click tracking for private links.
 
 The access code appears on the insights page, separate from the payment QR
 code. Fee-only invoices without consumption and invoices for anonymized
@@ -442,7 +443,9 @@ participants have no access code.
 
 **Anyone with a copy of the code can open that invoice without signing in.**
 They can see the amount, payment status, line items, consumption and charts,
-and download the PDF if available.
+and choose **Invoice as PDF** to download the file if available.
+The browser removes the private part of the link when the page opens.
+To reopen it after a refresh, scan the original code again.
 They cannot change the invoice or open other invoices. The link has no
 expiry date. Disabling the community or switching off participant invoice
 access blocks the link while that setting is off. To stop a shared code

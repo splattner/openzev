@@ -331,7 +331,7 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         self.assertFalse(account.may_create_zev)
         token = EmailVerificationToken.objects.get(user=account)
         self.assertEqual(token.purpose, EmailVerificationToken.Purpose.INVITATION)
-        self.assertIn(f"/verify-email?token={delivered_token(token)}", mail.outbox[-1].body)
+        self.assertIn(f"/verify-email#token={delivered_token(token)}", mail.outbox[-1].body)
         self.assertIn("7", mail.outbox[-1].body)
         self.assertTrue(AuditEvent.objects.filter(action_type="zev_access.invite").exists())
 
@@ -451,14 +451,14 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         self.assertEqual(mail.outbox[-1].subject, "Join Grant ZEV")
         EmailTemplate.objects.filter(template_key="zev_access_invitation").update(body="Broken {nope}")
         self.invite("broken@example.com")
-        self.assertIn("/verify-email?token=", mail.outbox[-1].body)
+        self.assertIn("/verify-email#token=", mail.outbox[-1].body)
 
     def test_attribute_traversal_in_an_invitation_uses_the_default_template(self):
         EmailTemplate.objects.create(
             template_key="zev_access_invitation", subject="Join {zev_name}", body="{zev_name.__class__}",
         )
         self.invite("safe-template@example.com")
-        self.assertIn("/verify-email?token=", mail.outbox[-1].body)
+        self.assertIn("/verify-email#token=", mail.outbox[-1].body)
         self.assertNotIn("<class", mail.outbox[-1].body)
 
 

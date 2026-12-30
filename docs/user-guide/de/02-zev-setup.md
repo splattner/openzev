@@ -429,18 +429,20 @@ Zahlung**, um neu erstellten Rechnungen einen zweiten QR-Code hinzuzufügen. Die
 standardmässig aus. Bestehende PDFs bleiben unverändert.
 
 **Bevor Sie echte Links ausgeben**, bitten Sie den Betreiber, einen Test-Rechnungslink
-auszuprobieren. Seite, Rechnungsdetails, Diagramme und PDF tragen das Geheimnis in der URL. Die
-Anfrage für einen Anmeldelink sendet es im Request-Body. Prüfen Sie, dass Proxys, Anwendungslogs und
-Monitoring-Tools das Geheimnis auch bei fehlgeschlagenen Anfragen weglassen oder maskieren. Wer
-einen gültigen Link in einem Log findet, kann ihn nutzen.
+auszuprobieren. Behandeln Sie den vollständigen Link vertraulich. Ältere QR-Codes funktionieren
+weiterhin, übermitteln den geheimen Teil aber bei der ersten Seitenanfrage. Bei neuen Codes steht
+er hinter dem `#`. Proxys müssen den Header `Authorization` an die API weiterleiten. Lassen Sie
+private Links, Header und Anfrageinhalte auch bei Fehlern aus Protokollen und Monitoring weg.
+Deaktivieren Sie die Klickverfolgung für diese Links in E-Mails.
 
 Der Zugangscode erscheint im Rechnungs-PDF auf der Seite «Weitere Informationen», getrennt vom
 Zahlungs-QR-Code. Reine Gebührenrechnungen ohne Verbrauch und Rechnungen anonymisierter Teilnehmer
 haben keinen Zugangscode.
 
 **Jede Person mit einer Kopie des Codes kann diese Rechnung ohne Anmeldung öffnen.** Sie sieht
-Betrag, Zahlungsstatus, Positionen, Verbrauch und Diagramme und kann das PDF herunterladen, falls
-vorhanden. Sie kann die Rechnung nicht ändern und keine anderen Rechnungen öffnen. Der Link hat kein
+Betrag, Zahlungsstatus, Positionen, Verbrauch und Diagramme. Über **Rechnung als PDF** kann sie die
+Datei herunterladen, falls vorhanden. Beim Öffnen entfernt der Browser den geheimen Teil des Links.
+Scannen Sie den Code nach dem Neuladen der Seite erneut. Sie kann die Rechnung nicht ändern und keine anderen Rechnungen öffnen. Der Link hat kein
 Ablaufdatum. Das Deaktivieren der Gemeinschaft oder das Ausschalten des Teilnehmer-Rechnungszugangs
 blockiert den Link, solange die Einstellung aus ist. Um einen geteilten Code dauerhaft zu sperren,
 bevor Sie den Zugang wieder einschalten,

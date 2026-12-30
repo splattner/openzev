@@ -53,14 +53,14 @@ def build_sample_onboarding_email_context() -> dict:
         participant_name="Hans Beispiel",
         inviter_name="Maria Muster",
         zev_name="Solar Community Example",
-        link_url="https://app.example.com/onboarding?token=7c1a9e4f2b6d8a3c5e0f1b2a3c4d5e6f",
+        link_url="https://app.example.com/join/0123456789abcdef#s=7c1a9e4f2b6d8a3c5e0f1b2a3c4d5e6f",
         expiry_date="30.09.2026",
     )
 
 
 def build_sample_verification_email_context() -> dict:
     return build_verification_email_context(
-        verify_url="https://app.example.com/verify-email?token=7c1a9e4f2b6d8a3c5e0f1b2a3c4d5e6f",
+        verify_url="https://app.example.com/verify-email#token=7c1a9e4f2b6d8a3c5e0f1b2a3c4d5e6f",
     )
 
 
@@ -68,7 +68,7 @@ def build_sample_magic_link_email_context() -> dict:
     return build_magic_link_email_context(
         participant_name="Hans Beispiel",
         zev_name="Solar Community Example",
-        link_url="https://app.example.com/signin/7c1a9e4f2b6d8a3c5e0f1b2a3c4d5e6f",
+        link_url="https://app.example.com/signin/#token=7c1a9e4f2b6d8a3c5e0f1b2a3c4d5e6f",
         valid_minutes=15,
     )
 
@@ -78,7 +78,7 @@ def build_sample_zev_access_invitation_email_context() -> dict:
         zev_name="Solar Community Example",
         role_name="manager",
         inviter_name="Anna Beispiel",
-        link_url="https://app.example.com/verify-email?token=7c1a9e4f2b6d8a3c5e0f1b2a3c4d5e6f",
+        link_url="https://app.example.com/verify-email#token=7c1a9e4f2b6d8a3c5e0f1b2a3c4d5e6f",
         valid_days=7,
     )
 
@@ -99,7 +99,7 @@ EMAIL_SAMPLE_CONTEXTS = {
     "email_verification": build_sample_verification_email_context,
     "participant_magic_link": build_sample_magic_link_email_context,
     "team_invitation": lambda: {
-        "team_name": "Solar Services", "link_url": "https://app.example.com/verify-email?token=example", "valid_days": 7,
+        "team_name": "Solar Services", "link_url": "https://app.example.com/verify-email#token=example", "valid_days": 7,
     },
     "zev_access_invitation": build_sample_zev_access_invitation_email_context,
     "zev_access_granted": build_sample_zev_access_granted_email_context,

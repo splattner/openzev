@@ -41,7 +41,7 @@ def send_magic_link_email(participant, zev, link) -> None:
     context = build_magic_link_email_context(
         participant_name=participant.full_name,
         zev_name=zev.name,
-        link_url=f"{settings.FRONTEND_URL.rstrip('/')}/signin/{link.token}",
+        link_url=f"{settings.FRONTEND_URL.rstrip('/')}/signin/#token={link.token}",
         valid_minutes=int(MAGIC_LINK_LIFETIME.total_seconds() // 60),
     )
 

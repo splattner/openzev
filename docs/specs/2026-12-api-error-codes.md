@@ -149,10 +149,16 @@ use the caller's fallback or the translated request failure.
 - `requestFailureMessage` handles coded errors, uncoded 429s, connection failures
   and 5xx responses. `LoginPage` (`/login`) uses it for password, MFA, passkeys and
   OAuth initiation, `TotpBlock` for confirming an authenticator app. Registration uses `formatApiError` in both dialog and toast.
-- `MagicSignInPage` (`/signin/:token`), `ParticipantOnboardingPage` (`/join/:prefix`),
+- `MagicSignInPage` (`/signin/:token?`), `ParticipantOnboardingPage` (`/join/:prefix`),
   `OAuthCallbackPage` (`/oauth/callback`) and `ConfirmEmailChangePage` (`/confirm-email-change`)
   show temporary errors with a sign-in link. Never replay a link automatically.
   Rejections retain the form's credential, link or second-factor explanation.
+- The invoice sign-in email action confirms a 202 without revealing whether an
+  address exists. Transport failures and throttling show a translated message
+  and leave the action available for a manual retry.
+- Public invoice reads use Fetch. The detail and PDF requests use the same
+  `throttleMessage` formatter as the Axios client for a 429, including the
+  generic rate-limit message when the response has no usable delay.
 - Tariff and import forms prefer translated request errors to domain diagnostics.
   Archive inspection distinguishes network failures and oversized uploads from invalid files.
 
@@ -172,6 +178,6 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `config/test_api_errors.py` (8 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate` and `test_openapi_documents_coded_auth_errors` check the exception boundary and schema. |
 | `invoices/test_batch_actions.py` · `TestInvoiceSendEmailAction` | `test_send_email_waits_while_an_attempt_is_at_the_mail_server` checks the 409 code of both email endpoints. |
 | `invoices/test_batch_actions.py` · `TestInvoiceRetryEmailAction` | `test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest` checks `email_attempt_outdated`. |
-| `api-errors.test.ts` (53 cases), `login-errors.test.ts` (17 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, import review errors, supplementary CSV line diagnostics, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `api-errors.test.ts` (53 cases), `login-errors.test.ts` (19 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, import review errors, supplementary CSV line diagnostics, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `notifications/test_metering_alerts.py` · `MeteringAlertTests` | `test_invalid_email_and_invalid_request_are_coded` checks the 400 code and schema. |
 | `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog, password 401, 429 and 503 messages with recovery access at 1440 and 400 pixels. |
