@@ -331,7 +331,8 @@ the [review examples](.claude/skills/pr-review/references/examples.md).
 Releases are automated through GitHub Actions (see `.github/workflows/`):
 
 - Pull requests run lint, checks and tests on PostgreSQL and Node 26, and build and
-  start the production images without pushing.
+  start the production images without pushing. Frontend-only changes skip the backend
+  tests; `scripts/ci_backend_needed.py` lists the frontend files those tests read.
 - A nightly run repeats the tests on SQLite and Node 24. Start it by hand for a change
   that could affect them: `gh workflow run nightly.yml --ref <branch>`.
 - Commits to `main` build, sign and push preview images (`main`, `main-<sha>`).
@@ -342,9 +343,13 @@ Releases are automated through GitHub Actions (see `.github/workflows/`):
 ## Dependency updates and urgent patches
 
 Renovate holds routine npm and Python updates until a release is three days old,
-then merges minor and patch updates once CI passes. `frontend/.npmrc` applies the
-same wait to every `npm install` and lockfile refresh; `npm ci` installs the
-lockfile as it is.
+then merges minor and patch updates once CI passes. It opens, rebases and merges these
+only from Sunday 22:00 to Monday 07:00 (Zurich), because each rebase runs CI again. To
+take an update sooner, tick the pull request's rebase checkbox and merge it yourself.
+Security fixes ignore the schedule.
+
+`frontend/.npmrc` applies the same release-age wait to every `npm install` and
+lockfile refresh; `npm ci` installs the lockfile as it is.
 
 Renovate opens security fixes for direct dependencies without waiting, and a person
 merges them. If no such pull request appears, patch by hand:
