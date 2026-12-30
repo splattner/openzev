@@ -76,6 +76,7 @@ This directory captures key architectural decisions for openZEV.
 - [0080: Keep operator readings separate from participant energy](0080-physical-grid-balance.md)
 - [0081: Keep LEG deliveries as scoped blocks and approve months by input digest](0081-leg-quantity-pilot-storage-and-approval.md) (proposed)
 - [0082: Keep the installation statistics preview local](0082-local-installation-statistics-preview.md) (proposed)
+- [0083: Invitation-only, opt-in installation reporting to a maintainer-run collector](0083-installation-reporting-pilot.md)
 
 ## Conventions
 
