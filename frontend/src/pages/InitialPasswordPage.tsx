@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import type { useLinkExchange } from '../lib/linkVisit'
 import { useAuth } from '../lib/auth'
 import { setInitialPassword } from '../lib/api/auth'
 import { formatApiError } from '../lib/api/errors'
@@ -9,7 +10,7 @@ import { focusOnMount } from '../lib/useRouteFocus'
 import { Notice } from '../components/Notice'
 
 /** Shared by activation links and returning accounts, before mounting the app shell. */
-export function InitialPasswordPage({ signup = false }: { signup?: boolean }) {
+export function InitialPasswordPage({ signup = false, exchange }: { signup?: boolean; exchange?: ReturnType<typeof useLinkExchange> }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { user, refreshUser, logout } = useAuth()
@@ -30,14 +31,20 @@ export function InitialPasswordPage({ signup = false }: { signup?: boolean }) {
         setSaving(true)
         setError(null)
         try {
-            if (!saved) {
-                await setInitialPassword(password)
-                setSaved(true)
-                setPassword('')
-                setConfirmation('')
+            const save = async (isCurrent: () => boolean) => {
+                if (!saved) {
+                    await setInitialPassword(password)
+                    setSaved(true)
+                    setPassword('')
+                    setConfirmation('')
+                }
+                if (!isCurrent()) return
+                await refreshUser({ isCurrent })
+                if (!isCurrent()) return
+                navigate(signup ? '/?setup=zev' : '/', { replace: true, state: signup ? { signup } : null })
             }
-            await refreshUser()
-            navigate(signup ? '/?setup=zev' : '/', { replace: true, state: signup ? { signup } : null })
+            if (exchange) await exchange(save)
+            else await save(() => true)
         } catch (err) {
             setError(formatApiError(err))
         } finally {

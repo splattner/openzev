@@ -1,20 +1,23 @@
-import axios from 'axios'
-import { Notice } from '../components/Notice'
-import { useMemo, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { useId, useMemo, useState } from 'react'
+import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useLinkCredential } from '../components/LinkEntry'
+import { useCurrentLinkVisit } from '../lib/linkVisit'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { appLocale } from '../lib/dates'
+import { downloadBlob } from '../lib/downloadBlob'
+import { Notice } from '../components/Notice'
 import { PrivacyNotice } from '../components/PrivacyNotice'
-import { requestFailureMessage } from '../lib/api/errors'
+import { requestFailureMessage, throttleMessage } from '../lib/api/errors'
 
 import { groupItemsByCategory } from '../features/publicInvoice/grouping'
 import { paymentState } from '../features/invoices/invoiceStatus'
 import {
     fetchPublicInvoice,
     fetchPublicInvoiceCharts,
-    publicInvoicePdfUrl,
+    fetchPublicInvoicePdf,
+    InvoiceRequestError,
     requestMagicLink,
 } from '../lib/api/public'
 
@@ -29,17 +32,20 @@ import {
 export function PublicInvoicePage() {
     const { t: tBrowser, i18n } = useTranslation()
     const { prefix = '' } = useParams<{ prefix: string }>()
-    const [searchParams] = useSearchParams()
-    const secret = searchParams.get('s') ?? ''
+    const secret = useLinkCredential()
+    // A new visit must prove access, even to a previously viewed prefix.
+    const visit = useId()
+    const current = useCurrentLinkVisit()
 
     const client = useQueryClient()
-    const invoiceKey = ['public-invoice', prefix, secret]
+    const invoiceKey = ['public-invoice', prefix, visit]
     const { data, isPending, isError, error, refetch, isFetching, isPaused } = useQuery({
         queryKey: invoiceKey,
+        gcTime: 0,
         queryFn: async () => {
             const invoice = await fetchPublicInvoice(prefix, secret).catch((err: unknown) => {
                 // Replace cached details on revocation. A later failed refresh retains the last result.
-                if (axios.isAxiosError(err) && err.response?.status === 404) return null
+                if (err instanceof InvoiceRequestError && err.status === 404) return null
                 throw err
             })
             if (invoice) await i18n.loadLanguages(invoice.language)
@@ -63,9 +69,10 @@ export function PublicInvoicePage() {
     // period of allocation work to draw these, so the figures should render
     // while the pictures are still coming.
     const { data: charts } = useQuery({
-        queryKey: ['public-invoice-charts', prefix, secret],
+        queryKey: ['public-invoice-charts', prefix, visit],
+        gcTime: 0,
         queryFn: () => fetchPublicInvoiceCharts(prefix, secret).catch(async (err: unknown) => {
-            if (!axios.isAxiosError(err) || err.response?.status !== 404) throw err
+            if (!(err instanceof InvoiceRequestError) || err.status !== 404) throw err
             // Charts check the same link. A late detail response must not restore a revoked invoice.
             await client.cancelQueries({ queryKey: invoiceKey, exact: true })
             client.setQueryData(invoiceKey, null)
@@ -77,11 +84,26 @@ export function PublicInvoicePage() {
 
     const chartList = charts?.charts ?? []
 
-    const [linkRequested, setLinkRequested] = useState(false)
+    const pdf = useMutation({
+        mutationFn: async () => {
+            if (!current() || !data?.has_pdf) return
+            const blob = await fetchPublicInvoicePdf(prefix, secret)
+            if (!current()) return
+            // Match the server's sanitize_filename for legacy invoice numbers.
+            const number = Array.from(data.invoice_number)
+                .filter(char => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127)
+                .join('').replaceAll('/', '_').replaceAll('\\', '_')
+            downloadBlob(blob, `${number}.pdf`)
+        },
+        // Pending mutations reschedule collection after the last observer leaves.
+        gcTime: 30_000,
+    })
+
     const magicLink = useMutation({
-        mutationFn: () => requestMagicLink(prefix, secret),
-        // Keep the same acknowledgement regardless of delivery or throttling.
-        onSettled: () => setLinkRequested(true),
+        mutationFn: async () => {
+            if (current()) await requestMagicLink(prefix, secret)
+        },
+        gcTime: 30_000,
     })
 
     // Swiss formatting in the document's language, so the figures on screen
@@ -95,12 +117,13 @@ export function PublicInvoicePage() {
     const formatPeriodDate = (value: string) =>
         new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value))
 
-    // The invoice's own language, like the page itself.
-    const status = axios.isAxiosError(error) ? error.response?.status : undefined
+    const status = error instanceof InvoiceRequestError ? error.status : undefined
     const invalid = !prefix || !secret || data === null
     const refreshFailed = isError && !!data && (status === undefined || status === 429 || status >= 500)
     const failed = isError && !invalid && !refreshFailed
-    const waitMessage = status === 429 ? requestFailureMessage(error, t) : undefined
+    const rateLimit = (err: unknown) => err instanceof InvoiceRequestError && err.status === 429
+        ? throttleMessage(err.waitSeconds, t) : undefined
+    const waitMessage = rateLimit(error)
     // Only a failed manual retry should reclaim lost focus, never a background refresh.
     const [retryError, setRetryError] = useState<Error | null>(null)
     const retry = {
@@ -250,11 +273,16 @@ export function PublicInvoicePage() {
                 <PrivacyNotice language={language} />
 
                 <section className="public-invoice-more">
-                    {linkRequested ? (
+                    {magicLink.isSuccess ? (
                         <p className="muted">{t('pages.publicInvoice.linkSent')}</p>
                     ) : (
                         <>
                             <p className="muted">{t('pages.publicInvoice.moreBody')}</p>
+                            {magicLink.isError && (
+                                <div className="mb-1">
+                                    <Notice tone="error">{requestFailureMessage(magicLink.error, t) ?? t('apiErrors.requestFailed')}</Notice>
+                                </div>
+                            )}
                             <button
                                 type="button"
                                 className="button button-primary"
@@ -269,15 +297,16 @@ export function PublicInvoicePage() {
 
                 <footer className="public-invoice-footer">
                     {data.has_pdf && (
-                        <a
+                        <button
+                            type="button"
                             className="button button-secondary"
-                            href={publicInvoicePdfUrl(prefix, secret)}
-                            target="_blank"
-                            rel="noreferrer"
+                            disabled={pdf.isPending}
+                            onClick={() => pdf.mutate()}
                         >
                             {t('pages.publicInvoice.downloadPdf')}
-                        </a>
+                        </button>
                     )}
+                    {pdf.isError && <Notice tone="error">{rateLimit(pdf.error) ?? t('inbox.downloadError')}</Notice>}
                     <p className="muted public-invoice-note">
                         {t('pages.publicInvoice.recipientNote', { name: data.participant_name })}
                     </p>

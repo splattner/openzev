@@ -1,6 +1,7 @@
 import { Children, Suspense, isValidElement, lazy as reactLazy, type ComponentType, type ReactNode } from 'react'
 import { Route, Routes, createRoutesFromChildren, matchRoutes, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { LinkEntry } from './LinkEntry'
 import { Layout } from './Layout'
 import { MfaEnrolmentGate } from './MfaEnrolmentGate'
 import { MeteringAlertScope } from './MeteringAlertScope'
@@ -76,18 +77,18 @@ const appRoutes = (
       <>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
-        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/verify-email" element={<LinkEntry field="token"><VerifyEmailPage /></LinkEntry>} />
         {/* Link emailed to a new address: public, the token is the authority. */}
-        <Route path="/confirm-email-change" element={<ConfirmEmailChangePage />} />
+        <Route path="/confirm-email-change" element={<LinkEntry field="token"><ConfirmEmailChangePage /></LinkEntry>} />
         {/* Password recovery: public, the emailed token is the authority. */}
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/reset-password" element={<LinkEntry field="token"><ResetPasswordPage /></LinkEntry>} />
         <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
         {/* Public (QR on invoice): no session, no app chrome. */}
-        <Route path="/i/:prefix" element={<PublicInvoicePage />} />
-        <Route path="/signin/:token" element={<MagicSignInPage />} />
+        <Route path="/i/:prefix" element={<LinkEntry field="s"><PublicInvoicePage /></LinkEntry>} />
+        <Route path="/signin/:token?" element={<LinkEntry field="token"><MagicSignInPage /></LinkEntry>} />
         {/* Onboarding link emailed to a participant: no session yet either. */}
-        <Route path="/join/:prefix" element={<ParticipantOnboardingPage />} />
+        <Route path="/join/:prefix" element={<LinkEntry field="s"><ParticipantOnboardingPage /></LinkEntry>} />
         <Route
           path="/"
           element={

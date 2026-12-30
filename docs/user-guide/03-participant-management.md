@@ -171,6 +171,10 @@ participant’s row to manage the onboarding link. An invitation is optional for
 - Resending or copying reuses the link for up to 30 days. An expired link is replaced automatically.
 - **Revoke onboarding link** asks for confirmation, then immediately invalidates the link. Revocation leaves the account unchanged.
 
+Share the complete invitation only with the participant. Keep everything
+after the `#` when copying it. openZEV clears the private part from the
+address bar on opening. To sign in again, use the original invitation.
+
 The **Invitation** icon shows *Not invited*, *Invited* (with expiry), *Invitation link used*,
 *Expired* or *Revoked*. The invitation page shows the operator’s
 [privacy notice](14-admin-console.md#privacy). After direct sign-in, choose

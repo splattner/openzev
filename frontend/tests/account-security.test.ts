@@ -1,3 +1,4 @@
+import { linkPage } from './helpers/link'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StrictMode, act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -62,7 +63,7 @@ describe('ConfirmEmailChangePage', () => {
             // so the page must not spend it twice.
             root.render(
                 createElement(StrictMode, null,
-                    createElement(MemoryRouter, { initialEntries: [url] }, createElement(ConfirmEmailChangePage))),
+                    createElement(MemoryRouter, { initialEntries: [url] }, linkPage(ConfirmEmailChangePage, 'token'))),
             )
             await new Promise((resolve) => setTimeout(resolve, 0))
         })
@@ -70,7 +71,7 @@ describe('ConfirmEmailChangePage', () => {
 
     it('spends the link exactly once and points at sign-in on success', async () => {
         const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { detail: 'ok' } })
-        await renderAt('/confirm-email-change?token=abc')
+        await renderAt('/confirm-email-change#token=abc')
         expect(post).toHaveBeenCalledTimes(1)
         expect(post).toHaveBeenCalledWith('/auth/confirm-email-change/', { token: 'abc' })
         expect(container.textContent).toContain('auth.emailChange.successTitle')

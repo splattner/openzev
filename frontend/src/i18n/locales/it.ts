@@ -250,6 +250,7 @@ export const it = {
         invoiceTakesNoPayment: 'Questa fattura non accetta più un pagamento di questo importo. Ricarichi la pagina e verifichi l’importo dovuto.',
     },
     auth: {
+        linkDelay: 'Ancora in attesa? Verifichi la connessione. Se necessario, chiuda questa scheda e riapra il link. Potrebbe dover richiedere un nuovo link monouso.',
         pageTitle: 'Accedi',
         welcome: 'Benvenuto',
         signIn: 'Accedi a openZEV',
@@ -336,7 +337,7 @@ export const it = {
         verify: {
             step: 'Passaggio {{step}} di 2',
             verifying: 'Verifica della sua e-mail…',
-            missingToken: 'Il link di verifica è incompleto. Lo apra di nuovo dall’e-mail.',
+            missingToken: 'Apra il link completo dall’e-mail. Se ha già verificato il suo indirizzo, acceda o reimposti la password.',
             errorTitle: 'Verifica fallita',
             passwordTitle: 'Imposta la password',
             passwordDescription: 'Scelga una password sicura per proteggere il suo account.',
@@ -2973,8 +2974,9 @@ export const it = {
         magicSignIn: {
             mfaPrompt: 'L\'autenticazione a due fattori è attiva per questo account. Inserisca il codice dell\'app di autenticazione o un codice di recupero per completare l\'accesso.',
             signingIn: 'Accesso in corso …',
-            errorTitle: 'Questo link di accesso non è più valido',
-            errorBody: 'Il link è già stato usato o è scaduto. Ne richieda uno nuovo tramite il codice QR sulla sua fattura.',
+            errorTitle: 'Link di accesso non disponibile',
+            missingLink: 'Apra il link completo dall’e-mail. Se l’ha già usato, ne richieda uno nuovo dalla fattura.',
+            errorBody: 'Il link è scaduto o è già stato usato. Scansioni il codice QR sulla fattura per richiederne uno nuovo.',
         },
         onboarding: {
             mfaPrompt: 'L\'autenticazione a due fattori è attiva per questo account. Inserisca il codice dell\'app di autenticazione o un codice di recupero per completare l\'accesso.',
@@ -2982,8 +2984,8 @@ export const it = {
             welcomeTitle: 'Benvenuto in {{zevName}}',
             welcomeBody: 'Accesso effettuato.',
             openAccount: 'Apri il mio account',
-            errorTitle: 'Questo link non è più valido',
-            errorBody: 'Il link potrebbe essere stato revocato. Chieda un nuovo link a chi le ha dato accesso.',
+            errorTitle: 'Link di invito non disponibile',
+            errorBody: 'Riapra l’invito. Se non funziona, chieda un nuovo link.',
         },
         publicInvoice: {
             title: 'Fattura {{number}}',
@@ -2991,7 +2993,7 @@ export const it = {
             loadFailed: 'Impossibile caricare la fattura.',
             offline: 'La connessione è assente. Il caricamento riprenderà al ripristino della connessione.',
             invalidTitle: 'Link alla fattura non disponibile',
-            invalidBody: 'Controlli il codice QR sulla fattura o contatti chi l’ha emessa.',
+            invalidBody: 'Scansioni di nuovo il codice QR sulla fattura. Se non funziona, contatti chi l’ha emessa.',
             amountDue: 'Importo dovuto dopo il credito: {{amount}}',
             localEnergy: 'Energia locale',
             gridEnergy: 'Prelievo dalla rete',

@@ -131,7 +131,8 @@ Exclude party notes, actors, logins, tokens, issuer data, audit payloads,
 mail contents and raw errors. Recipient fields allow contact keys except
 phone, plus name, as strings up to 254 characters. Legacy contact values
 without a party ID are allowed. Null text matching web links, access routes,
-openZEV keys or credential patterns. Record suppressed fields in `redactions`
+openZEV keys or credential patterns, including pasted `#s=` and `#token=`
+fragments. Record suppressed fields in `redactions`
 as `{section, id, field, reason}` with `possible_link_or_credential`,
 `invalid_value`, `unverified_recipient` or `possible_third_party`. Never log the
 original value.

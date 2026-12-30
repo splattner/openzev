@@ -168,6 +168,10 @@ consegna delle fatture.
 - **Revoca link di invito** richiede una conferma e invalida subito il link. L’account rimane
   invariato.
 
+Condivida l’invito completo solo con il partecipante. Copi anche la parte dopo il simbolo `#`.
+openZEV la rimuove dalla barra degli indirizzi all’apertura. Per accedere di nuovo usi l’invito
+originale.
+
 L’icona **Invito** indica lo stato dell’invito (*Non invitato*, *Invitato* con scadenza, *Link
 d’invito usato*, *Scaduto* o *Revocato*). La pagina di invito mostra l’[informativa sulla
 privacy](14-admin-console.md#privacy) del gestore. Dopo l’accesso diretto scelga **Apri il mio

@@ -632,7 +632,7 @@ share one public response. Only admins see the [private delay reason](2026-05-au
    earlier unused signup links. An initial token failure rolls back the new user
    as well; an issuance failure releases the owned reservation and returns the
    uniform response, allowing retry.
-5. Commit before rendering and sending `{FRONTEND_URL}/verify-email?token={token}`.
+5. Commit before rendering and sending `{FRONTEND_URL}/verify-email#token={token}`.
    No database transaction remains open during SMTP. Editable templates use
    `config.safe_format.render_with_fallback`. A failed send retains the pending
    credential and atomically releases only its own reservation; a cache failure
@@ -695,11 +695,13 @@ If session issuance fails after activation, the link stays spent. Active
 invitees and self-registrants without a password can use the emailed password
 reset in §5.6d, then sign in. A failed issuance leaves `last_login` unchanged.
 
-`VerifyEmailPage` shows the `auth.verify.missingToken` alert for a missing or
-blank token. Otherwise it requests verification once per mount, including under
-React Strict Mode. A challenge opens `MfaChallengeForm` before any session
-refresh. A completed sign-in clears the previous query cache and loads the new
-identity. Accounts already set up go to `/`. Otherwise the password form supplies the account
+When a cleaned `VerifyEmailPage` is reopened without a token, a signed-in
+user with no usable password or a required change can continue at `/account`.
+Other missing or blank links show `auth.verify.missingToken` and offer sign-in
+and password reset. Verification runs once per visit, including under React
+Strict Mode. A challenge opens `MfaChallengeForm` before any session refresh.
+A completed sign-in clears the previous query cache and loads the new identity.
+Accounts already set up go to `/`. Otherwise the password form supplies the account
 email for username autofill and marks both password fields as `new-password`.
 Signup shows two numbered steps, password and community setup. Each step
 focuses its heading, with the translated step count as its description. The
@@ -861,7 +863,7 @@ else. A mail failure is logged, releases the cooldown and returns the same answe
 `accounts.password-reset`, 1 h) carrying `{u: user id, f: fingerprint}`, the fingerprint a keyed MAC of the
 account's *current* address, password hash and session version. Using it changes the hash, so it is single-use without a
 table; a password or address change, session revocation, deactivation, or losing the password also kills it. The link is
-`{FRONTEND_URL}/reset-password?token=…`.
+`{FRONTEND_URL}/reset-password#token=…`.
 
 **Confirm:** `POST /api/v1/auth/password-reset/confirm/` `{ token, new_password }` (AllowAny,
 `AuthVerifyThrottle`). An unusable token is `400 "This link is invalid or has expired."`; a missing
@@ -880,7 +882,7 @@ Both routes are absent from `ACCOUNTS_API_KEY_ALLOWLIST` (default-deny) and exem
 `enforce_mfa_enrolment` (`MFA_ENROLMENT_EXEMPT_URL_NAMES`), so an overdue account can still recover.
 
 Frontend: "Forgot your password?" on `LoginPage` → public `/forgot-password` (`ForgotPasswordPage`, same
-success text for every address) and `/reset-password?token=` (`ResetPasswordPage`; new password twice,
+success text for every address) and `/reset-password#token=` (`ResetPasswordPage`; new password twice,
 success points at sign-in). i18n keys `auth.forgot.*` and `auth.reset.*` in all four locales.
 
 Tests: `accounts/test_password_reset.py`; `test_api_keys.py::…::test_a_key_cannot_request_or_complete_a_password_reset`.
@@ -1112,6 +1114,11 @@ fires the reset without awaiting it, matching its existing fire-and-forget
 in `invalidateSessionRequests()`, so late identity responses cannot overwrite
 the incoming account or restore cleared local authentication. The user snapshot exposes
 `isCurrentSession()` so a pending write can check that its session still owns the shared cache.
+Magic sign-in, onboarding and email verification wait for boot to finish
+before exchanging a credential. This includes any automatic cookie refresh
+triggered by an initial 401 in that document. After a session is established,
+`completeLinkSignIn()` clears the query cache and retires earlier identity reads
+so a late result cannot replace the account in React state.
 `refreshUser()` updates the same-account user snapshot without clearing the
 query cache. Account link/unlink changes in another session are picked up
 on page reload or an explicit `refreshUser()` call; the client has no polling
@@ -2005,8 +2012,23 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/confirm-email-change` | public | `ConfirmEmailChangePage` |
 | `/oauth/callback` | public | `OAuthCallbackPage` |
 | `/join/:prefix` | public | `ParticipantOnboardingPage` (onboarding bearer link) |
-| `/signin/:token` | public | `MagicSignInPage` (magic sign-in link) |
+| `/signin/:token?` | public | `MagicSignInPage` (magic sign-in link) |
 | `/i/:prefix` | public | `PublicInvoicePage` (invoice bearer link) |
+
+`LinkEntry` reads the `#token=` fragment for verification, reset,
+email-change confirmation and magic sign-in (`/signin/`). Invoice and
+onboarding links use `#s=`. It also accepts existing query links and
+`/signin/<token>`, then replaces the history entry before mounting the page.
+Only a fresh random visit identifier goes into history state during that
+exchange. Each visit mounts a separate consumer. Back and Forward cannot
+reuse a different visit's credential or form. `runSessionExchange` orders link,
+password, MFA and passkey sign-ins and their identity reads in the document.
+`useLinkExchange` skips queued work for abandoned visits, including account
+setup. A successful sign-in still reconciles the cookies with the displayed
+account after navigation. Only the active visit can advance its form or
+redirect. After 15 seconds, `LinkProgress` offers recovery advice without
+replaying the request. The account APIs receive
+credentials in POST bodies. See [ADR 0064](../adr/0064-public-link-transport.md).
 
 `LoginPage` and `OAuthCallbackPage` translate `oauth_error=invalid_state` into a
 retry message in all four locales; unknown errors retain the generic message

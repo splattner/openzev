@@ -727,7 +727,7 @@ every language; a saved template with an unusable placeholder falls back to the
 shipped default. Context (`invoices.email_context.build_zev_access_email_context`):
 `zev_name`, `role_name` (from `ZEV_ACCESS_ROLE_NAMES_BY_LANGUAGE`, e.g.
 "Verwaltung" / "Einsicht (nur lesen)"), `inviter_name` (`granted_by`'s full
-name or email), `link_url` (invitation: `{FRONTEND_URL}/verify-email?token=…`;
+name or email), `link_url` (invitation: `{FRONTEND_URL}/verify-email#token=…`;
 notice: `{FRONTEND_URL}/login`) and, for the invitation only, `valid_days` (7).
 Both keys have field catalogues (`invoices/field_catalog_data.py`) and sample
 contexts (`invoices/field_catalog.py EMAIL_SAMPLE_CONTEXTS`), and appear as two

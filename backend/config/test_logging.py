@@ -229,7 +229,7 @@ class CorrelationTests(SimpleTestCase):
         request_id = str(uuid4())
         request = self.factory.get(
             f"/api/v1/public/invoices/{CANARY}/?s={CANARY}", HTTP_X_REQUEST_ID=request_id,
-            HTTP_AUTHORIZATION=CANARY, HTTP_X_FORWARDED_FOR=CANARY, HTTP_USER_AGENT=CANARY,
+            HTTP_AUTHORIZATION=f"Bearer {CANARY}", HTTP_X_FORWARDED_FOR=CANARY, HTTP_USER_AGENT=CANARY,
             HTTP_COOKIE=CANARY, HTTP_REFERER=CANARY,
         )
         request.META["gunicorn.socket"] = object()

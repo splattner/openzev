@@ -486,7 +486,7 @@ class RevokeSessionsEndpointTests(TestCase):
 
 def _confirmation_link() -> str:
     body = mail.outbox[-1].body
-    return re.search(r"confirm-email-change\?token=(\S+)", body).group(1)
+    return re.search(r"confirm-email-change#token=(\S+)", body).group(1)
 
 
 class EmailChangeTests(TestCase):

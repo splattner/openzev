@@ -103,7 +103,7 @@ def get_or_create_for_participant(participant: Participant) -> ParticipantOnboar
 def public_url(token: ParticipantOnboardingToken) -> str:
     """The URL emailed to the participant, or copied by the operator."""
     base = settings.FRONTEND_URL.rstrip("/")
-    return f"{base}/join/{token.prefix}?s={quote(token.secret, safe='')}"
+    return f"{base}/join/{token.prefix}#s={quote(token.secret, safe='')}"
 
 
 def resolve(prefix: object, secret: object) -> ParticipantOnboardingToken | None:

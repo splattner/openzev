@@ -180,7 +180,7 @@ def _invitation(team, member, token, language):
     override = EmailTemplate.objects.filter(template_key="team_invitation").first()
     context = {
         "team_name": team.name,
-        "link_url": f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={token.token}",
+        "link_url": f"{settings.FRONTEND_URL.rstrip('/')}/verify-email#token={token.token}",
         "valid_days": EmailVerificationToken.LIFETIMES[EmailVerificationToken.Purpose.INVITATION].days,
     }
 

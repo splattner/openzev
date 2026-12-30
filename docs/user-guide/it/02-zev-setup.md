@@ -434,19 +434,20 @@ pagamento** per aggiungere un secondo codice QR alle fatture appena generate. L�
 disattivata per impostazione predefinita. I PDF esistenti rimangono invariati.
 
 **Prima di distribuire link reali**, chieda al gestore dell’istanza di provare un link fittizio a
-una fattura. Per la pagina, il dettaglio della fattura, i grafici e il PDF, l’URL contiene il
-codice segreto. Quando si richiede un link di accesso, il codice viene trasmesso nel corpo della
-richiesta. Verifichi che i proxy, i registri delle applicazioni e gli strumenti di monitoraggio
-omettano o mascherino il codice anche in caso di errore. Chiunque trovi un link valido in un
-registro può usarlo.
+una fattura. Mantenga riservato il link completo. I vecchi codici QR funzionano ancora, ma
+trasmettono il codice segreto nella prima richiesta della pagina. Nei nuovi codici si trova dopo
+il simbolo `#`. Verifichi che i proxy inoltrino l’intestazione `Authorization` all’API. Escluda
+link privati, intestazioni e corpi delle richieste dai registri e dal monitoraggio anche in caso
+di errore. Disattivi il tracciamento dei clic su questi link nelle e-mail.
 
 Il codice di accesso compare nella pagina di approfondimento della fattura, separato dal codice QR
 per il pagamento. Non compare sulle fatture che comprendono solo canoni e nessun consumo, né sulle
 fatture di partecipanti i cui dati sono stati anonimizzati.
 
 **Chiunque abbia una copia del codice può aprire la fattura senza effettuare l’accesso.** Può
-vedere l’importo, lo stato del pagamento, le singole posizioni, i consumi e i grafici e scaricare
-il PDF se disponibile. Non può modificare la fattura né aprirne altre. Il link non scade. Rimane
+vedere l’importo, lo stato del pagamento, le singole posizioni, i consumi e i grafici. Se disponibile, scarichi il
+file con **Fattura in PDF**. Il browser rimuove la parte privata del link all’apertura della pagina.
+Dopo aver ricaricato la pagina, scansioni di nuovo il codice QR. Non può modificare la fattura né aprirne altre. Il link non scade. Rimane
 bloccato finché la comunità o l’accesso dei partecipanti alle fatture sono disattivati. Per
 evitare che un codice già condiviso torni a funzionare alla riattivazione, [revochi il
 link](09-invoice-management.md#link-di-accesso-per-i-partecipanti).

@@ -111,7 +111,7 @@ class EmailChangeRequestView(APIView):
             return generic
 
         token = email_change.issue_token(user, new_email)
-        confirm_url = f"{settings.FRONTEND_URL.rstrip('/')}/confirm-email-change?token={token}"
+        confirm_url = f"{settings.FRONTEND_URL.rstrip('/')}/confirm-email-change#token={token}"
         try:
             emails.send_email_change_confirmation(new_email, confirm_url, language=emails.request_language(request))
         except Exception:
@@ -216,7 +216,7 @@ class PasswordResetRequestView(APIView):
         if not password_reset.can_reset(user):
             return accepted
 
-        reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={password_reset.issue_token(user)}"
+        reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password#token={password_reset.issue_token(user)}"
         try:
             emails.send_password_reset_link(user.email, reset_url, language=emails.request_language(request))
         except Exception:

@@ -203,6 +203,11 @@ space and cannot guarantee erasure.
 
 ### Upgrading and rolling back
 
+Before rolling back, check [public link compatibility](01-getting-started.md#6-back-up-and-update).
+Regenerating an invoice cannot change an already delivered PDF. If the older
+version cannot read the new QR, give the participant a separate replacement
+and send fresh email links as needed.
+
 New encrypted backups, including safety backups, use **OZBK2**. Each backup
 gets its own encryption key derived from your existing backup key. The filename
 still ends in `.zip.enc`. openZEV can also verify and restore older **OZBK1**

@@ -259,6 +259,7 @@ export const en = {
         invoiceTakesNoPayment: 'This invoice no longer takes a payment of this amount. Reload the page and check what is outstanding.',
     },
     auth: {
+        linkDelay: 'Still waiting? Check your connection. If needed, close this tab and open the link again. A single-use link may need replacing.',
         pageTitle: 'Sign in',
         welcome: 'Welcome back',
         signIn: 'Sign in to openZEV',
@@ -345,7 +346,7 @@ export const en = {
         verify: {
             step: 'Step {{step}} of 2',
             verifying: 'Verifying your email…',
-            missingToken: 'The verification link is incomplete. Open it again from your email.',
+            missingToken: 'Open the full link from your email. If you already verified your email, sign in or reset your password.',
             errorTitle: 'Verification failed',
             passwordTitle: 'Set your password',
             passwordDescription: 'Choose a secure password to protect your account.',
@@ -2984,8 +2985,9 @@ export const en = {
         magicSignIn: {
             mfaPrompt: 'This account has two-factor authentication enabled. Enter your authenticator code or a recovery code to finish signing in.',
             signingIn: 'Signing you in …',
-            errorTitle: 'This sign-in link is no longer valid',
-            errorBody: 'The link was already used or has expired. Request a new one from the QR code on your invoice.',
+            errorTitle: 'Sign-in link unavailable',
+            missingLink: 'Open the complete link from your email. If you already used it, request a new one from your invoice.',
+            errorBody: 'This link has expired or has already been used. Scan the QR code on your invoice to request a new link.',
         },
         onboarding: {
             mfaPrompt: 'This account has two-factor authentication enabled. Enter your authenticator code or a recovery code to finish signing in.',
@@ -2993,8 +2995,8 @@ export const en = {
             welcomeTitle: 'Welcome to {{zevName}}',
             welcomeBody: 'You are signed in.',
             openAccount: 'Open my account',
-            errorTitle: 'This link is no longer valid',
-            errorBody: 'It may have been revoked. Ask whoever added you to send a new one.',
+            errorTitle: 'Invitation link unavailable',
+            errorBody: 'Reopen your invitation. If it fails, ask for a new link.',
         },
         publicInvoice: {
             title: 'Invoice {{number}}',
@@ -3002,7 +3004,7 @@ export const en = {
             loadFailed: 'The invoice could not be loaded.',
             offline: 'You’re offline. Loading will resume when you reconnect.',
             invalidTitle: 'Invoice link unavailable',
-            invalidBody: 'Check the QR code on your invoice or contact the issuer.',
+            invalidBody: 'Rescan the QR code on your invoice. If it fails, contact the issuer.',
             amountDue: 'Amount due after credit: {{amount}}',
             localEnergy: 'Local energy',
             gridEnergy: 'Grid energy',

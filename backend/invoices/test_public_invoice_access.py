@@ -67,7 +67,7 @@ class PublicInvoiceTestCase(TestCase):
     def _get(self, prefix=None, secret=None, url=PUBLIC_URL):
         return self.client.get(
             url.format(prefix=prefix or self.token.prefix),
-            {"s": self.secret if secret is None else secret},
+            HTTP_AUTHORIZATION=f"Bearer {self.secret if secret is None else secret}",
         )
 
 
@@ -136,6 +136,49 @@ class PublicInvoiceAccessTests(PublicInvoiceTestCase):
         resp = self._get(url=PUBLIC_PDF_URL)
         self.assertEqual(resp.status_code, 404)
         self.assertEqual(resp["Cache-Control"], "private, no-store")
+
+    def test_private_reads_reject_url_secrets_even_with_a_valid_header(self):
+        for path in (PUBLIC_URL, PUBLIC_PDF_URL, PUBLIC_CHARTS_URL):
+            url = path.format(prefix=self.token.prefix)
+            for headers in ({}, {"HTTP_AUTHORIZATION": f"Bearer {self.secret}"}):
+                with self.subTest(path=path, header=bool(headers)):
+                    response = self.client.get(url, {"s": self.secret}, **headers)
+                    self.assertEqual(response.status_code, 404)
+                    self.assertEqual(response["Cache-Control"], "private, no-store")
+            for invalid in (f"Basic {self.secret}", "Bearer", "Bearer é"):
+                self.assertEqual(self.client.get(url, HTTP_AUTHORIZATION=invalid).status_code, 404)
+
+    def test_reprints_share_access_until_revoked_including_cached_charts_and_delivered_pdf(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        delivered_pdf = b"%PDF-1.7 sent\n"
+        deliver_invoice_document(self.invoice, delivered_pdf)
+        reprint = urlsplit(access_tokens.public_url(access_tokens.get_or_create_for_invoice(self.invoice)))
+        self.assertEqual(reprint.path, f"/i/{self.token.prefix}")
+        self.assertEqual(parse_qs(reprint.fragment)["s"], [self.secret])
+        paths = (PUBLIC_URL, PUBLIC_CHARTS_URL, PUBLIC_PDF_URL)
+        for path in paths:
+            response = self._get(url=path)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Cache-Control"], "private, no-store")
+            if path == PUBLIC_URL:
+                self.assertTrue(response.json()["has_pdf"])
+            elif path == PUBLIC_PDF_URL:
+                self.assertEqual(b"".join(response.streaming_content), delivered_pdf)
+
+        manager = APIClient()
+        manager.force_authenticate(self.owner)
+        self.assertEqual(manager.post(REVOKE_URL.format(pk=self.invoice.pk)).status_code, 200)
+        replacement = access_tokens.get_or_create_for_invoice(self.invoice)
+        self.assertEqual(self.invoice.access_tokens.filter(revoked_at__isnull=True).count(), 1)
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(self._get(url=path).status_code, 404)
+                self.assertEqual(self._get(replacement.prefix, self.secret, url=path).status_code, 404)
+                response = self._get(replacement.prefix, replacement.secret, url=path)
+                self.assertEqual(response.status_code, 200)
+                if path == PUBLIC_PDF_URL:
+                    self.assertEqual(b"".join(response.streaming_content), delivered_pdf)
 
     def test_no_session_is_created(self):
         """The endpoint authenticates nobody; it resolves a bearer to one row."""
@@ -329,12 +372,12 @@ class PublicInvoicePdfTests(PublicInvoiceTestCase):
         self.invoice.pdf_file.save("legacy.pdf", ContentFile(b"%PDF-1.7\n"), save=True)
         owner_client = APIClient()
         authenticate(owner_client, self.owner)
-        for client, url, params in (
-            (self.client, PUBLIC_PDF_URL.format(prefix=self.token.prefix), {"s": self.secret}),
+        for client, url, headers in (
+            (self.client, PUBLIC_PDF_URL.format(prefix=self.token.prefix), {"HTTP_AUTHORIZATION": f"Bearer {self.secret}"}),
             (owner_client, f"/api/v1/invoices/invoices/{self.invoice.pk}/pdf/", {}),
         ):
             with self.subTest(url=url):
-                response = client.get(url, params)
+                response = client.get(url, **headers)
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response["Cache-Control"], "private, no-store")
                 self.assertEqual(response["Content-Type"], "application/pdf")
@@ -385,7 +428,9 @@ class InvoiceAccessTokenTests(PublicInvoiceTestCase):
         # Round-trips: what is printed is what resolves.
         from urllib.parse import parse_qs, urlparse
 
-        presented = parse_qs(urlparse(url).query)["s"][0]
+        self.assertEqual(urlparse(url).query, "")
+        self.assertNotIn(self.secret, url.split("#")[0])
+        presented = parse_qs(urlparse(url).fragment)["s"][0]
         self.assertIsNotNone(access_tokens.resolve(self.token.prefix, presented))
 
 
@@ -399,6 +444,7 @@ class PublicInvoiceAuditTests(PublicInvoiceTestCase):
         event = self._events().get()
         self.assertEqual(event.source, AuditEventSource.INVOICE_LINK)
         self.assertEqual(event.target_display, self.invoice.invoice_number)
+        self.assertNotIn(self.secret, str(vars(event)))
 
     def test_refreshing_does_not_flood_the_log(self):
         """One entry per reading session, not one per refresh."""
@@ -525,6 +571,7 @@ class MagicLinkTests(PublicInvoiceTestCase):
 
         self.assertEqual(resp.status_code, 202)
         self.assertEqual(mail.outbox[-1].to, ["anna@example.com"])
+        self.assertIn(f"/signin/#token={delivered_token(self._link_token())}", mail.outbox[-1].body)
 
     def test_the_caller_cannot_choose_the_destination(self):
         """The trust anchor: the requester never names the address."""
@@ -862,7 +909,7 @@ class MagicLinkTemplateTests(PublicInvoiceTestCase):
             participant_name, zev_name, link_url, valid_minutes = message.split("|")
             self.assertEqual(participant_name, self.participant.full_name)
             self.assertEqual(zev_name, self.zev.name)
-            self.assertIn("/signin/", link_url)
+            self.assertIn("/signin/#token=", link_url)
             self.assertEqual(valid_minutes, "15")
 
     def test_an_unknown_placeholder_still_sends_a_usable_link(self):
@@ -919,7 +966,7 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
     def _charts(self, secret=None, headers=None):
         return self.client.get(
             PUBLIC_CHARTS_URL.format(prefix=self.token.prefix),
-            {"s": self.secret if secret is None else secret},
+            HTTP_AUTHORIZATION=f"Bearer {self.secret if secret is None else secret}",
             **(headers or {}),
         )
 
