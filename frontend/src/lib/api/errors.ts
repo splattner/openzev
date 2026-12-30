@@ -78,6 +78,7 @@ const PLAIN_CODES: Record<string, string> = {
 /** Codes whose text names one value of the response. */
 const VALUE_CODES: Record<string, { param: string; key: string }> = {
   supplementary_csv_syntax: { param: 'line', key: 'supplementary.csv.syntaxError' },
+  email_template_subject_too_long: { param: 'limit', key: 'pages.zevSettings.validation.emailSubjectTooLong' },
   camt_too_large: { param: 'limit_mb', key: 'apiErrors.camtTooLarge' },
   camt_wrong_message: { param: 'found', key: 'apiErrors.camtWrongMessage' },
   camt_unsupported_version: { param: 'found', key: 'apiErrors.camtUnsupportedVersion' },

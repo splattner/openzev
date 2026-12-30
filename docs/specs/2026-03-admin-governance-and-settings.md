@@ -312,9 +312,10 @@ on-disk default. See `2026-08-contract-pdf-redesign.md` §5.2.
 `{template_key, subject, body, is_customized}` without `fields`. Single-template
 `GET` uses `HasZevAccess` for `invoice_email` and `IsAdmin` for other keys, and returns
 `{template_key, subject, body, is_customized, fields}`. `PATCH` and `DELETE`
-use `IsAdmin`, return `detail` without recomputing the catalog (the client
-refetches the detail after either mutation), and reject unknown keys with
-`404`; PATCH also rejects blank/non-string subject or body with `400`.
+use `IsAdmin`, return the template values and `detail` without recomputing
+the catalog, and reject unknown keys with `404`. The
+[invoice spec §7.4](2026-03-invoice-lifecycle-and-communication.md#74-system-email-template-management)
+defines the write contract, subject limit and language fallback.
 Denied mutations are governance `DENIED` audit events. The recognized
 keys are `invoice_email`, `participant_onboarding`, `email_verification`, `participant_magic_link`, `team_invitation`, `zev_access_invitation`, `zev_access_granted` (the two since #761, SPEC-2026-10-zev-access-grants §8) and `document_delivered` (SPEC-2026-11-participant-document-inbox §6.5).
 
@@ -741,7 +742,7 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
 
 **Cross-tab validation:** `attemptSave` runs `validateZevForm` over the whole
 draft first (required name/start date, IBAN checksum, six-digit or blank bank prefix, required payment term 1–365
-integer, VAT number required when registered — mirroring `ZevSerializer`). On failure the
+integer, VAT number required when registered, and email subject at most 500 Unicode code points after trimming outer whitespace). On failure the
 page sets per-field inline messages (`fieldErrors`, cleared per field on
 edit), navigates to the first invalid field's tab (`ZEV_FIELD_TABS`), and
 focuses it via its `data-zev-field` anchor after the target tab and error UI
@@ -771,7 +772,7 @@ keep edit rights.
 **Email template fields** (via `ZevEmailTemplateFields`):
 - **Draft:** Subject and body change independently. An inherited field shows the platform text read-only (DB override when present, otherwise the hardcoded default); `Customize` seeds its editor with that text. `Use platform default` stages `''`; Save persists it and Discard restores the saved value. Clearing an editor while typing keeps it mounted and focused, even when the saved field inherits the default. `ZevSettingsPage` increments `emailEditorRevision` on a successful save or Discard and passes it as `resetRevision`; only that explicit reset clears both fields’ local editing modes. Community changes remount the fields using the ZEV id and selection epoch.
 - **Source:** Each field's badge reports its saved source (`Using platform default` / `Customized for this ZEV`) via the shared `TemplateSourceStatus` labels (`templates.source.*`), decoupled from the ZEV settings copy so rewording one surface cannot silently change the other. Draft changes show a separate `Unsaved changes` cue; a cleared unsaved field says inheritance starts after Save. Text matching today's platform default still counts as a saved override. Notes fields have no source badges.
-- **Validation:** Inline subject/body errors stay beside their fields, including inherited fields. Both editors request the fallback in the draft invoice language (default `de`). Managers and viewers can read the fallback (`HasZevAccess` on the `invoice_email` detail GET); a failed fetch shows one `Notice tone="error"` (`pages.zevSettings.emailTemplateLoadError`, with **Retry**) in place of the `Insert field` toggle and permits customization from a blank editor; while the fallback loads, a `lines` `PageSkeleton` stands in that place.
+- **Validation:** Inline subject/body errors stay beside their fields, including inherited fields. The admin community edit dialog uses the same `validateZevForm` subject check. Both editors request the fallback in the draft invoice language (default `de`). Managers and viewers can read the fallback (`HasZevAccess` on the `invoice_email` detail GET); a failed fetch shows one `Notice tone="error"` (`pages.zevSettings.emailTemplateLoadError`, with **Retry**) in place of the `Insert field` toggle and permits customization from a blank editor; while the fallback loads, a `lines` `PageSkeleton` stands in that place.
 - **Field insertion:** The shared `FieldReference` hides behind an `Insert field` toggle (default closed; with no editor focused and the body on default, a token click starts the body from the default text on a new line). Open, it renders from the owner-readable global response's `fields` catalog with search, examples, occurrence badges, and caret insertion for all nine invoice email placeholders from `backend/invoices/field_catalog_data.py`. The same component is used by both admin email and PDF editors. Enter in the live search does not submit the surrounding settings or admin edit form. Enter on a token button still inserts it and form submission from ordinary inputs remains available.
 
 ### 9.8 TypeScript types
@@ -966,7 +967,7 @@ Tests cover dashboard access (`test_invoice_dashboard_is_admin_only`) confirming
 
 ### 13.1a Template administration backend coverage
 
-- `backend/invoices/test_template_admin.py`: 50 methods across 8 classes cover
+- `backend/invoices/test_template_admin.py`: 55 methods across 8 classes cover
   declarative permissions, DENIED mutation audits, admin/ZEV-owner email reads,
   participant `403` and unauthenticated `401` read denials, CRUD validation, and
   catalog responses for every PDF/email detail GET endpoint. PATCH/DELETE tests

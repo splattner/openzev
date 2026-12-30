@@ -76,7 +76,8 @@ vi.mock('../src/components/MfaEnrolmentGate', () => ({
     MfaEnrolmentGate: ({ children }: { children: unknown }) => children,
 }))
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, options?: { value?: number }) =>
+    key.endsWith('.emailSubjectTooLong') ? key + ' ' + options?.value : key }) }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isAuthenticated: true, isCurrentSession: () => true, user: { role: state.role, id: 7 } }) }))
 vi.mock('../src/components/Layout', () => ({ Layout: () => createElement(Outlet) }))
 vi.mock('../src/lib/managedZev', () => {
@@ -515,6 +516,22 @@ describe('ZEV settings routed form', () => {
         await waitForCondition(() => saveBar(container) === null, 'saved email reset')
         expect(container.querySelector('[data-zev-field="email_subject_template"] .badge')?.textContent)
             .toBe('templates.source.platform')
+    })
+
+    it('returns to Documents for an oversized email subject and accepts 500 Unicode characters', async () => {
+        const { container } = await renderAt('/zev-settings/documents')
+        const subject = '📄'.repeat(500)
+        setField(subjectInput(container)!, subject + 'x')
+        await clickTab(container, 'general')
+        await submitForm(container)
+        await waitForText(container, 'pages.zevSettings.validation.emailSubjectTooLong 500')
+        expect(updateSpy).not.toHaveBeenCalled()
+        expect(subjectInput(container)!.getAttribute('aria-invalid')).toBe('true')
+        expect(subjectInput(container)!.value).toBe(subject + 'x')
+        await waitForCondition(() => document.activeElement === subjectInput(container), 'focus on the oversized subject')
+        setField(subjectInput(container)!, ' ' + subject + ' ')
+        await submitForm(container)
+        expect(updateSpy).toHaveBeenCalledWith('z1', expect.objectContaining({ email_subject_template: ' ' + subject + ' ' }))
     })
 
     it('returns an inherited field to its preview after discarding customization', async () => {

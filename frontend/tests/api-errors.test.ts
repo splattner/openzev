@@ -127,6 +127,18 @@ it('says why the server refuses a second email', async () => {
 })
 
 it.each([
+    ['en', 'email subject'],
+    ['de', 'E-Mail-Betreff'],
+    ['fr', 'objet de l’e-mail'],
+    ['it', 'oggetto dell’e-mail'],
+])('localizes the email template subject limit in %s', async (language, field) => {
+    await i18n.changeLanguage(language)
+    const message = formatApiError(failed({ code: 'email_template_subject_too_long', detail: 'Too long.', params: { limit: 500 } }))
+    expect(message).toContain(field)
+    expect(message).toContain('500')
+})
+
+it.each([
     ['en', 'Check your account email address before enabling these alerts.'],
     ['de', 'Prüfen Sie zuerst die E-Mail-Adresse in Ihrem Konto.'],
     ['fr', 'Vérifiez d’abord l’adresse e-mail de votre compte.'],

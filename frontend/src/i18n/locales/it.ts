@@ -4712,6 +4712,7 @@ export const it = {
                 invalidIban: 'Inserire un IBAN valido oppure lasciare vuoto il campo.',
                 requiredName: 'Inserire un nome.',
                 requiredStartDate: 'Inserire una data di inizio.',
+                emailSubjectTooLong: 'Limiti l’oggetto dell’e-mail a {{value}} caratteri.',
                 paymentTermRange: 'Inserire un numero intero di giorni tra 1 e 365.',
                 vatNumberRequired: 'Per un RCP assoggettato all’IVA è necessario indicare il numero IVA.',
             },

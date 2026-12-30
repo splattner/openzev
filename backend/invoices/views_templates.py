@@ -362,6 +362,16 @@ class EmailTemplateView(_AdminTemplateView):
         body = request.data.get("body")
         if not isinstance(subject, str) or not subject.strip():
             return Response({"error": "Subject is required."}, status=status.HTTP_400_BAD_REQUEST)
+        limit = EmailTemplate._meta.get_field("subject").max_length
+        if len(subject) > limit:
+            return Response(
+                {
+                    "code": "email_template_subject_too_long",
+                    "detail": f"The email subject must contain at most {limit} characters.",
+                    "params": {"limit": limit},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if not isinstance(body, str) or not body.strip():
             return Response({"error": "Body is required."}, status=status.HTTP_400_BAD_REQUEST)
         EmailTemplate.objects.update_or_create(

@@ -69,6 +69,11 @@ email for the invoice is at the mail server. `retry-email` answers 409
 newest one ([invoice spec §5.4](2026-03-invoice-lifecycle-and-communication.md#54-pdf-and-email)).
 Invoice routes are not in the OpenAPI contract yet.
 
+`PATCH invoices/invoices/email-template/{key}/` returns 400
+`email_template_subject_too_long` with `params.limit` (500) when a nonblank subject
+exceeds the model limit. The platform editor shows the translated error at the
+subject input ([invoice spec §7.4](2026-03-invoice-lifecycle-and-communication.md#74-system-email-template-management)).
+
 - `CustomTokenObtainPairSerializer` returns the same 401 body and
   `WWW-Authenticate: Bearer realm="api"` for all rejected credentials.
   For a missing or ambiguous account or a private cross-alias delay, run the
@@ -245,6 +250,6 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `config/test_api_errors.py` (9 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate`, `test_openapi_documents_coded_auth_errors` and `test_openapi_documents_anonymous_sign_in_csrf` check the exception boundary and schema. |
 | `invoices/test_batch_actions.py` · `TestInvoiceSendEmailAction` | `test_send_email_waits_while_an_attempt_is_at_the_mail_server` checks the 409 code of both email endpoints. |
 | `invoices/test_batch_actions.py` · `TestInvoiceRetryEmailAction` | `test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest` checks `email_attempt_outdated`. |
-| `api-errors.test.ts` (57 cases), `login-errors.test.ts` (26 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, import review errors, supplementary CSV line diagnostics, inbox PDF checks, CSRF and bootstrap failures, sign-out checks, profile recovery, returning from an OAuth provider, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `api-errors.test.ts` (62 cases), `login-errors.test.ts` (26 cases), `totp-block.test.ts` (3 cases) | Sign-in provider retry with the typed address preserved, four locales, import review errors, supplementary CSV line diagnostics, inbox PDF checks, CSRF and bootstrap failures, sign-out checks, profile recovery, returning from an OAuth provider, email template subject limits, audit export limit guidance, invoice email conflicts, bank import errors, metering alert address, unavailable authenticator setup, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `notifications/test_metering_alerts.py` · `MeteringAlertTests` | `test_invalid_email_and_invalid_request_are_coded` checks the 400 code and schema. |
 | `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog, password 401, 429 and 503 messages with recovery access at 1440 and 400 pixels. |

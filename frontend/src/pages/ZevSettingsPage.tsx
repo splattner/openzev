@@ -332,7 +332,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
         const violations = validateZevForm(form)
         if (violations.length > 0) {
             setFieldErrors(Object.fromEntries(
-                violations.map(({ field, messageKey }) => [field, t(`pages.zevSettings.validation.${messageKey}`)]),
+                violations.map(({ field, messageKey, limit }) => [field, t(`pages.zevSettings.validation.${messageKey}`, { value: limit })]),
             ))
             const first = violations[0].field
             const targetTab = ZEV_FIELD_TABS[first]

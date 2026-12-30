@@ -4712,6 +4712,7 @@ export const de = {
                 invalidIban: 'Geben Sie eine gültige IBAN ein oder lassen Sie das Feld leer.',
                 requiredName: 'Geben Sie einen Namen ein.',
                 requiredStartDate: 'Geben Sie ein Startdatum ein.',
+                emailSubjectTooLong: 'Verwenden Sie für den E-Mail-Betreff höchstens {{value}} Zeichen.',
                 paymentTermRange: 'Geben Sie eine ganze Tageszahl zwischen 1 und 365 ein.',
                 vatNumberRequired: 'Ein mehrwertsteuerpflichtiger ZEV braucht eine MWST-Nummer.',
             },

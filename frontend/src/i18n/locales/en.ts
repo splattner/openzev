@@ -4723,6 +4723,7 @@ export const en = {
                 invalidIban: 'Enter a valid IBAN or leave this field empty.',
                 requiredName: 'Enter a name.',
                 requiredStartDate: 'Enter a start date.',
+                emailSubjectTooLong: 'Use no more than {{value}} characters for the email subject.',
                 paymentTermRange: 'Enter a whole number of days between 1 and 365.',
                 vatNumberRequired: 'A VAT-registered ZEV needs a VAT number.',
             },

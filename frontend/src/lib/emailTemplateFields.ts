@@ -11,3 +11,10 @@ export const EMAIL_TEMPLATE_KEYS = [
 ] as const
 
 export type EmailTemplateKey = (typeof EMAIL_TEMPLATE_KEYS)[number]
+
+export const EMAIL_SUBJECT_LIMIT = 500
+
+/** Count Unicode code points like Django. */
+export function emailSubjectLength(subject: string): number {
+    return Array.from(subject).length
+}

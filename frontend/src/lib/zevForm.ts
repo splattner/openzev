@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { queryKeys } from './api/queryKeys'
 import { todayBusinessIso } from './dates'
+import { EMAIL_SUBJECT_LIMIT, emailSubjectLength } from './emailTemplateFields'
 import { isValidIban } from './iban'
 import type { Zev, ZevInput } from '../types/api'
 
@@ -156,13 +157,14 @@ export interface ZevFormViolation {
     field: ZevFormField
     /** i18n key for the inline message (under `pages.zevSettings.validation`). */
     messageKey: string
+    limit?: number
 }
 
 /**
  * Client-side mirror of the backend write rules (`ZevSerializer` + model
- * validation): required name, IBAN checksum, payment-term range, and VAT
- * number required when registered. Select-bound fields (type, interval,
- * language) cannot hold invalid values, so they are not checked.
+ * validation): required name, IBAN checksum, payment-term range, VAT number
+ * when registered, and invoice email subject length. Select-bound fields
+ * (type, interval, language) cannot hold invalid values, so they are not checked.
  */
 export function validateZevForm(form: ZevInput): ZevFormViolation[] {
     const violations: ZevFormViolation[] = []
@@ -184,6 +186,10 @@ export function validateZevForm(form: ZevInput): ZevFormViolation[] {
     }
     if (form.vat_mode === 'registered' && !(form.vat_number ?? '').trim()) {
         violations.push({ field: 'vat_number', messageKey: 'vatNumberRequired' })
+    }
+    // The community serializer trims outer whitespace before validating length.
+    if (emailSubjectLength(form.email_subject_template?.trim() ?? '') > EMAIL_SUBJECT_LIMIT) {
+        violations.push({ field: 'email_subject_template', messageKey: 'emailSubjectTooLong', limit: EMAIL_SUBJECT_LIMIT })
     }
     return violations
 }
