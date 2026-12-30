@@ -189,6 +189,18 @@ OAuth**.
 - **Scope** — ambiti OIDC separati da spazi (valore predefinito `openid email profile`).
 - **Abilitato** — attiva o disattiva il fornitore.
 
+**Prima di aggiornare**, verifichi nella documentazione del fornitore che
+supporti PKCE con `S256` per l’accesso e il collegamento degli account.
+Quando openZEV invia una richiesta con `code_challenge`, il fornitore deve
+controllare il valore di `code_verifier`. Un accesso riuscito non basta a confermarlo.
+
+Sospenda OAuth e aggiorni insieme tutte le istanze del backend con lo stesso
+`SECRET_KEY`. Rimuova `code_verifier` dagli URL dei token nella console
+**aggiornata**. Solo allora, se possibile, renda PKCE obbligatorio per il client
+e riattivi OAuth. Ripeta le operazioni interrotte. Se torna a una versione
+senza PKCE, tale obbligo può impedire l’accesso. Consulti le
+[istruzioni per Helm](https://github.com/splattner/openzev/blob/main/charts/openzev/README.md#oauth-upgrades).
+
 Per impostazione predefinita, per creare un account o associarne uno esistente in base
 all’indirizzo e-mail occorre che il fornitore restituisca `email_verified: true`. Se un fornitore
 attendibile verifica la titolarità dell’indirizzo ma omette questo campo, **Consenti l’assenza

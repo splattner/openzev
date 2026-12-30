@@ -115,6 +115,7 @@ class AuditEventModelTests(TestCase):
                 "access_token": "secret",
                 "api_key_value": "secret",
                 "client_secret": "very-secret",
+                "Code_Verifier": "very-secret",
                 "bank_iban": "CH9300762011623852957",
                 "safe_field": "safe",
             }
@@ -123,6 +124,7 @@ class AuditEventModelTests(TestCase):
         for key in ("Password", "user_password", "access_token", "api_key_value"):
             self.assertNotIn(key, redacted)
         self.assertNotIn("client_secret", redacted)
+        self.assertNotIn("Code_Verifier", redacted)
         self.assertEqual(redacted["bank_iban"], "****2957")
         self.assertEqual(redacted["safe_field"], "safe")
 

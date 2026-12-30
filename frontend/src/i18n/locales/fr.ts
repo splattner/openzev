@@ -6328,6 +6328,7 @@ export const fr = {
         fieldClientSecretHint: 'Un secret est configuré pour ce fournisseur ; laissez vide pour le conserver.',
         fieldAuthorizationUrl: 'URL d\'autorisation',
         fieldTokenUrl: 'URL du token',
+        staticVerifier: 'Retirez code_verifier de l’URL du token.',
         fieldUserinfoUrl: 'URL userinfo',
         fieldRedirectUrl: 'URL de redirection',
         fieldRedirectUrlHint: 'Optionnel. Laisser vide pour générer automatiquement depuis FRONTEND_URL et le slug du fournisseur.',

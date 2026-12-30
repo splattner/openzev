@@ -191,23 +191,43 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
 
 ### 5.7 OAuth
 
-- **Browser binding:** login and linking callbacks require the initiating browser's cookie
-  before provider I/O. The initiation endpoints mint a random per-attempt secret and store
-  only its SHA-256 hex digest in `OAuthState.binding` (`accounts.0031_oauthstate_browser_binding`).
+- **Browser binding:** Both initiation endpoints generate independent state and cookie
+  values with `secrets.token_urlsafe(32)`. The existing `OAuthState.binding` field
+  (`accounts.0031_oauthstate_browser_binding`, 64 characters) holds `S256.` followed by
+  the unpadded base64url digest of Django `salted_hmac` with SHA-256, the current
+  `SECRET_KEY` and salt `accounts.oauth.binding.v1`. Its input is Python `json.dumps`
+  of an ordered list containing state, raw cookie, provider PK, name, client ID,
+  authorization URL, token URL, userinfo URL and redirect URL. The callback looks up
+  state by token and provider slug, checks the binding in constant time using the
+  presented cookie and current provider fields, and refuses disabled providers
+  with `invalid_state` (audit reason `provider_disabled`).
+- **S256 PKCE:** Derive the 43-character verifier with the same HMAC function and
+  encoding over the entire versioned binding, using the separate salt
+  `accounts.oauth.pkce.v1`. The authorization URL adds
+  `code_challenge=BASE64URL(SHA256(ASCII(verifier)))` without padding and
+  `code_challenge_method=S256`. Preserve unrelated query options, replace managed
+  parameters and omit any configured verifier or fragment. Only the token POST
+  includes `code_verifier`, alongside the code, client ID, client secret, grant type
+  and same redirect URI. Reject a verifier in the token URL. See
+  [ADR 0067](../adr/0067-oauth-s256-pkce.md).
 - **Cookie:** `openzev_oauth_binding` carries the raw secret: `HttpOnly`, `SameSite=Lax`,
   `Secure` outside `DEBUG`, path `/api/v1/auth/oauth/callback/`, and a ten-minute expiry
   matching `OAuthState.TTL`. Callbacks never clear it: an in-flight response could otherwise
   erase a newer attempt's cookie. Starting another attempt replaces the binding for callbacks
   not yet validated; an already accepted callback can still finish.
-- **Refusals:** missing or mismatched cookies and legacy rows with an empty binding return
+- **Refusals:** Missing or mismatched cookies and rows without the S256 binding prefix return
   `invalid_state`, audited as `state_binding_missing`, `state_not_bound`, or
-  `state_binding_unset`, respectively. Old in-flight logins fail closed at deployment;
+  `state_binding_unset`, respectively. A change to a bound provider field or
+  `SECRET_KEY` also produces `state_not_bound`. Old in-flight logins fail closed at deployment;
   users retry sign-in. For `invalid_state`, the frontend suggests continuing in the
   other tab if the user started a newer attempt there, or signing in again.
-- **State lifecycle:** expired and mismatched attempts are discarded. A valid callback must
-  delete its state before provider I/O; checking the affected-row count permits only one
-  concurrent callback to proceed. Provider errors and missing-code callbacks discard a state
-  only when the browser binding matches; uncorrelated errors leave pending states untouched.
+- **State lifecycle:** A code callback must delete the matching row before provider I/O.
+  Only the callback that deleted it can proceed. Check the ten-minute expiry after the
+  delete, then verify the binding and provider before deriving the verifier again.
+  A refused exchange consumes the attempt. Provider errors and missing-code callbacks discard a state
+  only when the browser binding matches. A bound, unexpired `invalid_request`
+  refusal records `oauth.login_failed` with reason `provider_invalid_request`.
+  Consent cancellation and uncorrelated errors are not audited.
 - **Provider requests** use separate DNS checks for token and userinfo. Each
   connects directly to a checked address with the original HTTP Host and TLS
   hostname. Both refuse redirects and require HTTPS outside `DEBUG`.
@@ -215,7 +235,12 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
   A forward proxy refusal logs `proxy_required`. The browser receives
   `token_exchange_failed` as for other provider connection failures.
   See [ADR 0055](../adr/0055-connect-to-checked-outbound-addresses.md).
-- **PKCE is deferred to a separate change.**
+- **No downgrade:** An HTTP failure or a token response containing `error`, even
+  alongside an access token, stops before userinfo or account writes and redirects
+  with `token_exchange_failed`. Never retry without S256. Log a fixed event and
+  [failure stage, exception class and HTTP status when available](2026-09-observability-logging-and-metrics.md) or proxy reason,
+  without the exception text, body or traceback.
+  The frontend's separate 60-second exchange code and API response shapes are unchanged.
 
 Browser binding prevents login CSRF: a copied callback URL must not sign another browser
 into the attacker's account.

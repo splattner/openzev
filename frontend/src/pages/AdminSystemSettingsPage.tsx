@@ -1,6 +1,6 @@
 import { IconActionButton } from '../components/IconActionButton'
 import { SortableHeader, useTableSorting } from '../components/tableSorting'
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Switch } from '@mantine/core'
 import { AppTabs } from '../components/AppTabs'
@@ -18,7 +18,7 @@ import {
     updateFeatureFlag,
     updateOAuthProviderConfig,
 } from '../lib/api/auth'
-import { formatApiError } from '../lib/api/errors'
+import { apiErrorPayload, formatApiError } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
 import {
     DATE_TIME_FORMAT_OPTIONS,
@@ -85,7 +85,9 @@ export function AdminSystemSettingsPage() {
     const [showOAuthForm, setShowOAuthForm] = useState(false)
     const [oauthEditTarget, setOauthEditTarget] = useState<OAuthProviderConfig | null>(null)
     const [oauthForm, setOauthForm] = useState<OAuthProviderConfigInput>(EMPTY_OAUTH_FORM)
-    const [oauthFormError, setOauthFormError] = useState<string | null>(null)
+    const [oauthFormError, setOauthFormError] = useState<Error | null>(null)
+    const tokenUrlInput = useRef<HTMLInputElement>(null)
+    const staticVerifier = apiErrorPayload(oauthFormError)?.code === 'oauth_static_verifier'
 
     useEffect(() => {
         setRegionalForm({
@@ -140,7 +142,7 @@ export function AdminSystemSettingsPage() {
             pushToast(t('adminOAuth.createSuccess'), 'success')
             closeOAuthForm()
         },
-        onError: (error) => setOauthFormError(formatApiError(error)),
+        onError: setOauthFormError,
     })
 
     const updateOAuthMutation = useMutation({
@@ -150,7 +152,7 @@ export function AdminSystemSettingsPage() {
             pushToast(t('adminOAuth.updateSuccess'), 'success')
             closeOAuthForm()
         },
-        onError: (error) => setOauthFormError(formatApiError(error)),
+        onError: setOauthFormError,
     })
 
     const deleteOAuthMutation = useMutation({
@@ -179,6 +181,11 @@ export function AdminSystemSettingsPage() {
     })
 
     const oauthMutationPending = createOAuthMutation.isPending || updateOAuthMutation.isPending
+    useEffect(() => {
+        if (!staticVerifier || oauthMutationPending) return
+        tokenUrlInput.current?.focus({ preventScroll: true })
+        tokenUrlInput.current?.scrollIntoView?.({ block: 'center' })
+    }, [staticVerifier, oauthMutationPending])
 
     function setActiveTab(tab: SystemSettingsTab) {
         updateParams(params => {
@@ -223,6 +230,7 @@ export function AdminSystemSettingsPage() {
 
     function handleOAuthChange(event: ChangeEvent<HTMLInputElement>) {
         const { name, value, type, checked } = event.target
+        if (name === 'token_url' && staticVerifier) setOauthFormError(null)
         setOauthForm((previous) => ({
             ...previous,
             [name]: type === 'checkbox' ? checked : value,
@@ -522,8 +530,9 @@ export function AdminSystemSettingsPage() {
                 isOpen={showOAuthForm}
                 title={oauthEditTarget ? t('adminOAuth.editTitle') : t('adminOAuth.createTitle')}
                 onClose={closeOAuthForm}
+                saving={oauthMutationPending}
             >
-                <form onSubmit={submitOAuthForm} className="page-stack">
+                <form onSubmit={submitOAuthForm} className="page-stack" inert={oauthMutationPending}>
                     <label>
                         <span>{t('adminOAuth.fieldName')}</span>
                         <input
@@ -573,11 +582,19 @@ export function AdminSystemSettingsPage() {
                         <input
                             type="url"
                             name="token_url"
+                            ref={tokenUrlInput}
+                            aria-invalid={staticVerifier}
+                            aria-describedby={staticVerifier ? 'oauth-token-url-error' : undefined}
                             value={oauthForm.token_url}
                             onChange={handleOAuthChange}
                             placeholder="https://provider.example.com/oauth/token"
                             required
                         />
+                        {staticVerifier && (
+                            <small id="oauth-token-url-error" className="field-error" role="alert">
+                                {t('adminOAuth.staticVerifier')}
+                            </small>
+                        )}
                     </label>
 
                     <label>
@@ -641,7 +658,7 @@ export function AdminSystemSettingsPage() {
                     />
                     <small className="muted">{t('adminOAuth.fieldTrustMissingEmailVerifiedHint')}</small>
 
-                    {oauthFormError && <Notice tone="error">{oauthFormError}</Notice>}
+                    {oauthFormError && !staticVerifier && <Notice tone="error">{formatApiError(oauthFormError)}</Notice>}
 
                     <div className="actions-row actions-row-end actions-row-wrap">
                         <FormModalCancelButton onCancel={closeOAuthForm} disabled={oauthMutationPending} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />

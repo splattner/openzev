@@ -20,6 +20,7 @@ ERROR_CODES = frozenset({
     "database_rejected", "unexpected", "restore_failed", "import_url",
     "mfa_key_missing", "mfa_key_invalid", "mfa_key_mismatch",
     "proxy_untrusted", "proxy_chain_short", "proxy_address_invalid", "proxy_scheme_invalid",
+    "oauth_token_request", "oauth_token_response", "oauth_userinfo",
 })
 
 
@@ -144,6 +145,10 @@ def _event_fields(record):
     code = record.__dict__.get("error_code")
     if type(code) is str and code in ERROR_CODES:
         fields["error_code"] = code
+    if record.msg is Event.OAUTH_EXCHANGE_FAILED:
+        status = record.__dict__.get("status")
+        if type(status) is int and 100 <= status <= 599:
+            fields["status"] = status
     # Sensitive failures can report a class without attaching an exception or traceback.
     exception_class = record.__dict__.get("exception_class")
     if type(exception_class) is type and issubclass(exception_class, Exception):

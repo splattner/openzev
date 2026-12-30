@@ -177,6 +177,18 @@ Konfigurieren Sie externe OAuth-Anmeldeanbieter unter **Plattform → Einstellun
 - **Scope** — Leerzeichengetrennte OIDC-Scopes (Standard: `openid email profile`)
 - **Aktiv** — Schalter zum Aktivieren oder Deaktivieren des Anbieters
 
+Prüfen Sie **vor dem Upgrade** in der Dokumentation des Anbieters, ob er
+PKCE mit `S256` für Anmeldung und Kontoverknüpfung unterstützt. Er muss den
+Verifier prüfen, wenn openZEV eine Challenge sendet. Eine erfolgreiche
+Anmeldung allein belegt das nicht.
+
+Pausieren Sie OAuth und aktualisieren Sie alle Backend-Instanzen zusammen
+mit demselben `SECRET_KEY`. Entfernen Sie `code_verifier` aus Token-URLs in
+der **aktualisierten** Konsole. Aktivieren Sie erst dann die PKCE-Pflicht für
+diesen Client, falls verfügbar, und geben Sie OAuth wieder frei. Starten Sie
+unterbrochene Vorgänge neu. Bei einer Rückkehr zu einer Version ohne PKCE
+kann die PKCE-Pflicht die Anmeldung verhindern. Siehe [Helm-Upgrades](https://github.com/splattner/openzev/blob/main/charts/openzev/README.md#oauth-upgrades).
+
 Neue Konten und E-Mail-basierte Kontozuordnungen verlangen standardmässig `email_verified: true`. **Fehlende
 E-Mail-Verifizierungsangabe zulassen** erlaubt neue Konten, wenn ein vertrauenswürdiger Anbieter den
 E-Mail-Besitz prüft, den Claim aber weglässt. Lassen Sie die Option aus, sofern dies nicht gesichert

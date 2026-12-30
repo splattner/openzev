@@ -62,7 +62,13 @@ Omit unavailable fields and empty objects, except the nginx duration fallback.
 | Booleans under `openzev` | `dry_run` for restores and `completed` for nginx requests |
 
 Only `config.logging.Event` supplies application text and typed extras.
-Geocoding warnings set `exception_class` to the exception class itself so
+OAuth exchange failures log the stage as `oauth_token_request` (including URL
+validation, transport and JSON decoding), `oauth_token_response` (error or
+unusable access token) or `oauth_userinfo` (request or profile validation).
+For an OAuth `HTTPError`, `http.response.status_code` records the provider's
+status (integer 100–599). Proxy refusals keep `proxy_required`.
+Other OAuth failures during exchange
+and geocoding warnings set `exception_class` to the exception class itself so
 `error.type` remains available without attaching an exception or traceback.
 The formatter ignores strings and instances supplied in this field.
 Share `audit.constants.SENSITIVE_KEYS` and reject all nested extras.

@@ -22,6 +22,7 @@ SENSITIVE_KEYS = {
     "refresh",
     "access",
     "client_secret",
+    "code_verifier",
     "secret_key",
     "email_host_password",
     "authorization",

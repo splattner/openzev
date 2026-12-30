@@ -75,6 +75,12 @@ syntax) with optional field and line. Confirmation uses
 409 `participant_csv_stale` to require another preview. Row issues are part
 of a successful preview and are translated next to the submitted values.
 
+Admin OAuth provider creation (`POST /api/v1/auth/oauth/providers/config/`)
+and edits (`PUT` or `PATCH` at `…/config/<id>/`) return 400 `oauth_static_verifier`
+for a `code_verifier` token URL query key, including encoded and mixed-case names.
+The response keeps the `token_url` field list alongside `code` and `detail` and
+omits the submitted value. The form shows `adminOAuth.staticVerifier` at that field.
+
 `PUT notifications/metering-email/{zev_id}/` (`MeteringAlertEmailView`) answers 400
 `invalid_metering_alert_email` for an invalid body, or when enabling alerts with an
 invalid account address ([notification spec §5](2026-11-notification-center.md)).

@@ -315,6 +315,22 @@ to identify invoices that need replacement QR codes.
 
 ## OAuth upgrades
 
+The default [rolling update](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy)
+can run both versions concurrently. Old Pods can complete attempts without
+PKCE. Attempts that cross versions fail with `invalid_state` and need a restart.
+
+1. Check [S256 support](../../docs/user-guide/14-admin-console.md#oauth) and
+   verify that an administrator can sign in without OAuth.
+2. Pause OAuth sign-in and linking. Drain and scale the backend Deployment to
+   zero, then restore the replica count with the new image and shared `SECRET_KEY`.
+3. In the upgraded admin console, remove any `code_verifier` from token URLs.
+   Editing them on the old version can copy the previous value into the audit log.
+4. If the provider can require PKCE for this client, enable that policy now.
+   Resume sign-in and linking.
+
+For rollback, pause OAuth again. An older client cannot meet a PKCE requirement.
+Keep OAuth paused until the client and provider policies are compatible.
+
 After upgrading, new OAuth accounts require `email_verified: true`. For a trusted
 provider that verifies email ownership but omits the claim, an admin can enable
 **Allow missing email-verification claim** under **Platform → Settings → OAuth**.

@@ -6,20 +6,24 @@ talks to third-party HTTP endpoints, auto-provisions local accounts, and builds
 redirects back to the frontend (see the CWE-601 note in ``oauth_callback``).
 """
 
+import hashlib
 import json
 import logging
 import re
 import secrets
 import urllib.error
 import urllib.request
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from django.conf import settings
 from django.core.validators import validate_email
 from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
+from django.utils.crypto import constant_time_compare, salted_hmac
+from django.utils.http import urlsafe_base64_encode
 from django.utils.text import slugify
+from django.views.decorators.debug import sensitive_variables
 from config.logging import Event
 from config.net import ProxyRequiredError, build_pinned_opener, resolve_destination
 from rest_framework import generics, status
@@ -27,10 +31,9 @@ from rest_framework.decorators import api_view, permission_classes, throttle_cla
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from audit.models import AuditActionCategory, AuditEventStatus
-from audit.services import build_diff, record_audit_event
+from audit.services import build_diff, build_instance_snapshot, record_audit_event
 
 from . import mfa
-from .api_keys import hash_secret, verify_secret
 from .cookies import (
     OAUTH_BINDING_COOKIE,
     set_oauth_binding_cookie,
@@ -46,6 +49,7 @@ from .models import (
     SocialAccount,
     User,
     UserRole,
+    oauth_url_has_verifier,
 )
 from .permissions import IsAdmin
 from .serializers import (
@@ -75,8 +79,16 @@ PROVIDER_TRACKED_FIELDS = (
 )
 
 
-def _provider_snapshot(provider: OAuthProvider) -> dict:
-    return {field: getattr(provider, field) for field in PROVIDER_TRACKED_FIELDS}
+def _provider_changes(provider: OAuthProvider, before: dict | None = None) -> dict:
+    after = build_instance_snapshot(provider, PROVIDER_TRACKED_FIELDS)
+    changes = build_diff(before, after, PROVIDER_TRACKED_FIELDS)
+    # Compare first so a query-only edit stays visible even when both sides are masked.
+    for field, sides in changes.items():
+        if field.endswith("_url"):
+            for side, url in sides.items():
+                if url and oauth_url_has_verifier(url):
+                    sides[side] = url.partition("?")[0] + "?[redacted]"
+    return changes
 
 
 def _record_auth_event(request, *, action_type, summary, event_status=AuditEventStatus.SUCCESS,
@@ -102,15 +114,7 @@ def _record_auth_event(request, *, action_type, summary, event_status=AuditEvent
 
 
 def _record_login_failure(request, provider_slug: str, reason: str) -> None:
-    """Record a callback that could not be resolved to a session.
-
-    Only failures that carry signal are recorded. A ``provider_error`` (the
-    user declined consent at the provider) and ``missing_params`` (a bare GET
-    at the callback URL, which any crawler produces) are normal traffic and
-    would drown the AUTH trail; everything else here means a replayed or forged
-    state, a misconfigured provider, or a provider returning an unusable
-    profile.
-    """
+    """Keep ordinary consent cancellations and bare callback requests out of the audit trail."""
     _record_auth_event(
         request,
         action_type="oauth.login_failed",
@@ -183,12 +187,16 @@ def _open_oauth_json(req: urllib.request.Request) -> dict:
     return data
 
 
-def _exchange_code_for_tokens(provider: OAuthProvider, code: str, redirect_uri: str) -> dict:
+@sensitive_variables("code", "code_verifier", "body")
+def _exchange_code_for_tokens(provider: OAuthProvider, code: str, code_verifier: str) -> dict:
     """Call the provider's token endpoint and return the parsed JSON response."""
+    if oauth_url_has_verifier(provider.token_url):  # Includes providers saved before PKCE.
+        raise ValueError("The token URL must not supply a code verifier.")
     body = urlencode({
         "grant_type": "authorization_code",
         "code": code,
-        "redirect_uri": redirect_uri,
+        "code_verifier": code_verifier,
+        "redirect_uri": provider.redirect_url,
         "client_id": provider.client_id,
         "client_secret": provider.client_secret,
     }).encode()
@@ -258,7 +266,7 @@ class OAuthProviderListCreateView(generics.ListCreateAPIView):
             action_type="oauth_provider.create",
             provider=provider,
             summary=f"Created OAuth provider {provider.name}.",
-            changes=build_diff({}, _provider_snapshot(provider), PROVIDER_TRACKED_FIELDS),
+            changes=_provider_changes(provider),
         )
 
 
@@ -269,15 +277,15 @@ class OAuthProviderDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAdmin]
 
     def perform_update(self, serializer):
-        before = _provider_snapshot(self.get_object())
-        old_secret = self.get_object().client_secret
+        before = build_instance_snapshot(serializer.instance, PROVIDER_TRACKED_FIELDS)
+        old_secret = serializer.instance.client_secret
         provider = serializer.save()
         _record_provider_event(
             self.request,
             action_type="oauth_provider.update",
             provider=provider,
             summary=f"Updated OAuth provider {provider.name}.",
-            changes=build_diff(before, _provider_snapshot(provider), PROVIDER_TRACKED_FIELDS),
+            changes=_provider_changes(provider, before),
             metadata={"client_secret_rotated": provider.client_secret != old_secret},
         )
 
@@ -310,16 +318,60 @@ def oauth_providers_public(request):
 
 # ── initiate login / link ─────────────────────────────────────────────────────
 
-def _authorization_url(provider: OAuthProvider, state_token: str) -> str:
-    """Build the provider's authorize URL for a fresh state token."""
+def _browser_binding(provider: OAuthProvider, state_token: str, cookie: str) -> str:
+    context = json.dumps([
+        state_token, cookie, provider.pk, provider.name, provider.client_id,
+        provider.authorization_url, provider.token_url, provider.userinfo_url, provider.redirect_url,
+    ])
+    digest = salted_hmac("accounts.oauth.binding.v1", context, algorithm="sha256").digest()
+    # Old workers expect a hex digest and must also reject new attempts.
+    return "S256." + urlsafe_base64_encode(digest)
+
+
+def _pkce_verifier(binding: str) -> str:
+    """Derive 32 pseudorandom bytes per attempt without storing a redeemable secret (ADR 0067)."""
+    digest = salted_hmac("accounts.oauth.pkce.v1", binding, algorithm="sha256").digest()
+    return urlsafe_base64_encode(digest)
+
+
+def _pkce_challenge(verifier: str) -> str:
+    return urlsafe_base64_encode(hashlib.sha256(verifier.encode("ascii")).digest())
+
+
+def _authorization_url(provider: OAuthProvider, state_token: str, challenge: str) -> str:
+    """Retain provider query options without duplicating client-controlled parameters."""
     params = {
         "client_id": provider.client_id,
         "response_type": "code",
         "redirect_uri": provider.redirect_url,
         "scope": provider.scope,
         "state": state_token,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
     }
-    return f"{provider.authorization_url}?{urlencode(params)}"
+    url = urlsplit(provider.authorization_url)
+    options = [
+        (key, value) for key, value in parse_qsl(url.query, keep_blank_values=True)
+        if key not in params and key.lower() != "code_verifier"
+    ]
+    return url._replace(query=urlencode([*options, *params.items()]), fragment="").geturl()
+
+
+def _start_authorization(
+    provider: OAuthProvider, *, user: User | None = None, from_participant_link: bool = False,
+) -> Response:
+    state_token = secrets.token_urlsafe(32)
+    cookie = secrets.token_urlsafe(32)
+    binding = _browser_binding(provider, state_token, cookie)
+    challenge = _pkce_challenge(_pkce_verifier(binding))
+    OAuthState.objects.create(
+        state=state_token, provider=provider, binding=binding, user=user,
+        session_version=user.session_version if user else None,
+        from_participant_link=from_participant_link,
+    )
+    response = Response({"redirect_url": _authorization_url(provider, state_token, challenge)})
+    set_oauth_binding_cookie(response, cookie, max_age=int(OAuthState.TTL.total_seconds()))
+    return response
 
 
 @api_view(["POST"])
@@ -328,14 +380,7 @@ def _authorization_url(provider: OAuthProvider, state_token: str) -> str:
 def oauth_login_initiate(request, provider_slug: str):
     """Return the provider authorization URL for a login flow."""
     provider = get_object_or_404(OAuthProvider, name=provider_slug, enabled=True)
-    state_token = secrets.token_urlsafe(32)
-    binding = secrets.token_urlsafe(32)
-    OAuthState.objects.create(
-        state=state_token, provider=provider, binding=hash_secret(binding),
-    )
-    response = Response({"redirect_url": _authorization_url(provider, state_token)})
-    set_oauth_binding_cookie(response, binding, max_age=int(OAuthState.TTL.total_seconds()))
-    return response
+    return _start_authorization(provider)
 
 
 @api_view(["POST"])
@@ -344,18 +389,10 @@ def oauth_login_initiate(request, provider_slug: str):
 def oauth_link_initiate(request, provider_slug: str):
     """Return the linking URL after locking and rechecking the requesting session."""
     provider = get_object_or_404(OAuthProvider, name=provider_slug, enabled=True)
-    state_token = secrets.token_urlsafe(32)
-    binding = secrets.token_urlsafe(32)
     user = lock_current_session(request)
-    OAuthState.objects.create(
-        state=state_token, provider=provider, user=user,
-        session_version=user.session_version,
-        from_participant_link=is_participant_link_session(request.auth),
-        binding=hash_secret(binding),
+    return _start_authorization(
+        provider, user=user, from_participant_link=is_participant_link_session(request.auth),
     )
-    response = Response({"redirect_url": _authorization_url(provider, state_token)})
-    set_oauth_binding_cookie(response, binding, max_age=int(OAuthState.TTL.total_seconds()))
-    return response
 
 
 # ── callback (browser-facing, redirects back to frontend) ────────────────────
@@ -371,12 +408,13 @@ def _provider_proves_account_email(user_info, account_email):
 
 def _binding_problem(request, state_obj: OAuthState) -> str | None:
     """Return the binding refusal reason, or ``None`` when it matches."""
-    if not state_obj.binding:
+    if not state_obj.binding.startswith("S256."):
         return "state_binding_unset"
     presented = request.COOKIES.get(OAUTH_BINDING_COOKIE, "")
     if not presented:
         return "state_binding_missing"
-    if not verify_secret(presented, state_obj.binding):
+    expected = _browser_binding(state_obj.provider, state_obj.state, presented)
+    if not constant_time_compare(expected, state_obj.binding):
         return "state_not_bound"
     return None
 
@@ -394,31 +432,32 @@ def oauth_callback(request, provider_slug: str):
         ).first()
     if error or not code or not state_value:
         if state_obj is not None and _binding_problem(request, state_obj) is None:
-            state_obj.delete()
+            deleted, _ = state_obj.delete()
+            if deleted and error == "invalid_request" and state_obj.is_valid():
+                _record_login_failure(request, provider_slug, "provider_invalid_request")
         # Never reflect the provider-supplied error in the redirect (CWE-601).
         slug = "provider_error" if error else "missing_params"
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error={slug}")
 
-    if state_obj is None:
+    # Only the winner of this DELETE may reconstruct a verifier. Check the
+    # deadline after any lock wait and never hold a lock across provider I/O.
+    if state_obj is None or not OAuthState.objects.filter(pk=state_obj.pk).delete()[0]:
         # No matching in-flight request: a replayed, forged or cross-provider
         # state. The clearest CSRF signal this flow produces.
         _record_login_failure(request, provider_slug, "invalid_state")
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=invalid_state")
 
     if not state_obj.is_valid():
-        state_obj.delete()
         _record_login_failure(request, provider_slug, "state_expired")
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=state_expired")
 
-    # Consume mismatched attempts before any provider I/O or account work.
     binding_problem = _binding_problem(request, state_obj)
     if binding_problem is not None:
-        state_obj.delete()
         _record_login_failure(request, provider_slug, binding_problem)
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=invalid_state")
 
-    if not OAuthState.objects.filter(pk=state_obj.pk).delete()[0]:
-        _record_login_failure(request, provider_slug, "invalid_state")
+    if not state_obj.provider.enabled:
+        _record_login_failure(request, provider_slug, "provider_disabled")
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=invalid_state")
 
     linking_user = state_obj.user
@@ -427,19 +466,27 @@ def oauth_callback(request, provider_slug: str):
     provider = state_obj.provider
 
     # Exchange authorisation code for tokens and fetch user profile
-    redirect_uri = provider.redirect_url
+    failure_stage = "oauth_token_request"
     try:
-        token_data = _exchange_code_for_tokens(provider, code, redirect_uri)
+        token_data = _exchange_code_for_tokens(provider, code, _pkce_verifier(state_obj.binding))
+        failure_stage = "oauth_token_response"
+        if "error" in token_data:
+            raise ValueError("OAuth token request refused.")
         access_token = token_data.get("access_token")
         if not isinstance(access_token, str) or not access_token.strip():
             raise ValueError("OAuth access_token must be a nonempty string.")
+        failure_stage = "oauth_userinfo"
         user_info = _fetch_user_info(provider, access_token)
         provider_uid, email, first_name, last_name = _parse_user_info(user_info)
     except Exception as exc:
         if isinstance(exc, ProxyRequiredError):
             logger.error(Event.OAUTH_EXCHANGE_FAILED, extra={"error_code": "proxy_required"})
         else:
-            logger.exception(Event.OAUTH_EXCHANGE_FAILED)
+            # A provider or transport error can include the token request body.
+            extra = {"exception_class": type(exc), "error_code": failure_stage}
+            if isinstance(exc, urllib.error.HTTPError):
+                extra["status"] = exc.code
+            logger.error(Event.OAUTH_EXCHANGE_FAILED, extra=extra)
         _record_login_failure(request, provider_slug, "token_exchange_failed")
         return HttpResponseRedirect(f"{frontend_url}/login?oauth_error=token_exchange_failed")
 

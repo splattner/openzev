@@ -121,7 +121,8 @@ Füllen Sie jeden Wert aus. Die Beispiele unten gehen davon aus, dass die Instan
 | `BACKUP_ENCRYPTION_KEYS` | *(generiert, siehe unten)* | Verschlüsselt Sicherungsarchive. Im Produktivbetrieb verweigert openZEV Sicherungen ohne Schlüssel, ausser Sie setzen explizit `BACKUP_REQUIRE_ENCRYPTION=False`, um unverschlüsselte Sicherungen zu erlauben. Siehe [Sicherungen](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(optional, ein Fernet-Schlüssel wie bei `MFA_ENCRYPTION_KEYS`)* | Verschlüsselt die API-Schlüssel, die Teilnehmer für die Verbindung mit Solar Manager eingeben. Das Setzen schaltet auch die Funktion [Eigene Energiedaten](20-energy-data.md) ein (ein Admin kann sie weiterhin ausschalten); ohne Schlüssel funktionieren nur Push- und Dateiquellen |
 
-**OAuth-Upgrades:** Neue Konten benötigen `email_verified: true`, ausser ein Admin aktiviert **Fehlende
+Prüfen Sie vor **OAuth-Upgrades**, ob der Anbieter PKCE mit `S256` unterstützt.
+Neue Konten benötigen `email_verified: true`, ausser ein Admin aktiviert **Fehlende
 E-Mail-Verifizierungsangabe zulassen** für einen vertrauenswürdigen Anbieter, der diese Angabe weglässt.
 Prüfen Sie vor dem Upgrade einer bestehenden Installation die
 [OAuth-Upgrade-Anforderungen](14-admin-console.md#oauth).

@@ -188,6 +188,16 @@ Configure external OAuth login providers in **Platform → Settings → OAuth**:
 - **Scope** — Space-separated OIDC scopes (default `openid email profile`)
 - **Enabled** — Toggle to activate or deactivate the provider
 
+**Before upgrading**, check the provider’s documentation for `S256` PKCE support
+for sign-in and account linking. The provider must check the verifier when
+openZEV sends a challenge. A successful sign-in alone cannot confirm this.
+
+Pause OAuth and update all backend replicas together using the same `SECRET_KEY`.
+Remove any `code_verifier` from token URLs in the **updated** console. Only then
+enable a policy requiring PKCE for this client, if available, and resume OAuth.
+Restart interrupted attempts. A rollback to a version without PKCE can block
+sign-in while the policy is active. See [Helm upgrades](https://github.com/splattner/openzev/blob/main/charts/openzev/README.md#oauth-upgrades).
+
 New accounts and email-based account matching require the provider to return
 `email_verified: true` by default. **Allow missing email-verification
 claim** permits new accounts when a trusted provider verifies email ownership

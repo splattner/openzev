@@ -520,7 +520,7 @@ are configured outside AppSettings and the health response.
   `Tabs.Panel` per tab; `keepMounted={false}` unmounts inactive panels. Each
   panel is full-width and carries its own title and description.
 - `TAB_ORDER = ['regional', 'features', 'oauth', 'security', 'privacy', 'vat', 'backup']`. `getValidTab()` falls back to `regional`.
-- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, field errors, provider reset, the discard prompt, localized price feed description and query invalidation after toggles.
+- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, token URL and map field errors, provider reset, the discard prompt, localized price feed description and query invalidation after toggles.
 - **Regional tab:**
     - Loads current settings from `useAppSettings()`.
     - Form with 3 dropdowns: short date format, long date format, date & time format.
@@ -542,6 +542,13 @@ are configured outside AppSettings and the health response.
     - Uses `fetchOAuthProviderConfigs` with query key `['oauth-provider-configs']`.
     - Displays configured providers in a table with enabled badges and compact Edit/Delete actions. Load states follow the catalogue (§10.2): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`adminSystemSettings.oauth.loadError`) with **Retry**, and an `EmptyState` titled `adminOAuth.emptyTitle` when none is configured (the **Add provider** button stays in the section header).
     - Provider create/edit uses a shared modal form; delete uses `ConfirmDialog`.
+    - Login and linking use [S256 PKCE](2026-10-account-creation-and-sign-in.md#57-oauth).
+      Operators verify that the provider checks the verifier for challenged codes.
+      The API rejects a `code_verifier` query parameter in a submitted token URL
+      ([HTTP 400](2026-12-api-error-codes.md#contract)). The form keeps its values,
+      focuses the token URL and clears the translated error when the URL changes.
+      The backend also checks saved URLs before exchange. A PATCH omitting
+      `redirect_url` keeps the registered callback.
     - `require_mfa_claim` and `trust_missing_email_verified` are admin-editable,
       audited switches. New accounts need `email_verified is True`, unless
       `trust_missing_email_verified` is set and the claim is absent (false,
