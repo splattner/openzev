@@ -9,8 +9,10 @@ from pathlib import Path
 from unittest import mock
 
 from billiard.exceptions import SoftTimeLimitExceeded
+from cryptography.fernet import Fernet
 from django.core.files.storage import default_storage
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from audit.models import AuditEvent, AuditEventSource
 from backups import archive, crypto, restore, restore_zev, storage, tasks
@@ -20,7 +22,7 @@ from backups.test_destinations import FakeS3
 from backups.test_restore_zev import zev_rows
 from config.logging import SafeFormatter
 from exports.models import ExportJob
-from invoices.models import Credit, Invoice
+from invoices.models import Credit, Invoice, InvoiceAccessToken
 from metering.models import MeterReading
 from zev.models import Participant, Zev
 
@@ -213,6 +215,25 @@ class RefusedRestoreTests(RestoreRunnerTestCase):
 
 
 class FailedRestoreTests(RestoreRunnerTestCase):
+    def test_unreadable_revoked_link_in_the_safety_backup_blocks_even_a_forced_restore(self):
+        # The source archive is readable. Only the live community needs the lost key.
+        with override_settings(CREDENTIAL_ENCRYPTION_KEYS=[Fernet.generate_key().decode()]):
+            link = InvoiceAccessToken.objects.create(
+                invoice=self.world.alpha_invoice, prefix="retired", secret="retired-secret", revoked_at=timezone.now(),
+            )
+        before = zev_rows(self.alpha_id)
+        job = self.restore_job(force=True)
+        with self.assertRaisesMessage(restore.RestoreError, "safety backup failed"):
+            tasks.execute_restore_job(job.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackupJobStatus.FAILED)
+        self.assertEqual(job.safety_backup.status, BackupJobStatus.FAILED)
+        self.assertEqual(job.safety_backup.archive_location, "")
+        self.assertIn("CREDENTIAL_ENCRYPTION_KEYS", job.error_message)
+        self.assertNotIn(link.secret_encrypted, job.error_message)
+        self.assertEqual(zev_rows(self.alpha_id), before)
+        self.assertNoLeftovers()
+
     def test_a_failing_safety_backup_stops_the_restore_before_any_write(self):
         self.damage()
         damaged = zev_rows(self.alpha_id)

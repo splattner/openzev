@@ -244,9 +244,11 @@ def magic_link_request(request):
                 return accepted
             link = magic_links.issue(user)
         send_magic_link_email(invoice.participant, invoice.zev, link)
-    except Exception:
+    except Exception as exc:
         # A different response would reveal whether the participant is reachable.
-        logger.exception(Event.MAGIC_LINK_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
+        logger.error(Event.MAGIC_LINK_FAILED, extra={
+            "invoice_id": invoice.pk, "zev_id": invoice.zev_id, "exception_class": type(exc),
+        })
         return accepted
 
     record_audit_event(

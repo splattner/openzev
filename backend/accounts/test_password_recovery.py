@@ -660,7 +660,7 @@ class PasswordRecoveryLockTests(TransactionTestCase):
 
                 def issue():
                     try:
-                        return magic_links.issue(user).pk
+                        return magic_links.issue(user)
                     finally:
                         connections.close_all()
 
@@ -676,7 +676,7 @@ class PasswordRecoveryLockTests(TransactionTestCase):
                             else:
                                 ZevAccessGrant.objects.create(zev=participant.zev, user=user, role="viewer")
                             write_finished = timezone.now()
-                    magic = MagicLinkToken.objects.get(pk=future.result(timeout=10))
+                    magic = future.result(timeout=10)
                 self.assertGreaterEqual(magic.created_at, write_finished)
                 signed_in = APIClient().post(MAGIC, {"token": magic.token})
                 self.assertEqual(signed_in.status_code, 200 if action == "recovery" else 400)

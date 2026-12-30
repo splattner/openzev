@@ -42,7 +42,7 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
         return token
 
     def live(self):
-        return set(InvoiceAccessToken.objects.filter(revoked_at__isnull=True).values_list("pk", flat=True))
+        return set(self.Token.objects.filter(revoked_at__isnull=True).values_list("pk", flat=True))
 
     def test_upgrade_keeps_the_newest_link_and_honours_previous_revocations(self):
         retired = self.link(self.invoice, 1, days_ago=1)
@@ -51,7 +51,7 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
         self.link(self.other, 4, days_ago=1)
         revoked = self.link(self.other, 5, revoked_at=self.now)
         single = self.link(self.other_zev, 6)
-        printed = access_tokens.get_or_create_for_invoice(self.invoice)
+        printed = self.Token.objects.filter(invoice_id=self.invoice.pk, revoked_at__isnull=True).first()
         self.assertEqual(printed.pk, winner.pk)
 
         with redirect_stdout(StringIO()) as output:
@@ -64,9 +64,9 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
             self.assertNotIn(value, output.getvalue())
 
         self.assertSetEqual(self.live(), {winner.pk, single.pk})
-        self.assertEqual(InvoiceAccessToken.objects.count(), 6)
-        self.assertEqual(InvoiceAccessToken.objects.get(pk=revoked.pk).revoked_at, revoked.revoked_at)
-        self.assertEqual(access_tokens.get_or_create_for_invoice(self.invoice).secret, printed.secret)
+        self.assertEqual(self.Token.objects.count(), 6)
+        self.assertEqual(self.Token.objects.get(pk=revoked.pk).revoked_at, revoked.revoked_at)
+        self.assertEqual(self.Token.objects.get(invoice_id=self.invoice.pk, revoked_at__isnull=True).secret, printed.secret)
         self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.revoked").exists())
         self.assertEqual(self.cleanups.count(), 2)
         event = self.cleanups.get(target_id=str(self.invoice.pk))
@@ -80,7 +80,7 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
         })
         prefix, secret = access_tokens.generate()
         with self.assertRaises(IntegrityError), transaction.atomic():
-            InvoiceAccessToken.objects.create(invoice=self.invoice, prefix=prefix, secret=secret)
+            self.Token.objects.create(invoice_id=self.invoice.pk, prefix=prefix, secret=secret)
 
         closed = self.cleanups.get(target_id=str(self.other.pk))
         self.assertEqual(closed.metadata_json["count"], 1)
@@ -97,7 +97,7 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
     def test_upgrade_preserves_the_link_an_old_revoker_selected(self):
         self.link(self.invoice, 1, days_ago=2, last_used_at=self.now)
         newest = self.link(self.invoice, 2, days_ago=1)
-        selected = self.invoice.access_tokens.filter(revoked_at__isnull=True).first()
+        selected = self.Token.objects.filter(invoice_id=self.invoice.pk, revoked_at__isnull=True).first()
         self.assertEqual(selected.pk, newest.pk)
 
         self.migrate(self.after)
@@ -159,7 +159,7 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
 
         self.assertSetEqual(self.live(), {current.pk, newest.pk})
         for history in (old, older_history):
-            self.assertEqual(InvoiceAccessToken.objects.get(pk=history.pk).revoked_at, revoked_at)
+            self.assertEqual(self.Token.objects.get(pk=history.pk).revoked_at, revoked_at)
         self.assertEqual(self.cleanups.get().target_id, str(self.other.pk))
 
     def test_only_links_issued_after_the_last_revocation_can_survive(self):
@@ -173,8 +173,8 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
         self.link(self.other, 5, days_ago=2, last_used_at=self.now)
         replacement = self.link(self.other, 6)
 
-        self.assertEqual(access_tokens.resolve(opened.prefix, opened.secret).pk, opened.pk)
-        self.migrate(self.after)
+        self.assertIn(opened.pk, self.live())
+        self.migrate_to_latest()
 
         self.assertSetEqual(self.live(), {replacement.pk})
         self.assertEqual(self.cleanups.count(), 2)
@@ -183,6 +183,11 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
         self.assertEqual(access_tokens.resolve(fresh.prefix, fresh.secret), fresh)
 
     def test_revocation_also_covers_duplicates_before_the_constraint_is_installed(self):
+        # Exercise the current API with encrypted rows but no uniqueness constraint.
+        self.migrate_to_latest()
+        self.Token = InvoiceAccessToken
+        with connection.schema_editor() as editor:
+            editor.remove_constraint(self.Token, self.Token._meta.constraints[0])
         self.link(self.invoice, 1, days_ago=1)
         printed = self.link(self.invoice, 2)
         other = self.link(self.other, 3)
@@ -196,7 +201,6 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
         self.assertSetEqual(self.live(), {other.pk})
         event = AuditEvent.objects.get(action_type="invoice_link.revoked")
         self.assertEqual(event.metadata_json, {"token_prefix": printed.prefix})
-        self.migrate(self.after)
         self.assertFalse(self.cleanups.exists())
 
     def test_revoking_after_the_upgrade_disables_every_printed_copy(self):
@@ -212,8 +216,8 @@ class LegacyInvoiceLinkTests(MigrationTestCase):
                 for token in (older, current, other)
             ]
 
-        self.assertEqual(statuses(), [200, 200, 200])
-        self.migrate(self.after)
+        self.assertSetEqual(self.live(), {older.pk, current.pk, other.pk})
+        self.migrate_to_latest()
         self.assertEqual(statuses(), [404, 200, 200])
 
         response = client.post(f"/api/v1/invoices/invoices/{self.invoice.pk}/revoke-access/")

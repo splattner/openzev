@@ -17,7 +17,7 @@ from audit.middleware import AuditRequestContextMiddleware
 from audit.models import AuditEvent
 from notifications.recipients import manager_accounts
 from tariffs.models import PriceFeedToken
-from testing.helpers import authenticate, create_managed_zev, invalidate_during_grant_lookup, make_user
+from testing.helpers import delivered_token, authenticate, create_managed_zev, invalidate_during_grant_lookup, make_user
 
 from . import access
 from .models import Participant, Party, Team, TeamAccessOffer, TeamMembership, ZevAccessGrant
@@ -431,8 +431,9 @@ class TeamTests(TestCase):
         self.assertEqual(self.lead_api.post(url + "resend-invitation/").status_code, 202)
         token = user.email_verification_tokens.get(consumed_at=None)
         self.assertNotEqual(old.pk, token.pk)
-        self.assertIn(token.token, mail.outbox[-1].body)
-        accepted = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token})
+        issued = delivered_token(token)
+        self.assertIn(issued, mail.outbox[-1].body)
+        accepted = APIClient().post("/api/v1/auth/verify-email/", {"token": issued})
         self.assertEqual(accepted.status_code, 200, accepted.content)
         self.assertTrue(access.can_manage(user, self.zev))
         self.assertEqual(self.lead_api.delete(url).status_code, 204)
@@ -472,7 +473,11 @@ class TeamTests(TestCase):
 
     def test_failure_to_deliver_is_audited_and_resendable(self):
         self.grant()
-        with patch("zev.views_teams.EmailMessage.send", side_effect=OSError("offline")):
+        issued = "synthetic-invitation"
+        with (
+            patch("zev.services.secrets.token_urlsafe", return_value=issued),
+            patch("zev.views_teams.EmailMessage.send", side_effect=OSError(issued)),
+        ):
             response = self.lead_api.post(self.members, {"email": "new@example.org"})
         self.assertEqual(response.status_code, 201)
         self.assertFalse(response.data["email_sent"])
@@ -480,7 +485,8 @@ class TeamTests(TestCase):
         event = AuditEvent.objects.get(zev=self.zev, action_type="team.delivery")
         self.assertEqual(event.actor_user, self.lead)
         self.assertEqual(event.metadata_json["user_id"], member.user_id)
-        self.assertNotIn(member.user.email_verification_tokens.get().token, str(event.metadata_json))
+        self.assertNotIn(issued, str(vars(event)))
+        self.assertNotIn(member.user.email_verification_tokens.get().token_hash, str(vars(event)))
         self.assertTrue(self.lead_api.post(f"{self.members}{member.pk}/resend-invitation/").data["email_sent"])
 
     def test_revoking_own_team_grant_keeps_attribution_and_other_sources(self):

@@ -3,7 +3,6 @@
 Each token resolves to one invoice. Keep the secret out of logs, including
 request URLs. See ``docs/specs/2026-09-participant-invoice-access.md`` §9.
 """
-import hmac
 import secrets
 from datetime import timedelta
 from urllib.parse import quote
@@ -13,6 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts import public_links
+from accounts.stored_credentials import matches_link
 from zev.locks import lock_zev_key_share
 from zev.models import Participant
 
@@ -92,9 +92,7 @@ def resolve(prefix: object, secret: object) -> InvoiceAccessToken | None:
         .filter(prefix=prefix, revoked_at__isnull=True, invoice__participant__anonymized_at__isnull=True)
         .first()
     )
-    if token is None or not public_links.valid_secret(token.secret):
-        return None
-    if not hmac.compare_digest(token.secret, secret):
+    if token is None or not matches_link(token, secret):
         return None
     if not token.invoice.zev.participant_invoice_access:
         return None

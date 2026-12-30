@@ -227,6 +227,25 @@ encrypted with the first, and all are tried on decrypt, so a key can be rotated
 without locking anyone out. Losing every key makes enrolled authenticator apps
 unusable — back it up like `SECRET_KEY`. The key is only needed by the backend.
 
+## OAuth and reusable link encryption
+
+Before upgrading, generate a separate Fernet key with the command above. Save
+it outside the cluster and supply it to both backend and worker through a Secret.
+
+```yaml
+credentialEncryptionKeys:
+  existingSecret:
+    name: openzev-credential-keys
+    key: CREDENTIAL_ENCRYPTION_KEYS
+```
+
+Use the [maintenance rollout and recovery steps](../../docs/user-guide/18-backups.md#protecting-oauth-and-reusable-links).
+Stop old writers before migration. Rolling updates across the column renames
+are unsafe. Run `python manage.py rotate_credential_key --check-only` with
+the final Secret on both workloads before admitting traffic. Retain old keys
+offline for older backups. Losing one key can block an entire restore.
+See [ADR 0066](../../docs/adr/0066-stored-credentials.md).
+
 ## Integration encryption key
 
 Credentials for third-party integrations, today a participant's Solar Manager

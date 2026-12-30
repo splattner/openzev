@@ -161,6 +161,14 @@ Feature-Flags werden unter **Plattform → Einstellungen → Funktionen** verwal
 
 ### OAuth
 
+Der Server benötigt `CREDENTIAL_ENCRYPTION_KEYS`, um Client-Secrets zu speichern
+und zu verwenden. Stellen Sie einen fehlenden Schlüssel wieder her oder richten
+Sie einen neuen Schlüssel ein und ersetzen Sie das Client-Secret.
+Siehe [Sicherungen](18-backups.md).
+Prüfen Sie die Token-URL vor dem Speichern beim Anbieter. Wenn Sie beim Ändern
+dieser URL das Secret-Feld leer lassen, sendet openZEV das bisherige Secret
+beim nächsten Austausch an den neuen Endpunkt.
+
 Konfigurieren Sie externe OAuth-Anmeldeanbieter unter **Plattform → Einstellungen → OAuth**:
 
 - **Anbieter-Slug** — Anbieterkennung in URLs (z. B. `github`)
@@ -376,6 +384,7 @@ Momentaufnahme der Plattforminfrastruktur:
 
 ![Systemintegrität](../screenshots/10b-admin-health.png)
 
+- **OAuth und Zugangslinks** — ob die Schlüssel auf dem Server gültig konfiguriert sind. Prüfen Sie die gespeicherten Zugangsdaten mit der [Offline-Prüfung](18-backups.md#oauth-und-wiederverwendbare-links-schützen).
 - **Datenbank** — Engine (PostgreSQL/SQLite) und Grösse; `degraded`, falls die Prüfung fehlschlägt
 - **Celery** — auf Ping antwortende Worker und wartende Nachrichten in der Standardwarteschlange.
   Null bedeutet leer. Eine fehlende Zahl bedeutet, dass die Tiefe nicht gelesen werden konnte. Bei

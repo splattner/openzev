@@ -21,6 +21,7 @@ ERROR_CODES = frozenset({
     "mfa_key_missing", "mfa_key_invalid", "mfa_key_mismatch",
     "proxy_untrusted", "proxy_chain_short", "proxy_address_invalid", "proxy_scheme_invalid",
     "oauth_token_request", "oauth_token_response", "oauth_userinfo",
+    "credential_key_missing", "credential_key_invalid", "credential_unreadable",
 })
 
 
@@ -54,6 +55,9 @@ class Event(StrEnum):
     LOGIN_ADDRESS_UNAVAILABLE = "Password sign-in using shared fallback network limit"
     ASSIGNMENT_GAPS = "Excluded readings in assignment gaps"
     MAGIC_LINK_FAILED = "Magic-link delivery failed"
+    REGISTRATION_LINK_FAILED = "Registration link delivery failed"
+    ONBOARDING_LINK_FAILED = "Onboarding link delivery failed"
+    ACCESS_EMAIL_FAILED = "Community access email delivery failed"
     CHARTS_FAILED = "Public invoice charts failed"
     PREVIEW_FAILED = "PDF preview rendering failed"
     PDF_CLEANUP_FAILED = "Could not remove orphaned PDF"
@@ -110,6 +114,7 @@ class Event(StrEnum):
     SOURCE_BUSY = "Skipped busy dynamic tariff source"
     FETCH_FAILED = "Tariff fetch failed"
     OAUTH_EXCHANGE_FAILED = "OAuth provider request failed"
+    CREDENTIAL_UNREADABLE = "Could not read a stored provider or link credential"
     TOTP_SECRET_UNREADABLE = "Could not read authenticator secret"
     TOTP_SETUP_FAILED = "Could not start authenticator setup"
     FETCH_PARTIAL = "Some tariff windows could not be fetched"

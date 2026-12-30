@@ -87,6 +87,10 @@ def _simultaneously(*operations):
         return list(executor.map(run, operations))
 
 
+def redirect_state(response):
+    return parse_qs(urlsplit(response.data["redirect_url"]).query)["state"][0]
+
+
 def make_provider(name="testidp", *, enabled=True, **overrides) -> OAuthProvider:
     return OAuthProvider.objects.create(
         name=name,
@@ -119,6 +123,7 @@ class OAuthEndpointSafetyTests(SimpleTestCase):
     def test_connections_preserve_tls_hostname(self):
         for endpoint, path in (("token_url", "token"), ("userinfo_url", "userinfo")):
             setattr(self.provider, endpoint, f"https://idp.example:8443/{path}")
+            self.provider.client_secret = "secret"
             with self.subTest(endpoint=endpoint), mock_http(
                 b'HTTP/1.1 200 OK\r\n\r\n{"result": "ok"}',
                 dns=[dns_answer("93.184.216.34", port=8443)],
@@ -174,6 +179,7 @@ class OAuthEndpointSafetyTests(SimpleTestCase):
     @override_settings(DEBUG=True, OAUTH_ALLOW_PRIVATE_HOSTS=False)
     def test_debug_http_uses_the_checked_address_and_default_port(self):
         self.provider.token_url = "http://idp.example/token"
+        self.provider.client_secret = "secret"
         with mock_http(
             b"HTTP/1.1 200 OK\r\n\r\n{}", dns=[dns_answer("93.184.216.34", port=80)],
             proxies={"https": "http://proxy.example"},
@@ -188,6 +194,7 @@ class OAuthEndpointSafetyTests(SimpleTestCase):
         for endpoint in ("token_url", "userinfo_url"):
             with self.subTest(endpoint=endpoint), patch("urllib.request.OpenerDirector.open") as transport:
                 setattr(self.provider, endpoint, "http://idp.example/endpoint")
+                self.provider.client_secret = "secret"
                 with self.assertRaises(ValueError):
                     self._call(endpoint)
                 transport.assert_not_called()
@@ -293,7 +300,7 @@ class InitiateTests(OAuthTestCase):
         self.assertEqual(resp.status_code, 200)
         state = OAuthState.objects.get()
         self.assertIsNone(state.user, "a login flow must not be bound to a user")
-        self.assertIn(f"state={state.state}", resp.data["redirect_url"])
+        self.assertEqual(state.state_hash, hash_secret(redirect_state(resp)))
         self.assertTrue(resp.data["redirect_url"].startswith(self.provider.authorization_url))
         self.assertIn(OAUTH_BINDING_COOKIE, resp.cookies)
 
@@ -365,13 +372,13 @@ class OAuthPkceTests(OAuthTestCase):
                 start, params = self.initiate(flow)
                 state = OAuthState.objects.get()
                 self.assertEqual(params["tenant"], ["one"])
-                self.assertEqual(params["state"], [state.state])
+                self.assertEqual(hash_secret(params["state"][0]), state.state_hash)
                 self.assertEqual(params["client_id"], [self.provider.client_id])
                 self.assertEqual(params["redirect_uri"], [self.provider.redirect_url])
                 with patch("accounts.views_oauth._open_oauth_json", side_effect=[
                     {"access_token": "provider-token"}, {"sub": f"{flow}-sub"},
                 ]) as provider:
-                    result = self.callback(state=state.state, code=f"{flow}-code")
+                    result = self.callback(state=params["state"][0], code=f"{flow}-code")
 
                 token, profile = [call.args[0] for call in provider.call_args_list]
                 verifier = self.assert_token_request(token, params, f"{flow}-code")
@@ -415,7 +422,7 @@ class OAuthPkceTests(OAuthTestCase):
                 verifier = self.assert_token_request(provider.call_args.args[0], second, "first-code")
                 self.assertEqual(result.url, f"{FRONTEND}/login?oauth_error=token_exchange_failed")
                 self.assertEqual(replay.url, f"{FRONTEND}/login?oauth_error=invalid_state")
-                self.assertEqual(OAuthState.objects.get().state, first["state"][0])
+                self.assertEqual(OAuthState.objects.get().state_hash, hash_secret(first["state"][0]))
                 OAuthState.objects.all().delete()
                 self.assertFalse(SocialAccount.objects.exists())
                 self.assertFalse(OAuthExchangeCode.objects.exists())
@@ -525,19 +532,19 @@ class OAuthStateBindingTests(OAuthTestCase):
                 self.assertEqual(bool(cookie.get("secure")), not debug)
 
     def test_binding_is_stored_as_a_versioned_digest(self):
-        raw = self.initiate().cookies[OAUTH_BINDING_COOKIE].value
+        response = self.initiate()
+        raw = response.cookies[OAUTH_BINDING_COOKIE].value
         row = OAuthState.objects.get()
 
         self.assertNotEqual(row.binding, raw)
-        self.assertEqual(row.binding, _browser_binding(self.provider, row.state, raw))
+        self.assertEqual(row.binding, _browser_binding(self.provider, redirect_state(response), raw))
         self.assertNotEqual(row.binding, hash_secret(raw))
 
     def test_the_initiating_browser_completes_the_flow(self):
-        self.initiate()
-        state = OAuthState.objects.get()
+        state = redirect_state(self.initiate())
 
         with fake_provider_http({"access_token": "at"}, self.PROFILE):
-            response = self.callback(code="c", state=state.state)
+            response = self.callback(code="c", state=state)
 
         self.assertTrue(response.url.startswith(f"{FRONTEND}/oauth/callback?code="))
         self.assertTrue(OAuthExchangeCode.objects.filter(user__email="bound@example.com").exists())
@@ -545,12 +552,11 @@ class OAuthStateBindingTests(OAuthTestCase):
 
     def test_a_callback_from_another_client_is_refused(self):
         attacker = APIClient()
-        self.initiate(attacker)
-        state = OAuthState.objects.get()
+        state = redirect_state(self.initiate(attacker))
         victim = APIClient()
 
         with patch("accounts.views_oauth._exchange_code_for_tokens") as exchange:
-            response = victim.get(self.callback_url(), {"code": "c", "state": state.state})
+            response = victim.get(self.callback_url(), {"code": "c", "state": state})
 
         self.assert_refused(response)
         exchange.assert_not_called()
@@ -566,8 +572,8 @@ class OAuthStateBindingTests(OAuthTestCase):
 
         self.assertEqual(response.url, f"{FRONTEND}/login?oauth_error=invalid_state")
         exchange.assert_not_called()
-        self.assertFalse(OAuthState.objects.filter(state="second").exists())
-        self.assertTrue(OAuthState.objects.filter(state="first").exists(),
+        self.assertFalse(OAuthState.objects.filter(state_hash=hash_secret("second")).exists())
+        self.assertTrue(OAuthState.objects.filter(state_hash=hash_secret("first")).exists(),
                         "only the presented attempt is consumed")
         self.assertFalse(OAuthExchangeCode.objects.exists())
         self.assertFalse(SocialAccount.objects.exists())
@@ -578,18 +584,19 @@ class OAuthStateBindingTests(OAuthTestCase):
         for flow in ("login", "link"):
             with self.subTest(flow=flow):
                 url = f"/api/v1/auth/oauth/{flow}/{self.provider.name}/"
-                self.assertEqual(self.client.post(url).status_code, 200)
+                first = self.client.post(url)
+                self.assertEqual(first.status_code, 200)
                 older = OAuthState.objects.get()
-                self.assertEqual(self.client.post(url).status_code, 200)
-                latest = OAuthState.objects.exclude(pk=older.pk).get()
+                latest = self.client.post(url)
+                self.assertEqual(latest.status_code, 200)
 
-                refused = self.callback(code="old-code", state=older.state)
+                refused = self.callback(code="old-code", state=redirect_state(first))
 
                 self.assertEqual(refused.url, f"{FRONTEND}/login?oauth_error=invalid_state")
                 self.assertNotIn(OAUTH_BINDING_COOKIE, refused.cookies)
                 self.assertFalse(OAuthState.objects.filter(pk=older.pk).exists())
                 with fake_provider_http({"access_token": "at"}, {**self.PROFILE, "email": user.email}):
-                    response = self.callback(code="current-code", state=latest.state)
+                    response = self.callback(code="current-code", state=redirect_state(latest))
                 if flow == "login":
                     self.assertTrue(response.url.startswith(f"{FRONTEND}/oauth/callback?code="))
                 else:
@@ -598,38 +605,35 @@ class OAuthStateBindingTests(OAuthTestCase):
     def test_unrelated_callbacks_preserve_the_current_attempt(self):
         for params in ({"error": "access_denied"}, {}, {"code": "c", "state": "unknown"}):
             with self.subTest(params=params):
-                self.initiate()
-                state = OAuthState.objects.get()
+                state = redirect_state(self.initiate())
 
                 unrelated = self.callback(**params)
 
                 self.assertNotIn(OAUTH_BINDING_COOKIE, unrelated.cookies)
                 with fake_provider_http({"access_token": "at"}, self.PROFILE):
-                    response = self.callback(code="c", state=state.state)
+                    response = self.callback(code="c", state=state)
                 self.assertTrue(response.url.startswith(f"{FRONTEND}/oauth/callback?code="))
 
     def test_inflight_callback_preserves_a_new_login(self):
-        self.initiate()
-        older = OAuthState.objects.get()
+        older = redirect_state(self.initiate())
         newer = []
 
         def exchange(*args):
-            self.initiate()
-            newer.append(OAuthState.objects.get())
+            newer.append(redirect_state(self.initiate()))
             return {"access_token": "at"}
 
         with patch("accounts.views_oauth._exchange_code_for_tokens", side_effect=exchange), patch(
             "accounts.views_oauth._fetch_user_info", return_value=self.PROFILE,
         ):
-            completed = self.callback(code="old-code", state=older.state)
+            completed = self.callback(code="old-code", state=older)
 
         self.assertTrue(completed.url.startswith(f"{FRONTEND}/oauth/callback?code="))
         self.assertNotIn(OAUTH_BINDING_COOKIE, completed.cookies)
-        self.assertEqual(newer[0].binding, _browser_binding(
-            self.provider, newer[0].state, self.client.cookies[OAUTH_BINDING_COOKIE].value,
+        self.assertEqual(OAuthState.objects.get().binding, _browser_binding(
+            self.provider, newer[0], self.client.cookies[OAUTH_BINDING_COOKIE].value,
         ))
         with fake_provider_http({"access_token": "at"}, self.PROFILE):
-            response = self.callback(code="new-code", state=newer[0].state)
+            response = self.callback(code="new-code", state=newer[0])
         self.assertTrue(response.url.startswith(f"{FRONTEND}/oauth/callback?code="))
 
     def test_a_racing_callback_cannot_consume_the_same_state_twice(self):
@@ -705,13 +709,12 @@ class OAuthStateBindingTests(OAuthTestCase):
     def test_the_link_flow_is_refused_from_another_client(self):
         user = make_user("binding_link_owner", UserRole.USER)
         auth(self.client, user)
-        self.assertEqual(
-            self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/").status_code, 200,
-        )
-        state = OAuthState.objects.get()
+        response = self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/")
+        self.assertEqual(response.status_code, 200)
+        state = redirect_state(response)
         victim = APIClient()
 
-        response = victim.get(self.callback_url(), {"code": "c", "state": state.state})
+        response = victim.get(self.callback_url(), {"code": "c", "state": state})
 
         self.assertEqual(response.url, f"{FRONTEND}/login?oauth_error=invalid_state")
         self.assertFalse(SocialAccount.objects.exists(), "no link may be created")
@@ -720,11 +723,10 @@ class OAuthStateBindingTests(OAuthTestCase):
     def test_the_link_flow_completes_in_the_initiating_browser(self):
         user = make_user("binding_link_same_browser", UserRole.USER)
         auth(self.client, user)
-        self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/")
-        state = OAuthState.objects.get()
+        state = redirect_state(self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/"))
 
         with fake_provider_http({"access_token": "at"}, {"sub": "uid-linked", "email": user.email}):
-            response = self.callback(code="c", state=state.state)
+            response = self.callback(code="c", state=state)
 
         self.assertEqual(response.url, f"{FRONTEND}/account?oauth_linked=true")
         self.assertEqual(SocialAccount.objects.get(uid="uid-linked").user, user)
@@ -1112,7 +1114,8 @@ class CallbackLinkFlowTests(OAuthTestCase):
                 user = make_user(f"revoked_link_{participant_origin}_{existing}")
                 tokens = make_jwt_for_user(user, participant_link=participant_origin)
                 self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
-                self.assertEqual(self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/").status_code, 200)
+                initiation = self.client.post(f"/api/v1/auth/oauth/link/{self.provider.name}/")
+                self.assertEqual(initiation.status_code, 200)
                 state = OAuthState.objects.get(user=user)
                 self.assertEqual(state.session_version, user.session_version)
                 uid = user.username
@@ -1131,7 +1134,7 @@ class CallbackLinkFlowTests(OAuthTestCase):
                 with patch("accounts.views_oauth._exchange_code_for_tokens", return_value={"access_token": "at"}), patch(
                     "accounts.views_oauth._fetch_user_info", side_effect=profile,
                 ):
-                    response = self.callback(code="c", state=state.state)
+                    response = self.callback(code="c", state=redirect_state(initiation))
                 self.assertEqual(response.url, f"{FRONTEND}/account?oauth_error=session_revoked")
                 self.assertEqual(SocialAccount.objects.filter(user=user).count(), int(existing))
                 if existing:
@@ -1445,9 +1448,11 @@ class ProviderConfigAuditTests(OAuthTestCase):
 
     def test_removing_a_legacy_verifier_keeps_its_value_out_of_the_audit_diff(self):
         clean = self.provider.token_url
-        OAuthProvider.objects.filter(pk=self.provider.pk).update(
-            token_url=f"{clean}?tenant=one&code%5Fverifier=static-value",
-        )
+        # A migrated provider's secret is bound to the full legacy URL.
+        secret = self.provider.client_secret
+        self.provider.token_url = f"{clean}?tenant=one&code%5Fverifier=static-value"
+        self.provider.client_secret = secret
+        self.provider.save(update_fields=["token_url", "client_secret_encrypted"])
         response = self.client.patch(
             f"{PROVIDERS_CONFIG}{self.provider.pk}/", {"token_url": clean}, format="json",
         )
@@ -1456,6 +1461,8 @@ class ProviderConfigAuditTests(OAuthTestCase):
         self.assertEqual(response.data["redirect_url"], self.provider.redirect_url)
         self.assertEqual(event.changes_json, {"token_url": {"before": f"{clean}?[redacted]", "after": clean}})
         self.assertNotIn("static-value", str(event.metadata_json))
+        self.provider.refresh_from_db()
+        self.assertEqual(self.provider.client_secret, secret)
 
     def test_redacted_query_edit_identifies_only_the_changed_field(self):
         url = self.provider.authorization_url
@@ -1543,7 +1550,7 @@ class OAuthFlowAuditTests(OAuthTestCase):
         self.start_state("s")
 
         with fake_provider_http({"access_token": "at"}, {"sub": "uid-login", "email": user.email}):
-            self.callback(code="c", state="s")
+            callback = self.callback(code="c", state="s")
 
         event = self._event("oauth.login")
         self.assertEqual(event.action_category, AuditActionCategory.AUTH)
@@ -1552,7 +1559,8 @@ class OAuthFlowAuditTests(OAuthTestCase):
         self.assertEqual(event.metadata_json["provider"], "testidp")
         self.assertFalse(AuditEvent.objects.filter(action_type="auth.login").exists())
 
-        code = OAuthExchangeCode.objects.get(user=user).code
+        code = parse_qs(urlsplit(callback.url).query)["code"][0]
+        self.assertEqual(OAuthExchangeCode.objects.get(user=user).code_hash, hash_secret(code))
         response = self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": code})
         self.assertEqual(response.status_code, 200)
         self.assertIn("openzev_access", response.cookies)

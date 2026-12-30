@@ -20,7 +20,8 @@ from django.utils import timezone
 from allocation.validity import active_during, active_on
 from analytics.policy import AGGREGATE_FLOOR
 from config.logging import Event
-from . import mfa_crypto
+from . import mfa_crypto, stored_credentials
+from .api_keys import hash_secret
 from .initial_password import TEMPORARY_PASSWORD_LIFETIME
 
 logger = logging.getLogger(__name__)
@@ -248,6 +249,19 @@ class ApiKey(models.Model):
         return not self.is_revoked and not self.is_expired
 
 
+def _issued_value(hash_field):
+    """Keep a random bearer only on the issuing instance for immediate delivery.
+
+    Django passes constructor properties through their setter. Database reads
+    populate only the hash column, so they can never reconstruct the link.
+    """
+    def set_value(instance, value):
+        setattr(instance, hash_field, hash_secret(value))
+        instance._issued_value = value
+
+    return property(lambda instance: instance._issued_value, set_value)
+
+
 class EmailVerificationToken(models.Model):
     """One-time email link that activates an account and signs it in.
 
@@ -267,7 +281,8 @@ class EmailVerificationToken(models.Model):
         on_delete=models.CASCADE,
         related_name='email_verification_tokens',
     )
-    token = models.CharField(max_length=64, unique=True, db_index=True)
+    token_hash = models.CharField(max_length=64, unique=True, db_index=True, editable=False)
+    token = _issued_value("token_hash")
     purpose = models.CharField(max_length=20, choices=Purpose.choices, default=Purpose.SIGNUP)
     created_at = models.DateTimeField(auto_now_add=True)
     consumed_at = models.DateTimeField(null=True, blank=True)
@@ -298,7 +313,8 @@ class MagicLinkToken(models.Model):
         on_delete=models.CASCADE,
         related_name="magic_link_tokens",
     )
-    token = models.CharField(max_length=64, unique=True, db_index=True)
+    token_hash = models.CharField(max_length=64, unique=True, db_index=True, editable=False)
+    token = _issued_value("token_hash")
     created_at = models.DateTimeField(auto_now_add=True)
     consumed_at = models.DateTimeField(null=True, blank=True)
 
@@ -767,7 +783,7 @@ class OAuthProvider(models.Model):
     name = models.CharField(max_length=50, unique=True, help_text="Slug used in URLs (e.g. 'github', 'google').")
     display_name = models.CharField(max_length=100, help_text="Human-readable label (e.g. 'GitHub').")
     client_id = models.CharField(max_length=500)
-    client_secret = models.CharField(max_length=500)
+    client_secret_encrypted = models.TextField(editable=False, blank=True)
     authorization_url = models.URLField(max_length=500, help_text="Provider authorization endpoint URL.")
     token_url = models.URLField(max_length=500, help_text="Provider token endpoint URL.")
     userinfo_url = models.URLField(max_length=500, help_text="Provider userinfo endpoint URL.")
@@ -791,6 +807,14 @@ class OAuthProvider(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def client_secret(self):
+        return stored_credentials.decrypt(self, self.client_secret_encrypted) if self.client_secret_encrypted else ""
+
+    @client_secret.setter
+    def client_secret(self, value):
+        self.client_secret_encrypted = stored_credentials.encrypt(self, value) if value else ""
 
     class Meta:
         ordering = ["name"]
@@ -822,7 +846,8 @@ class OAuthState(models.Model):
 
     TTL = timedelta(minutes=10)
 
-    state = models.CharField(max_length=64, unique=True, db_index=True)
+    state_hash = models.CharField(max_length=64, unique=True, db_index=True, editable=False)
+    state = _issued_value("state_hash")
     # Versioned browser and provider binding. Never store the PKCE verifier.
     binding = models.CharField(max_length=64, default="", editable=False)
     provider = models.ForeignKey(OAuthProvider, on_delete=models.CASCADE)
@@ -842,7 +867,8 @@ class OAuthExchangeCode(models.Model):
 
     TTL = timedelta(seconds=60)
 
-    code = models.CharField(max_length=64, unique=True, db_index=True)
+    code_hash = models.CharField(max_length=64, unique=True, db_index=True, editable=False)
+    code = _issued_value("code_hash")
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     created_at = models.DateTimeField(auto_now_add=True)
 

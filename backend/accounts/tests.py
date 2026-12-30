@@ -9,6 +9,7 @@ import json
 import os
 from unittest import mock
 
+from .api_keys import hash_secret
 from .models import (
 	AppSettings,
 	FeatureFlag,
@@ -27,7 +28,7 @@ from datetime import date, timedelta
 from django.utils import timezone
 
 from .tasks import cleanup_expired_oauth_tokens
-from testing.helpers import clear_vat_rates, create_managed_zev
+from testing.helpers import clear_vat_rates, create_managed_zev, delivered_token
 
 
 class UserModelTests(TestCase):
@@ -403,7 +404,7 @@ class RegistrationTests(TestCase):
 		self.assertEqual(User.objects.filter(email="pending@example.com").count(), 1)
 		self.assertEqual(user.email_verification_tokens.count(), 1)
 		self.assertEqual(len(mail.outbox), 2)
-		self.assertIn(user.email_verification_tokens.get().token, mail.outbox[-1].body)
+		self.assertIn(delivered_token(user.email_verification_tokens.get()), mail.outbox[-1].body)
 
 	def test_an_expired_signup_can_be_restarted(self):
 		user = self.make_pending()
@@ -415,7 +416,7 @@ class RegistrationTests(TestCase):
 		user = self.make_pending()
 		with mock.patch("accounts.views.EmailMessage.send", side_effect=OSError("smtp down")):
 			self.assertEqual(self.post_register(user.email).status_code, 201)
-		self.assertTrue(user.email_verification_tokens.filter(token=f"old-{user.email}").exists())
+		self.assertTrue(user.email_verification_tokens.filter(token_hash=hash_secret(f"old-{user.email}")).exists())
 		self.post_register(user.email)
 		self.assertEqual(len(mail.outbox), 1)
 		self.assertEqual(user.email_verification_tokens.count(), 1)
@@ -497,14 +498,14 @@ class RegistrationTests(TestCase):
 		from testing.helpers import authenticate, make_user
 
 		user = self.make_pending()
-		token = user.email_verification_tokens.get()
+		token = f"old-{user.email}"
 		client = APIClient()
 		authenticate(client, make_user("cancel_admin", UserRole.ADMIN))
 		response = client.patch(
 			f"/api/v1/auth/users/{user.pk}/", {"first_name": "Corrected", "is_active": False}, format="json",
 		)
 		self.assertEqual(response.status_code, 200)
-		response = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+		response = APIClient().post("/api/v1/auth/verify-email/", {"token": token}, format="json")
 		self.assertEqual(response.status_code, 400)
 		self.post_register(user.email)
 		user.refresh_from_db()
@@ -517,7 +518,7 @@ class RegistrationTests(TestCase):
 		from testing.helpers import authenticate, make_user
 
 		user = self.make_pending()
-		token = user.email_verification_tokens.get()
+		token = f"old-{user.email}"
 		client = APIClient()
 		authenticate(client, make_user("edit_admin", UserRole.ADMIN))
 		# The admin edit form resubmits these fields and omits is_active.
@@ -527,7 +528,7 @@ class RegistrationTests(TestCase):
 		payload["first_name"] = "Pending"
 		response = client.patch(f"/api/v1/auth/users/{user.pk}/", payload, format="json")
 		self.assertEqual(response.status_code, 200)
-		response = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+		response = APIClient().post("/api/v1/auth/verify-email/", {"token": token}, format="json")
 		self.assertEqual(response.status_code, 200)
 
 	def test_non_object_registration_payload_is_refused(self):
@@ -557,10 +558,10 @@ class RegistrationTests(TestCase):
 
 	def test_active_accounts_cannot_use_an_unused_activation_link(self):
 		user = self.make_pending()
-		token = user.email_verification_tokens.get()
+		token = f"old-{user.email}"
 		user.is_active = True
 		user.save(update_fields=["is_active"])
-		response = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+		response = APIClient().post("/api/v1/auth/verify-email/", {"token": token}, format="json")
 		self.assertEqual(response.status_code, 400)
 		self.assertNotIn("openzev_access", response.cookies)
 
@@ -580,7 +581,7 @@ class RegistrationTests(TestCase):
 		user = self.make_pending()
 		token = user.email_verification_tokens.get()
 		token.token = "v" * 64
-		token.save(update_fields=["token"])
+		token.save(update_fields=["token_hash"])
 		response = APIClient().post("/api/v1/auth/verify-email/", {"token": f" {token.token} "}, format="json")
 		self.assertEqual(response.status_code, 200)
 		user.refresh_from_db()
@@ -619,7 +620,7 @@ class RegistrationTests(TestCase):
 		EmailVerificationToken.objects.create(user=user, token="second")
 		resp = APIClient().post("/api/v1/auth/verify-email/", {"token": "second"}, format="json")
 		self.assertEqual(resp.status_code, 200)
-		self.assertEqual(list(user.email_verification_tokens.values_list("token", flat=True)), ["second"])
+		self.assertEqual(list(user.email_verification_tokens.values_list("token_hash", flat=True)), [hash_secret("second")])
 
 	def test_login_still_accepts_username(self):
 		client = APIClient()

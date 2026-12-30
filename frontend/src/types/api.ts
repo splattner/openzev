@@ -248,6 +248,11 @@ export interface SystemHealth {
         broker_configured: boolean
         detail?: string
     }
+    /** ADR 0066. Configuration only. Reading every stored row is an offline operation. */
+    credentials?: {
+        status: SystemHealthStatus
+        encryption_key_configured: boolean
+    }
     /** ADR 0021: whether TOTP secrets can be encrypted at rest. "unknown"
      * means MFA_ENCRYPTION_KEYS is unset — expected on an instance that
      * hasn't opted into two-factor authentication, not a fault. A malformed key
@@ -3071,6 +3076,12 @@ export interface BackupManifest {
     counts: Record<string, number>
     zevs: BackupManifestZev[]
     encryption: { algorithm: string; key_fingerprint: string } | null
+    secret_fingerprints?: {
+        credential_encryption_keys?: string[]
+        mfa_encryption_keys?: string[]
+        integration_encryption_keys?: string[]
+        secret_key?: string
+    }
 }
 
 export interface BackupJob {

@@ -17,7 +17,7 @@ from rest_framework.test import APIClient
 from accounts.magic_links import issue
 from accounts.models import EmailVerificationToken, User, UserRole
 from audit.models import AuditEvent
-from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.helpers import delivered_token, authenticate, create_managed_zev, make_user
 
 from . import access
 from .models import Participant, Party, PartyKind, PartyRole, ZevAccessGrant, ZevAccessRole
@@ -124,7 +124,7 @@ class RoleAccessTests(TestCase):
         self.assertEqual(admin.post("/api/v1/zev/party-roles/", payload, format="json").status_code, 201)
         token = account.email_verification_tokens.get(purpose=EmailVerificationToken.Purpose.INVITATION)
         fresh = APIClient()
-        self.assertEqual(fresh.post("/api/v1/auth/verify-email/", {"token": token.token}).status_code, 200)
+        self.assertEqual(fresh.post("/api/v1/auth/verify-email/", {"token": delivered_token(token)}).status_code, 200)
         self.assertEqual(fresh.post(
             "/api/v1/auth/me/set-initial-password/", {"new_password": "IndependentPassword42!"},
         ).status_code, 200)

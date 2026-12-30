@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLocation } from 'react-router-dom'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { AdminSystemSettingsPage } from '../src/pages/AdminSystemSettingsPage'
-import { createOAuthProviderConfig, fetchInstallationStatisticsPreview, updateAppSettings } from '../src/lib/api/auth'
+import { createOAuthProviderConfig, fetchInstallationStatisticsPreview, fetchOAuthProviderConfigs, updateAppSettings } from '../src/lib/api/auth'
 import { queryKeys } from '../src/lib/api/queryKeys'
 import type { InstallationStatisticsPreview } from '../src/types/api'
 import { renderWithDataRouter, setInputValue } from './helpers/render'
@@ -138,6 +138,28 @@ describe('system settings tab strip', () => {
         await act(async () => setInputValue(input, 'https://idp.example/token'))
         expect(input.getAttribute('aria-invalid')).toBe('false')
         expect(input.hasAttribute('aria-describedby')).toBe(false)
+    })
+
+    it('warns when changing the token URL would send the existing secret to a new destination', async () => {
+        vi.mocked(fetchOAuthProviderConfigs).mockResolvedValueOnce([{
+            id: 1, name: 'demo', display_name: 'Demo', client_id: 'client', has_client_secret: true,
+            authorization_url: 'https://provider.example/auth', token_url: 'https://provider.example/token',
+            userinfo_url: 'https://provider.example/user', redirect_url: 'https://app.example/callback',
+            scope: 'openid', enabled: true, require_mfa_claim: false, trust_missing_email_verified: false,
+            created_at: '', updated_at: '',
+        }])
+        const container = await render('/admin/system-settings?tab=oauth')
+        const edit = () => activePanel(container).querySelector<HTMLButtonElement>('tbody button')
+        await waitForCondition(() => !!edit(), 'provider available')
+        await act(async () => { edit()!.click() })
+        const input = (name: string) => document.querySelector<HTMLInputElement>(`input[name="${name}"]`)!
+        await waitForCondition(() => !!input('token_url'), 'provider dialog shown')
+        const warning = 'adminOAuth.tokenDestinationWarning'
+        expect(document.body.textContent).not.toContain(warning)
+        act(() => setInputValue(input('token_url'), 'https://new.example/token'))
+        expect(document.body.textContent).toContain(warning)
+        act(() => setInputValue(input('client_secret'), 'replacement'))
+        expect(document.body.textContent).not.toContain(warning)
     })
 
     it('opens the backup tab from its URL and renders its section', async () => {

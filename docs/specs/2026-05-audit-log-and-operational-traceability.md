@@ -262,7 +262,9 @@ Redaction recursively traverses dictionaries, lists and tuples, including nested
 before/after diff values. Keys are compared case-insensitively against
 `SENSITIVE_KEYS` (password, initial_password_hash, temporary_password,
 generated_password, user_password, token, access_token, refresh, access,
-client_secret, code_verifier, secret_key, email_host_password, authorization, api_key,
+client_secret, code_verifier, client_secret_encrypted, secret, secret_encrypted,
+credential_encryption_keys, token_hash, code_hash, state_hash, onboarding_url,
+link_url, secret_key, email_host_password, authorization, api_key,
 api_key_value, push_token, refresh_token), plus
 body/template keys (`email_body_template`, `body`, `template_content`, `content`).
 For OAuth provider URLs, compare raw values before masking each changed
@@ -272,6 +274,12 @@ they now look identical. Historical events remain unchanged.
 Fields named `iban` or ending in `_iban` retain only the final four characters;
 values of four characters or fewer are fully masked. Diff sides inherit their
 field’s masking policy.
+The [credential key rotation command](2026-12-stored-credentials.md) records
+`auth.credential_key_rotated` for `accounts.CredentialKeyring` in the same
+transaction with per-model counts.
+Explicit retirement after permanent key loss records `auth.unreadable_link_retired`
+in the owning community with the link model, row UUID and corresponding
+`invoice_id` or `participant_id` in the revocation transaction.
 Safe strings are capped at 500 characters; lists/tuples at 20 entries;
 dictionaries at 50 input entries at every level, including the root. An extra
 truncation marker records omitted input entries. `build_diff` compares raw values;

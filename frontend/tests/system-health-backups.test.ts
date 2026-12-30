@@ -38,11 +38,12 @@ beforeEach(() => {
 })
 afterEach(() => { cleanups.splice(0).forEach((cleanup) => cleanup()); vi.clearAllMocks() })
 
-async function render(backups: SystemHealth['backups'], supplementary?: SystemHealth['supplementary'], queueDepth: number | null = 0, mfa?: SystemHealth['mfa']) {
+async function render(backups: SystemHealth['backups'], supplementary?: SystemHealth['supplementary'], queueDepth: number | null = 0, mfa?: SystemHealth['mfa'], credentials?: SystemHealth['credentials']) {
     const data = health(backups)
     data.celery.queue_depth = queueDepth
     if (supplementary) data.supplementary = supplementary
     if (mfa) data.mfa = mfa
+    if (credentials) data.credentials = credentials
     fetchSystemHealth.mockResolvedValue(data)
     const container = document.createElement('div')
     document.body.append(container)
@@ -163,4 +164,13 @@ it.each([
     expect(c.querySelector(`h3 + p > .dot-${mfa.status}`)?.getAttribute('aria-hidden')).toBe('true')
     expect(Array.from(c.querySelectorAll('p')).map((p) => p.textContent))
         .toEqual([`pages.adminOverview.health.status.${mfa.status}`, `pages.adminOverview.health.mfa.${message}`])
+})
+
+it.each([
+    ['ok', true, 'configured'], ['unknown', false, 'missing'], ['degraded', true, 'invalid'],
+] as const)('shows %s credential key configuration without exposing key material', async (status, configured, message) => {
+    const container = await render({ status: 'unknown' }, undefined, 0, undefined,
+        { status, encryption_key_configured: configured })
+    expect(container.textContent).toContain('pages.adminOverview.health.credentials.title')
+    expect(container.textContent).toContain(`pages.adminOverview.health.credentials.${message}`)
 })

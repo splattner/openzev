@@ -47,6 +47,14 @@ mfaEncryptionKeys:
     name: ""
     key: MFA_ENCRYPTION_KEYS
 
+# OAuth client secrets and reusable links (ADR 0066). Before upgrading,
+# supply independent Fernet keys, comma-separated and newest first.
+credentialEncryptionKeys:
+  value: ""
+  existingSecret:
+    name: ""
+    key: CREDENTIAL_ENCRYPTION_KEYS
+
 # Key(s) that encrypt backup archives and stored backup-destination secrets,
 # comma-separated newest-first (at least 32 characters each; the first
 # encrypts, all decrypt). Independent of secretKey and mfaEncryptionKeys

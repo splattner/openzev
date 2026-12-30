@@ -138,6 +138,17 @@ export function AdminSystemHealthPanel() {
                         {t(`pages.adminOverview.health.email.mode.${health.email.mode}`)}
                     </p>
                 </ProbeCard>
+                {health.credentials && (
+                    <ProbeCard status={health.credentials.status} title={t('pages.adminOverview.health.credentials.title')}>
+                        <p className={health.credentials.status === 'degraded' ? 'muted text-error m-0' : 'muted m-0'}>
+                            {t(health.credentials.status === 'degraded'
+                                ? 'pages.adminOverview.health.credentials.invalid'
+                                : health.credentials.encryption_key_configured
+                                    ? 'pages.adminOverview.health.credentials.configured'
+                                    : 'pages.adminOverview.health.credentials.missing')}
+                        </p>
+                    </ProbeCard>
+                )}
             </div>
 
             <p className="muted">

@@ -532,6 +532,19 @@ async function start({ run, confirmed }: { run: () => void; confirmed: boolean }
     if (accept) await act(async () => accept.click())
 }
 
+it('refreshes the issued link after uncertain delivery without resending', async () => {
+    state.onboardingWrite.mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { status: 503, data: { code: 'onboarding_delivery_failed', detail: 'Delivery uncertain' } },
+    })
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await start(onboarding[0])
+    await waitForCondition(() => state.toast.mock.calls.length > 0, 'delivery error shown')
+    expect(state.onboardingWrite).toHaveBeenCalledTimes(1)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.zev.participants('A'), exact: true })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: managerList('A'), exact: true })
+})
+
 it('asks before revoking an onboarding link, and revokes nothing when cancelled', async () => {
     state.onboardingWrite.mockResolvedValue(link)
     act(() => state.cards!.onRevokeOnboardingLink('pA', 'Name A'))

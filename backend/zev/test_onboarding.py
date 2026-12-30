@@ -61,7 +61,7 @@ class OnboardingTokenServiceTests(TestCase):
         token = onboarding.get_or_create_for_participant(self.participant)
         secret = token.secret
         token.secret = "é" * 43
-        token.save(update_fields=["secret"])
+        token.save(update_fields=["secret_encrypted"])
         self.assertIsNone(onboarding.resolve(token.prefix, secret))
 
     def test_resolve_rejects_a_revoked_token(self):

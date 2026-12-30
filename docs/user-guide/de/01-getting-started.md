@@ -118,6 +118,7 @@ Füllen Sie jeden Wert aus. Die Beispiele unten gehen davon aus, dass die Instan
 | `SDAT_TRANSPORTS` | `{}` | Optionaler automatischer Abruf für den [SDAT-Eingang](05-metering-import.md#sdat-eingang). Siehe [Einstellungen für Betreiber](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract) |
 | `WEBAUTHN_RP_ID` | `zev.example.ch` | Reine Domain für Passkeys; eine spätere Änderung macht alle registrierten Passkeys ungültig |
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Vollständige Origin für Passkeys |
+| `CREDENTIAL_ENCRYPTION_KEYS` | *(separat generieren, siehe unten)* | Vor dem Upgrade für OAuth, Einstiegslinks und Rechnungs-QR-Codes einrichten |
 | `MFA_ENCRYPTION_KEYS` | *(generiert, siehe unten)* | Verschlüsselt Zwei-Faktor-Geheimnisse; ohne diesen Schlüssel kann niemand eine Authenticator-App einrichten |
 | `BACKUP_ENCRYPTION_KEYS` | *(generiert, siehe unten)* | Verschlüsselt Sicherungsarchive. Im Produktivbetrieb verweigert openZEV Sicherungen ohne Schlüssel, ausser Sie setzen explizit `BACKUP_REQUIRE_ENCRYPTION=False`, um unverschlüsselte Sicherungen zu erlauben. Siehe [Sicherungen](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(optional, ein Fernet-Schlüssel wie bei `MFA_ENCRYPTION_KEYS`)* | Verschlüsselt die API-Schlüssel, die Teilnehmer für die Verbindung mit Solar Manager eingeben. Das Setzen schaltet auch die Funktion [Eigene Energiedaten](20-energy-data.md) ein (ein Admin kann sie weiterhin ausschalten); ohne Schlüssel funktionieren nur Push- und Dateiquellen |
@@ -129,13 +130,14 @@ Prüfen Sie vor dem Upgrade einer bestehenden Installation die
 [OAuth-Upgrade-Anforderungen](14-admin-console.md#oauth).
 
 Generieren Sie jeden Schlüssel separat in einem privaten Terminal mit Python 3.
-Nur der Befehl für die Authenticator-App benötigt das Paket `cryptography`.
+Die Befehle für die Authenticator-App und die Zugangsdaten benötigen das Paket `cryptography`.
 Halten Sie die Ausgabe aus Logs, Tickets und der Versionsverwaltung fern.
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # SECRET_KEY
 python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # JWT_SIGNING_KEY
 python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # MFA_ENCRYPTION_KEYS
+python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # CREDENTIAL_ENCRYPTION_KEYS
 python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"    # BACKUP_ENCRYPTION_KEYS
 ```
 
@@ -152,6 +154,7 @@ Was jeder Schlüssel schützt und was ein Verlust bedeutet:
 | `BACKUP_ENCRYPTION_KEYS` | Sicherungsarchive **und gespeicherte Ziel-Zugangsdaten** | Verschlüsselte Sicherungen und gespeicherte S3-Geheimnisse, die diesen Schlüssel benötigen, können nicht mehr geöffnet werden. Behalten Sie alte Schlüssel, solange aufbewahrte Archive oder gespeicherte Geheimnisse davon abhängen; neue Sicherungen allein verschlüsseln gespeicherte Zugangsdaten nicht neu. Siehe [Sicherungen](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | Solar-Manager-API-Schlüssel der Teilnehmer | Diese Verbindungen können nicht mehr gelesen werden und zeigen *Neu verbinden*; jede betroffene Person muss ihren Schlüssel erneut eingeben. Sonst ist nichts betroffen. Behalten Sie alte Schlüssel während der Rotation (`manage.py rotate_integration_key`) in der Liste. |
 | `MFA_ENCRYPTION_KEYS` | Zwei-Faktor-(TOTP-)Geheimnisse | Der Authenticator-Zugriff ist betroffen; dies ist nicht der Schlüssel für ein Sicherungsarchiv. Er wird beim Wiederherstellen dieser Geräte benötigt. |
+| `CREDENTIAL_ENCRYPTION_KEYS` | OAuth-Client-Secrets, Einstiegslinks und Rechnungslinks | Ein fehlender Schlüssel blockiert betroffene Anmeldungen und Links, den Schlüsselwechsel und die gesamte [Wiederherstellung](18-backups.md#oauth-und-wiederverwendbare-links-schützen) einer betroffenen Sicherung. |
 | `SECRET_KEY` | Django-Admin-Sitzungen und kurzlebige Signaturen, etwa für Links zum Zurücksetzen des Passworts | Ein Wechsel macht diese Signaturen ungültig. Nach dem Upgrade bleiben JWT-Sitzungen beim alleinigen Wechsel dieses Schlüssels gültig. |
 | `JWT_SIGNING_KEY` | Zugriffs- und Aktualisierungstokens, auch beim Benutzerwechsel | Alle JWT-Sitzungen enden. Die Benutzer müssen sich neu anmelden. Gespeicherte Daten müssen nicht neu verschlüsselt werden. |
 
@@ -549,10 +552,11 @@ deren Code bereits widerrufen wurde. Das Upgrade kann auch Codes auf Nachdrucken
 Ein Zurücksetzen aktiviert sie nicht wieder. Suchen Sie im [Audit-Log](14-admin-console.md#audit-logs)
 nach `invoice_link.legacy_retired`, um zu prüfen, wer ein [Ersatz-PDF](09-invoice-management.md#link-widerrufen) braucht.
 
-> **Anmeldung aktualisieren** — Wenn das Upgrade `accounts.0028`/`0029` oder
-> `accounts.0034` umfasst, verwenden Sie das
-> [Wartungs-Rollout](../../credential-provenance-upgrade.md) statt der normalen Neustart-Befehle
-> unten. Alte und neue Authentifizierungs-Worker dürfen sich nicht überschneiden.
+> **Wartungsfenster erforderlich.** Stoppen Sie alte Schreibprozesse und Worker
+> vor der automatischen Compose-Migration. Folgen Sie statt des normalen Neustarts
+> für `accounts.0028`, `0029` und `0034` der [Anleitung zur Herkunft der Zugangsdaten](../../credential-provenance-upgrade.md)
+> und für `accounts.0037_protect_login_credentials` der
+> [Anleitung für OAuth und Links](18-backups.md#oauth-und-wiederverwendbare-links-schützen).
 
 - Richten Sie Sicherungen der Datenbank **und** des Volumes `backend_media` (Rechnungs-PDFs) ein,
   bevor Sie echte Teilnehmer abrechnen — siehe [Sicherungen](18-backups.md).
@@ -746,9 +750,12 @@ separates Chart).
 4. [Legen Sie das erste Admin-Konto an](#erstes-admin-konto-anlegen).
 
 Prüfen Sie vor einem Upgrade die [Signaturschlüssel](#signaturschlüssel-wechseln).
-Für Upgrades über `accounts.0028`/`0029` oder `accounts.0034` ist das
-[Wartungs-Rollout](../../credential-provenance-upgrade.md) erforderlich.
-Ein normales rollendes Helm-Upgrade reicht nicht aus.
+Stoppen Sie vor den Migrationen die alten Pods. Bei einem rollenden
+Upgrade können sie auf umbenannte Spalten zugreifen. Folgen Sie für
+`accounts.0028`, `0029` und `0034` der [Anleitung zur Herkunft der Zugangsdaten](../../credential-provenance-upgrade.md).
+Setzen Sie für `accounts.0037_protect_login_credentials` dasselbe Secret für
+Migration, Backend und Worker und folgen Sie der
+[Anleitung für OAuth und Links](18-backups.md#oauth-und-wiederverwendbare-links-schützen).
 
 Der Ingress benötigt aus demselben Grund wie oben TLS (`Secure`-Cookies), und das Backend führt beim
 Start dieselbe Konfigurationsprüfung aus. Alle Chart-Werte, einschliesslich TLS, bestehender Secrets

@@ -192,6 +192,11 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
 
 ### 5.7 OAuth
 
+`OAuthState.state_hash` and `OAuthExchangeCode.code_hash` store SHA-256 hex
+digests. The provider client secret is encrypted for later exchange.
+[Credential storage](2026-12-stored-credentials.md) describes key rotation,
+restore and failure handling.
+
 - **Browser binding:** Both initiation endpoints generate independent state and cookie
   values with `secrets.token_urlsafe(32)`. The existing `OAuthState.binding` field
   (`accounts.0031_oauthstate_browser_binding`, 64 characters) holds `S256.` followed by
@@ -199,7 +204,7 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
   `SECRET_KEY` and salt `accounts.oauth.binding.v1`. Its input is Python `json.dumps`
   of an ordered list containing state, raw cookie, provider PK, name, client ID,
   authorization URL, token URL, userinfo URL and redirect URL. The callback looks up
-  state by token and provider slug, checks the binding in constant time using the
+  state by digest and provider slug, checks the binding in constant time using the
   presented cookie and current provider fields, and refuses disabled providers
   with `invalid_state` (audit reason `provider_disabled`).
 - **S256 PKCE:** Derive the 43-character verifier with the same HMAC function and

@@ -25,6 +25,8 @@ function fallbackText(key: 'requestFailed' | 'validation'): string {
 const PLAIN_CODES: Record<string, string> = {
   login_unavailable: 'apiErrors.loginUnavailable',
   registration_unavailable: 'apiErrors.registrationUnavailable',
+  credentials_unavailable: 'apiErrors.credentialsUnavailable',
+  onboarding_delivery_failed: 'apiErrors.onboardingDeliveryFailed',
   camt_invalid_xml: 'apiErrors.camtInvalidXml',
   camt_unknown_document: 'apiErrors.camtUnknownDocument',
   camt_transaction_conflict: 'apiErrors.camtTransactionConflict',

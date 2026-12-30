@@ -599,6 +599,11 @@ export function AdminSystemSettingsPage() {
                         )}
                     </label>
 
+                    {oauthEditTarget?.has_client_secret && !oauthForm.client_secret?.trim()
+                        && oauthForm.token_url.trim() && oauthForm.token_url.trim() !== oauthEditTarget.token_url && (
+                        <Notice tone="warning" role="status">{t('adminOAuth.tokenDestinationWarning')}</Notice>
+                    )}
+
                     <label>
                         <span>{t('adminOAuth.fieldUserinfoUrl')}</span>
                         <input

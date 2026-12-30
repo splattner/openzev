@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+import re
 import shutil
 import tempfile
 import zipfile
@@ -34,7 +35,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.recorder import MigrationRecorder
 
-from accounts import mfa_crypto
+from accounts import mfa_crypto, stored_credentials
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event_best_effort
 
@@ -59,6 +60,12 @@ _AUTO_PK_TYPES = {"AutoField", "BigAutoField", "SmallAutoField"}
 # Creates only excluded tables, so older backups still fit. A restore needs them to clear the inbox.
 _SDAT_MIGRATION = "0014_sdat_reception"
 _INVOICE_LINK_MIGRATION = "0040_one_unrevoked_access_token_per_invoice"
+
+_CREDENTIAL_MIGRATIONS = {
+    "accounts": "0037_protect_login_credentials",
+    "invoices": "0041_encrypt_invoice_links",
+    "zev": "0054_encrypt_onboarding_links",
+}
 
 
 class RestoreError(Exception):
@@ -132,18 +139,30 @@ def check_migrations(manifest: dict, *, single_community=False) -> None:
             "Run `python manage.py migrate` first."
         )
 
+    # A scoped restore leaves the destination's audit history in place.
+    # It may lack the source's evidence of which printed link survived.
+    if single_community and _INVOICE_LINK_MIGRATION not in required.get("invoices", ()):
+        raise RestoreError(
+            "This backup predates invoice link cleanup. Repeating it could disable printed links in "
+            "other communities. Use a separate installation of the original version with matching "
+            "accounts and price sources. Resolve any missing or ambiguous matches in the preview "
+            "before restoring, then upgrade and back up this community again."
+        )
+
+    if any(
+        app in apps and name not in required.get(app, set())
+        for target in _CREDENTIAL_MIGRATIONS.items()
+        for app, name in graph.forwards_plan(target)
+    ):
+        raise RestoreError(
+            "This backup lacks migrations required by stored credential protection. Restore it in a separate installation of "
+            "the original version with matching accounts and price sources, configure CREDENTIAL_ENCRYPTION_KEYS, "
+            "then upgrade and back up again. Do not downgrade this database."
+        )
+
     ahead = {app: sorted(names - required.get(app, set())) for app, names in current.items()}
     ahead = {app: names for app, names in ahead.items() if names}
     if ahead:
-        # A scoped restore leaves the destination's audit history in place.
-        # It may lack the source's evidence of which printed link survived.
-        if single_community and _INVOICE_LINK_MIGRATION in ahead.get("invoices", ()):
-            raise RestoreError(
-                "This backup predates invoice link cleanup. Repeating it could disable printed links in "
-                "other communities. Use a separate installation of the original version with matching "
-                "accounts and price sources. Resolve any missing or ambiguous matches in the preview "
-                "before restoring, then upgrade and back up this community again."
-            )
         # The newest state with nothing the backup lacks before it.
         targets = {
             app: list(takewhile(required[app].__contains__, sorted(current[app])))[-1]
@@ -171,6 +190,28 @@ def _mfa_key_warning(unreadable: int, total: int) -> str:
         "these users cannot sign in with their authenticator app and need a recovery code or an administrator's "
         "MFA reset."
     )
+
+
+def _credential_error(manifest: dict, cause: stored_credentials.CredentialError) -> str:
+    message = (
+        "Cannot read stored provider or link credentials. Check the archive and restore the original "
+        "CREDENTIAL_ENCRYPTION_KEYS before retrying."
+    )
+    if isinstance(cause, stored_credentials.InvalidKeyring):
+        message += f" {cause}"
+    # Fingerprints reflect the backup process's configuration. They identify
+    # candidate keys for recovery, never which exact key encrypted a given row.
+    fingerprints = manifest.get("secret_fingerprints")
+    entries = fingerprints.get("credential_encryption_keys") if isinstance(fingerprints, dict) else None
+    if isinstance(entries, list):
+        ours = {crypto.key_fingerprint(key) for key in settings.CREDENTIAL_ENCRYPTION_KEYS if key}
+        missing = sorted({
+            value for value in entries
+            if isinstance(value, str) and re.fullmatch("[0-9a-f]{16}", value) and value not in ours
+        })
+        if missing:
+            message += f" Missing key fingerprints from the backup: {_sample(missing)}."
+    return message
 
 
 def key_warnings(manifest: dict) -> list[str]:
@@ -309,6 +350,12 @@ def _load_member(
             instance = record.object
             label = instance._meta.label
             per_model[label] = per_model.get(label, 0) + 1
+            # Check actual ciphertext for both restore scopes, including dry
+            # runs. A shared fingerprint need not open every row after rotation.
+            try:
+                stored_credentials.check_readable(instance)
+            except stored_credentials.CredentialError as exc:
+                raise RestoreError(_credential_error(report.manifest, exc)) from None
             if label == "accounts.TotpDevice":
                 try:
                     mfa_crypto.decrypt_secret(instance.secret_encrypted)

@@ -37,7 +37,7 @@
 {{- end }}
 {{- end }}
 {{- range $component := list "backend" "worker" "beat" }}
-{{- range $key := list "DEBUG" "FRONTEND_URL" "SECRET_KEY" "JWT_SIGNING_KEY" }}
+{{- range $key := list "DEBUG" "FRONTEND_URL" "SECRET_KEY" "JWT_SIGNING_KEY" "CREDENTIAL_ENCRYPTION_KEYS" }}
 {{- if hasKey (index $.Values $component).extraEnv $key }}
 {{- fail (printf "%s.extraEnv.%s duplicates a chart-managed setting" $component $key) }}
 {{- end }}

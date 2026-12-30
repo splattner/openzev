@@ -236,6 +236,8 @@ export const en = {
         uploadTooLarge: 'The file is too large to upload. Try a smaller file.',
         auditExportLimit: 'Export up to {{limit}} events. Shorten the date range or add filters.',
         loginUnavailable: 'Sign-in is temporarily unavailable. Try again later.',
+        credentialsUnavailable: 'Stored credentials are unavailable. Contact your administrator.',
+        onboardingDeliveryFailed: 'Email delivery could not be confirmed. The link is still active.',
         registrationUnavailable: 'Registration is temporarily unavailable. Try again later.',
         emailInProgress: 'This invoice is being emailed right now. Wait until the result is known.',
         emailAttemptOutdated: 'This invoice has been emailed again since. Check the newest email first.',
@@ -1960,6 +1962,8 @@ export const en = {
                     sessions: {
                         revoked: 'Sessions ended',
                     },
+                    credential_key_rotated: 'Credential encryption key renewed',
+                    unreadable_link_retired: 'Unreadable link retired',
                     email_change: {
                         requested: 'Email address change requested',
                         confirmed: 'Email address changed',
@@ -5748,6 +5752,12 @@ export const en = {
                     workers_other: '{{count}} workers responding',
                     queueDepth: '{{count}} queued',
                 },
+                credentials: {
+                    title: 'OAuth and access links',
+                    configured: 'The server has a valid key configuration.',
+                    missing: 'No key is configured. OAuth client secrets and access links are unavailable.',
+                    invalid: 'The key configuration is invalid. Check CREDENTIAL_ENCRYPTION_KEYS.',
+                },
                 mfa: {
                     title: 'Two-factor auth',
                     configured: 'MFA_ENCRYPTION_KEYS is configured',
@@ -6436,6 +6446,7 @@ export const en = {
         fieldClientSecret: 'Client Secret',
         fieldClientSecretHint: 'A secret is configured for this provider; leave blank to keep it.',
         fieldAuthorizationUrl: 'Authorization URL',
+        tokenDestinationWarning: 'Verify the new token URL. The next sign-in will send the stored client secret to this address.',
         fieldTokenUrl: 'Token URL',
         staticVerifier: 'Remove code_verifier from the token URL.',
         fieldUserinfoUrl: 'Userinfo URL',

@@ -227,6 +227,8 @@ export const it = {
         uploadTooLarge: 'Il file è troppo grande. Provi con un file più piccolo.',
         auditExportLimit: 'Può esportare fino a {{limit}} eventi. Riduca l’intervallo di date o aggiunga filtri.',
         loginUnavailable: 'L’accesso è temporaneamente indisponibile. Riprovi più tardi.',
+        credentialsUnavailable: 'Le credenziali salvate non sono disponibili. Contatti l’amministratore.',
+        onboardingDeliveryFailed: 'Non è stato possibile confermare l’invio dell’e-mail. Il link è ancora attivo.',
         registrationUnavailable: 'La registrazione è temporaneamente indisponibile. Riprovi più tardi.',
         emailInProgress: 'È in corso l’invio di un’e-mail per questa fattura. Attenda che il risultato sia noto.',
         emailAttemptOutdated: 'Nel frattempo questa fattura è stata inviata di nuovo per e-mail. Verifichi prima l’e-mail più recente.',
@@ -1951,6 +1953,8 @@ export const it = {
                     sessions: {
                         revoked: 'Sessioni terminate',
                     },
+                    credential_key_rotated: 'Chiave di cifratura delle credenziali rinnovata',
+                    unreadable_link_retired: 'Link non decifrabile disattivato',
                     email_change: {
                         requested: 'Modifica dell\'indirizzo e-mail richiesta',
                         confirmed: 'Indirizzo e-mail modificato',
@@ -5737,6 +5741,12 @@ export const it = {
                     workers_other: '{{count}} worker rispondono',
                     queueDepth: '{{count}} in coda',
                 },
+                credentials: {
+                    title: 'OAuth e link di accesso',
+                    configured: 'La configurazione delle chiavi del server è valida.',
+                    missing: 'Nessuna chiave configurata. I segreti dei client OAuth e i link di accesso non sono disponibili.',
+                    invalid: 'La configurazione delle chiavi non è valida. Verifichi CREDENTIAL_ENCRYPTION_KEYS.',
+                },
                 mfa: {
                     title: 'Autenticazione a due fattori',
                     configured: 'MFA_ENCRYPTION_KEYS è configurato',
@@ -6425,6 +6435,7 @@ export const it = {
         fieldClientSecret: 'Client Secret',
         fieldClientSecretHint: 'È configurato un segreto per questo provider; lasci vuoto per mantenerlo.',
         fieldAuthorizationUrl: 'URL di autorizzazione',
+        tokenDestinationWarning: 'Verifichi il nuovo URL del token. Al prossimo accesso il segreto del client salvato verrà inviato a questo indirizzo.',
         fieldTokenUrl: 'URL del token',
         staticVerifier: 'Rimuova code_verifier dall’URL del token.',
         fieldUserinfoUrl: 'URL userinfo',

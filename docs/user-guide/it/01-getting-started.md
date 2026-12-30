@@ -121,6 +121,7 @@ sull’interfaccia di loopback (`127.0.0.1:8080`) per un proxy TLS sullo stesso 
 | `SDAT_TRANSPORTS` | *(vuoto)* | Ritiro automatico facoltativo delle consegne per la [ricezione SDAT](05-metering-import.md#ricezione-sdat). Si vedano le [impostazioni per il gestore dell’istanza](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-sdat-transport.md#operator-contract). |
 | `WEBAUTHN_RP_ID` | `zev.example.ch` | Indichi solo il nome di dominio, senza protocollo né porta. Una modifica successiva invalida tutte le passkey registrate. |
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Origine completa per le passkey |
+| `CREDENTIAL_ENCRYPTION_KEYS` | *(da generare separatamente)* | Prima di aggiornare, configuri questa chiave per OAuth, i link di invito e i codici QR delle fatture. |
 | `MFA_ENCRYPTION_KEYS` | *(da generare, si veda sotto)* | Cifra i segreti dell’autenticazione a due fattori. Senza questa impostazione nessuno può registrare un’app di autenticazione |
 | `BACKUP_ENCRYPTION_KEYS` | *(da generare, si veda sotto)* | Cifra gli archivi di backup. In produzione, senza chiave openZEV crea backup solo se ha autorizzato esplicitamente i backup non cifrati con `BACKUP_REQUIRE_ENCRYPTION=False`. Consulti [Backup](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(facoltativa, una chiave Fernet come per `MFA_ENCRYPTION_KEYS`)* | Cifra le chiavi API inserite dai partecipanti per collegare Solar Manager. Attiva anche la funzione [Dati energetici personali](20-energy-data.md), che un amministratore può comunque disattivare. Senza questa chiave funzionano solo le fonti push e i file. |
@@ -131,14 +132,15 @@ amministratore abilita **Consenti l’assenza dell’indicazione di verifica e-m
 di fiducia che omette il campo. Prima di aggiornare un’installazione esistente, consulti i
 [requisiti per l’aggiornamento di OAuth](14-admin-console.md#oauth).
 
-Generi ogni chiave separatamente in un terminale privato con Python 3. Solo il
-comando per l’app di autenticazione richiede il pacchetto `cryptography`.
+Generi ogni chiave separatamente in un terminale privato con Python 3. I comandi
+per l’app di autenticazione e le credenziali richiedono il pacchetto `cryptography`.
 Non riporti i valori nei log, nelle richieste di assistenza o nel codice sorgente.
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # SECRET_KEY
 python3 -c "import secrets; print(secrets.token_urlsafe(50))"                               # JWT_SIGNING_KEY
 python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # MFA_ENCRYPTION_KEYS
+python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # CREDENTIAL_ENCRYPTION_KEYS
 python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"    # BACKUP_ENCRYPTION_KEYS
 ```
 
@@ -155,6 +157,7 @@ Conseguenze della perdita delle singole chiavi
 | `BACKUP_ENCRYPTION_KEYS` | Archivi di backup **e credenziali salvate per le destinazioni** | I backup e i dati di accesso a S3 cifrati con la chiave persa diventano illeggibili. Conservi le vecchie chiavi finché esistono archivi o credenziali che ne dipendono. Creare nuovi backup non basta per cifrare nuovamente le credenziali già salvate. Consulti [Backup](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | Chiavi API di Solar Manager dei partecipanti | openZEV non può più leggere le credenziali dei collegamenti interessati e mostra **Riconnessione necessaria**. Solo i partecipanti interessati devono reinserire la chiave. Durante la rotazione (`manage.py rotate_integration_key`) mantenga le vecchie chiavi nell’elenco. |
 | `MFA_ENCRYPTION_KEYS` | Segreti per l’autenticazione a due fattori (TOTP) | La chiave serve a ripristinare l’accesso con i dispositivi di autenticazione registrati. Per aprire l’archivio di backup occorre la chiave di backup. |
+| `CREDENTIAL_ENCRYPTION_KEYS` | Segreti dei client OAuth, link di invito e delle fatture | La perdita blocca gli accessi e i link interessati, la rotazione e l’intero [ripristino](18-backups.md#protezione-di-oauth-e-dei-link-riutilizzabili) del backup interessato. |
 | `SECRET_KEY` | Sessioni di amministrazione di Django e firme di breve durata, ad esempio per i link di reimpostazione della password | Sostituendo la chiave si invalidano queste firme. Dopo l’aggiornamento, la sostituzione di questa sola chiave mantiene valide le sessioni JWT. |
 | `JWT_SIGNING_KEY` | Token di accesso e di rinnovo, anche quando un amministratore assume l’identità di un utente | Tutte le sessioni JWT terminano. Gli utenti devono accedere di nuovo. Non occorre cifrare nuovamente i dati. |
 
@@ -562,11 +565,11 @@ Annullare la migrazione non li riattiva. Cerchi `invoice_link.legacy_retired` ne
 [registro di audit](14-admin-console.md#registro-di-audit) per individuare le fatture per cui
 potrebbe servire un [nuovo PDF](09-invoice-management.md#revoca-di-un-link).
 
-> **Aggiornamenti dell’autenticazione.** Se l’aggiornamento include
-> `accounts.0028`/`0029` o `accounts.0034`, segua la [procedura di
-> manutenzione](../../credential-provenance-upgrade.md) al posto dei normali comandi di riavvio
-> riportati sotto. I processi di autenticazione della vecchia versione e quelli della nuova non
-> devono mai essere attivi contemporaneamente.
+> **Manutenzione necessaria.** Arresti i vecchi processi di scrittura e i worker
+> prima della migrazione automatica di Compose. Al posto del normale riavvio,
+> per `accounts.0028`, `0029` e `0034` segua la [procedura per la provenienza delle credenziali](../../credential-provenance-upgrade.md)
+> e per `accounts.0037_protect_login_credentials` la
+> [procedura per OAuth e link](18-backups.md#protezione-di-oauth-e-dei-link-riutilizzabili).
 
 - Prima di emettere fatture reali, configuri i backup della banca dati **e** del volume
   `backend_media` con i PDF delle fatture (si veda [Backup](18-backups.md)).
@@ -761,9 +764,12 @@ chart dedicati.
 4. [Crei il primo account amministratore](#creazione-del-primo-account-amministratore).
 
 Prima di aggiornare, verifichi le [chiavi di firma](#rotazione-delle-chiavi-di-firma).
-Se l’aggiornamento include `accounts.0028`/`0029` o `accounts.0034`,
-segua la [procedura di manutenzione](../../credential-provenance-upgrade.md). Un
-normale aggiornamento Helm non è sufficiente.
+Arresti i vecchi pod prima delle migrazioni. Un aggiornamento
+progressivo può lasciare i vecchi pod con colonne incompatibili. Per
+`accounts.0028`, `0029` e `0034` segua la [procedura per la provenienza delle credenziali](../../credential-provenance-upgrade.md).
+Per `accounts.0037_protect_login_credentials` configuri lo stesso Secret per
+migrazione, backend e worker e segua la
+[procedura per OAuth e link](18-backups.md#protezione-di-oauth-e-dei-link-riutilizzabili).
 
 Anche l’Ingress richiede TLS per i cookie `Secure`. All’avvio il backend esegue lo stesso controllo
 della configurazione. Per tutti i valori del chart, compresi TLS, i Secret esistenti,

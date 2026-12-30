@@ -355,6 +355,16 @@ ANALYTICS_MIN_PARTICIPANTS_FOR_ZEV_AGGREGATE = env.int(
 # than falling back to a weaker guarantee. See accounts.checks.mfa_key_configured.
 MFA_ENCRYPTION_KEYS = env.list("MFA_ENCRYPTION_KEYS", default=[])
 
+# OAuth clients and reusable participant links. Keep the same independent
+# newest-first keyring on the backend and worker (ADR 0066).
+def credential_encryption_keys() -> list[str]:
+    # env.list drops empty slots, silently promoting a fallback to primary.
+    raw = env("CREDENTIAL_ENCRYPTION_KEYS", default="")
+    return [entry.strip() for entry in raw.split(",")] if raw.strip() else []
+
+
+CREDENTIAL_ENCRYPTION_KEYS = credential_encryption_keys()
+
 # Fernet keys for third-party integration credentials at rest
 # (metering.supplementary.crypto, ADR 0031): the participant's Solar Manager API
 # key. Independent of SECRET_KEY, MFA_ENCRYPTION_KEYS and BACKUP_ENCRYPTION_KEYS.

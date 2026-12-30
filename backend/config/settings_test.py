@@ -4,6 +4,8 @@ Imports the full production configuration and overrides only what makes the
 suite faster without changing behaviour under test. Kept separate so production
 password security is never weakened.
 """
+from cryptography.fernet import Fernet
+
 from .settings import *  # noqa: F401,F403
 
 # The default PBKDF2 hasher runs ~600k iterations per password; the suite creates
@@ -48,6 +50,9 @@ TRANSFER_MAX_DECOMPRESSED_MB = 500
 # but never run is a notification the tests could not observe.
 CELERY_TASK_ALWAYS_EAGER = True
 JOB_FAILURE_ALERT_EMAIL = ""
+
+# Only this test process can open its synthetic OAuth and link credentials.
+CREDENTIAL_ENCRYPTION_KEYS = [Fernet.generate_key().decode()]
 
 # Backup settings come from the environment; pin them so a developer's local
 # .env cannot change what the suite observes. Tests that need a key or S3

@@ -30,6 +30,7 @@ from rest_framework.views import APIView
 from accounts.models import EmailVerificationToken, User, UserRole
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
+from config.logging import Event
 from config.safe_format import render_with_fallback
 
 from . import access
@@ -441,8 +442,8 @@ class ZevAccessListView(_ZevAccessBase):
                 send_invitation(zev, grant, token)
             else:
                 send_granted_notice(zev, grant)
-        except Exception:  # noqa: BLE001 - the grant stands; the response and the trail say the mail did not go
-            logger.exception("Could not send the ZEV access email for grant %s", grant.pk)
+        except Exception as exc:  # noqa: BLE001 - the grant stands; the response and the trail say the mail did not go
+            logger.error(Event.ACCESS_EMAIL_FAILED, extra={"exception_class": type(exc)})
             email_sent = False
 
         action_type = "zev_access.invite" if needs_invitation else "zev_access.grant"
@@ -591,8 +592,8 @@ class ZevAccessResendInvitationView(_ZevAccessBase):
         email_sent = True
         try:
             send_invitation(zev, grant, token)
-        except Exception:  # noqa: BLE001
-            logger.exception("Could not resend the ZEV access invitation for grant %s", grant.pk)
+        except Exception as exc:  # noqa: BLE001
+            logger.error(Event.ACCESS_EMAIL_FAILED, extra={"exception_class": type(exc)})
             email_sent = False
         _audit(
             request, zev, action_type="zev_access.resend_invitation", grant=grant,

@@ -38,6 +38,7 @@ from django.db import connection, transaction
 from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 
+from accounts import stored_credentials
 from metering.importers.limits import MAX_REPORTED_ERRORS
 
 from . import crypto
@@ -149,8 +150,9 @@ def _safe_media_name(name: str) -> str | None:
 
 
 class _Writer:
-    def __init__(self, archive: zipfile.ZipFile):
+    def __init__(self, archive: zipfile.ZipFile, *, safety_backup: bool = False):
         self._zip = archive
+        self.safety_backup = safety_backup
         self.members: dict[str, dict] = {}
 
     def json_member(self, name: str, payload) -> None:
@@ -163,16 +165,16 @@ class _Writer:
         per_model: dict[str, int] = {}
         with self._zip.open(name, "w", force_zip64=True) as raw:
             hasher = _HashingWriter(raw)
-            text = io.TextIOWrapper(hasher, encoding="utf-8", newline="\n")
-            for label, instances in parts:
-                model = apps.get_model(label)
-                counted = _Counted(instances)
-                serializers.serialize(
-                    "jsonl", counted, stream=text, fields=_serialized_fields(model), cls=_ExactJSONEncoder
-                )
-                per_model[label] = counted.count
-            text.flush()
-            text.detach()
+            # A rejected safety backup can interrupt a partially written member.
+            # Flush and close the text stream while the ZIP entry is still open.
+            with io.TextIOWrapper(hasher, encoding="utf-8", newline="\n") as text:
+                for label, instances in parts:
+                    model = apps.get_model(label)
+                    counted = _Counted(instances)
+                    serializers.serialize(
+                        "jsonl", counted, stream=text, fields=_serialized_fields(model), cls=_ExactJSONEncoder
+                    )
+                    per_model[label] = counted.count
         records = sum(per_model.values())
         self.members[name] = {
             "sha256": hasher.hexdigest(),
@@ -231,6 +233,13 @@ def _write_instance(writer: _Writer) -> dict[str, int]:
     return counts
 
 
+def _checked_links(rows: Iterator) -> Iterator:
+    """Check the exact rows being saved, in the safety backup's snapshot."""
+    for row in rows:
+        stored_credentials.check_readable(row)
+        yield row
+
+
 def _write_zev(writer: _Writer, zev) -> dict:
     base = f"zevs/{zev.pk}"
     counts: dict[str, int] = {}
@@ -242,7 +251,10 @@ def _write_zev(writer: _Writer, zev) -> dict:
             model = apps.get_model(part.label)
             queryset = model.objects.filter(**{part.lookup: zev.pk}).order_by(*part.order)
             user_ids |= _referenced_user_ids(model, queryset)
-            streams.append((part.label, _rows(queryset)))
+            rows = _rows(queryset)
+            if writer.safety_backup and part.label in stored_credentials.LINK_MODELS:
+                rows = _checked_links(rows)
+            streams.append((part.label, rows))
         counts[name] = writer.jsonl_member(f"{base}/{name}.jsonl", streams)
 
     # ZEV-only archives omit accounts. These references let a restore
@@ -302,6 +314,9 @@ def _applied_migrations() -> dict[str, list[str]]:
 
 def _secret_fingerprints() -> dict:
     return {
+        "credential_encryption_keys": [
+            crypto.key_fingerprint(key) for key in settings.CREDENTIAL_ENCRYPTION_KEYS if key
+        ],
         "mfa_encryption_keys": [crypto.key_fingerprint(key) for key in settings.MFA_ENCRYPTION_KEYS if key],
         "integration_encryption_keys": [
             crypto.key_fingerprint(key) for key in settings.INTEGRATION_ENCRYPTION_KEYS if key
@@ -310,7 +325,9 @@ def _secret_fingerprints() -> dict:
     }
 
 
-def build_archive(fileobj: BinaryIO, *, scope: str, zev=None, encryption_fingerprint: str = "") -> dict:
+def build_archive(
+    fileobj: BinaryIO, *, scope: str, zev=None, encryption_fingerprint: str = "", safety_backup: bool = False,
+) -> dict:
     """Write an instance or single-ZEV backup to ``fileobj`` and return the manifest.
 
     Record ``encryption_fingerprint`` before the caller encrypts the entire ZIP.
@@ -333,15 +350,17 @@ def build_archive(fileobj: BinaryIO, *, scope: str, zev=None, encryption_fingerp
         if connection.vendor == "postgresql" and starts_transaction:
             with connection.cursor() as cursor:
                 cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        return _build(fileobj, scope=scope, zev=zev, encryption_fingerprint=encryption_fingerprint)
+        return _build(
+            fileobj, scope=scope, zev=zev, encryption_fingerprint=encryption_fingerprint, safety_backup=safety_backup,
+        )
 
 
-def _build(fileobj: BinaryIO, *, scope: str, zev, encryption_fingerprint: str) -> dict:
+def _build(fileobj: BinaryIO, *, scope: str, zev, encryption_fingerprint: str, safety_backup: bool) -> dict:
     zev_model = apps.get_model("zev.Zev")
     zevs = [zev] if scope == SCOPE_ZEV else list(zev_model.objects.order_by("name", "pk"))
 
     with zipfile.ZipFile(fileobj, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
-        writer = _Writer(archive)
+        writer = _Writer(archive, safety_backup=safety_backup)
         counts: dict[str, int] = {}
         if scope == SCOPE_INSTANCE:
             counts.update(_write_instance(writer))

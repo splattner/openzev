@@ -165,6 +165,44 @@ class RoundTripTests(RestoreTestCase):
             restore_from(self.raw)
         self.assertEqual(snapshot(), self.original)
 
+    def test_provider_and_link_keys_are_checked_per_record_before_commit(self):
+        from accounts.models import OAuthProvider
+        from invoices.models import InvoiceAccessToken
+        from zev.models import ParticipantOnboardingToken
+
+        old = settings.CREDENTIAL_ENCRYPTION_KEYS[0]
+        new = Fernet.generate_key().decode()
+        with override_settings(CREDENTIAL_ENCRYPTION_KEYS=[new, old]):
+            provider = OAuthProvider.objects.get()
+            provider.client_secret = "replacement"
+            provider.save()
+            mixed, manifest = build()
+        fingerprints = manifest["secret_fingerprints"]["credential_encryption_keys"]
+        self.assertEqual(fingerprints, [crypto.key_fingerprint(key) for key in (new, old)])
+        before = snapshot()
+        for keys in ([], [new], [old], [old, new, "malformed"]):
+            for dry_run in (True, False):
+                with override_settings(CREDENTIAL_ENCRYPTION_KEYS=keys), self.assertRaisesMessage(
+                    restore.RestoreError, "CREDENTIAL_ENCRYPTION_KEYS",
+                ) as error:
+                    restore_from(mixed, dry_run=dry_run, force=True)
+                for key in (old, new):
+                    self.assertEqual(crypto.key_fingerprint(key) in str(error.exception), key not in keys)
+                    self.assertNotIn(key, str(error.exception))
+                if "malformed" in keys:
+                    self.assertIn("valid Fernet keys", str(error.exception))
+                self.assertEqual(snapshot(), before)
+        with override_settings(CREDENTIAL_ENCRYPTION_KEYS=[new, old]):
+            restore_from(mixed, force=True)
+            self.assertEqual(OAuthProvider.objects.get().client_secret, "replacement")
+            self.assertEqual(InvoiceAccessToken.objects.get().secret, "s" * 32)
+            self.assertEqual(ParticipantOnboardingToken.objects.get().secret, "o" * 32)
+            call_command("rotate_credential_key", stdout=StringIO())
+        with override_settings(CREDENTIAL_ENCRYPTION_KEYS=[new]):
+            call_command("rotate_credential_key", "--check-only", stdout=StringIO())
+            self.assertEqual(InvoiceAccessToken.objects.get().secret, "s" * 32)
+            self.assertEqual(ParticipantOnboardingToken.objects.get().secret, "o" * 32)
+
     def test_teams_and_grants_survive_whole_instance_restore(self):
         from zev import access
         from zev.models import Team, TeamAccessOffer, TeamMembership, ZevAccessGrant
@@ -377,11 +415,16 @@ class RefusalTests(RestoreTestCase):
                 restore_from(drop(app, name), force=True)
             self.assertNotIn("manage.py migrate", str(error.exception))
         self.assertEqual(snapshot(), self.original)
-        # Later, unrelated migrations can still be rolled back.
+        # Even an archive claiming the credential migrations must include
+        # their prerequisites. Rolling back teams would undo link protection.
         with self.assertRaises(restore.RestoreError) as error:
             restore_from(drop("zev", "0052_access_teams"), force=True)
-        self.assertIn("migrate zev", str(error.exception))
+        self.assertIn("stored credential protection", str(error.exception))
+        self.assertNotIn("manage.py migrate", str(error.exception))
         self.assertNotIn("SDAT", str(error.exception))
+        # A later, independent migration still has the ordinary recovery path.
+        with self.assertRaisesMessage(restore.RestoreError, "migrate tariffs 0026_fixed_share_local"):
+            restore_from(drop("tariffs", "0027_local_price_cap"), force=True)
 
     def test_a_populated_instance_is_refused_without_force_and_left_alone(self):
         with self.assertRaisesMessage(restore.RestoreError, "--force"):
@@ -447,16 +490,16 @@ class RefusalTests(RestoreTestCase):
         ):
             restore_from(self.raw)
 
-    def test_a_database_newer_than_the_backup_is_told_how_to_go_back(self):
-        def edit(members, manifest):
-            manifest["migrations"]["zev"] = manifest["migrations"]["zev"][:-1]
+    def test_credential_upgrade_never_suggests_downgrading_for_an_old_backup(self):
+        for app, name in restore._CREDENTIAL_MIGRATIONS.items():
+            def edit(members, manifest):
+                manifest["migrations"][app].remove(name)
 
-        wipe()
-        with self.assertRaises(restore.RestoreError) as caught:
-            restore_from(tamper(self.raw, edit))
-        message = str(caught.exception)
-        self.assertIn("newer than the backup", message)
-        self.assertIn("migrate zev", message)
+            with self.subTest(app=app), self.assertRaises(restore.RestoreError) as caught:
+                restore_from(tamper(self.raw, edit), force=True)
+            self.assertIn("separate installation", str(caught.exception))
+            self.assertNotIn("manage.py migrate", str(caught.exception))
+            self.assertEqual(snapshot(), self.original)
 
     def test_unrelated_apps_migrating_does_not_block_a_restore(self):
         def edit(members, manifest):
