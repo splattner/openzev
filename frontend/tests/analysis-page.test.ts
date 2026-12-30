@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '../src/lib/api/client'
 import { signedEnergy } from '../src/features/analysis/ChangeSummary'
 import { AnalysisPanel } from '../src/features/analysis/AnalysisPanel'
+import { analysisPeriod } from '../src/features/analysis/periods'
 import { readBillingPeriodParams } from '../src/lib/useBillingPeriodParams'
 import { renderWithDataRouter } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
@@ -34,7 +35,10 @@ vi.mock('../src/lib/appSettings', async importOriginal => ({
     useAppSettings: () => ({ settings: { date_format_short: 'yyyy-MM-dd' } }),
 }))
 vi.mock('react-i18next', () => ({
-    useTranslation: () => ({ t: (key: string, options?: { value: string }) => options?.value ?? key }),
+    useTranslation: () => ({ t: (key: string, options?: Record<string, string>) => {
+        if (key === 'pages.analysis.coverage') return `${options?.hours}/${options?.expected}`
+        return key === 'pages.analysis.gridDelta' ? options?.amount : options?.value ?? key
+    } }),
 }))
 vi.mock('recharts', async importOriginal => ({
     ...await importOriginal<typeof import('recharts')>(),
@@ -56,7 +60,10 @@ afterEach(() => {
 })
 
 function row(from: string, kwh: number, participant_id: string | null = null) {
-    return { direction: 'in', bucket_start: from + 'T12:00:00+02:00', participant_id, total_kwh: kwh, local_kwh: kwh, grid_kwh: 0 }
+    return {
+        direction: 'in', bucket_start: from + 'T12:00:00+02:00', participant_id,
+        total_kwh: kwh, local_kwh: kwh, grid_kwh: 0, hourly_load_coverage: 'complete',
+    }
 }
 
 // Deliberately return wider visibility than a personal view can use.
@@ -72,12 +79,115 @@ function series() {
 function Page() {
     const params = new URLSearchParams(useLocation().search)
     const period = readBillingPeriodParams(params)!
+    params.set('compare', 'previous')
+    const { compare, calendar } = analysisPeriod(period, '2027-01-01', 'monthly', params)
     return createElement(AnalysisPanel, {
-        period, compare: 'previous', onPeriodChange: vi.fn(), participantId: params.get('participant') ?? undefined,
+        period, compare, calendar, onPrevious: vi.fn(), onReset: vi.fn(), participantId: params.get('participant') ?? undefined,
     })
 }
 
 const render = (path = url) => renderWithDataRouter(createElement(Page), cleanups, [path])
+
+const november = '/analysis?period_start=2026-11-01&period_end=2026-11-30'
+
+it('compares independent recorded totals including the last earlier day without manufacturing pairs', async () => {
+    mock.onGet(endpoint).reply(({ params: { from } }) => {
+        const latest = from === '2026-11-01'
+        const date = latest ? from : '2026-10-31'
+        const results = Array.from({ length: 24 }, (_, hour) => ({
+            ...row(date, latest ? 2 : 3), bucket_start: date + 'T' + String(hour).padStart(2, '0') + ':00:00+01:00',
+            ...hour === 0 && { grid_kwh: latest ? 1.15 : 1, local_kwh: latest ? 0.85 : 2 },
+        }))
+        return [200, { meta: { zev: 'a', group_by: 'zev', scope: 'zev' }, results }]
+    })
+    const { container } = await render(november)
+    await waitForCondition(() => !!container.querySelector('.analysis-periods'), 'adjacent totals')
+    expect(mock.history.get.map(r => [r.params.from, r.params.to])).toEqual([
+        ['2026-11-01', '2026-11-30'], ['2026-10-01', '2026-10-31'],
+    ])
+    const stats = [...container.querySelectorAll('.analysis-periods .analysis-stats')]
+    expect(container.querySelector('.analysis-periods h2')?.textContent).toBe('+0.2')
+    expect(container.textContent).toContain('pages.analysis.partialTotals')
+    expect(stats.map(list => list.textContent)).toEqual([expect.stringContaining('48 kWh'), expect.stringContaining('72 kWh')])
+    expect(container.querySelectorAll('a[href*="quality"]')).toHaveLength(2)
+    expect(container.querySelector('[role="grid"]')).toBeTruthy()
+    expect(container.querySelector('input[value="difference"]')).toBeNull()
+    expect(container.textContent).not.toContain('pages.analysis.sources')
+    expect(container.textContent).not.toContain('pages.analysis.noMatch')
+    expect(container.querySelector('.analysis-ranking')).toBeNull()
+})
+
+it.each(['2026-10-01', '2026-11-01'])('keeps both quality links with no data in the month starting %s', async missing => {
+    mock.onGet(endpoint).reply(({ params: { from } }) => [200, {
+        meta: { zev: 'a', group_by: 'zev', scope: 'zev' },
+        results: from === missing ? [] : Array.from({ length: 24 }, (_, day) => ({
+            ...row(from.slice(0, 8) + String(day + 1).padStart(2, '0'), 24), hourly_load_coverage: 'daily',
+        })),
+    }])
+    const { container } = await render(november)
+    await waitForCondition(() => !!container.querySelector('.analysis-periods'), 'missing earlier period')
+    const summary = container.querySelector('.analysis-periods')!
+    const emptyEarlier = missing === '2026-10-01'
+    expect(container.textContent).toContain('pages.analysis.dailyReadings')
+    expect(summary.textContent).toContain(emptyEarlier ? '24/720' : '0/720')
+    expect(summary.textContent).toContain(emptyEarlier ? '0/745' : '24/745')
+    expect(summary.querySelector('.analysis-stats')).toBeNull()
+    expect([...summary.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual([
+        '/metering/quality?period_start=2026-11-01&period_end=2026-11-30',
+        '/metering/quality?period_start=2026-10-01&period_end=2026-10-31',
+    ])
+    if (emptyEarlier) {
+        expect(summary.textContent).toContain('pages.analysis.noComparison')
+        expect(container.querySelector('.analysis-duration')?.textContent).toContain('pages.analysis.loadUnavailable')
+    } else {
+        expect(container.querySelector('.empty-state button')).toBeTruthy()
+    }
+    expect(container.querySelector('.analysis-duration summary')).toBeNull()
+})
+
+it('keeps sparse calendar coverage and only the selected participant’s loads, including both autumn hours', async () => {
+    state.relation = 'participant'
+    mock.onGet(endpoint).reply(({ params: { from } }) => [200, {
+        meta: { zev: 'a', group_by: 'participant', scope: 'zev' },
+        results: [
+            row(from, 99, 'bob'), row(from, 88),
+            { ...row(from, 3, 'alice'), bucket_start: '2026-10-25T02:00:00+02:00' },
+            { ...row(from, 4, 'alice'), bucket_start: '2026-10-25T02:00:00+01:00' },
+            ...from === '2026-09-01' ? [row(from, 2, 'alice')] : [],
+        ],
+    }])
+    const { container } = await render('/analysis?period_start=2026-10-01&period_end=2026-10-31&analysis_period=month')
+    await waitForCondition(() => !!container.querySelector('.analysis-periods'), 'sparse months')
+    expect(container.querySelector('.analysis-periods')?.textContent).toContain('pages.analysis.noPattern')
+    expect(container.querySelector('.analysis-stats')).toBeNull()
+    expect(container.querySelector('a[href*="quality"]')).toBeNull()
+    act(() => container.querySelector<HTMLElement>('.analysis-duration summary')!.click())
+    await waitForCondition(() => !!container.querySelector('.analysis-duration table'), 'ranked loads')
+    expect([...container.querySelectorAll('.analysis-duration tbody tr')].map(tr =>
+        [...tr.children].map(cell => cell.textContent))).toEqual([
+        ['1', '2026-10-25 02:00 (2)', '4'], ['2', '2026-10-25 02:00', '3'],
+    ])
+    expect(mock.history.get).toHaveLength(2)
+    expect(mock.history.get.every(r => r.params.direction === 'in' && r.params.participant === 'alice')).toBe(true)
+})
+
+it('retains the selected chart on a transient comparison failure but hides it after an access refusal', async () => {
+    let error = 503
+    mock.onGet(endpoint).reply(({ params: { from } }) => from === '2026-10-01' ? [error, {}]
+        : [200, { meta: { zev: 'a', group_by: 'zev', scope: 'zev' }, results: [row(from, 0)] }])
+    const { container } = await render(november)
+    await waitForCondition(() => !!container.querySelector('.analysis-duration') && !!container.querySelector('[role="alert"] button'), 'retry and chart')
+    act(() => container.querySelector<HTMLElement>('.analysis-duration summary')!.click())
+    await waitForCondition(() => !!container.querySelector('.analysis-duration table'), 'single zero load')
+    expect(container.querySelector('.analysis-duration tbody td:last-child')?.textContent).toBe('0')
+    expect(container.querySelector('.analysis-periods')).toBeNull()
+    expect(container.querySelector('[role="grid"]')).toBeTruthy()
+    error = 403
+    act(() => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+    await waitForCondition(() => !!container.textContent?.includes('pages.analysis.denied'), 'access refused')
+    expect(container.querySelector('.analysis-duration')).toBeNull()
+    expect(container.querySelector('[role="grid"]')).toBeNull()
+})
 
 it('switches a mixed account between community and personal data without reusing totals or foreign rows', async () => {
     series()

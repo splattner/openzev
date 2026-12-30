@@ -12,23 +12,25 @@ Direkt hinter dem Zähler verbrauchter Strom ist ausgeschlossen.
 
 ![Analyse mit abgeglichenem Vergleich, ZEV-Einspeisung und Wochentags-Heatmap](../screenshots/02e-analysis.png)
 
-### Dieselben Wochentage vergleichen
+### Zeiträume vergleichen
 
 Die Analyse startet mit den **letzten 28 Tagen** bis gestern, sofern Sie noch keine Daten gewählt
 haben. Beide Tabs teilen Datumsauswahl und Teilnehmer-Filter. Ein Gemeinschaftswechsel setzt sie
-zurück. Nutzen Sie den Kalender für 1–100 Tage oder die Schnellwahl für **7**, **28** oder **91**
-Tage.
+zurück. Im Kalender können Sie 1–100 Tage wählen.
 
-Bei vollen Wochen vergleicht die Analyse die Tage unmittelbar vor Ihrem Zeitraum. Bei anderen
-Zeiträumen beginnt sie mit dem nächstgelegenen früheren Zeitraum mit denselben Wochentagen ohne
-Überschneidung. Beide Zeiträume erscheinen über dem Ergebnis.
+Wählen Sie **Letzter Monat**, **Letztes Quartal** oder bei monatlicher oder
+vierteljährlicher Abrechnung **Letzte Abrechnungsperiode**. Dasselbe gilt,
+wenn Sie im Kalender einen abgeschlossenen Monat oder ein abgeschlossenes
+Quartal wählen. Die **Vorperiode** zum November umfasst den ganzen Oktober.
+Beachten Sie bei unterschiedlicher Länge den Tagesdurchschnitt und die
+Abdeckung. Jeder Tag mit Messwerten zählt, auch wenn Stunden fehlen.
 
-Wenn Sie beispielsweise **1.–30. November** wählen, umfasst jeder Vergleich 30 Tage.
-
-- **5 Wochen zuvor** vergleicht standardmässig 27. September–26. Oktober. Jeder Montag wird mit
-  einem Montag verglichen.
-- **Vorherige 30 Tage** vergleicht 2.–31. Oktober. Die Wochentage können abweichen.
-- **52 Wochen zuvor** richtet die Wochentage über Jahreszeiten hinweg aus.
+Die Schnellwahl für **7**, **28** oder **91** Tage vergleicht Stunden an gleichen
+Wochentagen, selbst wenn die Daten einem ganzen Monat oder Quartal entsprechen.
+Bei anderen freien Zeiträumen beginnt die Analyse mit dem nächsten früheren
+Zeitraum mit denselben Wochentagen ohne Überschneidung. **5 Wochen zuvor**
+vergleicht den November stundenweise mit dem 27. September bis 26. Oktober.
+Mit **52 Wochen zuvor** vergleichen Sie dieselben Wochentage vor rund einem Jahr.
 
 ### Wann beziehe ich aus dem Netz?
 
@@ -43,9 +45,16 @@ Gemeinschaft, auch wenn ein einzelner Teilnehmer ausgewählt ist. Stunden mit Pr
 Verbrauchsmessung, werden als Ausschlüsse aufgeführt. Diese Muster sagen nicht aus, wie viel
 zusätzlicher Bedarf gedeckt werden könnte oder was er kosten würde.
 
+Die **Lastdauerlinie** ordnet erfasste Stunden nach der mittleren Leistung.
+Steht bei Stunde 100 der Wert 3 kW, betrug das Stundenmittel in mindestens
+100 Stunden 3 kW oder mehr. Beide Herbststunden um 02:00 zählen. Fehlende und
+unvollständige Stunden sowie Tage mit Tagessummen entfallen. Fehlt ein Zähler,
+kann die Leistung zu tief erscheinen. Für die Abrechnung können kürzere
+Intervalle massgebend sein.
+
 ### Was hat sich bei meinem Netzbezug geändert?
 
-Prüfen Sie beide Zeiträume und die abgeglichenen Stunden in der Überschrift. Ein einzelner Messwert
+Prüfen Sie beim Stundenvergleich beide Zeiträume und die abgeglichenen Stunden. Ein einzelner Messwert
 zählt für diese Stunde, auch wenn andere Zähler oder Intervalle fehlen. Nicht abgeglichene Stunden
 werden ausgeschlossen. Der Kalender umfasst auch Tage ausserhalb einer Mitgliedschaft. Bei sehr
 wenigen Paaren öffnen Sie **Änderung**, um die verfügbaren Daten zu prüfen.

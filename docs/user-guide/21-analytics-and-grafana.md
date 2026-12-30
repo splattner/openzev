@@ -27,6 +27,11 @@ participant or ZEV.
 | `feed_in_kwh` | `out` only: exported to the grid |
 | `source` | `metering` |
 
+Hourly consumption in JSON grouped by participant or ZEV also includes
+`hourly_load_coverage`. For hourly mean load, use only `complete` rows.
+`partial` flags incomplete or overlapping intervals. `daily` flags a Swiss
+day with daily totals. A meter missing entirely can still understate load.
+
 Days, weeks, months and years follow the Swiss calendar, so the days the clocks
 change are 23 or 25 hours long. A meter shared by the whole community (a common-area
 meter allocated by weight) is split across the participants by weight, exactly as on

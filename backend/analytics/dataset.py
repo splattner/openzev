@@ -28,7 +28,7 @@ from allocation.read_model import (
 )
 from allocation.validity import business_tz, civil_date, period_window
 from allocation.windows import AssignmentWindows
-from metering.models import MeterReading
+from metering.models import READING_DURATIONS, MeterReading, ReadingResolution
 from zev.models import AllocationMode, MeteringPoint, Participant
 
 from .policy import min_participants_for_zev_aggregate
@@ -274,9 +274,44 @@ def _kwh(value: Decimal) -> float:
     return float(value.quantize(_KWH, rounding=ROUND_HALF_UP))
 
 
-def _row(bucket, metering_point, participant_id, participant_name, direction, cell) -> dict:
+class _LoadCoverage:
+    """Can this visible consumption row describe a one-hour mean?
+
+    A meter with no readings is unknowable. Each contributing meter must
+    cover all four quarters exactly once. Never expose meter IDs or counts.
+    """
+
+    _slots = {resolution: duration // timedelta(minutes=15) for resolution, duration in READING_DURATIONS.items()}
+
+    def __init__(self):
+        self.hours = {}
+        self.daily = set()
+
+    def add(self, participant, meter, ts, resolution):
+        if resolution == ReadingResolution.DAILY:
+            self.daily.add((participant, civil_date(ts)))
+            return
+        bucket = ts.replace(minute=0, second=0, microsecond=0)  # UTC, including both autumn hours
+        meters = self.hours.setdefault((participant, bucket), {})
+        quarters = self._slots.get(resolution)
+        if not quarters or ts.minute % 15 or ts.second or ts.microsecond:
+            meters[meter] = -1
+            return
+        # A bit for each quarter. Overlap invalidates this meter for the hour.
+        mask = ((1 << quarters) - 1) << (ts.minute // 15)
+        previous = meters.get(meter, 0)
+        meters[meter] = -1 if previous & mask else previous | mask
+
+    def status(self, participant, bucket) -> str:
+        if (participant, civil_date(bucket)) in self.daily:
+            return "daily"
+        meters = self.hours.get((participant, bucket))
+        return "complete" if meters and all(mask == 0b1111 for mask in meters.values()) else "partial"
+
+
+def _row(bucket, metering_point, participant_id, participant_name, direction, cell, coverage=None) -> dict:
     total, local, other = cell
-    return {
+    row = {
         "bucket_start": bucket.astimezone(business_tz()).isoformat(),
         "metering_point": metering_point,
         "participant": participant_name,
@@ -290,6 +325,9 @@ def _row(bucket, metering_point, participant_id, participant_name, direction, ce
         "feed_in_kwh": _kwh(other) if direction == "out" else None,
         "source": SOURCE_METERING,
     }
+    if coverage and direction == "in":
+        row["hourly_load_coverage"] = coverage.status(participant_id, bucket)
+    return row
 
 
 def _zev_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_dt) -> list[dict]:
@@ -305,7 +343,23 @@ def _zev_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_dt) -> l
                 403,
             )
 
-    cons_by_ts, prod_by_ts = community_totals_by_timestamp(query.zev, start_dt, end_dt)
+    coverage = None
+    if query.granularity == "hour" and "in" in query.directions:
+        # Retain resolution before aggregating by timestamp, without a second scan.
+        coverage = _LoadCoverage()
+        cons_by_ts, prod_by_ts = {}, {}
+        readings = community_allocation_readings(query.zev, start_dt, end_dt).order_by().values_list(
+            "timestamp", "metering_point_id", "direction", "resolution", "energy_kwh",
+        )
+        for ts, meter, direction, resolution, energy in readings.iterator(chunk_size=5000):
+            if energy < 0:
+                raise InvalidAllocationInputError("a reading is negative")
+            if direction == "in":
+                coverage.add(None, meter, ts, resolution)
+            totals = cons_by_ts if direction == "in" else prod_by_ts
+            totals[ts] = totals.get(ts, _ZERO) + energy
+    else:
+        cons_by_ts, prod_by_ts = community_totals_by_timestamp(query.zev, start_dt, end_dt)
     acc: dict = {}
     for ts in cons_by_ts.keys() | prod_by_ts.keys():
         consumed = cons_by_ts.get(ts, _ZERO)
@@ -320,7 +374,7 @@ def _zev_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_dt) -> l
             _accumulate(acc, (bucket, "out"), produced, local, produced - local)
 
     return [
-        _row(bucket, None, None, None, direction, cell)
+        _row(bucket, None, None, None, direction, cell, coverage)
         for (bucket, direction), cell in sorted(acc.items(), key=lambda item: (item[0][0], item[0][1]))
     ]
 
@@ -348,6 +402,7 @@ def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_d
         raise InvalidAllocationInputError("a reading is negative")
     cons_by_ts, prod_by_ts = community_totals_by_timestamp(zev, start_dt, end_dt)
     by_meter = query.group_by == "metering_point"
+    coverage = _LoadCoverage() if query.granularity == "hour" and not by_meter and "in" in query.directions else None
 
     kinds = []
     if "in" in query.directions:
@@ -384,6 +439,8 @@ def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_d
                 # A community share of another participant's meter is never tied to that
                 # meter for a participant: the identifier would name a neighbour's connection.
                 meter = reading.metering_point_id if by_meter and (visibility.full or not community) else None
+                if coverage and direction == "in":
+                    coverage.add(participant_id, reading.metering_point_id, ts, reading.reading_resolution)
                 _accumulate(
                     acc, (bucket, meter, participant_id, direction),
                     reading.energy_kwh * share, local * share, other * share,
@@ -402,6 +459,6 @@ def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_d
         return (bucket, meter_ids.get(meter) or "", names.get(participant_id) or "", str(participant_id), direction)
 
     return [
-        _row(bucket, meter_ids.get(meter), participant_id, names.get(participant_id), direction, cell)
+        _row(bucket, meter_ids.get(meter), participant_id, names.get(participant_id), direction, cell, coverage)
         for (bucket, meter, participant_id, direction), cell in sorted(acc.items(), key=sort_key)
     ]

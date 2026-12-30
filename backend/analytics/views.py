@@ -47,7 +47,9 @@ class SeriesView(APIView):
         summary="Scoped analytics series",
         description=(
             "Long-format energy rows per time bucket (Europe/Zurich), split into local, grid and "
-            "feed-in energy exactly as invoices are. Use `?format=csv` for CSV."
+            "feed-in energy exactly as invoices are. Hourly JSON consumption rows grouped by ZEV or "
+            "participant also report `hourly_load_coverage` (complete, partial or daily) for ranking hourly means. "
+            "Use `?format=csv` for the fixed CSV columns."
         ),
         parameters=[
             OpenApiParameter("zev", str, description="ZEV id. Optional with an analytics token."),

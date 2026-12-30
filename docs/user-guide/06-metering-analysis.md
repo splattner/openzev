@@ -12,23 +12,23 @@ common meters. Electricity used directly behind the meter is excluded.
 
 ![Analysis with the matched comparison, ZEV feed-in and weekday heatmap](screenshots/02e-analysis.png)
 
-### Compare the same weekdays
+### Compare periods
 
 Analysis starts with the **last 28 days** ending yesterday, unless you have
 already selected dates. Both tabs share your date selection and participant
-filter. Changing community resets them. Use the calendar for 1–100 days or
-choose the **7**, **28** or **91** day shortcut.
+filter. Changing community resets them. Use the calendar for 1–100 days.
 
-For whole weeks, Analysis compares the days immediately before your dates.
-For other ranges it starts with the nearest earlier range that matches
-the weekdays without overlapping. Both date ranges appear above the result.
+Choose **Last month**, **Last quarter** or, for monthly or quarterly billing,
+**Previous billing period**. Selecting a completed month or quarter in the
+calendar works the same way. **Previous period** compares all of November
+with all of October. Check daily averages and coverage when lengths differ.
+Each day with a reading counts, even if some hours are missing.
 
-For example, if you select **1–30 November**, each comparison covers 30 days.
-
-- **5 weeks earlier** compares 27 September–26 October by default. Each
-  Monday is compared with a Monday.
-- **Previous 30 days** compares 2–31 October. The weekdays can differ.
-- **52 weeks earlier** keeps weekdays aligned across seasons.
+The **7**, **28** and **91** day shortcuts keep matching hours by weekday,
+even when the dates coincide with a month or quarter. Other custom ranges
+default to the nearest non-overlapping weekday match. Choose **5 weeks
+earlier** for November to compare it with 27 September–26 October by hour,
+or **52 weeks earlier** for the same weekdays about a year ago.
 
 ### When do I draw from the grid?
 
@@ -43,9 +43,15 @@ even when one participant is selected. Hours with production but no
 consumption reading are listed as exclusions. These patterns cannot tell
 you how much extra demand could be covered or what it would cost.
 
+**Hourly load duration** ranks recorded hours by average consumption load.
+For example, 3 kW at hour 100 means that at least 100 recorded hours averaged
+3 kW or more. Both autumn 02:00 hours count. The chart skips gaps, incomplete
+hours and days with daily totals. A missing meter can understate the load.
+Billing may use shorter intervals.
+
 ### What changed in my grid use?
 
-Check both date ranges and the matched hours in the headline. A single
+For hourly comparisons, check both date ranges and the matched hours in the headline. A single
 reading counts for that hour, even if other meters or intervals are missing.
 Unmatched hours are excluded. The calendar includes days outside a
 participant’s membership. With very few pairs, open **Change** to inspect

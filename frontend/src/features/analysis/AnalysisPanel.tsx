@@ -18,15 +18,19 @@ import { EnergyProfiles, PersonalProfile } from './EnergyProfiles'
 import { ChangeSummary } from './ChangeSummary'
 import { CommunityFeedIn } from './CommunityFeedIn'
 import { MonthlyTrend } from './MonthlyTrend'
+import { PeriodSummary } from './PeriodSummary'
+import { LoadDuration } from './LoadDuration'
 
 interface Props {
     period: BillingRange
     compare: ComparisonMode
+    calendar?: 'monthly' | 'quarterly'
     participantId?: string
-    onPeriodChange: (period: BillingRange) => void
+    onPrevious: () => void
+    onReset: (period: BillingRange) => void
 }
 
-export function AnalysisPanel({ period, compare, participantId, onPeriodChange }: Props) {
+export function AnalysisPanel({ period, compare, calendar, participantId, onPrevious, onReset }: Props) {
     const { t } = useTranslation()
     const today = useBusinessDate()
     const { user } = useAuth()
@@ -54,7 +58,7 @@ export function AnalysisPanel({ period, compare, participantId, onPeriodChange }
         return (
             <section className="card analysis-card">
                 <Notice tone="warning" actions={
-                    <button className="button button-secondary" onClick={() => onPeriodChange(lastCompleteDays(today, 28))}>
+                    <button className="button button-secondary" onClick={() => onReset(lastCompleteDays(today, 28))}>
                         {t('pages.analysis.lastDays', { days: 28 })}
                     </button>
                 }>{t('pages.analysis.limit', { days: MAX_DAYS })}</Notice>
@@ -65,8 +69,9 @@ export function AnalysisPanel({ period, compare, participantId, onPeriodChange }
 
     return (
         <AnalysisResults
-            key={scopeKey} access={access} period={period} earlier={comparisonPeriod(period, compare)}
-            onPrevious={() => onPeriodChange(comparisonPeriod(period, 'previous'))}
+            key={scopeKey} access={access} period={period} earlier={comparisonPeriod(period, compare, calendar)}
+            totals={!!calendar && compare === 'previous'}
+            onPrevious={onPrevious}
             trend={trend}
         />
     )
@@ -76,19 +81,20 @@ interface ResultsProps {
     access: ConsumptionAccess
     period: BillingRange
     earlier: BillingRange
+    totals: boolean
     onPrevious: () => void
     trend: ReactNode
 }
 
-function AnalysisResults({ access, period, earlier, onPrevious, trend }: ResultsProps) {
+function AnalysisResults({ access, period, earlier, totals, onPrevious, trend }: ResultsProps) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const selected = useConsumption(access, period)
     const comparison = useConsumption(access, earlier)
     const drillDown = access.communityAccess && access.scope === 'participant'
     const community = useConsumption({ ...access, scope: 'zev', participants: [] }, period, drillDown)
-    const matched = useMemo(() => selected.data && comparison.data
-        ? compareConsumption(selected.data, comparison.data) : null, [selected.data, comparison.data])
+    const matched = useMemo(() => !totals && selected.data && comparison.data
+        ? compareConsumption(selected.data, comparison.data) : null, [totals, selected.data, comparison.data])
     const rangeLabel = ({ from, to }: BillingRange) => from === to ? formatShortDate(from, settings)
         : `${formatShortDate(from, settings)} – ${formatShortDate(to, settings)}`
 
@@ -96,6 +102,7 @@ function AnalysisResults({ access, period, earlier, onPrevious, trend }: Results
     if (!selected.data) return <QueryFeedback query={selected} />
 
     const data = selected.data
+    const empty = data.hours.size === 0
     const selectedLabel = rangeLabel(period)
     const earlierLabel = rangeLabel(earlier)
     const comparable = matched?.current.count ? matched : null
@@ -109,7 +116,17 @@ function AnalysisResults({ access, period, earlier, onPrevious, trend }: Results
     return (
         <>
             <QueryFeedback query={selected} />
-            {data.hours.size === 0 ? (
+            {(data.hasDaily || comparison.data?.hasDaily) && <Notice tone="warning">{t('pages.analysis.dailyReadings')}</Notice>}
+            {!empty && !access.communityAccess && <PersonalProfile data={data} label={selectedLabel} />}
+            {(!empty || totals) && <QueryFeedback query={comparison} />}
+            {totals && comparison.data && (
+                <PeriodSummary
+                    selected={{ range: period, label: selectedLabel, data }}
+                    earlier={{ range: earlier, label: earlierLabel, data: comparison.data }}
+                    communityAccess={access.communityAccess}
+                />
+            )}
+            {empty ? (
                 <>
                     <EmptyState
                         titleKey="pages.analysis.empty"
@@ -119,9 +136,7 @@ function AnalysisResults({ access, period, earlier, onPrevious, trend }: Results
                 </>
             ) : (
                 <>
-                    {!access.communityAccess && <PersonalProfile data={data} label={selectedLabel} />}
-                    <QueryFeedback query={comparison} />
-                    {comparison.data && (comparable ? (
+                    {!totals && comparison.data && (comparable ? (
                         <ChangeSummary
                             comparison={comparable} selectedLabel={selectedLabel} earlierLabel={earlierLabel}
                             qualityUrl={access.communityAccess ? `/metering/quality?period_start=${period.from}&period_end=${period.to}` : undefined}
@@ -134,6 +149,7 @@ function AnalysisResults({ access, period, earlier, onPrevious, trend }: Results
                         comparison={comparable}
                         feedIn={exports}
                     />
+                    <LoadDuration data={data} />
                 </>
             )}
             <section className="card analysis-card analysis-explore">

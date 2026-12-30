@@ -12,25 +12,26 @@ comuni. È esclusa l’energia consumata direttamente dietro il contatore.
 
 ![Analisi con confronto tra periodi, immissione in rete del RCP e mappa di calore per giorno della settimana](../screenshots/02e-analysis.png)
 
-### Confronto tra gli stessi giorni della settimana
+### Confronto tra periodi
 
 Se non ha già impostato le date, l’analisi mostra gli **ultimi 28 giorni** fino a ieri compreso. La
 selezione delle date e il filtro per partecipante valgono per entrambe le schede e si azzerano
-quando cambia comunità. Scelga da 1 a 100 giorni nel calendario o usi i pulsanti per **7**, **28** o
-**91** giorni.
+quando cambia comunità. Nel calendario può scegliere da 1 a 100 giorni.
 
-Per le settimane intere il confronto avviene con i giorni immediatamente precedenti. Negli altri
-casi, l’analisi propone il periodo precedente più vicino con gli stessi giorni della settimana,
-senza sovrapposizioni. Entrambi i periodi sono indicati sopra il risultato.
+Scelga **Mese scorso**, **Trimestre scorso** o, per la fatturazione mensile
+o trimestrale, **Periodo di fatturazione precedente**. Lo stesso vale se
+sceglie un mese o un trimestre concluso nel calendario. Per novembre, il
+**Periodo precedente** comprende tutto ottobre. Per periodi di durata diversa,
+controlli le medie giornaliere e la copertura. Ogni giorno con letture conta
+anche se mancano alcune ore.
 
-Ad esempio, se si seleziona **1–30 novembre**, ogni confronto copre 30 giorni.
-
-- **5 settimane prima** è l’opzione predefinita e corrisponde al periodo dal 27 settembre al 26
-  ottobre. Ogni lunedì viene confrontato con un lunedì.
-- **30 giorni precedenti** corrisponde al periodo dal 2 al 31 ottobre. I giorni della settimana
-  possono differire.
-- **52 settimane prima** mantiene la corrispondenza tra i giorni della settimana a distanza di un
-  anno.
+I pulsanti per **7**, **28** e **91** giorni confrontano le ore negli stessi
+giorni della settimana anche quando le date coincidono con un mese o un
+trimestre. Per gli altri intervalli personalizzati, l’analisi propone il
+periodo precedente più vicino con gli stessi giorni della settimana, senza
+sovrapposizioni. Per confrontare novembre ora per ora con il periodo dal
+27 settembre al 26 ottobre scelga **5 settimane prima**. Con **52 settimane prima** confronta
+gli stessi giorni della settimana di circa un anno fa.
 
 ### Quando prelevo energia dalla rete?
 
@@ -45,9 +46,16 @@ anche se seleziona un partecipante. Il riepilogo elenca a parte le ore escluse p
 dati di produzione senza letture di consumo. Da questi dati non si può dedurre quale ulteriore
 fabbisogno si potrebbe coprire né a quale costo.
 
+La **Curva di durata del carico** ordina le ore registrate per potenza media.
+Un valore di 3 kW alla centesima ora significa che in almeno 100 ore la
+potenza media è stata di almeno 3 kW. In autunno contano entrambe le ore
+delle 02:00. Sono escluse le ore mancanti o incomplete e le giornate con
+totali giornalieri. Se manca un contatore, la potenza può risultare sottostimata.
+La fatturazione può usare intervalli più brevi.
+
 ### Che cosa è cambiato nei miei prelievi dalla rete?
 
-Controlli nell’intestazione i due periodi e il numero di ore confrontabili. Per includere un’ora
+Nel confronto orario controlli i due periodi e il numero di ore confrontabili. Per includere un’ora
 basta una lettura, anche se mancano dati per altri contatori o intervalli. Le ore senza
 corrispondenza sono escluse. Il calendario comprende anche date al di fuori del periodo di
 partecipazione. Se sono poche le ore confrontabili, apra **Modifica** per controllare le date

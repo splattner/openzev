@@ -918,6 +918,50 @@ describe('dashboard behavior preservation', () => {
         expect(mockState.summaryCalls.at(-1)).toMatchObject({ dateFrom: '2026-07-09', dateTo: '2026-08-05' })
     })
 
+    it.each(['01', '22'])('resets to rolling days on a Swiss March 1 scope change from February %s', async start => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(new Date('2026-02-28T23:15:00Z'))
+        mockState.relation = 'participant'
+        mockState.secondMembershipInterval = 'quarterly'
+        mockState.summary = participantSummary('me')
+        mockState.analysisCalls = []
+        const path = `/dashboard?tab=analysis&period_start=2026-02-${start}&period_end=2026-02-28`
+        const container = await renderDashboard(undefined, undefined, path)
+        await act(async () => { await vi.dynamicImportSettled() })
+        await flush()
+        expect(mockState.analysisCalls[1].date).toBe(start === '01' ? '2026-01-01' : '2026-02-15')
+        mockState.selectedZevId = 'z2'
+        await rerenderDashboard()
+        await flush()
+        expect(mockState.analysisCalls.filter(r => r.zev === 'z2').map(r => r.date)).toEqual(['2026-02-01', '2026-01-04'])
+        expect(container.querySelector('[data-dashboard-url]')?.getAttribute('data-dashboard-url')).toContain('analysis_period=28')
+        expect(container.querySelector('.period-selector-trigger')?.textContent).toContain('pages.analysis.lastDays')
+    })
+
+    it.each([
+        ['2026-12-01', '2026-11-01 – 2026-11-30'],
+        ['2026-10-01', '2026-07-01 – 2026-09-30'],
+    ])('steps back identically via the empty state and arrow from %s', async (from, previous) => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(new Date('2026-12-10T12:00:00Z'))
+        mockState.relation = 'manager'
+        mockState.summary = managerSummary()
+        const path = `/dashboard?tab=analysis&period_start=${from}&period_end=2026-12-31`
+        const container = await renderDashboard(undefined, undefined, path)
+        await act(async () => { await vi.dynamicImportSettled() })
+        await waitForCondition(() => !!container.querySelector('.empty-state button'), 'empty Analysis period')
+        const range = () => container.querySelector('.period-selector-range')?.textContent
+        await act(async () => container.querySelector<HTMLButtonElement>('.empty-state button')!.click())
+        await flush()
+        expect(range()).toContain(previous)
+        await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="pages.invoices.nextPeriod"]')!.click())
+        await flush()
+        expect(range()).toContain(from)
+        await previousPeriod(container)
+        await flush()
+        expect(range()).toContain(previous)
+    })
+
     it('moves the implicit Analysis window after sleep but leaves a stepped window alone', async () => {
         vi.useFakeTimers({ toFake: ['Date'] })
         vi.setSystemTime(new Date('2026-09-30T21:30:00Z'))

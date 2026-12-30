@@ -30,6 +30,13 @@ import type { AppSettings } from '../types/api'
 import { Badge } from './Badge'
 import { IssueText } from './IssueText'
 
+type Preset = {
+    id: string
+    label: string
+    range: PeriodRange
+    hint?: string
+}
+
 type PeriodSelectorProps = {
     interval: BillingInterval
     from: string
@@ -42,8 +49,13 @@ type PeriodSelectorProps = {
     /** Anchor the menu to the same business date as the calling page. */
     currentPeriod?: PeriodRange
     /** Replace billing shortcuts for views with a smaller reporting window. */
-    shortcuts?: Array<{ id: string; label: string; range: PeriodRange }>
+    shortcuts?: Preset[]
+    /** Distinguish coincident shortcuts. null means an explicit custom range. */
+    activeShortcut?: string | null
+    onShortcut?: (range: PeriodRange, id: string) => void
+    /** Override navigation even when a rolling range happens to span a billing period. */
     stepRange?: (direction: -1 | 1) => PeriodRange
+    onStep?: (next: PeriodRange) => void
     /** Community start (aligned floor): the previous button stops here. */
     minFrom?: string
     /** Named period with accessible stepping chevrons. */
@@ -88,7 +100,10 @@ export function PeriodSelector({
     allowCustomRange = true,
     currentPeriod,
     shortcuts,
+    activeShortcut,
+    onShortcut,
     stepRange,
+    onStep = onChange,
     minFrom,
     compact = false,
 }: PeriodSelectorProps) {
@@ -109,13 +124,13 @@ export function PeriodSelector({
     // community's interval never strands the chevrons.
     const aligned = isBillingAlignedPeriod(from, to, interval)
     const canStep = !!from && (aligned || !allowCustomRange || !!stepRange)
-    const step = (direction: -1 | 1) => (stepRange && !aligned) ? stepRange(direction) : allowCustomRange
+    const step = (direction: -1 | 1) => stepRange ? stepRange(direction) : allowCustomRange
         ? shiftBillingPeriod(from, interval, direction)
         : adjacentBillingPeriod(from, interval, direction)
     const previous = canStep ? step(-1) : null
     const canGoPrevious = !!previous && (!minFrom || previous.from >= minFrom)
 
-    const presets = useMemo<Array<{ id: string; label: string; hint?: string; range: PeriodRange }>>(() => {
+    const presets = useMemo<Preset[]>(() => {
         if (shortcuts && allowCustomRange) return shortcuts
         const current = currentPeriod ?? billingPeriodContaining(interval, today)
 
@@ -145,7 +160,9 @@ export function PeriodSelector({
     }, [today, interval, allowCustomRange, currentPeriod, shortcuts, minFrom, t, settings, compact, locale])
 
     // A compact trigger names whole periods; anything else keeps its dates.
-    const shortcut = allowCustomRange && shortcuts?.find(({ range }) => range.from === from && range.to === to)
+    const currentPreset = presets.find(({ range, id }) => range.from === from && range.to === to
+        && (activeShortcut === undefined || activeShortcut === id))
+    const shortcut = allowCustomRange && shortcuts && currentPreset
     const named = compact && aligned
     const year = from.slice(0, 4)
     const sizingNames = useMemo(() => named
@@ -190,8 +207,9 @@ export function PeriodSelector({
         </span>
     )
 
-    function apply(next: PeriodRange) {
-        onChange(next)
+    function apply(next: PeriodRange, id?: string) {
+        if (id && onShortcut) onShortcut(next, id)
+        else onChange(next)
         setOpened(false)
     }
 
@@ -206,7 +224,7 @@ export function PeriodSelector({
                 <button
                     className="button button-secondary period-selector-step"
                     type="button"
-                    onClick={() => previous && onChange(previous)}
+                    onClick={() => previous && onStep(previous)}
                     disabled={!canGoPrevious}
                     aria-label={previousLabel}
                 >
@@ -245,13 +263,14 @@ export function PeriodSelector({
                 <Popover.Dropdown className="period-selector-dropdown" ref={keepPickerFocusVisible}>
                     <div className="period-selector-presets">
                         {presets.map((preset) => {
-                            const active = preset.range.from === from && preset.range.to === to
+                            const active = preset === currentPreset
                             return (
                                 <button
                                     key={preset.id}
                                     className={`period-selector-preset${active ? ' active' : ''}`}
                                     type="button"
-                                    onClick={() => apply(preset.range)}
+                                    aria-current={active || undefined}
+                                    onClick={() => apply(preset.range, preset.id)}
                                 >
                                     {preset.label}
                                     {preset.hint && <small>{preset.hint}</small>}
@@ -282,7 +301,7 @@ export function PeriodSelector({
                 <button
                     className="button button-secondary period-selector-step"
                     type="button"
-                    onClick={() => onChange(step(1))}
+                    onClick={() => onStep(step(1))}
                     disabled={!canStep}
                     aria-label={nextLabel}
                 >
