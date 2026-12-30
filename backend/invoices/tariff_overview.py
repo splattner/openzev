@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from accounts.models import AppSettings
 from tariffs.display_pricing import GridBaseSummary, build_tariff_display_summaries, display_grid_base_summary
-from tariffs.models import BillingMode, EnergyType, SplitKey, TariffCategory
+from tariffs.models import DERIVED_LOCAL_MODES, BillingMode, EnergyType, SplitKey, TariffCategory
 from tariffs.pricing import is_active, is_statutory_premium
 from zev.models import VatMode
 
@@ -20,7 +20,7 @@ from .dates import format_date_value
 from .pdf_render import render_pdf
 from .pdf_translations import INVOICE_TRANSLATIONS
 from .tariff_overview_translations import TARIFF_OVERVIEW_TRANSLATIONS
-from .tariff_pricing import fixed_share_row, grid_base_is_multiband, percentage_band_rows
+from .tariff_pricing import fixed_share_row, grid_base_is_multiband, percentage_band_rows, supply_text
 
 TARIFF_OVERVIEW_TEMPLATE = "invoices/tariff_overview_pdf.html"
 
@@ -250,7 +250,9 @@ def _build_tariff_row(
     grid_base: GridBaseSummary, multiband_base: bool, summaries, future: bool, dynamic_fixed_share: bool,
 ) -> dict | None:
     is_current = is_active(tariff, as_of)
+    notes = tariff.notes
     grid_base_note = ""
+    mode_label = tr["billing_modes"].get(tariff.billing_mode, tariff.get_billing_mode_display())
     if tariff.billing_mode == BillingMode.ENERGY:
         price_rows = _price_rows_for_energy_tariff(
             tariff, tr, band_tr, summaries.dynamic_prices.get(tariff.pk), date_pattern, future
@@ -259,10 +261,15 @@ def _build_tariff_row(
             # A tariff with no bands has nothing to print — skip it rather
             # than emit a header with an empty table underneath.
             return None
-    elif tariff.billing_mode == BillingMode.FIXED_SHARE:
-        label, note, amount = fixed_share_row(tariff, summaries.fixed_shares[tariff.pk], date_pattern)
+    elif tariff.billing_mode in DERIVED_LOCAL_MODES:
+        label, note, amount = fixed_share_row(tariff, summaries.fixed_shares.get(tariff.pk), date_pattern, show_mode=False)
         footnote = None
-        if dynamic_fixed_share:
+        if tariff.billing_mode == BillingMode.SUPPLY_DEMAND:
+            mode_label = supply_text(tariff.zev.invoice_language).name
+            # Keep the worked example in a full-width note instead of the narrow recurrence column.
+            notes = " ".join(part for part in (note, notes) if part)
+            note = ""
+        if dynamic_fixed_share and tariff.billing_mode == BillingMode.FIXED_SHARE:
             note, amount, footnote = "", None, DYNAMIC_FOOTNOTE["future"]
         price_rows = [{
             "label": label, "recurrence": note, "amount": amount or tr["tariff_none"],
@@ -297,10 +304,10 @@ def _build_tariff_row(
     return {
         "name": tariff.name,
         "validity": _validity_display(tariff, tr, date_pattern),
-        "billing_mode_label": tr["billing_modes"].get(tariff.billing_mode, tariff.get_billing_mode_display()),
+        "billing_mode_label": mode_label,
         "is_current": is_current,
         "grid_base_note": grid_base_note,
-        "notes": tariff.notes,
+        "notes": notes,
         "price_rows": price_rows,
         "inline_price": inline_price,
     }
@@ -375,7 +382,9 @@ def _build_template_context(zev, as_of: date, scope: str) -> dict:
         for t in tariffs
         if t.is_local_energy_base() or t.is_grid_component() or t.energy_type == EnergyType.FEED_IN
     )
-    if summaries.fixed_shares:
+    if any(t.billing_mode == BillingMode.SUPPLY_DEMAND for t in tariffs):
+        tr["vat_note_inclusive"] = tr["supply_vat"]
+    elif summaries.fixed_shares:
         tr["vat_note_inclusive"] = tr["fixed_share_vat"]
 
     ordered = sorted(

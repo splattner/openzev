@@ -13,6 +13,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from accounts.models import VatRate
 from allocation.errors import AllocationError
+from allocation.validity import period_window
 from metering.testing import confirmed_import
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
 from tariffs.dynamic import protocol
@@ -28,7 +29,7 @@ from tariffs.price_feed.prices import price_slots
 from tariffs.pricing import DynamicSeries
 from testing import factories
 from testing.helpers import clear_vat_rates
-from zev.models import MeteringPointType, VatMode
+from zev.models import MeteringPoint, MeteringPointType, VatMode
 
 from .engine import (
     DynamicPriceGapError,
@@ -530,6 +531,8 @@ def premium_invoice_inputs(stored_market_inputs, monkeypatch):
 @pytest.mark.parametrize("premium", [True, False])
 def test_restored_market_prices_cannot_enable_billing(stored_market_inputs, admin_client, premium):
     participant, tariff = stored_market_inputs
+    if premium:
+        factories.TariffFactory(zev=participant.zev, billing_mode=BillingMode.SUPPLY_DEMAND)
     if not premium:
         tariff.feed_in_pricing_mode = FeedInPricingMode.FLOOR
         tariff.rmp_source = None
@@ -864,7 +867,8 @@ def test_add_on_feed_in_tariff_credits_beside_the_premium(premium_invoice_inputs
     assert sorted(invoice.items.values_list("total_chf", flat=True)) == [Decimal("-0.19"), Decimal("-0.18")]
 
 
-def test_all_local_fixed_share_waits_for_both_publications_across_quarters(premium_invoice_inputs):
+@pytest.mark.parametrize("mode", [BillingMode.FIXED_SHARE, BillingMode.SUPPLY_DEMAND])
+def test_all_local_fixed_share_waits_for_both_publications_across_quarters(premium_invoice_inputs, mode):
     producer, premium = premium_invoice_inputs
     buyer = factories.ParticipantFactory(zev=producer.zev)
     meter = factories.MeteringPointFactory(zev=buyer.zev)
@@ -877,8 +881,19 @@ def test_all_local_fixed_share_waits_for_both_publications_across_quarters(premi
     addon = factories.TariffFactory(zev=buyer.zev, energy_type=EnergyType.FEED_IN, feed_in_role=FeedInRole.ADD_ON)
     factories.TariffPeriodFactory(tariff=addon, price_chf_per_kwh=Decimal(".02"))
     factories.TariffFactory(
-        zev=buyer.zev, billing_mode=BillingMode.FIXED_SHARE, producer_share_percent=Decimal("50"), include_feed_in_add_ons=True,
+        zev=buyer.zev, billing_mode=mode, include_feed_in_add_ons=True,
+        producer_share_percent=Decimal("50") if mode == BillingMode.FIXED_SHARE else None,
     )
+    if mode == BillingMode.SUPPLY_DEMAND:
+        start, end = period_window(*PERIOD)
+        production = MeteringPoint.objects.get(zev=buyer.zev, meter_type=MeteringPointType.PRODUCTION)
+        active = {reading.ts for reading in SPEC_READINGS}
+        quarter = timedelta(minutes=15)
+        MeterReading.objects.bulk_create([
+            MeterReading(metering_point=point, timestamp=start + i * quarter, direction=direction, energy_kwh=0)
+            for point, direction in ((meter, "in"), (production, "out"))
+            for i in range((end - start) // quarter) if start + i * quarter not in active
+        ])
     preflight_invoice_generation(buyer.zev, *PERIOD)
     invoice = generate_invoice(buyer, *PERIOD)
     expected = sum(Decimal(r.kwh) * (Decimal(".276") + Decimal(r.rate) + Decimal(".02")) / 2 for r in SPEC_READINGS)
@@ -893,9 +908,10 @@ def test_all_local_fixed_share_waits_for_both_publications_across_quarters(premi
             QUARTER_BOUNDARY + timedelta(minutes=15),
         )]
 
-    assert local_prices() == [Decimal(".20255"), Decimal(".19235")]
+    expected_feed = [Decimal(".20255"), Decimal(".19235")] if mode == BillingMode.FIXED_SHARE else [None, None]
+    assert local_prices() == expected_feed
     DynamicPricePoint.objects.filter(source=premium.rmp_source, valid_from=QUARTER_BOUNDARY).delete()
-    assert local_prices() == [Decimal(".20255"), None]
+    assert local_prices() == [expected_feed[0], None]
     for path in BILLING_PATHS:
         with pytest.raises(QuarterlyRmpMissingError) as exc:
             bill(path, buyer)

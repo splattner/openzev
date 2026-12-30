@@ -6,7 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, Tariff
+from tariffs.models import DERIVED_LOCAL_MODES, ENERGY_BILLING_MODES, EnergyType, Tariff
 from tariffs.pricing import is_active_during
 from zev.models import Participant
 
@@ -37,6 +37,7 @@ class ConsumptionReplay:
     treatments: dict[UUID, TariffTreatment]
     gross_rate: Decimal | None
     vat_rate: Decimal | None
+    covered_days: frozenset[date] = frozenset()
 
     def price(self, extra_local_pct: int = 0) -> PricedInvoice:
         production = self.production
@@ -65,14 +66,14 @@ def consumption_replay(participant: Participant, start: date, end: date) -> dict
         if is_active_during(tariff, start, end)
     ]
     # An export-only source must not block a purchase simulation.
-    fixed = [t for t in tariffs if t.billing_mode == BillingMode.FIXED_SHARE]
+    fixed = [t for t in tariffs if t.billing_mode in DERIVED_LOCAL_MODES]
     tariffs = [
         t for t in tariffs if t.energy_type != EnergyType.FEED_IN or any(
             t.is_feed_in_reference_for(f) and is_active_during(t, max(start, f.valid_from), min(end, f.valid_to or end))
             for f in fixed
         )
     ]
-    engine._validate_billing_readings(zev, start, end, [t for t in tariffs if t.dynamic_source_id], tariffs)
+    reports = engine._validate_billing_readings(zev, start, end, [t for t in tariffs if t.dynamic_source_id], tariffs)
     context = engine.InvoiceGenerationContext.build(zev, start, end)
     period = engine._gather_period_readings(participant, start, end, context)
     purchases = period._replace(
@@ -83,13 +84,14 @@ def consumption_replay(participant: Participant, start: date, end: date) -> dict
     for row in engine._billable_readings(participant, purchases, engine._ReadingGaps()):
         months[row.day.replace(day=1)].append(row)
 
+    covered_days = frozenset(reports)
     replay = {}
     for month, _, last in engine.months_between(start, end):
         if month not in months:
             continue
         rates, treatments, gross, vat = engine.pricing_inputs(zev, last, tariffs, context, resolver=_ConsumptionRates)
         replay[month] = ConsumptionReplay(
-            readings=months[month], consumption=period.zev_consumption_by_ts, production=period.zev_production_by_ts,
+            covered_days=covered_days, readings=months[month], consumption=period.zev_consumption_by_ts, production=period.zev_production_by_ts,
             rates=rates, treatments=treatments, gross_rate=gross, vat_rate=vat,
         )
     return replay

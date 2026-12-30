@@ -1,3 +1,4 @@
+import { isDerivedLocalMode } from './localPricing'
 import { formatDynamicFetchError } from './errors'
 import { useTariffSources } from './useTariffSources'
 import { useTranslation } from 'react-i18next'
@@ -73,7 +74,7 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
                 : t('pages.tariffs.dynamicPriced')
             return `${sourceLabel} · ${dynamicPriceLabel(version, t)}`
         }
-        if (series.billing_mode === 'fixed_share') {
+        if (isDerivedLocalMode(series.billing_mode)) {
             const [line] = rateLines(series, version)
             return line.price === '—' ? line.applies : `${line.applies} ≈ ${formatChf(line.price)} ${line.unit}`
         }
@@ -101,6 +102,7 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
             }
             return t(premium ? 'pages.tariffs.premiumUnavailableTooltip' : 'pages.tariffs.dynamicPriceUnavailableTooltip')
         }
+        if (series.billing_mode === 'supply_demand') return t('supply.pendingPrice')
         if (series.billing_mode === 'fixed_share') return t('pages.tariffs.form.shareHint')
         if (series.billing_mode !== 'percentage_of_energy') return undefined
         const values = percentageValues(version)

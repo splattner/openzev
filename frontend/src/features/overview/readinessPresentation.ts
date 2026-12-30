@@ -14,12 +14,20 @@ export const NEXT_ACTION_STEP_KEYS: Record<string, string[]> = {
     send: ['sent'],
     track_payments: ['paid'],
 }
+function localSlot(value: string, format: (date: string) => string) {
+    return `${format(value.slice(0, 10))} ${value.slice(11, 16)} ${value.slice(19)}`
+}
+
 export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date: string) => date): string | null {
     const d = (key: string, vars: Record<string, unknown> = {}) =>
         t(`pages.dashboard.cockpit.stepDetails.${key}`, vars)
     switch (step.key) {
         case 'metering': {
             if (step.status !== 'warn') return null
+            if (step.detail_data?.supply_gaps?.length) {
+                const first = step.detail_data.supply_gaps[0]
+                return [d(`priceIssues.${first.code}`), first.meter_id, first.direction.toUpperCase(), localSlot(first.start, format)].filter(Boolean).join(' · ')
+            }
             const points = d('meteringWarn', { count: step.count })
             const days = meteringGapDays(t, step.detail_data?.missing_days, step.detail_data?.partial_days)
             return days ? `${points} · ${days}` : points
@@ -141,6 +149,13 @@ export function stepBreakdown(step: ReadinessStep, t: TFunction, format: (date: 
     }
     switch (step.key) {
         case 'metering': {
+            if (data.supply_gaps?.length) {
+                return preview(t('supply.windows'), data.supply_gaps.map(gap => ({
+                    label: [gap.meter_id, gap.direction.toUpperCase()].filter(Boolean).join(' '),
+                    days: t(`pages.dashboard.cockpit.stepDetails.priceIssues.${gap.code}`),
+                    dates: [localSlot(gap.start, format)],
+                })), 'supply.moreIssues', data.more_supply_gaps)
+            }
             const rows = (data.meters ?? []).filter(meter => meter.meter_id?.trim()).map(({ meter_id, missing_days, partial_days, from, to }) => {
                 // Days between the first and last gaps can be complete.
                 const dates = !from || !to ? [] : from === to ? [format(from)] : [

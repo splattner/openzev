@@ -1,3 +1,4 @@
+import { isDerivedLocalMode } from './localPricing'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faXmark } from '@fortawesome/free-solid-svg-icons'
@@ -7,6 +8,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormModalFooter } from '../../components/FormModalFooter'
 import { CivilDateInput } from '../../components/CivilDateInput'
+import { SupplyDemandExplanation } from '../../components/SupplyDemandExplanation'
 import type { ItemFieldErrors } from '../../lib/api/errors'
 import type { DynamicTariffSource, Tariff, TariffBillingMode, TariffInput } from '../../types/api'
 import {
@@ -244,7 +246,7 @@ export function TariffForm({
     }
     const payload = mapTariffFormValuesToInput(values, selectedZevId)
     // PATCH inherits omitted values from the version locked on the server.
-    if (isVersion && billingMode === 'fixed_share') {
+    if (isVersion && isDerivedLocalMode(billingMode)) {
       if (!dirtyFields.producer_share_percent) delete payload.producer_share_percent
       if (!dirtyFields.include_feed_in_add_ons) delete payload.include_feed_in_add_ons
       if (!dirtyFields.local_zero_floor) delete payload.local_zero_floor
@@ -275,7 +277,7 @@ export function TariffForm({
             <label>
               <span>{t('pages.tariffs.form.category')}</span>
               <select {...form.register('category', { onChange: event => {
-                if (billingMode === 'fixed_share' && event.target.value !== 'energy') {
+                if (isDerivedLocalMode(billingMode) && event.target.value !== 'energy') {
                   form.setValue('billing_mode', 'energy', { shouldDirty: true })
                 }
               } })}>
@@ -285,12 +287,13 @@ export function TariffForm({
                 <option value="metering">{t('pages.tariffs.categories.metering')}</option>
               </select>
             </label>
-            <label className={billingMode === 'fixed_share' ? 'grid-span-full' : undefined}>
+            <label className={isDerivedLocalMode(billingMode) ? 'grid-span-full' : undefined}>
               <span>{t('pages.tariffs.form.billingMode')}</span>
               <select {...form.register('billing_mode')}>
                 <option value="energy">{t('pages.tariffs.billingModes.energy')}</option>
                 <option value="percentage_of_energy">{t('pages.tariffs.billingModes.percentage_of_energy')}</option>
                 {category === 'energy' && <option value="fixed_share">{t('pages.tariffs.billingModes.fixed_share')}</option>}
+                {category === 'energy' && <option value="supply_demand">{t('pages.tariffs.billingModes.supply_demand')}</option>}
                 <option value="monthly_fee">{t('pages.tariffs.billingModes.monthly_fee')}</option>
                 <option value="yearly_fee">{t('pages.tariffs.billingModes.yearly_fee')}</option>
                 <option value="per_metering_point_monthly_fee">{t('pages.tariffs.billingModes.per_metering_point_monthly_fee')}</option>
@@ -391,8 +394,9 @@ export function TariffForm({
           </div>
         )}
 
-        {billingMode === 'fixed_share' ? (
+        {isDerivedLocalMode(billingMode) ? (
           <FixedShareFields
+            supply={billingMode === 'supply_demand'}
             share={{ ...form.register('producer_share_percent'), ...inlineValidation('producer_share_percent') }}
             addOns={form.register('include_feed_in_add_ons')}
             floor={form.register('local_zero_floor')}
@@ -467,6 +471,7 @@ export function TariffForm({
           <span>{t('pages.tariffs.form.notes')}</span>
           <textarea rows={3} {...form.register('notes')} />
         </label>
+        {billingMode === 'supply_demand' && <SupplyDemandExplanation showExample />}
 
        </fieldset>
       </form>

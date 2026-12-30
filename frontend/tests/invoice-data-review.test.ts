@@ -119,6 +119,17 @@ describe('InvoiceDataReviewNotice', () => {
     })
 
 
+    it('describes an operating-day edit without inventing a source delivery', () => {
+        const text = render(invoice({
+            status: 'sent', needs_data_review: true, open_data_impact_count: 1,
+            data_impacts: [impact({ import_log: null, evidence: {
+                source: 'operating-day', day_from: '2026-10-25', day_to: '2026-10-25',
+            } })],
+        }), true)
+        expect(text).toContain('supply.changedWindow')
+        expect(text).not.toContain('evidenceImport')
+    })
+
     it('lists source evidence on the detail variant', () => {
         const text = render(invoice({
             status: 'sent',

@@ -19,7 +19,9 @@ from allocation.windows import AssignmentWindows
 from metering.models import ImportSource
 from zev.models import MeteringPoint, Participant
 
-from .models import Invoice, InvoiceReadingImpact, InvoiceReadingImpactResolution, InvoiceStatus
+from tariffs.models import BillingMode, Tariff
+
+from .models import Invoice, InvoiceLocalPriceEvidence, InvoiceReadingImpact, InvoiceReadingImpactResolution, InvoiceStatus
 
 SOURCE_SDAT_IMPORT = "sdat-import"
 SOURCE_CSV_IMPORT = "csv-import"
@@ -64,13 +66,22 @@ def _invoices_for_targets(zev, targets: dict[date, set]):
     if not targets:
         return []
     days = sorted(targets)
-    wanted = set().union(*targets.values())
-    if not wanted:
-        return []
+
+    # A corrected community rate can affect every bill, including former members.
+    windows = list(Tariff.objects.filter(
+        zev=zev, billing_mode=BillingMode.SUPPLY_DEMAND, valid_from__lte=days[-1],
+    ).values_list("valid_from", "valid_to"))
+    for payload in InvoiceLocalPriceEvidence.objects.filter(
+        invoice__zev=zev, invoice__period_start__lte=days[-1], invoice__period_end__gte=days[0],
+    ).values_list("payload__versions", flat=True):
+        windows.extend((date.fromisoformat(v[1]), date.fromisoformat(v[2])) for v in payload)
+    community = {d for d in days if any(start <= d <= (end or d) for start, end in windows)}
+
+    candidates = Invoice.objects.filter(zev=zev)
+    if not community:
+        candidates = candidates.filter(participant_id__in=set().union(*targets.values()))
     invoices = list(
-        Invoice.objects.filter(
-            zev=zev,
-            participant_id__in=wanted,
+        candidates.filter(
             period_start__lte=days[-1],
             period_end__gte=days[0],
         )
@@ -82,7 +93,7 @@ def _invoices_for_targets(zev, targets: dict[date, set]):
     for invoice in invoices:
         for day in days:
             if (
-                invoice.participant_id in targets[day]
+                (day in community or invoice.participant_id in targets[day])
                 and invoice.period_start <= day <= invoice.period_end
             ):
                 hits.append(invoice)
@@ -109,6 +120,14 @@ def _create_impacts(*, invoices, import_log, evidence) -> int:
         rows = [InvoiceReadingImpact(invoice=invoice, evidence=evidence) for invoice in invoices]
     InvoiceReadingImpact.objects.bulk_create(rows)
     return len(rows)
+
+
+def flag_operating_day(point, day):
+    invoices = _invoices_for_targets(point.zev, {day: set()})
+    return _create_impacts(invoices=invoices, import_log=None, evidence={
+        "source": "operating-day", "day_from": day.isoformat(), "day_to": day.isoformat(),
+        "change_count": 1, "kinds": ["availability"],
+    })
 
 
 def flag_import_impacts(

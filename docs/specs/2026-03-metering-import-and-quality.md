@@ -56,6 +56,16 @@ import and quality features from scratch.
 
 ### 3.1 MeterReading
 
+`estimate_ref` is a blank-by-default CharField(100). It records CSV approval or
+`autumn-hour-merged`. The public reading serializer and participant downloads omit it.
+Billable E88 condition 56 independently identifies operator estimates.
+`MeterOperatingDay` stores a UUID key, a cascading metering point FK
+(`operating_days`), date, aware start and end and required `operator_ref`
+(CharField(100)). A unique point/date and a positive duration are enforced.
+Only a manager of an enabled ZEV can GET, PUT or DELETE
+`/api/v1/zev/metering-points/{id}/operating-day/{date}/`. GET returns 204
+without documentation. Writes lock billing inputs, audit changes and flag invoices.
+
 | Field | Type | Description |
 |---|---|---|
 | `id` | `UUIDField` (PK) | Auto-generated |
@@ -184,6 +194,20 @@ Cross-ZEV meters are per-row "not found or not accessible" errors.
 ## 4. Import pipeline
 
 ### 4.1 CSV / Excel importer
+
+[Approved estimates and the repeated hour](2026-12-supply-demand-local.md#missing-readings)
+extend preview and commit. `estimate_ref` requires explicit directions, 15-minute starts
+and empty in-service slots. The wizard clears the reference on file or source replacement
+and layout changes. Whitespace alone blocks preview. A consumed confirmation for the
+same uploader, ZEV, file and settings returns the original import before checking slot
+occupancy. Overwriting an estimate with a measurement changes provenance even when
+the energy and interval match. An identical merged group keeps its original batch.
+Preview reports `autumn_hour_once` for eligible standard files.
+`autumn_hour` selects `missing` (default) or `merged` per file. Reconfirm after a change.
+The manager's Data Quality panel downloads in-service gaps for both directions from
+GET `/api/v1/metering/readings/missing-slots-csv/` with `zev_id`, `date_from` and `date_to`.
+Accept `text/csv`. Spool the result and refuse a download beyond `IMPORT_MAX_ROWS`
+(default 200,000) with `missing_slots_limit` so a partial file cannot look complete.
 
 **Supported file types:** `.csv` (stdlib `csv`), `.xlsx` (`openpyxl`). Legacy `.xls`
 is rejected with an explicit error asking for `.xlsx` or CSV.
@@ -440,7 +464,7 @@ the spacing check only.
 | No valid series | No interval or writes. Report row errors, missing meters and DST skips as applicable. |
 | Shortest step other than 15, 30 or 60 minutes, or longer steps that are not whole multiples | Reject with `standard_interval_unsupported`. Daily totals use the daily layout. |
 | Series disagree or contradict a selection | Reject with `standard_interval_mixed` in automatic mode or `standard_interval_conflict` for a selection. |
-| Any series has just one distinct instant or a gap (a step longer than its shortest) | Require a selection (`standard_interval_required`). Leave missing readings absent. |
+| Any series has just one distinct instant or a gap (a step longer than its shortest), except the exact autumn pattern below | Require a selection (`standard_interval_required`). Leave missing readings absent. |
 | Regular series agree | Use their common interval. |
 
 For standard files, omitted or blank `standard_interval_minutes` selects
@@ -486,9 +510,12 @@ be placed or written. SDAT-CH is unaffected.
   `03:00` rows mean 03:00 CET, so the second is a duplicate, or replaces the
   first with overwrite.
 - **Autumn hour listed once.** Some sources merge both passes into one row per
-  label. The quarter-hours that start at 02:45 CEST and at 02:00, 02:15 and
-  02:30 CET then stay absent, so the interval must be selected (§4.1.2). openZEV
-  does not split the listed values.
+  label. Look for the four summer-time labels followed by 03:00 and no repeated
+  pass within the same source series. Check before routing a signed meter by sign
+  or shifting end labels. This exact gap alone needs no manual interval selection.
+  With end labels, `missing` leaves starts at 02:45 CEST and at 02:00, 02:15 and
+  02:30 CET absent. Only explicit `merged` splits the four values and marks
+  both passes as estimates. See [the allocation rules](2026-12-supply-demand-local.md#repeated-autumn-hour-listed-once).
 - **`24:00`** ends the named day. `TimestampReader.parse` and the format
   detection normalize the clock after a date, including compact ISO `T2400`,
   to midnight of the next day. Minutes, seconds and fractions must be zero.

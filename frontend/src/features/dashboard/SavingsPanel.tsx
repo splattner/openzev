@@ -46,7 +46,7 @@ export function SavingsPanel({ userId, zevId, participants, canManage, period }:
     const singleDefault = choices.length === 1 && selected?.id === participants[0]?.id ? selected : undefined
     const references = options.data?.references ?? []
     const reference = references.find(row => row.source === (source ?? 'H4'))
-    if (submitted && (submitted.date_from !== period.from || submitted.date_to !== period.to || !selected)) {
+    if (submitted && (submitted.zev_id !== zevId || submitted.participant_id !== participant || Boolean(submitted.managed) !== !own || submitted.date_from !== period.from || submitted.date_to !== period.to || !selected)) {
         setSubmitted(null)
     }
 
@@ -127,6 +127,7 @@ export function SavingsPanel({ userId, zevId, participants, canManage, period }:
 }
 
 const unavailableTitles = {
+    privacy: 'supply.privacy',
     no_readings: 'savings.noReadings',
     tariff: 'savings.tariff',
     allocation: 'savings.allocation',
@@ -135,8 +136,16 @@ const unavailableTitles = {
 function SavingsResults({ userId, params, canManage }: { userId: number; params: SavingsParams; canManage: boolean }) {
     const { t } = useTranslation()
     const query = useQuery({
-        queryKey: queryKeys.metering.savings(userId, params),
-        queryFn: ({ signal }) => fetchSavings(params, signal),
+        queryKey: [...queryKeys.metering.savings(userId, params), canManage],
+        queryFn: async ({ signal }) => {
+            const result = await fetchSavings(params, signal)
+            // A manager can also hold a personal site. Keep personal solar history
+            // where available and use the manager endpoint only for restricted periods.
+            if (canManage && !params.managed && result.unavailable === 'privacy') {
+                return fetchSavings({ ...params, managed: true }, signal)
+            }
+            return result
+        },
         retry: false,
         gcTime: 0,
         staleTime: Infinity,

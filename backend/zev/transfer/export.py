@@ -25,7 +25,7 @@ from django.db.models import F, Prefetch, Q, Sum
 from inbox.models import DeliveredDocument
 from invoices.models import BankTransaction, Charge, Credit, Invoice, ItemisedBankEntry
 from metering.models import (
-    BoundaryMeter, BoundaryReading, MeterReading, QuarantinedReading, ReconciliationProfile,
+    BoundaryMeter, BoundaryReading, MeterOperatingDay, MeterReading, QuarantinedReading, ReconciliationProfile,
     SupplementaryReading, SupplementarySource,
 )
 from tariffs.models import Tariff, TariffPeriod
@@ -193,7 +193,9 @@ def _export_buildings(zev):
 
 
 def _export_metering_points(zev):
-    points = list(MeteringPoint.objects.filter(zev=zev).order_by("meter_id"))
+    points = list(MeteringPoint.objects.filter(zev=zev).order_by("meter_id").prefetch_related(
+        Prefetch("operating_days", queryset=MeterOperatingDay.objects.order_by("date")),
+    ))
     assignments_by_point = {}
     for assignment in (
         MeteringPointAssignment.objects.filter(metering_point__zev=zev)
@@ -210,6 +212,10 @@ def _export_metering_points(zev):
             "id": str(point.id),
             "building_id": str(point.building_id),
             **_fields(point, METERING_POINT_FIELDS),
+            "operating_days": [
+                {**_fields(row, ("date", "operator_ref")), "start": row.start.isoformat(), "end": row.end.isoformat()}
+                for row in point.operating_days.all()
+            ],
             "pv_planes": [_fields(plane, PV_PLANE_FIELDS) for plane in planes_by_point.get(point.id, [])],
             "assignments": [
                 {
@@ -267,11 +273,25 @@ def _export_charges(zev):
 
 
 def _export_invoices(zev):
-    return [
-        {
+    # PDFs travel separately. Batch prefetches and release interval evidence
+    # after each invoice, even if related objects still refer to the invoice.
+    # ``pdf_file`` is absent from INVOICE_FIELDS: PDFs are regenerable from
+    # the data and would dominate the archive size. See the issue's note —
+    # a regenerated PDF uses today's template, so this is not the right
+    # answer if original documents have to be retained.
+    # Import assigns fresh timestamps in archive order. Preserve the
+    # replacement sequence even when an invoice prefix has changed.
+    invoices = Invoice.objects.filter(zev=zev).annotate(
+        pricing_trace=F("local_price_evidence__payload"),
+    ).prefetch_related(
+        "items", "payments", "credits", "credit_applications__credit", "dynamic_evidence__source", "reading_impacts",
+    ).order_by("period_start", "created_at", "id")
+    for invoice in invoices.iterator(chunk_size=24):
+        yield {
             "id": str(invoice.id),
             "participant_id": str(invoice.participant_id),
             **_fields(invoice, INVOICE_FIELDS),
+            "local_price_evidence": invoice.pricing_trace,
             "items": [
                 {"id": str(item.id), **_fields(item, INVOICE_ITEM_FIELDS)}
                 for item in invoice.items.all()
@@ -304,16 +324,21 @@ def _export_invoices(zev):
                 for evidence in invoice.dynamic_evidence.all()
             ],
         }
-        # ``pdf_file`` is absent from INVOICE_FIELDS: PDFs are regenerable from
-        # the data and would dominate the archive size. See the issue's note —
-        # a regenerated PDF uses today's template, so this is not the right
-        # answer if original documents have to be retained.
-        # Import assigns fresh timestamps in archive order. Preserve the
-        # replacement sequence even when an invoice prefix has changed.
-        for invoice in Invoice.objects.filter(zev=zev).prefetch_related(
-            "items", "payments", "credits", "credit_applications__credit", "dynamic_evidence__source", "reading_impacts",
-        ).order_by("period_start", "created_at", "id")
-    ]
+        del invoice.pricing_trace
+
+
+def _write_invoices(archive, zev, counts):
+    counts[SECTION_INVOICES] = counts["credits"] = counts["credit_applications"] = 0
+    with archive.open(SECTION_FILES[SECTION_INVOICES], "w") as member:
+        member.write(b"[")
+        for row in _export_invoices(zev):
+            if counts[SECTION_INVOICES]:
+                member.write(b",")
+            member.write(json.dumps(row, cls=DjangoJSONEncoder, separators=(",", ":"), ensure_ascii=False).encode())
+            counts[SECTION_INVOICES] += 1
+            counts["credits"] += len(row["credits"])
+            counts["credit_applications"] += len(row["credit_applications"])
+        member.write(b"]")
 
 
 def _export_bank_transactions(zev):
@@ -408,20 +433,21 @@ def _write_reconciliation(archive, zev):
 
 
 def _write_observation_members(archive, points, model, member_name):
+    columns = (*READING_CSV_COLUMNS, "estimate_ref") if model is MeterReading else READING_CSV_COLUMNS
     counts = {}
     for point in points:
         rows = 0
         with archive.open(member_name(point.meter_id), "w") as member:
             text = io.TextIOWrapper(member, encoding="utf-8", newline="")
             writer = csv.writer(text)
-            writer.writerow(READING_CSV_COLUMNS)
+            writer.writerow(columns)
             queryset = (
                 model.objects.filter(metering_point=point)
                 .order_by("timestamp", "direction")
-                .values_list(*READING_CSV_COLUMNS[1:])
+                .values_list(*columns[1:])
             )
             for values in queryset.iterator(chunk_size=READING_CHUNK_SIZE):
-                row = dict(zip(READING_CSV_COLUMNS[1:], values))
+                row = dict(zip(columns[1:], values))
                 row["timestamp"] = row["timestamp"].astimezone(timezone.utc).isoformat()
                 creation = row["source_creation"]
                 row["source_creation"] = creation.astimezone(timezone.utc).isoformat() if creation else ""
@@ -506,7 +532,15 @@ def _write_invoice_pdfs(archive, zev):
     return written
 
 
-def build_archive(zev, sections, fileobj, *, instance_name=""):
+class ArchiveLimitExceeded(ValueError):
+    """The selected sections would produce an archive that cannot be imported."""
+
+
+class InvoiceEvidenceRestricted(ValueError):
+    """The exporter must omit manager-only evidence."""
+
+
+def build_archive(zev, sections, fileobj, *, instance_name="", user=None):
     """Write a transfer archive for ``zev`` into ``fileobj``.
 
     ``sections`` is validated first: an incomplete selection (readings without
@@ -538,7 +572,17 @@ def build_archive(zev, sections, fileobj, *, instance_name=""):
             # ISOLATION LEVEL would blow up as Postgres 25001.
             with connection.cursor() as cursor:
                 cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        return _write_archive(zev, sections, fileobj, instance_name=instance_name)
+        from invoices.models import InvoiceLocalPriceEvidence
+        from zev.access import can_manage
+        from .importer import MAX_TRANSFER_COMPRESSED_BYTES
+
+        if (SECTION_INVOICES in sections and user is not None and not can_manage(user, zev)
+                and InvoiceLocalPriceEvidence.objects.filter(invoice__zev=zev).exists()):
+            raise InvoiceEvidenceRestricted("Omit invoices to export this community.")
+        manifest = _write_archive(zev, sections, fileobj, instance_name=instance_name)
+        if fileobj.tell() > MAX_TRANSFER_COMPRESSED_BYTES:
+            raise ArchiveLimitExceeded("Archive too large. Select fewer sections.")
+        return manifest
 
 
 def _write_archive(zev, sections, fileobj, *, instance_name=""):
@@ -589,11 +633,7 @@ def _write_archive(zev, sections, fileobj, *, instance_name=""):
             counts["supplementary_readings"] = _write_supplementary_readings(archive, zev)
 
         if SECTION_INVOICES in sections:
-            invoices = _export_invoices(zev)
-            counts[SECTION_INVOICES] = len(invoices)
-            counts["credits"] = sum(len(invoice["credits"]) for invoice in invoices)
-            counts["credit_applications"] = sum(len(invoice["credit_applications"]) for invoice in invoices)
-            archive.writestr(SECTION_FILES[SECTION_INVOICES], _dump(invoices))
+            _write_invoices(archive, zev, counts)
             bank_transactions = _export_bank_transactions(zev)
             counts["bank_transactions"] = len(bank_transactions["transactions"])
             archive.writestr(BANK_TRANSACTIONS_FILE, _dump(bank_transactions))
@@ -621,6 +661,9 @@ def _write_archive(zev, sections, fileobj, *, instance_name=""):
             "source_zev": {"id": str(zev.id), "name": zev.name},
         }
         archive.writestr(MANIFEST_NAME, _dump(manifest))
+        from .importer import validate_archive_members
+
+        validate_archive_members(archive, error_cls=ArchiveLimitExceeded)
 
     return manifest
 

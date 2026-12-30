@@ -32,6 +32,9 @@ export function TariffProgressionView({ progression, basis, day, lineKey, onPick
     const data = useMemo(() => buildChartData(progression, basis), [progression, basis])
     const issues = useMemo(() => progressionIssues(progression), [progression])
 
+    const onlyMeasured = issues.some(issue => issue.kind === 'requires_allocation')
+        && progression.intervals.every(interval => interval.slots.length === 0)
+
     return (
         <>
             {progression.intervals.length > 0 && (
@@ -40,14 +43,14 @@ export function TariffProgressionView({ progression, basis, day, lineKey, onPick
                         <h2 id="tariff-progression-chart-title">{t('pages.tariffs.progression.chartTitle')}</h2>
                         <span className="muted">{t('pages.tariffs.chfPerKwh')}</span>
                     </div>
-                    <TariffProgressionChart
+                    {!onlyMeasured && <TariffProgressionChart
                         progression={progression}
                         data={data}
                         lineNames={lineNames}
                         settings={settings}
                         day={day}
                         onPickDay={onPickDay}
-                    />
+                    />}
                     {issues.length > 0 && (
                         <ul className="tariff-progression-notices">
                             {issues.map((issue) => (
@@ -66,7 +69,7 @@ export function TariffProgressionView({ progression, basis, day, lineKey, onPick
                 </section>
             )}
 
-            {progression.intervals.length > 0 && (
+            {!onlyMeasured && progression.intervals.length > 0 && (
                 <ProgressionComposition
                     progression={progression}
                     day={day}

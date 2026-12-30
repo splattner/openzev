@@ -23,6 +23,11 @@ Ort und Stelle wiederherzustellen, nutzen Sie [Sicherungen](18-backups.md).
 
 ## Exportieren
 
+Rechnungen nach Angebot und Nachfrage enthalten vertrauliche
+Berechnungsdaten. Nur Verwaltung und Administration dürfen diese Rechnungen
+exportieren. Mit Leserechten wählen Sie Rechnungen und Rechnungs-PDFs ab.
+Zugestellte Dokumente lassen sich weiterhin separat exportieren.
+
 1. Öffnen Sie **Konfiguration → Einstellungen → Export / Transfer** der Gemeinschaft.
 2. Klicken Sie in der Karte **Transfer-Archiv** auf **ZEV exportieren**.
 3. Wählen Sie die gewünschten Bereiche. Die **Strukturbereiche sind vorausgewählt** —

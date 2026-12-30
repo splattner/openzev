@@ -140,12 +140,15 @@ export function ImportsContent() {
     const [formatProfile, setFormatProfile] = useState<CsvFormatProfile>('daily_15min')
     const [timestampFormat, setTimestampFormat] = useState('%d.%m.%Y')
     const [timestampTimezone, setTimestampTimezone] = useState<ImportTimestampTimezone>('Europe/Zurich')
-    const [timestampPosition, setTimestampPosition] = useState<ImportTimestampPosition>('start')
+    const [estimateRef, setEstimateRef] = useState('')
+    const [selectedPosition, setTimestampPosition] = useState<ImportTimestampPosition>('start')
     const [dailyInterval, setDailyInterval] = useState('15')
     const [standardInterval, setStandardInterval] = useState('')
-    const intervalMinutes = formatProfile === 'standard' ? standardInterval : dailyInterval
+    const timestampPosition = estimateRef ? 'start' : selectedPosition
+    const intervalMinutes = estimateRef ? '15' : formatProfile === 'standard' ? standardInterval : dailyInterval
     const [valuesCount, setValuesCount] = useState('96')
-    const [overwriteExisting, setOverwriteExisting] = useState(false)
+    const [overwriteRequested, setOverwriteExisting] = useState(false)
+    const overwriteExisting = !estimateRef && overwriteRequested
     const [columnMap, setColumnMap] = useState<CsvColumnMap>(() => csvConfigFor(true, 'daily_15min').columnMap)
 
     const [previewStamp, setPreviewStamp] = useState<PreviewStamp | null>(null)
@@ -213,13 +216,13 @@ export function ImportsContent() {
             formatProfile,
             timestampFormat,
             timestampTimezone,
-            timestampPosition,
+            timestampPosition, estimateRef,
             intervalMinutes,
             valuesCount,
             overwriteExisting,
             columnMap,
         }
-    }, [files, fileUnits, source, scopedZevId, hasHeader, delimiter, formatProfile, timestampFormat, timestampTimezone, timestampPosition, intervalMinutes, valuesCount, overwriteExisting, columnMap])
+    }, [files, fileUnits, source, scopedZevId, hasHeader, delimiter, formatProfile, timestampFormat, timestampTimezone, timestampPosition, estimateRef, intervalMinutes, valuesCount, overwriteExisting, columnMap])
 
     const previewStampMatches = previewStampsEqual(previewStamp, currentStamp)
 
@@ -254,13 +257,15 @@ export function ImportsContent() {
     const timestampFormatError = !isValidTimestampFormat(timestampFormat)
         ? t('pages.imports.wizard.timestampFormatInvalid')
         : null
-    const csvConfigErrors = [intervalMinutesError, valuesCountError, delimiterError, timestampFormatError].filter((entry) => entry !== null)
+    const estimateRefError = estimateRef && (!estimateRef.trim() || estimateRef.trim() === 'autumn-hour-merged')
+        ? t('supply.csv_estimate_reference') : null
+    const csvConfigErrors = [estimateRefError, intervalMinutesError, valuesCountError, delimiterError, timestampFormatError].filter((entry) => entry !== null)
     const csvConfigValid = csvConfigErrors.length === 0
 
     const csvSettings = scopedZevId && csvConfigValid && parsedIntervalMinutes !== null && parsedValuesCount !== null
         ? {
             files, zevId: scopedZevId, columnMap, hasHeader, delimiter, formatProfile, timestampFormat,
-            timestampTimezone, timestampPosition, intervalMinutes: parsedIntervalMinutes,
+            timestampTimezone, timestampPosition, estimateRef: estimateRef.trim() || undefined, intervalMinutes: parsedIntervalMinutes,
             valuesCount: parsedValuesCount, overwriteExisting,
         }
         : null
@@ -627,6 +632,7 @@ export function ImportsContent() {
                     const next = settingsFromDetection(result)
                     setHasHeader(next.hasHeader)
                     setDelimiter(next.delimiter)
+                    if (next.formatProfile !== 'standard') setEstimateRef('')
                     setFormatProfile(next.formatProfile)
                     setTimestampFormat(next.timestampFormat)
                     setTimestampTimezone(next.timestampTimezone)
@@ -652,6 +658,7 @@ export function ImportsContent() {
     }
 
     function resetWizard() {
+        setEstimateRef('')
         wizardGeneration.current += 1
         clearDetection()
         previewReqId.current += 1
@@ -694,6 +701,7 @@ export function ImportsContent() {
 
     function handleSourceChange(nextSource: 'csv' | 'sdatch') {
         clearDetection()
+        setEstimateRef('')
         setSource(nextSource)
         setSelection([])
         setPreviewStamp(null)
@@ -714,6 +722,7 @@ export function ImportsContent() {
 
     function handleFormatProfileChange(nextProfile: CsvFormatProfile) {
         resetUnits()
+        setEstimateRef('')
         setFormatProfile(nextProfile)
         setStandardInterval('')
         setTimestampPosition('start')
@@ -755,6 +764,7 @@ export function ImportsContent() {
         previewReqId.current += 1
         clearDetection()
         setPreviewStamp(null)
+        setEstimateRef('')
         const picked = Array.from(event.target.files ?? [])
         const accepted = picked.filter((file) => !isLegacyExcel(file.name))
         if (accepted.length < picked.length) {
@@ -1045,6 +1055,14 @@ export function ImportsContent() {
                 timestampFormat={timestampFormat}
                 timestampFormatError={timestampFormatError}
                 timestampTimezone={timestampTimezone}
+                estimateRef={estimateRef}
+                estimateRefError={estimateRefError}
+                onEstimateRefChange={value => {
+                    setEstimateRef(value)
+                    if (value) {
+                        setSelection(prev => prev.map(item => ({ ...item, units: { ...item.units, autumnHour: undefined } })))
+                    }
+                }}
                 timestampPosition={timestampPosition}
                 intervalMinutes={intervalMinutes}
                 intervalMinutesError={intervalMinutesError}

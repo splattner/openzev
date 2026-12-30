@@ -24,6 +24,11 @@ function fallbackText(key: 'requestFailed' | 'validation'): string {
 
 /** Codes whose text needs no value from the response. */
 const PLAIN_CODES: Record<string, string> = {
+  csv_estimate_reference: 'supply.csv_estimate_reference',
+  csv_estimate_format: 'supply.csv_estimate_format',
+  csv_estimate_slot: 'supply.csv_estimate_slot',
+  csv_autumn_series: 'supply.csv_autumn_series',
+  csv_autumn_overwrite: 'supply.csv_autumn_overwrite',
   login_unavailable: 'apiErrors.loginUnavailable',
   boundary_conflict: 'pages.gridBalance.conflict',
   boundary_stale: 'pages.gridBalance.stale',

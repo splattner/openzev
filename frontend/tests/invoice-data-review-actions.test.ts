@@ -67,6 +67,15 @@ describe('invoice correction resolution', () => {
         expect(container.querySelector('button')).toBeNull()
     })
 
+    it('shows the retained difference for a settled payout without a replacement action', async () => {
+        api.preview.mockResolvedValueOnce({ total_chf: '-2.27' })
+        const { container } = await mount({ ...base, status: 'paid', total_chf: '-1.78', allowed_actions: [] })
+        expect(container.textContent).toContain('supply.reconcile')
+        expect(container.textContent).toContain('0.49')
+        expect(container.textContent).not.toContain('-0.49')
+        expect(container.querySelector('button')).toBeNull()
+    })
+
     it('replaces an unpaid issued invoice with one confirmation and one request', async () => {
         const replacement = { ...base, id: 'inv-2', status: 'draft', needs_data_review: false }
         api.replace.mockResolvedValue(replacement)

@@ -1,3 +1,4 @@
+import { isDerivedLocalMode } from './localPricing'
 import { z } from '../../lib/zod'
 import { todayBusinessIso } from '../../lib/dates'
 import type { InitialTariffPeriodInput, Tariff, TariffBillingMode, TariffInput, TariffPeriod, TariffPeriodInput, TariffPeriodType } from '../../types/api'
@@ -65,7 +66,7 @@ export const tariffFormSchema = z
       'shared_monthly_fee',
       'shared_yearly_fee',
       'percentage_of_energy',
-      'fixed_share',
+      'fixed_share', 'supply_demand',
     ]),
     energy_type: z.enum(['local', 'grid', 'feed_in']),
     fixed_price_chf: z.string(),
@@ -89,12 +90,12 @@ export const tariffFormSchema = z
     is_new: z.boolean(),
   })
   .superRefine((values, ctx) => {
-    const isEnergyBased = values.billing_mode === 'energy' || values.billing_mode === 'percentage_of_energy' || values.billing_mode === 'fixed_share'
+    const isEnergyBased = values.billing_mode === 'energy' || values.billing_mode === 'percentage_of_energy' || isDerivedLocalMode(values.billing_mode)
 
     if (values.billing_mode === 'fixed_share' && !validProducerShare(values.producer_share_percent)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['producer_share_percent'] })
     }
-    if (values.billing_mode === 'fixed_share' && !validPriceCap(values.grid_price_cap_percent)) {
+    if (isDerivedLocalMode(values.billing_mode) && !validPriceCap(values.grid_price_cap_percent)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['grid_price_cap_percent'] })
     }
     const minimum = values.minimum_price_chf_per_kwh.trim()
@@ -186,7 +187,7 @@ const billingModeSchema = z.enum([
   'shared_monthly_fee',
   'shared_yearly_fee',
   'percentage_of_energy',
-  'fixed_share',
+  'fixed_share', 'supply_demand',
 ])
 
 const bandShape = {
@@ -319,7 +320,7 @@ export function mapTariffToFormValues(tariff: Tariff): TariffFormValues {
 }
 
 export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: string): TariffInput {
-  const isEnergyBased = values.billing_mode === 'energy' || values.billing_mode === 'percentage_of_energy' || values.billing_mode === 'fixed_share'
+  const isEnergyBased = values.billing_mode === 'energy' || values.billing_mode === 'percentage_of_energy' || isDerivedLocalMode(values.billing_mode)
   const isShared = values.billing_mode === 'shared_monthly_fee' || values.billing_mode === 'shared_yearly_fee'
   const premium = isStatutoryPremium(values)
 
@@ -328,9 +329,9 @@ export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: stri
     name: values.name.trim(),
     category: values.category,
     billing_mode: values.billing_mode,
-    energy_type: values.billing_mode === 'fixed_share' ? 'local' : isEnergyBased ? values.energy_type : null,
-    ...(values.billing_mode === 'fixed_share' ? {
-      producer_share_percent: values.producer_share_percent,
+    energy_type: isDerivedLocalMode(values.billing_mode) ? 'local' : isEnergyBased ? values.energy_type : null,
+    ...(isDerivedLocalMode(values.billing_mode) ? {
+      ...(values.billing_mode === 'fixed_share' ? { producer_share_percent: values.producer_share_percent } : {}),
       include_feed_in_add_ons: values.include_feed_in_add_ons,
       local_zero_floor: values.local_zero_floor,
       grid_price_cap_percent: values.grid_price_cap_percent || null,

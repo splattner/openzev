@@ -47,6 +47,7 @@ copy, not an in-place restore (see `docs/user-guide/17-zev-transfer.md`).
 |---|---|
 | `admin` | `import-archive` (creates a ZEV — admin-only), `inspect-archive` |
 | `zev_owner` | `transfer-sections`, `export` on owned ZEVs only (ZEV-scoped queryset) |
+| Viewer | Export within scope. With evidence, omit invoices or the snapshot check returns 403. Document sections alone are unaffected |
 | `participant` | nothing — neither endpoint is exposed to participants |
 
 Backend: `ZevViewSet` in `backend/zev/views.py` has `permission_classes =
@@ -117,7 +118,25 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 20`. Read versions 1–20.
+`FORMAT_VERSION = 23`. Read versions 1–20 and 23. Reject versions 21 and 22
+before creating a ZEV. They belong to separate changes whose data this
+reader cannot restore.
+
+[Version 23](2026-12-supply-demand-local.md#8-deployment-and-recovery) adds
+`operating_days` per point, `estimate_ref` on billable reading rows,
+`supply_demand` tariffs and compact invoice JSON. Each invoice includes
+Boolean `has_estimated_readings` and nullable `local_price_evidence`.
+Order point windows by date and preserve microseconds in ISO timestamps.
+Each item has an archive ID and Boolean
+`is_supply_demand`. Remap item IDs within the invoice only and replay
+schema 1 even without tariffs. Preserve tariff UUID snapshots. Older archives
+default to empty windows, blank references, false markers and null evidence.
+Approved estimates form one removable batch per reference. Merged autumn
+slots travel with ordinary readings. Check compressed and expanded limits on export.
+Write the invoice array to the ZIP in order using prefetch batches of 24.
+Read the size-limited member as UTF-8 text, decoding one invoice at a time.
+Retain pending credit applications for resolution after all invoices exist.
+An invalid array terminator rolls back the import, including earlier invoices.
 
 Version 20 adds two required members to the `readings` section, including when
 the community has no grid data. The manifest counts `boundary_meters`,
@@ -863,8 +882,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests` checks that exports use version 20, that imports support
-versions 1–20, and that `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that exports use version 23, that imports support
+only versions 1–20 and 23, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests` checks replacement links, overview and ZIP bytes after

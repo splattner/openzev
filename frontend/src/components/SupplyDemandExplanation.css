@@ -1,0 +1,37 @@
+.supply-guidance,
+.supply-calculation {
+  display: grid;
+  gap: 0.75rem;
+  font-size: var(--font-size-14);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.supply-guidance :is(h3, p),
+.supply-calculation :is(h3, p, dl, dd) {
+  margin: 0;
+}
+
+.supply-guidance h3,
+.supply-calculation h3 {
+  font-size: var(--font-size-16);
+}
+
+.supply-calculation dt {
+  font-weight: 600;
+}
+
+.supply-calculation dd + dt {
+  margin-top: 0.5rem;
+}
+
+.supply-calculation-example {
+  padding: 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-variant-numeric: tabular-nums;
+}
+
+.supply-calculation-example p {
+  margin-bottom: 0.5rem;
+}

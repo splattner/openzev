@@ -4,7 +4,7 @@
 one back as a new ZEV.
 """
 
-from .export import archive_filename, build_archive
+from .export import ArchiveLimitExceeded, InvoiceEvidenceRestricted, archive_filename, build_archive
 from .importer import ImportFailed, import_archive, inspect_archive
 from .schema import ArchiveError, SECTIONS, SECTION_DEPENDENCIES
 
@@ -12,6 +12,8 @@ __all__ = [
     "SECTIONS",
     "SECTION_DEPENDENCIES",
     "ArchiveError",
+    "ArchiveLimitExceeded",
+    "InvoiceEvidenceRestricted",
     "ImportFailed",
     "archive_filename",
     "build_archive",

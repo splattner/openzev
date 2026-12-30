@@ -1015,7 +1015,8 @@ class MeteringPoint(models.Model):
 
     def has_reading_history(self):
         return (self.readings.exists() or self.quarantined_readings.exists()
-                or self.supplementary_readings.exists() or self.supplementary_sources.exists())
+                or self.supplementary_readings.exists() or self.supplementary_sources.exists()
+                or self.operating_days.exists())
 
     def validate_history_changes(self, previous, update_fields=None):
         if previous is None:

@@ -9,6 +9,9 @@ import type { Invoice, InvoiceReadingImpact } from '../../types/api'
 
 function impactSummary(impact: InvoiceReadingImpact): { key: string; params: Record<string, unknown> } {
     const evidence = impact.evidence
+    if (evidence.source === 'operating-day') {
+        return { key: 'supply.changedWindow', params: {} }
+    }
     if (evidence.source === 'csv-reanchor') {
         return {
             key: 'pages.invoices.dataReview.evidenceReanchor',
@@ -86,6 +89,11 @@ export function InvoiceDataReviewNotice({
                                 })}
                                 {' · '}
                                 {t('pages.invoices.dataReview.flaggedAt', { date: formatShortDate(impact.created_at, settings) })}
+                                {canOpenImports && impact.evidence.source === 'operating-day' && (
+                                    <Link className="table-inline-link" to={`/metering/quality?period_start=${impact.evidence.day_from}&period_end=${impact.evidence.day_to}`}>
+                                        {' · '}{t('supply.windows')}
+                                    </Link>
+                                )}
                                 {canOpenImports && impact.import_log && (
                                     <>
                                         {' · '}

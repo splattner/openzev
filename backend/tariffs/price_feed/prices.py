@@ -69,6 +69,8 @@ def slot_pricer(active, component, series, mode, rate, invalid):
     """Select dependencies once per Swiss day. The returned function prices a slot as (net, billed) or None."""
     bands = {t: list(t.periods.all()) for t in active if not t.dynamic_source_id}
     selected = [t for t in active if t.energy_type == component]
+    if any(t.billing_mode == BillingMode.SUPPLY_DEMAND for t in selected):
+        return lambda ts: None
     fixed = next((t for t in selected if t.billing_mode == BillingMode.FIXED_SHARE), None)
     inputs = selected.copy()
     if fixed:

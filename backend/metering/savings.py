@@ -15,6 +15,8 @@ from allocation.read_model import CONSUMPTION_METER_TYPES
 from allocation.validity import DateWindow, civil_date, day_length, period_window
 from invoices.engine import DynamicTariffError, months_between
 from invoices.replay import MissingRate, consumption_replay
+from tariffs.models import BillingMode
+from allocation.validity import active_during
 from tariffs.reference.profiles import ANNUAL_KWH
 from zev import access
 from zev.models import AllocationMode, MeteringPointAssignment, Participant, Zev
@@ -141,7 +143,7 @@ class SavingsMonthSerializer(serializers.Serializer):
 
 
 class SavingsEstimateSerializer(serializers.Serializer):
-    unavailable = serializers.ChoiceField(choices=["no_readings", "allocation", "tariff"], allow_null=True)
+    unavailable = serializers.ChoiceField(choices=["no_readings", "allocation", "tariff", "privacy"], allow_null=True)
     missing_month = serializers.DateField(required=False)
     reference = SavingsReferenceSerializer(required=False)
     includes_shared = serializers.BooleanField(required=False)
@@ -224,6 +226,10 @@ def replay_participant(user, zev_id, participant_id, *, managed=False):
 def simulate_savings(user, *, zev_id, participant_id, date_from, date_to, extra_local_pct,
                      grid_chf_per_kwh=None, reference=None, managed=False):
     participant = replay_participant(user, zev_id, participant_id, managed=managed)
+    if not managed and active_during(
+        participant.zev.tariffs.filter(billing_mode=BillingMode.SUPPLY_DEMAND), date_from, date_to,
+    ).exists():
+        return {"unavailable": "privacy"}
     if reference:
         prices = savings_prices(participant.zev, date_from, date_to).get(reference)
         if not prices:
@@ -235,7 +241,9 @@ def simulate_savings(user, *, zev_id, participant_id, date_from, date_to, extra_
         if reference and not result["unavailable"]:
             result["reference"] = price_option(reference, prices)
         return result
-    except (DynamicTariffError, MissingRate):
+    except (DynamicTariffError, MissingRate) as exc:
+        if getattr(exc, "code", "").startswith("supply_demand_"):
+            return {"unavailable": "allocation"}
         return {"unavailable": "tariff"}
     except AllocationError:
         return {"unavailable": "allocation"}
@@ -256,7 +264,7 @@ def consumption_meter_counts(participant, start, end):
     return counts
 
 
-def _incomplete(readings, meters, start, end):
+def _incomplete(readings, meters, start, end, covered_days):
     if not readings:
         return True
     # Billing rejects mixed resolutions. Compare per day so a second meter cannot hide missing days.
@@ -266,7 +274,7 @@ def _incomplete(readings, meters, start, end):
         slots = 1
         if resolution != ReadingResolution.DAILY:
             slots = day_length(day) // READING_DURATIONS[resolution]
-        if not meters[day] or actual[day] < slots * meters[day]:
+        if not meters[day] or (day not in covered_days and actual[day] < slots * meters[day]):
             return True
     return False
 
@@ -319,7 +327,7 @@ def _simulate(participant: Participant, start: date, end: date, prices, extra: i
         if any(first <= hi and (last is None or last >= lo) for first, last in solar_windows):
             solar = _solar(participant, lo, hi, price, enabled)
         months.append({
-            "month": month, "incomplete": _incomplete(readings, meters, lo, hi),
+            "month": month, "incomplete": _incomplete(readings, meters, lo, hi, purchases.covered_days if purchases else ()),
             "scenarios": scenarios, "solar": solar,
         })
 

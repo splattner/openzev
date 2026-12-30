@@ -371,7 +371,10 @@ class TestPricing:
                 reading = BillableReading(
                     moment, moment.date(), D("1"), is_production=False, reading_resolution=ReadingResolution.FIFTEEN_MIN,
                 )
-                _price_energy(accumulator, engine, reading, energy_type, reading.energy_kwh)
+                _price_energy(
+                    accumulator, engine, reading, energy_type, reading.energy_kwh,
+                    consumption=D("1"), production=D("1") if energy_type == "local" else D("0"),
+                )
                 net = sum((entry.total for entry in accumulator), D("0"))
                 if mode == VatMode.INCLUSIVE:
                     billed = sum(

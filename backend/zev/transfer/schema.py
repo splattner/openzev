@@ -10,6 +10,8 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
+# Version 23 carries supply and demand pricing, invoice evidence, operating days and estimates.
+# Versions 21 and 22 belong to independent archive changes this reader does not implement.
 # Version 20 carries physical grid meter identities, profiles and all revisions.
 # Version 19 carries the payments of imported bank files. Without them, a bank
 # file imported again after a move would book the same money twice.
@@ -42,8 +44,8 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-FORMAT_VERSION = 20
-SUPPORTED_FORMAT_VERSIONS = frozenset(range(1, FORMAT_VERSION + 1))
+FORMAT_VERSION = 23
+SUPPORTED_FORMAT_VERSIONS = frozenset({*range(1, 21), 23})
 
 MANIFEST_NAME = "manifest.json"
 READINGS_DIR = "readings"
@@ -438,6 +440,7 @@ INVOICE_FIELDS = (
     "payment_reference",
     "reference_type",
     "invoice_number",
+    "has_estimated_readings",
     "period_start",
     "period_end",
     "status",
@@ -541,6 +544,7 @@ CREDIT_APPLICATION_FIELDS = (
 )
 
 INVOICE_ITEM_FIELDS = (
+    "is_supply_demand",
     "is_local_sale",
     "charge_revision",
     "item_type",

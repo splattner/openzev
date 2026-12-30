@@ -68,6 +68,7 @@ export type ApiError = {
 /**
  * * `energy` - By energy
  * * `percentage_of_energy` - Percentage of energy tariffs
+ * * `supply_demand` - Supply and demand
  * * `fixed_share` - Fixed producer share
  * * `monthly_fee` - Monthly fee
  * * `yearly_fee` - Yearly fee
@@ -76,7 +77,7 @@ export type ApiError = {
  * * `shared_monthly_fee` - Shared monthly fee (split across participants)
  * * `shared_yearly_fee` - Shared yearly fee (split across participants)
  */
-export type BillingModeEnum = 'energy' | 'percentage_of_energy' | 'fixed_share' | 'monthly_fee' | 'yearly_fee' | 'per_metering_point_monthly_fee' | 'per_metering_point_yearly_fee' | 'shared_monthly_fee' | 'shared_yearly_fee';
+export type BillingModeEnum = 'energy' | 'percentage_of_energy' | 'supply_demand' | 'fixed_share' | 'monthly_fee' | 'yearly_fee' | 'per_metering_point_monthly_fee' | 'per_metering_point_yearly_fee' | 'shared_monthly_fee' | 'shared_yearly_fee';
 
 export type BlankEnum = '';
 
@@ -220,10 +221,11 @@ export type ElcomAdvisory = {
  * * `nonpositive` - Zero or negative rate
  * * `varying` - Time bands or dynamic inputs
  * * `changing` - Partial or changing year
+ * * `requires_allocation` - Requires community allocation
  * * `metering` - Metering included per kWh
  * * `ready` - Annual ratios available
  */
-export type ElcomAdvisoryStatusEnum = 'unavailable' | 'vat' | 'missing' | 'nonpositive' | 'varying' | 'changing' | 'metering' | 'ready';
+export type ElcomAdvisoryStatusEnum = 'unavailable' | 'vat' | 'missing' | 'nonpositive' | 'varying' | 'changing' | 'requires_allocation' | 'metering' | 'ready';
 
 export type ElcomReference = {
     year: number;

@@ -1,3 +1,4 @@
+import { isDerivedLocalMode } from './localPricing'
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName, bandWindow } from './bands'
 import { bandsForDisplay, formatSeason, formatWeekdays, type BandSchedule } from './recurrence'
@@ -11,7 +12,7 @@ export type RateLine = { applies: string, price: string, unit: string, approxima
 export type RateLineTranslate = Translate
 
 export function tariffRateUnit(series: Pick<TariffSeries, 'billing_mode'>, version: Pick<TariffVersion, 'dynamic_source' | 'periods'>): 'kWh' | 'month' | 'year' | undefined {
-    if (version.dynamic_source || series.billing_mode === 'fixed_share') return 'kWh'
+    if (version.dynamic_source || isDerivedLocalMode(series.billing_mode)) return 'kWh'
     if (series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy') {
         return version.periods.length ? 'kWh' : undefined
     }
@@ -154,8 +155,20 @@ export function bandDisplayRows<T extends PricedBand & Pick<TariffPeriod, 'label
 export function fixedShareText(
     t: RateLineTranslate, share: TariffVersion['producer_share_percent'], floor: boolean, addOns: boolean, cap: number,
 ): string {
+    return derivedRateText(t, { share }, floor, addOns, cap)
+}
+
+export function derivedRateText(
+    t: RateLineTranslate,
+    rule: { share: TariffVersion['producer_share_percent'] | number } | { supply: true },
+    floor: boolean, addOns: boolean, cap: number,
+): string {
     return [
-        t(floor ? 'pages.tariffs.shareFloored' : 'pages.tariffs.share', { share: formatPercent(share, { maxDecimals: 2 }) }),
+        'supply' in rule
+            ? t('pages.tariffs.billingModes.supply_demand')
+            : t(floor ? 'pages.tariffs.shareFloored' : 'pages.tariffs.share', { share: formatPercent(rule.share, { maxDecimals: 2 }) }),
+        'supply' in rule && floor && t('pages.tariffs.form.localFloor'),
+        'supply' in rule && !cap && t('supply.uncapped'),
         cap > 0 && t('pages.tariffs.shareCapped', { cap }),
         addOns && t('pages.tariffs.shareAddOns'),
     ].filter(Boolean).join(' · ')
@@ -171,12 +184,17 @@ export function buildRateLines(
     formatDate: (isoDate: string) => string,
 ): RateLine[] {
     const perKwh = t('pages.tariffs.rateCard.perKwh')
+    if (series.billing_mode === 'supply_demand') {
+        return [{
+            applies: derivedRateText(t, { supply: true }, version.local_zero_floor, version.include_feed_in_add_ons, Number(version.grid_price_cap_percent)),
+            price: '—', unit: perKwh,
+        }]
+    }
     if (series.billing_mode === 'fixed_share') {
         const summary = version.fixed_share_summary
         const price = summary?.price_chf_per_kwh
-        const share = fixedShareText(
-            t, version.producer_share_percent,
-            version.local_zero_floor, version.include_feed_in_add_ons,
+        const share = derivedRateText(
+            t, { share: version.producer_share_percent }, version.local_zero_floor, version.include_feed_in_add_ons,
             Number(version.grid_price_cap_percent),
         )
         const day = price != null && summary

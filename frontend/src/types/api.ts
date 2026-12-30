@@ -1406,7 +1406,7 @@ export type TariffGap = TariffSeries['gaps'][number]
 /** How the ZEV treats VAT; it decides whether a progression has a gross value. */
 export type TariffProgressionVatMode = 'not_registered' | 'registered' | 'inclusive'
 export type TariffProgressionEnergyType = 'grid' | 'local' | 'feed_in'
-export type TariffProgressionIncompleteReason = 'dynamic_partial' | 'dynamic_no_data' | 'dynamic_base' | 'no_bands' | 'fixed_share_unavailable'
+export type TariffProgressionIncompleteReason = 'dynamic_partial' | 'dynamic_no_data' | 'dynamic_base' | 'no_bands' | 'fixed_share_unavailable' | 'requires_allocation'
 
 /** When a line applies: months, weekdays (0 = Monday) and windows (`from > to` wraps midnight). */
 export interface TariffProgressionRule {
@@ -1418,7 +1418,7 @@ export interface TariffProgressionRule {
 export interface TariffProgressionComponent {
     tariff_id: string
     name: string
-    billing_mode: 'energy' | 'percentage_of_energy' | 'fixed_share'
+    billing_mode: 'energy' | 'percentage_of_energy' | 'fixed_share' | 'supply_demand'
     /** Null for a dynamic tariff, which has no bands. */
     band_period_id: string | null
     net: string
@@ -1548,7 +1548,7 @@ export interface InvoiceReadingImpact {
     id: string
     import_log: string | null
     evidence: {
-        source: 'sdat-import' | 'csv-import' | 'import-deletion' | 'csv-reanchor'
+        source: 'sdat-import' | 'csv-import' | 'import-deletion' | 'csv-reanchor' | 'operating-day'
         filename?: string
         delivery_id?: string
         creation?: string
@@ -1598,6 +1598,7 @@ export interface BatchApprovalResult {
 export type InvoiceListFilters = { status?: string; invoice_id?: string }
 
 export interface Invoice {
+    has_estimated_readings?: boolean
     id: string
     participant_anonymized_at?: string | null
     /** Server modification time, including payment changes, at microsecond precision. */
@@ -1897,7 +1898,28 @@ export interface InvoicePeriodOverview {
 /** The groups an invoice's lines fall under: the four tariff categories, plus the one-off charges (#924). */
 export type InvoiceItemCategory = 'energy' | 'grid_fees' | 'levies' | 'metering' | 'other'
 
+export interface MeterOperatingDay {
+    start: string
+    end: string
+    operator_ref: string
+}
+
+export interface LocalPriceRow {
+    item_id: string
+    start: string
+    end: string
+    direction: 'purchase' | 'sale'
+    kwh: string
+    feed_in: string
+    grid: string
+    weight: string
+    local: string
+    amount_chf: string
+    estimated: boolean
+}
+
 export interface InvoiceItem {
+    is_supply_demand: boolean
     id: string
     item_type: string
     tariff_category: InvoiceItemCategory
@@ -1984,7 +2006,9 @@ export interface ReadinessStepDetailData {
     /** tariffs warn: uncovered stretches (first four). */
     ranges?: Array<{ from: string; to: string }>
     more_ranges?: number
-    price_issues?: Array<'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
+    more_supply_gaps?: number
+    supply_gaps?: Array<{ meter_id: string; direction: string; start: string; code: string }>
+    price_issues?: Array<'dynamic_price_overlap' | 'dynamic_reading_price_change' | 'negative' | 'supply_demand_resolution' | 'supply_demand_alignment' | 'supply_demand_incomplete' | 'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
         | 'bfe_publication_overdue' | 'bfe_market_import_failed' | 'bfe_reference_import_failed'
         | 'bfe_market_billing_unavailable' | 'missing_percentage_grid_base'
         | 'fixed_share_feed_in_missing' | 'fixed_share_add_on_missing' | 'fixed_share_grid_missing' | 'fixed_share_local_overlap' | 'fixed_share_feed_in_overlap'
@@ -2301,7 +2325,7 @@ export interface ImportError {
 
 export type CsvUnit = 'interval_kwh' | 'average_kw'
 export type CsvUnitHint = 'kwh' | 'kw' | 'conflict' | 'unsupported' | null
-export type CsvFileUnits = { sourceUnit?: CsvUnit; seriesUnits?: Record<string, CsvUnit> }
+export type CsvFileUnits = { autumnHour?: 'missing' | 'merged'; sourceUnit?: CsvUnit; seriesUnits?: Record<string, CsvUnit> }
 
 export interface CsvSeries {
     key: string
@@ -2487,6 +2511,7 @@ export interface ImportPreviewResult {
     change_kwh?: Record<'in' | 'out', string>
     interval_warning?: { meter_id: string; direction: 'in' | 'out' }
     /** Set when a file read as starts covers whole days only as ends. */
+    autumn_hour_once?: boolean
     suggested_timestamp_position?: 'end'
     interval_minutes: number | null
     rows_total: number
@@ -2779,7 +2804,7 @@ export type SavingsEstimate = {
     totals: SavingsScenarios
     solar: SolarSavings | null
     months: SavingsMonth[]
-} | { unavailable: 'tariff' | 'allocation' | 'no_readings'; missing_month?: string }
+} | { unavailable: 'tariff' | 'allocation' | 'no_readings' | 'privacy'; missing_month?: string }
 
 export type MeteringDashboardSummary = ZevOwnerDashboardSummary | ParticipantDashboardSummary
 
@@ -2984,6 +3009,7 @@ export interface FeasibilityPrefillParticipant {
 }
 
 export interface FeasibilityPrefill {
+    internal_price_requires_input: boolean
     participants: FeasibilityPrefillParticipant[]
     self_consumption_rate: string | null
     retail_price_chf_per_kwh: string | null

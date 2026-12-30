@@ -49,6 +49,7 @@ class FeasibilityPrefill:
     retail_price_chf_per_kwh: Decimal | None
     feed_in_price_chf_per_kwh: Decimal | None
     internal_energy_price_chf_per_kwh: Decimal | None
+    internal_price_requires_input: bool
 
 
 def _grid_vat_rate(zev: Zev, today: dt.date) -> Decimal:
@@ -233,12 +234,14 @@ def build_prefill(zev: Zev) -> FeasibilityPrefill:
         )
 
     grid_base = _energy_price_sum(zev, energy_type=EnergyType.GRID, today=today)
+    requires_input = active_on(zev.tariffs.filter(billing_mode=BillingMode.SUPPLY_DEMAND), today).exists()
     return FeasibilityPrefill(
+        internal_price_requires_input=requires_input,
         participants=participants,
         self_consumption_rate=_measured_self_consumption_rate(zev),
         retail_price_chf_per_kwh=_all_in_retail_price(zev, today, grid_base),
         feed_in_price_chf_per_kwh=_energy_price_sum(
             zev, energy_type=EnergyType.FEED_IN, today=today, grid_base=grid_base
         ),
-        internal_energy_price_chf_per_kwh=_internal_energy_price(zev, today, grid_base),
+        internal_energy_price_chf_per_kwh=None if requires_input else _internal_energy_price(zev, today, grid_base),
     )

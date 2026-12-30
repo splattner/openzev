@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -82,6 +82,7 @@ export function FeasibilityCalculatorPage() {
 
 function FeasibilityCalculator() {
     const { t } = useTranslation()
+    const [needsEstimate, setNeedsEstimate] = useState(false)
     const form = useForm<FeasibilityFormValues>({
         defaultValues: defaultFeasibilityFormValues,
     })
@@ -123,6 +124,7 @@ function FeasibilityCalculator() {
 
             <PrefillFromZevCard
                 onPrefillLoaded={(prefill) => {
+                    setNeedsEstimate(prefill.internal_price_requires_input)
                     form.reset(applyPrefillToFormValues(prefill, form.getValues()))
                 }}
             />
@@ -256,7 +258,8 @@ function FeasibilityCalculator() {
                         ) : (
                             <FeasibilityNumberInput form={form} aria-labelledby="price-label price-absolute" name="internal_energy_price_chf_per_kwh" />
                         )}
-                        <span className="muted feasibility-hint">{t('pages.feasibility.form.internalEnergyPriceHint')}</span>
+                        <span className="muted feasibility-hint">{t(needsEstimate && watchedValues.internal_energy_price_mode === 'absolute'
+                            ? 'supply.estimate' : 'pages.feasibility.form.internalEnergyPriceHint')}</span>
                     </div>
 
                     {priceError && <Notice tone="error">{t(`pages.feasibility.form.${priceError}`)}</Notice>}

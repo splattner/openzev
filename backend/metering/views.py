@@ -382,6 +382,18 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         """Download one meter's readings for up to 3,660 Swiss calendar days, both dates inclusive."""
         return readings_csv_response(self.get_queryset(), request.query_params)
 
+    @action(detail=False, methods=["get"], url_path="missing-slots-csv", permission_classes=[IsAuthenticated],
+            content_negotiation_class=ReadingsCsvNegotiation)
+    def missing_slots_csv(self, request):
+        from .pool import missing_csv
+
+        params = SavingsRange(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        values = params.validated_data
+        if not access.can_manage(request.user, values["zev_id"]):
+            raise PermissionDenied
+        return missing_csv(values["zev_id"], values["date_from"], values["date_to"])
+
     @extend_schema(parameters=[SavingsRange], responses=SavingsOptionsSerializer)
     @action(detail=False, methods=["get"], url_path="savings-options", permission_classes=[IsAuthenticated])
     def savings_options(self, request):
@@ -848,6 +860,8 @@ def _csv_options(data):
         "overwrite_existing": data.get("overwrite_existing", False),
         "timestamp_timezone": data.get("timestamp_timezone") or None,
         "timestamp_position": data.get("timestamp_position"),
+        "estimate_ref": data.get("estimate_ref"),
+        "autumn_hour": data.get("autumn_hour", "missing"),
         "source_unit": data.get("source_unit"), "series_units": data.get("series_units"),
     }
 
@@ -882,7 +896,7 @@ class ImportView(viewsets.ViewSet):
         try:
             return Response(detect_csv_settings(file))
         except ImportFileError as exc:
-            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(exc.payload, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=["post"], url_path="preview-csv")
     def preview_csv_import(self, request):
@@ -928,7 +942,7 @@ class ImportView(viewsets.ViewSet):
                 status=AuditEventStatus.FAILED,
                 metadata={"error": str(exc), "filename": file.name},
             )
-            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(exc.payload, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
             record_audit_event(
                 request=request,
@@ -1018,7 +1032,7 @@ class ImportView(viewsets.ViewSet):
                     status=AuditEventStatus.FAILED,
                     metadata={"error": str(exc), "filename": file.name, "source": source},
                 )
-                return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+                return Response(exc.payload, status=status.HTTP_400_BAD_REQUEST)
         else:
             zev, zev_reason, error_response = _resolve_import_target_zev(request, for_write=True)
             if error_response is not None:
@@ -1055,6 +1069,7 @@ class ImportView(viewsets.ViewSet):
         if source == "csv":
             metadata.update(_unit_audit(log.csv_decision.get("series", [])))
             metadata["interval_minutes"] = log.csv_decision.get("interval_minutes")
+            metadata.update({k: log.csv_decision[k] for k in ("estimate_ref", "autumn_hour") if k in log.csv_decision})
         if source == "sdatch":
             metadata.update(
                 {

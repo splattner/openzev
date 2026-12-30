@@ -115,6 +115,7 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
     (
         "readings",
         (
+            ZevPart("metering.MeterOperatingDay", "metering_point__zev"),
             ZevPart("metering.MeterReading", "metering_point__zev", ("metering_point_id", "timestamp", "direction")),
             ZevPart("metering.BoundaryReading", "meter__zev", ("meter_id", "timestamp", "pk")),
             # Preserve held SDAT observations for later corrections.
@@ -141,6 +142,7 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
         "invoices",
         (
             ZevPart("invoices.Invoice", "zev"),
+            ZevPart("invoices.InvoiceLocalPriceEvidence", "invoice__zev"),
             ZevPart("invoices.InvoiceItem", "invoice__zev"),
             # Bank transactions before the payments booked from them. Their keys keep a bank
             # file from being booked twice after a restore.

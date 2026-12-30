@@ -39,7 +39,10 @@ from .dynamic.services import (
 )
 from .importers.remote import TariffFetchError
 from .dynamic.vse_v1 import DynamicTariffResponseError
-from .models import BillingMode, FeedInPricingMode, PeriodType, Tariff, TariffPeriod, lock_tariff_writes
+from .models import (
+    DERIVED_LOCAL_MODES, BillingMode, FeedInPricingMode, PeriodType, Tariff, TariffPeriod, changes_supply_mode,
+    lock_tariff_writes,
+)
 from zev.scoping import ZevScopedQuerySetMixin
 from .serializers import (
     DynamicPriceHistoryQuerySerializer,
@@ -131,10 +134,21 @@ def _save_or_400(tariff) -> None:
 
 def _apply_price_overrides(tariff, data: dict) -> None:
     """Apply explicit prices to a copy. Omitted fields keep their source values."""
-    if tariff.billing_mode == BillingMode.FIXED_SHARE and (
+    mode = data.get("billing_mode", tariff.billing_mode)
+    if changes_supply_mode(tariff.billing_mode, mode):
+        raise DRFValidationError({"billing_mode": error_detail(
+            "Start a new series.", "supply_demand_mode_change",
+        )})
+    if mode == BillingMode.SUPPLY_DEMAND and (
+        data.get("category", tariff.category) != "energy" or data.get("energy_type", tariff.energy_type) != "local"
+    ):
+        raise DRFValidationError({"energy_type": error_detail(
+            "Select local energy.", "supply_demand_local_only",
+        )})
+    if tariff.billing_mode in DERIVED_LOCAL_MODES and (
         data.get("periods") or "initial_percentage" in data or "initial_periods" in data
     ):
-        raise DRFValidationError({"periods": error_detail("Fixed share has no bands.", "bands_energy_only")})
+        raise DRFValidationError({"periods": error_detail("Derived prices have no bands.", "bands_energy_only")})
     changes = {key: data[key] for key in ('fixed_price_chf', 'minimum_price_chf_per_kwh') if key in data}
     fields = TariffSerializer().fields
     overrides = [

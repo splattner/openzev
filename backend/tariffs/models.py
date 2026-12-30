@@ -92,6 +92,7 @@ class TariffCategory(models.TextChoices):
 class BillingMode(models.TextChoices):
     ENERGY = "energy", "By energy"
     PERCENTAGE_OF_ENERGY = "percentage_of_energy", "Percentage of energy tariffs"
+    SUPPLY_DEMAND = "supply_demand", "Supply and demand"
     FIXED_SHARE = "fixed_share", "Fixed producer share"
     MONTHLY_FEE = "monthly_fee", "Monthly fee"
     YEARLY_FEE = "yearly_fee", "Yearly fee"
@@ -104,7 +105,14 @@ class BillingMode(models.TextChoices):
     SHARED_YEARLY_FEE = "shared_yearly_fee", "Shared yearly fee (split across participants)"
 
 
-ENERGY_BILLING_MODES = (BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY, BillingMode.FIXED_SHARE)
+DERIVED_LOCAL_MODES = (BillingMode.FIXED_SHARE, BillingMode.SUPPLY_DEMAND)
+
+
+def changes_supply_mode(current, proposed):
+    return current != proposed and BillingMode.SUPPLY_DEMAND in (current, proposed)
+
+
+ENERGY_BILLING_MODES = (BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY, *DERIVED_LOCAL_MODES)
 
 
 class PeriodType(models.TextChoices):
@@ -278,7 +286,17 @@ class Tariff(models.Model):
                 "Energy-based tariffs require an energy type.", "energy_type_required"
             )
 
-        if self.billing_mode == BillingMode.FIXED_SHARE:
+        if self.billing_mode == BillingMode.SUPPLY_DEMAND:
+            if self.category != TariffCategory.ENERGY:
+                errors["category"] = model_error("Choose local energy.", "supply_demand_local_only")
+            if self.energy_type != EnergyType.LOCAL:
+                errors["energy_type"] = model_error("Choose local energy.", "supply_demand_local_only")
+            for name in ("producer_share_percent", "fixed_price_chf"):
+                if getattr(self, name) is not None:
+                    errors[name] = model_error("Remove the price and share.", "supply_demand_price")
+            if self.feed_in_settlement_confirmed:
+                errors["feed_in_settlement_confirmed"] = model_error("Remove confirmation.", "supply_demand_price")
+        elif self.billing_mode == BillingMode.FIXED_SHARE:
             if self.category != TariffCategory.ENERGY or self.energy_type != EnergyType.LOCAL:
                 errors["billing_mode"] = model_error("Fixed share requires local energy.", "fixed_share_local_only")
             if self.producer_share_percent is None:
@@ -290,7 +308,7 @@ class Tariff(models.Model):
             or self.grid_price_cap_percent is not None
         ):
             errors["billing_mode"] = model_error(
-                "The producer share, feed-in supplement option, zero floor and price cap require fixed share pricing.",
+                "Use fixed share or supply and demand for these options. Only fixed share accepts a producer percentage.",
                 "fixed_share_only",
             )
 
@@ -398,6 +416,8 @@ class Tariff(models.Model):
         for field, message in self._base_feed_in_overlap_errors().items():
             errors.setdefault(field, message)
 
+        if previous and changes_supply_mode(previous.billing_mode, self.billing_mode):
+            errors["billing_mode"] = model_error("Start a new series.", "supply_demand_mode_change")
         if not errors and self.zev_id and self.valid_from:
             self._check_fixed_share_overlap()
         if errors:
@@ -418,18 +438,18 @@ class Tariff(models.Model):
             Tariff.objects.filter(zev_id=self.zev_id, billing_mode__in=ENERGY_BILLING_MODES)
             .exclude(pk=self.pk), self.valid_from, self.valid_to or date.max,
         ).order_by("valid_from", "name", "pk")
-        fixed = self.billing_mode == BillingMode.FIXED_SHARE
+        fixed = self.billing_mode in DERIVED_LOCAL_MODES
         if self.is_local_energy_base():
             local = others.filter(category=TariffCategory.ENERGY, energy_type=EnergyType.LOCAL)
-            conflict = (local if fixed else local.filter(billing_mode=BillingMode.FIXED_SHARE)).first()
+            conflict = (local if fixed else local.filter(billing_mode__in=DERIVED_LOCAL_MODES)).first()
             if conflict:
                 raise ValidationError({"valid_from": model_error(
-                    f'End the overlapping local energy tariff "{conflict.name}" before using fixed share.',
+                    f'End the overlapping local energy tariff "{conflict.name}" before using derived pricing.',
                     "fixed_share_local_overlap", name=conflict.name, date=max(self.valid_from, conflict.valid_from).isoformat(),
                 )})
             if not fixed:
                 return
-        windows = [self] if fixed else list(others.filter(billing_mode=BillingMode.FIXED_SHARE))
+        windows = [self] if fixed else list(others.filter(billing_mode__in=DERIVED_LOCAL_MODES))
         if not windows:
             return
         bases = [t for t in others.filter(energy_type=EnergyType.FEED_IN) if t.is_feed_in_base()]
@@ -440,7 +460,7 @@ class Tariff(models.Model):
                 start = max(first.valid_from, second.valid_from, window.valid_from)
                 if start <= min(t.valid_to or date.max for t in (first, second, window)):
                     raise ValidationError({"valid_from": model_error(
-                        f'Fixed share needs one feed-in base. "{first.name}" and "{second.name}" overlap. '
+                        f'Derived pricing needs one feed-in base. "{first.name}" and "{second.name}" overlap. '
                         'Change their dates or mark eligible supplements as add-ons.',
                         "fixed_share_feed_in_overlap", name=first.name, other=second.name, date=start.isoformat(),
                     )})
@@ -703,8 +723,8 @@ class TariffPeriod(models.Model):
 
         if self.tariff_id:
             billing_mode = self.tariff.billing_mode
-            if billing_mode == BillingMode.FIXED_SHARE:
-                raise ValidationError({"tariff": model_error("Fixed share has no bands.", "bands_energy_only")})
+            if billing_mode in DERIVED_LOCAL_MODES:
+                raise ValidationError({"tariff": model_error("Derived prices have no bands.", "bands_energy_only")})
             if billing_mode == BillingMode.ENERGY:
                 errors = {}
                 if self.price_chf_per_kwh is None:

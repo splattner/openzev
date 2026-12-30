@@ -97,7 +97,7 @@ Built by `invoices/tariff_overview.py`; never serialised over the API.
 | `billing_mode_label` | `str` | Localised `BillingMode` label, from this document's own translations |
 | `is_current` | `bool` | In force on `as_of`. Always `True` when `scope="valid"` |
 | `grid_base_note` | `str` | Localised note for expired and future percentage versions. Labels a numeric amount as illustrative and gives the grid reference date. Other rows have an empty note. |
-| `notes` | `str` | `Tariff.notes`, printed as a muted line when non-empty |
+| `notes` | `str` | `Tariff.notes` when non-empty. For supply and demand the full-width note starts with the input definitions and worked example |
 | `price_rows` | `list[PriceRow]` | At least one; a static tariff with no configured price is skipped, while a dynamic tariff with no fetched price gets an explicit unavailable row |
 | `inline_price` | `PriceRow \| None` | `price_rows[0]` when the tariff has exactly one price (its label blanked when redundant, §8.1), else `None`; the template renders it on the tariff's own row |
 
@@ -142,6 +142,7 @@ start time, then id), which is what makes a multi-band tariff read down the day.
 
 | `billing_mode` | Rows produced | Unit | Precision |
 |---|---|---|---|
+| `supply_demand` | [Formula and configured limits](2026-12-supply-demand-local.md#7-outside-settlement) with a dash for the unknown settlement price | — | — |
 | `fixed_share` | One [formula](2026-12-fixed-share-local.md) with optional add-ons and zero floor, and complete daily mean on the reference date, or a dash and unavailable note | `Rp./kWh` | 3 dp |
 | `energy` | One per `TariffPeriod` | `Rp./kWh` | 2 dp (`price × 100`) |
 | `percentage_of_energy` | One per `TariffPeriod` band (SPEC-2026-percentage-tariff-bands §5.4; a single flat band prints exactly the pre-band single row) | `Rp./kWh`, or `%` when no grid base exists | 2 dp |
@@ -274,7 +275,7 @@ versions and uses the supplied versions to render both formulas and prices.
 |---|---|---|
 | `not_registered` | "Nicht MWST-pflichtig" | none |
 | `registered` | "MWST-pflichtig" + `vat_number` | "Alle Preise exkl. MWST." |
-| `inclusive` | "MWST inklusive" | `fixed_share_vat` explains the daily mean and net grid components when fixed share is present. Otherwise use `vat_note_inclusive`. |
+| `inclusive` | "MWST inklusive" | Use `supply_vat` for supply and demand (inclusive grid price, net grid components). Otherwise use `fixed_share_vat` for a fixed-share daily mean or the default `vat_note_inclusive`. |
 
 The note sits **beside the mode in the meta band**, not in a callout below the
 table. It qualifies what every price on the page means, and a reader who meets

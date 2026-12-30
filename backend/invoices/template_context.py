@@ -149,6 +149,8 @@ def build_sample_invoice_context() -> dict:
         "invoice_number_prefix": "INV-2026-",
         "invoice_number_suffix": "001",
         "inline_qr_payment": False,
+        "estimated_note": "",
+        "supply_legend": "",
         "savings_data": {
             "local_kwh": "320.50",
             "local_chf": "57.69",

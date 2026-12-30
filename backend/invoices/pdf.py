@@ -153,6 +153,7 @@ def _group_items_by_category(items, period_start: date, period_end: date, tr: di
                 {
                     "description": strip_period_suffix(item.description, period_start, period_end),
                     "quantity_kwh": item.quantity_kwh,
+                    "is_supply_demand": item.is_supply_demand,
                     "unit": item.unit,
                     "unit_label": unit_label,
                     "unit_price_chf": item.unit_price_chf,
@@ -388,7 +389,12 @@ def _build_template_context(
         ):
             tr["producer_credit"] = PRODUCER_SETTLEMENT.get(lang, PRODUCER_SETTLEMENT["de"])
 
+    from .tariff_pricing import supply_text
+    has_local_trades = any(item.is_supply_demand for item in items)
+
     return {
+        "estimated_note": supply_text(lang).estimated if invoice.has_estimated_readings else "",
+        "supply_legend": supply_text(lang).legend if has_local_trades else "",
         "invoice": invoice,
         "vat_rate_percent": vat_rate_percent,
         "producer_credit_chf": producer_credit_chf,
@@ -409,6 +415,8 @@ def _build_template_context(
         "inline_qr_payment": bool(
             qr_svg
             and content_mm <= _AVAILABLE_MM
+            and not has_local_trades
+            and not invoice.has_estimated_readings
             and not _normalize_text(invoice.notes)
         ),
         "energy_chart_svg": _build_energy_chart_svg(invoice, tr),

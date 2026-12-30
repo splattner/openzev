@@ -141,6 +141,20 @@ describe('metering api module', () => {
     expect(fields('confirmation')).toEqual([null, null, 'first', 'second'])
   })
 
+  it('binds repeated-hour choices to individual files and sends the estimate reference on preview and commit', async () => {
+    const files = ['a', 'b'].map(text => new File([text], 'clock.csv'))
+    apiMock.onPost().reply(200, {})
+    const settings = { files, zevId: 'z', fileUnits: [{ autumnHour: 'merged' as const }, {}] }
+    await previewCsvImports(settings)
+    await uploadMeteringFiles({ ...settings, source: 'csv' })
+    const estimate = { files: files.slice(1), zevId: 'z', estimateRef: 'Register 2' }
+    await previewCsvImports(estimate)
+    await uploadMeteringFiles({ ...estimate, source: 'csv' })
+    const values = (key: string) => apiMock.history.post.map(req => (req.data as FormData).get(key))
+    expect(values('autumn_hour')).toEqual(['merged', null, 'merged', null, null, null])
+    expect(values('estimate_ref')).toEqual([null, null, null, null, 'Register 2', 'Register 2'])
+  })
+
   it('sends csv upload settings as multipart form-data fields', async () => {
     apiMock.onPost('/metering/import/csv/').reply((config) => {
       const formData = config.data as FormData

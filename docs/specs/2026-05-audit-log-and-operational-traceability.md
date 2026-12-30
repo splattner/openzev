@@ -597,6 +597,12 @@ An invoice email skipped because the membership was archived records a denied
 
 ### 6.3 Initial workflow coverage matrix
 
+Operating-day writes emit `metering_point.operating_day` in the metering
+category on change, targeting the metering point. Metadata contains the day
+and before/after values (null for an undocumented day). CSV import records
+the supplied approval reference or repeated-hour choice when applicable.
+Private invoice replay rows are excluded.
+
 The first implementation slices must instrument these existing modules:
 
 | File | Coverage |

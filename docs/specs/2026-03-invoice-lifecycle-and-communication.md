@@ -175,6 +175,12 @@ Archive transfers preserve it. A duplicate on the same account rejects the impor
 
 ### 3.2 InvoiceItem
 
+Read-only `is_supply_demand` (Boolean, false by default) marks local items
+whose kWh and price are weighted over measured quarters. Print their kWh
+to four places. `InvoiceLocalPriceEvidence.invoice` is a cascading one-to-one
+primary key. Its internal JSON `payload` uses [schema 1](2026-12-supply-demand-local.md#frozen-evidence).
+Save one row atomically even when no local energy was traded.
+
 | Field | Type | Description |
 |---|---|---|
 | `invoice` | FK → `Invoice` (`CASCADE`) | Parent invoice |
@@ -430,6 +436,11 @@ correction either commits first and is seen, or waits. A concurrent delete
 that committed first leaves no row to lock: `404`.
 
 ### 4.6 Reading-correction impact
+
+For current or frozen supply-and-demand dates, include all overlapping
+non-cancelled ZEV invoices. Managers can preview paid nonpositive bills
+and see the issued total minus the recalculated total. The payment, original
+evidence and open impact remain unchanged until manual reconciliation.
 
 A committed billing-input change never rewrites an invoice — no snapshot,
 item, total, status, PDF or delivery record is touched on import. It records
@@ -1014,6 +1025,13 @@ account, community or date changes, discard stale results and allow retry.
 | `GET` | `/invoices/dashboard/` | `admin` only | Aggregated stats: ZEV count, participant count, invoice counts by status, total revenue, recent invoices, email stats. `total_revenue` is the `total_chf` of issued, non-cancelled invoices (the `billed_invoices` rule without a window) less the adjustment credits issued against those invoices |
 
 ### 5.6a Readiness and attention
+
+The metering step uses the [settlement roster](2026-12-supply-demand-local.md#3-which-readings-count).
+Failures include `detail_data.price_issues`, affected day ranges and up to eight
+`supply_gaps` with meter ID, direction, offset-aware start and code.
+`more_supply_gaps` counts the remaining issues. Distinguish `supply_no_channel`,
+`supply_missing` and `supply_outside` in the examples. The tariff step detects
+`dynamic_price_overlap` and `dynamic_reading_price_change` on affected days.
 
 Open cards of ended periods in physical ZEVs link to [Grid meter check](2026-12-physical-zev-reconciliation.md)
 in Energy balance with the same dates. The report leaves readiness and approval eligibility unchanged.
@@ -1659,6 +1677,8 @@ The invoice PDF template receives:
 | `participant` | The billed participant, with `full_name`, `title`, `first_name`, `last_name`, address fields and `email` answered from the recipient copy (`FrozenView`); anything else reads the live row |
 | `credit_application_rows` | One `{label, amount_chf}` per credit note applied (`tr.credit_applied` with the credit number; the amount negated), empty without credit. With rows, the totals block lists them after the total and closes with an "Amount due" row (`tr.amount_due`, `invoice.amount_due_chf`), and the summary box shows the amount due instead of the total |
 | `paid_chf` | Sample/catalogue value for the amount received (`"0.00"` in the sample context) |
+| `estimated_note` | Localized warning when the invoice used estimates, empty otherwise |
+| `supply_legend` | Localized definitions of C, P, F and G for a supply and demand line, empty otherwise |
 | `draft_payment_warning` | Boolean. Show `tr.draft_payment_warning` when an address needs correction or a draft requires regeneration |
 | `qr_svg` | Swiss QR-Rechnung SVG (or `None`) |
 | `energy_chart_svg` | Period-comparison stacked bar chart SVG (or `None`) |
@@ -1666,7 +1686,7 @@ The invoice PDF template receives:
 | `energy_flow_svg` | Sankey-style energy-flow diagram SVG (or `None`) |
 | `savings_data` | Local-vs-grid savings breakdown (or `None`) |
 | `energy_summary` | KPI dict with `local_kwh`, `grid_kwh`, `total_kwh`, `local_share_pct` (or `None`). A nonbreaking space joins the local share to its `%` unit. |
-| `inline_qr_payment` | `true` when the QR slip shares page 1 with the invoice: requires `qr_svg`, no invoice `notes`, and a content-height estimate ≤ 176 mm (header + summary + line-item rows + closing, derived from template CSS). This is a fast *pre-filter* only — the estimate assumes single-line table rows, so wrapping descriptions can make the real layout taller. `generate_pdf()` re-checks the rendered PDF and forces `false` (dedicated payment page) if the slip would otherwise land on more than one page (see §8.4) |
+| `inline_qr_payment` | `true` when the QR slip shares page 1 with the invoice: requires `qr_svg`, no invoice `notes`, no supply and demand line or estimate notice, and a content-height estimate ≤ 176 mm (header + summary + line-item rows + closing, derived from template CSS). This is a fast *pre-filter* only — the estimate assumes single-line table rows, so wrapping descriptions can make the real layout taller. `generate_pdf()` re-checks the rendered PDF and forces `false` (dedicated payment page) if the slip would otherwise land on more than one page (see §8.4) |
 | `invoice_number_prefix` | Invoice number up to and including the last hyphen (e.g. `"INV-2026-"`); the full number when it contains no hyphen |
 | `invoice_number_suffix` | Portion after the last hyphen (e.g. `"001"`), bolded in the template; empty when there is no hyphen |
 | `tr` | Translation dictionary for the ZEV's `invoice_language`; `notes_question` is pre-formatted with `DEFAULT_FROM_EMAIL` |
@@ -1865,6 +1885,18 @@ The split exists because the list is the one unbounded read: `AdminInvoicesConte
 Read-only fields include `id`, `invoice_number`, `reference_type`, `payment_reference`, `payment_iban`, `created_at`, `updated_at`, `pdf_file`, `status`, `total_local_kwh`, `total_grid_kwh`, `total_feed_in_kwh`, `total_local_sold_kwh`, `local_sale_chf`, `local_sale_feed_in_chf`, `subtotal_chf`, `vat_rate`, `vat_base_chf`, `vat_chf`, `total_chf`, `period_start`, `period_end`, `zev`, `participant`, `sent_at`, `approved_at`, `due_date`, `pdf_status` and `embedded_vat_chf`. Only `generate`/`generate-all` create invoices. Workflow actions handle mutations.
 
 ### 9.2 InvoiceItemSerializer
+
+Expose invoice-level `has_estimated_readings` (read-only Boolean, default false)
+and item-level `is_supply_demand`, never the underlying inputs. The estimate
+warning appears on the invoice and in the standard PDF even without a local line.
+For marked lines the PDF defines C, P, F and G. The manager check explains
+the weighted average, labels `weight` as demand weight and shows both formulas
+inline with the actual rows, omitting the tariff example. It labels each value on narrow
+screens and offers the full decimal for rounded values.
+An `operating-day` correction shows the affected date and links managers to data quality. Only scoped managers
+can GET `/api/v1/invoices/invoices/{id}/local-price-detail/?date=YYYY-MM-DD`
+on marked invoices. Reconcile the entire invoice before returning the
+[private, uncached rows](2026-12-supply-demand-local.md#private-interval-check).
 
 Strips legacy period suffixes from `description` and omits the internal `charge_revision` and `is_local_sale` fields.
 

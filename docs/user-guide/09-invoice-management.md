@@ -155,6 +155,20 @@ and an old link to an invoice or to the former **My invoices** page takes a part
   listed, marked **Cancelled**. A notice the operator **withdrew** disappears from
   your list.
 
+## Checking supply and demand prices
+
+Multiply the local kWh by the weighted price on each line. Display rounding
+can cause small differences. Ask a manager to check a date or total privately.
+Managers can open the invoice, expand **Verify local prices by quarter hour**
+and choose a day. The check uses the saved calculation, even after a tariff
+change. An empty day has no local trades.
+
+Review buyers and producers together after corrections. Replace eligible
+unpaid invoices or regenerate drafts. A settled payout stays unchanged.
+Compare the issued and recalculated totals, including exports. For example,
+CHF −1.78 minus CHF −2.27 leaves CHF 0.49 with the ZEV until you reconcile
+it manually. Keep the review open. Delivered copies stay unchanged.
+
 ## Invoice Lifecycle
 
 Invoices progress through a controlled workflow:

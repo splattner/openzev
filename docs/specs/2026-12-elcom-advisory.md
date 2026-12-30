@@ -120,6 +120,10 @@ the checked OpenAPI response, exposed as `ElcomAdvisory` in TypeScript.
   `not_registered` leaves entered prices final, `inclusive` folds in applicable
   input VAT, `registered` adds output VAT. Always add the dated VAT rate to
   the ElCom net amounts for the final-price examples.
+- For a site with reference profiles and an active local supply and demand
+  tariff, report `requires_allocation` before trying to quote the day. Keep
+  the component names and reference profiles. No local rate or comparison
+  can be derived without the community's measured quarter hours.
 - Require a unique dated VAT record (`vat` otherwise, net reference only).
   A dated local review requires complete local energy, a positive daily
   minimum and only positive, unrestricted static flat bands, excluding

@@ -6,7 +6,8 @@ import { useTranslation } from 'react-i18next'
 import { FormModal } from '../../components/FormModal'
 import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
-import { exportZevArchive, fetchTransferSections, readBlobError } from '../../lib/api/zevTransfer'
+import { readBlobError } from '../../lib/api/blobError'
+import { exportZevArchive, fetchTransferSections } from '../../lib/api/zevTransfer'
 import { downloadBlob } from '../../lib/downloadBlob'
 import { useToast } from '../../lib/toast'
 import { TransferSectionPicker } from './TransferSectionPicker'
@@ -52,8 +53,16 @@ export function ZevExportModal({ isOpen, zevId, zevName, onClose }: ZevExportMod
     },
     onError: async (error) => {
       // The request asked for a Blob, so a 400's JSON body arrives as one too.
-      const response = (error as { response?: { data?: unknown } }).response
-      const detail = await readBlobError(response?.data)
+      const response = (error as { response?: { data?: unknown; status?: number } }).response
+      const { detail, code } = await readBlobError(response?.data)
+      if (response?.status === 403 && code === 'omit_invoice_evidence') {
+        pushToast(t('supply.export'), 'error')
+        return
+      }
+      if (code === 'archive_limit') {
+        pushToast(t('supply.archiveLimit'), 'error')
+        return
+      }
       pushToast(detail ?? formatApiError(error, t('zevTransfer.exportFailed')), 'error')
     },
   })

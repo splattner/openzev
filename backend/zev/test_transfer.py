@@ -57,7 +57,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 ZEV_URL = "/api/v1/zev/zevs"
 READING_CSV_HEADER = (
     b"meter_id,timestamp,energy_kwh,direction,resolution,import_source,source_creation,"
-    b"source_document_id,source_delivery_id,business_reason,condition,source_product,source_unit,source_meter_id\n"
+    b"source_document_id,source_delivery_id,business_reason,condition,source_product,source_unit,source_meter_id,estimate_ref\n"
 )
 
 
@@ -942,11 +942,13 @@ class RejectedArchiveTests(TestCase):
 
     def test_an_unknown_format_version_fails_loudly(self):
         """Better than importing something half-understood."""
-        raw = self._archive(replace={MANIFEST_NAME: {"format_version": 99, "sections": ["zev"]}})
-        with self.assertRaises(ArchiveError) as ctx:
-            self._import(raw)
-        self.assertIn("99", str(ctx.exception))
-        self.assertFalse(Zev.objects.filter(access_grants__user=self.importer).exists())
+        raw = self._archive()
+        for version in (21, 22, 99):
+            with self.subTest(version=version):
+                with self.assertRaises(ArchiveError) as ctx:
+                    self._import(as_format_version(raw, version))
+                self.assertIn(f"Unsupported archive format version {version}.", str(ctx.exception))
+                self.assertFalse(Zev.objects.filter(access_grants__user=self.importer).exists())
 
     def test_a_manifest_promising_a_missing_file_is_refused(self):
         raw = self._archive(["tariffs"], drop=("tariffs.json",))
@@ -1248,6 +1250,8 @@ class RejectedArchiveTests(TestCase):
         invoice = {
             "participant_id": participants[0]["id"],
             "invoice_number": "REJ-00001",
+            "has_estimated_readings": False,
+            "local_price_evidence": None,
             "reference_type": "NON",
             "payment_reference": "",
             "payment_iban": "",
@@ -1458,8 +1462,9 @@ class DynamicTariffTransferTests(TestCase):
             grid_price_cap_percent=Decimal("80"),
         )
         raw = export_and_clear(zev)
-        for version, archive in ((18, as_format_version(raw, 18)), (19, as_format_version(raw, 19)), (20, raw)):
+        for version in (18, 19, 20, FORMAT_VERSION):
             with self.subTest(version=version):
+                archive = raw if version == FORMAT_VERSION else as_format_version(raw, version)
                 result = import_archive(io.BytesIO(archive), owner=self.importer)
                 restored = Tariff.objects.get(zev_id=result["zev_id"])
                 self.assertEqual(restored.producer_share_percent, Decimal("12.34"))

@@ -157,6 +157,22 @@ frühere Seite **Meine Rechnungen** führt hierher.
   aufgelistet. Eine stornierte versandte Rechnung bleibt als **Storniert** aufgelistet. Eine von der
   Verwaltung **zurückgezogene** Mitteilung verschwindet aus der Liste.
 
+## Preise nach Angebot und Nachfrage prüfen
+
+Multiplizieren Sie die lokalen kWh je Position mit dem gewichteten Preis.
+Durch Rundung können kleine Abweichungen entstehen. Bitten Sie die
+Verwaltung, einen Tag oder Betrag vertraulich zu prüfen. Die Verwaltung
+öffnet auf der Rechnung die Viertelstundenprüfung und wählt den Tag.
+Die Prüfung verwendet auch nach Tarifänderungen die gespeicherte Berechnung.
+Leere Tage enthalten keinen lokalen Handel.
+
+Prüfen Sie bei Korrekturen Bezug und Verkauf zusammen. Ersetzen Sie
+berechtigte unbezahlte Rechnungen oder erstellen Sie Entwürfe neu.
+Erfolgte Auszahlungen bleiben bestehen. Ziehen Sie den neu berechneten
+Betrag inklusive Einspeisung vom ursprünglichen Betrag ab. Bei CHF −1.78
+minus CHF −2.27 verbleiben CHF 0.49 beim ZEV. Lassen Sie die Prüfung
+bis zum manuellen Ausgleich offen. Zugestellte Kopien bleiben unverändert.
+
 ## Rechnungs-Lebenszyklus
 
 Rechnungen durchlaufen einen kontrollierten Ablauf:

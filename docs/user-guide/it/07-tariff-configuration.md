@@ -706,6 +706,31 @@ mancano prezzi. Sono necessari entrambi i prezzi anche senza immissioni. Se occo
 trimestrali dell’UFE, può essere necessario attendere la fine del trimestre per emettere una fattura
 mensile.
 
+### Domanda e offerta
+
+Chiuda la tariffa locale esistente e crei una serie con un altro nome.
+Scelga **Domanda e offerta**. Configuri una tariffa base di immissione
+e il prezzo di rete. Confronti consumo e produzione del RCP per quarto
+d’ora. Anche a parità di totali annui, a mezzogiorno può esserci un forte surplus.
+Non esiste una soglia fissa in kWh.
+
+Con 8 ct./kWh per l’immissione e 27,6 ct./kWh per la rete, il prezzo prima
+dei limiti è di **12,9 ct./kWh** se il RCP consuma 1 kWh e ne produce 3.
+Raddoppiando entrambe le quantità il prezzo resta invariato. Invertendole
+si ottengono **22,7 ct./kWh**.
+
+Può includere i supplementi di immissione, applicare un minimo di zero
+e poi un tetto in percentuale del prezzo di rete. Con un prezzo di rete
+negativo il tetto prevale sul minimo. Senza tetto l’energia locale può
+costare più di quella di rete. Verifichi a parte contratto e limiti di costo.
+
+[Controlli le letture](05-metering-import.md) di entrambe le parti.
+Non è disponibile un prezzo anticipato né un feed del prezzo locale.
+Per la pianificazione inserisca una stima. La fattura mostra una media
+ponderata per kWh. Un solo scambio può rivelare il rapporto della comunità.
+Solo chi gestisce la comunità può verificare i singoli quarti d’ora o
+simulare variazioni della produzione per questi periodi.
+
 ### Tariffa per l’energia di rete
 
 Questa tariffa si applica all’energia prelevata dalla rete esterna per coprire il fabbisogno che

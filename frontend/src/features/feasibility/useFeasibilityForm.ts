@@ -308,8 +308,9 @@ export function applyPrefillToFormValues(
     retail_price_chf_per_kwh: prefill.retail_price_chf_per_kwh ?? current.retail_price_chf_per_kwh,
     feed_in_price_chf_per_kwh: prefill.feed_in_price_chf_per_kwh ?? current.feed_in_price_chf_per_kwh,
     internal_energy_price_mode:
-      prefill.internal_energy_price_chf_per_kwh === null ? current.internal_energy_price_mode : 'absolute',
+      !prefill.internal_price_requires_input && prefill.internal_energy_price_chf_per_kwh === null ? current.internal_energy_price_mode : 'absolute',
     internal_energy_price_chf_per_kwh:
-      prefill.internal_energy_price_chf_per_kwh ?? current.internal_energy_price_chf_per_kwh,
+      prefill.internal_price_requires_input ? '' : prefill.internal_energy_price_chf_per_kwh ?? current.internal_energy_price_chf_per_kwh,
+    internal_energy_price_pct_of_retail: prefill.internal_price_requires_input ? '' : current.internal_energy_price_pct_of_retail,
   }
 }

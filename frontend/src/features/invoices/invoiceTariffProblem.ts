@@ -4,11 +4,15 @@ import { formatDateTime } from '../../lib/appSettings'
 import type { AppSettings } from '../../types/api'
 
 const actions = {
+    quality: { to: '/metering/quality', label: 'nav.meteringDataQuality' },
     tariffs: { to: '/tariffs', label: 'pages.invoices.emptyState.tariffsAction' },
     imports: { to: '/metering/imports', label: 'pages.invoices.messages.importReadings' },
 } as const
 
 const problems = {
+    supply_demand_incomplete: { key: 'fixedShareProblem', issue: 'supply_demand_incomplete', timestamp: 'missing_at', action: 'quality' },
+    supply_demand_resolution: { key: 'fixedShareProblem', issue: 'supply_demand_resolution', timestamp: 'missing_at', action: 'imports' },
+    supply_demand_alignment: { key: 'fixedShareProblem', issue: 'supply_demand_alignment', timestamp: 'missing_at', action: 'imports' },
     fixed_share_grid_missing: { key: 'fixedShareProblem', issue: 'fixed_share_grid_missing', timestamp: 'missing_at', action: 'tariffs' },
     fixed_share_add_on_missing: { key: 'fixedShareProblem', issue: 'fixed_share_add_on_missing', timestamp: 'missing_at', action: 'tariffs' },
     fixed_share_feed_in_missing: { key: 'fixedShareProblem', issue: 'fixed_share_feed_in_missing', timestamp: 'missing_at', action: 'tariffs' },

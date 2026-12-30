@@ -57,3 +57,39 @@
     max-width: 100%;
   }
 }
+
+@media (max-width: 46rem) {
+  .local-trades,
+  .local-trades tbody,
+  .local-trades tr,
+  .local-trades th {
+    display: block;
+    min-width: 0;
+  }
+
+  .local-trades tbody tr {
+    height: auto;
+  }
+
+  .local-trades thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .local-trades td {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-block: 0.375rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .local-trades td::before {
+    content: attr(data-label);
+    color: var(--text-body);
+  }
+}

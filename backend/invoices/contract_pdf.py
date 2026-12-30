@@ -16,11 +16,11 @@ from .dates import format_date_value
 from .document_parties import issuer_context
 from .pdf import _render_template
 from .pdf_render import render_pdf
-from .tariff_pricing import fixed_share_row, percentage_band_rows
+from .tariff_pricing import fixed_share_row, percentage_band_rows, supply_text
 
 from tariffs.display_pricing import build_tariff_display_summaries, display_grid_base_summary
 from tariffs.pricing import is_active
-from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, PeriodType
+from tariffs.models import DERIVED_LOCAL_MODES, ENERGY_BILLING_MODES, BillingMode, EnergyType, PeriodType
 from zev.access import lock_zevs
 from zev.models import MeteringPointType, Participant
 
@@ -31,11 +31,11 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
     """Return a list of display rows for all active local energy tariffs of the ZEV.
 
     Each row: {"name", "rate_rp", "rate_description", "pct", "unit",
-    "valid_from", "valid_to", "validity", "notes", "rate_note"}, plus "fixed_share" and "cap"
-    for a fixed producer share. For percentage-of-energy tariffs the effective price is
+    "valid_from", "valid_to", "validity", "notes", "rate_note"}, plus "fixed_share", "supply_demand",
+    "rule" and "cap" for derived prices. For percentage-of-energy tariffs the effective price is
     computed from the active GRID energy tariffs and the calculation formula is included;
     unit is empty when no grid base price exists (a bare percentage for no static base, or a
-    dash for unavailable dynamic prices). rate_note describes the dynamic summary's coverage. validity is the
+    dash for unavailable dynamic prices). rate_note gives the supply and demand legend or dynamic coverage. validity is the
     formatted validity span (open-ended tariffs render via tr["tariff_valid_open"]);
     notes forwards Tariff.notes so a configured reference product can be
     printed in clause 5. Tariffs are filtered against ``as_of`` so a re-download
@@ -75,12 +75,15 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
             "notes": tariff.notes,
         }
 
-        if tariff.billing_mode == BillingMode.FIXED_SHARE:
-            label, note, amount = fixed_share_row(tariff, summaries.fixed_shares[tariff.pk], date_pattern)
+        if tariff.billing_mode in DERIVED_LOCAL_MODES:
+            label, note, amount = fixed_share_row(tariff, summaries.fixed_shares.get(tariff.pk), date_pattern)
+            supply = tariff.billing_mode == BillingMode.SUPPLY_DEMAND
+            words = supply_text(tariff.zev.invoice_language) if supply else None
             rows.append({
-                **base_row, "rate_rp": amount or tr["tariff_none"], "rate_description": label,
-                "pct": None, "unit": rp_unit if amount else "", "rate_note": note, "fixed_share": True,
-                "cap": tariff.grid_price_cap_percent,
+                **base_row, "rate_rp": amount or tr["tariff_none"], "rate_description": words.name if words else label,
+                "pct": None, "unit": rp_unit if amount else "", "rate_note": words.legend if words else note,
+                "fixed_share": True, "rule": label,
+                "cap": tariff.grid_price_cap_percent, "supply_demand": supply,
             })
             continue
         if tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
@@ -233,13 +236,18 @@ def _build_contract_context(participant, document_id: str | None = None,
     can_exceed_grid = False
     if first_tariff_row:
         if first_tariff_row.get("fixed_share"):
-            tariff_rule = f'{first_tariff_row["rate_description"]}. {tr["fixed_share_vat"][zev.vat_mode]}'
-            if (cap := first_tariff_row["cap"]) is None:
-                can_exceed_grid = True
-                tr["info_tariff_text"] = tr["fixed_share_info"]
+            cap = first_tariff_row["cap"]
+            can_exceed_grid = cap is None
+            tariff_rule = f'{first_tariff_row["rule"]}. {tr["fixed_share_vat"][zev.vat_mode]}'
+            if first_tariff_row["supply_demand"]:
+                tr["metering_text"] = tr["supply_metering_text"]
+                tr["info_tariff_text"] = f'{tariff_rule} {supply_text(lang).explanation} {tr["check_limits"]}'
+                tariff_pct_line = first_tariff_row["rate_description"]
             else:
-                tr["info_tariff_text"] = tr["fixed_share_info_capped"].format(cap=f"{cap:.2f}")
-            tariff_pct_line = first_tariff_row["rate_note"]
+                tr["info_tariff_text"] = (
+                    tr["fixed_share_info"] if cap is None else tr["fixed_share_info_capped"].format(cap=f"{cap:.2f}")
+                )
+                tariff_pct_line = first_tariff_row["rate_note"]
         elif first_tariff_row["pct"]:
             pct = first_tariff_row["pct"]
             tariff_rule = tr["clause_tariff_rule_pct"].format(pct=pct)

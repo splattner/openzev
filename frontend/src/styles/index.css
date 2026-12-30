@@ -116,6 +116,7 @@
 @import '../components/WrappingSelect.css' layer(pages);
 @import '../features/dashboard/SavingsPanel.css' layer(pages);
 @import '../components/MeterAssignmentDetails.css' layer(pages);
+@import '../components/SupplyDemandExplanation.css' layer(pages);
 
 @import './layout/responsive.css' layer(responsive);
 
