@@ -138,6 +138,18 @@ def check_encryption_keys():
         reject(value_args({**PRODUCTION, setting: "override"}), setting)
 
 
+def check_installation_reporting_veto():
+    """The backend and the worker send, so both get the veto."""
+    name = "OPENZEV_TELEMETRY_DISABLED"
+    for disabled in (False, True):
+        documents = render(*value_args({**PRODUCTION, "installationReporting.disabled": disabled}))
+        for component in ("backend", "worker"):
+            assert environment(documents, component).get(name) == ("true" if disabled else None)
+    for component in ("backend", "worker", "beat"):
+        setting = f"{component}.extraEnv.{name}"
+        reject(value_args({**PRODUCTION, setting: "false"}), setting)
+
+
 def check_metrics():
     disabled = render(*value_args(PRODUCTION))
     assert all(not doc["metadata"]["name"].endswith("-metrics") for doc in disabled)
@@ -344,6 +356,7 @@ def main():
     check_metrics()
     check_workload_metrics()
     check_encryption_keys()
+    check_installation_reporting_veto()
     for key in INLINE_PRODUCTION:
         other_values = {name: value for name, value in INLINE_PRODUCTION.items() if name != key}
         reject(value_args(other_values), key)

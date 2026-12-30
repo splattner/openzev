@@ -88,6 +88,10 @@ Takes a dict: name, secret (the existingSecret values) and value. */}}
 {{- if or .Values.integrationEncryptionKeys.existingSecret.name .Values.integrationEncryptionKeys.value }}
 {{ include "openzev.secretEnv" (dict "name" "INTEGRATION_ENCRYPTION_KEYS" "secret" .Values.integrationEncryptionKeys.existingSecret "value" .Values.integrationEncryptionKeys.value) }}
 {{- end }}
+{{- if .Values.installationReporting.disabled }}
+- name: OPENZEV_TELEMETRY_DISABLED
+  value: "true"
+{{- end }}
 - name: EMAIL_BACKEND
   value: {{ .Values.email.backend | quote }}
 - name: EMAIL_HOST

@@ -6,6 +6,14 @@
     "debug": {
       "type": "boolean"
     },
+    "installationReporting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disabled"],
+      "properties": {
+        "disabled": { "type": "boolean" }
+      }
+    },
     "metrics": {
       "type": "object",
       "required": ["enabled", "port", "portName", "path", "serviceMonitor", "networkPolicy"],

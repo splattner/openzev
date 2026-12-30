@@ -12,7 +12,7 @@ consent, a persistent pseudonym, delivery and a collector. Each adds privacy,
 recovery and abuse risks, and an installation database can be restored or
 copied without the software noticing. The
 [pilot spec](../specs/2026-12-installation-reporting-pilot.md) holds the
-detail. Nothing is implemented yet.
+detail and what is implemented.
 
 ## Decision
 

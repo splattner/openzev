@@ -186,6 +186,9 @@ EXCLUDED_MODELS: dict[str, str] = {
     "accounts.OAuthExchangeCode": "one-time login code, valid for minutes",
     "metering.CsvConfirmation": "local retry receipt for a 30-minute preview",
     # Operational records about artifacts that do not travel.
+    # Consent, identity and credential stay where the admin gave them: a restored
+    # copy must opt in again, and an old archive cannot undo a withdrawal.
+    "installation_reporting.ReportingState": "consent and identity must not travel or be rewound by a restore",
     "exports.ExportJob": "transient; its artifact is deleted after EXPORT_RETENTION_HOURS",
     "invoices.InvoiceGenerationRun": "marks a batch running on this instance; its worker does not travel",
     "backups.BackupDestination": "instance-specific destinations, reconfigured after restore",

@@ -651,7 +651,8 @@ traffic to prevent old signatures becoming valid again.
 `EmailVerificationToken`, `MagicLinkToken`, `OAuthState`, `OAuthExchangeCode`;
 `tariffs.PriceFeedToken` (a restore must not reactivate a revoked [price feed](2026-12-price-feed.md) credential);
 `exports.ExportJob` (its artifact expires after a day) and the `backups` models
-themselves; `django_celery_beat` scheduler state; and framework tables
+themselves; `installation_reporting.ReportingState` ([reporting consent and identity](2026-12-installation-reporting-pilot.md#510-backups-transfers-and-clones) stay with the live database);
+`django_celery_beat` scheduler state; and framework tables
 (`admin.LogEntry`, `auth.Permission`, `auth.Group`, `contenttypes.ContentType`,
 `sessions.Session`).
 

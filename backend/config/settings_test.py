@@ -37,6 +37,9 @@ REST_FRAMEWORK = {
     },
 }
 
+# No test sends statistics unless it opts out of this and replaces the transport.
+INSTALLATION_REPORTING_HARD_OFF = True
+
 # As with DRF rates, password-limit tests restore the production schedule.
 LOGIN_FAILURE_DELAYS = ()
 

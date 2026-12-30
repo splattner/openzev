@@ -105,6 +105,7 @@ INSTALLED_APPS = [
     "analytics",
     "notifications",
     "inbox",
+    "installation_reporting",
 ]
 
 MIDDLEWARE = [
@@ -535,6 +536,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "metering.tasks.poll_live_sources",
         "schedule": float(LIVE_PULL_INTERVAL_S),
     },
+    # Sends only after an admin's opt-in; the database holds the actual due time.
+    "installation-reporting": {
+        "task": "installation_reporting.tasks.run_installation_reporting",
+        "schedule": 900.0,
+    },
     "refresh-production-forecasts": {
         "task": "metering.tasks.refresh_production_forecasts",
         "schedule": float(FORECAST_REFRESH_INTERVAL_S),
@@ -544,6 +550,23 @@ CELERY_BEAT_SCHEDULE = {
         "task": "metering.tasks.disable_orphaned_supplementary_sources",
         "schedule": 24 * 60 * 60.0,
     },
+}
+
+# ── Voluntary installation reporting (SPEC-2026-12-installation-reporting-pilot) ──
+# Nothing is sent without an admin's opt-in. The variable overrides consent, and
+# anything but an explicit "off" spelling disables, so a typo fails closed.
+def telemetry_disabled(value: str) -> bool:
+    return value.strip().lower() not in {"", "false", "0", "no", "off"}
+
+
+INSTALLATION_REPORTING_HARD_OFF = DEBUG or telemetry_disabled(os.environ.get("OPENZEV_TELEMETRY_DISABLED", ""))
+# Fixed per release, with no environment or UI override. Empty until the launch
+# conditions of the spec (§7) are met, which keeps opt-in unavailable.
+INSTALLATION_REPORTING = {
+    "ORIGIN": "",
+    "OPERATOR_NAME": "",
+    "HOSTING_REGION": "",
+    "PRIVACY_CONTACT": "",
 }
 
 # ── Async export jobs (ADR 0017) ────────────────────────────────────────────
