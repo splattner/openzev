@@ -1,6 +1,6 @@
 -r requirements.txt
 
-coverage==7.18.0
+coverage==7.18.1
 execnet==2.1.2
 factory_boy==3.3.3
 Faker==40.83.0
