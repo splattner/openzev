@@ -413,11 +413,12 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
         {
             accessorKey: 'data_completeness',
             header: t('meteringDataQuality.dataCompleteness'),
+            meta: { numeric: true },
             cell: (ctx) => {
                 const mp = ctx.row.original
                 return (
                     <div className="actions-row">
-                        <div style={{ width: '80px', height: '20px', background: 'var(--line-subtle)', borderRadius: '4px', overflow: 'hidden' }}>
+                        <div style={{ width: '80px', flexShrink: 0, height: '20px', background: 'var(--line-subtle)', borderRadius: '4px', overflow: 'hidden' }}>
                             <div
                                 style={{
                                     height: '100%',
@@ -426,7 +427,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                 }}
                             />
                         </div>
-                        <strong>{formatPercent(mp.data_completeness, { maxDecimals: 0 })}</strong>
+                        <strong className="metering-dq-percent">{formatPercent(mp.data_completeness, { maxDecimals: 0 })}</strong>
                     </div>
                 )
             },

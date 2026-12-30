@@ -1658,6 +1658,8 @@ a single range), it shows a button whose
 text lists nonzero missing and partial day counts separately
 (`meteringGapDays`). Its accessible name adds the meter (`showGapsFor`).
 **Complete days** displays integer `data_completeness`, including `0 %`.
+The bar stays 80 px wide. Percentages use right-aligned tabular digits
+in a space beside the bar wide enough for `100 %`.
 The filter hints use the same percentage format.
 `frontend/src/features/meteringPoints/MeteringGapsModal.tsx` opens a
 `FormModal` (size `xs`) titled **Data gaps**, with the dialog's focus trap,

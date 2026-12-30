@@ -11,7 +11,7 @@ from invoices.credit_pdf import build_credit_context
 from invoices.engine import generate_invoice
 from invoices.models import Credit, CreditKind, Invoice, InvoiceStatus
 from invoices.rounding import FIVE_RAPPEN, round_to_step, rounding_difference
-from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev
+from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev, pdf_text
 from invoices.test_pdf import _render_invoice_markup
 from invoices.workflow import (
     InvoiceWorkflowError,
@@ -136,10 +136,10 @@ class RoundingEngineTests(TestCase):
             zev=self.zev, participant=self.participant, kind=CreditKind.ADJUSTMENT, credit_number="CN-R3",
             reason="Test", amount_chf=D("12.33"), vat_mode=VatMode.NOT_REGISTERED,
         )
-        markup = _render_invoice_markup(generate_invoice(self.participant, *JAN))
-        self.assertEqual(markup.count("Rundung"), 2)
-        self.assertIn("CHF 0.01", markup)
-        self.assertIn("CHF -0.02", markup)
+        text = pdf_text(_render_invoice_markup(generate_invoice(self.participant, *JAN)))
+        self.assertEqual(text.count("Rundung"), 2)
+        self.assertIn("Rundung CHF 0.01", text)
+        self.assertIn("Rundung CHF -0.02", text)
 
 
 class RoundingPaymentTests(TestCase):
@@ -255,4 +255,4 @@ class RoundingCreditNoteTests(TestCase):
         credit = correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="Overcharge", amount_chf=D("12.33"))["credit"]
         html = _render_template(CREDIT_NOTE_TEMPLATE, build_credit_context(credit))
         self.assertIn("Rundung", html)
-        self.assertIn("CHF 12.35", html)
+        self.assertIn("CHF 12.35", pdf_text(html))

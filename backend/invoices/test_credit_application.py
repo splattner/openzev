@@ -23,7 +23,7 @@ from invoices.models import (
 )
 from invoices.pdf import _build_qr_svg
 from invoices.tasks import send_invoice_email_task
-from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev
+from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev, pdf_text
 from invoices.test_pdf import _render_invoice_markup
 from invoices.pdf_translations import INVOICE_TRANSLATIONS
 from invoices.workflow import (
@@ -647,11 +647,10 @@ class AmountDueDocumentTests(TestCase):
         invoice = _invoice(self.zev, self.participant, InvoiceStatus.APPROVED, applied="50.00")
         _apply(self.credit, invoice, "50.00")
         tr = INVOICE_TRANSLATIONS["de"]
-        markup = _render_invoice_markup(invoice)
-        self.assertIn(tr["credit_applied"].format(number=self.credit.credit_number), markup)
-        self.assertIn("CHF -50.00", markup)
-        self.assertIn(tr["amount_due"], markup)
-        self.assertIn("CHF 58.10", markup)
+        text = pdf_text(_render_invoice_markup(invoice))
+        label = tr["credit_applied"].format(number=self.credit.credit_number)
+        self.assertIn(f"{label} CHF -50.00", text)
+        self.assertIn(f"{tr['amount_due']} CHF 58.10", text)
 
     def test_the_pdf_has_no_credit_lines_without_credit(self):
         invoice = _invoice(self.zev, self.participant, InvoiceStatus.APPROVED)

@@ -149,7 +149,7 @@ for (const [path, endpoint, body] of [
   })
 }
 
-test('severity toggles support Tab, Enter and Space', async ({ page }) => {
+async function openQualityWithAllSeverities(page: Page) {
   await mockApi(page, { meterCount: 3 })
   await page.route('**/api/v1/metering/readings/data-quality-status/**', route => route.fulfill({ json: {
     date_from: '2026-10-01', date_to: '2026-10-04',
@@ -165,6 +165,27 @@ test('severity toggles support Tab, Enter and Space', async ({ page }) => {
     })),
   } }))
   await page.goto('/metering/quality?from=2026-10-01&to=2026-10-04')
+}
+
+test('complete-day percentages share a right edge on desktop and mobile', async ({ page }) => {
+  await openQualityWithAllSeverities(page)
+  const values = page.locator('main td.numeric strong')
+  await expect(values).toHaveCount(3)
+  expect(await values.allTextContents()).toEqual(expect.arrayContaining(['0\u00a0%', '75\u00a0%', '100\u00a0%']))
+  for (const width of [1440, 400]) {
+    await page.setViewportSize({ width, height: 900 })
+    const edges = await values.evaluateAll(items => items.map(item => {
+      const range = document.createRange()
+      range.selectNodeContents(item)
+      return range.getBoundingClientRect().right
+    }))
+    expect(Math.min(...edges)).toBeGreaterThan(0)
+    expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1)
+  }
+})
+
+test('severity toggles support Tab, Enter and Space', async ({ page }) => {
+  await openQualityWithAllSeverities(page)
   const meter = page.getByRole('cell', { name: 'MP-42', exact: true })
   await expect(meter).toBeVisible()
   const toggles = page.locator('main .stat-card--interactive')

@@ -191,7 +191,7 @@ of 4.5:1 for normal text and 3:1 for large text.
   `--brand-ink` (7.18:1). The screen design reserves gold text for dark
   surfaces at 16pt or larger, or 14pt or larger at weight 700.
 - In `invoice_pdf.html`, the savings bar uses gold fill and
-  `.savings-row.highlight .savings-value` uses gold text at 9pt/900
+  `.savings-row.highlight .numeric` uses gold text at 9pt/900
   on the `--brand-deep` amount card.
 
 ### 5.3 Screen quality bar (review checklist on every PR)
@@ -611,6 +611,11 @@ tax overview defaults include [`shared_pdf_base.html`](../../backend/templates/p
   rule and forest heading, `.doc-table` with a dark header, zebra rows and
   right-aligned figures, and `.summary-box` with a grand total and
   `.summary-note`.
+- **Invoice and credit note amounts.** The default totals tables and
+  invoice savings card use `.chf-breakdown`. A separate CHF column leaves
+  the 9 pt tabular figures right-aligned. Total rows keep the same size,
+  letter spacing and horizontal padding as the other amounts. Their bold
+  text, green background and top rule distinguish them in `.summary-box`.
 
 The invoice amount card, line-item category panels and the contract's
 masked section rule are specific to print.

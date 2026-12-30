@@ -1633,6 +1633,12 @@ The invoice PDF template receives:
 Custom templates must use `vat_rate_percent` for the VAT label or be reset to
 the default. Stored PDFs keep the old label until regenerated.
 
+The default invoice uses separate label, CHF and amount columns in the
+closing totals and the local savings card. The amounts use right-aligned
+9 pt tabular figures throughout, including rounding, applied credits and
+the amount due. Total rows use bold text, a top rule and a green background.
+The standalone amount card shown without savings keeps its large figure.
+
 The default recipient block renders optional `participant.address_line2` on
 its own line, without a blank line when empty. Recipient text wraps within its
 column; QR pagination follows §8.4. The field is available in the invoice field
@@ -2140,7 +2146,7 @@ visibility, restored access, and strict selection with a second membership.
 | `PeriodParticipantStatsTests` | §8.6: per-timestamp participant stats — mid-period transfer splits readings between both holders, gap readings appear on no participant, stats reconcile with engine invoice totals |
 | `SaveInvoicePdfConcurrencyTests` | §8.1: concurrent workflow changes survive the PDF save (only `pdf_file`/`pdf_status`/`updated_at` written back); concurrent delete raises instead of resurrecting the row; database-update failure cleans up the output, and cleanup errors preserve the original failure |
 | `AnnualStatementMonthlyDataTests` | Annual-statement monthly data: per-timestamp attribution across assignment changes, gap readings excluded |
-| `PdfLabelLayoutTests` | Savings rows, running margins, annual statement pagination, zero and missing shares, and translated tax headings |
+| `PdfLabelLayoutTests` | Aligned invoice and credit note totals, savings rows, running margins, annual statement pagination, zero and missing shares, and translated tax headings |
 | `InvoicePdfRenderingTests` | Full WeasyPrint rendering: short invoice → 2 pages, long invoice → 3 pages, savings + many items → 3 pages, all four languages render without error; recipient address-line rendering, escaping and frozen-copy preservation; long-recipient wrapping and QR fallback; inline QR and separate payment slip geometry (106 mm height, bottom-aligned with page bottom) via PDF content-stream inspection; no QR clip rect on the insights page. Regression coverage for the render-time guard: wrapping multi-line descriptions that overflow the inline height estimate still produce exactly one slip (`_count_qr_slips`), and a long dedicated-payment invoice keeps a single bottom-aligned slip on its payment page; a realistic EVU-style invoice with ~5 Abgaben across all four cost categories (energy, grid fees, levies, metering) paginates to ≥3 pages with exactly one slip |
 | `TranslationParityTests` | §8.3: all four locales have identical, non-empty translation keys and identical `status_values` keys |
 | `PaletteConsistencyTests` | Chart color constants in `pdf_charts.py` match the CSS variables in the default template |

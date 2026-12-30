@@ -42,7 +42,12 @@ from .pdf_charts import (
 )
 from .pdf_stats import _build_energy_summary, _build_savings_data
 from .pdf_translations import INVOICE_TRANSLATIONS
-from .template_context import build_sample_annual_statement_context, build_sample_invoice_context
+from .template_context import (
+    build_sample_annual_statement_context,
+    build_sample_credit_note_context,
+    build_sample_invoice_context,
+)
+from .test_helpers import pdf_text
 from zev.parties import ensure_initial_roles
 
 
@@ -910,10 +915,9 @@ class InvoicePdfVatLabelTests(TestCase):
         markup = _render_invoice_markup(invoice)
 
         self.assertEqual(context["producer_credit_chf"], Decimal("-40.00"))
-        self.assertIn(tr["supplies_subtotal"], markup)
-        self.assertIn("CHF 100.00", markup)
-        self.assertIn(tr["producer_credit"], markup)
-        self.assertIn("CHF -40.00", markup)
+        text = pdf_text(markup)
+        self.assertIn(f"{tr['supplies_subtotal']} CHF 100.00", text)
+        self.assertIn(f"{tr['producer_credit']} CHF -40.00", text)
         self.assertNotIn(f"<td>{tr['subtotal']}</td>", markup)
 
     def test_totals_list_pass_through_charges_apart_from_the_producer_credit(self):
@@ -930,10 +934,9 @@ class InvoicePdfVatLabelTests(TestCase):
 
         self.assertIsNone(context["producer_credit_chf"])
         self.assertEqual(context["pass_through_chf"], Decimal("100.00"))
-        self.assertIn(tr["supplies_subtotal"], markup)
-        self.assertIn("CHF 50.00", markup)
-        self.assertIn(tr["pass_through"], markup)
-        self.assertIn("CHF 100.00", markup)
+        text = pdf_text(markup)
+        self.assertIn(f"{tr['supplies_subtotal']} CHF 50.00", text)
+        self.assertIn(f"{tr['pass_through']} CHF 100.00", text)
         self.assertNotIn(tr["producer_credit"], markup)
 
     def test_producer_credit_is_listed_without_a_vat_row_at_zero_rate(self):
@@ -1473,6 +1476,31 @@ class PdfLabelLayoutTests(SimpleTestCase):
             if hasattr(box, "text"):
                 self.assertLessEqual(box.position_x + box.width, right + 0.1, box.text)
 
+    def _assert_chf_columns(self, block):
+        currencies = [box for box in _boxes_with_class(block, "currency") if hasattr(box, "text")]
+        amounts = [box for box in _boxes_with_class(block, "numeric") if hasattr(box, "text")]
+        self.assertGreaterEqual(len(currencies), 2)
+        self.assertEqual(len(currencies), len(amounts))
+        right = amounts[0].position_x + amounts[0].width
+        for currency, amount in zip(currencies, amounts, strict=True):
+            self.assertEqual(currency.text, "CHF")
+            self.assertAlmostEqual(currency.position_x, currencies[0].position_x, delta=0.1)
+            self.assertLess(currency.position_x + currency.width, amount.position_x)
+            self.assertAlmostEqual(amount.position_x + amount.width, right, delta=0.1)
+            self.assertEqual(amount.style["font_size"], amounts[0].style["font_size"])
+            self.assertIn("tabular-nums", amount.style["font_variant_numeric"])
+
+    def test_invoice_and_credit_totals_align_with_their_breakdown(self):
+        for template, context, block in (
+            (TEMPLATE_NAME, build_sample_invoice_context(), "totals"),
+            ("invoices/credit_note_pdf.html", build_sample_credit_note_context(), "credit-totals"),
+        ):
+            with self.subTest(template=template):
+                page = self._pages(template, context)[0]
+                totals = _boxes_with_class(page._page_box, block)[0]
+                self._assert_text_fits(totals)
+                self._assert_chf_columns(totals)
+
     def test_savings_labels_leave_room_for_the_whole_chf_value(self):
         for lang, tr in INVOICE_TRANSLATIONS.items():
             with self.subTest(lang=lang):
@@ -1484,15 +1512,15 @@ class PdfLabelLayoutTests(SimpleTestCase):
                 page = self._pages("invoices/invoice_pdf.html", context)[0]
                 card = _boxes_with_class(page._page_box, "amount-card")[0]
                 self._assert_text_fits(card)
+                self._assert_chf_columns(card)
                 rows = _boxes_with_class(card, "savings-row")
                 self.assertEqual(len(rows), 3)
                 for row, key in zip(rows, ("local_chf", "hypothetical_chf", "saved_chf"), strict=True):
                     lines = [box for box in _boxes_with_class(row, "savings-label") if hasattr(box, "text")]
-                    values = [box for box in _boxes_with_class(row, "savings-value") if hasattr(box, "text")]
-                    self.assertEqual([box.text for box in values], [f"CHF {savings[key]}"])
+                    self.assertIn(f"CHF {savings[key]}", self._text(row))
                     self.assertEqual(len(lines), 1, key)
-                    value = values[0]
-                    self.assertLessEqual(lines[0].position_x + lines[0].width, value.position_x)
+                    currency = next(box for box in _boxes_with_class(row, "currency") if hasattr(box, "text"))
+                    self.assertLessEqual(lines[0].position_x + lines[0].width, currency.position_x)
 
     def test_long_invoice_keeps_identifiers_in_running_margins_and_amounts_in_card(self):
         context = build_sample_invoice_context()
@@ -1505,7 +1533,7 @@ class PdfLabelLayoutTests(SimpleTestCase):
         card = _boxes_with_class(first, "amount-card")[0]
         self._assert_text_fits(card)
         self.assertIn("99999999.99 kWh", self._text(card))
-        self.assertIn("CHF 1234567.89", [b.text for b in card.descendants() if hasattr(b, "text")])
+        self.assertIn("CHF 1234567.89", self._text(card))
         issuer = _boxes_with_class(first, "company-name")[0]
         self.assertEqual(self._text(issuer), context["zev"].name)
         footer = _boxes_with_class(first, "page-meta--footer")[0]

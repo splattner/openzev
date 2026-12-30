@@ -493,7 +493,8 @@ How to use:
         break-inside: avoid;
     }
 
-    .summary-box table {
+    .summary-box table,
+    .chf-breakdown {
         border-collapse: collapse;
         width: 100%;
     }
@@ -505,10 +506,14 @@ How to use:
         color: var(--ink);
     }
 
-    .summary-box .numeric {
+    .summary-box .numeric,
+    .chf-breakdown .numeric {
         text-align: right;
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
+    }
+
+    .summary-box .numeric {
         font-weight: 600;
     }
 
@@ -526,6 +531,29 @@ How to use:
         font-weight: 700;
         padding: 2mm 1.2mm;
         letter-spacing: -0.01em;
+    }
+
+    /* Keep the currency and decimal columns fixed through the highlighted
+       total. Its weight, rule and background carry the emphasis. */
+    .chf-breakdown td,
+    .summary-box .chf-breakdown td {
+        letter-spacing: normal;
+        font-size: 9pt;
+    }
+
+    .summary-box .chf-breakdown td {
+        padding-left: 1mm;
+        padding-right: 1mm;
+    }
+
+    .chf-breakdown .currency,
+    .chf-breakdown .numeric {
+        width: 1%;
+    }
+
+    .summary-box .chf-breakdown .currency {
+        color: var(--ink-soft);
+        font-weight: 500;
     }
 
     .summary-note {
