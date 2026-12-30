@@ -287,6 +287,12 @@ dati anche con la mappa disattivata. Se desidera evitare questa richiesta, inser
 manualmente. Escluda dati personali o riservati dalle [richieste al servizio pubblico
 Nominatim](https://operations.osmfoundation.org/policies/nominatim/).
 
+Le **Statistiche dell’installazione** contano separatamente ogni rapporto
+di fatturazione, anche quando più rapporti fanno capo alla stessa parte.
+Per aggiornare i conteggi, chiuda e riapra l’anteprima. Chi ha accesso alla
+shell del backend può ottenere lo stesso JSON con
+`python manage.py preview_installation_statistics`.
+
 ### IVA
 
 Configuri le aliquote in **Piattaforma → Impostazioni → IVA**. Per la procedura e le regole sui

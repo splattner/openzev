@@ -92,6 +92,7 @@ jobs:
                   build-args: |
                       ${{ matrix.build_args }}
                       OCI_VERSION=${{ env.TAG_NAME }}
+                      OPENZEV_RELEASE=true
                       OCI_REVISION=${{ env.RELEASE_SHA }}
                       OCI_CREATED=${{ steps.ts.outputs.created }}
                   push: true

@@ -34,6 +34,7 @@ import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../compon
 import { FormModal } from '../components/FormModal'
 import { BackupSettingsSection } from '../features/backups/BackupSettingsSection'
 import { AnalyticsPrivacySection } from '../features/settings/AnalyticsPrivacySection'
+import { InstallationStatisticsSection } from '../features/settings/InstallationStatisticsSection'
 import { MfaPolicySection } from '../features/settings/MfaPolicySection'
 import { PrivacySettingsSection } from '../features/settings/PrivacySettingsSection'
 import { VatSettingsSection } from '../features/settings/VatSettingsSection'
@@ -383,6 +384,7 @@ export function AdminSystemSettingsPage() {
 
                 <AppTabs.Panel value="privacy">
                     <PrivacySettingsSection confirm={confirm} />
+                    <InstallationStatisticsSection />
                 </AppTabs.Panel>
 
                 <AppTabs.Panel value="features">

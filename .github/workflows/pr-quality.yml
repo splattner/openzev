@@ -138,9 +138,21 @@ jobs:
 
             - name: Build backend, frontend, and fullstack images
               run: |
-                  docker build -f backend/Dockerfile -t openzev-smoke-backend .
+                  # Use the same tag-shaped input for both builds to exercise the
+                  # release marker and share the dependency layers.
+                  check_runtime_version() {
+                    docker run --rm --network none --entrypoint python "$1" -c \
+                      'import sys; from config.release import release_version; assert release_version() == sys.argv[1]' "$2"
+                  }
+                  build_python_image() {
+                    docker build -f "$1" --build-arg OCI_VERSION=v1.2.3 -t "$2" .
+                    check_runtime_version "$2" dev
+                    docker build -f "$1" --build-arg OCI_VERSION=v1.2.3 --build-arg OPENZEV_RELEASE=true -t "$2-release" .
+                    check_runtime_version "$2-release" 1.2.3
+                  }
+                  build_python_image backend/Dockerfile openzev-smoke-backend
                   docker build -f frontend/Dockerfile -t openzev-smoke-frontend .
-                  docker build -f Dockerfile.fullstack -t openzev-smoke-fullstack .
+                  build_python_image Dockerfile.fullstack openzev-smoke-fullstack
 
             - name: Check startup, media migration, transport, and logs
               run: python scripts/check-production-images.py

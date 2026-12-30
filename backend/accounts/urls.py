@@ -40,7 +40,7 @@ from .views_security import (
     RevokeOwnSessionsView,
 )
 from .views_credentials import AdminCredentialsView, MyCredentialsView
-from .views_system import SystemHealthView
+from .views_system import InstallationStatisticsPreviewView, SystemHealthView
 
 urlpatterns = [
     path("token/", CustomTokenObtainPairView.as_view(), name="token_obtain_pair"),
@@ -97,6 +97,11 @@ urlpatterns = [
     path("me/social-accounts/<int:pk>/", social_account_delete, name="social-account-delete"),
     path("app-settings/", app_settings, name="app-settings"),
     path("privacy-notice/", privacy_notice, name="privacy-notice"),
+    path(
+        "installation-statistics/preview/",
+        InstallationStatisticsPreviewView.as_view(),
+        name="installation-statistics-preview",
+    ),
     path("system-health/", SystemHealthView.as_view(), name="system-health"),
     path("vat-rates/", VatRateListCreateView.as_view(), name="vat-rate-list-create"),
     path("vat-rates/<int:pk>/", VatRateDetailView.as_view(), name="vat-rate-detail"),

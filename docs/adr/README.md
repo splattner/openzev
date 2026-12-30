@@ -72,6 +72,7 @@ This directory captures key architectural decisions for openZEV.
 - [0074: Evaluate security alerts outside the application](0074-security-alerting.md)
 - [0075: Sign session JWTs with an independent key](0075-independent-jwt-signing.md)
 - [0081: Keep LEG deliveries as scoped blocks and approve months by input digest](0081-leg-quantity-pilot-storage-and-approval.md) (proposed)
+- [0082: Keep the installation statistics preview local](0082-local-installation-statistics-preview.md) (proposed)
 
 ## Conventions
 

@@ -160,9 +160,11 @@ when the capability changes; do not treat them as baselines.
 | Feasibility operating break-even | `2026-12-feasibility-operating-break-even.md` |
 | Participant retention and anonymisation | `2026-12-participant-retention.md` |
 | Operational logging and Prometheus metrics | [2026-09-observability-logging-and-metrics.md](2026-09-observability-logging-and-metrics.md) |
+| Local installation statistics preview | [2026-12-installation-statistics.md](2026-12-installation-statistics.md) |
 
 ## Drafts
 
+- [Voluntary installation reporting pilot](2026-12-installation-reporting-pilot.md) (Draft) — [#1034](https://github.com/splattner/openzev/issues/1034), proposed consent, collection, deletion and analysis.
 - [Supply and demand pricing for local energy](2026-12-supply-demand-local.md) (Draft) — [#1317, step 2](https://github.com/splattner/openzev/issues/1317#issuecomment-7337446227). [Proposed ADR 0061](../adr/0061-supply-demand-local-pricing.md).
 - [LEG billing model](2026-06-leg-billing-model.md) (Draft) — [changes since October](2026-06-leg-billing-model.md#what-changed-since-the-october-draft), open decisions and [sources](2026-12-leg-sources.md)
   - Phase 0 · [Supply, representation and tax](2026-12-leg-supply-decision.md) (Draft)
