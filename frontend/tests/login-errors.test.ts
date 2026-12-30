@@ -273,8 +273,8 @@ it.each([
 
 const links = [
     ['/oauth/callback', '/oauth/callback?code=example', '/auth/oauth/token-exchange/', OAuthCallbackPage],
-    ['/signin/:token', '/signin/example', '/public/magic-link/consume/', MagicSignInPage],
-    ['/join/:prefix', '/join/example?s=secret', '/public/onboarding/consume/', ParticipantOnboardingPage],
+    ['/signin/:token?', '/signin/example', '/public/magic-link/consume/', MagicSignInPage],
+    ['/join/:prefix', '/join/example#s=secret', '/public/onboarding/consume/', ParticipantOnboardingPage],
 ] as const
 
 const throttle = { code: 'throttled', detail: 'Throttled.', params: { wait_seconds: 45 } }

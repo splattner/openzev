@@ -119,7 +119,8 @@ sull’interfaccia di loopback (`127.0.0.1:8080`) per un proxy TLS sullo stesso 
 
 | Impostazione | Esempio | Note |
 |---|---|---|
-| `SECRET_KEY` | *(da generare, si veda sotto)* | Senza questa chiave il backend non si avvia |
+| `SECRET_KEY` | *(da generare, si veda sotto)* | Necessaria per le firme di Django |
+| `JWT_SIGNING_KEY` | *(da generare separatamente)* | Necessaria per i token di accesso e di rinnovo. [Istruzioni per l’aggiornamento](#rotazione-delle-chiavi-di-firma) |
 | `DJANGO_ADMIN_ENABLED` | `False` | Lasci disattivata l’amministrazione separata di Django. Quando entra in vigore l’obbligo per gli account con privilegi, `/admin/` restituisce 404. Usi le pagine della piattaforma. |
 | `API_DOCS_ENABLED` | `False` | Disattiva Swagger UI e ReDoc. Attivarli **può comportare rischi**. Entrambe le pagine eseguono l’ultima versione di script provenienti da una CDN pubblica. Questi script potrebbero agire a nome dell’utente autenticato che apre la pagina. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Nomi host separati da virgole, senza protocollo né porta |
@@ -1057,9 +1058,20 @@ all’account o alla comunità. Può anche selezionare **Esci**. Se la password 
 
 Per configurare la sua comunità selezioni **Crea account**, se la [registrazione
 autonoma](02-zev-setup.md#opzione-a-registrazione-autonoma) è abilitata. Se ha ricevuto un invito,
-apra il link nell’e-mail e imposti la password. Per l’[accesso con privilegi](11-roles-and-permissions.md#accesso-con-privilegi)
+apra il link nell’e-mail, completi l’eventuale autenticazione a due fattori e imposti la password.
+Per l’[accesso con privilegi](11-roles-and-permissions.md#accesso-con-privilegi)
 registri una passkey o un’app di autenticazione, salvi i codici di recupero e acceda di nuovo.
 Se il tempo scade prima di impostare la password, selezioni **Password dimenticata?**.
+
+Se il controllo di sicurezza non riesce durante l’accesso tramite link
+e vede la richiesta del codice,
+riprovi da lì. Altrimenti riapra il link originale dell’e-mail nello stesso
+browser. Se il problema persiste, chieda al gestore di verificare l’origine
+configurata per il frontend.
+
+Dopo l’accesso, **Riprova** ricarica solo l’account. Il link o il codice
+potrebbero essere già stati usati. Se **Verifica disconnessione** riapre
+l’account, si disconnetta di nuovo prima di lasciare il dispositivo.
 
 Quando accede o collega un account tramite OAuth, completi l’operazione nello stesso browser,
 un tentativo alla volta. Se avvia un secondo tentativo di accesso o di collegamento in un’altra

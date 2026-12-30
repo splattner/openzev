@@ -34,14 +34,23 @@ class Command(BaseCommand):
             user = User.objects.get(username=options["username"])
         except User.DoesNotExist:
             raise CommandError("Unknown username.") from None
-        if options["reset_mfa"]:
+        reset_mfa = self.independent and options.get("reset_mfa", False)
+        if reset_mfa:
             check_reset_target(user)
+        # Avoid prompting for an unusable replacement. Recheck under lock on save.
+        try:
+            validate_recovery_target(user, independent=self.independent)
+        except ValidationError as exc:
+            raise CommandError(" ".join(exc.messages)) from exc
         password = getpass(f"New password for {user.username}: ")
         if not password or password != getpass("New password (again): "):
             raise CommandError("Passwords must be nonempty and match.")
         with transaction.atomic():
-            user = recover_password(user, password)
-            if options["reset_mfa"]:
+            try:
+                user = recover_password(user, password, independent=self.independent)
+            except ValidationError as exc:
+                raise CommandError(" ".join(exc.messages)) from exc
+            if reset_mfa:
                 check_reset_target(user)
                 removed, revoked = privileged_mfa.reset_factors(user)
                 record_audit_event(

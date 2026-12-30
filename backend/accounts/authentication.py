@@ -12,7 +12,7 @@ from config.logging import Event
 from .api_keys import split_key, touch_last_used, verify_secret
 from .cookies import ACCESS_COOKIE, read_cookie
 from .jwt_utils import IMPERSONATOR_CLAIM, impersonator_of
-from .session_revocation import is_session_current
+from .session_revocation import is_session_current, lock_current_session
 from . import privileged_mfa
 
 
@@ -86,6 +86,7 @@ class CookieJWTAuthentication(JWTAuthentication):
             request.impersonator_id = impersonator_of(result[1])
             enforce_impersonation_limits(request, *result)
             privileged_mfa.enforce(request, *result)
+            enforce_initial_password(request, result[0])
             privileged_mfa.remember_write_proof(*result)
             enforce_mfa_enrolment(request, *result)
         return result

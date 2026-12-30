@@ -14,7 +14,8 @@ import { PrivilegedMfaSetup } from './PrivilegedMfaSetup'
  * During the grace period users can dismiss the prompt for the session. Keep /account open for
  * enrolment and exempt impersonating admins, who cannot enrol for someone else.
  */
-export function MfaEnrolmentGate({ children }: { children: ReactNode }) {
+export function MfaEnrolmentGate({ children, waitForStatus = false }: { children: ReactNode; waitForStatus?: boolean }) {
+    const { t } = useTranslation()
     const { isAuthenticated, isImpersonating, logout, user } = useAuth()
     const location = useLocation()
     const [dismissed, setDismissed] = useState(false)

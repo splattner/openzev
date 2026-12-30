@@ -10,8 +10,9 @@ import { waitForCondition } from './helpers/waitForCondition'
 
 const consume = vi.hoisted(() => vi.fn())
 const challenge = vi.hoisted(() => vi.fn())
+vi.mock('../src/lib/api/auth', () => ({ submitMfaChallenge: challenge }))
 vi.mock('../src/lib/api/public', async importOriginal => ({ ...await importOriginal(), consumeOnboardingLink: consume }))
-vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ refreshUser: vi.fn(), completeMfaChallenge: challenge }) }))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ completeLinkSignIn: vi.fn() }) }))
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'fr-CH' } }),
 }))

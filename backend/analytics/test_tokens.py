@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 
 from accounts.api_keys import touch_last_used
 from accounts.jwt_utils import make_jwt_for_user
-from accounts.models import FeatureFlag
+from accounts.models import FeatureFlag, User
 from analytics.authentication import AnalyticsTokenThrottle
 from analytics.models import AnalyticsToken
 from analytics.serializers import SeriesQuerySerializer

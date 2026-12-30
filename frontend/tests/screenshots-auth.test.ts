@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test'
 // the unit suite without invoking the screenshot runner or a demo server.
 vi.mock('@playwright/test', async () => ({ expect: (await import('vitest')).expect }))
 
-import { API_BASE, DEMO_ZEV_NAME, USER, getAdminToken, pinDemoZev } from '../screenshots/helpers'
+import { accessCookie, API_BASE, DEMO_ZEV_NAME, USER, getAdminToken, pinDemoZev } from '../screenshots/helpers'
 
 function mockPage(cookieValues: Array<string | undefined>, status = 200) {
   const cookies = vi.fn()
@@ -15,7 +15,9 @@ function mockPage(cookieValues: Array<string | undefined>, status = 200) {
     cookies.mockResolvedValueOnce(value ? [{ name: 'openzev_access', value }] : [])
   }
   const post = vi.fn().mockResolvedValue({ ok: () => status === 200, status: () => status, json: async () => ({}) })
-  const get = vi.fn().mockResolvedValue({ ok: () => true, json: async () => ({ email: USER, role: 'admin' }) })
+  const get = vi.fn()
+    .mockResolvedValueOnce({ ok: () => true, json: async () => ({ csrfToken: 'masked' }) })
+    .mockResolvedValue({ ok: () => true, json: async () => ({ email: USER, role: 'admin' }) })
   const page = {
     context: () => ({ cookies }),
     request: { post, get },
@@ -33,6 +35,12 @@ describe('screenshot authentication', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('prefers a production session over a stale debug cookie', () => {
+    expect(accessCookie([
+      { name: 'openzev_access', value: 'old' }, { name: '__Host-openzev_access', value: 'current' },
+    ])?.value).toBe('current')
+  })
+
   it('reuses the saved API cookie without spending another login', async () => {
     const { page, cookies, post } = mockPage(['saved-access'])
     await expect(getAdminToken(page)).resolves.toBe('saved-access')
@@ -43,9 +51,8 @@ describe('screenshot authentication', () => {
   it('logs in exactly once when the context has no API access cookie', async () => {
     const { page, get, post } = mockPage([undefined, 'new-access'])
     await expect(getAdminToken(page)).resolves.toBe('new-access')
-    expect(get).toHaveBeenCalledExactlyOnceWith(`${API_BASE}/auth/csrf/`, { maxRedirects: 0 })
+    expect(get).toHaveBeenCalledWith(`${API_BASE}/auth/csrf/`, { maxRedirects: 0 })
     expect(post).toHaveBeenCalledExactlyOnceWith(`${API_BASE}/auth/token/`, {
-      maxRedirects: 0,
       data: { email: expect.any(String), password: expect.any(String) },
       headers: { Origin: new URL(API_BASE).origin, 'X-CSRFToken': 'masked' },
       maxRedirects: 0,
@@ -62,9 +69,10 @@ describe('screenshot authentication', () => {
       await expect(getAdminToken(page)).resolves.toBe('verified')
       expect(post).toHaveBeenLastCalledWith(`${API_BASE}/auth/token/mfa/`, {
         maxRedirects: 0,
+        headers: { Origin: new URL(API_BASE).origin, 'X-CSRFToken': 'masked' },
         data: { mfa_token: 'pending', code: 'example' },
       })
-      expect(get).toHaveBeenCalledExactlyOnceWith(`${API_BASE}/auth/me/`, { maxRedirects: 0 })
+      expect(get).toHaveBeenCalledWith(`${API_BASE}/auth/me/`, { maxRedirects: 0 })
     } finally {
       vi.unstubAllEnvs()
     }

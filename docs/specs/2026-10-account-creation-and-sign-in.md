@@ -155,7 +155,7 @@ set the required password first. Enrol a first factor in the restricted session,
 then sign in again before creating a community. The OAuth callback rechecks
 the initiating session's proof for account linking. If that proof is insufficient,
 the account page receives `oauth_error=privileged_mfa_required`. Creators
-already linked to a participant use Account to resume at `/?setup=community`.
+already linked to a participant use Account to resume at `/?setup=zev`.
 
 `AppSettings.mfa_required` is a single instance-wide switch (needs `MFA_ENCRYPTION_KEYS`).
 After `mfa_grace_period_days` it blocks unsafe methods for interactive sessions through

@@ -34,11 +34,11 @@ These POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 
 | Path and view | Permission | Request | Coded errors |
 |---|---|---|---|
-| `token/` · `CustomTokenObtainPairView` | Empty permission classes | `password` and either `email` or `username` | 401 `invalid_credentials`, 429 `throttled` |
+| `token/` · `CustomTokenObtainPairView` | `SignInCsrf` | `password` and either `email` or `username` | 401 `invalid_credentials`, 403 `csrf_failed`, 429 `throttled`, 503 `login_unavailable` |
 | `token/refresh/` · `CookieTokenRefreshView` | `AllowAny` | refresh cookie | 401 `impersonation_session_expired` |
 | `users/{user_id}/impersonate/` · `ImpersonateParticipantView` | `IsAuthenticated`, `IsAdmin` | empty | 403 `initial_password_required` during rollout |
 | `users/stop-impersonation/` · `StopImpersonationView` | `IsAuthenticated` | parked refresh cookie | 400 `impersonation_session_expired` |
-| `token/mfa/` · `TokenMfaView` | `AllowAny` | `mfa_token`, `code` | 429 `throttled`, 503 `totp_unavailable` |
+| `token/mfa/` · `TokenMfaView` | `SignInCsrf` | `mfa_token`, `code` | 403 `csrf_failed`, 429 `throttled`, 503 `totp_unavailable` |
 | `me/mfa/totp/` · `TotpDeviceView` | `IsAuthenticated` | empty | 403 `privileged_mfa_required`, 503 `totp_not_configured` |
 | `me/mfa/totp/confirm/` · `TotpEnrolConfirmView` | `IsAuthenticated` | `code` | 503 `totp_setup_unavailable` |
 | `register/` · `register` | `AllowAny`, self-registration enabled | `email` | 429 `throttled`, 503 `registration_unavailable` |
@@ -54,6 +54,13 @@ an operator to configure TOTP. Deleting the last passkey without another way
 to sign in returns 409 `passkey_last_sign_in` and prompts for a password.
 A key denied by the privileged policy gets the normal invalid-key 401,
 including when the policy changes while waiting on a lock.
+
+The shared API CSRF check answers 403 `csrf_failed` for
+[sign-in](2026-03-community-and-access.md#51-jwt-authentication), cookie writes,
+refresh and logout when the token or origin check fails. It omits the
+submitted values and advises allowing cookies and trying again. OpenAPI
+uses `SignInDeniedSerializer` with required `detail` and optional `code`
+because an earlier authentication check can return an uncoded 403.
 
 `POST invoices/invoices/{id}/send-email/` and `…/retry-email/{email_log_id}/` answer
 409 `email_in_progress` (`invoices.email_attempts.EmailInProgress`) while an earlier

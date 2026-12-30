@@ -14,6 +14,7 @@ import { RecoveryCodesNotice } from './RecoveryCodesNotice'
 import { TotpBlock } from './TotpBlock'
 
 interface Props {
+    readOnly: boolean
     onRemoveTotp: (onConfirm: () => void, last: boolean) => void
     onRemovePasskey: (passkey: Passkey, onConfirm: () => void, last: boolean) => void
     onRegenerateCodes: (onConfirm: () => void) => void
@@ -78,17 +79,17 @@ export function TwoFactorSection({ readOnly, onRemoveTotp, onRemovePasskey, onRe
 
                 {freshCodes && <RecoveryCodesNotice codes={freshCodes} onDismiss={() => setFreshCodes(null)} />}
 
-            {keepLast && <p className="muted">{t('account.mfa.keepLast')}</p>}
-            <PasskeysBlock
-                passkeys={status.passkeys}
-                onRecoveryCodes={setFreshCodes}
-                onRemove={keepLast ? undefined : (key, remove) => onRemovePasskey(key, remove, factors === 1)}
-            />
-            <TotpBlock
-                device={status.totp}
-                onRecoveryCodes={setFreshCodes}
-                onRemove={keepLast ? undefined : remove => onRemoveTotp(remove, factors === 1)}
-            />
+                {keepLast && <p className="muted">{t('account.mfa.keepLast')}</p>}
+                <PasskeysBlock
+                    passkeys={status.passkeys}
+                    onRecoveryCodes={setFreshCodes}
+                    onRemove={keepLast ? undefined : (key, remove) => onRemovePasskey(key, remove, factors === 1)}
+                />
+                <TotpBlock
+                    device={status.totp}
+                    onRecoveryCodes={setFreshCodes}
+                    onRemove={keepLast ? undefined : remove => onRemoveTotp(remove, factors === 1)}
+                />
 
                 {protectedAccount && (
                     <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>

@@ -282,7 +282,7 @@ export const de = {
         email: 'E-Mail-Adresse',
         password: 'Passwort',
         submit: 'Anmelden',
-        invalid: 'Anmeldung fehlgeschlagen. Prüfen Sie Ihre E-Mail-Adresse und Ihr Passwort.',
+        invalid: 'Anmeldung fehlgeschlagen. Prüfen Sie Ihre E-Mail-Adresse und Ihr Passwort. Warten Sie nach mehreren Versuchen 30 Sekunden, bevor Sie es erneut versuchen.',
         adminSessionExpired: 'Der Identitätswechsel ist beendet. Melden Sie sich erneut an.',
         mfa: {
             title: 'Zwei-Faktor-Authentifizierung',

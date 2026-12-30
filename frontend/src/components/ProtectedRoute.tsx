@@ -33,7 +33,7 @@ export function ProtectedRoute({
 
     const isAccountPath = matchPath('/account', location.pathname) != null
 
-    if (user?.must_change_password && !isImpersonating) {
+    if (user?.must_change_password && user.privileged_mfa !== 'sign_in' && !isImpersonating) {
         if (!isAccountPath) return <Navigate to="/account" replace />
         return <InitialPasswordPage key={user.id} />
     }

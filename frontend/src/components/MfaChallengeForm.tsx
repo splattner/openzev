@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { submitMfaChallenge } from '../lib/api/auth'
 import { requestFailureMessage } from '../lib/api/errors'
 import type { LinkChallenge } from '../lib/api/public'
 import { useLinkExchange } from '../lib/linkVisit'
@@ -10,17 +11,20 @@ import { SignInProfile } from './SignInProfile'
 import { Notice } from './Notice'
 
 /** The second factor a sign-in link or an invitation asks for before it opens the account. */
-export function MfaChallengeForm({ challenge, prompt, className, children, destination }: {
+export function MfaChallengeForm({ challenge, prompt, className, children, destination, onVerified }: {
+    destination?: () => string
+    /** Email verification owns the profile read, including retry and recovery. */
+    onVerified?: (current: () => boolean) => Promise<void>
     challenge: LinkChallenge
     prompt: string
     className?: string
-    destination?: () => string
     /** The page's heading. */
     children: ReactNode
 }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
-    const { completeMfaChallenge } = useAuth()
+    const { completeLinkSignIn } = useAuth()
+    const exchange = useLinkExchange()
     const [code, setCode] = useState('')
     const [error, setError] = useState<string | null>(null)
     const [loading, setLoading] = useState(false)
@@ -34,10 +38,22 @@ export function MfaChallengeForm({ challenge, prompt, className, children, desti
         setLoading(true)
         setError(null)
         try {
-            await completeMfaChallenge(challenge.mfaToken, code)
-            navigate(destination?.() ?? '/', { replace: true })
-        } catch (err) {
-            setError(requestFailureMessage(err, t) ?? t('auth.verify.profileFailed'))
+            await exchange(async current => {
+                try {
+                    await submitMfaChallenge(challenge.mfaToken, code)
+                    setCode('')
+                } catch (err) {
+                    setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
+                    return
+                }
+                if (onVerified) await onVerified(current)
+                else {
+                    await completeLinkSignIn()
+                    if (current()) navigate(destination?.() ?? '/', { replace: true })
+                }
+            })
+        } catch {
+            setVerified(true)
         } finally {
             setLoading(false)
         }
@@ -47,7 +63,7 @@ export function MfaChallengeForm({ challenge, prompt, className, children, desti
         return (
             <div className={className}>
                 {children}
-                <SignInProfile failed link onLoaded={() => navigate('/', { replace: true })} />
+                <SignInProfile failed link onLoaded={() => navigate(destination?.() ?? '/', { replace: true })} />
             </div>
         )
     }

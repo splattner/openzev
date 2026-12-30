@@ -14,7 +14,8 @@ import {
 } from './api/auth'
 import type { User } from '../types/api'
 import { apiErrorPayload, sessionErrorCode } from './api/errors'
-import { api, sessionEnded } from './api/client'
+import { api, captureSignIn, sessionEnded } from './api/client'
+import { runSessionExchange } from './linkVisit'
 import { getPasskey } from './webauthn'
 
 /** Either the session is live (cookies set, `user` is the signed-in

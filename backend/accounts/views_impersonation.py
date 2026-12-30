@@ -27,10 +27,7 @@ from .cookies import (
     read_cookie,
     set_auth_cookies,
 )
-from .jwt_utils import (
-    IMPERSONATOR_CLAIM, IMPERSONATOR_SESSION_CLAIM, MFA_VERIFIED_CLAIM, SESSION_CLAIM,
-    add_custom_claims, impersonator_of,
-)
+from .jwt_utils import IMPERSONATOR_SESSION_CLAIM, SESSION_CLAIM, impersonator_of, make_jwt_for_user
 from .privileged_mfa import enforcing, verified
 from .models import User
 from .permissions import IsAdmin
@@ -138,12 +135,9 @@ class ImpersonateParticipantView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        refresh = RefreshToken.for_user(target_user)
-        add_custom_claims(refresh, target_user)
-        refresh[IMPERSONATOR_CLAIM] = request.user.id
-        refresh[IMPERSONATOR_SESSION_CLAIM] = issuer.session_version
-        if verified(request.auth):
-            refresh[MFA_VERIFIED_CLAIM] = True
+        tokens = make_jwt_for_user(
+            target_user, impersonator=(issuer.pk, issuer.session_version), mfa_verified=verified(request.auth),
+        )
 
         _record(
             request,

@@ -37,5 +37,5 @@ def test_demo_sets_a_private_stable_key_and_uses_the_nginx_origin(tmp_path):
     launch()
     assert env.read_text() == "DEBUG=True\n"
 
-    demo = yaml.safe_load((ROOT / "scripts/demo-origin.yml").read_text())
+    demo = yaml.safe_load((ROOT / "docker/compose.demo.yml").read_text())
     assert demo["services"]["backend"]["environment"]["WEBAUTHN_ORIGIN"] == "http://localhost:8080"

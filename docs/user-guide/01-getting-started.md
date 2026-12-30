@@ -124,7 +124,8 @@ Fill in every value. The examples below assume the instance is reached at
 
 | Setting | Example | Notes |
 |---|---|---|
-| `SECRET_KEY` | *(generated, see below)* | The backend refuses to start without it |
+| `SECRET_KEY` | *(generated, see below)* | Required for Django signatures |
+| `JWT_SIGNING_KEY` | *(generate separately)* | Required for access and refresh tokens. [Upgrade instructions](#signing-key-upgrades-and-rotation) |
 | `DJANGO_ADMIN_ENABLED` | `False` | Keep it disabled during preparation. The separate Django site returns 404 once privileged MFA takes effect. Use the platform pages in openZEV. |
 | `API_DOCS_ENABLED` | `False` | Keeps Swagger UI and ReDoc off. Turning them on is **potentially unsafe**: both pages run the latest scripts from a public CDN, which could act as any signed-in user who opens them. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Bare hostname(s), comma-separated, no scheme or port |
@@ -1049,11 +1050,21 @@ You can also sign out during setup.
 
 To set up your own community, select **Create account** if
 [self-registration](02-zev-setup.md#option-a-self-registration) is enabled.
-If you received an invitation, open the emailed link and set your password.
+If you received an invitation, open the emailed link, complete any two-factor
+prompt and set your password.
 For [privileged access](11-roles-and-permissions.md#privileged-access), add a
 passkey or authenticator app when prompted, save your recovery codes, then sign
 in again. If the setup period ends before you set a password,
 use **Forgot your password?** to request a new link.
+
+If the security check fails during sign-in from an email, retry at the code
+prompt if it’s open. Otherwise
+reopen the original email link in the same browser. If the problem persists,
+ask the operator to check the configured frontend origin.
+
+After successful sign-in, **Retry** reloads only your account. A link or code
+may already be spent. If **Check sign-out** reopens your account, sign out
+again before leaving the device.
 
 When signing in or linking an account with an OAuth provider, complete the flow
 in the same browser, one attempt at a time. Starting a second login or link

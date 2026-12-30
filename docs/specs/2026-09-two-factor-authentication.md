@@ -696,7 +696,7 @@ without restoring a revoked or unverified session after cutover.
 
 **Setup.** After cutover, a new privileged sign-in without proof or with a
 required password change carries `mfa_setup_until`, an absolute Unix timestamp
-15 minutes from sign-in. Activation marks a passwordless invitation as
+15 minutes from sign-in. Activation marks an invitation without independent login credentials as
 `must_change_password` under the account lock, including existing participants
 promoted through an invitation. Refresh and credential replacement preserve proof
 and that deadline without extending it. Existing sessions cannot acquire
@@ -712,8 +712,8 @@ requests including reads, subject to the following exceptions under `auth/`.
   `preferred_zev: null`, `memberships: []`, `has_usable_password` and
   `privileged_mfa`. The last field is absent for unrestricted sessions.
 - `password` permits the pending password step with proof or when no factor
-  exists. Use POST `me/change-password/` or `me/set-initial-password/` for an
-  activated account with no usable password.
+  exists. Use POST `me/set-initial-password/` for a pending password, or
+  `me/change-password/` with the current password.
 - `enrol` means a live setup session with no pending password change or factor.
   Allow POST `me/mfa/totp/`, `me/mfa/totp/confirm/` and
   `me/passkeys/register/{begin,complete}/`.
@@ -735,7 +735,7 @@ downloads before opening the file. Impersonated writes recheck the originating
 administrator's proof and both session versions at that boundary. The sign-in and verification
 callbacks handle challenges. Self-registration resumes community creation after
 authentication, with links to the account and sign-out. A creator with a
-participant inbox can also use the Account link to `/?setup=community` until
+participant inbox can also use the Account link to `/?setup=zev` until
 they manage an enabled community.
 
 During preparation, GET `me/mfa/` reports `required: true` for privileged
@@ -749,7 +749,7 @@ eligible live participant link. Otherwise DELETE returns 409
 optional removal the confirmation explains the effect on sessions and keys.
 
 **Other credentials and audit.** `accounts.0038_mfa_issuance` depends on
-`0032_appsettings_map_and_privacy`. Both new noneditable Boolean fields default
+`0037_protect_login_credentials`. Both new noneditable Boolean fields default
 to false in Django and the database so older processes can insert rows during
 rollout or rollback. `ApiKey.issued_with_mfa` records issuance proof. REST and MCP return
 401 for an unverified privileged key (even read-only or after a lock wait) or

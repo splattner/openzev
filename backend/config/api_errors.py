@@ -23,6 +23,11 @@ def api_exception_handler(exc, context):
 
     if isinstance(exc, PrivilegedMfaRequired):
         exc.record_denial(context["request"])
+    if isinstance(exc, CredentialError):
+        exc = CredentialsUnavailable({
+            "code": "credentials_unavailable",
+            "detail": "Stored credentials are unavailable. Contact the administrator.",
+        })
     response = exception_handler(exc, context)
     if response is not None and isinstance(exc, Throttled) and isinstance(exc.detail, str):
         response.data["code"] = "throttled"

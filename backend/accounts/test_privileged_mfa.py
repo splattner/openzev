@@ -3,6 +3,7 @@
 from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import pyotp
 from cryptography.fernet import Fernet
@@ -33,7 +34,7 @@ from .api_keys import touch_last_used
 from .cookies import ACCESS_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE, REFRESH_COOKIE
 from .jwt_utils import MFA_SETUP_CLAIM, MFA_VERIFIED_CLAIM, make_jwt_for_user
 from .models import (
-    ApiKey, AppSettings, EmailVerificationToken, FeatureFlag, OAuthExchangeCode, SocialAccount, TotpDevice, User, UserRole,
+    ApiKey, AppSettings, EmailVerificationToken, FeatureFlag, SocialAccount, TotpDevice, User, UserRole,
 )
 from .session_revocation import revoke_sessions
 from .test_api_keys import create_api_key
@@ -159,7 +160,7 @@ class PrivilegedMfaTests(TestCase):
                 else:
                     ZevAccessGrant.objects.create(user=user, zev=zev, role="viewer")
                 client = APIClient()
-                self.assertEqual(client.post(BASE + "verify-email/", {"token": token.token}).status_code, 200)
+                self.assertEqual(client.post(BASE + "verify-email/", {"token": token.token}, format="json").status_code, 200)
                 profile = client.get(ME).data
                 self.assertTrue(profile["must_change_password"])
                 self.assertEqual(profile["privileged_mfa"], "password")
@@ -185,12 +186,12 @@ class PrivilegedMfaTests(TestCase):
                     ZevAccessGrant.objects.create(user=user, zev=ZevFactory(), role="manager")
                 client = APIClient()
                 with patch("accounts.privileged_mfa.SETUP_WINDOW", timedelta(0)):
-                    self.assertEqual(client.post(BASE + "verify-email/", {"token": token.token}).status_code, 200)
+                    self.assertEqual(client.post(BASE + "verify-email/", {"token": token.token}, format="json").status_code, 200)
                 self.assertEqual(client.get(ME).data["privileged_mfa"], "sign_in")
                 self.assert_gated(client.post(ME + "set-initial-password/", {"new_password": PASSWORD}, format="json"))
                 with patch("accounts.emails.send_password_reset_link") as send:
                     self.assertEqual(client.post(BASE + "password-reset/", {"email": user.email}).status_code, 202)
-                reset = send.call_args.args[1].split("?token=")[1]
+                reset = send.call_args.args[1].split("#token=")[1]
                 result = client.post(BASE + "password-reset/confirm/", {
                     "token": reset, "new_password": PASSWORD,
                 }, format="json")
@@ -549,13 +550,11 @@ class PrivilegedMfaTests(TestCase):
             for name in (ACCESS_COOKIE, REFRESH_COOKIE, ADMIN_ACCESS_COOKIE, ADMIN_REFRESH_COOKIE):
                 self.assertNotIn(name, response.cookies)
             self.assertEqual(self.client.get(ME).data["id"], self.admin.pk)
-        event = AuditEvent.objects.get(action_type="impersonation.issue_token")
+        event = AuditEvent.objects.get(action_type="auth.initial_password_required")
         self.assertEqual(event.status, AuditEventStatus.DENIED)
 
-    def test_locked_team_write_checks_impersonator_instead_of_pending_target(self):
+    def test_locked_team_write_rechecks_impersonator(self):
         target = make_user("team_lead")
-        target.must_change_password = True
-        target.save(update_fields=["must_change_password"])
         team = Team.objects.create(name="Team")
         TeamMembership.objects.create(team=team, user=target, role="admin")
         member = make_user("candidate")
@@ -672,8 +671,8 @@ class PrivilegedOAuthTests(OAuthTestCase):
             result = self.callback(code="c", state="state-token")
         if "oauth_error" in result.url:
             return result
-        exchange = OAuthExchangeCode.objects.get()
-        return self.client.post(BASE + "oauth/token-exchange/", {"code": exchange.code}, format="json")
+        code = parse_qs(urlsplit(result.url).query)["code"][0]
+        return self.client.post(BASE + "oauth/token-exchange/", {"code": code}, format="json")
 
     def test_missing_or_weak_provider_assurance_requires_local_mfa(self):
         self.assertEqual(self.exchange().status_code, 200)

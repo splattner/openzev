@@ -74,6 +74,6 @@ The [guide](../user-guide/23-price-feed.md) maps `price` to evcc’s `value` wit
 
 ## 6. Validation and recovery
 
-`tariffs/test_price_feed.py` covers the contract, credential isolation and pricing (26 functions, 47 cases). [Tokens & keys](2026-10-tokens-and-keys.md) covers UI tests. Verify client recipes against complete and missing prices.
+`tariffs/test_price_feed.py` covers the contract, credential isolation and pricing (26 functions, 48 cases). [Tokens & keys](2026-10-tokens-and-keys.md) covers UI tests. Verify client recipes against complete and missing prices.
 
 Disable the flag to suspend access. Revoke affected tokens before re-enabling. Keep the additive table on application rollback. Dropping it discards all token records.

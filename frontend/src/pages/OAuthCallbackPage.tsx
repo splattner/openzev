@@ -40,13 +40,9 @@ export function OAuthCallbackPage() {
         }
 
         oauthTokenExchange(code)
-            .then(async result => {
-                if (result.mfaRequired) {
-                    setChallenge(result)
-                    return
-                }
-                await refreshUser()
-                navigate(consumeOAuthAlert(), { replace: true })
+            .then(result => {
+                if (result.mfaRequired) setChallenge(result)
+                else setExchanged(true)
             })
             .catch((err) => {
                 const failure = requestFailureMessage(err, t)

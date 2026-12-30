@@ -282,7 +282,7 @@ export const it = {
         email: 'Indirizzo e-mail',
         password: 'Password',
         submit: 'Accedi',
-        invalid: 'Accesso non riuscito. Controlli l’indirizzo e-mail e la password.',
+        invalid: 'Accesso non riuscito. Controlli l’indirizzo e-mail e la password. Dopo diversi tentativi, attenda 30 secondi prima di riprovare.',
         adminSessionExpired: 'La sessione in rappresentanza è terminata. Acceda di nuovo.',
         mfa: {
             title: 'Autenticazione a due fattori',

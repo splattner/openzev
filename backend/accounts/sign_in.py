@@ -1,7 +1,9 @@
 from enum import StrEnum
 
 from django.db import transaction
+from django.middleware.csrf import rotate_token
 from django.utils import timezone
+from rest_framework.exceptions import ParseError
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -65,6 +67,10 @@ def complete_sign_in(
     ):
         raise ValueError("Separate challenge provenance applies only to email verification.")
 
+    # Fail closed if a new sign-in view forgets the pre-authentication check.
+    if not getattr(request, "sign_in_csrf_checked", False):
+        raise ValueError("Sign-in requires CSRF verification.")
+
     # UserInfo isn't a verified, sign-in-bound ID token. Even an opted-in
     # provider's amr check is additional to the local privileged boundary.
     privileged = (
@@ -104,8 +110,13 @@ def complete_sign_in(
         if privileged and privileged_mfa.enforcing() and (user.must_change_password or not verified):
             setup_until = int((timezone.now() + privileged_mfa.SETUP_WINDOW).timestamp())
             metadata["privileged_setup"] = True
+        # A session obtained with a temporary password must not outlive it.
+        # Other credentials (including verified email) remain recovery routes.
+        deadline = user.temporary_password_expires_at if method is SignInMethod.PASSWORD else None
         tokens = make_jwt_for_user(
             user, participant_link=participant_link, password_recovery=password_recovery,
+            setup_until=deadline.timestamp() if deadline else None,
+            independent_setup=method in {SignInMethod.PASSKEY, SignInMethod.OAUTH, SignInMethod.EMAIL_VERIFICATION},
             mfa_verified=verified, mfa_setup_until=setup_until,
             initial_setup=(
                 user.must_change_password and method in {SignInMethod.EMAIL_VERIFICATION, SignInMethod.PASSWORD}

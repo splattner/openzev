@@ -23,8 +23,8 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from .cookies import set_auth_cookies
 from . import privileged_mfa
 from .jwt_utils import (
-    IMPERSONATOR_SESSION_CLAIM, MFA_SETUP_CLAIM, SESSION_CLAIM, impersonator_of, is_participant_link_session,
-    make_jwt_for_user,
+    IMPERSONATOR_SESSION_CLAIM, INDEPENDENT_SETUP_CLAIM, MFA_SETUP_CLAIM, SESSION_CLAIM, SETUP_DEADLINE_CLAIM,
+    impersonator_of, is_participant_link_session, make_jwt_for_user,
 )
 from .models import OAuthExchangeCode, User
 
@@ -37,6 +37,7 @@ def is_session_current(token, user, *, ending_impersonation=False) -> bool:
     """
     if token.get(SESSION_CLAIM, 0) != user.session_version:
         return False
+    # The parked admin cannot lose access while retaining the target's.
     # Only the stop endpoint can still clear a stale impersonation.
     issuer_id = impersonator_of(token)
     if issuer_id and not ending_impersonation:
@@ -48,6 +49,12 @@ def is_session_current(token, user, *, ending_impersonation=False) -> bool:
             return False
         if privileged_mfa.enforcing() and not privileged_mfa.verified(token):
             return False
+    # Legacy sessions have no proof of an independent sign-in.
+    if user.temporary_password_expired and token.get(INDEPENDENT_SETUP_CLAIM) is not True:
+        return False
+    deadline = token.get(SETUP_DEADLINE_CLAIM)
+    if deadline is not None and (not user.must_change_password or timezone.now().timestamp() >= deadline):
+        return False
     if is_participant_link_session(token):
         from zev.services import requires_independent_login
 
@@ -96,9 +103,10 @@ def keep_current_session(request, response, user) -> None:
     """
     issuer = impersonator_of(request.auth)
     tokens = make_jwt_for_user(
-        user, impersonated_by=impersonator_of(request.auth),
-        impersonator_version=request.auth.get(IMPERSONATOR_SESSION_CLAIM) if impersonator_of(request.auth) else None,
+        user, impersonator=(issuer, request.auth[IMPERSONATOR_SESSION_CLAIM]) if issuer else None,
         participant_link=is_participant_link_session(request.auth),
+        setup_until=request.auth.get(SETUP_DEADLINE_CLAIM) if user.must_change_password else None,
+        independent_setup=request.auth.get(INDEPENDENT_SETUP_CLAIM) is True,
         mfa_verified=privileged_mfa.verified(request.auth),
         mfa_setup_until=request.auth.get(MFA_SETUP_CLAIM) if hasattr(request.auth, "get") else None,
     )

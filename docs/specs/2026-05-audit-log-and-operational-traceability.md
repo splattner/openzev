@@ -537,6 +537,15 @@ the 401 response without a browser MFA denial event. `auth.mfa.reset` reports co
 factors, revoked MFA-issued API keys and analytics tokens. Emergency operator recovery records that
 event and `auth.password.recovered` with source `management_command`.
 
+The initial password gate records `auth.initial_password_required` (`DENIED`) with
+the method and URL name. To limit writes before request throttling, the cache
+admits the first event per minute for each account, session version and read/write
+category. If the cache is unavailable each refusal is recorded. This covers
+authentication refusals. A subsequent locked credential recheck can reject a
+stale credential with 401 and roll back the write without a gate event.
+An expired temporary password uses the ordinary
+`auth.login_failed` event.
+
 Mixin-driven events (`AuditedUpdateMixin`, `AuditedCreateDestroyMixin` in
 `backend/audit/mixins.py`) run the model write and the audit insert inside
 one `transaction.atomic()` block, so a failing audit insert rolls back the

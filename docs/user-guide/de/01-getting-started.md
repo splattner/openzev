@@ -119,7 +119,8 @@ Füllen Sie jeden Wert aus. Die Beispiele unten gehen davon aus, dass die Instan
 
 | Einstellung | Beispiel | Hinweise |
 |---|---|---|
-| `SECRET_KEY` | *(generiert, siehe unten)* | Das Backend startet ohne diesen Wert nicht |
+| `SECRET_KEY` | *(generiert, siehe unten)* | Erforderlich für Django-Signaturen |
+| `JWT_SIGNING_KEY` | *(separat generieren)* | Erforderlich für Zugriffs- und Aktualisierungstokens. [Hinweise zum Upgrade](#signaturschlüssel-wechseln) |
 | `DJANGO_ADMIN_ENABLED` | `False` | Lassen Sie die separate Django-Administration während der Vorbereitung deaktiviert. Ab dem Stichtag antwortet sie mit 404. Nutzen Sie die Plattformseiten in openZEV. |
 | `API_DOCS_ENABLED` | `False` | Lässt Swagger UI und ReDoc deaktiviert. Das Einschalten ist **potenziell unsicher**: Beide Seiten laden die neuesten Skripte von einem öffentlichen CDN, die im Kontext jeder angemeldeten Person agieren könnten, die sie öffnet. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Reine Hostnamen, kommagetrennt, ohne Protokoll oder Port |
@@ -542,6 +543,32 @@ Siehe [Erstes Admin-Konto anlegen](#erstes-admin-konto-anlegen) weiter unten.
 ### 6. Sicherungen und Updates
 
 **Konten mit erweiterten Rechten benötigen standardmässig sofort zwei Faktoren.** Prüfen Sie vor dem Upgrade [Anmeldung, Wiederherstellung und Schlüsselwechsel](11-roles-and-permissions.md#erweiterte-rechte). Für eine Übergangszeit setzen Sie vor dem ersten Neustart auf allen Servern denselben festen Zeitpunkt für `PRIVILEGED_MFA_ENFORCE_AT`.
+
+**Upgrade von Compose mit einem Proxy-Schritt.** Stellen Sie vor dem Update sicher,
+dass der TLS-Proxy **beide** Header `X-Forwarded-For` und `X-Forwarded-Proto` überschreibt.
+Andernfalls könnte der Client seine Adresse für Audit und Ratenlimits selbst wählen.
+Setzen Sie [`TRUSTED_PROXY_CIDRS`](#4-https-vorschalten) und `NUM_PROXIES=2` in der
+Umgebungsdatei. Tauschen Sie die Compose-Datei und die Images gemeinsam aus.
+Die Dienstdefinition hat Vorrang bei der Anzahl der Proxys und enthält die neue
+Zustandsprüfung. Stellen Sie für einen Rollback die alten Dateien und Images
+gemeinsam wieder her. Bestehende Audit-Einträge behalten ihre Adressen.
+
+Falls das von Compose verwaltete Netzwerk ein anderes Subnetz braucht, planen
+Sie eine Unterbrechung ein. Erstellen Sie eine Sicherung und lassen Sie laufende
+Aufträge abschliessen. Führen Sie mit den bisherigen Dateien `docker compose down`
+**ohne `-v`** aus, damit die Volumes erhalten bleiben. Behalten Sie Projekt- und
+Volume-Namen bei. [Reservieren Sie die Proxy-Adressen](#proxy-adressen-reservieren)
+in der neuen Konfiguration, laden oder bauen Sie die neuen Images und führen Sie
+`docker compose create` aus. Prüfen Sie Gateway und Proxy-Adressen vor
+`docker compose up -d`. Gehen Sie beim Wiederherstellen des alten Subnetzes
+genauso vor.
+
+Überprüfen Sie die Audit-Zugriffsrechte und Aufbewahrungsdauer. Neue Ereignisse können
+Client-IPs zeigen, wo bisher eine Proxy-Adresse stand. Admins sehen alle Ereignisse.
+Verwaltungen und Personen mit Leserechten sehen die Adressen bei Ereignissen ihrer
+Gemeinschaften. Audit-Exporte enthalten keine IPs. Die automatische Bereinigung entfernt
+die Adressen nach `PRIVACY_AUDIT_NETWORK_RETENTION_DAYS` Tagen (Standard 365, bei 0
+bleiben sie erhalten).
 
 Prüfen Sie vor einem Upgrade die [Einstellungen für ausgehende Proxys](#ausgehende-proxys) und
 bewahren Sie eine
@@ -1031,11 +1058,22 @@ Sie können sich während der Einrichtung auch abmelden.
 
 Um Ihre eigene Gemeinschaft einzurichten, wählen Sie **Konto erstellen**, falls die
 [Selbstregistrierung](02-zev-setup.md#option-a-selbstregistrierung) aktiviert ist. Wenn Sie eine
-Einladung erhalten haben, öffnen Sie den Link aus der E-Mail und setzen Sie Ihr Passwort.
+Einladung erhalten haben, öffnen Sie den Link aus der E-Mail, schliessen Sie eine allfällige
+Zwei-Faktor-Abfrage ab und setzen Sie Ihr Passwort.
 Bei [erweiterten Rechten](11-roles-and-permissions.md#erweiterte-rechte) fügen Sie
 auf Aufforderung einen Passkey oder eine Authenticator-App hinzu, sichern die
 Wiederherstellungscodes und melden sich erneut an. Läuft die Frist vor
 dem Festlegen des Passworts ab, fordern Sie über **Passwort vergessen?** einen neuen Link an.
+
+Wenn die Sicherheitsprüfung beim Anmelden per E-Mail-Link fehlschlägt
+und die Code-Eingabe geöffnet ist,
+versuchen Sie es dort erneut. Öffnen Sie andernfalls den ursprünglichen
+E-Mail-Link im selben Browser. Bleibt das Problem bestehen, bitten Sie den
+Betreiber, die konfigurierte Frontend-Origin zu prüfen.
+
+Nach erfolgreicher Anmeldung lädt **Erneut versuchen** nur Ihr Konto neu.
+Link oder Code können bereits verbraucht sein. Öffnet **Abmeldung prüfen**
+Ihr Konto, melden Sie sich erneut ab, bevor Sie das Gerät verlassen.
 
 Wenn Sie sich über einen OAuth-Anbieter anmelden oder ein Konto verknüpfen, schliessen Sie den
 Vorgang im selben Browser ab und starten Sie jeweils nur einen Versuch. Das Starten eines zweiten

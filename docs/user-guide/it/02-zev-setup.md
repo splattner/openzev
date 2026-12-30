@@ -52,12 +52,12 @@ password per proseguire la configurazione del RCP senza riaprire il link di veri
 
 1. Inserisca una nuova password.
 2. Confermi la password
-3. Faccia clic su **Imposta la password e continua**
-4. Quando richiesto, registri una passkey o un’app di autenticazione, salvi i codici di
-   recupero e acceda di nuovo. Se il tempo scade prima di impostare la password,
-   selezioni **Password dimenticata?**.
+3. Faccia clic su **Imposta password**.
 
-Se si apre la casella di posta del partecipante, selezioni **Account → Configura il RCP**.
+Se richiesto, configuri l’autenticazione a due fattori in **Account → Sicurezza**.
+Per proseguire, scelga **Configura il RCP** in **Account**, anche se partecipa già a
+un’altra comunità. Se attende di essere aggiunto a una comunità esistente, può tornare
+alle **Impostazioni account**. Non occorre riaprire il link nell’e-mail.
 
 **Passo 4. Creazione del RCP (passaggio 2 di 2)**
 

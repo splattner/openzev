@@ -90,16 +90,8 @@ export async function loginDemoAdmin(request: APIRequestContext) {
   })
 }
 
-export async function loginAsAdmin(request: APIRequestContext) {
-  const bootstrap = await request.get(`${API_BASE}/auth/csrf/`, { maxRedirects: 0 })
-  expect(bootstrap.ok(), `CSRF bootstrap failed (${bootstrap.status()})`).toBeTruthy()
-  const { csrfToken } = await bootstrap.json() as CsrfToken
-  const resp = await request.post(`${API_BASE}/auth/token/`, {
-    data: { email: USER, password: PASS },
-    headers: { Origin: new URL(API_BASE).origin, 'X-CSRFToken': csrfToken },
-    maxRedirects: 0,
-  })
-  expect(resp.ok(), `Admin login failed (${resp.status()})`).toBeTruthy()
+export function accessCookie(cookies: { name: string; value: string }[]) {
+  return cookies.find(c => c.name === '__Host-openzev_access') ?? cookies.find(c => c.name === 'openzev_access')
 }
 
 /**

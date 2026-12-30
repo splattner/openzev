@@ -2,7 +2,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("accounts", "0032_appsettings_map_and_privacy")]
+    dependencies = [("accounts", "0037_protect_login_credentials")]
 
     operations = [
         migrations.AddField(

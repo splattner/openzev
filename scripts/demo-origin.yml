@@ -1,4 +1,0 @@
-services:
-  backend:
-    environment:
-      WEBAUTHN_ORIGIN: http://localhost:8080

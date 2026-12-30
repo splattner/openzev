@@ -132,3 +132,15 @@ class BrowserCookieTests(TestCase):
             self.assertEqual(response.cookies[key]["max-age"], 0)
         for key in PARKED:
             self.assertNotIn(key, response.cookies)
+
+    def test_invalid_refresh_during_impersonation_expires_both_host_cookie_pairs(self):
+        self.login()
+        parked = self.client.post(f"/api/v1/auth/users/{self.user.pk}/impersonate/", secure=True)
+        self.assertEqual(parked.status_code, 200)
+        self.client.cookies[REFRESH] = "expired"
+        response = self.client.post(REFRESH_URL, secure=True)
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data["code"], "impersonation_session_expired")
+        for key in (ACCESS, REFRESH, *PARKED):
+            self.assert_host_cookie(response.cookies[key])
+            self.assertEqual(response.cookies[key]["max-age"], 0)

@@ -54,10 +54,6 @@ elif grep -Eqi '^[[:space:]]*(export[[:space:]]+)?DEBUG[[:space:]]*=[[:space:]]*
     echo "development defaults — back up and remove backend/.env, or set DEBUG=True." >&2
     exit 1
 fi
-# The demo uses nginx. Leave the separate Vite stack's origin unchanged.
-COMPOSE_CMD_RESOLVED="$COMPOSE_CMD_RESOLVED -f docker-compose.yml -f scripts/demo-origin.yml"
-echo "Starting openZEV demo stack..."
-(cd "$ROOT_DIR" && sh -lc "$COMPOSE_CMD_RESOLVED up -d --build")
 
 # Keep the project and credentials together across runs, separate from
 # production and from demo volumes created by other checkouts on this host.

@@ -12,7 +12,6 @@ from accounts.api_keys import generate_key
 from accounts.authentication import ApiKeyAuthentication, CookieJWTAuthentication, lock_credential_issuer
 from accounts.permissions import NotWhileImpersonating
 from accounts.privileged_mfa import verified
-from accounts.session_revocation import lock_current_session
 from accounts.throttling import ApiKeyRateThrottle
 from audit.models import AuditActionCategory
 from audit.services import record_audit_event
@@ -149,7 +148,7 @@ class AnalyticsTokenViewSet(
     def create(self, request, *args, **kwargs):
         full_key, prefix, hashed_key = generate_key(TOKEN_NAMESPACE)
         with transaction.atomic():
-            request.user = lock_current_session(request)
+            request.user = lock_credential_issuer(request)
             serializer = AnalyticsTokenCreateSerializer(data=request.data, context={"request": request})
             serializer.is_valid(raise_exception=True)
             data = serializer.validated_data

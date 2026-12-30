@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from '../src/lib/auth'
 import { AppSettingsProvider, useAppSettings } from '../src/lib/appSettings'
 import { queryKeys } from '../src/lib/api/queryKeys'
+import type { LoginResult } from '../src/lib/api/auth'
 import { OAuthCallbackPage } from '../src/pages/OAuthCallbackPage'
 import type { User } from '../src/types/api'
 import { Layout } from '../src/components/Layout'
@@ -362,7 +363,7 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
     })
 
     it('drops cached and pending participant settings when OAuth signs in an admin', async () => {
-        const exchange = Promise.withResolvers<void>()
+        const exchange = Promise.withResolvers<LoginResult>()
         const oldSettings = Promise.withResolvers<object>()
         const participant = { updated_at: 'participant' }
         const admin = { updated_at: 'admin', mfa_required: true, mfa_grace_period_days: 14 }
@@ -389,7 +390,7 @@ describe('AuthProvider clears the query cache at session boundaries', () => {
         expect(latest.current!.user?.role).toBe('user')
         expect(queryClient.getQueryData(key)).toEqual(participant)
         expect(queryClient.isFetching({ queryKey: key })).toBe(1)
-        await act(async () => exchange.resolve())
+        await act(async () => exchange.resolve({ mfaRequired: false }))
         await flush()
         expect(previousSession()).toBe(false)
         expect(latest.current!.user?.role).toBe('admin')

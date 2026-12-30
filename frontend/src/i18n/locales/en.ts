@@ -291,7 +291,7 @@ export const en = {
         email: 'Email address',
         password: 'Password',
         submit: 'Sign in',
-        invalid: 'Sign-in failed. Check your email address and password.',
+        invalid: 'Sign-in failed. Check your email address and password. After several attempts, wait 30 seconds before trying again.',
         adminSessionExpired: 'Impersonation ended. Sign in again.',
         mfa: {
             title: 'Two-factor authentication',

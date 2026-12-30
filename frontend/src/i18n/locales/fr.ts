@@ -282,7 +282,7 @@ export const fr = {
         email: 'Adresse e-mail',
         password: 'Mot de passe',
         submit: 'Connexion',
-        invalid: 'Échec de la connexion. Vérifiez votre adresse e-mail et votre mot de passe.',
+        invalid: 'Échec de la connexion. Vérifiez votre adresse e-mail et votre mot de passe. Après plusieurs tentatives, attendez 30 secondes avant de réessayer.',
         adminSessionExpired: 'La session de délégation a pris fin. Reconnectez-vous.',
         mfa: {
             title: 'Authentification à deux facteurs',

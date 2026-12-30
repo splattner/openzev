@@ -2,6 +2,8 @@
 openZEV Django settings.
 Production Compose mounts database passwords separately from the environment.
 """
+import os
+import secrets
 from datetime import datetime
 from pathlib import Path
 import environ
@@ -393,6 +395,17 @@ def privileged_mfa_cutover(value):
 
 
 PRIVILEGED_MFA_ENFORCE_AT = privileged_mfa_cutover(env("PRIVILEGED_MFA_ENFORCE_AT", default=""))
+
+
+# OAuth clients and reusable participant links. Keep the same independent
+# newest-first keyring on the backend and worker (ADR 0066).
+def credential_encryption_keys() -> list[str]:
+    # env.list drops empty slots, silently promoting a fallback to primary.
+    raw = env("CREDENTIAL_ENCRYPTION_KEYS", default="")
+    return [entry.strip() for entry in raw.split(",")] if raw.strip() else []
+
+
+CREDENTIAL_ENCRYPTION_KEYS = credential_encryption_keys()
 
 # Fernet keys for third-party integration credentials at rest
 # (metering.supplementary.crypto, ADR 0031): the participant's Solar Manager API

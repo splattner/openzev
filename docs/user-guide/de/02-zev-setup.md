@@ -55,13 +55,13 @@ Bestätigungslink nicht erneut öffnen.
 
 1. Geben Sie ein neues Passwort ein.
 2. Bestätigen Sie das Passwort
-3. Klicken Sie auf **Passwort setzen & weiter**
-4. Richten Sie auf Aufforderung einen Passkey oder eine Authenticator-App ein,
-   speichern Sie die Wiederherstellungscodes und melden Sie sich erneut
-   an, um die Gemeinschaft zu erstellen. Läuft die Frist vor dem Festlegen des
-   Passworts ab, wählen Sie **Passwort vergessen?**.
+3. Klicken Sie auf **Passwort setzen**.
 
-Wenn stattdessen Ihr Posteingang als Teilnehmer erscheint, wählen Sie **Konto → Ihren ZEV einrichten**.
+Falls Sie dazu aufgefordert werden, richten Sie unter **Konto → Sicherheit**
+die Zwei-Faktor-Authentifizierung ein. Wählen Sie im Konto **Ihren ZEV einrichten**,
+auch wenn Sie bereits an einer anderen Gemeinschaft teilnehmen. Warten Sie
+auf Zugang zu einer bestehenden Gemeinschaft, gelangen Sie über
+**Kontoeinstellungen** zurück. Sie müssen den E-Mail-Link nicht nochmals öffnen.
 
 **Schritt 4: ZEV erstellen (Schritt 2 von 2)**
 

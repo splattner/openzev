@@ -29,7 +29,7 @@ import type {
   VatRate,
   VatRateInput,
 } from '../../types/api'
-import { api, sessionEnded } from './client'
+import { api, sessionEnded, postSession, sessionTimeout } from './client'
 import type { CreationOptionsJSON, RequestOptionsJSON } from '../webauthn'
 import { fetchAllPages } from './pagination'
 
@@ -37,13 +37,17 @@ import { fetchAllPages } from './pagination'
  * second-factor challenge to complete with submitMfaChallenge(). */
 export type LoginResult = { mfaRequired: false } | ReturnType<typeof mfaChallenge>
 
-function toChallenge(data: MfaChallenge): Extract<LoginResult, { mfaRequired: true }> {
-  return { mfaRequired: true, mfaToken: data.mfa_token, methods: data.methods }
+export function mfaChallenge(data: MfaChallenge) {
+  return { mfaRequired: true as const, mfaToken: data.mfa_token, methods: data.methods }
 }
 
-export async function login(email: string, password: string): Promise<LoginResult> {
-  const { data } = await api.post('/auth/token/', { email, password })
-  return data?.mfa_required ? toChallenge(data) : { mfaRequired: false }
+export async function requestLogin(url: string, payload: object): Promise<LoginResult> {
+  const { data } = await postSession<MfaChallenge | { mfa_required?: false }>(url, payload)
+  return data?.mfa_required ? mfaChallenge(data) : { mfaRequired: false }
+}
+
+export function login(email: string, password: string): Promise<LoginResult> {
+  return requestLogin('/auth/token/', { email, password })
 }
 
 /** Second step of a two-factor login: exchanges the challenge token from
@@ -306,10 +310,13 @@ export async function register(payload: RegisterInput): Promise<{ detail: string
 /** Which kind of link was used: a self-registration or a ZEV-access invitation (#761). */
 export type VerificationPurpose = 'signup' | 'invitation'
 
-export async function verifyEmail(token: string): Promise<VerificationPurpose | Extract<LoginResult, { mfaRequired: true }>> {
-  const { data } = await api.post<{ purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })>('/auth/verify-email/', { token })
-  if (data.mfa_required) return toChallenge(data)
-  return data.purpose ?? 'signup'
+type VerificationResult = { purpose: VerificationPurpose } & LoginResult
+
+export async function verifyEmail(token: string): Promise<VerificationResult> {
+  type VerificationResponse = { purpose?: VerificationPurpose } & (MfaChallenge | { mfa_required?: false })
+  const { data } = await postSession<VerificationResponse>('/auth/verify-email/', { token })
+  const purpose = data.purpose ?? 'signup'
+  return data.mfa_required ? { purpose, ...mfaChallenge(data) } : { purpose, mfaRequired: false }
 }
 
 export async function setInitialPassword(newPassword: string): Promise<void> {
@@ -332,8 +339,7 @@ export async function oauthLinkInitiate(providerSlug: string): Promise<OAuthLogi
 }
 
 export async function oauthTokenExchange(code: string): Promise<LoginResult> {
-  const { data } = await api.post('/auth/oauth/token-exchange/', { code })
-  return data?.mfa_required ? toChallenge(data) : { mfaRequired: false }
+  return requestLogin('/auth/oauth/token-exchange/', { code })
 }
 
 export async function fetchSocialAccounts(): Promise<SocialAccount[]> {

@@ -58,11 +58,11 @@ def remember_write_proof(user, token):
 
 def check_key_access(key, user):
     """Apply the same credential policy on authentication and after a lock wait."""
-    if not key or not key.is_active:
+    if not key or not key.is_active or user.must_change_password:
         raise AuthenticationFailed("Invalid or expired API key.")
     if not user.is_active:
         raise AuthenticationFailed("User inactive or deleted.")
-    if enforcing() and (not key.issued_with_mfa or user.must_change_password) and privileged(user):
+    if enforcing() and not key.issued_with_mfa and privileged(user):
         raise AuthenticationFailed("Invalid or expired API key.")
 
 
@@ -143,8 +143,8 @@ def enforce(request, user, token):
                 return
             if not user.must_change_password and name in FIRST_FACTOR:
                 return
-            # An invitation establishes an independent passwordless account.
-            if name == "set-initial-password" and user.must_change_password and not user.has_usable_password():
+            # First-use setup also replaces temporary passwords.
+            if name == "set-initial-password" and user.must_change_password:
                 return
     raise PrivilegedMfaRequired(user, state)
 
