@@ -166,7 +166,7 @@ when the capability changes; do not treat them as baselines.
 
 ## Approved, being implemented
 
-- [Voluntary installation reporting pilot](2026-12-installation-reporting-pilot.md) (In Progress) — [#1034](https://github.com/splattner/openzev/issues/1034), consent, collection, deletion and analysis. [ADR 0083](../adr/0083-installation-reporting-pilot.md). Wire contract and openZEV backend implemented; no destination is configured.
+- [Voluntary installation reporting pilot](2026-12-installation-reporting-pilot.md) (In Progress) — [#1034](https://github.com/splattner/openzev/issues/1034), consent, collection, deletion and analysis. [ADR 0083](../adr/0083-installation-reporting-pilot.md). Wire contract and openZEV implemented; no destination is configured. The collector lives in its own repository and is not deployed.
 
 ## Drafts
 

@@ -299,6 +299,21 @@ Per aggiornare i conteggi, chiuda e riapra l’anteprima. Chi ha accesso alla
 shell del backend può ottenere lo stesso JSON con
 `python manage.py preview_installation_statistics`.
 
+L’invio di queste statistiche è facoltativo e richiede un invito del gestore del
+servizio di raccolta. Viene proposto solo quando una versione indica un servizio
+di raccolta.
+
+- Una copia di sicurezza ripristinata su un nuovo server non contiene né il
+  consenso né l’identità. Riattivi lì la trasmissione: conta come una nuova
+  installazione.
+- Una copia diretta del database li contiene. Prima di avviare un clone,
+  imposti `OPENZEV_TELEMETRY_DISABLED=true` e poi esegua
+  `python manage.py reset_installation_reporting --yes`. Imposti la variabile
+  anche negli ambienti di prova.
+- Senza Celery beat, esegua ogni ora
+  `python manage.py report_installation_statistics`. Con `--dry-run` vede il
+  prossimo rapporto senza inviarlo.
+
 ### IVA
 
 Configuri le aliquote in **Piattaforma → Impostazioni → IVA**. Per la procedura e le regole sui

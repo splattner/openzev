@@ -288,6 +288,18 @@ even when several share one party. Close and reopen the preview to refresh it.
 Operators with backend shell access can print the same JSON with
 `python manage.py preview_installation_statistics`.
 
+Sending these statistics is voluntary and needs an invitation from the operator
+of the collector. It is only offered once a release names a collector.
+
+- A backup restored on a new server carries no consent or identity. Enable
+  reporting there again. It counts as a new installation.
+- A raw database copy does carry them. Before starting a clone, set
+  `OPENZEV_TELEMETRY_DISABLED=true` there, then run
+  `python manage.py reset_installation_reporting --yes`. Set the variable on
+  staging too.
+- Without Celery beat, run `python manage.py report_installation_statistics`
+  hourly. Add `--dry-run` to see the next report without sending it.
+
 ### VAT
 
 Configure VAT rates in **Platform → Settings → VAT**. See [VAT Settings](#vat-settings) for validity-window behavior and the workflow.

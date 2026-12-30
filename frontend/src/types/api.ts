@@ -232,6 +232,48 @@ export interface InstallationStatisticsPreview {
     participations_current: number
 }
 
+export interface InstallationStatisticsReport {
+    schema_version: 1
+    installation_id: string
+    report_id: string
+    release_version: string
+    zevs_total: number
+    zevs_enabled: number
+    participations_total: number
+    participations_current: number
+}
+
+export type InstallationReportingBlocker =
+    | 'hard_off' | 'not_configured' | 'keys_unavailable' | 'policy_changed' | 'destination_changed'
+
+export interface InstallationReportingDisclosure {
+    policy_version: number
+    destination: string
+    operator_name: string
+    hosting_region: string
+    privacy_contact: string
+}
+
+export type InstallationReportingConfirmation = Pick<InstallationReportingDisclosure, 'policy_version' | 'destination'>
+
+export interface InstallationReportingStatus {
+    state: 'off' | 'registering' | 'active' | 'stopped' | 'deleting' | 'delete_failed'
+    stop_reason: '' | 'withdrawn' | 'credential_rejected' | 'registration_failed'
+    blockers: InstallationReportingBlocker[]
+    disclosure: InstallationReportingDisclosure
+    installation_id: string | null
+    consented_policy_version: number | null
+    consented_destination: string
+    consented_at: string | null
+    next_attempt_at: string | null
+    last_success_at: string | null
+    last_sent_report: InstallationStatisticsReport | null
+    last_error: string
+    deletion_requested_at: string | null
+    authority_expires_at: string | null
+    last_outcome: '' | 'deleted' | 'unconfirmed' | 'invitation_rejected'
+}
+
 /** An unknown probe result means the check could not run. It does not establish an outage. */
 export type SystemHealthStatus = 'ok' | 'degraded' | 'unknown'
 
