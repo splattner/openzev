@@ -695,6 +695,11 @@ resolve VAT at the invoice period end. Replay uses the end of each selected
 month segment and bypasses persistence. Manual and variable ElCom prices
 and own-system data remain in statistics and never affect applied tariffs.
 
+For the [load-shifting prototype](2026-12-load-shifting.md), personal
+`BillableReading` rows retain the assignment UUID. It pairs quarters on the
+same meter within a day. Pricing ignores this internal field. The prototype
+adjusts personal and pool demand on a copy and reuses monthly replay.
+
 Regeneration refuses partial replacement of an overlapping draft: the new period must contain the entire old period before any pricing or deletion.
 
 The engine runs **inside a single database transaction**.

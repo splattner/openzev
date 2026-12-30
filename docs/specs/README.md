@@ -169,6 +169,7 @@ when the capability changes; do not treat them as baselines.
   - Phase 2 · [Pricing and preview](2026-12-leg-pricing-preview.md) (Draft)
   - Phase 3 · [Invoices and producer settlements](2026-12-leg-invoices-and-settlements.md) (Draft)
   - Phase 4 · [Delivery, recovery and production release](2026-12-leg-delivery-and-recovery.md) (Draft)
+- [Participant load shifting](2026-12-load-shifting.md) (In Progress) — internal backend prototype, pending an authorised community pilot
 - `2026-11-feed-in-spot-premium.md` (Draft) — statutory 2027 feed-in remuneration: spot price plus Minimalvergütungsprämie per interval, billed from BFE's quarterly CHF market prices and reference market price, with BKW's live feed as a DSO example and a worked example. See [#804](https://github.com/splattner/openzev/issues/804). ADRs 0018, 0019.
 
 ## Archived

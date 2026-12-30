@@ -921,7 +921,8 @@ several flagged meters summed, timeline buckets, no timeline unless asked.
 
 **`metering/test_supplementary_isolation.py`** (8). `SupplementaryIsolationTests`
 (5) covers the billing file list, supplementary and live import boundaries,
-and isolation of billing and quality checks from savings. `InvoiceInvariantTests`
+and isolation of billing and quality checks from savings and
+[load shifting](2026-12-load-shifting.md). `InvoiceInvariantTests`
 (3) covers identical invoice amounts and items with and without supplementary
 data, write-free savings replay and unchanged meter readings on ingest.
 

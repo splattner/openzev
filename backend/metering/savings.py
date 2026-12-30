@@ -210,8 +210,10 @@ def _sum_scenarios(months):
     return totals
 
 
-def simulate_savings(user, *, zev_id, participant_id, date_from, date_to, extra_local_pct,
-                     grid_chf_per_kwh=None, reference=None, managed=False):
+def replay_participant(user, zev_id, participant_id, *, managed=False):
+    """A live participation in the selected community. Personal access never inherits a grant."""
+    if not getattr(user, "is_authenticated", False) or not user.is_active or user.pk is None:
+        raise Http404
     participants = Participant.objects.select_related("zev").filter(
         access.live_participant_q(), zev_id=zev_id, zev__disabled_at__isnull=True,
     )
@@ -220,7 +222,12 @@ def simulate_savings(user, *, zev_id, participant_id, date_from, date_to, extra_
             raise Http404
     else:
         participants = participants.filter(user=user)
-    participant = get_object_or_404(participants, pk=participant_id)
+    return get_object_or_404(participants, pk=participant_id)
+
+
+def simulate_savings(user, *, zev_id, participant_id, date_from, date_to, extra_local_pct,
+                     grid_chf_per_kwh=None, reference=None, managed=False):
+    participant = replay_participant(user, zev_id, participant_id, managed=managed)
     if reference:
         prices = savings_prices(participant.zev, date_from, date_to).get(reference)
         if not prices:
@@ -238,7 +245,7 @@ def simulate_savings(user, *, zev_id, participant_id, date_from, date_to, extra_
         return {"unavailable": "allocation"}
 
 
-def _meter_counts(participant, start, end):
+def consumption_meter_counts(participant, start, end):
     """Expected consumption meters by civil day, including allocated common meters."""
     assignments = MeteringPointAssignment.objects.filter(
         Q(participant=participant, allocation_mode=AllocationMode.PERSONAL) | Q(allocation_mode=AllocationMode.COMMUNITY),
@@ -268,16 +275,22 @@ def _incomplete(readings, meters, start, end):
     return False
 
 
+def personal_solar_assignments(participant, start, end):
+    return MeteringPointAssignment.objects.filter(
+        participant=participant, allocation_mode=AllocationMode.PERSONAL,
+        metering_point__has_behind_meter_generation=True,
+    ).active_during(start, end)
+
+
 def _simulate(participant: Participant, start: date, end: date, prices, extra: int, *, personal: bool):
     replay = consumption_replay(participant, start, end)
     if not replay:
         return {"unavailable": "no_readings"}
 
-    meters = _meter_counts(participant, start, end)
-    solar_windows = list(MeteringPointAssignment.objects.filter(
-        participant=participant, allocation_mode=AllocationMode.PERSONAL,
-        metering_point__has_behind_meter_generation=True,
-    ).active_during(start, end).values_list("valid_from", "valid_to")) if personal else []
+    meters = consumption_meter_counts(participant, start, end)
+    solar_windows = list(
+        personal_solar_assignments(participant, start, end).values_list("valid_from", "valid_to")
+    ) if personal else []
     enabled = bool(solar_windows) and feature_enabled()
     months = []
     shared = False

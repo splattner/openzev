@@ -1,5 +1,6 @@
 """Supplementary data never reaches billing (ADR 0030)."""
 
+import ast
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -67,12 +68,18 @@ class SupplementaryIsolationTests(SimpleTestCase):
         ]
         self.assertEqual(offenders, [], "Billing code must not read live energy data (ADR 0044).")
 
-    def test_billing_and_quality_do_not_consume_savings(self):
+    def test_billing_and_quality_do_not_consume_participant_simulations(self):
         files = [*_billing_sources(), BACKEND / "metering" / "analytics.py"]
         for path in files:
-            self.assertNotRegex(
-                path.read_text(encoding="utf-8"), r"(import savings|metering\.savings|from \.savings)", str(path),
-            )
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                    continue
+                prefix = ""
+                if isinstance(node, ast.ImportFrom):
+                    prefix = (node.module or "") + "."
+                for alias in node.names:
+                    name = (prefix + alias.name).lstrip(".")
+                    self.assertNotRegex(name, r"^(metering\.)?(savings|load_shifting)(\.|$)", str(path))
 
     def test_the_live_package_does_not_import_billing_modules(self):
         files = sorted((BACKEND / "metering" / "live").glob("*.py"))

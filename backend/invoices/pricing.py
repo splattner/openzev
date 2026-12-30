@@ -27,6 +27,8 @@ class BillableReading(NamedTuple):
     reading_resolution: str
     # None for personal assignments. Community assignments can have a zero share.
     community_share: Decimal | None = None
+    # Identifies a personal meter within a civil day for replay. Pricing ignores it.
+    assignment_id: UUID | None = None
 
 
 class FixedFee(NamedTuple):
