@@ -5,6 +5,9 @@
 Die **Übersicht** für Verwalter listet offene Abrechnungsperioden, älteste zuerst. Jede Karte zeigt
 die nächste Aktion und allfällige Warnungen.
 
+Mit Leserechten können Sie über den Link auf der Periodenkarte die betroffenen
+Daten prüfen. Zum Erstellen und Versenden von Rechnungen brauchen Sie Schreibrechte.
+
 ![Verwaltungs-Übersicht](../screenshots/02-dashboard.png)
 
 - **Gold** markiert korrigierte Messwerte, Datenlücken, veraltete Entwürfe, Zusatzkosten ohne
@@ -294,7 +297,7 @@ Die Befehlsleiste oben im Tab zeigt:
 
 Ein Bereich, der keine vollständige Abrechnungsperiode der Gemeinschaft bildet (etwa aus einem alten
 Lesezeichen oder einem Monat nach Wechsel auf Quartalsabrechnung), zeigt seine Daten mit dem
-Warn-Badge **Kein Abrechnungszeitraum** und einem Hinweis über der Tabelle. Bestehende Rechnungen
+Warn-Badge **Keine Abrechnungsperiode** und einem Hinweis über der Tabelle. Bestehende Rechnungen
 können weiterhin freigegeben, versandt, bezahlt und neu als PDF erstellt werden, neue Rechnungen
 erstellt diese Seite hier aber nicht: Die Schaltfläche im Hinweis (z. B. **Juli – September 2026
 anzeigen**) öffnet die ganze Periode, und **‹** / **›** wechseln zu den nächsten vollen Perioden.
@@ -339,14 +342,12 @@ ausgeblendet, bis diese Entwürfe geklärt sind.
 | Spalte | Beschreibung |
 |---|---|
 | **Teilnehmer** | Aktueller Name, Rechnungslink und relevante Mitgliedschaftsdaten. Zählerstandorte unterscheiden mehrere Teilnahmen derselben Partei. Probleme erscheinen unter dem Namen. |
-| **Fortschritt** | Messdaten → Rechnung → Freigegeben → Versandt → Bezahlt. Häkchen markieren erledigte Schritte, Spinner laufende Arbeit und rote Warnzeichen Probleme. Die Legende unter der Tabelle erklärt die Symbole. |
+| **Fortschritt** | Messdaten → Rechnung → Freigegeben → Versandt → Bezahlt. Häkchen markieren erledigte Schritte, Spinner laufende Arbeit und rote Warnzeichen Probleme. |
 | **Betrag (CHF)** | Rechnungsbetrag; *-* ohne aktive Rechnung. |
 | **Aktionen** | Nächster Schritt und **Mehr**. Einsicht-Rollen und Verwalter deaktivierter Gemeinschaften behalten **Konflikt prüfen**, **PDF öffnen** und **E-Mail-Verlauf anzeigen**. |
 
-- Ein Gebäudesymbol kennzeichnet Organisationen. Bei Haushalten folgt auf den Namen gegebenenfalls
-  eine zweite Namenszeile. Die Namen stammen aus den aktuellen Teilnehmerdaten. Das Rechnungs-PDF
-  behält den abgerechneten Empfänger. **Eintritt**/**Austritt**
-  erklärt Teilnahmen innerhalb der Periode.
+- Die Tabelle zeigt die aktuellen Namen der Teilnehmer. Das PDF behält den ursprünglichen
+  Rechnungsempfänger. **Eintritt** und **Austritt** zeigen Änderungen innerhalb der Periode.
 - Die Rechnungsnummer öffnet die Details und behält die Periode für die Rücknavigation. Zeilen ohne
   Rechnung zeigen **Nicht erstellt** oder **Rechnung wird erstellt…**; stornierte Rechnungen
   behalten ihren Link und zeigen keinen Betrag. Wurde eine Rechnung storniert und die Periode neu
@@ -956,13 +957,14 @@ keine Zahlung).
 
 ### Gutschrift rückerstatten
 
-Wenn jemand austritt oder das Geld schlicht ausgezahlt haben möchte, zahlen Sie den Rest einer
-offenen Gutschrift aus: Klicken Sie in der Karte **Gutschriften** der zugrundeliegenden Rechnung auf
-das Rückerstattungssymbol, geben Auszahlungsdatum und optional eine Notiz (z. B. Bankreferenz) ein
-und bestätigen. openZEV bucht den gesamten **Restbetrag** als rückerstattet; die Gutschrift zeigt
-dann **Rückerstattet**. Die Überweisung selbst erfolgt ausserhalb von openZEV. Auf einem Entwurf
-verrechnete Gutschriften gelten als verbraucht und können erst nach Löschen oder Stornieren dieses
-Entwurfs rückerstattet werden. Eine Gutschrift zeigt ihren Status (**Offen**, **Verbraucht** oder **Rückerstattet**),
+Zahlen Sie den Restbetrag ausserhalb von openZEV aus. Wählen Sie auf der ursprünglichen
+Rechnung **Gutschriften → Gutschrift zurückerstatten**. Geben Sie das Auszahlungsdatum
+und optional eine Notiz ein und bestätigen Sie. openZEV bucht den gesamten **Restbetrag**
+als rückerstattet.
+
+Auf einem Entwurf verrechnete Gutschriften gelten als verbraucht. Sie können sie erst
+nach dem Löschen oder Stornieren des Entwurfs rückerstatten. Eine Gutschrift zeigt
+ihren Status (**Offen**, **Verbraucht** oder **Rückerstattet**),
 ihren Restbetrag und auf welche Rechnungen sie angewendet wurde.
 
 Ein offenes Guthaben verhindert, dass Sie die

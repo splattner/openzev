@@ -11,15 +11,6 @@
   border-top: 1px solid var(--border-default);
 }
 
-.setup-guidance-icon {
-  flex-shrink: 0;
-  color: var(--text-muted);
-}
-
-.setup-guidance-list li[data-complete="true"] .setup-guidance-icon {
-  color: var(--success-700);
-}
-
 .setup-guidance-list a {
   display: flex;
   align-items: center;
@@ -28,10 +19,18 @@
   padding-block: var(--space-12);
   color: var(--interactive);
   font-weight: 600;
+  text-decoration: none;
+}
+
+.setup-guidance-list a .muted {
+  flex-shrink: 0;
+}
+
+.setup-guidance-list a span:last-child {
+  overflow-wrap: anywhere;
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
-  overflow-wrap: anywhere;
 }
 
 .setup-guidance-list a:hover {

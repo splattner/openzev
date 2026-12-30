@@ -189,6 +189,9 @@ einen Celery-Worker ein.
 | **Fehlgeschlagen** (`failed`) | Der Mailserver hat die E-Mail abgelehnt oder war nicht erreichbar, oder der Versand hat nicht begonnen | Fehler prüfen, erneut versuchen oder die Adresse korrigieren |
 | **Zustellung unklar** (`unknown`) | Der Versand wurde unterbrochen, die E-Mail ist möglicherweise angekommen | [Entscheiden, wie es weitergeht](#zustellung-unklar) |
 
+Wenn Sie über eine Warnung die betroffenen Rechnungen anzeigen, ändert sich nur der
+Statusfilter. Es wird keine E-Mail erneut versendet.
+
 ### E-Mail-Verlauf
 
 Wählen Sie **Verlauf anzeigen** unter **Abrechnung → E-Mails** oder **E-Mail-Verlauf anzeigen** in

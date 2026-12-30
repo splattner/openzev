@@ -7,12 +7,13 @@ import { queryKeys } from '../lib/api/queryKeys'
 import { useManagedZev } from '../lib/managedZev'
 import { BillingPeriodsPage } from './BillingPeriodsPage'
 import { PageHeader } from '../components/PageHeader'
-import { useScopeNote } from '../lib/communityAccess'
+import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 
 /** Manager start page: everything that asks for operational attention. */
 export function OverviewPage() {
     const { t } = useTranslation()
     const scopeNote = useScopeNote()
+    const { canWriteSelectedCommunity } = useCommunityAccess()
     const { selectedZevId, selectedZev } = useManagedZev()
 
     const readinessQuery = useQuery({
@@ -37,7 +38,7 @@ export function OverviewPage() {
             />
 
             <ScopeGuard skeleton="card">
-                <SetupGuidance readinessQuery={readinessQuery} />
+                <SetupGuidance readinessQuery={readinessQuery} readOnly={!canWriteSelectedCommunity} />
                 <BillingPeriodsPage attentionQuery={attentionQuery} />
             </ScopeGuard>
         </div>

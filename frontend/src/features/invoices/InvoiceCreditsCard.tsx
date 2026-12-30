@@ -1,6 +1,6 @@
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faFilePdf, faHandHoldingDollar } from '@fortawesome/free-solid-svg-icons'
+import { faFilePdf } from '@fortawesome/free-solid-svg-icons'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,6 +11,7 @@ import { formatChf, formatChfAmount } from '../../lib/numbers'
 import { useToast } from '../../lib/toast'
 import type { Credit, Invoice } from '../../types/api'
 import { InvoiceCorrectionButton } from './InvoiceCorrectionButton'
+import { IconActionButton } from '../../components/IconActionButton'
 import { Badge } from '../../components/Badge'
 import { isAllowed } from './invoiceStatus'
 import { RefundCreditModal, type RefundCreditValues } from './RefundCreditModal'
@@ -124,16 +125,13 @@ export function InvoiceCreditsCard({
                                     <td className="actions-cell">
                                         <div className="actions-cell-content">
                                             {credit.pdf_url ? (
-                                                <button
-                                                    type="button"
-                                                    className="button button-secondary button-compact button-icon"
-                                                    aria-label={t('pages.invoiceDetail.credits.openPdf', { number: credit.credit_number })}
-                                                    title={t('pages.invoiceDetail.credits.openPdf', { number: credit.credit_number })}
+                                                <IconActionButton
+                                                    label={t('pages.invoiceDetail.credits.openPdf', { number: credit.credit_number })}
                                                     disabled={pdfMutation.isPending}
                                                     onClick={() => pdfMutation.mutate(credit.id)}
                                                 >
                                                     <FontAwesomeIcon icon={faFilePdf} fixedWidth />
-                                                </button>
+                                                </IconActionButton>
                                             ) : (
                                                 <span className="muted">
                                                     {credit.pdf_status === 'failed' ? t('pages.invoiceDetail.credits.pdfFailed')
@@ -154,12 +152,11 @@ export function InvoiceCreditsCard({
                                             {isAllowed(credit, 'refund') ? (
                                                 <button
                                                     type="button"
-                                                    className="button button-secondary button-compact button-icon"
+                                                    className="button button-secondary button-compact"
                                                     aria-label={t('pages.invoiceDetail.credits.refund', { number: credit.credit_number })}
-                                                    title={t('pages.invoiceDetail.credits.refund', { number: credit.credit_number })}
                                                     onClick={() => setRefunding(credit)}
                                                 >
-                                                    <FontAwesomeIcon icon={faHandHoldingDollar} fixedWidth />
+                                                    {t('pages.invoiceDetail.credits.refundTitle')}
                                                 </button>
                                             ) : null}
                                         </div>

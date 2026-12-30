@@ -324,6 +324,7 @@ for the schema and concurrency guarantees.
 
 German product copy calls the transition from draft to approved **Freigabe**.
 The action is **freigeben**, and the resulting status is **freigegeben**.
+The equivalent button labels are **Approve**, **Approuver** and **Approva**.
 
 While [BFE market billing](2026-11-feed-in-spot-premium.md#53-release-gate)
 is gated, a draft with frozen `bfe_market_price` evidence omits `approve`
@@ -1818,10 +1819,14 @@ Strips legacy period suffixes from `description` and omits the internal `charge_
 ### 9.4 Manager Overview and billing email delivery
 
 `OverviewPage` is the canonical manager work surface. It renders
-`SetupGuidance` (first-run checklist — each step links to its page, with
-visually hidden done/to-do text in the link and a decorative icon —
-awaiting-first-period message,
-assignment, IBAN and issuer warnings — the issuer one says whether the issuer or its address is missing and links to ZEV settings → People & access), followed by `BillingPeriodsPage`.
+`SetupGuidance` followed by `BillingPeriodsPage`. Each first-run checklist link
+shows its done/to-do state in words. Any tariff satisfies the tariff check.
+The billing settings check requires a valid IBAN. The setup block also covers the wait for
+the first period, assignment and IBAN warnings, and a missing issuer or address
+with a link to ZEV settings → People & access. Without write access, setup and
+period links name the pages available for inspection. Only writers see commands
+to change setup or generate and send invoices. Period cards describe tariff
+overlaps without asking viewers to change dates.
 Period cards carry billing work and cross-period attention. Energy balance
 remains a separate `/dashboard` page.
 
@@ -1839,9 +1844,9 @@ Each open period renders a `BillingPeriodCard` article labelled by its `h3`.
 `billingPeriodName` formats the month or month range and year in the app locale,
 including both years across a year boundary. The exact dates below the heading
 describe the primary and pending-step links through `aria-describedby`.
-The card shows the next step, overdue and delivery-failure counts, the primary
-action and collapsed details. The backend `next_action` selects the matching
-warn/todo step, whose link the card uses unchanged. Without it, the card opens
+The primary action names the next step. The card shows overdue and delivery
+counts and keeps additional details collapsed. The backend `next_action` selects
+the matching warn/todo step. The card uses its link unchanged or falls back to
 the first alert's link or the exact-date invoice overview. Approval and stale
 charges link to **Review invoices** in Billing, even when frozen BFE prices
 block approval. Other readiness warnings remain visible with their resolution links.
@@ -1851,8 +1856,9 @@ and attention counts. When sending is the next action but only failed deliveries
 remain, the summary shows the failure count without repeating the action.
 Emails with unknown delivery get their own line (`pages.overview.cards.unconfirmed`)
 in the caution colour, using the larger of the readiness and attention counts.
-When nothing else waits to be sent, the action reads **Review delivery** instead
-of **Send invoices** and the next step is not repeated.
+When sending is the next step and a delivery is unconfirmed, both viewers and
+writers see **Review delivery** if no invoices await sending. If another invoice
+awaits sending, viewers see **Open invoices** and writers see **Send invoices**.
 Expanded details group alerts by invoice ID, so one invoice with two issues
 has one detail row.
 
@@ -1898,7 +1904,7 @@ open work or community notices and both queries successful, the page shows
 **No billing work needs attention**. Setup owns first-run and waiting states.
 See [UI design §15.4](2026-08-ui-redesign-pdf-style.md#154-pages) for layout.
 
-`overview-period-cards.test.ts` covers grouping, actions, severity, delivery
+`overview-period-cards.test.ts` covers grouping, actions by role, severity, delivery
 counts and both disclosures. `billing-hubs.test.ts` covers setup, errors,
 notices, date references and community switches. `date-language-switch.test.ts`
 checks in-place relabelling. `billing-presentation.spec.ts` checks layout,
@@ -1981,7 +1987,10 @@ Emails queries the selected ZEV by invoice ID or, without one, by
 `approved,sent,paid`. A missing, inaccessible or malformed target shows
 an unavailable state. **Clear invoice filter** restores the full list.
 The full list filters by `all`, `failed`, `unknown`, `pending` or `sent`. An empty list
-hides the filter. A filter with no matches offers **Show all**.
+hides the filter. A filter with no matches offers **Show all**. When a status
+filter hides failed or unknown deliveries, the corresponding notice offers a
+button to switch the filter to that status before moving focus to the selector.
+Only writers see the reminder to check delivery before sending again.
 
 **View history** loads invoice detail while the dialog is open. A change
 to the latest log ID or status refreshes the detail. Both dialogs explain
@@ -2146,7 +2155,8 @@ visibility, restored access, and strict selection with a second membership.
   are sortable. Delivery history, payment and credit tables also sort their data
   columns. Sorting preserves row actions/identity and uses the shared
   [management-page contract](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
-  The participant cell shows current participant identity, invoice-number link, dates inside
+  The participant cell shows current participant identity (including the translated
+  organisation label for organisations), invoice-number link, dates inside
   the period and meter locations when a party has several participations.
   Repeated parties are determined before filtering. The invoice number is the
   identity cell's only link. **Open PDF** appears among the row actions. Cancelled
@@ -2175,7 +2185,8 @@ visibility, restored access, and strict selection with a second membership.
 - Full coverage can come from one or more sent/paid invoices in other periods.
   Such a row shows **Already billed** and a representative invoice link in
   Progress, retaining the viewed period for return navigation.
-- The progress legend sits outside the table sheet, below the rows, and explains the icons and completion marks. Steps have
+- The progress legend sits below the table and explains the icons and completion
+  marks when at least one visible row has steps. Steps have
   textual accessible labels and tooltips. Delivery shows the latest attempt.
   Row actions open read-only history (§9.4).
 - The compact period selector and batch actions share the command bar.
@@ -2326,7 +2337,8 @@ visibility, restored access, and strict selection with a second membership.
   message in a toast. Late feedback after permission
   or invoice scope changes is ignored. Backend workflow guards remain authoritative.
 - Empty billing states offer setup actions only with write access and a selected
-  community. Empty-state and PDF-failure descriptions remain factual for viewers
+  community. Viewers can follow the participants link to check membership dates.
+  Empty-state and PDF-failure descriptions remain factual for viewers
   and participants. A stored invoice PDF fetch failure offers a local retry,
   including for participants; it does not require regenerating the document.
 - PDF tests: `use-pdf-object-url.test.ts` covers replacement, abort, failure, and cleanup; `participant-documents.test.ts` covers tabs, year and user changes, retries, and blob reuse. `pdf-preview.test.ts`, `api-reports.test.ts`, and `invoice-pdf-preview.test.ts` cover the shared viewer and API calls. Manager and export flows remain in `reports-page.test.ts` and `annual-statements-export.test.ts`.

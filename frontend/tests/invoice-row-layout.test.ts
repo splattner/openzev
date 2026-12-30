@@ -195,12 +195,12 @@ describe('invoice period row layout', () => {
             },
         ], { repeatedPartyIds: new Set(['party-1']) })
         const [organisation, person] = rowsOf(container).map((row) => row.children[0])
-        expect(organisation.querySelector('.invoice-row-kind')).not.toBeNull()
+        expect(organisation.textContent).toContain('pages.participants.kind.organisation')
         expect(organisation.textContent).toContain('c/o Buchhaltung')
         expect(organisation.textContent).toContain('pages.invoices.row.joined')
         // Meter locations appear only where one party has several rows.
         expect(organisation.textContent).toContain('Flat 2')
-        expect(person.querySelector('.invoice-row-kind')).toBeNull()
+        expect(person.textContent).not.toContain('pages.participants.kind.organisation')
         expect(person.textContent).toContain('pages.invoices.row.left')
         expect(person.textContent).not.toContain('pages.invoices.row.joined')
         expect(person.textContent).not.toContain('Flat 3')
@@ -221,6 +221,14 @@ describe('invoice period row layout', () => {
         expect(coveredRow.querySelector('[data-step]')).toBeNull()
         expect(coveredRow.querySelector('.invoice-progress-covered a')?.getAttribute('href')).toBe('/billing/invoices/old')
         expect(coveredRow.querySelector('.invoice-progress-covered a')?.textContent).toBe('OLD')
+    })
+
+    it('omits the step legend when every visible row was billed elsewhere', () => {
+        const { container } = mount([{
+            ...base, invoice: null, generation_eligibility: { state: 'covered', invoice_id: 'old', invoice_number: 'OLD' },
+        }])
+        expect(container.querySelector('.invoice-progress-covered a')).not.toBeNull()
+        expect(container.querySelector('.invoice-progress-legend')).toBeNull()
     })
 
     it('keeps a cancelled invoice reachable without billing its amount', () => {
@@ -274,7 +282,7 @@ describe('invoice period row layout', () => {
         })
         const button = rowsOf(container)[0].querySelector<HTMLButtonElement>('.invoice-actions-cell button')!
         expect(button.textContent).toBe('Mark paid')
-        expect(button.className).toContain('button-secondary')
+        expect(button.className).toContain('button-outline')
         expect(button.className).not.toContain('button-primary')
     })
 })

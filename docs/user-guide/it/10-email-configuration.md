@@ -190,6 +190,9 @@ fattura per un worker Celery.
 | **Fallito** | Il server di posta ha rifiutato l’e-mail o non era raggiungibile oppure l’invio non è iniziato | Controlli l’errore, riprovi o corregga l’indirizzo e-mail del destinatario |
 | **Consegna incerta** | L’invio si è interrotto e l’e-mail potrebbe essere arrivata | [Come procedere](#esito-della-consegna-sconosciuto) |
 
+Se visualizza le fatture interessate tramite l’avviso, cambia solo il filtro per stato.
+Nessuna e-mail viene inviata di nuovo.
+
 ### Cronologia delle e-mail
 
 Scelga **Mostra cronologia** in **Fatturazione → E-mail** o **Mostra cronologia e-mail** sulla [riga

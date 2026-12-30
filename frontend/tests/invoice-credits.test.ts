@@ -130,7 +130,7 @@ describe('InvoiceCreditsCard', () => {
             invoice: { ...paid, credits: [{ ...credit, allowed_actions: ['refund'] }] }, onChanged: vi.fn(),
         }))
         expect(byText(shown.container, 'pages.invoiceDetail.credits.correct')).toBeTruthy()
-        expect(shown.container.querySelector('button[aria-label="pages.invoiceDetail.credits.refund"]')).toBeTruthy()
+        expect(shown.container.querySelector('button[aria-label="pages.invoiceDetail.credits.refund"]')?.textContent).toBe('pages.invoiceDetail.credits.refundTitle')
         act(() => shown.root.unmount())
         shown.container.remove()
 

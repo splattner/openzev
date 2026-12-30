@@ -1,10 +1,13 @@
+import axios from 'axios'
+import { Notice } from '../components/Notice'
 import { useMemo, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { appLocale } from '../lib/dates'
 import { PrivacyNotice } from '../components/PrivacyNotice'
+import { requestFailureMessage } from '../lib/api/errors'
 
 import { groupItemsByCategory } from '../features/publicInvoice/grouping'
 import { paymentState } from '../features/invoices/invoiceStatus'
@@ -29,12 +32,20 @@ export function PublicInvoicePage() {
     const [searchParams] = useSearchParams()
     const secret = searchParams.get('s') ?? ''
 
-    const { data, isPending, isError } = useQuery({
-        queryKey: ['public-invoice', prefix, secret],
-        // Only the app language's dictionary is loaded at boot; `getFixedT` below needs the document's.
-        queryFn: () => fetchPublicInvoice(prefix, secret).then((invoice) => i18n.loadLanguages(invoice.language).then(() => invoice)),
+    const client = useQueryClient()
+    const invoiceKey = ['public-invoice', prefix, secret]
+    const { data, isPending, isError, error, refetch, isFetching, isPaused } = useQuery({
+        queryKey: invoiceKey,
+        queryFn: async () => {
+            const invoice = await fetchPublicInvoice(prefix, secret).catch((err: unknown) => {
+                // Replace cached details on revocation. A later failed refresh retains the last result.
+                if (axios.isAxiosError(err) && err.response?.status === 404) return null
+                throw err
+            })
+            if (invoice) await i18n.loadLanguages(invoice.language)
+            return invoice
+        },
         enabled: Boolean(prefix && secret),
-        // Retrying cannot fix an invalid link.
         retry: false,
     })
 
@@ -53,7 +64,13 @@ export function PublicInvoicePage() {
     // while the pictures are still coming.
     const { data: charts } = useQuery({
         queryKey: ['public-invoice-charts', prefix, secret],
-        queryFn: () => fetchPublicInvoiceCharts(prefix, secret),
+        queryFn: () => fetchPublicInvoiceCharts(prefix, secret).catch(async (err: unknown) => {
+            if (!axios.isAxiosError(err) || err.response?.status !== 404) throw err
+            // Charts check the same link. A late detail response must not restore a revoked invoice.
+            await client.cancelQueries({ queryKey: invoiceKey, exact: true })
+            client.setQueryData(invoiceKey, null)
+            return null
+        }),
         enabled: Boolean(data),
         retry: false,
     })
@@ -79,17 +96,35 @@ export function PublicInvoicePage() {
         new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value))
 
     // The invoice's own language, like the page itself.
-    const invalid = !prefix || !secret || isError
+    const status = axios.isAxiosError(error) ? error.response?.status : undefined
+    const invalid = !prefix || !secret || data === null
+    const refreshFailed = isError && !!data && (status === undefined || status === 429 || status >= 500)
+    const failed = isError && !invalid && !refreshFailed
+    const waitMessage = status === 429 ? requestFailureMessage(error, t) : undefined
+    // Only a failed manual retry should reclaim lost focus, never a background refresh.
+    const [retryError, setRetryError] = useState<Error | null>(null)
+    const retry = {
+        onRetry: () => void refetch().then(result => setRetryError(result.error)),
+        isRetrying: isFetching,
+        focusRetryIfLost: !!error && error === retryError && !isFetching,
+    }
     useDocumentTitle(invalid
         ? t('pages.publicInvoice.invalidTitle')
+        : failed ? t('pages.publicInvoice.loadFailed')
         : data ? t('pages.publicInvoice.title', { number: data.invoice_number }) : t('pages.publicInvoice.loading'))
 
-    if (invalid || isPending || !data) {
+    if (invalid || failed || isPending || !data) {
         return (
             <div className="center-screen">
                 <div className="card public-invoice-card">
                     {invalid && <h2>{t('pages.publicInvoice.invalidTitle')}</h2>}
-                    <p className="muted">{t(invalid ? 'pages.publicInvoice.invalidBody' : 'pages.publicInvoice.loading')}</p>
+                    {isPaused && !invalid ? (
+                        <Notice tone="warning">{t('pages.publicInvoice.offline')}</Notice>
+                    ) : failed ? (
+                        <Notice tone="error" {...retry}>
+                            {waitMessage ?? t('pages.publicInvoice.loadFailed')}
+                        </Notice>
+                    ) : <p className="muted">{t(invalid ? 'pages.publicInvoice.invalidBody' : 'pages.publicInvoice.loading')}</p>}
                     <PrivacyNotice />
                 </div>
             </div>
@@ -105,6 +140,13 @@ export function PublicInvoicePage() {
         // know which one it is reading.
         <div className="public-invoice-page" lang={locale}>
             <main className="public-invoice-sheet">
+                {isPaused ? (
+                    <Notice tone="warning">{t('pages.publicInvoice.offline')} {t('common.refreshError')}</Notice>
+                ) : refreshFailed && (
+                    <Notice tone="warning" language={language} {...retry}>
+                        {t('common.refreshError')} {waitMessage}
+                    </Notice>
+                )}
                 <header className="public-invoice-header">
                     <div>
                         <div className="public-invoice-zev">{data.zev_name}</div>

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createElement, act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { waitForCondition } from './helpers/waitForCondition'
 
 /**
  * Render the public QR page without a session to catch payload mismatches and verify that the
@@ -87,6 +88,7 @@ async function renderPage() {
         })
     }
     return {
+        client,
         container,
         unmount: () => {
             act(() => root.unmount())
@@ -232,12 +234,117 @@ describe('PublicInvoicePage rendering', () => {
         unmount()
     })
 
+    it('loads the invoice and clears the error after a successful manual retry', async () => {
+        fetchPublicInvoice.mockRejectedValueOnce(new Error('offline'))
+        const { container, unmount } = await renderPage()
+        expect(container.textContent).toContain('pages.publicInvoice.loadFailed')
+        expect(container.textContent).not.toContain('invalidTitle')
+        await act(async () => { container.querySelector<HTMLButtonElement>('[role=alert] button')!.click() })
+        await waitForCondition(() => !!container.querySelector('.public-invoice-sheet'), 'invoice after retry')
+        expect(container.textContent).toContain('ZEV Musterweg')
+        expect(container.querySelector('[role=alert]')).toBeNull()
+        unmount()
+    })
+
+    it.each(['initial', 'refresh'])('returns focus to Retry when the %s error persists', async (stage) => {
+        const error = { isAxiosError: true, response: { status: 429, data: {
+            code: 'throttled', detail: 'Wait', params: { wait_seconds: 15 },
+        } } }
+        if (stage === 'initial') fetchPublicInvoice.mockRejectedValueOnce(error)
+        const { client, container, unmount } = await renderPage()
+        if (stage === 'refresh') {
+            fetchPublicInvoice.mockRejectedValueOnce(error)
+            await act(async () => { await client.refetchQueries({ queryKey: ['public-invoice'] }) })
+        }
+        await waitForCondition(() => !!container.textContent?.includes('apiErrors.throttledWithWait'), 'retry delay')
+        const retry = () => container.querySelector<HTMLButtonElement>('.notice--retry button')!
+        const attempt = Promise.withResolvers<never>()
+        fetchPublicInvoice.mockReturnValueOnce(attempt.promise)
+        retry().focus()
+        await act(async () => { retry().click() })
+        await waitForCondition(() => !retry() || retry().disabled, 'pending retry')
+        await act(async () => { attempt.reject({ ...error }) })
+        await waitForCondition(() => !!retry() && !retry().disabled, 'retry available')
+        expect(document.activeElement).toBe(retry())
+        unmount()
+    })
+
+    it('explains a paused initial load and resumes when online', async () => {
+        onlineManager.setOnline(false)
+        try {
+            const { container, unmount } = await renderPage()
+            expect(container.textContent).toContain('pages.publicInvoice.offline')
+            expect(fetchPublicInvoice).not.toHaveBeenCalled()
+            await act(async () => { onlineManager.setOnline(true) })
+            await waitForCondition(() => !!container.querySelector('.public-invoice-sheet'), 'invoice on reconnect')
+            unmount()
+        } finally {
+            onlineManager.setOnline(true)
+        }
+    })
+
+    it.each(['detail first', 'charts first', 'late success'])('honours a chart 404 during refresh (%s)', async (order) => {
+        const { client, container, unmount } = await renderPage()
+        const detail = Promise.withResolvers<ReturnType<typeof invoice>>()
+        const charts = Promise.withResolvers<never>()
+        const outage = { isAxiosError: true, response: { status: 503 } }
+        fetchPublicInvoice.mockReturnValueOnce(detail.promise)
+        fetchPublicInvoiceCharts.mockReturnValueOnce(charts.promise)
+        const refresh = client.refetchQueries({ queryKey: ['public-invoice'] })
+        const figures = client.refetchQueries({ queryKey: ['public-invoice-charts'] })
+        if (order === 'detail first') {
+            await act(async () => { detail.reject(outage); await refresh })
+            await waitForCondition(() => !!container.querySelector('.warning-banner'), 'stale invoice warning')
+        }
+        await act(async () => {
+            charts.reject({ isAxiosError: true, response: { status: 404 } })
+            await figures
+        })
+        await waitForCondition(() => !!container.textContent?.includes('invalidTitle'), 'revoked link')
+        await act(async () => {
+            if (order === 'late success') detail.resolve(invoice())
+            if (order === 'charts first') detail.reject(outage)
+            await refresh
+            fetchPublicInvoice.mockRejectedValueOnce(outage)
+            await client.refetchQueries({ queryKey: ['public-invoice'] })
+        })
+        expect(client.getQueryData(['public-invoice', 'abc123', 'sekret'])).toBeNull()
+        expect(container.textContent).toContain('invalidTitle')
+        expect(container.querySelector('.public-invoice-sheet, button, a[href="/pdf"]')).toBeNull()
+        unmount()
+    })
+
+    it('retains a loaded invoice on a failed refresh but hides it after revocation', async () => {
+        const { client, container, unmount } = await renderPage()
+        const refresh = async (status: number) => {
+            fetchPublicInvoice.mockRejectedValueOnce({ isAxiosError: true, response: { status } })
+            await act(async () => {
+                await client.refetchQueries({ queryKey: ['public-invoice'] })
+                await new Promise(resolve => setTimeout(resolve, 0))
+            })
+        }
+        await refresh(503)
+        expect(container.textContent).toContain('ZEV Musterweg')
+        expect(container.textContent).toContain('common.refreshError')
+        expect(container.querySelector('.warning-banner button')?.textContent).toBe('fr:common.retry')
+        await refresh(404)
+        expect(container.textContent).not.toContain('ZEV Musterweg')
+        expect(container.textContent).toContain('browser:pages.publicInvoice.invalidTitle')
+        // A later background refresh must not bring the revoked invoice back.
+        await refresh(503)
+        expect(container.textContent).not.toContain('ZEV Musterweg')
+        expect(container.textContent).toContain('browser:pages.publicInvoice.invalidTitle')
+        expect(container.querySelector('button')).toBeNull()
+        unmount()
+    })
+
     it('shows the invalid-link card when the request 404s', async () => {
-        fetchPublicInvoice.mockRejectedValue(new Error('404'))
+        fetchPublicInvoice.mockRejectedValue({ isAxiosError: true, response: { status: 404 } })
 
         const { container, unmount } = await renderPage()
 
         expect(container.textContent).toContain('invalidTitle')
+        expect(container.querySelector('button')).toBeNull()
         expect(container.textContent).toContain('English notice')
         unmount()
     })
