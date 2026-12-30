@@ -270,6 +270,8 @@ inviata**. Per gli altri documenti è lei a decidere quando effettuare la conseg
   al momento dell’emissione. Attenda quindi che le fatture dell’anno siano definitive.
 
 L’anno e i destinatari scelti in un modulo aperto restano selezionati anche dopo la mezzanotte.
+Se riprova a caricare l’elenco dei destinatari, i dati inseriti restano invariati e non viene
+inviato nulla. Con **Rimuovi i destinatari non disponibili** gli altri restano selezionati.
 
 I partecipanti con un account ricevono sempre una notifica nell’app. In entrambe le finestre può
 attivare **Avvisa anche i partecipanti per e-mail**, disattivato per impostazione predefinita.
@@ -996,17 +998,9 @@ Sotto il rapporto trova la sezione **Documenti annuali**.
   riprendere il controllo dello stato dello ZIP. I link scadono dopo 24 ore. In caso di esportazione
   parziale, il file `omitted.txt` elenca i conteggi che non è stato possibile generare.
 
-**Per i partecipanti.** Apra **Conteggio annuale** (`/me/statement`) per leggere il conteggio
-annuale **emesso** dalla comunità oppure scelga **Panoramica fiscale** per il riepilogo finanziario.
-La pagina mostra la data di emissione. Usi **Scarica PDF** per salvare il documento. **Apri in una
-nuova scheda** mostra lo stesso PDF. L’elenco degli anni comprende solo quelli per cui ha ricevuto
-un documento. La scheda **Panoramica fiscale** è riservata ai produttori e compare solo se è
-disponibile un documento.
-
-Se la comunità non ha ancora emesso documenti, la pagina lo indica. Appena emessi, i documenti
-compaiono qui e in **I miei documenti**. Se il caricamento non riesce, scelga **Riprova**.
-Quando il gestore riemette uno dei due documenti, il PDF precedente rimane in **I miei documenti**
-con la dicitura **Sostituito**.
+In **Conteggio annuale** (`/me/statement`) trova le ultime versioni del conteggio annuale e
+della panoramica fiscale emessi a suo nome per l’anno scelto. Le versioni precedenti rimangono
+in **I miei documenti** con la dicitura **Sostituito**.
 
 Il **conteggio annuale consegnato al partecipante** comprende solo le fatture già inviate e
 non annullate, anche se ancora da pagare. Il rapporto annuale, i conteggi nell’archivio ZIP e la
@@ -1027,10 +1021,6 @@ Per le nuove fatture la panoramica fiscale distingue le vendite dagli acquisti l
 il prezzo è nullo o negativo. Se il prezzo è negativo, il produttore paga l’acquirente.
 
 ![Documenti annuali del partecipante con anteprima del conteggio](../screenshots/23b-participant-annual-statement.png)
-
-Questi documenti si basano sui suoi consumi, sulle sue fatture e sul suo risparmio. Il gestore della
-comunità li emette di solito al termine della fatturazione dell’anno. La comunità selezionata
-compare sopra il titolo della pagina.
 
 ## Risoluzione dei problemi
 

@@ -507,7 +507,7 @@ export const de = {
             creditApplicationLoop: 'Schleife über die verrechneten Gutschriften',
             creditApplicationLabel: 'Verrechnete Gutschrift (Bezeichnung)',
             creditApplicationAmount: 'Gutschriftsbetrag (negativ, CHF)',
-            chartsAndSavings: 'Diagramme & Einsparungen',
+            chartsAndSavings: 'Diagramme & Ersparnis',
             energyChart: 'Energievergleichs-Diagramm (SVG)',
             hourlyChart: 'Stündliches Profil-Diagramm (SVG)',
             savingsLocalKwh: 'Lokal verbrauchte Energie (kWh)',
@@ -1016,6 +1016,7 @@ export const de = {
         },
     },
     inbox: {
+        offline: 'Sie sind offline. Sobald Sie wieder verbunden sind, wird der Ladevorgang fortgesetzt.',
         title: 'Meine Dokumente',
         description: 'Alles, was Ihre Gemeinschaft Ihnen zugestellt hat: Rechnungen mit Betrag und Zahlungsstand, Gutschriften, Abrechnungen, Verträge und Mitteilungen.',
         allCommunities: 'Alle Ihre Gemeinschaften',
@@ -1057,6 +1058,11 @@ export const de = {
             superseded: 'Ersetzt',
         },
         audience: {
+            empty: 'Diese Gemeinschaft hat derzeit keine Teilnehmer.',
+            refreshing: 'Empfänger werden aktualisiert…',
+            changed: 'Einige ausgewählte Empfänger sind nicht mehr verfügbar.',
+            removeUnavailable: 'Nicht verfügbare Empfänger entfernen',
+            required: 'Wählen Sie mindestens einen Teilnehmer.',
             legend: 'Zustellen an',
             selected: 'Ausgewählte Teilnehmer',
             participants: 'Teilnehmer',
@@ -1080,7 +1086,6 @@ export const de = {
             error: {
                 title: 'Geben Sie einen Titel ein.',
                 file: 'Wählen Sie eine PDF-Datei.',
-                audience: 'Wählen Sie mindestens einen Teilnehmer.',
             },
         },
         issue: {
@@ -1088,7 +1093,7 @@ export const de = {
             report: 'Dokument',
             year: 'Jahr',
             hint: {
-                annual_statement: 'Eine Abrechnung pro Teilnehmer, dem in diesem Jahr eine Rechnung gesendet wurde.',
+                annual_statement: 'Für Teilnehmer mit einer versandten, nicht stornierten Rechnung, deren Abrechnungszeitraum vollständig im gewählten Jahr liegt.',
                 financial_summary: 'Eine Übersicht pro Produzent: Teilnehmer mit Einspeisung oder Gutschriften für lokale Energie in diesem Jahr.',
                 tariff_overview: 'Die am gewählten Datum gültigen Tarife, für alle aktuellen Teilnehmer.',
             },
@@ -5067,10 +5072,11 @@ export const de = {
             year: 'Jahr',
             downloading: 'Wird erstellt…',
             download: 'Herunterladen',
-            preparingDocument: '{{document}} für {{year}} wird erstellt…',
+            preparingDocument: '{{document}} für {{year}} wird geladen…',
+            documentLoadFailed: 'Das PDF konnte nicht geladen werden.',
             documentTitle: '{{document}} — {{year}}',
             issuedOn: 'Ausgestellt am {{date}}',
-            notIssued: 'Ihre Gemeinschaft hat Ihnen noch keine {{document}} für {{year}} ausgestellt. Sie erscheint hier und unter Meine Dokumente, sobald sie vorliegt.',
+            notIssued: 'Ihre Gemeinschaft hat Ihnen noch keine Jahresdokumente ausgestellt.',
             documentTabs: 'Jahresdokumente',
             annualStatement: {
                 title: 'Jahresabrechnung',

@@ -56,7 +56,7 @@
   flex: 1;
 }
 
-/* The addressees of a broadcast, folded under "7 participants". */
+/* Broadcast recipients, inline or inside the disclosure. */
 
 .doc-recipients ul {
   margin: 0.25rem 0 0;

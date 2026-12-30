@@ -11,6 +11,7 @@ from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from math import exp, pi, sin
 from typing import Callable, NamedTuple
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.conf import settings
@@ -1246,15 +1247,18 @@ class Command(BaseCommand):
             today = timezone.localdate()
             # One copy per person, as the upload and the tariff overview deliver: Ben holds two rows.
             audience = main.participants.filter(live_participant_q(), user__isnull=False).select_related("zev")
+            overview_batch, notice_batch = uuid4(), uuid4()
             for participant in one_per_person(audience):
                 deliver(
                     participant=participant, kind=DocumentKind.TARIFF_OVERVIEW,
                     title=f"Tarifübersicht {today:%d.%m.%Y}", body=overview, file_name="tarifuebersicht.pdf",
                     period=(today, today),
+                    batch_id=overview_batch,
                 )
                 deliver(
                     participant=participant, kind=DocumentKind.OPERATOR,
                     title="Hausordnung Solaranlage", body=notice, file_name="hausordnung.pdf",
+                    batch_id=notice_batch,
                 )
             # Anna's annual statement of the year just ended, so the participant's
             # *Annual statement* page has a document to show (it reads the inbox).

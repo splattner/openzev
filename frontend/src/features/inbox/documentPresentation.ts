@@ -45,6 +45,20 @@ export function documentYear(document: Pick<DeliveredDocument, 'period_start' | 
   return Number((document.period_start ?? document.delivered_at).slice(0, 4))
 }
 
+/** Reports carry their period or as-of date in the stored title, possibly in another language. */
+export function documentCaption(document: DeliveredDocument, kindLabel: string): string {
+  const year = documentYear(document)
+  const title = document.title.trim()
+  if (document.kind === 'annual_statement' || document.kind === 'financial_summary') {
+    if (title.toLowerCase() === `${kindLabel.toLowerCase()} ${year}`) return ''
+    if (title.endsWith(` ${year}`)) return kindLabel
+  }
+  if (document.kind === 'tariff_overview' && title.endsWith(`.${year}`)) {
+    return title.startsWith(`${kindLabel} `) ? '' : kindLabel
+  }
+  return title === kindLabel ? String(year) : `${kindLabel} · ${year}`
+}
+
 /** What the outbox shows once for everybody it reached: the same file, sent in one batch. */
 const BROADCAST_KINDS: readonly DocumentKind[] = ['operator', 'tariff_overview']
 

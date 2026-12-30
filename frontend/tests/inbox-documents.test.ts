@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   countByKind,
+  documentCaption,
   documentStanding,
   documentYear,
   groupOutbox,
   uploadFileProblem,
 } from '../src/features/inbox/documentPresentation'
 import { issueYears } from '../src/features/inbox/IssueReportsDialog'
+import { de } from '../src/i18n/locales/de'
+import { en } from '../src/i18n/locales/en'
+import { fr } from '../src/i18n/locales/fr'
+import { it as italian } from '../src/i18n/locales/it'
 import type { DeliveredDocument } from '../src/types/api'
 
 function doc(overrides: Partial<DeliveredDocument> = {}): DeliveredDocument {
@@ -23,6 +28,36 @@ describe('documentYear', () => {
   it('uses the period when there is one, else the delivery year', () => {
     expect(documentYear(doc({ period_start: '2025-01-01' }))).toBe(2025)
     expect(documentYear(doc())).toBe(2026)
+  })
+})
+
+describe('documentCaption', () => {
+  it('does not repeat generated report titles in the same language', () => {
+    // Titles stored by the PDF generators use the community's invoice language.
+    for (const [locale, statement, summary, tariff] of [
+      [de, 'Jahresabrechnung', 'Steuerübersicht', 'Tarifübersicht'],
+      [en, 'Annual Statement', 'Tax Overview', 'Tariff overview'],
+      [fr, 'Décompte annuel', 'Aperçu fiscal', 'Aperçu des tarifs'],
+      [italian, 'Conteggio annuale', 'Panoramica fiscale', 'Panoramica tariffe'],
+    ] as const) {
+      const labels = locale.inbox.kind
+      const period_start = '2025-01-01'
+      expect(documentCaption(doc({ kind: 'annual_statement', title: `${statement} 2025`, period_start }), labels.annual_statement)).toBe('')
+      expect(documentCaption(doc({ kind: 'financial_summary', title: `${summary} 2025`, period_start }), labels.financial_summary)).toBe('')
+      expect(documentCaption(doc({ kind: 'tariff_overview', title: `${tariff} 04.03.2026` }), labels.tariff_overview)).toBe('')
+    }
+  })
+
+  it('keeps the translated kind for a title in another language', () => {
+    const annual = doc({ kind: 'annual_statement', title: 'Conteggio annuale 2025', period_start: '2025-01-01' })
+    expect(documentCaption(annual, en.inbox.kind.annual_statement)).toBe('Annual statement')
+    const tariff = doc({ kind: 'tariff_overview', title: 'Panoramica tariffe 04.03.2026' })
+    expect(documentCaption(tariff, fr.inbox.kind.tariff_overview)).toBe('Aperçu des tarifs')
+  })
+
+  it('retains the year for untitled periods and numbers that look like a year', () => {
+    expect(documentCaption(doc({ kind: 'annual_statement', title: 'Summary' }), 'Summary')).toBe('2026')
+    expect(documentCaption(doc({ kind: 'invoice', title: 'OZV 2026' }), 'Invoice')).toBe('Invoice · 2026')
   })
 })
 

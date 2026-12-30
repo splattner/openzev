@@ -310,51 +310,112 @@ The [participant retention workflow](2026-12-participant-retention.md) implement
 
 **Files:** `frontend/src/pages/DocumentsPage.tsx`, `frontend/src/features/inbox/DocumentsList.tsx`, `documentPresentation.ts`, and the shared `DocumentCards.css`.
 
-- Route `/me/documents` (participant shell, nav entry *My documents* (the only place for invoices since 6b), also for a former participant, who reads what it was sent, and for a manager, viewer or admin who holds a participation in any community: the entry sits in the *Personal* block of the management navigation, below the Setup group, with *My metering points*, the route admits the management shells, and the page keeps only the account's own rows, so what the outbox shows for everyone is not mixed in); *My invoices* (`MyInvoicesPage.tsx`) was kept in phases 1–5 and removed in 6b: its figures moved into this list (below) and `/me/invoices` redirects here.
-- Query: `useQuery({ queryKey: queryKeys.inbox.list('mine'), queryFn: listInboxDocuments })`, all pages. A manager who is also a participant gets outbox rows in the same response, so the page keeps only rows whose `participant` is one of the account's own participant ids (`ownParticipantIds`).
-- One sheet like the other lists, with the same table and dark header as the manager's *Delivered documents* (`table-card` with `billing-workflow-table`), newest delivery first (the earlier grouping by year is gone: it set a second heading style beside the tables elsewhere). Columns: document (icon by kind, title, and under it the type, the year (the period's, else the delivery year), for a credit note the invoice it corrects, and the size), community (only with several memberships), delivery date, amount (CHF in the header, figures in the cells, shown only when a row has an amount), status (only when a row has something to say, like the amount), **Download**. An invoice shows its total with the amount due beneath it when credit was set against it (`InvoiceTotal`) and its payment state (*due*, *overdue*, *paid* or *cancelled*, `InvoicePaymentState`), with a data-review warning while `open_data_impact_count > 0`; a credit note shows its amount with what is left, its status (*open*, *used*, *refunded*) and where it was set off; every other kind shows its standing badge. The figures are `invoice_figures` / `credit_figures` (§5.1), read live; there is no link to a live invoice. Status is one of *Withdrawn*, *Cancelled* (an invoice whose status is `cancelled`) and *Superseded*, in that order of precedence, from `documentStanding()`. An invoice row is no longer a link (phase 6b): a participant has no live invoice to open, and the PDF carries the details.
-- The list toolbar has kind tabs, a year select when the selected community's
-  documents span multiple years, and a community select for multiple memberships.
+- `/me/documents` is available to current and former participants, including
+  staff who also participate. `queryKeys.inbox.list('mine')` caches all pages
+  returned by `listInboxDocuments`. Staff may receive outbox rows in that
+  response. Keep only rows belonging to `ownParticipantIds`.
+- The table lists the newest deliveries first with their title, caption,
+  size, date and **Download**. Show the community when listing across
+  communities. Include amount (CHF) and status columns only when needed.
+- Invoice and credit figures are live (§5.1). Invoices show the total, amount
+  due after credit, payment state and a warning for open data impacts.
+  Credit notes identify the corrected invoice, amount, remaining credit,
+  status and applications. `documentStanding` gives withdrawal precedence
+  over invoice cancellation, then supersession.
+- The toolbar starts with the community selector when the account has participations
+  in several communities. The year selector follows when the filtered documents
+  span several years. Kind tabs come last.
   Kind counts reflect the selected year and community. An empty kind selection stays
   clearable (SPEC-2026-08 §15.3). Switching community clears a year it does not offer.
-- In both lists, desktop rows and phone cards show the document icon beside
-  the title for quick scanning. Keep it hidden from assistive technology
-  (`aria-hidden="true"`) because the type is written below the title.
-  In the personal inbox, show one **Needs attention** key when visible
+- In the personal inbox, show one **Needs attention** key when visible
   documents have overdue payment or data-review warnings.
 - The list sorts by title, community, delivery timestamp, amount or status. Desktop rows and phone cards use the same order and keep the download attached to its document. See [management-page design §7.2](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
 - Download fetches the PDF through the API as a blob and saves it under the row's `file_name`; nothing is served from a media URL.
-- Container: a page with a list and download actions, no dialogs, per the catalogue in `2026-10-ui-patterns-and-component-catalog.md`. Empty state: "Nothing has been delivered to you yet." Loading and error states with `PageSkeleton` and a `Notice` with retry; failed refetches keep the loaded rows under a warning.
-- Mobile (≤640px): the table is replaced by one small card per document (title, type · year · size · delivery date, any amount and status, and a full-width **Download**). The same kind tabs and available selects wrap above the cards.
+- Show a skeleton during initial loading, an offline notice for a paused
+  initial request and a retry action for errors. Keep loaded rows visible
+  after a failed refresh.
+- In both lists, desktop rows and phone cards show the document type icon
+  beside the title for quick scanning. Hide the icon from assistive technology
+  (`aria-hidden="true"`) because the title or caption names the type.
+- Both lists use `documentCaption` on desktop and mobile. Use the period
+  start year, falling back to delivery year. Omit the caption for a matching
+  generated statement or tax overview title (case insensitive) or a matching
+  dated tariff overview. Keep the translated type for a report in another
+  language. Invoice numbers ending in the year still get a separate year.
+- On phones (≤640px) a card per document replaces the table rows. The cards show
+  the title, remaining type and year information, size, delivery date, any amount and
+  status, and a full-width **Download**. Filters and sortable headings wrap above.
 - The *Issued on …* line on the participant *Reports* page moved with phase 6b (§7.3).
 
 ### 7.2 Manager outbox and upload
 
-**Files:** `frontend/src/pages/ParticipantDocumentsPage.tsx`, `frontend/src/features/inbox/Outbox.tsx`, `UploadDocumentDialog.tsx`, `IssueReportsDialog.tsx`, `AudienceFields.tsx`, `DeliveryResultNotice.tsx`, `inbox.css`.
+**Files:** `frontend/src/pages/ParticipantDocumentsPage.tsx`, `frontend/src/features/inbox/Outbox.tsx`, `UploadDocumentDialog.tsx`, `IssueReportsDialog.tsx`, `DeliveryDialog.tsx`, `AudienceFields.tsx`, `DeliveryResultNotice.tsx`, `inbox.css`.
 
-- A page of its own, *Documents* in the management navigation right after *Billing* (route `/documents`, `ParticipantDocumentsPage`, `ZEV_SCOPE`; `/billing/documents`, where it started as a billing tab, redirects). It was moved out of the billing hub because it is not about invoices and a third tab behind *Invoices* and *Emails* went unnoticed. Its page header carries the community switch and scope note like other management pages, and the page body is the same outbox: a table of the selected community's rows (document, participant, delivered date and by whom, status, actions; the status column is left out while no row has a badge). One delivery of a notice or tariff overview (rows sharing `batch_id` and kind, `groupOutbox()`) is one line: *7 participants*, folded open to the names with *No account yet* beside those who have none, and a badge counting them. Statements, invoices and contracts stay one line per row. The description tells a role that cannot issue or upload only what the page lists filtered by participant, kind and year, withdrawn rows included and marked, a *No account yet* badge for a participant with no linked account (joined client-side from the participants list). A manager can answer "did Anna get her statement?" from here. A viewer reads the tab; the actions need `canWriteSelectedCommunity`.
+- *Documents* (`/documents`, after *Billing*) uses `ScopeGuard` for the selected
+  community. `/billing/documents` redirects here. Viewers can filter by
+  participant, kind and year and download delivered files. Withdrawn entries
+  stay visible. The page description and actions reflect `canWriteSelectedCommunity`.
+  Changing community or write access resets the filters and dialogs.
+- `groupOutbox` combines notices and tariff overviews by kind and `batch_id`.
+  Show up to three names inline, otherwise expand the count to see the names.
+  A badge identifies or counts recipients without an account. Hide the status
+  column when no badge is needed. **Clear filters** recovers from no matches.
+- A failed participant lookup leaves delivered documents accessible. Both
+  delivery dialogs block submission during loading, a paused request, a
+  background refresh (even with cached choices) or an error. **Retry**
+  reloads only the list. It preserves the draft and email preference without
+  making a clean draft dirty.
+- The picker excludes anonymized participants and those past their end date.
+  Uploads and tariff overviews require current participants. Annual statements
+  and tax overviews can still go to all eligible recipients when there are no
+  current participants. Former participants may qualify for the year.
+- Missing selected IDs block delivery. **Remove unavailable recipients**
+  keeps the other IDs selected. A refresh never changes the audience to
+  everyone. When a retry or removal replaces the focused control, focus
+  returns to the selected audience radio if present.
+- Offline submission requires an explicit retry. `useDelivery` checks
+  connectivity and bypasses the offline mutation queue. During submission,
+  prevent edits, dismissal and repeat submission. Success clears the discard
+  guard and focuses **Close**.
 - The outbox sorts by title, recipient, delivery timestamp or status. Broadcasts stay grouped and use the first recipient's name for sorting. Long recipient names wrap. At ≤640px, the ordered rows become cards under the sortable headings, with download and withdrawal actions still attached to their entries.
 - *Upload document* (dialog, `FormModal` size md; one task, a few fields): title, PDF file (an advisory check of size and type; the server decides), audience (everyone currently in the community / selected participants, chosen from a checkbox list). The submit button is not disabled for missing input: after the first submit each missing field says what is needed (a title, a PDF, at least one participant). On success the dialog shows the result: how many received it and how many of them have no account.
-- *Issue documents* (dialog): which document (annual statement, financial summary, tariff overview), the year (`YearPicker` over this year and the five before, defaulting to the year just ended) or, for the tariff overview, the date it is valid on (`CivilDateInput`, default today) and the ZEV's saved overview note ([tariff overview spec](2026-09-tariff-overview-pdf.md) §8.2; saved before issuing), all eligible or selected participants, and a note that issuing again supersedes (for an overview: the same date only). The same result view.
+- *Issue documents* (dialog): which document (annual statement, financial summary, tariff overview), the year (`YearPicker` over this year and the five before, defaulting to the year just ended) or, for the tariff overview, the date it is valid on (`CivilDateInput`, default today) and the ZEV's saved overview note ([tariff overview spec](2026-09-tariff-overview-pdf.md) §8.2; saved before issuing), all eligible or selected participants, and a note that issuing again supersedes (for an overview: the same date only). Selecting individual recipients shows the minimum selection requirement while none are selected. The same result view.
 - Refresh the year choices at Swiss New Year, keeping any selected year visible.
   The issue form starts on the last completed year and holds it until changed.
   Both forms use the opening date for the recipient list. A membership ending
-  overnight does not invalidate a named recipient (§5.2–5.3). Submit the
-  reviewed community, recipients, year and notification choice even if offline.
+  overnight does not invalidate a named recipient (§5.2–5.3).
 - *Withdraw*: a labelled button beside **Download** on an eligible operator document or group. It opens a `ConfirmDialog`. On a grouped notice it withdraws every row of the delivery that is still current.
 - *Deliver contract to inbox* in the Participants row menu posts `{ participant }` to `deliver-contract` for the latest issued version (§5.3). With no issued contract, the page explains the 404 and prompts the writer to download one first. Downloading a version from [participant history](2026-03-metering-point-management.md#89-participant-history) never delivers it.
 - **`notify`:** a `NotifyField` checkbox (off by default, "Also notify participants by email", with a hint that the email has a link and no file) in the upload and issue dialogs, and the result view adds `inbox.result.emailed` and `inbox.result.withoutEmail`. The bell notification is not optional. Deliver contract does not offer the checkbox: a single, deliberate action that the participant is told about by the bell; the API accepts `notify` for it.
 - All user-facing text in the locale files (`frontend/src/i18n/locales`), a top-level `inbox` block in `de`, `fr`, `it` and `en` (plus `nav.myDocuments` and `pages.billingHub.tabs.documents`).
-- **Demo data:** `seed_demo` clears and refills the inbox of both demo communities after the invoice PDFs are written (backfill of the sent invoices, plus a tariff overview and a notice for every current person with an account of the main community, one copy each), so the guide screenshots have something to show and a re-seed never lists a document twice.
+- `seed_demo` rebuilds the demo inbox after writing invoice PDFs. In the
+  main community it gives current account holders a notice and a tariff
+  overview. Each broadcast shares its own batch ID across recipients.
 
 ### 7.3 Participant pages on the inbox (phase 6b)
 
 **Files:** `frontend/src/pages/DocumentsPage.tsx`, `frontend/src/features/inbox/DocumentsList.tsx`, `DocumentCards.css`, `frontend/src/features/reports/ParticipantYearDocuments.tsx`.
 
-- *My documents* and *Annual statement* read the same inbox (`queryKeys.inbox.list('mine')`, kept to the account's own participations with `ownParticipantIds`); neither calls a live invoice endpoint.
+- *My documents* and *Annual statement* read the inbox with separate cache entries. *Annual statement* filters the request to `annual_statement` and `financial_summary`. Both pages keep the account's own participations with `ownParticipantIds`.
 - **There is no *My invoices* page and no invoice list on the dashboard.** Both listed the same rows as *My documents*, and a third and fourth list only repeated them. What they showed moved into *My documents* (§7.1): the amount, the amount due after credit, the payment state, the data-review warning, and the credit notes with what is left. The `/me/invoices` address redirects to `/me/documents`; so do the bell (`notificationLink` sends a participant's invoice notification there), the former participant's `/` and a participant's failed request for an invoice. The filter tab *Invoice* (and *Credit note*) gives the old view.
 - **The empty state** says that documents appear when the community delivers them. It does not say the operator issued nothing: an invoice that was sent but has no stored PDF is not delivered (§6.6).
-- **Annual statement** (`/me/statement`, `ReportsPage`): the two tabs read the newest current *annual statement* and *financial summary* of the selected year from the inbox (`issuedDocumentFor`: own participation, optionally one community, not superseded or withdrawn, `period_start` in that year), show *Issued on …* and the PDF through `downloadInboxDocument`. The year picker offers the years that have a document of either kind (newest shown when the chosen year has none), and the *Tax overview* tab appears only for an account that has a financial summary in any year, because it is for producers. With nothing issued at all the plain five-year list stays and the panel says that the community has not issued the document yet. Nothing is rendered live any more.
+- **Annual statement** (`/me/statement`, `ReportsPage`) reads the newest current
+  annual statement and financial summary of the selected year from the inbox.
+  `issuedDocumentFor` checks the participant, community when scoped, period start
+  year and absence of supersession or withdrawal. The panel shows the issue
+  date and the PDF retrieved by `downloadInboxDocument`.
+- The participant year selector includes every year with either document type,
+  newest first. It defaults to the last completed year if issued, otherwise the
+  newest available year. A single year appears as text. An empty inbox shows an
+  explanation without a year selector or tabs.
+- Only years with both types show tabs. With one type, the document heading
+  identifies it and includes the year when there is no selector. Changing years
+  preserves the preferred type when available and otherwise displays the only
+  issued document, including a standalone tax overview. When a refresh adds
+  the other type, keep the open PDF in place. The next year with both types
+  uses the last explicit tab selection, defaulting to the annual statement.
+- A paused initial request shows an offline notice. A failed PDF download
+  offers a retry for that file without discarding the other preview.
 - Deleted with the live reads: the invoice detail link and the participant's live credit note list. `InvoiceDetailPage` is for managers; a participant (an account with no management or viewer access and not an admin, `hasCommunityWideAccess`) whose request for it fails is redirected to *My documents* instead of seeing an error a retry cannot fix.
 
 ### TypeScript types
@@ -487,18 +548,30 @@ All three report endpoints return 201 with a delivery result checked against the
 
 ### Frontend
 
-- `tests/inbox-documents.test.ts` (9; `groupOutbox` 3: one notice delivery is one entry in the place of its first row, the tariff overview groups the same way and two deliveries stay apart, statements and rows without a batch stay single): the presentation helpers: the year of a document (period, else delivery), the precedence of *withdrawn* over *cancelled* over *superseded*, counts per kind, the advisory upload check (empty, oversize, not a PDF; the server decides), the years offered when issuing.
+- `tests/inbox-documents.test.ts` (12) covers document years, captions in all four languages, standing,
+  counts by kind, upload checks and issue years. Three of those tests
+  cover `groupOutbox`. Notices and tariff overviews group by delivery at the
+  position of the first row. Statements and rows without a batch stay separate.
 - `tests/inbox-documents-page.test.ts` covers own-document visibility, document
   rows and downloads, recovery from an empty kind selection, and year and community
   filtering, including when the next community has no documents for the selected year.
 - `tests/participant-invoices-inbox.test.ts` (increment 6b, 14 tests): *My documents* lists an invoice with the total, the amount due beneath it, the payment state and a download and no link to a live invoice, shows only the account's own rows and leaves the amount column out when nothing has one, says what an overdue and a cancelled invoice need, flags open reading corrections without evidence, shows a credit note with what is left, where it was set off and the invoice it corrects, names the community per row for an account in several, and renders a card per document for a phone; and `issuedYears` (2) and `issuedDocumentFor` (4) (the annual document a participant reads: right kind, year, person and community, the newest current one, never a superseded or withdrawn one).
-- Changed in 6b: `tests/participant-documents.test.ts` (the *Annual statement* page now reads the issued documents: the same 18 tests on the preview lifecycle, with the issued rows seeded and the abort signal forwarded, plus 3 on what is offered: only years with a document, no tax overview tab without a financial summary, the plain list when nothing was issued), `tests/invoice-detail-participant-redirect.test.ts` (3: a participant lands on *My documents*, a manager and an admin keep the error), `tests/layout-nav.test.ts` and `tests/route-guard-matrix.test.ts` (*My documents* for a manager or viewer who holds a participation, and the route is open to the management shells), `tests/dashboard-behavior.test.ts` (the invoice card and its polling tests are gone with the card), `tests/inbox-documents-page.test.ts` (an invoice row is not a link). The *My invoices* tests in `readiness-cockpit.test.ts` and `invoice-presentation.test.ts` moved to the new file.
-- `tests/inbox-outbox.test.ts` (8) covers *Status* column visibility, wrapping actions, grouped notices, withdrawal permissions, the year on a queued issue request and retaining selected recipients in both dialogs at Swiss New Year.
-- `tests/inbox-upload-dialog.test.ts` (2) checks that the submit button stays live and names the missing title and file after the first submit, and a selected audience needs at least one participant.
-- `tests/participant-documents-page.test.ts` (2): the page has the community, a title and the outbox and no billing tabs, and a role that cannot write gets the read-only description; `tests/route-guard-matrix.test.ts` (`/documents` for management shells only, `/billing/documents` redirects) and `tests/billing-hub-order.test.ts` (the hub is two tabs again).
+- `tests/participant-documents.test.ts` (27) covers issued years, single and
+  paired previews, a second type arriving on refresh, offline recovery,
+  lazy loading, retries, download reuse and cleanup.
+- `tests/invoice-detail-participant-redirect.test.ts` (3: a participant lands on *My documents*, a manager and an admin keep the error), `tests/layout-nav.test.ts` and `tests/route-guard-matrix.test.ts` (*My documents* for a manager or viewer who holds a participation, and the route is open to the management shells), `tests/dashboard-behavior.test.ts` (the invoice card and its polling tests are gone with the card), `tests/inbox-documents-page.test.ts` (an invoice row is not a link). The *My invoices* tests in `readiness-cockpit.test.ts` and `invoice-presentation.test.ts` moved to the new file.
+- `tests/inbox-outbox.test.ts` (12) covers the status column, wrapping actions,
+  write access, grouped recipients on desktop and mobile, clearing filters,
+  Swiss New Year, offline submission, lookup retry and the selected IDs submitted after a delayed refresh.
+- `tests/inbox-upload-dialog.test.ts` (10) covers upload field validation, recipient
+  lookup and retry in both dialogs, changed and empty recipient lists, file and email
+  drafts, offline submission, the pending state and dismissal after success.
+- `tests/participant-documents-page.test.ts` (3) covers the standalone page,
+  read-only description and reset on community or access changes.
+- `tests/route-guard-matrix.test.ts` (`/documents` for management shells only, `/billing/documents` redirects) and `tests/billing-hub-order.test.ts` (the hub is two tabs again).
 - Changed: `tests/layout-nav.test.ts` (*Documents* for management shells, not for a participant; a participant has *My documents* and no *My invoices*, and a former participant keeps one entry), `tests/notifications.test.ts`, `tests/home-page.test.ts`, `tests/community-eyebrow.test.ts`, `tests/nav-labels.test.ts` and the Playwright fixture for `shared-page-behavior.spec.ts` (the participant's documents). The `08c-my-invoices` capture and image are gone.
 - `npm run lint`, `npm run lint:style`, `node ../scripts/check-frontend-hex.mjs`, `npm run test:unit`, `npm run build`.
-- Screenshots (`08k-delivered-documents`, `08l-my-documents` in the guide set) and a check in a running stack, including a ~400px viewport: neither page overflows horizontally. A `ui-review` pass is still open for the PR review.
+- Screenshots (`08k-delivered-documents`, `08l-my-documents`, `23b-participant-annual-statement` in the guide set) and a check in a running stack, including a ~400px viewport: neither page overflows horizontally. A `ui-review` pass is still open for the PR review.
 
 ### Acceptance criteria
 

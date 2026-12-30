@@ -6,13 +6,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { role: 'user' } }) }))
+let selectedZevId = 'z1'
 vi.mock('../src/lib/managedZev', () => {
-    const context = { useManagedZev: () => ({ selectedZev: { id: 'z1', name: 'Sonnenhof' }, relation: 'manager' }) }
+    const context = { useManagedZev: () => ({ selectedZevId, selectedZev: { id: selectedZevId, name: 'Sonnenhof' }, relation: 'manager' }) }
     return { ...context, useOptionalManagedZev: context.useManagedZev }
 })
 let canWrite = true
 vi.mock('../src/lib/communityAccess', () => ({
-    useCommunityAccess: () => ({ canWriteSelectedCommunity: canWrite }),
+    useCommunityAccess: () => ({ canWriteSelectedCommunity: canWrite, isZevScope: true }),
     useScopeNote: () => undefined,
 }))
 vi.mock('../src/features/inbox/Outbox', () => ({ Outbox: () => createElement('div', { 'data-testid': 'outbox' }) }))
@@ -23,6 +24,7 @@ const cleanups: Array<() => void> = []
 afterEach(() => {
     cleanups.splice(0).forEach((cleanup) => cleanup())
     canWrite = true
+    selectedZevId = 'z1'
 })
 
 describe('ParticipantDocumentsPage', () => {
@@ -38,6 +40,24 @@ describe('ParticipantDocumentsPage', () => {
         expect(container.textContent).toContain('Sonnenhof')
         expect(container.querySelector('[data-testid="outbox"]')).not.toBeNull()
         expect(container.querySelector('[role="tablist"]')).toBeNull()
+    })
+
+    it('resets the outbox on a switch of community or write access', () => {
+        const container = document.createElement('div')
+        const root = createRoot(container)
+        const render = () => {
+            act(() => root.render(createElement(MemoryRouter, null, createElement(MantineProvider, null, createElement(ParticipantDocumentsPage)))))
+            return container.querySelector('[data-testid="outbox"]')
+        }
+        cleanups.push(() => act(() => root.unmount()))
+        const first = render()
+        expect(first).toBeTruthy()
+        expect(render()).toBe(first)
+        selectedZevId = 'z2'
+        const second = render()
+        expect(second).not.toBe(first)
+        canWrite = false
+        expect(render()).not.toBe(second)
     })
 
     it('describes only what is listed to a role that cannot issue or upload', () => {

@@ -9,7 +9,8 @@ import { Badge } from '../../components/Badge'
 import { ConfirmDialog, useConfirmDialog } from '../../components/ConfirmDialog'
 import { Disclosure } from '../../components/Disclosure'
 import { EmptyState } from '../../components/EmptyState'
-import { Notice } from '../../components/Notice'
+import { NoMatches } from '../../components/ListFilterFeedback'
+import { Notice, QueryErrorNotice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { Toolbar } from '../../components/Toolbar'
 import { listInboxDocuments, withdrawInboxDocument } from '../../lib/api/inbox'
@@ -21,8 +22,8 @@ import { useBusinessDate } from '../../lib/useBusinessDate'
 import { useManagedZev } from '../../lib/managedZev'
 import { useToast } from '../../lib/toast'
 import type { DeliveredDocument, DocumentKind } from '../../types/api'
-import { participantLabel } from './AudienceFields'
-import { DOCUMENT_KINDS, documentStanding, documentYear, groupOutbox, KIND_ICON, type OutboxEntry } from './documentPresentation'
+import { participantLabel, type Recipients } from './AudienceFields'
+import { DOCUMENT_KINDS, documentCaption, documentStanding, groupOutbox, KIND_ICON, type OutboxEntry } from './documentPresentation'
 import { StandingBadge, useDownloadDocument } from './DocumentsList'
 import { IssueReportsDialog, issueYears } from './IssueReportsDialog'
 import { UploadDocumentDialog } from './UploadDocumentDialog'
@@ -68,6 +69,13 @@ export function Outbox() {
   // Named recipients remain selectable for the lifetime of the open form.
   const asOf = dialogOpen?.date ?? today
   const current = participants.filter((participant) => !participant.anonymized_at && (!participant.valid_to || participant.valid_to >= asOf))
+  const recipients: Recipients = participantsQuery.isPaused
+    ? { status: 'paused' }
+    : participantsQuery.isError
+      ? { status: 'error', retry: () => void participantsQuery.refetch(), retrying: participantsQuery.isFetching }
+      : participantsQuery.isPending
+        ? { status: 'loading' }
+        : { status: 'ready', participants: current, refreshing: participantsQuery.isFetching }
   const byId = useMemo(() => new Map(participants.map((participant) => [participant.id, participant])), [participants])
 
   const withdraw = useMutation({
@@ -128,16 +136,20 @@ export function Outbox() {
 
   const participantCell = (entry: OutboxEntry) => {
     if (!isGroup(entry)) return entry.documents[0].participant_name ?? '—'
+    const names = (
+      <ul>
+        {entry.documents.map((document) => (
+          <li key={document.id}>
+            {document.participant_name ?? '—'}
+            {isWithoutAccount(document) && <small className="muted"> · {t('inbox.outbox.noAccount')}</small>}
+          </li>
+        ))}
+      </ul>
+    )
+    if (entry.documents.length <= 3) return <div className="doc-recipients">{names}</div>
     return (
       <Disclosure summary={t('inbox.outbox.recipients', { count: entry.documents.length })} className="doc-recipients">
-        <ul>
-          {entry.documents.map((document) => (
-            <li key={document.id}>
-              {document.participant_name ?? '—'}
-              {isWithoutAccount(document) && <small className="muted"> · {t('inbox.outbox.noAccount')}</small>}
-            </li>
-          ))}
-        </ul>
+        {names}
       </Disclosure>
     )
   }
@@ -194,13 +206,15 @@ export function Outbox() {
           </>
         ) : undefined}
       >
-        <label>
-          <span>{t('inbox.outbox.participant')}</span>
-          <select value={participantId} onChange={(event) => setParticipantId(event.target.value)}>
-            <option value="">{t('inbox.outbox.allParticipants')}</option>
-            {participants.map((participant) => <option key={participant.id} value={participant.id}>{participantLabel(participant)}</option>)}
-          </select>
-        </label>
+        {(participants.length > 0 || participantId) && (
+          <label>
+            <span>{t('inbox.outbox.participant')}</span>
+            <select value={participantId} onChange={(event) => setParticipantId(event.target.value)}>
+              <option value="">{t('inbox.outbox.allParticipants')}</option>
+              {participants.map((participant) => <option key={participant.id} value={participant.id}>{participantLabel(participant)}</option>)}
+            </select>
+          </label>
+        )}
         <label>
           <span>{t('inbox.filter.kind')}</span>
           <select value={kind} onChange={(event) => setKind(event.target.value as '' | DocumentKind)}>
@@ -217,15 +231,27 @@ export function Outbox() {
         </label>
       </Toolbar>
 
-      {documentsQuery.isLoading ? (
+      {participantsQuery.isError && (
+        <QueryErrorNotice query={participantsQuery} messageKey="common.participantsLoadFailed" />
+      )}
+
+      {documentsQuery.isPending && documentsQuery.isPaused ? (
+        <Notice tone="warning">{t('inbox.offline')}</Notice>
+      ) : documentsQuery.isLoading ? (
         <PageSkeleton variant="tableRows" />
       ) : documentsQuery.isError ? (
         <Notice tone="error" onRetry={() => void documentsQuery.refetch()} isRetrying={documentsQuery.isFetching}>{t('inbox.failed')}</Notice>
       ) : documents.length === 0 ? (
         filtered ? (
-          <div className="card">
-            <h3 className="mt-0">{t('inbox.outbox.noMatch')}</h3>
-          </div>
+          <NoMatches
+            titleKey="inbox.outbox.noMatch"
+            clearLabelKey="pages.participants.filters.clear"
+            onClear={() => {
+              setParticipantId('')
+              setKind('')
+              setYear('')
+            }}
+          />
         ) : (
           <EmptyState
             titleKey="inbox.outbox.empty.title"
@@ -248,14 +274,13 @@ export function Outbox() {
               <tbody>
                 {sorting.rows.map((entry) => {
                   const document = entry.documents[0]
+                  const caption = documentCaption(document, t(`inbox.kind.${document.kind}`))
                   return (
                     <tr key={entry.key}>
                       <td>
                         <FontAwesomeIcon icon={KIND_ICON[document.kind]} fixedWidth aria-hidden="true" />{' '}
                         {document.title}
-                        <small className="muted doc-note">
-                          {t(`inbox.kind.${document.kind}`)} · {documentYear(document)}
-                        </small>
+                        {caption && <small className="muted doc-note">{caption}</small>}
                       </td>
                       <td className="doc-participant-cell">{participantCell(entry)}</td>
                       <td>
@@ -280,16 +305,15 @@ export function Outbox() {
           <ul className="doc-cards">
             {sorting.rows.map((entry) => {
               const document = entry.documents[0]
+              const caption = documentCaption(document, t(`inbox.kind.${document.kind}`))
               return (
                 <li key={entry.key} className="doc-card">
                   <div className="doc-card-head">
                     <strong><FontAwesomeIcon icon={KIND_ICON[document.kind]} fixedWidth aria-hidden="true" /> {document.title}</strong>
                     <span>{statusBadges(entry)}</span>
                   </div>
-                  <p className="muted doc-card-meta">
-                    {isGroup(entry) ? t('inbox.outbox.recipients', { count: entry.documents.length }) : (document.participant_name ?? '—')}
-                    {' · '}{t(`inbox.kind.${document.kind}`)} · {documentYear(document)}
-                  </p>
+                  <div className="doc-participant-cell">{participantCell(entry)}</div>
+                  {caption && <p className="muted doc-card-meta">{caption}</p>}
                   <p className="muted doc-card-meta">
                     {formatShortDate(document.delivered_at.slice(0, 10), settings)}
                     {document.delivered_by_name ? ` · ${document.delivered_by_name}` : ''}
@@ -305,11 +329,11 @@ export function Outbox() {
         </section>
       )}
 
-      {selectedZevId && (
-        <>
-          <UploadDocumentDialog isOpen={dialogOpen?.kind === 'upload'} onClose={() => setDialogOpen(null)} zevId={selectedZevId} participants={current} />
-          <IssueReportsDialog isOpen={dialogOpen?.kind === 'issue'} onClose={() => setDialogOpen(null)} zevId={selectedZevId} participants={current} savedNote={selectedZev?.tariff_overview_note ?? ''} />
-        </>
+      {canWriteSelectedCommunity && selectedZevId && dialogOpen?.kind === 'upload' && (
+        <UploadDocumentDialog onClose={() => setDialogOpen(null)} zevId={selectedZevId} recipients={recipients} />
+      )}
+      {canWriteSelectedCommunity && selectedZevId && dialogOpen?.kind === 'issue' && (
+        <IssueReportsDialog savedNote={selectedZev?.tariff_overview_note ?? ''} onClose={() => setDialogOpen(null)} zevId={selectedZevId} recipients={recipients} />
       )}
       {dialog && (
         <ConfirmDialog {...dialog} isLoading={dialogLoading} onConfirm={handleConfirm} onCancel={handleCancel} />

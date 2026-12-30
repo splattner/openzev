@@ -20,12 +20,6 @@ export function ownParticipantIds(user: Pick<User, 'memberships'> | null | undef
     return ids
 }
 
-/** Label a cross-community page only when every result belongs to the same community. */
-export function soleCommunityName(user: Pick<User, 'memberships'> | null | undefined): string | undefined {
-    const memberships = user?.memberships ?? []
-    return memberships.length === 1 ? memberships[0].zev_name : undefined
-}
-
 /** Selected community name, falling back to the switcher entry for participants. */
 export function selectedCommunityName({ selectedZev, entries, selectedZevId }: {
     selectedZev?: { name: string } | null
