@@ -243,9 +243,10 @@ the old `?tab=api-keys` to `tokens`, so existing links keep working. `AccountPro
 - Shared `components/SecretReveal.tsx` shows a secret the server keeps only as a hash: its name, the value with
   **Copy**, and a warning that it is shown only once and what to do if it is lost. The plaintext lives only in the
   host's state. On a page (Account → Tokens & keys, the recovery codes, a new account's password, a rotated push
-  token in the source pane) **Saved, remove** clears it; a dialog (connecting a push source, the ZEV wizard) clears
-  it when it closes with **Done** or Escape. Copy reports the result in a toast, so a later or failed copy is never
-  shown as done.
+  token in the source pane) **Saved, remove** clears it. In the ZEV wizard, **Done** or Escape clears it.
+  When connecting a push source, **Done** closes directly. Escape, X, a click outside the dialog
+  or in-app navigation asks whether the user saved the token. **Keep open** leaves it visible.
+  Copy reports the result in a toast, so a later or failed copy is never shown as done.
 
 ### 7.3 Types and API client
 

@@ -11,7 +11,8 @@ import {
     todayRows,
 } from '../src/lib/myEnergy'
 import type { EligibleMeteringPoint, GrossEnergy, LiveCurve, LiveSnapshot, OwnSeries, ProductionForecast } from '../src/types/api'
-import { renderWithProviders } from './helpers/render'
+import { renderWithDataRouter, renderWithProviders } from './helpers/render'
+import { waitForCondition } from './helpers/waitForCondition'
 
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
@@ -186,6 +187,13 @@ describe('todayRows (history first, live after, otherwise a gap)', () => {
     })
 })
 
+function openLink(search: string) {
+    return renderWithDataRouter(createElement(MyEnergyView, {
+        interval: 'monthly', period: { from: '2026-10-01', to: '2026-10-31' },
+        onPeriodChange: () => {}, periodReady: true,
+    }), cleanups, [`/my-energy?${search}`])
+}
+
 async function render(period = { from: '2026-10-01', to: '2026-10-31' }) {
     const rendered = await renderWithProviders(
         createElement(MyEnergyView, { interval: 'monthly', period, onPeriodChange: () => {}, periodReady: true }),
@@ -323,6 +331,72 @@ describe('MyEnergyView', () => {
         const historySource = (participant = 'p-other') =>
             ({ id: 's1', zev: 'z1', target: 'metering_point', participant, provides_history: true, provides_live: false })
 
+        it.each([['week', 'hour'], ['period', 'day']])('waits for sources before opening a %s deep link', async (range, bucket) => {
+            live.fetchLiveEnabled.mockResolvedValue(true)
+            live.fetchLiveSnapshotOrNull.mockResolvedValue(snapshot(2))
+            let finish!: (sources: ReturnType<typeof historySource>[]) => void
+            eligibleApi.listSupplementarySources.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+            const { container, router } = await openLink(`range=${range}&participant=p-other`)
+            await waitForCondition(() => eligibleApi.listSupplementarySources.mock.calls.length > 0, 'source query')
+            expect(container.querySelector('.skeleton-block')).not.toBeNull()
+            expect(container.querySelector('select')).toBeNull()
+            expect(live.fetchLiveCurveOrNull).not.toHaveBeenCalled()
+            await act(async () => { finish([historySource()]) })
+            await waitForCondition(() => live.fetchOwnSeries.mock.calls.length > 0, 'selected series')
+            expect(live.fetchOwnSeries).toHaveBeenCalledOnce()
+            expect(live.fetchOwnSeries).toHaveBeenCalledWith(expect.objectContaining({ participantId: 'p-other', bucket }))
+            expect(container.querySelector('select')?.value).toBe('p-other')
+            expect(router.state.location.search).toBe(`?range=${range}&participant=p-other`)
+        })
+
+        it('hides personal history and live power returned for the viewer on an expired participant link', async () => {
+            live.fetchLiveEnabled.mockResolvedValue(true)
+            live.fetchLiveSnapshotOrNull.mockResolvedValue(snapshot(2))
+            live.fetchLiveCurveOrNull.mockResolvedValue({
+                date: todayBusinessIso(), bucket_s: 300,
+                buckets: [{ start: '2026-10-30T07:45:00Z', tier: 'exact', production_w: null, consumption_w: null, own_consumption_w: 700 }],
+                own_history: [{ start: '2026-10-30T07:00:00Z', consumption_w: 1000, production_w: 0 }],
+                own_history_through: '2026-10-30T07:15:00Z',
+            })
+            const { container } = await openLink('participant=p-gone')
+            await waitForCondition(() => !!container.querySelector('.chart-card'), 'the live chart')
+            expect(container.querySelector('select')?.value).toBe('')
+            expect(container.textContent).toContain('myEnergy.today.empty')
+            expect(live.fetchOwnSeries).not.toHaveBeenCalled()
+        })
+
+        it('keeps the own label for the only default participant', async () => {
+            mockUser.mockReturnValue({ memberships: [{ zev: 'z1', participants: [{ id: 'p-me', live: true }] }] })
+            zevApi.fetchParticipants.mockResolvedValue([{ id: 'p-me', display_name: 'Me', valid_to: null }])
+            eligibleApi.listSupplementarySources.mockResolvedValue([historySource('p-me')])
+            const { container } = await render()
+            expect(container.querySelector('select')).toBeNull()
+            expect(container.textContent).toContain('Me (pages.dashboard.youBadge)')
+        })
+
+        it('never requests an ended default under the name of the sole remaining participant', async () => {
+            mockUser.mockReturnValue({ memberships: [{ zev: 'z1', participants: [{ id: 'p-gone', live: true }] }] })
+            eligibleApi.fetchEligibleOrNull.mockResolvedValue([point('s-old', 'p-gone')])
+            eligibleApi.listSupplementarySources.mockResolvedValue([historySource()])
+            zevApi.fetchParticipants.mockResolvedValue([
+                { id: 'p-gone', zev: 'z1', display_name: 'Gone', valid_to: '2020-01-01' },
+                { id: 'p-other', zev: 'z1', display_name: 'Other', valid_to: null },
+            ])
+            const { container } = await render()
+            const picker = container.querySelector('select')!
+            picker.focus()
+            expect(picker.value).toBe('')
+            expect(live.fetchOwnSeries).not.toHaveBeenCalled()
+            await act(async () => {
+                picker.value = 'p-other'
+                picker.dispatchEvent(new Event('change', { bubbles: true }))
+            })
+            await waitForCondition(() => live.fetchOwnSeries.mock.calls.length > 0, 'chosen participant')
+            expect(live.fetchOwnSeries).toHaveBeenCalledWith(expect.objectContaining({ participantId: 'p-other' }))
+            expect(document.activeElement).toBe(picker)
+            expect(picker.value).toBe('p-other')
+        })
+
         it('asks nobody\'s figures until a participant is picked, and lists only current participants of the ZEV', async () => {
             eligibleApi.fetchEligibleOrNull.mockResolvedValue([])
             eligibleApi.listSupplementarySources.mockResolvedValue([historySource()])
@@ -331,6 +405,17 @@ describe('MyEnergyView', () => {
             expect(live.fetchOwnSeries).not.toHaveBeenCalled()
             const options = Array.from(container.querySelectorAll('select option')).map((option) => option.textContent)
             expect(options).toEqual(['myEnergy.pickParticipant', 'Me', 'Other'])
+        })
+
+        it('offers a retry instead of asking for an unavailable participant', async () => {
+            zevApi.fetchParticipants.mockRejectedValueOnce(new Error('offline'))
+            eligibleApi.listSupplementarySources.mockResolvedValue([historySource()])
+            const { container } = await render()
+            expect(container.textContent).toContain('common.participantsLoadFailed')
+            expect(container.querySelector('[role="tablist"]')).toBeNull()
+            expect(container.querySelector('select')).toBeNull()
+            await act(async () => { container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click() })
+            expect(zevApi.fetchParticipants).toHaveBeenCalledTimes(2)
         })
 
         it('puts the participant picker before the tabs it steers, and does not repeat its placeholder as a helper', async () => {
@@ -530,6 +615,29 @@ describe('the forecast in My energy system', () => {
         expect(container.textContent).toContain('myEnergy.tomorrow.title')
         expect(container.textContent).toContain('forecast.hint')
         expect(live.fetchOwnSeries).not.toHaveBeenCalled()
+    })
+
+    it('keeps a failed history link selected and lets the user open the working forecast', async () => {
+        mockAccess.mockReturnValue({ isZevScope: true, isParticipantScope: false })
+        eligibleApi.listSupplementarySources.mockRejectedValueOnce(new Error('offline'))
+        live.fetchProductionForecastOrNull.mockResolvedValue(forecast([todayBusinessIso(), shiftIsoDate(todayBusinessIso(), 1)]))
+        const { container } = await openLink('range=week&participant=p-other')
+        await waitForCondition(() => tabLabels(container).includes('myEnergy.tabs.tomorrow'), 'forecast tab')
+        expect(container.querySelector('[aria-selected=true]')?.textContent).toBe('myEnergy.tabs.week')
+        expect(container.textContent).toContain('myEnergy.loadFailed')
+        expect(live.fetchOwnSeries).not.toHaveBeenCalled()
+        await clickTab(container, 1)
+        expect(container.textContent).toContain('myEnergy.tomorrow.title')
+    })
+
+    it('retries a failed Tomorrow deep link without fetching Today', async () => {
+        live.fetchProductionForecastOrNull.mockRejectedValueOnce(new Error('offline'))
+            .mockResolvedValue(forecast([shiftIsoDate(todayBusinessIso(), 1)]))
+        const { container } = await openLink('range=tomorrow')
+        await waitForCondition(() => !!container.querySelector('[role=alert] button'), 'retry forecast')
+        expect(live.fetchOwnSeries).not.toHaveBeenCalled()
+        await act(async () => { container.querySelector<HTMLButtonElement>('[role=alert] button')!.click() })
+        await waitForCondition(() => !!container.textContent?.includes('myEnergy.tomorrow.title'), 'the requested forecast')
     })
 
     it('keeps the participant picker on the Tomorrow tab, so the tab strip does not jump', async () => {

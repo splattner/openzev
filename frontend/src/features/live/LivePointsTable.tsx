@@ -30,10 +30,10 @@ function usePointPower() {
 /** What a point with no source offers next: a manager connects one the community operates, a participant's own is theirs to connect. */
 function ConnectNote({ point }: { point: LivePoint }) {
     const { t } = useTranslation()
-    const { canManage } = useCommunityAccess()
+    const { canWriteSelectedCommunity } = useCommunityAccess()
     if (point.source_id !== null || point.target !== 'metering_point') return null
     if (point.participant_name !== null) return <span className="muted"> · {t('live.points.holderConnects')}</span>
-    if (!canManage || !point.meter_id) return null
+    if (!canWriteSelectedCommunity || !point.meter_id) return null
     return (
         <>
             {' · '}

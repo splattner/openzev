@@ -89,6 +89,9 @@ export function MeteringPointDataCard({ point, description, sources, sourcesUnav
                     )}
                     {!unavailable && (
                         <>
+                            {isImpersonating && unconnected.length > 0 && (
+                                <small className="muted">{t('account.impersonationRestrictions')}</small>
+                            )}
                             <CapabilityRows
                                 meteringPointId={point.metering_point}
                                 capabilities={capabilities}
@@ -104,7 +107,6 @@ export function MeteringPointDataCard({ point, description, sources, sourcesUnav
                                         type="button"
                                         className="button button-primary"
                                         disabled={isImpersonating}
-                                        title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
                                         onClick={() => setConnecting(connectable)}
                                     >
                                         {t('supplementary.card.connect')}

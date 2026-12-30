@@ -6,7 +6,7 @@ import { TodayChart } from '../src/features/myEnergy/TodayChart'
 import type { LiveOwn, LivePoint, LiveSnapshot } from '../src/types/api'
 import { renderWithProviders } from './helpers/render'
 
-const mockAccess = vi.hoisted(() => vi.fn(() => ({ canManage: true })))
+const mockAccess = vi.hoisted(() => vi.fn(() => ({ canWriteSelectedCommunity: true })))
 vi.mock('../src/lib/communityAccess', () => ({ useCommunityAccess: () => mockAccess() }))
 
 // The mock prints the key and its values, so a test sees which text the card chose.
@@ -315,7 +315,7 @@ describe('LivePointsTable', () => {
         expect(manager.container.querySelectorAll('table a')).toHaveLength(1)
         expect(manager.container.querySelector('table')?.textContent).toContain('live.points.holderConnects')
 
-        mockAccess.mockReturnValueOnce({ canManage: false })
+        mockAccess.mockReturnValueOnce({ canWriteSelectedCommunity: false })
         const viewer = await renderWithProviders(createElement(LivePointsTable, { points: [open] }), cleanups)
         expect(viewer.container.querySelector('table a')).toBeNull()
     })

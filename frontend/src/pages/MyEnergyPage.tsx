@@ -30,6 +30,7 @@ export function MyEnergyPage() {
         scopeId: selectedZevId,
         fallback: 'current',
         scopeChange: 'reset',
+        clearOnCommunityChange: 'participant',
     })
 
     return (

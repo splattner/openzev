@@ -7,8 +7,8 @@ import { dashboardKwhStat } from '../../lib/dashboardFormatting'
 import { formatPercent } from '../../lib/numbers'
 import { CHART_GRID, CHART_LOCAL } from '../../lib/chartTokens'
 import { ChartLegendSwatch } from '../../lib/chartTheme'
-import { behindMeterHintKey, grossRate } from '../../lib/supplementary'
-import { NetMeteredRate } from './NetMeteredRate'
+import { behindMeterHintKey, grossRate, hasOwnSystemData } from '../../lib/supplementary'
+import { NetMeteredRate, OwnSystemLegend } from './NetMeteredRate'
 import { OwnSystemKwh } from './OwnSystemKwh'
 import type { ZevOwnerDashboardSummary } from '../../types/api'
 
@@ -178,6 +178,7 @@ export function ParticipantTableCard({
                         onRowClick={(participant) =>
                             onSelect(selectedParticipantId === participant.participant_id ? '' : participant.participant_id)}
                     />
+                    {participantStats.some(row => row.has_behind_meter_generation && hasOwnSystemData(row.gross_energy)) && <OwnSystemLegend />}
                     {maxConsumed > 0 && (
                         <p className="consumption-bar-legend muted">
                             <span><ChartLegendSwatch color={CHART_LOCAL} />{t('pages.dashboard.chart.fromZev')}</span>

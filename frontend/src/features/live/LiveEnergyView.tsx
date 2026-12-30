@@ -14,7 +14,7 @@ import { LivePointsTable } from './LivePointsTable'
  */
 export function LiveEnergyView({ zevId }: { zevId: string | undefined }) {
     const { t } = useTranslation()
-    const { isZevScope, canManage } = useCommunityAccess()
+    const { isZevScope, canWriteSelectedCommunity } = useCommunityAccess()
     const enabledQuery = useLiveEnabled()
     const energyData = useEnergyDataEligibility()
     const snapshotQuery = useLiveEnergy(zevId)
@@ -32,10 +32,16 @@ export function LiveEnergyView({ zevId }: { zevId: string | undefined }) {
     if (enabledQuery.data === false) return <p className="muted">{t('pages.live.disabled')}</p>
     if (enabledQuery.isPending || !zevId || snapshot === undefined) return <PageSkeleton variant="kpiRow" />
     if (snapshot === null) return <Notice tone="warning">{t('pages.live.unavailable')}</Notice>
+    const meters = isZevScope ? [] : energyData.liveEligible.filter(point => point.zev === zevId)
+    const canConnectLive = snapshot.own === null && meters.some(point => !point.sources?.live)
     if (!state) {
-        // Managers connect community sources and participants connect their own. Viewers get
-        // guidance only.
-        const role = canManage ? 'manager' : isZevScope ? 'viewer' : 'participant'
+        // A paused connection still occupies the meter even when no source is reporting.
+        if (!canConnectLive && meters.some(point => point.sources?.live)) {
+            return (
+                <EmptyState titleKey="live.ownQuiet" actions={[{ labelKey: 'myEnergy.toMeteringPoints', to: '/me/metering-points' }]} />
+            )
+        }
+        const role = canWriteSelectedCommunity ? 'manager' : canConnectLive ? 'participant' : 'viewer'
         return (
             <EmptyState
                 titleKey="pages.live.empty.title"
@@ -47,9 +53,6 @@ export function LiveEnergyView({ zevId }: { zevId: string | undefined }) {
             />
         )
     }
-    // A participant whose own meter reports nothing sees only the community's totals; say why and where to change that.
-    const canConnectLive = !isZevScope && snapshot.own === null
-        && energyData.liveEligible.some((point) => point.zev === zevId && !point.sources?.live)
     return (
         <>
             <LiveEnergyCard snapshot={snapshot} />

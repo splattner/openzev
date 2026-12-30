@@ -4,3 +4,7 @@
   display: block;
 }
 
+.own-system-legend {
+  margin: var(--space-12) 0 0;
+  font-size: var(--font-size-13);
+}

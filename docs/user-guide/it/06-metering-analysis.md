@@ -139,6 +139,10 @@ partecipante per nome e luogo di consumo. La stima utilizza solo le letture uffi
 Se partecipa anche lei al RCP, selezioni la sua voce contrassegnata **Lei** per visualizzare i dati
 solari.
 
+Se l’elenco è vuoto, apra **Partecipanti**. Se mancano prezzi, apra **Tariffe**.
+Se mancano letture o non è possibile ripartire i consumi, **Qualità dei dati** si apre
+con le stesse date. Solo gli amministratori e i gestori vedono questi link.
+
 ![Confronto tra l’appartamento di Ben e il profilo H4 dell’ElCom](../screenshots/02g-managed-savings.png)
 
 ### Impianto solare proprio

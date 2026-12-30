@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { DraftNavigationBlock } from '../../components/DraftNavigationBlock'
 import { ConfirmDialog, useConfirmDialog } from '../../components/ConfirmDialog'
 import { EmptyState } from '../../components/EmptyState'
 import { IssueLegend } from '../../components/IssueText'
-import { Notice } from '../../components/Notice'
+import { Notice, QueryErrorNotice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { fetchZevEligibleSources, listSupplementarySources } from '../../lib/api/supplementary'
@@ -35,7 +36,8 @@ interface Props {
 export function ZevEnergySources({ zevId, canManage }: Props) {
     const { t } = useTranslation()
     const energyData = useEnergyDataEligibility()
-    const liveOn = useLiveEnabled({ enabled: energyData.featureOn }).data === true
+    const liveQuery = useLiveEnabled({ enabled: energyData.featureOn && canManage })
+    const liveOn = energyData.featureOn && canManage && liveQuery.data === true
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
     const [connecting, setConnecting] = useState(false)
 
@@ -47,7 +49,7 @@ export function ZevEnergySources({ zevId, canManage }: Props) {
     const eligibilityQuery = useQuery({
         queryKey: queryKeys.metering.supplementaryZevEligible(zevId),
         queryFn: () => fetchZevEligibleSources(zevId),
-        enabled: liveOn && canManage,
+        enabled: liveOn,
         retry: false,
     })
 
@@ -59,22 +61,23 @@ export function ZevEnergySources({ zevId, canManage }: Props) {
 
     const selectedSourceId = useSelectedSourceId()
     const selected = sources.find((source) => source.id === selectedSourceId)
-    const { splitRef, fitsTwoPanes, listHidden, paneTitleRef, setPaneDirty, openSource, closePane } = useSourcePane({
+    const { draftNavigation, splitRef, fitsTwoPanes, listHidden, paneTitleRef, setPaneDirty, openSource, closePane } = useSourcePane({
         splitMinRem: SPLIT_MIN_REM, confirm, selectedSourceId, paneOpen: !!selected,
     })
 
-    if (energyData.isLoading || sourcesQuery.isLoading) return <PageSkeleton variant="cardList" />
-    if (!energyData.featureOn) return <Notice tone="warning">{t('supplementary.zev.off')}</Notice>
-    if (sourcesQuery.isError) {
-        return (
-            <Notice tone="error" onRetry={() => void sourcesQuery.refetch()} isRetrying={sourcesQuery.isFetching}>
-                {t('supplementary.section.loadError')}
-            </Notice>
-        )
-    }
-
+    const canConnect = liveOn && !!eligibilityQuery.data
+    if (connecting && !canConnect) setConnecting(false)
+    if (energyData.isLoading) return <PageSkeleton variant="cardList" />
+    const eligibilityError = energyData.isError && (
+        <QueryErrorNotice query={energyData} messageKey="supplementary.section.eligibilityError" />
+    )
+    if (!energyData.featureOn) return eligibilityError || <Notice tone="warning">{t('supplementary.zev.off')}</Notice>
+    if (sourcesQuery.isLoading) return <PageSkeleton variant="cardList" />
+    const sourceError = sourcesQuery.isError && (
+        <QueryErrorNotice query={sourcesQuery} messageKey="supplementary.section.loadError" />
+    )
+    if (sourceError && !sourcesQuery.data) return sourceError
     const targets = connectableTargets(eligibilityQuery.data)
-    const canConnect = canManage && liveOn && !!eligibilityQuery.data
     const selectedPoint = selected?.metering_point ? ownPoints.get(selected.metering_point) : undefined
     // Where participants connect their own: a link for a manager who has that page too (a meter of their own), plain text otherwise.
     const holdsOwnMeter = [...ownPoints.values()].some((entry) => hasCapability(entry))
@@ -88,6 +91,14 @@ export function ZevEnergySources({ zevId, canManage }: Props) {
 
     return (
         <section className="page-stack">
+            {eligibilityError}
+            {sourceError}
+            {canManage && liveQuery.isError && (
+                <QueryErrorNotice query={liveQuery} messageKey="supplementary.section.eligibilityError" />
+            )}
+            {liveOn && eligibilityQuery.isError && (
+                <QueryErrorNotice query={eligibilityQuery} messageKey="supplementary.section.eligibilityError" />
+            )}
             {/* An empty list explains itself once, in the empty state with its own button; the intro and the toolbar button come with the first source. */}
             {sources.length > 0 && (
                 <div className="actions-row actions-row-wrap actions-row-between">
@@ -97,10 +108,11 @@ export function ZevEnergySources({ zevId, canManage }: Props) {
                     </p>
                     {canConnect && (
                         <div className="energy-sources-connect">
-                            <button type="button" className="button button-primary" disabled={!targets.any} onClick={() => setConnecting(true)}>
-                                {t('supplementary.zev.connect')}
-                            </button>
-                            {!targets.any && <small className="muted">{t('supplementary.zev.nothingToConnect')}</small>}
+                            {targets.any ? (
+                                <button type="button" className="button button-primary" onClick={() => setConnecting(true)}>
+                                    {t('supplementary.zev.connect')}
+                                </button>
+                            ) : <small className="muted">{t('supplementary.zev.nothingToConnect')}</small>}
                         </div>
                     )}
                 </div>
@@ -168,16 +180,16 @@ export function ZevEnergySources({ zevId, canManage }: Props) {
                 )}
             </div>
 
-            {connecting && eligibilityQuery.data && (
+            {connecting && canConnect && (
                 <ZevConnectDialog
                     zevId={zevId}
-                    eligibility={eligibilityQuery.data}
+                    targets={targets}
                     sources={sourcesQuery.data}
                     onClose={() => setConnecting(false)}
-                    onConnected={openSource}
                     onOpenSource={openSource}
                 />
             )}
+            {draftNavigation && <DraftNavigationBlock {...draftNavigation} />}
             {dialog && <ConfirmDialog {...dialog} isLoading={dialogLoading} onConfirm={handleConfirm} onCancel={handleCancel} />}
         </section>
     )

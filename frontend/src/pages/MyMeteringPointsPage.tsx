@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { DraftNavigationContext, useDraftNavigationScope } from '../components/useDraftGuard'
+import { DraftNavigationBlock } from '../components/DraftNavigationBlock'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
-import { Notice } from '../components/Notice'
+import { Notice, QueryErrorNotice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { ScopeGuard } from '../components/ScopeGuard'
@@ -41,7 +43,7 @@ export function MyMeteringPointsPage() {
                 description={t('pages.myMeteringPoints.description')}
             />
             <ScopeGuard>
-                <MyMeteringPointsView />
+                <MyMeteringPointsView key={selectedZevId} />
             </ScopeGuard>
         </div>
     )
@@ -51,6 +53,7 @@ function MyMeteringPointsView() {
     const { t } = useTranslation()
     const { selectedZevId } = useManagedZev()
     const { isParticipantScope } = useCommunityAccess()
+    const registerDraft = useDraftNavigationScope()
     const energyData = useEnergyDataEligibility()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
@@ -85,7 +88,7 @@ function MyMeteringPointsView() {
     )
     const selectedPoint = selectedSource?.metering_point ? heldById.get(selectedSource.metering_point) : undefined
     // The source open beside the cards (SPEC-2026-10-ui-patterns §6.2); its id lives in the URL.
-    const { splitRef, fitsTwoPanes, listHidden, paneTitleRef, setPaneDirty, openSource, closePane } = useSourcePane({
+    const { draftNavigation, splitRef, fitsTwoPanes, listHidden, paneTitleRef, setPaneDirty, openSource, closePane } = useSourcePane({
         splitMinRem: SPLIT_MIN_REM, confirm, selectedSourceId, paneOpen: !!selectedSource,
     })
 
@@ -98,13 +101,10 @@ function MyMeteringPointsView() {
     }
 
     // A failed eligibility check says nothing about the feature: it must not read as "off" or "nothing to connect".
-    if (energyData.isError) {
-        return (
-            <Notice tone="error" onRetry={() => void energyData.refetch()} isRetrying={energyData.isFetching}>
-                {t('supplementary.section.eligibilityError')}
-            </Notice>
-        )
-    }
+    const eligibilityError = energyData.isError && (
+        <QueryErrorNotice query={energyData} messageKey="supplementary.section.eligibilityError" />
+    )
+    if (eligibilityError && !energyData.featureOn) return eligibilityError
 
     const isEmpty = eligible.length === 0 && plainPoints.length === 0
     const hasConnection = (sourcesQuery.data ?? []).some(
@@ -115,7 +115,8 @@ function MyMeteringPointsView() {
     const sourcesUnavailable = sourcesQuery.isLoading ? 'loading' : sourcesFailed ? 'error' : undefined
 
     return (
-        <>
+        <DraftNavigationContext.Provider value={registerDraft}>
+            {eligibilityError}
             <div
                 ref={splitRef}
                 className="detail-split"
@@ -123,15 +124,8 @@ function MyMeteringPointsView() {
                 data-pane={selectedSource ? 'open' : 'closed'}
             >
                 <div className="detail-split-list page-stack" hidden={listHidden}>
-                    {energyData.featureOn && sourcesQuery.isError && sourcesQuery.data && (
-                        <Notice tone="warning" onRetry={() => void sourcesQuery.refetch()} isRetrying={sourcesQuery.isFetching}>
-                            {t('common.refreshError')}
-                        </Notice>
-                    )}
-                    {sourcesFailed && (
-                        <Notice tone="error" onRetry={() => void sourcesQuery.refetch()} isRetrying={sourcesQuery.isFetching}>
-                            {t('supplementary.section.loadError')}
-                        </Notice>
+                    {energyData.featureOn && sourcesQuery.isError && (
+                        <QueryErrorNotice query={sourcesQuery} messageKey="supplementary.section.loadError" />
                     )}
 
                     {isEmpty && (
@@ -196,8 +190,9 @@ function MyMeteringPointsView() {
                 )}
             </div>
 
+            {draftNavigation && <DraftNavigationBlock {...draftNavigation} />}
             {dialog && <ConfirmDialog {...dialog} isLoading={dialogLoading} onConfirm={handleConfirm} onCancel={handleCancel} />}
-        </>
+        </DraftNavigationContext.Provider>
     )
 }
 

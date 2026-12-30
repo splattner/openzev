@@ -1,4 +1,5 @@
-import { act, createElement } from 'react'
+import { act, createElement, useState } from 'react'
+import { FormModal } from '../src/components/FormModal'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MyMeteringPointsPage } from '../src/pages/MyMeteringPointsPage'
 import type { EligibleMeteringPoint, MeteringPoint, SupplementarySource } from '../src/types/api'
@@ -34,13 +35,22 @@ vi.mock('../src/lib/api/supplementary', () => ({
     listSupplementarySources: api.listSupplementarySources,
     fetchEligibleOrNull: api.fetchEligibleOrNull,
 }))
+function CleanConnectDialog() {
+    const [open, setOpen] = useState(false)
+    return open
+        ? createElement(FormModal, { isOpen: true, title: 'Connect', onClose: () => setOpen(false), children: 'Choose source' })
+        : createElement('button', { type: 'button', 'data-testid': 'connect', onClick: () => setOpen(true) }, 'Connect')
+}
+
 // The card (rows, source dialog, connect flow) has its own tests.
 vi.mock('../src/features/supplementary/MeteringPointDataCard', () => ({
-    MeteringPointDataCard: ({ point, sources, sourcesUnavailable, onOpenSource }: {
+    MeteringPointDataCard: ({ point, sources, sourcesUnavailable, onOpenSource, selectedSourceId }: {
         point: EligibleMeteringPoint; sources?: SupplementarySource[]; sourcesUnavailable?: string; onOpenSource: (source: SupplementarySource) => void
+        selectedSourceId?: string | null
     }) =>
         createElement('article', { 'data-testid': 'energy-data', 'data-unavailable': sourcesUnavailable ?? '' },
             `energy:${point.meter_id}`,
+            selectedSourceId && createElement(CleanConnectDialog),
             ...(sources ?? []).filter((source) => source.metering_point === point.metering_point).map((source) =>
                 createElement('button', { key: source.id, type: 'button', 'data-source-open': source.id, onClick: () => onOpenSource(source) }, `open:${source.id}`)),
         ),
@@ -344,6 +354,19 @@ describe('the source pane', () => {
         // The list has answered by now: the page is up and nothing is open.
         await waitForCondition(() => view.container.querySelector('.detail-split') !== null, 'the page')
         expect(pane()).toBeNull()
+    })
+
+    it('keeps a dirty source protected on browser Back with a clean Connect dialog open', async () => {
+        const view = await mount()
+        await sourceButton(view)
+        await press('[data-source-open="s1"]')
+        await press('[data-testid="pane-dirty"]')
+        await press('[data-testid="connect"]')
+        expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Choose source')
+        await act(async () => { await view.router.navigate(-1) })
+        await waitForCondition(() => !!document.body.textContent?.includes('common.unsavedChanges.message'), 'discard confirmation')
+        expect(view.router.state.location.search).toBe('?source=s1')
+        expect(pane()).not.toBeNull()
     })
 
     it('asks before it lets go of a source with a key typed in, and keeps it when the user stays', async () => {

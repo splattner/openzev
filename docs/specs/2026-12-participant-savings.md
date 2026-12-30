@@ -143,7 +143,8 @@ At `/dashboard?tab=savings`, `SavingsPanel` groups meter locations by
 participation under **Consumption site**. Use meter IDs for blank locations
 or the participant name if no meter exists. Disambiguate by start date,
 then meter IDs or short participation ID. Management sees the participant
-name and must explicitly select anyone else's entry. Submit the participation ID.
+name and must explicitly select anyone else's entry. Show a sole default site
+as text in management mode. Keep the selector focused after a manual choice. Submit the participation ID.
 
 Keep explicit dates or default to the previous complete Swiss billing period.
 Offer [shortcuts](2026-09-swiss-civil-time.md#period-defaults-and-shortcuts) for last year
@@ -164,7 +165,13 @@ and local kWh and `-more_local.delta_grid_kwh` on demand without refetching.
 
 Keep **Without ZEV** consistent across months. Show solar self-use and
 avoided grid costs separately with monthly dates and coverage, even when
-purchases are missing. Translate all copy in de, fr, it and en.
+purchases are missing. When `canManage` is true, an empty participant list links
+to `/participants`, missing prices to `/tariffs`, and missing readings or an
+allocation failure to `/metering/quality` with `period_start` and `period_end`.
+Managers keep these links when they select their own entry. Users without
+`canManage` see no management links. For a tariff error they are directed to
+the community manager. Show the first affected month only if the response
+includes `missing_month`. Translate all copy in de, fr, it and en.
 
 ## 8. Risks and mitigations
 

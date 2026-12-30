@@ -388,25 +388,28 @@ l’immissione in rete. Seguono **Produzione del RCP**, **Consumo del RCP**, **D
 Se il consumo del RCP non è noto, l’icona informativa spiega che mancano i consumi degli altri
 partecipanti. Se un contatore non trasmette dati, i valori mancanti non vengono stimati. Se la sua
 fonte smette di trasmettere, sotto **In questo momento** compare un avviso con un link a **I miei
-punti di misura** per controllare il collegamento. Se non è attiva alcuna fonte in tempo reale, la
-pagina lo segnala. I gestori e i partecipanti possono collegarne una con l’apposito pulsante. Chi ha
-accesso in lettura viene invitato a rivolgersi al gestore.
+punti di misura** per controllare il collegamento. Se non ci sono fonti in tempo reale, i gestori
+con diritto di scrittura possono aprire le impostazioni dei dati energetici della comunità.
+I partecipanti possono collegare una fonte se in questa comunità sono titolari di un punto
+di misura idoneo senza fonte in tempo reale. Se la fonte è già collegata,
+la verifichi in **I miei punti di misura**.
 
 I gestori e gli utenti con accesso in lettura vedono anche **Valori in tempo reale per punto di
 misura**. La tabella, sempre aperta, indica potenza, tempo trascorso dall’ultima lettura e stato di
 ogni punto. Sul telefono compare una scheda per punto. Il testo indica la direzione del flusso (*6.2
 kW prodotti*, *2.0 kW immessi in rete*) al posto del segno negativo del contatore. Per un punto
-comune senza fonte **Collega** è disponibile solo per chi ha diritti di gestione. Per un punto
-personale la pagina indica che il collegamento spetta al partecipante.
+di misura comune senza fonte, i gestori con diritto di scrittura possono scegliere **Collega**.
+Per un punto personale la pagina indica chi può collegare la fonte.
 
 Più in basso può scegliere **Oggi**, **Domani** (se è disponibile una previsione), **7 giorni** o
 **Periodo** (periodo di fatturazione con il consueto selettore). Se nessuno dei suoi contatori
 è contrassegnato con **Produzione dietro il contatore**, come partecipante vede **Oggi** e, se
 è disponibile la previsione per il giorno successivo, anche **Domani**.
 
-I gestori e gli utenti con accesso in lettura selezionano il partecipante sopra le schede. Se il gestore è anche partecipante
-con una fonte collegata o un contatore in tempo reale, vede dapprima i propri dati. Se nessuno è
-selezionato, **7 giorni** e **Periodo** richiedono di scegliere un partecipante.
+I gestori e gli utenti con accesso in lettura selezionano il partecipante sopra le schede.
+Se il gestore è anche partecipante con una fonte collegata o un contatore in tempo reale,
+vede dapprima i propri dati. Se il partecipante indicato in un link salvato non è più
+nell’elenco, ne scelga un altro per visualizzarne le letture.
 
 Se la comunità non ha fonti per lo storico, i valori in tempo reale o le previsioni, al posto
 delle schede e del selettore compaiono solo le istruzioni per collegare una fonte. Quando il gestore
@@ -468,6 +471,8 @@ dell’energia rimangono visibili.
   (**Il mio sistema energetico** per il partecipante). Se anche il gestore partecipa al RCP,
   la sua riga è contrassegnata con **Lei**. Per annullare la selezione scelga di nuovo la riga.
 - Il **Rapporto annuale** riporta il grado di autosufficienza per ciascun partecipante.
+  Sia nella panoramica sia nel rapporto annuale, una nota sotto la tabella spiega quali
+  valori provengono dai sistemi dei partecipanti.
 - Nel PDF del **conteggio annuale** trova il suo grado di autosufficienza per ogni mese con dati
   sufficienti, **—** per gli altri e una nota che precisa la provenienza dei dati dal suo sistema.
 - Gli [strumenti degli assistenti IA](19-ai-assistants.md) riportano i due valori come `gross_self_sufficiency_pct` e
@@ -552,21 +557,22 @@ allacciamento alla rete e indica chi ne è titolare e quali dati fornisce. Se un
 trasmette più dati o segnala un errore, compare una spiegazione in rosso. Se funziona regolarmente
 non compare alcun colore particolare. Selezioni una fonte per aprirne i dettagli accanto all’elenco.
 
-Prima di collegare la prima fonte vede solo una spiegazione e il pulsante **Collega una fonte**.
-In seguito compaiono l’introduzione e il pulsante nella barra degli strumenti. In entrambi i casi
-la pagina indica dove i partecipanti possono collegare le proprie fonti. Se anche lei è titolare
-di un contatore e dispone della pagina **I miei punti di misura**, può aprirla direttamente con
-il link. Altrimenti ne vede solo il nome.
+Se i dati in tempo reale sono attivi ed è disponibile un collegamento, i gestori con
+diritto di scrittura possono scegliere **Collega una fonte**. Per un punto di misura
+di cui è titolare, apra **I miei punti di misura**.
 
 La scheda compare solo quando la funzione è attiva. Se è disattivata, nelle impostazioni della
 comunità restano sei schede. Solo un amministratore della piattaforma può attivare la funzione in
 **Piattaforma → Impostazioni → Funzioni**.
 
-- **Fonti gestite dalla comunità.** Scelga **Collega una fonte**. Alla domanda *Quali dati
-  desidera mostrare?* selezioni il punto di allacciamento alla rete o un punto di misura senza
-  titolare individuale, ad esempio un contatore delle parti comuni o di riserva. Vedrà quali dati
-  può ancora collegare, ad esempio quelli in tempo reale o la previsione di produzione di un
-  impianto. Dispone delle stesse azioni di un partecipante sulla propria fonte.
+- **Fonti gestite dalla comunità.** Scelga **Collega una fonte**. Se c’è un solo punto
+  disponibile, lo vede direttamente. Se ce ne sono diversi, selezioni il punto di
+  allacciamento alla rete o un punto di misura senza titolare individuale, ad esempio
+  il contatore delle parti comuni. Scelga poi, in base alla disponibilità, i dati in
+  tempo reale o la previsione di produzione. Se nel frattempo un altro gestore ha
+  collegato la fonte, scelga **Indietro** per vedere le opzioni rimaste. Per una nuova
+  fonte push, copi il token prima di scegliere **Fatto**. Il token compare una sola volta.
+  Dispone delle stesse azioni di un partecipante sulla propria fonte.
 - **Fonti dei partecipanti.** Può consultare lo stato di una fonte, disattivarla o riattivarla,
   eliminarne i dati o rimuoverla. Non può verificare il collegamento, sostituire la chiave o
   emettere un nuovo token push. Tramite l’API i gestori possono anche scollegare la fonte.

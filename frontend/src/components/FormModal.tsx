@@ -5,7 +5,7 @@ import { DraftNavigationBlock } from './DraftNavigationBlock'
 import { Z_MODAL } from '../lib/zLayers'
 import { ConfirmDialog } from './ConfirmDialog'
 import { useDialogBehavior } from './useDialogBehavior'
-import { useDraftConfirm, type ConfirmOptions } from './useDraftGuard'
+import { useDraftConfirm, type ConfirmOptions, type DiscardPrompt } from './useDraftGuard'
 import { useUnsavedInput } from './useUnsavedInput'
 
 /** Named widths, chosen for content (SPEC-2026-10-ui-patterns §6.1). Responsive bounds stay in CSS. */
@@ -24,6 +24,8 @@ interface FormModalProps {
      * the draft lives outside the controls.
      */
     dirty?: boolean
+    /** Explain what would be lost when the unsaved changes wording doesn't apply. */
+    discardPrompt?: DiscardPrompt
     saving?: boolean
     /** For page-owned navigation that saves or preserves this draft; use allowNavigation. */
     navigationBypassRef?: RefObject<boolean>
@@ -55,7 +57,7 @@ export function FormModal({ isOpen, ...props }: FormModalProps) {
     return isOpen ? <OpenFormModal {...props} /> : null
 }
 
-function OpenFormModal({ title, children, onClose, size = 'sm', dirty, saving = false, navigationBypassRef, returnFocusRef }: Omit<FormModalProps, 'isOpen'>) {
+function OpenFormModal({ title, children, onClose, size = 'sm', dirty, discardPrompt, saving = false, navigationBypassRef, returnFocusRef }: Omit<FormModalProps, 'isOpen'>) {
     const { t } = useTranslation()
     const titleId = useId()
     const [discard, setDiscard] = useState<ConfirmOptions | null>(null)
@@ -65,7 +67,7 @@ function OpenFormModal({ title, children, onClose, size = 'sm', dirty, saving = 
     // Escape, scrim and X reach the same guard as Cancel.
     const { dialogRef, depth, isTop } = useDialogBehavior({ onClose: requestClose, returnFocusRef })
     const readsDirty = useUnsavedInput(dialogRef)
-    const guard = useDraftConfirm({ dirty: dirty === undefined ? readsDirty : dirty, saving, confirm: setDiscard, bypass })
+    const guard = useDraftConfirm({ dirty: dirty ?? readsDirty, discardPrompt, saving, confirm: setDiscard, bypass })
     function guardDismissal(action: () => void) {
         if (!saving) guard.run(action)
     }

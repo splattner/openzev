@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { AppTabs } from '../../components/AppTabs'
-import { Notice } from '../../components/Notice'
+import { Notice, QueryErrorNotice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { PeriodSelector } from '../../components/PeriodSelector'
 import { GrossEnergyCallToAction, GrossEnergyCard } from '../../components/dashboard/GrossEnergyCard'
@@ -84,30 +84,30 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
                 .map((participant) => participant.id) ?? [],
         [user?.memberships, selectedZevId],
     )
-    // If a manager also has a personal source, select their own data initially.
+    // Memberships and eligibility can outlive a participation. Resolve even the default against the picker.
+    const currentIds = new Set(participants.map(participant => participant.id))
     const defaultParticipantId = energyData.historyEligible.find(
-        (point) => point.zev === selectedZevId && point.source !== null,
-    )?.participant ?? ownParticipantIds[0] ?? ''
-    const requested = searchParams.get('participant') ?? ''
-    const selectedParticipantId = isZevScope
-        ? (participants.some((participant) => participant.id === requested) ? requested : defaultParticipantId)
-        : ''
+        (point) => point.zev === selectedZevId && point.source !== null && currentIds.has(point.participant),
+    )?.participant ?? ownParticipantIds.find(id => currentIds.has(id))
+    const requested = searchParams.get('participant') || defaultParticipantId
+    const selectedParticipant = isZevScope ? participants.find(participant => participant.id === requested) : undefined
+    const selectedParticipantId = selectedParticipant?.id ?? ''
     // Two participants may share a name (a household's members); the e-mail then tells them apart.
     const participantLabel = (participant: (typeof participants)[number]) => {
         const name = participant.display_name || participant.id
         const twins = participants.filter((other) => (other.display_name || other.id) === name).length > 1
-        return twins && participant.email ? `${name} · ${participant.email}` : name
+        const label = twins && participant.email ? `${name} · ${participant.email}` : name
+        return ownParticipantIds.includes(participant.id) ? `${label} (${t('pages.dashboard.youBadge')})` : label
     }
-    const selectedName = participants.find((participant) => participant.id === selectedParticipantId)?.display_name
     const subject: Subject = isZevScope
         ? {
-            participantId: selectedParticipantId || undefined,
-            ready: !!selectedParticipantId && participantsQuery.isSuccess,
+            participantId: selectedParticipant?.id,
+            ready: !!selectedParticipant,
             isOwn: ownParticipantIds.includes(selectedParticipantId),
-            name: selectedName,
+            name: selectedParticipant?.display_name,
         }
         : { participantId: undefined, ready: true, isOwn: true, name: undefined }
-    const canConnect = energyData.historyEligible.some((point) => point.zev === selectedZevId && point.source === null)
+    const canConnect = energyData.historyEligible.some((point) => point.zev === selectedZevId && point.source === null && !point.sources?.history)
     // The user's own system already has a source (so "nothing yet" means it has not synced, not that nothing is connected).
     const hasOwnSource = energyData.historyEligible.some((point) => point.zev === selectedZevId && point.source !== null)
     // A manager looks at other people's histories, which exist only where some source provides one; asked for
@@ -119,16 +119,24 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
     })
     // A history can only appear for a participant whose meter has a plant behind it, or wherever a source provides one.
     const historyPossible = isZevScope
-        ? sourcesQuery.isPending || (sourcesQuery.data ?? []).some((source) => source.zev === selectedZevId && source.provides_history)
+        ? participants.length > 0 && (sourcesQuery.data ?? []).some((source) => source.zev === selectedZevId && source.provides_history)
         : energyData.historyEligible.some((point) => point.zev === selectedZevId)
     // Without a plant, a live source or a forecast there is nothing to put under the live card's own setup prompt.
     const liveSettled = liveEnabledQuery.data === false || !snapshotQuery.isPending
-    const hasViews = historyPossible || liveShown || !!forecast || !liveSettled
     const requestedRange = parseMyEnergyRange(searchParams.get('range'))
-    const offered = requestedRange === 'today' || (requestedRange === 'tomorrow' ? hasTomorrow : historyPossible)
+    // A pending history check must not mount Today and fetch the wrong series for a deep link.
+    const wantsHistory = requestedRange === 'week' || requestedRange === 'period'
+    const historyUnknown = isZevScope && (!participantsQuery.data || !sourcesQuery.data)
+    const waiting = (wantsHistory && isZevScope && (participantsQuery.isPending || sourcesQuery.isPending))
+        || (requestedRange === 'tomorrow' && forecastQuery.isPending)
+        || (isZevScope && requestedRange === 'today' && participantsQuery.isPending)
+    const hasViews = !waiting && (historyPossible || liveShown || !!forecast || !liveSettled)
+    // Keep a failed deep link selected for Retry. Other working views remain accessible.
+    const showTomorrow = hasTomorrow || (requestedRange === 'tomorrow' && forecastQuery.isError)
+    const showHistory = historyPossible || (wantsHistory && historyUnknown)
+    const offered = requestedRange === 'today' || (requestedRange === 'tomorrow' ? showTomorrow : showHistory)
     const range: MyEnergyRange = offered ? requestedRange : MY_ENERGY_DEFAULT_RANGE
-    // A single view needs no tab strip.
-    const showTabs = historyPossible || hasTomorrow
+    const showTabs = showHistory || showTomorrow
 
     const setRange = (next: MyEnergyRange) => updateParams((params) => {
         if (next === MY_ENERGY_DEFAULT_RANGE) params.delete('range')
@@ -140,36 +148,47 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
     })
 
     if (energyData.isLoading) return <PageSkeleton variant="kpiRow" />
-    if (energyData.isError) {
-        return (
-            <Notice tone="error" onRetry={() => void energyData.refetch()} isRetrying={energyData.isFetching}>
-                {t('myEnergy.loadFailed')}
-            </Notice>
-        )
-    }
+    const eligibilityError = energyData.isError && (
+        <QueryErrorNotice query={energyData} messageKey="myEnergy.loadFailed" />
+    )
+    if (eligibilityError && !energyData.featureOn) return eligibilityError
     if (!energyData.featureOn) return <Notice tone="warning">{t('myEnergy.disabled')}</Notice>
 
     return (
         <>
+            {eligibilityError}
             <LiveEnergyView zevId={selectedZevId || undefined} />
 
-            {hasViews && isZevScope && (
+            {isZevScope && sourcesQuery.isError && (
+                <QueryErrorNotice query={sourcesQuery} messageKey="myEnergy.loadFailed" />
+            )}
+            {isZevScope && participantsQuery.isError && (
+                <QueryErrorNotice query={participantsQuery} messageKey="common.participantsLoadFailed" />
+            )}
+            {forecastQuery.isError && (
+                <QueryErrorNotice query={forecastQuery} messageKey="myEnergy.loadFailed" />
+            )}
+            {waiting && <PageSkeleton variant="kpiRow" />}
+            {hasViews && isZevScope && participants.length > 0 && (
                 // The picker decides what the views below show, so it comes first (UI patterns §10.3 rule 2). It stays on every
                 // tab, Tomorrow included, so the tab strip does not jump when the tab changes.
                 <section className="filter-bar">
                     <div className="filter-bar-fields">
-                        <label>
-                            <span>{t('pages.dashboard.participant')}</span>
-                            <select value={selectedParticipantId} onChange={(event) => setParticipant(event.target.value)}>
-                                {!selectedParticipantId && <option value="">{t('myEnergy.pickParticipant')}</option>}
-                                {participants.map((participant) => (
-                                    <option key={participant.id} value={participant.id}>
-                                        {participantLabel(participant)}
-                                        {ownParticipantIds.includes(participant.id) ? ` (${t('pages.dashboard.youBadge')})` : ''}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
+                        {participants.length === 1 && selectedParticipant && !searchParams.has('participant') ? (
+                            <span>{t('pages.dashboard.participant')}: {participantLabel(selectedParticipant)}</span>
+                        ) : (
+                            <label>
+                                <span>{t('pages.dashboard.participant')}</span>
+                                <select value={selectedParticipantId} onChange={(event) => setParticipant(event.target.value)}>
+                                    {!selectedParticipantId && <option value="">{t('myEnergy.pickParticipant')}</option>}
+                                    {participants.map((participant) => (
+                                        <option key={participant.id} value={participant.id}>
+                                            {participantLabel(participant)}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                        )}
                     </div>
                 </section>
             )}
@@ -179,13 +198,13 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
                     {showTabs && (
                         <AppTabs.List aria-label={t('myEnergy.rangeLabel')}>
                             <AppTabs.Tab value="today">{t('myEnergy.tabs.today')}</AppTabs.Tab>
-                            {hasTomorrow && <AppTabs.Tab value="tomorrow">{t('myEnergy.tabs.tomorrow')}</AppTabs.Tab>}
-                            {historyPossible && <AppTabs.Tab value="week">{t('myEnergy.tabs.week')}</AppTabs.Tab>}
-                            {historyPossible && <AppTabs.Tab value="period">{t('myEnergy.tabs.period')}</AppTabs.Tab>}
+                            {showTomorrow && <AppTabs.Tab value="tomorrow">{t('myEnergy.tabs.tomorrow')}</AppTabs.Tab>}
+                            {(historyPossible || range === 'week') && <AppTabs.Tab value="week">{t('myEnergy.tabs.week')}</AppTabs.Tab>}
+                            {(historyPossible || range === 'period') && <AppTabs.Tab value="period">{t('myEnergy.tabs.period')}</AppTabs.Tab>}
                         </AppTabs.List>
                     )}
 
-                    {range === 'period' && interval && (
+                    {range === 'period' && historyPossible && interval && (
                         <section className="filter-bar">
                             <PeriodSelector interval={interval} from={period.from} to={period.to} onChange={onPeriodChange} />
                         </section>
@@ -194,13 +213,13 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
                     <AppTabs.Panel value="today">
                         <TodayPanel zevId={selectedZevId || undefined} subject={subject} canConnect={canConnect} hasOwnSource={hasOwnSource} historyPossible={historyPossible} forecast={forecast} />
                     </AppTabs.Panel>
-                    {hasTomorrow && forecast && (
+                    {showTomorrow && (
                         <AppTabs.Panel value="tomorrow">
-                            <ProductionForecastChart forecast={forecastForDay(forecast, tomorrow)} title={t('myEnergy.tomorrow.title')} />
+                            {hasTomorrow && forecast && <ProductionForecastChart forecast={forecastForDay(forecast, tomorrow)} title={t('myEnergy.tomorrow.title')} />}
                         </AppTabs.Panel>
                     )}
                     <AppTabs.Panel value="week">
-                        <SeriesPanel
+                        {historyPossible && <SeriesPanel
                             zevId={selectedZevId || undefined}
                             subject={subject}
                             canConnect={canConnect}
@@ -214,10 +233,10 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
                                     <Link className="text-link" to="/dashboard">{t('myEnergy.week.noteLink')}</Link>
                                 </p>
                             }
-                        />
+                        />}
                     </AppTabs.Panel>
                     <AppTabs.Panel value="period">
-                        <SeriesPanel
+                        {historyPossible && <SeriesPanel
                             zevId={selectedZevId || undefined}
                             subject={subject}
                             canConnect={canConnect}
@@ -226,7 +245,7 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
                             range={period}
                             bucket="day"
                             ready={periodReady}
-                        />
+                        />}
                     </AppTabs.Panel>
                 </AppTabs>
             )}
@@ -266,7 +285,6 @@ function TodayPanel({ zevId, subject, canConnect, hasOwnSource, historyPossible,
     historyPossible: boolean
     forecast: ProductionForecast | null
 }) {
-    const { t } = useTranslation()
     const date = todayBusinessIso()
     const enabledQuery = useLiveEnabled()
     const snapshotQuery = useLiveEnergy(zevId)
@@ -282,12 +300,16 @@ function TodayPanel({ zevId, subject, canConnect, hasOwnSource, historyPossible,
     )
 
     const history = useMemo(
-        () => curve ? { rows: curve.own_history, through: curve.own_history_through } : ownHistoryFromSeries(seriesQuery.data),
-        [curve, seriesQuery.data],
+        () => {
+            // Without a participant ID the server includes the viewer's own readings.
+            if (!subject.ready) return { rows: [], through: null }
+            return curve ? { rows: curve.own_history, through: curve.own_history_through } : ownHistoryFromSeries(seriesQuery.data)
+        },
+        [subject.ready, curve, seriesQuery.data],
     )
     const rows = useMemo(
-        () => todayRows(curve, history.rows, history.through, forecast ? { date, hours: forecast.hours } : undefined),
-        [curve, history, forecast, date],
+        () => todayRows(curve, history.rows, history.through, forecast ? { date, hours: forecast.hours } : undefined, subject.ready),
+        [curve, history, forecast, date, subject.ready],
     )
     const hasOwn = history.rows.length > 0
     // Suppress the missing-source notice when another participant's live data is visible.
@@ -296,7 +318,9 @@ function TodayPanel({ zevId, subject, canConnect, hasOwnSource, historyPossible,
     if (!curveSettled || seriesQuery.isLoading) return <PageSkeleton variant="kpiRow" />
     return (
         <>
-            {seriesQuery.isError && <Notice tone="error">{t('myEnergy.loadFailed')}</Notice>}
+            {subject.ready && seriesQuery.isError && (
+                <QueryErrorNotice query={seriesQuery} messageKey="myEnergy.loadFailed" />
+            )}
             {(liveShown || hasOwn || rows.some((row) => row.forecast !== null)) && (
                 <TodayChart date={date} rows={rows} through={history.through} hasLive={!!curve} isOwn={subject.isOwn} peakWindows={forecast?.peak_windows} />
             )}
@@ -325,17 +349,13 @@ function SeriesPanel({ zevId, subject, canConnect, hasOwnSource, historyPossible
     const gross = query.data?.gross ?? null
 
     // Nobody picked yet (a manager, viewer or admin): say what to do instead of showing an empty tab.
-    if (!subject.ready) return subject.participantId ? null : <p className="muted">{t('myEnergy.pickParticipantHint')}</p>
-    if (query.isError) {
-        return (
-            <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
-                {t('myEnergy.loadFailed')}
-            </Notice>
-        )
-    }
-    if (subject.ready && query.isPending) return <PageSkeleton variant="kpiRow" />
+    if (!subject.ready) return <p className="muted">{t('myEnergy.pickParticipantHint')}</p>
+    if (query.isPending) return <PageSkeleton variant="kpiRow" />
+    const error = query.isError && <QueryErrorNotice query={query} messageKey="myEnergy.loadFailed" />
+    if (error && !gross) return error
     return (
         <>
+            {error}
             {gross ? (
                 <GrossEnergyCard
                     gross={gross}

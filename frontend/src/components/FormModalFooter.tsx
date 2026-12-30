@@ -23,17 +23,18 @@ type FormModalFooterProps = {
 type FormModalCancelButtonProps = {
   onCancel: () => void
   disabled?: boolean
+  autoFocus?: boolean
   icon?: ReactNode
   label?: ReactNode
 }
 
 /** A hand-written Cancel for a `FormModal`: leaving asks first when there is unsaved input. */
-export function FormModalCancelButton({ onCancel, disabled, icon, label }: FormModalCancelButtonProps) {
+export function FormModalCancelButton({ onCancel, disabled, autoFocus, icon, label }: FormModalCancelButtonProps) {
   const { t } = useTranslation()
   const guard = useFormModalGuard()
   const saving = useFormModalSaving()
   return (
-    <button className="button button-secondary" type="button" onClick={() => guard(onCancel)} disabled={disabled || saving}>
+    <button className="button button-secondary" type="button" autoFocus={autoFocus} onClick={() => guard(onCancel)} disabled={disabled || saving}>
       {icon}
       {label ?? t('common.cancel')}
     </button>

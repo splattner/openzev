@@ -230,6 +230,7 @@ describe('impersonation', () => {
     it('disables every way to connect, and rotating a token, but not reading', async () => {
         auth.isImpersonating = true
         const unconnected = await mount()
+        expect(unconnected.container.textContent).toContain('account.impersonationRestrictions')
         expect(buttons(unconnected.container).filter((b) => b.textContent?.includes('supplementary.card.connect')).every((b) => b.disabled)).toBe(true)
         await click(primaryConnect(unconnected.container))
         expect(dialog()).toBeNull()
@@ -373,7 +374,7 @@ describe('connect flow', () => {
         expect(dialog()!.textContent).toContain('supplementary.push.columns')
     })
 
-    it('keeps the one-time token on screen when the refreshed source list changes the card behind it', async () => {
+    it('keeps the participant token through a list refresh and asks before X hides it', async () => {
         const created = push()
         api.createSupplementarySource.mockResolvedValue({ ...created, push_token: 'ozs_abcd_secret' })
         const { container } = await mount([], legacy)
@@ -387,6 +388,10 @@ describe('connect flow', () => {
         await waitForCondition(() => document.querySelector('[data-testid="push-token"]') !== null, 'the token')
         await waitForCondition(() => container.querySelector('li[data-capability="history"] [data-source-open]') !== null, 'the connected card')
 
+        await click(dialog()!.querySelector<HTMLButtonElement>('.form-modal-close')!)
+        expect(dialog()!.textContent).toContain('supplementary.push.closeTitle')
+        expect(dialog()!.textContent).not.toContain('common.unsavedChanges')
+        await click(buttonWith(dialog()!, 'supplementary.push.keepOpen'))
         expect(document.querySelector('[data-testid="push-token"]')?.textContent).toBe('ozs_abcd_secret')
         await click(buttonWith(dialog()!, 'common.done'))
         expect(document.querySelector('[data-testid="push-token"]')).toBeNull()
@@ -413,6 +418,8 @@ describe('connect flow', () => {
         expect(dialog()!.textContent).toContain('ozs_abcd_')
         expect(document.querySelector('[data-testid="live-endpoint"]')).not.toBeNull()
         expect(document.querySelector('[data-testid="push-token"]')).toBeNull()
+        await click(dialog()!.querySelector<HTMLButtonElement>('.form-modal-close')!)
+        expect(dialog()).toBeNull()
     })
 
     it('does not offer a Solar Manager history source to carry live data', async () => {

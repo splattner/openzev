@@ -258,6 +258,30 @@ describe('merged settings tab bookmarks', () => {
 describe('the Energy data tab', () => {
     afterEach(() => { energy.on = false })
 
+    it('retains the shared settings draft when cancelling navigation from Energy', async () => {
+        energy.on = true
+        const { container, router } = await renderAt('/zev-settings/general')
+        await waitForCondition(() => !!findTab(container, 'energyData'), 'the energy data tab')
+        setField(generalInput(container)!, 'Unsaved name')
+        await clickTab(container, 'energyData')
+        await waitForText(container, 'supplementary.zev.empty.title')
+        const warn = vi.spyOn(console, 'warn')
+        try {
+            await act(async () => { void router.navigate('/participants') })
+            expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('one blocker'))
+            expect(router.state.location.pathname).toBe('/zev-settings/energy')
+            expect(container.querySelector('[role="dialog"]')?.textContent).toContain('pages.zevSettings.unsavedGuardLeaveMessage')
+            await act(async () => {
+                Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+                    .find(button => button.textContent === 'common.unsavedChanges.keepEditing')!.click()
+            })
+            await clickTab(container, 'general')
+            expect(generalInput(container)?.value).toBe('Unsaved name')
+        } finally {
+            warn.mockRestore()
+        }
+    })
+
     it('is there only while the energy data feature is on', async () => {
         const off = await renderAt('/zev-settings/general')
         expect(findTab(off.container, 'energyData')).toBeUndefined()

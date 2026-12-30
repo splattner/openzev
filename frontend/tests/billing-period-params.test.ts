@@ -198,6 +198,19 @@ describe('shared period URL policies', () => {
         expect(page.url).toContain('tab=x')
     })
 
+    it('clears only the participant filter on a community switch even when the dates already match', async () => {
+        const page = await mount('/my-energy?participant=p1&range=period', {
+            scopeChange: 'reset', clearOnCommunityChange: 'participant',
+        })
+        expect(page.url).toContain('participant=p1')
+        await page.reconcile({ interval: 'annual' })
+        expect(page.url).toContain('participant=p1')
+        await page.reconcile({ scopeId: 'b' })
+        expect(page.url).not.toContain('participant=')
+        expect(page.url).toContain('range=period')
+        expect(page.period).toEqual(billingPeriodContaining('annual', todayBusinessIso()))
+    })
+
     it('dashboard deep links reset to the current period on community and interval changes', async () => {
         const page = await mount('/dashboard?period_start=2025-02-03&period_end=2025-03-14&filter=mine#balance', { scopeChange: 'reset' })
         expect(page.period.from).toBe('2025-02-03')

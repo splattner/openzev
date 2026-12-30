@@ -364,23 +364,29 @@ umbrochen). Ist der Verbrauch des ZEV nicht bekannt, sagt die Kachel in einem Hi
 Info-Symbol, dass der Verbrauch der übrigen Teilnehmer unbekannt ist. Nichts wird geschätzt: Ein
 Zähler, der nichts meldet, fehlt einfach. Meldet Ihre eigene Quelle nichts mehr, weist unter **Jetzt**
 eine Warnung darauf hin, mit einem Link zu **Meine Messpunkte**, wo Sie die Verbindung prüfen
-können. Gibt es keine Live-Quelle, sagt die Seite das: Verwalter und Teilnehmer erhalten eine
-Schaltfläche zum Verbinden, Einsicht-Rollen den Hinweis, dass die Verwaltung der Gemeinschaft dies
-tun kann.
+können. Gibt es keine Live-Quelle, können Verwalter mit Schreibzugriff die Energiedaten in den
+Einstellungen der Gemeinschaft öffnen. Teilnehmer können eine Quelle verbinden, wenn ihnen
+in dieser Gemeinschaft ein geeigneter Messpunkt ohne Live-Quelle zugewiesen ist.
+Ist schon eine Live-Quelle verbunden, prüfen Sie diese unter **Meine Messpunkte**.
 
 Verwalter und Einsicht-Rollen erhalten zusätzlich **Live-Werte pro Messpunkt**: eine Tabelle (auf
 dem Smartphone eine kleine Karte pro Messpunkt) mit Leistung, Alter des Werts und Zustand. Die
 Leistung steht in Worten da (*6.2 kW erzeugt*, *2.0 kW ins Netz*), nicht mit dem Minuszeichen des
-Zählers. Die Tabelle ist immer geöffnet. Bei einem Messpunkt der Gemeinschaft ohne Quelle bietet sie **Verbinden**
-an; bei einem Messpunkt eines Teilnehmers steht, dass dieser ihn verbindet.
+Zählers. Die Tabelle ist immer geöffnet. Bei einem Messpunkt der Gemeinschaft ohne Quelle
+können Verwalter mit Schreibzugriff **Verbinden** wählen. Bei einem persönlichen Messpunkt
+steht, wer die Quelle verbinden kann.
 
 Darunter wählen Sie die Ansicht mit den Tabs **Heute**, **Morgen** (wenn es dafür eine Prognose
 gibt), **7 Tage** und **Periode** (die Abrechnungsperiode, mit der üblichen Periodenauswahl).
-Teilnehmer, die keinen Verlauf haben können (keine Anlage hinter dem Zähler), sehen nur **Heute**.
+Teilnehmer ohne Anlage hinter dem Zähler sehen **Heute** und, wenn eine Prognose vorliegt,
+auch **Morgen**.
+
 Verwalter und Einsicht-Rollen wählen über den Tabs die Person, deren System sie sehen möchten.
 Verwalter, die selbst mit einer verbundenen Quelle oder einem Live-Zähler teilnehmen, sehen zuerst
-sich selbst. Ist bei **7 Tage** und **Periode** niemand gewählt, werden sie gebeten, eine Person zu
-wählen. Hat die Gemeinschaft keine Quelle, die Verlauf, Live-Werte oder Prognose liefern könnte,
+ihre eigenen Daten. Ist die Person aus einem gespeicherten Link nicht mehr in der Liste, wählen
+Sie eine andere aus, um deren Messwerte zu sehen.
+
+Hat die Gemeinschaft keine Quelle, die Verlauf, Live-Werte oder Prognose liefern könnte,
 gibt es weder Tabs noch Auswahl, sondern nur den Hinweis, wie Sie eine verbinden. Betrachten
 Verwalter eine andere Person, sprechen Diagramm und Hinweise von dieser Person statt von «Ihnen».
 
@@ -433,7 +439,9 @@ bleiben sichtbar.
   finden Sie unter **Live-Energie** (für Teilnehmer **Mein Energiesystem**); das Dashboard verlinkt
   darauf. Bei Verwaltern, die selbst teilnehmen, ist die eigene Zeile mit **Sie** markiert. Ein
   erneuter Klick auf eine Zeile hebt die Auswahl auf.
-- Der **Jahresbericht** zeigt die Quote pro Person.
+- Der **Jahresbericht** zeigt die Quote pro Person. Im Dashboard und im Jahresbericht
+  erklärt ein Hinweis unter der Tabelle, welche Werte aus den eigenen Systemen der
+  Teilnehmer stammen.
 - Das PDF der **Jahresabrechnung** zeigt Ihre Autarkie für jeden Monat mit genügend Daten, für die
   übrigen **—**, und den Hinweis, dass die Werte aus Ihrem eigenen System stammen.
 - Die [Werkzeuge für KI-Assistenten](19-ai-assistants.md) liefern die Quoten als
@@ -507,21 +515,23 @@ Die Messpunktliste zeigt nichts zu Energiedaten. Was die Verwaltung betreut, ste
 auf dem Tab **Energiedaten**: alle Quellen der Gemeinschaft in einer Liste, der Netzanschlusspunkt
 zuerst, mit Inhaber und gelieferten Daten. Solange eine Quelle funktioniert, ist nichts farbig; bei
 einer verstummten oder fehlerhaften Quelle steht das Problem in roter Schrift. Wählen Sie eine
-Quelle, um ihre Details neben der Liste zu öffnen. Bis es eine erste Quelle gibt, zeigt der Tab nur
-eine Erklärung mit der Schaltfläche **Quelle verbinden**; Einleitung und Schaltfläche in der
-Symbolleiste kommen mit der ersten Quelle dazu. Beide sagen, wo Teilnehmer ihre eigenen Quellen
-verbinden: mit einem Link zu **Meine Messpunkte**, wenn Ihnen selbst ein Zähler zugewiesen ist und diese
-Seite haben, sonst mit dem Namen der Seite.
+Quelle, um ihre Details neben der Liste zu öffnen.
+
+Sind Live-Daten aktiviert und ist ein Anschluss verfügbar, können Verwalter mit
+Schreibzugriff **Quelle verbinden** wählen. Für einen Ihnen persönlich zugewiesenen
+Messpunkt öffnen Sie **Meine Messpunkte**.
 
 Der Tab erscheint nur, solange die Funktion Energiedaten eingeschaltet ist; ohne sie zeigen die
 Einstellungen sechs Tabs. Ein leerer Tab mit Anleitung würde nicht helfen, denn nur die
 Plattformadministration kann die Funktion einschalten (**Plattform → Einstellungen → Funktionen**).
 
-- **Eigene Quellen Ihrer Gemeinschaft.** **Quelle verbinden** fragt *Welche Daten möchten Sie
-  anzeigen?* und bietet den Netzanschlusspunkt und jeden Messpunkt an, der niemandem persönlich zugewiesen ist
-  (Allgemeinstrom, ein Reservezähler). Danach sehen Sie, was sich dafür noch verbinden lässt:
-  Live-Daten oder die Produktionsprognose einer solchen Anlage. Sie haben dort alle Aktionen, wie
-  Teilnehmer bei ihrer eigenen Quelle.
+- **Eigene Quellen Ihrer Gemeinschaft.** Gibt es nur eine Möglichkeit, zeigt **Quelle verbinden**
+  sie direkt an. Bei mehreren wählen Sie den Netzanschlusspunkt oder einen Messpunkt, der
+  niemandem persönlich zugewiesen ist, etwa für den Allgemeinstrom. Wählen Sie dann je nach
+  Verfügbarkeit Live-Daten oder eine Produktionsprognose. Hat ein anderer Verwalter die Quelle
+  inzwischen verbunden, sehen Sie mit **Zurück** die verbleibenden Möglichkeiten.
+  Kopieren Sie bei einer neuen Push-Quelle das Token, bevor Sie **Fertig** wählen. Es wird nur
+  einmal angezeigt. Sie haben dieselben Möglichkeiten wie Teilnehmer bei ihrer eigenen Quelle.
 - **Quelle eines Teilnehmers.** Sie sehen den Zustand und können die Quelle **ausschalten** (oder
   wieder einschalten), **ihre Daten löschen** oder sie **entfernen**. Die Verbindung testen, den
   Schlüssel ersetzen oder ein neues Push-Token ausstellen können Sie nicht. Über die API können

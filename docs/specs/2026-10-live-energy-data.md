@@ -780,8 +780,9 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
   `livePointFlow` gives *6.2 kW produced* (production meter), *consumed* (positive), *fed in* (negative on any other
   meter), *from the grid* / *to the grid* (grid connection point); a power that rounds to `0.0` has no direction. A
   point without a source (`source_id` null, a metering point) gets a note beside its state: a point with a personal
-  holder says "the participant connects it" (muted); a point nobody holds gives a manager (`canManage`) a
-  **Connect** link (`.text-link`: underlined, so it differs from the text by more than colour and weight) to the Energy data tab of the ZEV settings (`/zev-settings/energy`) and a viewer nothing. From 640 px down the columns give way to one small
+  holder says "the participant connects it" (muted). A point nobody holds shows a **Connect** link
+  to the Energy data tab of the ZEV settings (`/zev-settings/energy`) only with a non-empty `meter_id`
+  and `canWriteSelectedCommunity`. The `.text-link` is underlined. From 640 px down the columns give way to one small
   card per point (`.live-points-list`), so the kW is never behind a horizontal scroll. The state is text
   (`LiveStateBadge`): a current value is plain, a source gone quiet is an `IssueText` warning and a point with no data a
   muted note; no coloured pill (UI patterns §10.1).
@@ -803,38 +804,54 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
   `components/dashboard/OwnSystemNote.tsx`: a muted line and a link to `/my-energy?range=period` carrying
   the period (and `participant=` for a selected participant), only where the card would have appeared.
 - **Structure of `MyEnergyView`**, top to bottom:
-  1. *States.* Energy data feature off (`useEnergyDataEligibility().featureOn` false) -> warning
-     `Notice` `myEnergy.disabled` and nothing else; eligibility loading -> `PageSkeleton`; failing ->
-     error `Notice` with retry (`myEnergy.loadFailed`).
-  2. *Right now.* `LiveEnergyView`: the card. It
-     polls only while mounted and asks for the snapshot only once `/live/enabled/` answered `true`.
-     Failure -> error `Notice` (`pages.live.loadFailed`); live off -> a muted line
+  1. *States.* Eligibility loading shows a `PageSkeleton`. With no enabled feature
+     (`useEnergyDataEligibility().featureOn` false), a failed request shows a retryable error
+     (`myEnergy.loadFailed`), otherwise a warning (`myEnergy.disabled`). A failed refresh with
+     the feature still enabled shows a retryable warning (`common.refreshError`) above the data.
+  2. *Right now.* `MyEnergyView` requests the snapshot for the selected community alongside
+     the live flag. `LiveEnergyView` shares these queries. A failure of either offers Retry
+     (`pages.live.loadFailed`). Live off -> a muted line
      `pages.live.disabled`; loading -> `PageSkeleton`; snapshot `null` -> `Notice` `pages.live.unavailable`;
      `coverage.live_sources === 0` -> `EmptyState` `pages.live.empty.*` by what the user can do (UI patterns
-     §10.3 rule 1): `canManage` -> "Connect a live source" to `/zev-settings/energy`; a viewer (`isZevScope` without
-     `canManage`) -> the explanation `empty.viewer` that the community's management can connect a source, **no button**;
-     a participant -> "Connect your own live source" to `/me/metering-points`. None of these hides the views below. With a card,
+     §10.3 rule 1). `canWriteSelectedCommunity` offers setup at `/zev-settings/energy`.
+     A personal user with `own === null` and a live-eligible meter in this community lacking
+     `sources.live` can connect at `/me/metering-points`. If every eligible meter already has a live
+     source, the same page lets them check the connection (`live.ownQuiet`). Others see
+     `empty.viewer` without a setup action. The views below remain available. With a card,
      a participant whose own meter has no live source (`own` is `null`, `liveEligible` has a point of the community without
      `sources.live`) gets one muted line under it, "Your metering point is not reporting live values yet" with a `.text-link`
      "Connect a live source" to `/me/metering-points` (`myEnergy.noLiveSource`, `myEnergy.connectLive`).
   3. *Participant picker* (`isZevScope`, on every tab so the tab strip does not move when Tomorrow is chosen), above the tabs it steers (§10.3 rule 2),
      with the placeholder `myEnergy.pickParticipant` and no helper text. *Range tabs* `AppTabs` (Today | Tomorrow | 7 days | Period, `keepMounted={false}`), the choice in the URL as
      `?range=tomorrow|week|period` (absent = `today`, `parseMyEnergyRange`; tab changes push history entries). The
-     **Tomorrow** tab exists only while the ZEV forecast has an hour above zero for tomorrow's civil day
+     **Tomorrow** tab is normally available when the ZEV forecast has an hour above zero for tomorrow's civil day
      (`hasExpectedProduction`); without one, `?range=tomorrow` falls back to Today. A
      `filter-bar` under the tabs holds the `PeriodSelector` on the Period tab. 7 days and Period
-     exist only where a history is possible (`historyPossible`). For a participant that is a history-eligible point
-     in the community. For a manager, viewer or admin it is **at least one source of the selected community with
-     `provides_history`** (`listSupplementarySources`, the same query as the Energy data tab, so it costs no second request;
-     while it loads the block is kept); a manager of a community without one is not promised a history. A participant without a
-     possible history sees Today, and the strip is left out while there is a single view. With no live data, no forecast and no
+     normally require a possible history (`historyPossible`). For a participant that is a history-eligible point
+     in the community. For managers, viewers and admins it requires a current participant and a source
+     of the selected community with `provides_history` (`listSupplementarySources`, shared with Energy data).
+     A manager's 7 days or Period deep link waits for both lists before mounting a range panel. A skeleton
+     occupies that space during initial loading. If either list fails without cached data, Retry restores the
+     requested view without first fetching Today. The same applies to Tomorrow if the forecast fails.
+     Other available views remain selectable during an error. The live card loads independently.
+     A failed refresh preserves cached data and offers Retry.
+     A sole default participant appears as text, including the own-user suffix. A manual selection
+     keeps focus in the picker. Without history the available views are Today
+     and, when forecast data allows, Tomorrow. A single view needs no tab strip. With no live data, no forecast and no
      possible history the whole block, picker included, is left out: the `EmptyState` above already says what to do.
   4. *Participant picker* (`isZevScope` only, placed before the tabs, see 3): the ZEV's current participants (`fetchParticipants`,
      filtered to the ZEV and `valid_to` open or not past), the manager's own marked "(You)", and two participants with the same
      display name told apart by their e-mail ("Ben · ben@a.example"). `?participant=`
-     in the URL, validated against that list. Default: the participant of a history-eligible point of the
-     user with a source (`historyEligible`, `source !== null`), else the user's own participant with a live system (`memberships[].participants[].live`), so the manager who is a participant starts on themselves and the chart says "your", else none. Participants get no picker and send no `participant_id`; managers
-     always send the selected one (the same permission path as the dashboards' selected participant, §5.3).
+     in the URL must match a participant in that list. An invalid explicit selection leaves the picker unselected.
+     With no selection in the URL, the first matching participant of a personal history point with a source
+     (`historyEligible`, `source !== null`) takes precedence over the first matching live membership
+     (`memberships[].participants[].live`). If neither matches, the picker prompts for a choice even if
+     only one participant remains. The selected record supplies both the label and the requested ID.
+     A community switch clears `participant` together with the period reset. Changing only the
+     billing interval keeps the participant. Participants get no picker and send no `participant_id`.
+     Managers send the selected ID (§5.3). Without a selection, Today still shows community data
+     and forecasts but suppresses personal readings and the history handover from the viewer's curve.
+     The separate own-series request waits for a selection.
   5. *Today* (`TodayPanel`). With a live card: `useLiveCurve(zevId, true, participantId)`, own history from
      the curve's `own_history`/`own_history_through`. Without one (live off, no live source, or the curve
      answered `404`): the own-series endpoint (`bucket=quarter`, today) through `useOwnSeries`,
@@ -883,7 +900,7 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
      with a live line in today's chart -> nothing either (it must not say "no data" under a line; `myEnergy.noOwnSystemParticipant`
      reads "There is no history of an own system for this participant" and shows only without one); the viewer's
      own system without a history-eligible point -> nothing (there is no history to wait for); the viewer's own system and
-     `historyEligible` has a point without a source -> `GrossEnergyCallToAction`; the viewer's own system with a source ->
+     `historyEligible` has a point without a history source (`source` and `sources.history` both empty) -> `GrossEnergyCallToAction`; the viewer's own system with a source ->
      "Your source has not delivered any history yet. It appears here after the next sync." (`myEnergy.notSynced`) and a
      `.text-link` to **My metering points**, so it does not say "once a source is connected" under a chart that already has a live line;
      otherwise the same link under `myEnergy.noOwnSystem`, or `noOwnSystemParticipant` for somebody else. The own-series
@@ -911,7 +928,7 @@ Shipped in PR 3b; Solar Manager live arrived with PR 4 and the forecast with PR 
   **Open** button that asks the page to open the source in its pane (§ pane below). There is no
   Connect here, that stays on the meter cards. It is a view only: a source still feeds exactly one metering
   point. The classes are `connection-*` (`styles/components/connections.css`). Tests:
-  `tests/my-connections.test.ts` (7) and the cases of `tests/my-metering-points-page.test.ts` (26, with the pane in
+  `tests/my-connections.test.ts` (7) and the cases of `tests/my-metering-points-page.test.ts` (27, with the pane in
   `describe('the source pane')`). The page's hint
   about asking a manager to flag a meter shows only while no held point is history-eligible and no own source is
   connected.
@@ -947,8 +964,9 @@ Shipped in PR 3b; Solar Manager live arrived with PR 4 and the forecast with PR 
   switching to another source replaces it, X takes the step back), only for a participant-held source on a meter the user
   holds. Focus moves to the pane's title when it opens and back to the control that opened it when it closes. The card
   and button of the open source are marked (`data-selected`, `aria-current`). A new Solar Manager key typed and not
-  saved is a draft: closing the pane, opening another source or leaving the page asks first (`useDraftGuard`, fed by
-  `SourceDetails`' `onDirtyChange`). Connecting stays a dialog: after it closes the new source opens in the pane
+  saved is a draft: closing the pane, opening another source or leaving the page asks first (`useDraftConfirm`
+  and `DraftNavigationBlock`, fed by `SourceDetails`' `onDirtyChange`). My metering points shares
+  one `useDraftNavigationScope` across the pane and its dialogs. Connecting stays a dialog: after it closes the new source opens in the pane
   (`SupplementarySourceModal`'s `onConnected`). That is a deliberate exception to rule F: the connect flow is a short
   task that creates the record, with its own steps (what, how, consent, one-time token). The managers' Energy data
   tab (§7.3) uses the same pane and hook (`useSourcePane`, `useSelectedSourceId`: the `?source=` selection, history step,
@@ -1016,22 +1034,36 @@ Shipped in PR 3b; Solar Manager live arrived with PR 4 and the forecast with PR 
   manager sets, shown as plain text next to the meter id (a classification, UI patterns §10.1).
 - **7.3 The Energy data tab of the ZEV settings** (`features/supplementary/ZevEnergySources.tsx`; the tab `energy` of
   `/zev-settings/:tab`, shown while the energy data feature is on, and outside the settings form: no save bar). It is where
-  a manager looks after the community's sources, and what the metering-point list used to carry. With **no source** the tab
-  shows one `EmptyState` and nothing else: its explanation (`supplementary.zev.empty.manager`;
-  `empty.nothing` when the community has nothing it could connect; `empty.other` for a viewer), for a manager the `note` line that says where
-  participants connect their own sources (`participantsOwn` as plain text, or `participantsOwnSelf` followed by a `.text-link` to
-  `/me/metering-points` when the manager holds a capable meter in this community, i.e. has the entry; the same line closes the description once sources exist; a viewer gets none) and, for a manager with something to connect, its
-  **Connect a source** button, the one primary action (UI patterns §9, §10.3 rule 12). The short description and the toolbar button come
-  with the first source. Then every source of the selected community in one list (`source-rows`: the grid connection point first, then the meters by
+  a manager looks after the community's sources. `ZevSettingsPage` passes `canWriteSelectedCommunity`
+  as `canManage`. Setup requires that permission, the live flag and loaded community eligibility.
+  With **no source**, the `EmptyState` explains setup (`supplementary.zev.empty.manager`),
+  the lack of free targets (`empty.nothing`) or why there is no action (`empty.other` when
+  setup is unavailable). **Connect a source** appears only when setup is available and a
+  target is free, in the empty state or in the toolbar above an existing list.
+  Managers see where participants connect their own sources, as a note in the empty state
+  or in the list description. This is `participantsOwn` as plain text, or `participantsOwnSelf`
+  with a link to `/me/metering-points` when the manager holds a capable meter in this community.
+  The list contains every source of the selected community (`source-rows`, grid connection point first, then meters by
   id; each row the meter id, the holder or "ZEV-operated" and what it provides as plain text with a problem as
   `IssueText` next to the capability it concerns, no pills) and, beside it, the source in a `SourcePane`
-  (`useSourcePane`: `?source=<id>`, from 56rem of content, focus and draft handling as on My metering points). Managers get a primary
-  **Connect a source** in the toolbar (live flag on; disabled with "There is nothing left to connect." when `zevEligibleByPoint` and the
-  connection point offer nothing): `ZevConnectDialog` asks "Which data do you want to show?" (`supplementary.zev.target`; until a choice exists a muted `pickHint` says what follows, since there is no
+  (`useSourcePane`: `?source=<id>`, from 56rem of content, focus and draft handling as on My metering points). With setup available but
+  all targets taken, an explanation replaces the toolbar button. A failed list or eligibility request offers
+  Retry and leaves available source rows visible. `ZevConnectDialog` names a single
+  target directly. With several it asks "Which data do you want to show?" (`supplementary.zev.target`; until a choice exists a muted `pickHint` says what follows, since there is no
   primary action before it) among the grid connection point and a meter
-  nobody holds personally with the capabilities it can still get: live, forecast), then runs the existing flows
+  nobody holds personally. It offers the available capabilities (live or forecast), then runs the existing flows
   (`SupplementarySourceModal` with `holder="connection-point"` or `"zev"`, `ForecastConnectDialog`), and the new source
-  opens in the pane (`onConnected`). A source the community holds shows every action of its owner. A participant's source
+  opens in the pane (`onOpenSource`). Starting a connection pins the chosen target and capability.
+  If the selected capability becomes unavailable before submission, the original dialog
+  announces the change and focuses **Back** to return to the current choices.
+  No label or consent transfers to a new target.
+  Offline submissions preserve the draft. A pending save locks the inputs. After creation
+  the token replaces any discard prompt and remains visible until dismissal even when the last
+  target is taken. X, Escape, a click outside the dialog and in-app navigation ask
+  whether the user saved the token. **Done** opens the source without a token warning.
+  Disabling live data or losing write access closes setup. A response after
+  unmount refreshes the source queries without opening a pane in the new context.
+  A source the community holds shows every action of its owner. A participant's source
   is **somebody else's** (`SourceDetails`' `onBehalfOf`): the manager's own rights only, in the menu: **Switch off** or **Switch
   on** (`PATCH {enabled}`), **Delete data** (history) and **Remove source**, never test, sync, key, token or capabilities; the
   pane says who connected it, and for a manager who holds the meter themselves it links to My metering points. A
@@ -1343,8 +1375,8 @@ pure tier rule), `SnapshotTierTests`, `SnapshotSplitTests`, `ManagerPointsTests`
 
 - The move to its own page added `metering/live/test_enabled.py` (**`LiveEnabledTests`**, 4 tests: on, off
   answers `200` false, effective only with the energy data flag, anonymous `401`), `tests/live-page.test.ts`
-  (6 tests: flag off asks for no snapshot, `null` snapshot notice, error with retry, the empty state's
-  link for managers and participants, card and points table with sources) and six cases in
+  (12 tests covering parallel startup, disabled live data, unavailable snapshots, retry,
+  setup by role and community, paused sources, the card and points table) and six cases in
   `tests/layout-nav.test.ts` (Live entry only with the flag for admin, manager, viewer and participant;
   its place; none for a former participant).
 - PR 5 landed `tests/forecast-helpers.test.ts` (12 tests: rows and bands, `hasForecast`, the peak window that is next, today and
@@ -1361,8 +1393,9 @@ pure tier rule), `SnapshotTierTests`, `SnapshotSplitTests`, `ManagerPointsTests`
   `null`, curve rows with gaps, the day axis incl. the 25-hour day).
 - PR 3b added `tests/live-setup.test.ts` (13 tests: live modal payloads and consent per holder, field errors, push
   panel endpoints; the former `PointLiveDialog` and `ConnectionPointCard` cases moved to
-  `tests/zev-energy-sources.test.ts`, 11 tests: the community's list, the connect dialog, a participant's source seen by a
-  manager, the viewer), `tests/source-pane.test.ts` (3, with the real menu), `tests/metering-point-data-card.test.ts` (46 tests: one card with
+  `tests/zev-energy-sources.test.ts`, now 23 tests covering the community's list, manager and viewer actions,
+  the connect dialog, eligibility changes on live and forecast forms and guarding the last grid target's token),
+  `tests/source-pane.test.ts` (3, with the real menu), `tests/metering-point-data-card.test.ts` (46 tests: one card with
   both sources, rows per eligible capability, a shared push source in both rows opening one dialog,
   per-row Connect preselecting, the connect flow's providers per capability, one `POST` for both
   capabilities, "use my existing push source" as a `PATCH` with consent, the token screens surviving a
@@ -1384,6 +1417,9 @@ pure tier rule), `SnapshotTierTests`, `SnapshotSplitTests`, `ManagerPointsTests`
   the viewer's explanation without a button and the manager's and participant's task buttons; `tests/live-energy-card.test.ts` the closed
   points table with the missing count, the underlined Connect link, the quiet-own-source warning, the person's empty text and the chart's
   one visible hint with the rest in a `Disclosure`; `tests/gross-energy-card.test.ts` the provider-free provenance line.
+- `tests/my-energy.test.ts` (49 tests) also covers delayed and failed deep links, the sole remaining
+  participant, keyboard focus and a stale participant link with the viewer's readings in the curve.
+  `tests/billing-period-params.test.ts` covers clearing the participant on community changes.
 - UI review follow-up: `tests/my-energy.test.ts` gained the 7 days prompt while nobody is picked, the manager who starts on themselves
   with a live-only system, no "no own system" sentence under a participant's live line, and the picker staying on Tomorrow;
   `tests/live-page.test.ts` the participant's "not reporting live yet" line with its link (and its absence with a source, without an

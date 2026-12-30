@@ -1,8 +1,10 @@
 import { act, createElement } from 'react'
+import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ZevEnergySources } from '../src/features/supplementary/ZevEnergySources'
+import { queryKeys } from '../src/lib/api/queryKeys'
 import type { SupplementarySource, ZevEligibleSources } from '../src/types/api'
-import { renderWithDataRouter } from './helpers/render'
+import { renderWithDataRouter, setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
 // The "more actions" menu opens a popup; here its items are laid out where they can be found (it has its own test).
@@ -114,8 +116,20 @@ describe('ZevEnergySources', () => {
 
         api.fetchZevEligibleSources.mockResolvedValue(eligibility({ metering_points: [], connection_point: { available: false, source: 'src-cp' } }))
         const none = await mount()
-        expect(Array.from(none.container.querySelectorAll('button')).find((b) => b.textContent === 'supplementary.zev.connect')!.disabled).toBe(true)
+        expect(Array.from(none.container.querySelectorAll('button')).some((b) => b.textContent === 'supplementary.zev.connect')).toBe(false)
         expect(none.container.textContent).toContain('supplementary.zev.nothingToConnect')
+    })
+
+    it('keeps the source list usable and retries a failed connection eligibility check', async () => {
+        api.listSupplementarySources.mockResolvedValue([zevSource()])
+        api.fetchZevEligibleSources.mockRejectedValueOnce(new Error('offline'))
+        const { container } = await mount()
+        expect(container.querySelector('.source-row')).not.toBeNull()
+        expect(container.textContent).not.toContain('supplementary.zev.connect')
+        expect(container.textContent).toContain('supplementary.section.eligibilityError')
+        await press(container.querySelector('[role=alert] button'))
+        await waitForCondition(() => !!container.querySelector('.energy-sources-connect button'), 'connect available')
+        expect(api.fetchZevEligibleSources).toHaveBeenCalledTimes(2)
     })
 
     it('says there is nothing to connect, without a dead button, when the empty community has nothing it could connect', async () => {
@@ -267,6 +281,179 @@ describe('connecting a source for the community', () => {
         await waitForCondition(() => (document.querySelector('[role="dialog"]')?.textContent ?? '').includes('supplementary.consent.connectionPoint'), 'the connection point flow')
     })
 
+    async function openGridForm() {
+        api.fetchZevEligibleSources.mockResolvedValue(eligibility({ metering_points: [] }))
+        const view = await mount()
+        const picker = await openDialog(view)
+        await press(Array.from(picker.querySelectorAll('button')).find(b => b.textContent === 'supplementary.connection.connect'))
+        const modal = document.querySelector<HTMLElement>('[role="dialog"]')!
+        const consent = modal.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+        await press(consent)
+        return { view, modal, consent }
+    }
+
+    it('keeps the one-time grid token until Done after the last target disappears', async () => {
+        const created = connectionSource()
+        api.createSupplementarySource.mockResolvedValue({ ...created, push_token: 'ozs_grid_once' })
+        const { view, modal } = await openGridForm()
+        api.listSupplementarySources.mockResolvedValue([created])
+        api.fetchZevEligibleSources.mockResolvedValue(eligibility({
+            metering_points: [], connection_point: { available: false, source: created.id },
+        }))
+        await press(modal.querySelector('button[type="submit"]'))
+
+        await waitForCondition(() => !!view.container.querySelector('.energy-sources-connect small'), 'the refreshed source list with no free targets')
+        expect(document.querySelector('[data-testid="push-token"]')?.textContent).toBe('ozs_grid_once')
+        expect(view.router.state.location.search).toBe('')
+        await press(Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'common.done'))
+        await waitForCondition(() => view.router.state.location.search === '?source=src-cp', 'the connected grid source')
+        expect(document.querySelector('[data-testid="push-token"]')).toBeNull()
+    })
+
+    it('asks before a backdrop click or navigation hides a new grid token', async () => {
+        api.createSupplementarySource.mockResolvedValue({ ...connectionSource(), push_token: 'ozs_grid_once' })
+        const { view, modal } = await openGridForm()
+        await press(modal.querySelector('button[type="submit"]'))
+        const token = () => document.querySelector('[data-testid="push-token"]')?.textContent
+        await waitForCondition(() => token() === 'ozs_grid_once', 'the grid token')
+
+        const unload = new Event('beforeunload', { cancelable: true })
+        window.dispatchEvent(unload)
+        expect(unload.defaultPrevented).toBe(true)
+        await press(document.querySelector('.dialog-scrim'))
+        expect(document.querySelector('.confirm-dialog')?.textContent).toContain('supplementary.push.closeTitle')
+        await press(document.querySelector('.confirm-dialog .button-secondary'))
+        expect(token()).toBe('ozs_grid_once')
+
+        await act(async () => { await view.router.navigate('/dashboard') })
+        expect(view.router.state.location.pathname).toBe('/zev-settings/energy')
+        expect(document.querySelector('.confirm-dialog')?.textContent).toContain('supplementary.push.shownOnceBody')
+        await press(document.querySelector('.confirm-dialog .button-secondary'))
+        expect(token()).toBe('ozs_grid_once')
+        expect(view.router.state.location.pathname).toBe('/zev-settings/energy')
+
+        await act(async () => { await view.router.navigate('/dashboard') })
+        await press(document.querySelector('.confirm-dialog .button-danger'))
+        expect(view.router.state.location.pathname).toBe('/dashboard')
+    })
+
+    it('retires a pending navigation prompt when the one-time token arrives', async () => {
+        const pending = Promise.withResolvers<SupplementarySource & { push_token: string }>()
+        api.createSupplementarySource.mockReturnValueOnce(pending.promise)
+        const { view, modal } = await openGridForm()
+        await press(modal.querySelector('button[type="submit"]'))
+        await waitForCondition(() => !!modal.querySelector('input[type="checkbox"]:disabled'), 'the pending save')
+        await act(async () => { await view.router.navigate('/dashboard') })
+        expect(document.body.textContent).toContain('common.unsavedChanges.messageSaving')
+        await act(async () => { pending.resolve({ ...connectionSource(), push_token: 'ozs_grid_once' }) })
+        await waitForCondition(() => !!document.querySelector('[data-testid="push-token"]'), 'the token')
+        expect(document.body.textContent).not.toContain('common.unsavedChanges.messageSaving')
+        expect(view.router.state.location.pathname).toBe('/zev-settings/energy')
+    })
+
+    it('retains consent offline and closes setup if live access is removed', async () => {
+        const { view, modal, consent } = await openGridForm()
+        onlineManager.setOnline(false)
+        try {
+            await press(modal.querySelector('button[type="submit"]'))
+            expect(modal.textContent).toContain('common.offlineSave')
+            expect(consent.checked).toBe(true)
+            expect(api.createSupplementarySource).not.toHaveBeenCalled()
+        } finally {
+            onlineManager.setOnline(true)
+        }
+        await act(async () => { view.client.setQueryData(queryKeys.live.enabled(), false) })
+        await waitForCondition(() => !document.querySelector('[role="dialog"]'), 'closed setup')
+        await act(async () => { view.client.setQueryData(queryKeys.live.enabled(), true) })
+        await waitForCondition(() => !!view.container.textContent?.includes('supplementary.zev.connect'), 'new setup available')
+        expect(document.querySelector('[role="dialog"]')).toBeNull()
+    })
+
+    it('never carries consent and a label over to a different meter on refresh', async () => {
+        const original = eligibility({ connection_point: { available: false, source: null } })
+        api.fetchZevEligibleSources.mockResolvedValue(original)
+        const view = await mount()
+        const picker = await openDialog(view)
+        await press(picker.querySelector('[data-capability="live"] button'))
+        const modal = document.querySelector<HTMLElement>('[role="dialog"]')!
+        await act(async () => setInputValue(modal.querySelector('input[type="text"]')!, 'Pump'))
+        await press(modal.querySelector('input[type="checkbox"]'))
+        expect(modal.querySelector('button[type="submit"]:enabled')).not.toBeNull()
+
+        await act(async () => {
+            view.client.setQueryData(queryKeys.metering.supplementaryZevEligible('zev-1'), {
+                ...original, metering_points: [{ ...original.metering_points[0], metering_point: 'mp-4', meter_id: 'CH-400' }],
+            })
+        })
+        await waitForCondition(() => !!modal.querySelector('.warning-banner'), 'the unavailable target warning')
+        expect(modal.textContent).toContain('CH-300')
+        expect(modal.textContent).not.toContain('CH-400')
+        expect(modal.querySelector('form')).toBeNull()
+        const back = Array.from(modal.querySelectorAll('button')).find(b => b.textContent === 'supplementary.modal.back')
+        expect(document.activeElement).toBe(back)
+        await press(back)
+        await press(Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'common.unsavedChanges.discard'))
+        const next = document.querySelector<HTMLElement>('[role="dialog"]')!
+        expect(next.textContent).toContain('CH-400')
+        await press(next.querySelector('[data-capability="live"] button'))
+        expect(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')?.checked).toBe(false)
+        expect(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="text"]')?.value).toBe('')
+        expect(api.createSupplementarySource).not.toHaveBeenCalled()
+    })
+
+    it('stops a forecast connection if only live remains available on the same meter', async () => {
+        const original = eligibility({ connection_point: { available: false, source: null } })
+        const point = { ...original.metering_points[0], meter_type: 'production', eligible_capabilities: ['live', 'forecast'] }
+        api.fetchZevEligibleSources.mockResolvedValue({ ...original, metering_points: [point] })
+        const view = await mount()
+        const picker = await openDialog(view)
+        await press(picker.querySelector('[data-capability="forecast"] button'))
+        const modal = document.querySelector<HTMLElement>('[role="dialog"]')!
+        expect(modal.textContent).toContain('supplementary.forecast.connectTitle')
+        await act(async () => {
+            view.client.setQueryData(queryKeys.metering.supplementaryZevEligible('zev-1'), {
+                ...original, metering_points: [{ ...point, sources: { ...point.sources, forecast: 'other' } }],
+            })
+        })
+        await waitForCondition(() => !!modal.querySelector('.warning-banner'), 'the forecast no longer available')
+        expect(modal.textContent).toContain('supplementary.zev.targetUnavailable')
+        expect(modal.querySelector('.button-primary')).toBeNull()
+        expect(document.activeElement?.textContent).toBe('supplementary.modal.back')
+    })
+
+    it.each([true, false])('opens the saved forecast only if setup is still active (%s)', async active => {
+        const original = eligibility({ connection_point: { available: false, source: null } })
+        const point = { ...original.metering_points[0], meter_type: 'production', eligible_capabilities: ['live', 'forecast'] }
+        const created = zevSource({
+            id: 'forecast', metering_point: point.metering_point, metering_point_meter_id: point.meter_id,
+            provider: 'forecast_solar', provides_live: false, provides_forecast: true, push_token_prefix: null,
+        })
+        const pending = Promise.withResolvers<SupplementarySource>()
+        api.fetchZevEligibleSources.mockResolvedValue({ ...original, metering_points: [point] })
+        api.createSupplementarySource.mockReturnValueOnce(pending.promise)
+        const view = await mount()
+        const picker = await openDialog(view)
+        await press(picker.querySelector('[data-capability="forecast"] button'))
+        const modal = document.querySelector<HTMLElement>('[role="dialog"]')!
+        await press(modal.querySelector('.button-primary'))
+        await waitForCondition(() => modal.getAttribute('aria-busy') === 'true', 'the pending forecast')
+        api.fetchZevEligibleSources.mockResolvedValue({
+            ...original, metering_points: [{ ...point, sources: { ...point.sources, forecast: created.id } }],
+        })
+        await act(async () => { await view.client.refetchQueries({ queryKey: queryKeys.metering.supplementaryZevEligible('zev-1') }) })
+        expect(modal.textContent).not.toContain('supplementary.zev.targetUnavailable')
+        expect(modal.querySelector<HTMLButtonElement>('.form-modal-close')?.disabled).toBe(true)
+        if (!active) {
+            await act(async () => { view.client.setQueryData(queryKeys.live.enabled(), false) })
+            await waitForCondition(() => !document.querySelector('[role="dialog"]'), 'setup no longer available')
+        }
+        api.listSupplementarySources.mockResolvedValue([created])
+        await act(async () => pending.resolve(created))
+        await waitForCondition(() => !!view.container.querySelector('[data-source-open="forecast"]'), 'refreshed sources')
+        expect(view.router.state.location.search).toBe(active ? '?source=forecast' : '')
+        expect(document.querySelector('[role="dialog"]')).toBeNull()
+    })
+
     it('opens the source it has just connected beside the list', async () => {
         api.listSupplementarySources.mockResolvedValue([zevSource()])
         api.fetchZevEligibleSources.mockResolvedValue(eligibility({ connection_point: { available: false, source: null } }))
@@ -274,7 +461,8 @@ describe('connecting a source for the community', () => {
         api.createSupplementarySource.mockResolvedValue({ ...created, push_token: undefined })
         const view = await mount()
         const dialog = await openDialog(view)
-        // One meter is the only target, so it is chosen already; connect its live data.
+        expect(dialog.querySelector('select')).toBeNull()
+        expect(dialog.textContent).toContain('CH-300')
         const connect = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'supplementary.card.connectRow')!
         await press(connect)
         const modal = document.querySelector<HTMLElement>('[role="dialog"]')!

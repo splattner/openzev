@@ -658,7 +658,11 @@ community's, so there the page shows only the meters the user holds with generat
   how (Solar Manager for history only, a new push source, or the meter's existing push source, which
   takes the missing capability with a `PATCH` and consent and no new token), consent for what was chosen,
   and for a new push source a one-time token screen (token, endpoints, and **Done**, which opens the new source
-  in its pane). Without the live flag only history is offered.
+  in its pane). While the new token is visible, X, Escape, a click outside the dialog
+  and in-app navigation ask whether the user saved it. **Keep open** preserves the
+  token. **Close** continues the requested action. **Done** closes directly.
+  Extending an existing source shows only its endpoints and needs no warning.
+  Without the live flag only history is offered.
 - **My connections** (`MyConnections`), a card above the meter cards while the feature is on and the
   source list has loaded: the participant-held sources on the meters the user holds in the selected
   community, one row each (provider and label, the meter id(s) it feeds, a tag per capability it
@@ -749,7 +753,8 @@ state without actions.
   row is marked "You" in the table and the dropdown. Selecting the selected table row again clears the selection.
 - `components/dashboard/ParticipantTableCard.tsx`: the per-participant rate cell of a net-metered
   participant is `NetMeteredRate` (shared with the annual report): the gross rate with an info
-  marker when `gross_energy` is present, else `—` as today (with the withheld reason as a tooltip).
+  marker when a rate is available, else `—` (with the withheld reason as a tooltip).
+  `OwnSystemLegend` explains the marker visibly beside the affected table on the dashboard and annual report.
   The "Verbrauch" and "Produktion/Export" cells keep the meter value and add a second line
   `OwnSystemKwh` ("Eigenes System: x kWh", info marker, tooltip naming the source) under it while the
   own system reported enough data (`rates_withheld_reason` null); "Aus ZEV", "Aus Netz" stay
@@ -1067,14 +1072,13 @@ CI runs `npm run lint`, `npm run lint:style`, `node ../scripts/check-frontend-he
   field; a push source ends on a one-time token screen; the card per status (ok, reconnect required,
   disconnected, push); test, sync (cooldown), replace key, disconnect, delete data, remove and
   rotate, the destructive ones behind a confirmation; CSV check, import and row errors.
-- **`tests/zev-energy-sources.test.ts`** (11, replacing the former `supplementary-owner-status.test.ts`): the list, the connect dialog and the limited manager pane; the former tests were (12): no chip without a source, a quiet marker on a flagged
-  meter without one while the feature is on and nothing without generation or with the feature off; the chip as a
-  button with its tone; the panel shows status and comparison but no credential field; a manager
-  can switch off, delete data and remove behind confirmations; a viewer has no actions; the
-  participant table's rate cell with a rate, without one, withheld, and for a non-net-metered row.
+- **`tests/zev-energy-sources.test.ts`** (23) covers the list, restricted manager and viewer
+  actions, setup eligibility, offline consent, late responses and the one-time token
+  after a pending navigation or the last available connection. It checks the warning
+  on backdrop click, navigation and browser unload.
 - In `tests/account-tabs.test.ts`, a link to the former `energy-data` tab lands on
   Profile. Required password setup precedes all tabs.
-- **`tests/my-metering-points-page.test.ts`** (12), added with §14: the energy data card on the
+- **`tests/my-metering-points-page.test.ts`** (27) covers browser Back with a dirty pane and a clean dialog, the energy data card on the
   held flagged meter and plain cards for the rest; the note on a flagged meter the participant does
   not hold; the hint on who flags a meter; nothing about energy data while the feature is off; only
   the selected community's meters; a manager sees only their own flagged meters and no community

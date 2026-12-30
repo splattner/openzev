@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { allowNavigation, useDraftGuard } from '../../components/useDraftGuard'
+import { allowNavigation, useDraftConfirm } from '../../components/useDraftGuard'
 import { useMinWidth } from '../../lib/useMinWidth'
 import type { SupplementarySource } from '../../types/api'
 
@@ -22,7 +22,7 @@ interface Options {
     paneOpen: boolean
     /** Content width (rem) from which the list and the pane sit side by side; below it the pane takes the area. */
     splitMinRem: number
-    confirm: Parameters<typeof useDraftGuard>[0]['confirm']
+    confirm: Parameters<typeof useDraftConfirm>[0]['confirm']
 }
 
 /**
@@ -40,7 +40,7 @@ export function useSourcePane({ splitMinRem, confirm, selectedSourceId, paneOpen
     const listScroll = useRef<number | null>(null)
     const bypassGuard = useRef(false)
     const [paneDirty, setPaneDirty] = useState(false)
-    const guard = useDraftGuard({ dirty: paneDirty, confirm, bypass: bypassGuard })
+    const guard = useDraftConfirm({ dirty: paneDirty, confirm, bypass: bypassGuard })
 
     /** The pane shows `source`; `open` says whether there is one to show (the caller decides who may see which). */
     function openSource(source: Pick<SupplementarySource, 'id'>) {
@@ -99,5 +99,6 @@ export function useSourcePane({ splitMinRem, confirm, selectedSourceId, paneOpen
         }
     }, [listHidden])
 
-    return { splitRef, fitsTwoPanes, listHidden, paneTitleRef, setPaneDirty, openSource, closePane }
+    const draftNavigation = paneDirty ? { ask: guard.ask, isActive: guard.isActive, bypass: bypassGuard } : null
+    return { draftNavigation, splitRef, fitsTwoPanes, listHidden, paneTitleRef, setPaneDirty, openSource, closePane }
 }
