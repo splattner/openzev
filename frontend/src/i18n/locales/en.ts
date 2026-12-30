@@ -235,6 +235,7 @@ export const en = {
         throttledMinutes: 'Too many requests. Try again in {{minutes}}\u00a0min.',
         uploadTooLarge: 'The file is too large to upload. Try a smaller file.',
         auditExportLimit: 'Export up to {{limit}} events. Shorten the date range or add filters.',
+        loginUnavailable: 'Sign-in is temporarily unavailable. Try again later.',
         registrationUnavailable: 'Registration is temporarily unavailable. Try again later.',
         emailInProgress: 'This invoice is being emailed right now. Wait until the result is known.',
         emailAttemptOutdated: 'This invoice has been emailed again since. Check the newest email first.',
@@ -261,7 +262,7 @@ export const en = {
         email: 'Email address',
         password: 'Password',
         submit: 'Sign in',
-        invalid: 'Sign-in failed. Check your email address and password.',
+        invalid: 'Sign-in failed. Check your email address and password. After several attempts, wait 30 seconds before trying again.',
         adminSessionExpired: 'Your admin session expired. Sign in again.',
         mfa: {
             title: 'Two-factor authentication',

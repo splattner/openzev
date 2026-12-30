@@ -259,7 +259,8 @@ database:
     name: ""
     key: DATABASE_URL
 
-# Valkey (or any Redis-compatible server) is external to this chart.
+# Valkey is external. Password sign-in requires multi-key transactions on
+# one cache primary. See the Valkey section of the chart README for commands.
 valkey:
   url: "redis://valkey:6379/0"
   # Cache DB (e.g. geocoding results) — kept on a separate logical DB

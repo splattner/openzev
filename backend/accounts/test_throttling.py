@@ -295,7 +295,7 @@ class ForwardedForThrottleTests(TestCase):
     def test_two_proxies_keep_clients_separate_and_ignore_untrusted_prefixes(self):
         with trusted_proxies(2):
             for address, alias, other in (
-                ("2001:db8::1", "2001:DB8:0::1", "2001:db8::2"),
+                ("2001:db8::1", "2001:DB8:0::1", "2001:db8:0:1::2"),
                 ("192.0.2.1", "::ffff:192.0.2.1", "192.0.2.2"),
             ):
                 with self.subTest(address=address):

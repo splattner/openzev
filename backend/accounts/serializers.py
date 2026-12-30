@@ -1,5 +1,4 @@
 from django.contrib.auth.password_validation import validate_password
-from django.contrib.auth import get_user_model
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.utils.text import slugify
@@ -10,6 +9,7 @@ from urllib.parse import urlparse
 from . import email_change, mfa
 from .initial_password import generate_temporary_password, validate_replacement
 from .jwt_utils import is_participant_link_session
+from .login_limits import password_attempt
 from .models import (
     ApiKey, AppSettings, FeatureFlag, OAuthProvider, SocialAccount, TotpDevice,
     User, UserRole, VatRate, WebAuthnCredential, oauth_url_has_verifier,
@@ -286,6 +286,8 @@ class CustomTokenObtainPairSerializer(TokenObtainSerializer):
         super().__init__(*args, **kwargs)
         # Simple JWT inherits DRF's trimming default. Setup and recovery hash the exact input.
         self.fields["password"].trim_whitespace = False
+        self.attempted_identifier = None
+        self.password_throttled = False
         # Accept email alone while retaining username sign-in.
         self.fields[self.username_field].required = False
         self.fields[self.username_field].allow_blank = True
@@ -299,28 +301,32 @@ class CustomTokenObtainPairSerializer(TokenObtainSerializer):
     def validate(self, attrs):
         email = (attrs.get("email") or "").strip()
         username = (attrs.get(self.username_field) or "").strip()
+        self.attempted_identifier = email or username
 
-        if email:
-            user_model = get_user_model()
-            matches = list(
-                user_model.objects.filter(email__iexact=email).values_list(self.username_field, flat=True)[:2]
-            )
-            if len(matches) != 1:
-                # Match Django's password work for an unknown username.
-                user_model().set_password(attrs["password"])
-                raise self._invalid_credentials()
-            attrs[self.username_field] = matches[0]
-        elif username:
-            attrs[self.username_field] = username
-        else:
+        if not email and not username:
             self.fail("no_active_account")
 
-        try:
-            return super().validate(attrs)
-        except AuthenticationFailed as exc:
-            if exc.get_codes() != "no_active_account":
-                raise
-            raise self._invalid_credentials() from exc
+        lookup = {"email__iexact": email} if email else {self.username_field: username}
+        matches = list(User.objects.filter(**lookup).only("username", "session_version")[:2])
+        account = matches[0] if len(matches) == 1 else None
+        with password_attempt(account, email=email, username=username) as admitted:
+            if account is None or not admitted:
+                # Equal password work for a miss and a private cross-alias delay.
+                self.password_throttled = not admitted
+                User().set_password(attrs["password"])
+                raise self._invalid_credentials()
+            attrs[self.username_field] = account.username
+            try:
+                result = super().validate(attrs)
+            except AuthenticationFailed as exc:
+                if exc.get_codes() != "no_active_account":
+                    raise
+                raise self._invalid_credentials() from exc
+            # Authentication rereads the username. Reject reassignment or
+            # session revocation since we reserved this account's budget.
+            if self.user.pk != account.pk or self.user.session_version != account.session_version:
+                raise self._invalid_credentials()
+            return result
 
 
 class PublicAppSettingsSerializer(serializers.ModelSerializer):

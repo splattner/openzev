@@ -23,6 +23,7 @@ function fallbackText(key: 'requestFailed' | 'validation'): string {
 
 /** Codes whose text needs no value from the response. */
 const PLAIN_CODES: Record<string, string> = {
+  login_unavailable: 'apiErrors.loginUnavailable',
   registration_unavailable: 'apiErrors.registrationUnavailable',
   camt_invalid_xml: 'apiErrors.camtInvalidXml',
   camt_unknown_document: 'apiErrors.camtUnknownDocument',

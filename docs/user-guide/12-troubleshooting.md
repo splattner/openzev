@@ -60,7 +60,7 @@ such as `{"en":"","de":"","fr":"","it":""}`. In production use the public addres
 
 | Symptom | Likely Cause | Solution |
 | --- | --- | --- |
-| "Sign-in failed. Check your email address and password." | Incorrect email address or password | Sign in with the email address, not the username. Check the [demo accounts](01-getting-started.md#demo-accounts); on a new production instance, [create the first admin account](01-getting-started.md#creating-the-first-admin-account) |
+| "Sign-in failed" | Incorrect details or a short pause after repeated attempts | Check your email address and password. After several attempts, wait 30 seconds even if your password is correct. Check the [demo accounts](01-getting-started.md#demo-accounts). On a new production instance, [create the first admin account](01-getting-started.md#creating-the-first-admin-account) |
 | Participant never set a password | The onboarding link was not used, or has expired | For a participant-only account, a manager of the community sends a new onboarding link from the **⋯** menu on the participant's row. If manager/viewer access was added, use the access invitation instead |
 | "Invoice link unavailable" or "This link is no longer valid" | The link may be incomplete or access may have ended. Onboarding links also expire after 30 days | Scan the access QR code on the invoice again or open the original onboarding email. If the link still fails, contact the issuer or community manager. Keep the full link private |
 | Participant forgot a chosen password | The current password is unknown | Sign in through an onboarding or invoice sign-in link, complete any two-factor check, then open **Account → Security → Reset password** within 15 minutes. See [password recovery](03-participant-management.md#a-participant-forgot-their-password) |
@@ -72,8 +72,15 @@ such as `{"en":"","de":"","fr":"","it":""}`. In production use the public addres
 | Email-change link says it "does not work" | The link was already used, is older than 24 hours, or your password or address changed after you asked | Request the change again under **My Account → Profile** |
 | Password-reset link says it "does not work" | The link was already used, is older than one hour, or your password or address changed after you asked | Request a new one with **Forgot your password?** on the sign-in page |
 | "Request failed. Try again." | A connection or server problem interrupted the request | Check your connection. If an email link has already been used, return to sign-in or request a new link |
-| "Too many requests" (HTTP 429) | Too many attempts in a short time | Wait for the time shown, or try again later. For a sign-in or confirmation link, reopen the email link after the wait. If people on different networks hit the same limit, ask the operator to [check the proxy settings](#shared-429-errors) |
+| "Too many requests" (HTTP 429) | Too many attempts in a short time | Wait for the time shown, or try again later. For a sign-in or confirmation link, reopen the email link after the wait. If different accounts on different networks hit the same limit, ask the operator to [check the proxy settings](#shared-429-errors) |
+| "Sign-in is temporarily unavailable" | Password checks are unavailable | Try again later or use a registered passkey |
 | "Registration is temporarily unavailable" | The service that limits registration attempts is temporarily unavailable | Try registering again later |
+
+After several failed password attempts, openZEV pauses password checks for
+up to 30 seconds, even if you switch networks.
+You can still use a registered passkey or **Forgot your password?**.
+Resetting your password does not shorten the wait shown.
+Separate network limits can last longer.
 
 ### Forgot Password
 
@@ -118,9 +125,10 @@ to activate the account, use the original verification or invitation email.
 ### Shared 429 Errors
 
 People behind the same office router often share a public IP address and
-the same sign-in and registration limits. When present, the `Retry-After`
-header gives the wait in seconds. If people on different networks hit the
-limit together, openZEV may be counting their requests against a proxy's address.
+the same sign-in and registration limits. Password sign-ins also share a
+network limit within each IPv6 /64. The `Retry-After` header, when present,
+gives the wait in seconds. If different accounts on different networks hit
+the limit together, openZEV may be counting requests against a proxy's address.
 
 As a platform admin, compare `ip_address` on recent `auth.login` events
 from different networks in the [audit API](14-admin-console.md#audit-logs).

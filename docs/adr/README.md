@@ -68,6 +68,7 @@ This directory captures key architectural decisions for openZEV.
 - [0062: One spendable balance per shared bank credit](0062-shared-bank-credits.md)
 - [0067: Bind OAuth authorization codes to one browser transaction with S256 PKCE](0067-oauth-s256-pkce.md)
 - [0069: Verify the client address across the trusted proxy chain](0069-trusted-proxy-chain.md)
+- [0073: Limit password checks across sign-in aliases](0073-password-sign-in-limits.md)
 - [0074: Evaluate security alerts outside the application](0074-security-alerting.md)
 - [0075: Sign session JWTs with an independent key](0075-independent-jwt-signing.md)
 - [0081: Keep LEG deliveries as scoped blocks and approve months by input digest](0081-leg-quantity-pilot-storage-and-approval.md) (proposed)

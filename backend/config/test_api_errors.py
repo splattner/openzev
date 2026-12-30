@@ -47,7 +47,7 @@ def test_openapi_documents_coded_auth_errors(db):
         return body
 
     for path, success, errors in [
-        ("token/", "200", ["401", "429"]),
+        ("token/", "200", ["401", "429", "503"]),
         ("token/mfa/", "200", ["429", "503"]),
         ("me/mfa/totp/", "200", ["503"]),
         ("me/mfa/totp/confirm/", "200", ["503"]),
