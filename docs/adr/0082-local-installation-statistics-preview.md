@@ -20,6 +20,8 @@ closed payload definition with fixed non-UUID examples, a sanitized image
 version and installation totals. Count billing relationships individually.
 
 Keep consent, persistent identity, delivery and collection outside the preview.
+The [pilot proposal](../specs/2026-12-installation-reporting-pilot.md) requires
+a separate decision before implementation.
 
 ## Consequences
 

@@ -11,6 +11,7 @@
 Platform administrators and backend operators can inspect what a future
 adoption survey could collect. The UI and command produce the same local
 JSON. There is no opt-in, registration, scheduled work or outbound reporting.
+The [reporting pilot](2026-12-installation-reporting-pilot.md) is a separate proposal.
 
 ## 2. Access and API
 
