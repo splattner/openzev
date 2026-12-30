@@ -261,6 +261,7 @@ export function TariffsPage() {
     const editor: EditorKind | null = versions.dialog?.kind
         ?? (tariffFormOpen ? (editingTariffId ? 'edit' : 'create') : periodFormOpen ? 'period' : null)
     const [formDirty, setFormDirty] = useState(false)
+    const [newTariffKey, setNewTariffKey] = useState(0)
     const dirty = editor !== null && formDirty
     const saving = editor !== null && (tariffPending || periodPending || versions.isPending)
     const guard = useDraftGuard({
@@ -290,6 +291,8 @@ export function TariffsPage() {
     // Creating from the header, over whatever is shown: the selection waits behind it.
     const createTariff = () => guard.run(() => {
         resetEditing()
+        // React batches close and reopen. Discard must start a fresh form.
+        setNewTariffKey(key => key + 1)
         beginEditing('new-tariff', openCreateTariff)
     })
 
@@ -465,7 +468,7 @@ export function TariffsPage() {
                 version: editingTariff,
                 content: (
                     <TariffForm
-                        key={editingTariffId ?? 'new'}
+                        key={editingTariffId ?? newTariffKey}
                         initialTariff={editingTariff}
                         selectedZevId={selectedZevId || ''}
                         isPending={tariffPending}

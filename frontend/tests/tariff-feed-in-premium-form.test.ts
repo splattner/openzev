@@ -143,6 +143,56 @@ async function tariffForm(sources: DynamicTariffSource[] | undefined, tariff: Ta
     return { container, onSubmit }
 }
 
+describe('TariffForm: unfinished price bands', () => {
+    it.each([
+        ['billingMode', 'monthly_fee', 'energy'],
+        ['billingMode', 'percentage_of_energy', 'energy'],
+        ['dynamicSource', operator.id, ''],
+        ['feedInPricingMode', 'statutory_premium', 'floor'],
+    ])('restores the open editor after switching %s to %s and back', async (key, away, back) => {
+        const { container, onSubmit } = await tariffForm(allSources, null)
+        await choose(control(container, 'pages.tariffs.form.energyType', 'select'), 'feed_in')
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Solar'))
+        await act(async () => button(container, 'pages.tariffs.form.addBand').click())
+        const price = () => container.querySelector<HTMLInputElement>('.tariff-draft-band-editor input[type="number"]')!
+        await act(async () => setInputValue(price(), '0.25'))
+        await submit(container)
+        expect(container.textContent).toContain('pages.tariffs.form.finishBandFirst')
+        await choose(control(container, `pages.tariffs.form.${key}`, 'select'), away)
+        expect(price().closest('[hidden]')).not.toBeNull()
+        expect(container.textContent).not.toContain('pages.tariffs.form.finishBandFirst')
+        expect(container.textContent).toContain('pages.tariffs.form.excludedBands')
+        await choose(control(container, `pages.tariffs.form.${key}`, 'select'), back)
+        expect(price().closest('[hidden]')).toBeNull()
+        expect(price().value).toBe('0.25')
+        expect(container.textContent).not.toContain('pages.tariffs.form.finishBandFirst')
+        await submit(container)
+        expect(container.textContent).toContain('pages.tariffs.form.finishBandFirst')
+        expect(onSubmit).not.toHaveBeenCalled()
+        await act(async () => button(container, 'pages.tariffs.form.keepBand').click())
+        await submit(container)
+        expect(onSubmit).toHaveBeenCalledOnce()
+        expect(onSubmit.mock.calls[0][0].initial_periods).toMatchObject([{ price_chf_per_kwh: '0.25' }])
+    })
+
+    it('guards a band-only change and submits a different pricing mode without hidden bands', async () => {
+        const onDirtyChange = vi.fn()
+        const onSubmit = vi.fn()
+        const { container } = await render(createElement(TariffForm, {
+            selectedZevId: 'z', onSubmit, onCancel: vi.fn(), onDirtyChange,
+        }), allSources)
+        await act(async () => button(container, 'pages.tariffs.form.addBand').click())
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.pricePerKwh', 'input'), '0.25'))
+        expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Monthly'))
+        await choose(control(container, 'pages.tariffs.form.billingMode', 'select'), 'monthly_fee')
+        await act(async () => setInputValue(container.querySelector<HTMLInputElement>('input[name="fixed_price_chf"]')!, '4'))
+        await submit(container)
+        expect(onSubmit).toHaveBeenCalledOnce()
+        expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('initial_periods')
+    })
+})
+
 describe('TariffForm: statutory premium', () => {
     it('allows add-ons independently of the premium release gate', async () => {
         const { container } = await tariffForm([operator, disabledMarket, pv, hydro])

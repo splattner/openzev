@@ -3508,6 +3508,7 @@ export const en = {
                 bandsHint: 'Add price bands now or later. Without a price band, this tariff bills nothing.',
                 addBand: 'Add price band',
                 keepBand: 'Keep price band',
+                excludedBands: 'Creating the tariff with these settings discards your draft price bands.',
                 finishBandFirst: 'Keep or cancel the band you are editing before creating the tariff.',
                 periodType: 'Band type',
                 pricePerKwh: 'CHF/kWh',

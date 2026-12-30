@@ -3497,6 +3497,7 @@ export const fr = {
                 bandsHint: 'Ajoutez des périodes tarifaires maintenant ou plus tard. Sans période tarifaire, ce tarif ne facture rien.',
                 addBand: 'Ajouter une période tarifaire',
                 keepBand: 'Conserver la période tarifaire',
+                excludedBands: 'Créer le tarif avec ces paramètres efface vos brouillons de périodes tarifaires.',
                 finishBandFirst: 'Conservez ou annulez la période tarifaire en cours de modification avant de créer le tarif.',
                 periodType: 'Type de période tarifaire',
                 pricePerKwh: 'CHF/kWh',

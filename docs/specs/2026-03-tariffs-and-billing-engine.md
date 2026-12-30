@@ -464,6 +464,17 @@ and the typed validity) built on the field set shared with the band form
 (`lib/api/errors.ts`) and hands `saveBandErrors` to the form, which marks the
 rejected rows and shows the messages beside the named fields when a row is opened.
 
+While adding or editing a band, the other rows' Edit and Delete actions and
+both Add actions are absent until Keep or Cancel. Enter in an input keeps the
+band. The editor's unsaved changes participate in the pane's discard guard.
+Switching billing mode, dynamic source or premium pricing hides and disables
+the band section while preserving the open edit. Returning to static energy
+restores it. Create requires Keep or Cancel only while the editor is visible.
+In incompatible modes a warning explains that creating the tariff drops the drafts.
+Focus moves to the band type on open and back to the trigger on Keep or
+Cancel. It moves to Add price band after Delete or if the trigger disappears.
+Confirming Discard when starting another new tariff resets the entire form.
+
 The [OpenAPI snapshot](../../backend/openapi.yaml) covers tariff and band CRUD
 and `GET /api/v1/tariffs/tariffs/series/`. Tariff and band lists always include
 nullable `next` and `previous` links. The unpaginated series response nests
@@ -589,6 +600,8 @@ ties), `tariff-draft-bands.test.ts` (errors and actions follow their draft),
 `import-warning-modals.test.ts` (import preview).
 `tariff-price-history.test.ts` checks that the grid reference keeps the API order.
 `tariff-price-delta.test.ts` covers overlapping seasons and incomplete comparisons.
+The draft and feed-in form tests cover Keep, Cancel, keyboard focus,
+sibling actions and switching pricing.
 
 ### 3.2a Importing bands from a grid operator's publication
 

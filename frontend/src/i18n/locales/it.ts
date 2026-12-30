@@ -3497,6 +3497,7 @@ export const it = {
                 bandsHint: 'Aggiunga fasce tariffarie ora o più tardi. Senza fasce tariffarie, questa tariffa non fattura nulla.',
                 addBand: 'Aggiungi fascia tariffaria',
                 keepBand: 'Conferma fascia tariffaria',
+                excludedBands: 'Se crea la tariffa con queste impostazioni, le fasce tariffarie in bozza andranno perse.',
                 finishBandFirst: 'Confermi o annulli la fascia in modifica prima di creare la tariffa.',
                 periodType: 'Tipo di fascia',
                 pricePerKwh: 'CHF/kWh',

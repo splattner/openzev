@@ -455,6 +455,24 @@ it('tells the community switcher about a save in flight from an unchanged form',
     expect(hasUnsavedZevSettingsDraft()).toBe(true)
 })
 
+it('starts a fresh tariff only after confirming discard of an unfinished price band', async () => {
+    const create = () => click(dialogButton('pages.tariffs.newTariff') ?? null)
+    await create()
+    await click(q('.tariff-add-band'))
+    await act(async () => setInputValue(priceInput()!, '0.24'))
+    await create()
+    await click(dialogButton('common.unsavedChanges.keepEditing') ?? null)
+    expect(priceInput()?.value).toBe('0.24')
+    await create()
+    await click(dialogButton('common.unsavedChanges.discard') ?? null)
+    expect(q('.tariff-draft-band-editor')).toBeNull()
+    expect(q('.tariff-add-band')).not.toBeNull()
+    expect(hasUnsavedZevSettingsDraft()).toBe(false)
+    await click(dialogButton('common.cancel') ?? null)
+    expect(q('.tariff-pane-form')).toBeNull()
+    expect(asked('common.unsavedChanges.message')).toBe(false)
+})
+
 it('closes creation without moving focus to the next community’s cached toolbar', async () => {
     client.setQueryData(queryKeys.managementList(queryKeys.tariffs.series('other'), {
         accountId: 1, canWrite: true, role: 'admin',

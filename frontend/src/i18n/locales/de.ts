@@ -3497,6 +3497,7 @@ export const de = {
                 bandsHint: 'Fügen Sie Tarifperioden jetzt oder später hinzu. Ohne Tarifperioden liefert dieser Tarif keinen Preis.',
                 addBand: 'Tarifperiode hinzufügen',
                 keepBand: 'Tarifperiode übernehmen',
+                excludedBands: 'Wenn Sie den Tarif mit diesen Einstellungen erstellen, gehen Ihre Entwürfe für Tarifperioden verloren.',
                 finishBandFirst: 'Übernehmen Sie die Tarifperiode oder brechen Sie die Bearbeitung ab, bevor Sie den Tarif erstellen.',
                 periodType: 'Periodentyp',
                 pricePerKwh: 'CHF/kWh',
