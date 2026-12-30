@@ -2302,7 +2302,8 @@ password, MFA and passkey sign-ins and their identity reads in the document.
 `useLinkExchange` skips queued work for abandoned visits, including account
 setup. A successful sign-in still reconciles the cookies with the displayed
 account after navigation. Only the active visit can advance its form or
-redirect. After 15 seconds, `LinkProgress` offers recovery advice without
+redirect. After 10 seconds, `LinkProgress` offers recovery advice before the
+15-second session transport timeout, without
 replaying the request. The account APIs receive
 credentials in POST bodies. See [ADR 0064](../adr/0064-public-link-transport.md).
 

@@ -165,7 +165,8 @@ test('a later sign-in waits for the old response without inheriting its redirect
   await page.clock.install()
   await page.goto('/signin/#token=first')
   const first = await pending.promise
-  await page.clock.fastForward(16_000)
+  // Show the slow-link advice while the first exchange is still within its 15-second timeout.
+  await page.clock.fastForward(11_000)
   await expect(page.getByRole('status')).toContainText('Check your connection')
   const visit = await page.evaluate(() => history.state.usr.linkVisit)
   await page.evaluate(() => { location.hash = 'token=second' })

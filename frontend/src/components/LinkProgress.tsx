@@ -6,7 +6,7 @@ export function LinkProgress({ label }: { label: string }) {
     const { t } = useTranslation()
     const [slow, setSlow] = useState(false)
     useEffect(() => {
-        const timer = window.setTimeout(() => setSlow(true), 15_000)
+        const timer = window.setTimeout(() => setSlow(true), 10_000)
         return () => window.clearTimeout(timer)
     }, [])
     return <p className="muted" role="status">{label}{slow && ` ${t('auth.linkDelay')}`}</p>
