@@ -13,8 +13,12 @@ if (APP_URL && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(APP_URL).ho
 async function session(browser, user) {
   const context = await browser.newContext()
   try {
+    const bootstrap = await context.request.get(new URL('/api/v1/auth/csrf/', APP_URL).href, { maxRedirects: 0 })
+    if (!bootstrap.ok()) throw new Error('CSRF bootstrap failed (' + bootstrap.status() + ')')
+    const { csrfToken } = await bootstrap.json()
     const response = await context.request.post(new URL('/api/v1/auth/token/', APP_URL).href, {
       data: { email: user + '@openzev.local', password: user + '1234' },
+      headers: { Origin: new URL(APP_URL).origin, 'X-CSRFToken': csrfToken },
       maxRedirects: 0,
     })
     if (!response.ok()) throw new Error('Demo sign-in failed (' + response.status() + ')')

@@ -4,7 +4,7 @@ import { writeFile } from 'fs/promises'
 import path from 'path'
 import sharp from 'sharp'
 import { fileURLToPath } from 'url'
-import type { User } from '../src/types/api'
+import type { CsrfToken, User } from '../src/types/api'
 
 export const BASE = process.env.SCREENSHOT_BASE_URL ?? 'http://localhost:8080'
 // The default compose stack reaches the API same-origin through nginx; the dev
@@ -86,6 +86,18 @@ export function accessCookie(cookies: { name: string; value: string }[]) {
   return cookies.find(c => c.name === '__Host-openzev_access') ?? cookies.find(c => c.name === 'openzev_access')
 }
 
+export async function loginAsAdmin(request: APIRequestContext) {
+  const bootstrap = await request.get(`${API_BASE}/auth/csrf/`, { maxRedirects: 0 })
+  expect(bootstrap.ok(), `CSRF bootstrap failed (${bootstrap.status()})`).toBeTruthy()
+  const { csrfToken } = await bootstrap.json() as CsrfToken
+  const resp = await request.post(`${API_BASE}/auth/token/`, {
+    data: { email: USER, password: PASS },
+    headers: { Origin: new URL(API_BASE).origin, 'X-CSRFToken': csrfToken },
+    maxRedirects: 0,
+  })
+  expect(resp.ok(), `Admin login failed (${resp.status()})`).toBeTruthy()
+}
+
 /**
  * Reuse the access cookie as a bearer token. Log in only if the context lacks the shared
  * session, since all workers share the same login rate limit.
@@ -98,10 +110,7 @@ export async function getAdminToken(page: Page): Promise<string> {
   const existing = await readCookie()
   if (existing) return existing
 
-  const resp = await page.request.post(`${API_BASE}/auth/token/`, {
-    data: { email: USER, password: PASS },
-  })
-  expect(resp.ok(), `Admin login failed (${resp.status()})`).toBeTruthy()
+  await loginAsAdmin(page.request)
   const token = await readCookie()
   expect(token, 'Access cookie missing after login').toBeTruthy()
   return token!

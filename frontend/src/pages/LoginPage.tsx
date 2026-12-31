@@ -10,7 +10,8 @@ import { Notice, QueryErrorNotice } from '../components/Notice'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
-import { useAuth } from '../lib/auth'
+import { SignInProfileError, useAuth } from '../lib/auth'
+import { SignInProfile } from '../components/SignInProfile'
 import { useToast } from '../lib/toast'
 import { fetchRegistrationEnabled, fetchOAuthProviders, oauthLoginInitiate, register as apiRegister } from '../lib/api/auth'
 import { formatApiError, requestFailureMessage } from '../lib/api/errors'
@@ -24,7 +25,7 @@ export function LoginPage() {
     const navigate = useNavigate()
     const alertSearch = useLocation().state?.meteringAlert
     const destination = meteringAlertDestination(alertSearch)
-    const { login, completeMfaChallenge, loginWithPasskey } = useAuth()
+    const { login, completeMfaChallenge, loginWithPasskey, logoutStatus, checkLogout } = useAuth()
     const { pushToast } = useToast()
     const featureFlagsQuery = useQuery({
         queryKey: queryKeys.auth.registrationEnabled(),
@@ -40,13 +41,24 @@ export function LoginPage() {
     // Login state
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
+    const [profileFailed, setProfileFailed] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [loading, setLoading] = useState(false)
     const [oauthLoading, setOauthLoading] = useState<string | null>(null)
     const [passkeyLoading, setPasskeyLoading] = useState(false)
+    const busy = loading || oauthLoading !== null || passkeyLoading || logoutStatus === 'checking'
     // Feature-detected, never sniffed: hide the button where the browser has no
     // WebAuthn rather than offering something that cannot work.
     const passkeySupported = isPasskeySupported()
+
+    useEffect(() => {
+        // Back from the provider can restore the pre-redirect loading state.
+        function resumeLogin(event: PageTransitionEvent) {
+            if (event.persisted) setOauthLoading(null)
+        }
+        window.addEventListener('pageshow', resumeLogin)
+        return () => window.removeEventListener('pageshow', resumeLogin)
+    }, [])
 
     // Second step of a two-factor login (spec 2026-09-two-factor-authentication.md
     // §5.1). Set once the password step reports mfa_required; the form below
@@ -107,6 +119,7 @@ export function LoginPage() {
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
+        if (busy) return
         setLoading(true)
         setError(null)
         const form = event.currentTarget
@@ -123,7 +136,8 @@ export function LoginPage() {
             }
             navigate(outcome.user.must_change_password ? '/account' : destination)
         } catch (err) {
-            setError(requestFailureMessage(err, t) ?? t('auth.invalid'))
+            if (err instanceof SignInProfileError) setProfileFailed(true)
+            else setError(requestFailureMessage(err, t) ?? t('auth.invalid'))
         } finally {
             setLoading(false)
         }
@@ -138,7 +152,8 @@ export function LoginPage() {
             const user = await completeMfaChallenge(pendingMfa.mfaToken, mfaCode)
             navigate(user.must_change_password ? '/account' : destination)
         } catch (err) {
-            setError(requestFailureMessage(err, t) ?? t(useRecoveryCode ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
+            if (err instanceof SignInProfileError) setProfileFailed(true)
+            else setError(requestFailureMessage(err, t) ?? t(useRecoveryCode ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
         } finally {
             setLoading(false)
         }
@@ -162,7 +177,8 @@ export function LoginPage() {
             navigate(user.must_change_password ? '/account' : destination)
         } catch (err) {
             // Dismissing the browser prompt is a choice, not an error.
-            if (!(err instanceof PasskeyCancelledError)) setError(requestFailureMessage(err, t) ?? t('auth.passkey.failed'))
+            if (err instanceof SignInProfileError) setProfileFailed(true)
+            else if (!(err instanceof PasskeyCancelledError)) setError(requestFailureMessage(err, t) ?? t('auth.passkey.failed'))
         } finally {
             setPasskeyLoading(false)
         }
@@ -212,7 +228,20 @@ export function LoginPage() {
                     <img src="/brand/openzev-mark-light.svg" alt="" />
                     <img src="/brand/openzev-wordmark-light.svg" alt={t('app.title')} />
                 </div>
-                {pendingMfa ? (
+                {profileFailed ? (
+                    <div className="login-card">
+                        <h1>{t('auth.pageTitle')}</h1>
+                        <SignInProfile
+                            failed
+                            onLoaded={user => navigate(user.must_change_password ? '/account' : destination)}
+                            onBackToLogin={() => {
+                                cancelMfaChallenge()
+                                setPassword('')
+                                setProfileFailed(false)
+                            }}
+                        />
+                    </div>
+                ) : pendingMfa ? (
                     <form key="mfa" className="login-card" onSubmit={handleMfaSubmit}>
                         <header>
                             <h1>{t('auth.mfa.title')}</h1>
@@ -249,7 +278,7 @@ export function LoginPage() {
 
                         {error ? <Notice tone="error">{error}</Notice> : null}
 
-                        <button className="button button-primary" type="submit" disabled={loading}>
+                        <button className="button button-primary" type="submit" disabled={busy}>
                             {loading ? t('common.loading') : t('auth.submit')}
                         </button>
 
@@ -288,6 +317,20 @@ export function LoginPage() {
                             <h1>{t('auth.welcome')}</h1>
                             <p className="muted">{t('auth.signIn')}</p>
                         </header>
+                        {logoutStatus === 'pending' && <p role="status">{t('nav.signingOut')}</p>}
+                        {logoutStatus === 'confirmed' && <p role="status">{t('nav.signedOut')}</p>}
+                        {(logoutStatus === 'failed' || logoutStatus === 'checking') && (
+                            <Notice tone="error" actions={
+                                <button type="button" className="button button-secondary button-compact"
+                                    disabled={busy} onClick={async () => {
+                                        if (await checkLogout()) navigate('/', { replace: true })
+                                    }}>
+                                    {t(logoutStatus === 'checking' ? 'common.loading' : 'nav.checkLogout')}
+                                </button>
+                            }>
+                                {t('apiErrors.logoutUnconfirmed')}
+                            </Notice>
+                        )}
 
                         <label>
                             <span>{t('auth.email')}</span>
@@ -317,7 +360,7 @@ export function LoginPage() {
 
                         {error ? <Notice tone="error">{error}</Notice> : null}
 
-                        <button className="button button-primary" type="submit" disabled={loading}>
+                        <button className="button button-primary" type="submit" disabled={busy}>
                             {loading ? t('common.loading') : t('auth.submit')}
                         </button>
 
@@ -335,7 +378,7 @@ export function LoginPage() {
                                         <button
                                             type="button"
                                             className="button button-outline oauth-provider-button"
-                                            disabled={passkeyLoading || loading}
+                                            disabled={busy}
                                             onClick={() => void handlePasskeyLogin()}
                                         >
                                             <FontAwesomeIcon icon={faFingerprint} aria-hidden="true" />
@@ -347,7 +390,7 @@ export function LoginPage() {
                                             key={provider.name}
                                             type="button"
                                             className="button button-outline oauth-provider-button"
-                                            disabled={oauthLoading !== null}
+                                            disabled={busy}
                                             onClick={() => void handleOAuthLogin(provider.name)}
                                         >
                                             {oauthLoading === provider.name

@@ -484,6 +484,10 @@ export interface TotpEnrolment {
     qr_svg: string
 }
 
+export interface CsrfToken {
+    csrfToken: string
+}
+
 /** POST /auth/token/ returns this instead of setting cookies when the
  * account has an active second factor. */
 export interface MfaChallenge {

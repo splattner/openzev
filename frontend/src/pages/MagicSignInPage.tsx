@@ -7,6 +7,7 @@ import { useLinkSignIn } from '../lib/useLinkSignIn'
 import { LinkProgress } from '../components/LinkProgress'
 import { consumeMagicLink } from '../lib/api/public'
 import { MfaChallengeForm } from '../components/MfaChallengeForm'
+import { SignInProfile } from '../components/SignInProfile'
 import { Notice } from '../components/Notice'
 
 /**
@@ -28,7 +29,16 @@ export function MagicSignInPage() {
         'signing-in': 'pages.magicSignIn.signingIn',
         'mfa-required': 'auth.mfa.title',
         error: errorTitle,
+        retry: 'apiErrors.profileAfterSignIn',
     }[step]))
+
+    if (result.step === 'retry') {
+        return (
+            <main className="center-screen">
+                <div className="card verify-card"><SignInProfile failed link onLoaded={result.resume} /></div>
+            </main>
+        )
+    }
 
     if (step === 'error') {
         return (

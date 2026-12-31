@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { isAxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/react-query'
 import {
     fetchMe,
@@ -12,6 +13,7 @@ import {
     updateProfile,
 } from './api/auth'
 import type { User } from '../types/api'
+import { captureSignIn } from './api/client'
 import { apiErrorPayload } from './api/errors'
 import { runSessionExchange } from './linkVisit'
 import { getPasskey } from './webauthn'
@@ -22,6 +24,8 @@ import { getPasskey } from './webauthn'
 export type LoginOutcome =
     | { status: 'authenticated'; user: User }
     | { status: 'mfa_required'; mfaToken: string; methods: ('totp' | 'recovery_code')[] }
+
+export class SignInProfileError extends Error {}
 
 interface AuthContextValue {
     user: User | null
@@ -43,6 +47,8 @@ interface AuthContextValue {
     updatePreferredZev: (zevId: string | null) => Promise<void>
     startImpersonation: (participantUserId: number) => Promise<void>
     stopImpersonation: () => Promise<void>
+    logoutStatus: 'failed' | 'pending' | 'checking' | 'confirmed' | null
+    checkLogout: () => Promise<boolean>
     logout: () => void
 }
 
@@ -52,6 +58,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 export function AuthProvider({ children, bootUser }: { children: ReactNode; bootUser?: Promise<User> }) {
     const [user, setUser] = useState<User | null>(null)
     const [isLoading, setIsLoading] = useState(true)
+    const [logoutStatus, setLogoutStatus] = useState<AuthContextValue['logoutStatus']>(null)
     const queryClient = useQueryClient()
     const sessionVersion = useRef(0)
     const [userSessionVersion, setUserSessionVersion] = useState(0)
@@ -78,14 +85,25 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
         queryClient.clear()
     }, [queryClient])
 
-    async function loadCurrentUser(request?: Promise<User>, isCurrent?: () => boolean) {
+    async function loadCurrentUser(request?: Promise<User>, isCurrent?: () => boolean, belongsToSignIn?: () => boolean) {
         const version = sessionVersion.current
+        if (belongsToSignIn && !belongsToSignIn()) throw new Error('Sign-in changed')
         const me = await (request ?? fetchMe())
+        if (belongsToSignIn && !belongsToSignIn()) throw new Error('Sign-in changed')
         if (version === sessionVersion.current && (!isCurrent || isCurrent())) {
             setUser(me)
+            setLogoutStatus(null)
             setUserSessionVersion(version)
         }
         return me
+    }
+
+    async function loadSignedInUser() {
+        try {
+            return await loadCurrentUser(undefined, undefined, captureSignIn())
+        } catch (cause) {
+            throw new SignInProfileError('Unable to load the signed-in user', { cause })
+        }
     }
 
     useEffect(() => {
@@ -116,14 +134,14 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                     // must not see a stale previous session's data.
                     return { status: 'mfa_required', mfaToken: result.mfaToken, methods: result.methods }
                 }
-                const user = await loadCurrentUser()
+                const user = await loadSignedInUser()
                 return { status: 'authenticated', user }
             }),
             completeMfaChallenge: (mfaToken, code) => runSessionExchange<User>(async () => {
                 invalidateSessionRequests()
                 await resetQueryCache()
                 await submitMfaChallenge(mfaToken, code)
-                return loadCurrentUser()
+                return loadSignedInUser()
             }),
             loginWithPasskey: (email) => runSessionExchange<User>(async () => {
                 invalidateSessionRequests()
@@ -131,7 +149,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                 const options = await passkeyAuthenticateBegin(email)
                 const assertion = await getPasskey(options)
                 await passkeyAuthenticateComplete(assertion)
-                return loadCurrentUser()
+                return loadSignedInUser()
             }),
             async completeLinkSignIn() {
                 // The browser accepted the cookies even if the link page has
@@ -142,7 +160,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                 setUser(null)
                 try {
                     await resetQueryCache()
-                    if (version === sessionVersion.current) return await loadCurrentUser()
+                    if (version === sessionVersion.current) return await loadSignedInUser()
                 } finally {
                     if (version === sessionVersion.current) setIsLoading(false)
                 }
@@ -150,7 +168,9 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
             async refreshUser(options) {
                 if (options?.newSession) {
                     invalidateSessionRequests()
+                    setUser(null)
                     await resetQueryCache()
+                    return loadSignedInUser()
                 }
                 return loadCurrentUser(undefined, options?.isCurrent)
             },
@@ -219,15 +239,35 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                     setIsLoading(false)
                 }
             },
+            logoutStatus,
+            async checkLogout() {
+                const version = sessionVersion.current
+                setLogoutStatus('checking')
+                try {
+                    await loadCurrentUser()
+                    return version === sessionVersion.current
+                } catch (error) {
+                    if (version === sessionVersion.current) {
+                        const signedOut = isAxiosError(error) && error.config?.url === '/auth/token/refresh/'
+                            && error.response?.status === 401
+                        setLogoutStatus(signedOut ? 'confirmed' : 'failed')
+                    }
+                    return false
+                }
+            },
             logout() {
                 invalidateSessionRequests()
                 setIsLoading(false)
                 setUser(null)
                 void resetQueryCache()
-                void logoutRequest().catch(() => undefined)
+                setLogoutStatus('pending')
+                void logoutRequest().then(
+                    () => setLogoutStatus(null),
+                    () => setLogoutStatus('failed'),
+                )
             },
         }),
-        [isLoading, resetQueryCache, user, userSessionVersion],
+        [isLoading, logoutStatus, resetQueryCache, user, userSessionVersion],
     )
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

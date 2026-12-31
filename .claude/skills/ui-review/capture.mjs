@@ -77,7 +77,14 @@ const I18N_KEY = /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9_]+){2,}$/
 
 async function signIn(context, persona) {
   const [email, password] = credentials(persona)
-  const resp = await context.request.post(`${API}/auth/token/`, { data: { email, password } })
+  const bootstrap = await context.request.get(`${API}/auth/csrf/`, { maxRedirects: 0 })
+  if (!bootstrap.ok()) throw new Error(`CSRF bootstrap failed (${bootstrap.status()})`)
+  const { csrfToken } = await bootstrap.json()
+  const resp = await context.request.post(`${API}/auth/token/`, {
+    data: { email, password },
+    headers: { Origin: new URL(API).origin, 'X-CSRFToken': csrfToken },
+    maxRedirects: 0,
+  })
   if (!resp.ok()) throw new Error(`sign-in as ${email} failed (${resp.status()}); is seed_demo loaded?`)
   if (!ZEV) return
   const cookies = await context.cookies(API)

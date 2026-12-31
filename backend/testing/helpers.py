@@ -13,10 +13,12 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 from django.core import mail
+from django.http import HttpResponse
 from django.test import override_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.api_keys import hash_secret
+from accounts.cookies import set_oauth_exchange_cookie
 from accounts.jwt_utils import SESSION_CLAIM
 from accounts.models import User, UserRole, VatRate
 from config.client_ip import trusted_proxy_networks
@@ -120,6 +122,13 @@ def authenticate(client, user) -> None:
     # is valid under the new session version.
     refresh[SESSION_CLAIM] = user.session_version
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {refresh.access_token}")
+
+
+def bind_oauth_exchange(client, code: str) -> None:
+    """Give a synthetic exchange code the same browser proof as a completed callback."""
+    response = HttpResponse()
+    set_oauth_exchange_cookie(response, code, max_age=60)
+    client.cookies.update(response.cookies)
 
 
 def clear_vat_rates() -> None:

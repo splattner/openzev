@@ -12,17 +12,22 @@ from django.core.cache import cache
 from django.http import FileResponse
 from config.logging import Event
 from config.http import sanitize_filename
-from rest_framework import status
+from drf_spectacular.utils import inline_serializer
+from rest_framework import serializers, status
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
+    parser_classes,
     permission_classes,
     throttle_classes,
 )
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from accounts import magic_links, public_links
+from accounts.permissions import SignInCsrf
+from accounts.schema import sign_in_schema
 from accounts.sign_in import SignInMethod, complete_sign_in
 from accounts.throttling import InvoiceLinkThrottle, MagicLinkRequestThrottle
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
@@ -273,8 +278,10 @@ def magic_link_request(request):
     return accepted
 
 
+@sign_in_schema(request=inline_serializer("MagicLinkRequest", fields={"token": serializers.CharField()}))
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([SignInCsrf])
+@parser_classes([JSONParser])
 @authentication_classes([])
 @throttle_classes([InvoiceLinkThrottle])
 @transaction.atomic

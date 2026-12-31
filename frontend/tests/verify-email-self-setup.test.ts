@@ -28,7 +28,7 @@ vi.mock('../src/lib/api/auth', () => ({
     confirmPasswordReset: vi.fn().mockResolvedValue({ detail: 'ok' }),
     fetchMe: vi.fn().mockResolvedValue({ id: 1, email: 'test@example.test', must_change_password: true }),
     fetchMfaStatus: vi.fn().mockResolvedValue({ required: false, passkeys: [] }),
-    verifyEmail: vi.fn().mockResolvedValue({ purpose: 'signup' }),
+    verifyEmail: vi.fn().mockResolvedValue({ purpose: 'signup', mfaRequired: false }),
     submitMfaChallenge: vi.fn().mockResolvedValue(undefined),
     setInitialPassword: vi.fn().mockResolvedValue(undefined),
 }))
@@ -44,6 +44,7 @@ const cleanups: (() => void)[] = []
 afterEach(() => {
     cleanups.splice(0).forEach(cleanup => cleanup())
     vi.clearAllMocks()
+    localStorage.removeItem('openzev.sessionVersion')
 })
 
 async function renderVerification(url = '/verify-email#token=tok', signup = true, bootUser = Promise.resolve({ id: 2 } as User)) {
@@ -169,14 +170,79 @@ describe('VerifyEmailPage', () => {
         expect(container.querySelector('a[href="/forgot-password"]')).not.toBeNull()
     })
 
+    it.each([403, 415])('translates an uncoded %s sign-in refusal', async status => {
+        vi.mocked(verifyEmail).mockRejectedValueOnce({
+            isAxiosError: true, config: { sessionPost: true }, response: { status, data: { detail: 'Server detail' } },
+        })
+        const container = await renderVerification()
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe('apiErrors.requestFailed')
+    })
+
+    it.each(['before retry', 'during retry'])('stops setup if another tab signs in %s', async when => {
+        vi.mocked(verifyEmail).mockResolvedValueOnce({ purpose: 'invitation', mfaRequired: false })
+        vi.mocked(fetchMe).mockRejectedValueOnce(new Error('offline'))
+        const container = await renderVerification(undefined, false)
+        if (when === 'before retry') localStorage.setItem('openzev.sessionVersion', '1')
+        else vi.mocked(fetchMe).mockImplementationOnce(async () => {
+            localStorage.setItem('openzev.sessionVersion', '1')
+            return { id: 2 } as User
+        })
+        await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+        expect(fetchMe).toHaveBeenCalledTimes(when === 'before retry' ? 1 : 2)
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe('auth.oauth.errors.invalid_state')
+        expect(container.querySelector('input[type="password"]')).toBeNull()
+        expect(verifyEmail).toHaveBeenCalledOnce()
+    })
+
+    it('does not set an initial password after another tab replaces the session', async () => {
+        const container = await renderVerification(undefined, false)
+        localStorage.setItem('openzev.sessionVersion', '1')
+        await act(async () => {
+            container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+        })
+        expect(setInitialPassword).not.toHaveBeenCalled()
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe('auth.oauth.errors.invalid_state')
+    })
+
+    it('preserves an invitation when the first profile load fails without MFA', async () => {
+        vi.mocked(verifyEmail).mockResolvedValueOnce({ purpose: 'invitation', mfaRequired: false })
+        vi.mocked(fetchMe).mockRejectedValueOnce(new Error('offline'))
+        const container = await renderVerification(undefined, false)
+        expect(container.querySelector('a[href="/forgot-password"]')).not.toBeNull()
+        await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+        expect(verifyEmail).toHaveBeenCalledOnce()
+        expect(fetchMe).toHaveBeenCalledTimes(2)
+        await submitPassword(container)
+        expect(container.querySelector('main')?.textContent).toBe('Home')
+    })
+
+    it('retries only the profile after an accepted invitation recovery code', async () => {
+        vi.mocked(verifyEmail).mockResolvedValueOnce({
+            purpose: 'invitation', mfaRequired: true, mfaToken: 'pending', methods: ['recovery_code'],
+        })
+        vi.mocked(fetchMe).mockRejectedValueOnce(new Error('offline'))
+        const container = await renderVerification(undefined, false)
+        act(() => setInputValue(container.querySelector<HTMLInputElement>('form input')!, 'a1b2c-3d4e5'))
+        await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+        expect(container.querySelector('input')).toBeNull()
+        expect(container.querySelector('[role="alert"]')?.textContent).toContain('apiErrors.profileAfterSignIn')
+        await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+        expect(fetchMe).toHaveBeenCalledTimes(2)
+        expect(verifyEmail).toHaveBeenCalledOnce()
+        expect(submitMfaChallenge).toHaveBeenCalledOnce()
+        expect(container.textContent).not.toContain('Step 1 of 2')
+        await submitPassword(container)
+        expect(container.querySelector('main')?.textContent).toBe('Home')
+    })
+
     it('verifies once under Strict Mode and focuses both signup steps', async () => {
-        const pending = Promise.withResolvers<{ purpose: 'signup' }>()
+        const pending = Promise.withResolvers<{ purpose: 'signup', mfaRequired: false }>()
         vi.mocked(verifyEmail).mockReturnValueOnce(pending.promise)
         const container = await renderVerification()
         expect(verifyEmail).toHaveBeenCalledTimes(1)
         expect(verifyEmail).toHaveBeenCalledWith('tok')
         expect(container.querySelector('main [role="status"]')?.textContent).toBe('auth.verify.verifying')
-        await act(async () => pending.resolve({ purpose: 'signup' }))
+        await act(async () => pending.resolve({ purpose: 'signup', mfaRequired: false }))
         expect(container.querySelector('main h1')?.textContent).toBe('auth.verify.passwordTitle')
         expect(document.activeElement).toBe(container.querySelector('h1'))
         expect(container.textContent).toContain('Step 1 of 2')
@@ -226,7 +292,7 @@ describe('VerifyEmailPage', () => {
 
     it('retries only the profile read after an accepted MFA challenge', async () => {
         vi.mocked(verifyEmail).mockResolvedValueOnce({
-            purpose: 'invitation', challenge: { mfaRequired: true, mfaToken: 'challenge', methods: ['totp'] },
+            purpose: 'invitation', mfaRequired: true, mfaToken: 'challenge', methods: ['totp'],
         })
         vi.mocked(fetchMe).mockRejectedValueOnce(new Error())
         const container = await renderVerification()
@@ -241,7 +307,7 @@ describe('VerifyEmailPage', () => {
     })
 
     it.each(['signup', 'invitation'] as const)('retries only the profile after saving the %s password', async purpose => {
-        vi.mocked(verifyEmail).mockResolvedValueOnce({ purpose })
+        vi.mocked(verifyEmail).mockResolvedValueOnce({ purpose, mfaRequired: false })
         const container = await renderVerification(undefined, purpose === 'signup')
         vi.mocked(fetchMe).mockRejectedValueOnce(new Error('offline'))
         await submitPassword(container)
@@ -269,7 +335,7 @@ describe('VerifyEmailPage', () => {
 
     it('requires a challenged invitee to finish MFA before showing setup', async () => {
         vi.mocked(verifyEmail).mockResolvedValueOnce({
-            purpose: 'invitation', challenge: { mfaRequired: true, mfaToken: 'challenge', methods: ['totp'] },
+            purpose: 'invitation', mfaRequired: true, mfaToken: 'challenge', methods: ['totp'],
         })
         const container = await renderVerification(undefined, false)
         expect(container.querySelector('input[type="password"]')).toBeNull()
@@ -281,7 +347,7 @@ describe('VerifyEmailPage', () => {
     })
 
     it('takes invitees directly to the app after setting a password', async () => {
-        vi.mocked(verifyEmail).mockResolvedValueOnce({ purpose: 'invitation' })
+        vi.mocked(verifyEmail).mockResolvedValueOnce({ purpose: 'invitation', mfaRequired: false })
         const container = await renderVerification(undefined, false)
         expect(container.querySelector('main h1')?.textContent).toBe('auth.verify.passwordTitle')
         expect(container.textContent).not.toContain('Step 1 of 2')

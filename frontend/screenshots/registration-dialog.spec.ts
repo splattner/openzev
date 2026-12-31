@@ -53,6 +53,10 @@ test('password limits preserve retry guidance and access to recovery', async ({ 
     if (message.type() === 'error' && !message.location().url.endsWith(login)) errors.push(message.text())
   })
   await openLogin(page, false, errors)
+  await page.route('/api/v1/auth/csrf/', route => route.fulfill({
+    headers: { 'Set-Cookie': 'csrftoken=secret; Path=/; SameSite=Lax' },
+    json: { csrfToken: 'masked' },
+  }))
   await page.getByLabel('Email address', { exact: true }).fill('login@example.test')
   const password = page.getByLabel('Password', { exact: true })
   await password.fill('example-only')

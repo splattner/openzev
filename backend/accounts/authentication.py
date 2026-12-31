@@ -1,9 +1,13 @@
+import logging
+
 from django.core.cache import cache
 from redis.exceptions import RedisError
 from rest_framework import exceptions
 from rest_framework.authentication import BaseAuthentication, SessionAuthentication, get_authorization_header
 from rest_framework.permissions import SAFE_METHODS
 from rest_framework_simplejwt.authentication import JWTAuthentication
+
+from config.logging import Event
 
 from .api_keys import split_key, touch_last_used, verify_secret
 from .cookies import ACCESS_COOKIE, read_cookie
@@ -12,7 +16,19 @@ from .session_revocation import is_session_current, lock_current_session
 
 
 def enforce_csrf(request) -> None:
-    SessionAuthentication().enforce_csrf(request)
+    try:
+        SessionAuthentication().enforce_csrf(request)
+    except exceptions.PermissionDenied as exc:
+        # Never log the reason itself. It can contain the submitted Origin or Referer.
+        reason = str(exc.detail).removeprefix("CSRF Failed: ")
+        category = next((code for prefix, code in (
+            ("Origin checking", "csrf_origin"), ("Referer checking", "csrf_referer"),
+            ("CSRF cookie", "csrf_cookie"), ("CSRF token", "csrf_token"),
+        ) if reason.startswith(prefix)), "csrf_failed")
+        logging.getLogger(__name__).warning(Event.REQUEST_REJECTED, extra={"error_code": category})
+        raise exceptions.PermissionDenied({
+            "code": "csrf_failed", "detail": "CSRF check failed. Allow cookies and try again.",
+        }) from None
 
 
 class CookieJWTAuthentication(JWTAuthentication):

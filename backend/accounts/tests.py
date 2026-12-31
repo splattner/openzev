@@ -84,7 +84,7 @@ class PasswordChangeFlagTests(TestCase):
 			must_change_password=True,
 		)
 
-		resp = client.post("/api/v1/auth/token/", {"username": user.username, "password": "old-pass-123"})
+		resp = client.post("/api/v1/auth/token/", {"username": user.username, "password": "old-pass-123"}, format="json")
 		self.assertEqual(resp.status_code, 200)
 		_cookie_auth(client, user.username, "old-pass-123")
 
@@ -110,7 +110,7 @@ class TokenLoginCredentialTests(TestCase):
 
 		resp = client.post(
 			"/api/v1/auth/token/",
-			{"email": user.email, "password": "pass1234"},
+			{"email": user.email, "password": "pass1234"}, format="json",
 		)
 
 		self.assertEqual(resp.status_code, 200)
@@ -133,7 +133,7 @@ class PasswordLoginAuditTests(TestCase):
 
 		resp = client.post(
 			"/api/v1/auth/token/",
-			{"username": user.username, "password": "pass1234"},
+			{"username": user.username, "password": "pass1234"}, format="json",
 		)
 
 		self.assertEqual(resp.status_code, 200)
@@ -156,7 +156,7 @@ class PasswordLoginAuditTests(TestCase):
 
 		resp = client.post(
 			"/api/v1/auth/token/",
-			{"email": user.email, "password": "wrong-password"},
+			{"email": user.email, "password": "wrong-password"}, format="json",
 			HTTP_ACCEPT_LANGUAGE="de-CH",
 		)
 
@@ -174,7 +174,7 @@ class PasswordLoginAuditTests(TestCase):
 
 		unknown = "unknown@example.com"
 		with mock.patch.object(User, "set_password", autospec=True, side_effect=User.set_password) as hash_password:
-			rejected = client.post("/api/v1/auth/token/", {"email": unknown, "password": "wrong-password"})
+			rejected = client.post("/api/v1/auth/token/", {"email": unknown, "password": "wrong-password"}, format="json")
 		hash_password.assert_called_once_with(mock.ANY, "wrong-password")
 		self.assertEqual(rejected.status_code, resp.status_code)
 		self.assertEqual(rejected.json(), resp.json())
@@ -186,7 +186,7 @@ class PasswordLoginAuditTests(TestCase):
 
 		resp = client.post(
 			"/api/v1/auth/token/",
-			{"username": "nobody-like-this", "password": "whatever1234"},
+			{"username": "nobody-like-this", "password": "whatever1234"}, format="json",
 		)
 
 		self.assertEqual(resp.status_code, 401)
@@ -201,7 +201,7 @@ class PasswordLoginAuditTests(TestCase):
 			({"email": "malformed", "password": "wrong-password"}, "email", "invalid"),
 		]:
 			with self.subTest(field=field):
-				response = client.post("/api/v1/auth/token/", payload)
+				response = client.post("/api/v1/auth/token/", payload, format="json")
 				self.assertEqual(response.status_code, 400)
 				self.assertEqual(set(response.data), {field})
 				self.assertEqual([error.code for error in response.data[field]], [error_code])
@@ -235,7 +235,7 @@ class PasswordLoginAuditTests(TestCase):
 
 		resp = client.post(
 			"/api/v1/auth/token/",
-			{"username": user.username, "password": "pass1234"},
+			{"username": user.username, "password": "pass1234"}, format="json",
 		)
 
 		self.assertEqual(resp.status_code, 401)
@@ -246,7 +246,7 @@ class PasswordLoginAuditTests(TestCase):
 	def test_a_request_with_no_identifier_is_still_audited(self):
 		client = APIClient()
 
-		resp = client.post("/api/v1/auth/token/", {"password": "whatever1234"})
+		resp = client.post("/api/v1/auth/token/", {"password": "whatever1234"}, format="json")
 
 		self.assertEqual(resp.status_code, 400)
 		event = AuditEvent.objects.get(action_type="auth.login_failed")
@@ -572,10 +572,11 @@ class RegistrationTests(TestCase):
 				self.subTest(payload=payload),
 				mock.patch.object(EmailVerificationToken.objects, "filter", side_effect=AssertionError("Invalid token queried")),
 			):
+				# APIClient treats None as a missing body, so send JSON null explicitly.
 				response = APIClient().post(
 					"/api/v1/auth/verify-email/", json.dumps(payload), content_type="application/json",
 				)
-			self.assertEqual(response.status_code, 400)
+				self.assertEqual(response.status_code, 400)
 
 	def test_verification_accepts_a_maximum_length_token(self):
 		user = self.make_pending()
@@ -633,7 +634,7 @@ class RegistrationTests(TestCase):
 
 		resp = client.post(
 			"/api/v1/auth/token/",
-			{"username": user.username, "password": "pass1234"},
+			{"username": user.username, "password": "pass1234"}, format="json",
 		)
 
 		self.assertEqual(resp.status_code, 200)
@@ -1275,7 +1276,7 @@ class OAuthProviderConfigTests(TestCase):
 			enabled=True,
 		)
 
-		resp = self.client.post(f"/api/v1/auth/oauth/login/{provider.name}/")
+		resp = self.client.post(f"/api/v1/auth/oauth/login/{provider.name}/", {}, format="json")
 
 		self.assertEqual(resp.status_code, 200)
 		redirect_url = resp.data["redirect_url"]

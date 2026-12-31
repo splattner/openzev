@@ -105,8 +105,8 @@ to the ZEVs they hold a grant for, [audit/views.py](../../backend/audit/views.py
 
 Backend permission classes: `IsAuthenticated` for every `/me/mfa/**` route; `IsAdmin`
 ([accounts/permissions.py](../../backend/accounts/permissions.py)) for the reset route and the
-policy fields on `AppSettings`. The challenge and passkey-authentication routes are `AllowAny`
-by necessity — the caller is not yet authenticated.
+policy fields on `AppSettings`. The challenge and passkey-authentication routes use
+`SignInCsrf` to check anonymous JSON submissions (§5.1).
 
 Frontend: enrolment lives on `/account` (`AccountProfilePage`, all roles); the policy control
 lives on `/admin/system-settings` (`ProtectedRoute` role `admin`).
@@ -310,12 +310,16 @@ All paths are under `/api/v1/auth/`.
 
 ### 5.1 Login
 
+All four POSTs use [JSON and pre-authentication CSRF](2026-03-community-and-access.md#51-jwt-authentication).
+The password step retains the CSRF secret while MFA is pending. Successful
+sign-in rotates it.
+
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
-| `token/` | POST | Public (empty permission classes) | Password step with [coded credential and rate-limit errors](2026-12-api-error-codes.md). Issues a session directly when the account has no factor. With one (TOTP or a passkey): returns `200` with `{"mfa_required": true, "mfa_token": "…", "methods": ["totp", "recovery_code"]}` (`["recovery_code"]` for a passkey-only account) and sets **no** auth cookies |
-| `token/mfa/` | POST | `AllowAny` | `{mfa_token, code}` → sets auth cookies, returns `{"detail": "Login successful."}`. `code` accepts a TOTP code or a recovery code. Rate-limited requests return 429, a TOTP code for an unreadable secret 503. |
-| `passkeys/authenticate/begin/` | POST | `AllowAny` | `{email?}` → WebAuthn `PublicKeyCredentialRequestOptions` with `userVerification: "required"`. A malformed `email` is ignored. Challenge cached 5 min |
-| `passkeys/authenticate/complete/` | POST | `AllowAny` | Verifies the assertion, **refusing one whose `uv` flag is false**, → sets auth cookies. **No password involved** (D1, ADR 0020) |
+| `token/` | POST | `SignInCsrf` | Password step with [coded credential and rate-limit errors](2026-12-api-error-codes.md). Issues a session directly when the account has no factor. With one (TOTP or a passkey): returns `200` with `{"mfa_required": true, "mfa_token": "…", "methods": ["totp", "recovery_code"]}` (`["recovery_code"]` for a passkey-only account) and sets **no** auth cookies |
+| `token/mfa/` | POST | `SignInCsrf` | `{mfa_token, code}` → sets auth cookies, returns `{"detail": "Login successful."}`. `code` accepts a TOTP code or a recovery code. Rate-limited requests return 429, a TOTP code for an unreadable secret 503. |
+| `passkeys/authenticate/begin/` | POST | `SignInCsrf` | `{email?}` → WebAuthn `PublicKeyCredentialRequestOptions` with `userVerification: "required"`. A malformed `email` is ignored. Challenge cached 5 min |
+| `passkeys/authenticate/complete/` | POST | `SignInCsrf` | Verifies the assertion, **refusing one whose `uv` flag is false**, → sets auth cookies. **No password involved** (D1, ADR 0020) |
 
 Successful exchanges follow the
 [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
@@ -335,9 +339,7 @@ previously accepted step via `last_used_step`, and each recovery code can be use
 JWT authentication does not accept this token format.
 
 MFA completion rechecks expiry, activity, session version and any participant-link
-restrictions under the user lock. A temporary password must also still be
-valid when completing its challenge. [First password setup](2026-03-community-and-access.md#58-first-password-setup)
-precedes new factor enrolment even when the MFA policy is overdue. Older signed objects default missing provenance and
+restrictions under the user lock. Older signed objects default missing provenance and
 recovery flags to false. A missing method uses the audit fallback in the sign-in spec.
 Origin and recovery permission remain separate. Pending credentials are retired only
 after successful link sign-in. See
@@ -525,7 +527,11 @@ single-use by construction and must not outlive the ceremony.
   administrator (`auth.mfa.totpUnavailable`). They do not suggest a reset, because restoring the key
   fixes every account without one. The form stays open for a recovery code.
   Rejected codes retain the authenticator or recovery-code message.
-- `VerifyEmailPage`, `MagicSignInPage` and `ParticipantOnboardingPage` share `components/MfaChallengeForm.tsx`.
+- `MagicSignInPage`, `ParticipantOnboardingPage` and `VerifyEmailPage` share
+  `components/MfaChallengeForm.tsx`. Verification continues to password setup when required
+  after the session loads. The other two pages continue to `/`. Once MFA succeeds,
+  the form clears the code. For link and password MFA, `SignInProfile` offers
+  Retry if the profile fails to load. Retry never resubmits the code or link.
   It accepts an authenticator or recovery code, or only a recovery code for a passkey-only account.
   **Back to sign-in** (`auth.oauth.backToLogin`) links to `/login` for passkey sign-in and replaces
   the current history entry so Back does not reopen the emailed link.
@@ -875,8 +881,9 @@ are covered with the OAuth callback tests.
 | `test_missing_key_raises_mfa_not_configured` | Explicit exception, not a silent plaintext path |
 | `test_malformed_key_raises_mfa_key_invalid_without_the_key` | Still a `ValueError`, even next to a good key, and the key is not in the message |
 
-**`MfaThrottleTests`** (4 tests) covers the shared account limit for JSON tokens and upload
-filenames on `token/mfa/` and the per-IP fallback for invalid tokens and non-object bodies.
+**`MfaThrottleTests`** (4 tests) covers the shared account limit across IPs on
+`token/mfa/`, rejection of multipart uploads before charging that limit and the
+per-IP fallback for invalid tokens and non-object bodies.
 
 Expected new backend tests: **39**. Existing `accounts` and `audit` suites must pass unchanged —
 an account with no factor must behave exactly as it does today.

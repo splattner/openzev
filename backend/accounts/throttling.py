@@ -1,7 +1,7 @@
 import logging
 
 from redis.exceptions import RedisError
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, ParseError
 from rest_framework.throttling import SimpleRateThrottle, UserRateThrottle
 
 from config.workload_metrics import record_rejection
@@ -141,11 +141,24 @@ class AuthMfaThrottle(InstrumentedRateThrottle):
 
     scope = "auth_mfa"
 
+    def allow_request(self, request, view):
+        # Account lookup needs JSON. Charge malformed requests to the IP
+        # before returning the parse error, and let the limit take precedence.
+        self.parse_error = None
+        allowed = super().allow_request(request, view)
+        if allowed and self.parse_error:
+            raise self.parse_error
+        return allowed
+
     def get_cache_key(self, request, view):
         from . import mfa
 
-        # Match TokenMfaView's conversion, including multipart upload filenames.
-        token = str(request.data.get("mfa_token") or "") if isinstance(request.data, dict) else ""
+        try:
+            data = request.data
+        except ParseError as exc:
+            self.parse_error = exc
+            data = None
+        token = str(data.get("mfa_token") or "") if isinstance(data, dict) else ""
         try:
             challenge = mfa.resolve_challenge(token)
             ident = str(challenge.user.pk)

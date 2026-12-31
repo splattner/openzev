@@ -89,6 +89,16 @@ Access and refresh tokens require the [session signing key, issuer and audience]
 Production uses `__Host-` names for both tokens, the parked admin pair and
 Django's session and CSRF cookies. Upgrade requires a fresh sign-in.
 
+All sign-in POSTs, including passkey and OAuth initiation, follow the
+[JSON and pre-authentication CSRF contract](2026-03-community-and-access.md#51-jwt-authentication).
+Call `GET /api/v1/auth/csrf/` first and keep the cookie. Successful sign-in rotates
+the secret after any required second factor.
+
+Verification, magic and onboarding links remain portable bearer credentials.
+Opening a valid link lets the SPA submit it from its own origin, subject to
+the existing account and MFA checks. CSRF rejects direct submissions from untrusted origins.
+It cannot tell whether someone intended to open a forwarded link.
+
 Credentials an account can end up holding: password, passkeys (many), one TOTP device plus
 recovery codes, linked OAuth identities, API keys. `has_independent_login_credentials(user)`
 (`zev/services.py`) counts only unexpired independently established passwords, enabled OAuth identities
@@ -245,6 +255,16 @@ restore and failure handling.
   only when the browser binding matches. A bound, unexpired `invalid_request`
   refusal records `oauth.login_failed` with reason `provider_invalid_request`.
   Consent cancellation and uncorrelated errors are not audited.
+- **Exchange binding.** The SPA submits the redirect code automatically. On a
+  successful login callback, set a Django-signed cookie with value `1` named
+  `openzev_oauth_exchange_<SHA-256 hex of code>`. The name binds the signature
+  to the code and isolates concurrent callbacks. Use `HttpOnly`, `SameSite=Lax`,
+  and no Domain. In production prepend `__Host-`, set `Secure` and use path `/`.
+  In debug use path `/api/v1/auth/oauth/token-exchange/`. Use the
+  60-second `OAuthExchangeCode.TTL` for both cookie and signature. A missing,
+  mismatched or expired proof returns the generic 400 before code consumption.
+  A copied frontend URL alone cannot complete login. Existing codes issued
+  without the cookie require restarting sign-in after an upgrade.
 - **Provider requests** use separate DNS checks for token and userinfo. Each
   connects directly to a checked address with the original HTTP Host and TLS
   hostname. Both refuse redirects and require HTTPS outside `DEBUG`.

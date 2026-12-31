@@ -76,6 +76,7 @@ async function openLogin(page: Page) {
   await page.context().addCookies(['openzev_access', 'openzev_refresh'].map(name => ({
     url: site, name, value: 'legacy', httpOnly: true, secure: true,
   })))
+  await page.route('**/api/v1/auth/csrf/', route => route.fulfill({ json: { csrfToken: 'masked' } }))
   await page.route('**/api/v1/auth/registration-enabled/', route => route.fulfill({ json: { enabled: false } }))
   await page.route('**/api/v1/auth/oauth/providers/', route => route.fulfill({ json: [{ name: 'example', display_name: 'Example IdP' }] }))
   const signedOut = page.waitForResponse('**/auth/token/refresh/')
@@ -135,7 +136,7 @@ test('passkey sign-in uses the current CSRF cookie', async ({ page }) => {
   } }))
   const completed = page.waitForRequest('**/auth/passkeys/authenticate/complete/')
   await passkey.click()
-  expect((await completed).headers()['x-csrftoken']).toBe('current')
+  expect((await completed).headers()['x-csrftoken']).toBe('masked')
   await expect(page).toHaveURL(site + '/')
   await expect(page.locator('main .stat-grid--wide')).toBeVisible()
   expect(errors).toEqual([])

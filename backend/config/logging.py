@@ -22,6 +22,7 @@ ERROR_CODES = frozenset({
     "proxy_untrusted", "proxy_chain_short", "proxy_address_invalid", "proxy_scheme_invalid",
     "oauth_token_request", "oauth_token_response", "oauth_userinfo",
     "credential_key_missing", "credential_key_invalid", "credential_unreadable",
+    "csrf_failed", "csrf_origin", "csrf_referer", "csrf_cookie", "csrf_token",
 })
 
 

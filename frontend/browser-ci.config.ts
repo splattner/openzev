@@ -9,6 +9,7 @@ const seeded = [
   'layout-overflow.spec.ts', // Demo communities, participant impersonation and delivered invoices.
   'metering-points.spec.ts', // Assigned meters, participant impersonation and live list responses.
   'row-actions.spec.ts', // Admin accounts and communities.
+  'sign-in-csrf-django.spec.ts', // Real session and CSRF cookies from the local Django stack.
   'table-layout.spec.ts', // Populated admin tables, tariff groups and document recipients.
   'table-sorting.spec.ts', // Multiple sortable rows across buildings and billing periods.
 ]
