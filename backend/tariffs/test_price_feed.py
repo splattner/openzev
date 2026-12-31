@@ -18,6 +18,7 @@ from tariffs.dynamic.models import DynamicPricePoint
 from tariffs.models import BillingMode, EnergyType, PriceFeedToken, Tariff, TariffCategory
 from tariffs.price_feed.tokens import PriceFeedThrottle
 from testing import factories
+from testing.reauth import sensitive
 from testing.feed_in import feed_in_tariff, make_premium_sources, make_source
 from testing.helpers import authenticate, clear_vat_rates, make_user
 from zev.access import grant_manager
@@ -170,7 +171,7 @@ def test_no_other_credential_can_read_or_issue(community, feed, issued):
     for key in ["ozs_x_y", "oza_x_y", "ozv_x_y", f"ozp_{PriceFeedToken.objects.get().prefix}_wrong"]:
         assert bearer(key).get(CURRENT).status_code == 401
     client = session(community.manager)
-    key = client.post("/api/v1/auth/me/api-keys/", {"name": "Script"}, format="json").json()["key"]
+    key = sensitive(client, "/api/v1/auth/me/api-keys/", {"name": "Script"}).json()["key"]
     client.credentials(HTTP_AUTHORIZATION=f"Api-Key {key}")
     assert client.get(SERIES).status_code == 401
     assert client.post(TOKENS, {}, format="json").status_code == 401

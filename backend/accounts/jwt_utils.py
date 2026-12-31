@@ -16,13 +16,14 @@ IMPERSONATOR_CLAIM = "impersonated_by"
 IMPERSONATOR_SESSION_CLAIM = "impersonator_sv"
 SOURCE_CLAIM = "src"
 PARTICIPANT_LINK_SOURCE = "participant_link"
+INITIAL_SETUP_CLAIM = "initial_setup_until"
 PASSWORD_RECOVERY_CLAIM = "password_recovery_until"
 PASSWORD_RECOVERY_WINDOW = timedelta(minutes=15)
 
 
 def make_jwt_for_user(
     user, *, impersonator: tuple[int, int] | None = None, participant_link: bool = False, password_recovery: bool = False,
-    setup_until: float | None = None, independent_setup: bool = False,
+    setup_until: float | None = None, independent_setup: bool = False, initial_setup: bool = False,
 ) -> dict:
     refresh = RefreshToken.for_user(user)
     add_custom_claims(refresh, user)
@@ -30,6 +31,8 @@ def make_jwt_for_user(
         refresh[SETUP_DEADLINE_CLAIM] = setup_until
     if independent_setup and user.must_change_password:
         refresh[INDEPENDENT_SETUP_CLAIM] = True
+    if initial_setup and impersonator is None:
+        refresh[INITIAL_SETUP_CLAIM] = int((timezone.now() + PASSWORD_RECOVERY_WINDOW).timestamp())
     if participant_link:
         refresh[SOURCE_CLAIM] = PARTICIPANT_LINK_SOURCE
     # Impersonation cannot authorize password recovery.
@@ -38,6 +41,10 @@ def make_jwt_for_user(
     elif password_recovery:
         refresh[PASSWORD_RECOVERY_CLAIM] = int((timezone.now() + PASSWORD_RECOVERY_WINDOW).timestamp())
     return {"access": str(refresh.access_token), "refresh": str(refresh)}
+
+
+def has_initial_setup(token):
+    return isinstance(token, AccessToken) and token.get(INITIAL_SETUP_CLAIM, 0) > timezone.now().timestamp()
 
 
 def is_participant_link_session(token) -> bool:

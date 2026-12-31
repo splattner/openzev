@@ -23,6 +23,7 @@ modo indipendente.
 4. Scelga la scadenza. La durata predefinita è di un anno.
 5. Se lo script legge soltanto i dati, selezioni **Chiave di sola lettura** (si veda sotto).
 6. Scelga **Crea chiave**.
+7. Confermi la sua identità con una passkey esistente o con la password e l’eventuale secondo fattore.
 
 La chiave è mostrata **una volta**:
 
@@ -132,10 +133,15 @@ instead.`
 | `auth/me/sessions/revoke/`, `auth/users/<id>/revoke-sessions/` | Una chiave non deve poter chiudere le sessioni del titolare |
 | Scrittura su `auth/users/`, `auth/users/<id>/impersonate/` | La chiave di un amministratore non permette di assumere l’identità di un altro utente |
 | `auth/me/api-keys/` | Se con una chiave se ne potessero creare altre, revocare una chiave compromessa non servirebbe |
+| `auth/me/reauth/` | La conferma richiede una persona che abbia effettuato l’accesso e disponga di una credenziale esistente |
 
 Il principio è che una chiave non può intervenire su credenziali o sessioni. Così una chiave
 compromessa può essere revocata senza che chi ne è entrato in possesso possa appropriarsi
 definitivamente dell’account.
+
+Una chiave di scrittura di un amministratore consente di usare `zev/zevs/create-with-owner/`
+con un account esistente. La creazione di un **nuovo account** restituisce `403 reauth_unavailable`.
+Acceda come amministratore e completi la procedura guidata nel browser.
 
 Alcune operazioni di lettura restano disponibili. `GET auth/me/` funziona con qualsiasi chiave.
 `GET auth/users/` elenca gli utenti dell’intera istanza ed è consentito solo con la chiave di un

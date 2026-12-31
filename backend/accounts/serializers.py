@@ -1,5 +1,4 @@
 from django.contrib.auth.password_validation import validate_password
-from django.contrib.auth.hashers import check_password
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.utils.text import slugify
@@ -270,14 +269,6 @@ class ChangePasswordSerializer(serializers.Serializer):
 
     def validate_new_password(self, value):
         validate_password(value, user=self.context["request"].user)
-        return value
-
-    def validate_old_password(self, value):
-        user = self.context["request"].user
-        # The caller holds the user lock. Do not upgrade the hash (and
-        # invalidate reset links) on a rejected replacement.
-        if not check_password(value, user.password):
-            raise serializers.ValidationError("Old password is incorrect.")
         return value
 
     def save(self, **kwargs):

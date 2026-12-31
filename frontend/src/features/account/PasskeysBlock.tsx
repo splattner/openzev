@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { passkeyRegisterBegin, passkeyRegisterComplete, removePasskey, renamePasskey } from '../../lib/api/auth'
-import { formatApiError } from '../../lib/api/errors'
+import { apiErrorPayload, formatApiError, onAuthError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatDateTime, useAppSettings } from '../../lib/appSettings'
 import { FormFieldError } from '../../components/FormFieldError'
@@ -63,7 +63,7 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
             }
         },
         onError: (error, { passkey }) => {
-            if (error instanceof PasskeyCancelledError) return
+            if (error instanceof PasskeyCancelledError || apiErrorPayload(error)?.code === 'reauth_cancelled') return
             errors.showApiError(error, t(passkey ? 'common.error' : 'account.passkeys.addFailed'), ['name'])
         },
     })
@@ -82,7 +82,7 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
             refresh()
             pushToast(t('account.passkeys.removedSuccess'), 'success')
         },
-        onError: (error) => pushToast(formatApiError(error, t('common.error')), 'error'),
+        onError: onAuthError((error) => pushToast(formatApiError(error, t('common.error')), 'error')),
     })
 
     return (

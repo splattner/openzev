@@ -15,6 +15,7 @@ from django.core.cache import cache
 from django.test import TestCase
 from django.test.utils import override_settings
 from django.utils import timezone
+from testing.reauth import sensitive
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent, AuditEventSource
@@ -528,7 +529,7 @@ class ApiKeyCrudTests(TestCase):
 
     def create(self, **payload):
         payload.setdefault("name", "my script")
-        return self.client.post(self.LIST_URL, payload, format="json")
+        return sensitive(self.client, self.LIST_URL, payload)
 
     def test_create_returns_the_secret_exactly_once(self):
         response = self.create()

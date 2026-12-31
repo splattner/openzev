@@ -14,6 +14,7 @@ from analytics.testing import enable_tokens
 from audit.models import AuditEvent
 from testing.helpers import authenticate, bind_oauth_exchange, create_managed_zev, make_user
 from testing.migrations import MigrationTestCase
+from testing.reauth import sensitive
 from testing.passkeys import ORIGIN, RP_ID, SoftAuthenticator, register_passkey, sign_in_with
 from zev.models import Zev
 from zev.services import has_independent_login_credentials
@@ -307,7 +308,7 @@ class InitialPasswordTests(TestCase):
         stale = APIClient()
         authenticate(stale, user)
         url = f"{AUTH}users/{user.pk}/"
-        self.assertEqual(self.client.patch(url, {"must_change_password": True}).status_code, 200)
+        self.assertEqual(sensitive(self.client, url, {"must_change_password": True}, method="patch").status_code, 200)
         self.assertEqual(stale.get(ME).status_code, 401)
         user.first_name = "Stale"
         user.save()
@@ -329,7 +330,7 @@ class InitialPasswordTests(TestCase):
         bind_oauth_exchange(other, oauth.code)
         self.assertEqual(other.post(AUTH + "oauth/token-exchange/", {"code": oauth.code}, format="json").status_code, 200)
         self.assertEqual(other.get(ZEVS).status_code, 403)
-        self.assertEqual(other.post(SET, {"new_password": CHOSEN}).status_code, 200)
+        self.assertEqual(sensitive(other, SET, {"new_password": CHOSEN}, passkey=key).status_code, 200)
         self.assertEqual(browser.get(ME).status_code, 401)
         self.assertEqual(sign_in_with(browser, key).status_code, 200)
         self.assertFalse(browser.get(ME).data["must_change_password"])

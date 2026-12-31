@@ -61,7 +61,9 @@ export function PasswordCard() {
             await refreshUser().catch(() => pushToast(t('account.profileRefreshFailed'), 'info'))
         } catch (error) {
             if (!isCurrentSession()) return
-            if (apiErrorPayload(error)?.code === 'password_recovery_required') {
+            const code = apiErrorPayload(error)?.code
+            if (code === 'reauth_cancelled') return
+            if (code === 'password_recovery_required') {
                 pushToast(t('account.passwordRecoveryExpired'), 'error')
                 setRecoveryDeadline(null)
                 await refreshUser().catch(() => pushToast(t('account.profileRefreshFailed'), 'info'))

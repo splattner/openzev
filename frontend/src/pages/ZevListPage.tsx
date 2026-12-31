@@ -169,6 +169,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         },
         onError: (error) => {
             createSubmittedRef.current = false
+            if (apiErrorPayload(error)?.code === 'reauth_cancelled') return
             setCreateError(formatApiError(error, t('pages.zevs.messages.createFailed')))
         },
     })

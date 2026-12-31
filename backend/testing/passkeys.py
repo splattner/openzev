@@ -95,13 +95,18 @@ class SoftAuthenticator:
         }
 
 
-def register_passkey(client, authenticator, name="Test key"):
-    options = client.post(REGISTER_BEGIN_URL).data
-    return client.post(
+def register_passkey(client, authenticator, name="Test key", **credentials):
+    from .reauth import sensitive
+
+    options = sensitive(client, REGISTER_BEGIN_URL, **credentials).data
+    result = client.post(
         REGISTER_COMPLETE_URL,
         {"credential": authenticator.register(options), "name": name},
         format="json",
     )
+    if result.status_code == 201:
+        client.test_passkey = authenticator
+    return result
 
 
 def sign_in_with(client, authenticator, **kwargs):

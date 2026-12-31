@@ -3,6 +3,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User, UserRole
 from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.reauth import sensitive
 from zev.models import Zev
 
 
@@ -30,8 +31,8 @@ class InvoicePrefixTests(TestCase):
             with self.subTest(prefix=prefix):
                 Zev.objects.filter(name="Wizard ZEV").delete()
                 User.objects.filter(email="wiz.ard@example.com").delete()
-                response = self.client.post(
-                    "/api/v1/zev/zevs/create-with-owner/", self.wizard_payload(invoice_prefix=prefix), format="json",
+                response = sensitive(
+                    self.client, "/api/v1/zev/zevs/create-with-owner/", self.wizard_payload(invoice_prefix=prefix),
                 )
                 self.assertEqual(response.status_code, 201, response.data)
                 self.assertEqual(Zev.objects.get(name="Wizard ZEV").invoice_prefix, expected)

@@ -942,7 +942,10 @@ class OnboardingExpiryTests(TestCase):
         self.assertTrue(
             self.participant.onboarding_tokens.filter(revoked_at__isnull=True).exists()
         )
-        auth(self.client, user)
+        from accounts.jwt_utils import make_jwt_for_user
+        self.client.cookies["openzev_access"] = make_jwt_for_user(
+            user, participant_link=True, password_recovery=True,
+        )["access"]
 
         resp = self.client.post(
             "/api/v1/auth/me/set-initial-password/",

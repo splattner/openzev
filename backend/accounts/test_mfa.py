@@ -18,6 +18,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase
 from django.test.utils import override_settings
 from rest_framework.request import Request
+from testing.reauth import sensitive
 from rest_framework.test import APIClient, APIRequestFactory
 
 from audit.models import AuditEvent, AuditEventStatus
@@ -67,7 +68,7 @@ class TotpEnrolmentTests(TestCase):
         auth(self.client, self.user)
 
     def test_begin_enrolment_creates_unconfirmed_device(self):
-        resp = self.client.post(TOTP_DEVICE_URL)
+        resp = sensitive(self.client, TOTP_DEVICE_URL)
 
         self.assertEqual(resp.status_code, 200)
         self.assertIn("provisioning_uri", resp.data)
@@ -77,7 +78,7 @@ class TotpEnrolmentTests(TestCase):
         self.assertIsNone(device.confirmed_at)
 
     def test_unconfirmed_device_does_not_gate_login(self):
-        self.client.post(TOTP_DEVICE_URL)
+        sensitive(self.client, TOTP_DEVICE_URL)
 
         resp = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"}, format="json")
 
@@ -85,7 +86,7 @@ class TotpEnrolmentTests(TestCase):
         self.assertNotIn("mfa_required", resp.data)
 
     def test_confirm_with_valid_code_activates_and_issues_recovery_codes(self):
-        begin = self.client.post(TOTP_DEVICE_URL)
+        begin = sensitive(self.client, TOTP_DEVICE_URL)
         code = pyotp.TOTP(begin.data["secret"]).now()
 
         resp = self.client.post(TOTP_CONFIRM_URL, {"code": code})
@@ -97,7 +98,7 @@ class TotpEnrolmentTests(TestCase):
         self.assertEqual(MfaRecoveryCode.objects.filter(user=self.user).count(), 10)
 
     def test_confirm_with_invalid_code_is_refused(self):
-        self.client.post(TOTP_DEVICE_URL)
+        sensitive(self.client, TOTP_DEVICE_URL)
 
         resp = self.client.post(TOTP_CONFIRM_URL, {"code": "000000"})
 
@@ -106,22 +107,22 @@ class TotpEnrolmentTests(TestCase):
         self.assertIsNone(device.confirmed_at)
 
     def test_begin_replaces_an_existing_unconfirmed_device(self):
-        self.client.post(TOTP_DEVICE_URL)
-        self.client.post(TOTP_DEVICE_URL)
+        sensitive(self.client, TOTP_DEVICE_URL)
+        sensitive(self.client, TOTP_DEVICE_URL)
 
         self.assertEqual(TotpDevice.objects.filter(user=self.user).count(), 1)
 
     def test_begin_refused_once_a_device_is_active(self):
-        begin = self.client.post(TOTP_DEVICE_URL)
+        begin = sensitive(self.client, TOTP_DEVICE_URL)
         code = pyotp.TOTP(begin.data["secret"]).now()
         self.client.post(TOTP_CONFIRM_URL, {"code": code})
 
-        resp = self.client.post(TOTP_DEVICE_URL)
+        resp = sensitive(self.client, TOTP_DEVICE_URL)
 
         self.assertEqual(resp.status_code, 409)
 
     def test_secret_is_never_serialized_after_enrolment(self):
-        begin = self.client.post(TOTP_DEVICE_URL)
+        begin = sensitive(self.client, TOTP_DEVICE_URL)
         code = pyotp.TOTP(begin.data["secret"]).now()
         self.client.post(TOTP_CONFIRM_URL, {"code": code})
 
@@ -132,7 +133,7 @@ class TotpEnrolmentTests(TestCase):
 
     @override_settings(MFA_ENCRYPTION_KEYS=[])
     def test_enrolment_refused_when_encryption_key_unset(self):
-        resp = self.client.post(TOTP_DEVICE_URL)
+        resp = sensitive(self.client, TOTP_DEVICE_URL)
 
         self.assertEqual(resp.status_code, 503)
         self.assertEqual(resp.data["code"], "totp_not_configured")
@@ -140,11 +141,11 @@ class TotpEnrolmentTests(TestCase):
         self.assertFalse(TotpDevice.objects.filter(user=self.user).exists())
 
     def test_delete_removes_the_device_and_recovery_codes(self):
-        begin = self.client.post(TOTP_DEVICE_URL)
+        begin = sensitive(self.client, TOTP_DEVICE_URL)
         code = pyotp.TOTP(begin.data["secret"]).now()
-        self.client.post(TOTP_CONFIRM_URL, {"code": code})
+        codes = self.client.post(TOTP_CONFIRM_URL, {"code": code}).data["recovery_codes"]
 
-        resp = self.client.delete(TOTP_DEVICE_URL)
+        resp = sensitive(self.client, TOTP_DEVICE_URL, method="delete", code=codes[0])
 
         self.assertEqual(resp.status_code, 204)
         self.assertFalse(TotpDevice.objects.filter(user=self.user).exists())
@@ -156,11 +157,11 @@ class TotpEnrolmentTests(TestCase):
         self.assertEqual(resp.status_code, 404)
 
     def test_regenerate_recovery_codes_invalidates_the_old_set(self):
-        begin = self.client.post(TOTP_DEVICE_URL)
+        begin = sensitive(self.client, TOTP_DEVICE_URL)
         code = pyotp.TOTP(begin.data["secret"]).now()
         first = self.client.post(TOTP_CONFIRM_URL, {"code": code}).data["recovery_codes"]
 
-        resp = self.client.post(RECOVERY_CODES_URL)
+        resp = sensitive(self.client, RECOVERY_CODES_URL, code=first[0])
 
         self.assertEqual(resp.status_code, 200)
         second = resp.data["recovery_codes"]
@@ -204,7 +205,7 @@ class TotpLoginTests(TestCase):
         self.client = APIClient()
         self.user = make_user("totp_login_user", UserRole.USER)
         auth(self.client, self.user)
-        begin = self.client.post(TOTP_DEVICE_URL)
+        begin = sensitive(self.client, TOTP_DEVICE_URL)
         self.secret = begin.data["secret"]
         with totp_step(self.secret, 0) as code:
             confirm = self.client.post(TOTP_CONFIRM_URL, {"code": code})
@@ -322,7 +323,7 @@ class UnreadableTotpSecretTests(TestCase):
         self.client = APIClient()
         self.user = make_user("unreadable_totp_user", UserRole.USER)
         auth(self.client, self.user)
-        self.secret = self.client.post(TOTP_DEVICE_URL).data["secret"]
+        self.secret = sensitive(self.client, TOTP_DEVICE_URL).data["secret"]
 
     def assert_reported(self, response, logs, *, code, cause):
         self.assertEqual(response.status_code, 503)
@@ -379,7 +380,7 @@ class UnreadableTotpSecretTests(TestCase):
     @override_settings(MFA_ENCRYPTION_KEYS=CAUSES["mfa_key_invalid"])
     def test_enrolment_is_refused_with_a_malformed_key(self):
         with self.assertLogs("accounts.views", "ERROR") as logs:
-            resp = self.client.post(TOTP_DEVICE_URL)
+            resp = sensitive(self.client, TOTP_DEVICE_URL)
 
         self.assertEqual(resp.status_code, 503)
         self.assertEqual(resp.data["code"], "totp_not_configured")
@@ -398,7 +399,7 @@ class MfaDoorTests(TestCase):
         self.client = APIClient()
         self.user = make_user("door_user", UserRole.USER)
         auth(self.client, self.user)
-        begin = self.client.post(TOTP_DEVICE_URL)
+        begin = sensitive(self.client, TOTP_DEVICE_URL)
         self.secret = begin.data["secret"]
         self.client.post(TOTP_CONFIRM_URL, {"code": pyotp.TOTP(self.secret).now()})
         self.client.credentials()
@@ -537,7 +538,7 @@ class MfaThrottleTests(TestCase):
         self.client = APIClient()
         self.user = make_user("throttle_user", UserRole.USER)
         auth(self.client, self.user)
-        begin = self.client.post(TOTP_DEVICE_URL)
+        begin = sensitive(self.client, TOTP_DEVICE_URL)
         self.secret = begin.data["secret"]
         with totp_step(self.secret, 0) as code:
             self.client.post(TOTP_CONFIRM_URL, {"code": code})
@@ -564,7 +565,7 @@ class MfaThrottleTests(TestCase):
         other = make_user("throttle_other", UserRole.USER)
         other_client = APIClient()
         auth(other_client, other)
-        other_secret = other_client.post(TOTP_DEVICE_URL).data["secret"]
+        other_secret = sensitive(other_client, TOTP_DEVICE_URL).data["secret"]
         with totp_step(other_secret, 0) as code:
             other_client.post(TOTP_CONFIRM_URL, {"code": code})
         other_client.credentials()

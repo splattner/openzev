@@ -197,7 +197,7 @@ surface and stored values must match these values.
 
 | Value | Meaning |
 |---|---|
-| `auth` | Login, password, verification, impersonation |
+| `auth` | Login, password, verification, impersonation, `auth.reauthenticate` success/failure with method and a reason on failed challenge checks |
 | `governance` | ZEV settings, feature flags, VAT, app settings |
 | `participant` | Participant CRUD and account link/unlink |
 | `metering` | Metering point and assignment CRUD, reading deletion |
@@ -250,7 +250,7 @@ The audit service must redact or omit these fields from `changes_json` and
 
 | Field / data type | Rule |
 |---|---|
-| Passwords, reset tokens, JWTs, OAuth secrets | Omit entirely |
+| Passwords, reset tokens, JWTs, OAuth secrets, reauthentication challenges, codes, assertions and proofs | Omit entirely |
 | `client_secret`, SMTP credentials, secret keys | Omit entirely |
 | IBAN values | Mask all but trailing 4 characters |
 | Email template body content | Store summary metadata only, not full body |

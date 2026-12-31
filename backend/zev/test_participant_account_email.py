@@ -7,6 +7,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User, UserRole
 from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.reauth import sensitive
 
 from .models import Participant, Zev, ZevAccessGrant, ZevAccessRole
 from .services import ensure_participant_account
@@ -161,7 +162,10 @@ class ZevOwnerSetupExistingAccountTests(TestCase):
             "metering_points": [{"meter_id": "METER-EXO", "meter_type": "consumption"}],
             **extra,
         }
-        return self.client.post("/api/v1/zev/zevs/create-with-owner/", payload, format="json")
+        url = "/api/v1/zev/zevs/create-with-owner/"
+        if "account" not in owner:
+            return sensitive(self.client, url, payload)
+        return self.client.post(url, payload, format="json")
 
     def test_an_existing_account_becomes_the_owner_untouched(self):
         account = make_user("eo_account", UserRole.USER)
@@ -274,11 +278,17 @@ class ZevOwnerSetupExistingAccountTests(TestCase):
         self.assertEqual(set(response.json()["owner"]), {"last_name", "email"})
 
     def test_a_new_account_reports_its_temporary_password(self):
+        from audit.models import AuditEvent
+
         response = self.post({"first_name": "Neu", "last_name": "Person", "email": "neu.person@example.com"})
 
         self.assertEqual(response.status_code, 201, response.content)
         self.assertTrue(response.json()["owner"]["temporary_password"])
         self.assertFalse(response.json()["owner"]["existing_account"])
+        event = AuditEvent.objects.get(action_type="user.create")
+        self.assertEqual(event.target_id, str(response.data["owner"]["id"]))
+        self.assertEqual(event.metadata_json, {"zev_id": response.data["zev"]["id"]})
+        self.assertNotIn(response.data["owner"]["temporary_password"], event.summary)
 
     def test_making_an_existing_account_owner_is_audited(self):
         from audit.models import AuditEvent

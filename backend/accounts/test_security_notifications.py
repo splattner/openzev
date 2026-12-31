@@ -11,6 +11,7 @@ from cryptography.fernet import Fernet
 from django.core import mail
 from django.test import RequestFactory, TestCase
 from django.test.utils import override_settings
+from testing.reauth import sensitive
 from rest_framework.test import APIClient
 
 from testing.helpers import authenticate as auth, make_user
@@ -56,7 +57,7 @@ class ComposeTests(TestCase):
             self.assertIn("Data e ora:", body)
             self.assertIn("Non può disattivarlo.", body)
             self.assertEqual("cambi la password" in body, audience == notifications.SELF)
-            if event.startswith("passkey_"):
+            if event.startswith(("passkey_", "login_")) or event == "api_key_created":
                 self.assertIn("«Laptop»", body)
 
     def test_names_the_passkey_and_the_person(self):
@@ -143,7 +144,7 @@ class NotificationHookTests(TestCase):
         auth(self.client, self.user)
 
     def _enrol_totp(self):
-        secret = self.client.post(TOTP_DEVICE_URL).data["secret"]
+        secret = sensitive(self.client, TOTP_DEVICE_URL).data["secret"]
         return self.client.post(TOTP_CONFIRM_URL, {"code": pyotp.TOTP(secret).now()})
 
     def test_enabling_an_authenticator_sends_a_notice_to_the_account(self):
@@ -159,24 +160,24 @@ class NotificationHookTests(TestCase):
         self.assertIn("Indirizzo IP: 127.0.0.1", mail.outbox[0].body)
 
     def test_beginning_enrolment_without_confirming_sends_nothing(self):
-        self.client.post(TOTP_DEVICE_URL)
+        sensitive(self.client, TOTP_DEVICE_URL)
         self.assertEqual(mail.outbox, [])
 
     def test_removing_an_active_authenticator_sends_a_notice(self):
-        self._enrol_totp()
+        code = self._enrol_totp().data["recovery_codes"][0]
         mail.outbox.clear()
-        self.assertEqual(self.client.delete(TOTP_DEVICE_URL).status_code, 204)
+        self.assertEqual(sensitive(self.client, TOTP_DEVICE_URL, method="delete", code=code).status_code, 204)
         self.assertEqual(_subjects(), ["The authenticator app was removed from your openZEV account"])
 
     def test_discarding_an_unconfirmed_enrolment_sends_nothing(self):
-        self.client.post(TOTP_DEVICE_URL)
-        self.assertEqual(self.client.delete(TOTP_DEVICE_URL).status_code, 204)
+        sensitive(self.client, TOTP_DEVICE_URL)
+        self.assertEqual(sensitive(self.client, TOTP_DEVICE_URL, method="delete").status_code, 204)
         self.assertEqual(mail.outbox, [])
 
     def test_regenerating_recovery_codes_sends_a_notice(self):
-        self._enrol_totp()
+        code = self._enrol_totp().data["recovery_codes"][0]
         mail.outbox.clear()
-        self.assertEqual(self.client.post(RECOVERY_CODES_URL).status_code, 200)
+        self.assertEqual(sensitive(self.client, RECOVERY_CODES_URL, code=code).status_code, 200)
         self.assertEqual(_subjects(), ["New recovery codes were generated for your openZEV account"])
 
     def test_adding_and_removing_a_passkey_name_it_in_the_notice(self):
@@ -187,7 +188,7 @@ class NotificationHookTests(TestCase):
 
         mail.outbox.clear()
         passkey_id = response.data["passkey"]["id"]
-        self.assertEqual(self.client.delete(f"{PASSKEYS_URL}{passkey_id}/").status_code, 204)
+        self.assertEqual(sensitive(self.client, f"{PASSKEYS_URL}{passkey_id}/", method="delete").status_code, 204)
         self.assertEqual(_subjects(), ["A passkey was removed from your openZEV account"])
         self.assertIn('"Work laptop"', mail.outbox[0].body)
 
@@ -220,14 +221,16 @@ class AdminActionNotificationTests(TestCase):
 
     def test_an_mfa_reset_tells_the_account_not_the_admin(self):
         self._give_target_a_totp()
-        self.assertEqual(self.client.delete(f"/api/v1/auth/users/{self.target.pk}/mfa/").status_code, 200)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(sensitive(self.client, f"/api/v1/auth/users/{self.target.pk}/mfa/", method="delete").status_code, 200)
+            self.assertEqual(mail.outbox, [])
         self.assertEqual(_subjects(), ["Two-factor authentication was reset on your openZEV account"])
         self.assertEqual(mail.outbox[0].to, ["nt_target@example.com"])
         self.assertIn("contact your administrator", mail.outbox[0].body)
         self.assertNotIn("From:", mail.outbox[0].body)
 
     def test_resetting_an_account_that_had_nothing_to_reset_sends_nothing(self):
-        self.assertEqual(self.client.delete(f"/api/v1/auth/users/{self.target.pk}/mfa/").status_code, 200)
+        self.assertEqual(sensitive(self.client, f"/api/v1/auth/users/{self.target.pk}/mfa/", method="delete").status_code, 200)
         self.assertEqual(mail.outbox, [])
 
     def test_an_admin_signing_an_account_out_tells_it(self):

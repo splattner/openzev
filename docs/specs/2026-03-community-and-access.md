@@ -543,7 +543,7 @@ Password fields preserve surrounding whitespace on creation, sign-in, setup, cha
 
 **Two-factor challenge:** if the account has a second factor (a confirmed `TotpDevice` or a registered passkey), the password step returns `200 {"mfa_required": true, "mfa_token": "<signed>", "methods": ["totp", "recovery_code"]}` and sets **no** cookies. `POST /api/v1/auth/token/mfa/` `{mfa_token, code}` then completes the login (TOTP code or one-time recovery code). Magic-link consume and onboarding-link consume return the same challenge shape; the OAuth door honours an IdP `amr` claim instead (`OAuthProvider.require_mfa_claim`, default `False`). `methods` is `["recovery_code"]` for an account whose only factor is a passkey. A passkey (WebAuthn) itself signs in on its own via `POST /auth/passkeys/authenticate/{begin,complete}/` with no password and is never challenged. Accounts without a factor see the pre-2FA behaviour unchanged. Full contract: `2026-09-two-factor-authentication.md` §5.
 
-Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, participant_link=False, password_recovery=False, setup_until=None, independent_setup=False) -> dict` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
+Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, participant_link=False, password_recovery=False, setup_until=None, independent_setup=False, initial_setup=False) -> dict` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
 
 | Claim | Value |
 |---|---|
@@ -558,6 +558,7 @@ Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonator=None, partici
 | `impersonated_by` | admin ID from the supplied (ID, session version) pair, only on impersonation sessions |
 | `src` | `"participant_link"` when `participant_link=True`; retains participant origin through credential login and session renewal, independently of recovery authority |
 | `password_recovery_until` | set only with `password_recovery=True`: absolute Unix deadline, 15 minutes after completed participant-link login; preserved without extension by refresh, absent after recovery |
+| `initial_setup_until` | Absolute Unix deadline 15 minutes after eligible email verification or temporary password login with `initial_setup=True`. Refresh preserves the original deadline. Absent during impersonation and after setup. |
 
 **Session version check:** `CookieJWTAuthentication.get_user` refuses an access token whose `sv` (a missing claim reads as `0`) differs from `user.session_version` (`401`, code `session_revoked`) — see §5.6b. That check, and token validation generally, applies to an `Authorization: Bearer` header as before; an invalid, expired or signed-out **access cookie** is instead treated as no credentials (the browser sends it unprompted), so public `AllowAny` endpoints — the login page's `registration-enabled/` and `oauth/providers/` — keep answering `200`, while protected views answer `401` and drive the client's refresh.
 **MFA policy enforcement:** `CookieJWTAuthentication.authenticate` also refuses (`403`) an unsafe request from an account whose role requires two-factor authentication and is past its grace period with no factor enrolled, with a short exemption list for self-service security actions and every admin action on another account excluded — see `2026-09-two-factor-authentication.md` §7.3a. Not reached by `ApiKeyAuthentication` at all.
@@ -868,6 +869,14 @@ the outer spaces. Reverting restores the previous rules. Keep the exact-input
 login change on rollback or use emailed recovery for newly space-sensitive
 passwords. The temporary-password gate and session lifetime are separate controls.
 
+### 5.3a Confirm sensitive credential operations
+
+[Credential confirmation](2026-12-sensitive-action-reauthentication.md) binds one
+operation to the account and current access JWT. Verify the existing passkey or
+password with any required local factor before MFA and login management, key
+issuance, and administrative credential changes. Password and email changes
+retain the current password check and require fresh verification with local MFA.
+
 ### 5.4 Initial password set
 
 **Endpoint:** `POST /api/v1/auth/me/set-initial-password/` (IsAuthenticated)
@@ -875,6 +884,8 @@ passwords. The temporary-password gate and session lifetime are separate control
 **Payload:** `{ new_password }`
 
 **Guard:** allowed only if `must_change_password == True` or no usable password exists.
+Require a live 15-minute initial setup or participant recovery permission, or
+the verification described in §5.3a for a passwordless or pending account.
 An established password requires the old password or the separate, timed
 `reset-password` permission. Other requests return 400
 ("Use the change-password endpoint instead."). An impersonation session is refused
@@ -891,7 +902,14 @@ here as at every other credential issuer (§5.7).
 
 **Payload:** `{ old_password, new_password }`
 
-Under the current session lock, check the old password without upgrading its hash and apply the [password policy](#password-policy) to the new one. Success sets the password, clears `must_change_password`, then **signs the account out of every other session** (`revoke_sessions`, §5.6b) and revokes the account's onboarding and outstanding magic links: whoever knew the old password, or held a stolen session, must not stay signed in. The response carries a fresh token pair under the new session version, so the caller stays signed in. Impersonation cannot change passwords (§5.7). API keys are not revoked — they are separate credentials. `_finish_password_change` shares retirement, cookies and the post-commit notification with initial setup and recovery; `password.change` audits both link-retirement counts inside the password transaction;
+Both password fields preserve whitespace. Apply the [password policy](#password-policy) under the session lock before
+confirmation and check the current password afterward without upgrading its hash. Account throttling
+covers the current-password check. Invalid old passwords
+emit a failed `auth.reauthenticate` event. A user with local factors must
+verify for this action unless completing a forced change within the initial
+setup window. A pending account cannot use that verification elsewhere.
+
+Success sets the password, clears `must_change_password`, then **signs the account out of every other session** (`revoke_sessions`, §5.6b) and revokes the account's onboarding and outstanding magic links: whoever knew the old password, or held a stolen session, must not stay signed in. The response carries a fresh token pair under the new session version, so the caller stays signed in. Impersonation cannot change passwords (§5.7). API keys are not revoked — they are separate credentials. `_finish_password_change` shares retirement, cookies and the post-commit notification with initial setup and recovery; `password.change` audits both link-retirement counts inside the password transaction;
 a failing audit insert rolls back credentials, sessions and links and schedules no notification.
 
 ### 5.6 Profile (me)
@@ -1140,7 +1158,7 @@ the 7-day refresh token would otherwise survive it.
 
 The app sends its selected language in `Accept-Language`, unless the caller
 supplies one. For an Italian request, including `it-CH`, the fixed email-change
-confirmation, notice to the previous address, password reset link and security
+confirmation, notice to the previous address, setup code, password reset link and security
 notices use Italian. Otherwise these messages retain their English defaults.
 Each action uses its own request language, including a confirmation opened on
 another device. The security task carries the language in its context and
@@ -1159,6 +1177,9 @@ an admin can reword can be made to stop saying what happened).
 | `POST /me/mfa/totp/confirm/` | `totp_enabled` | — |
 | `DELETE /me/mfa/totp/` (only if the device was confirmed) | `totp_removed` | — |
 | `POST /me/mfa/recovery-codes/` | `recovery_codes_regenerated` | — |
+| `POST /me/api-keys/` | `api_key_created` | key name |
+| Successful OAuth link or trust upgrade through linking | `login_linked` | provider name |
+| `DELETE /me/social-accounts/{id}/` | `login_unlinked` | provider name |
 | `POST /me/change-password/` | `password_changed` | — |
 | `POST /password-reset/confirm/` | `password_reset` | — |
 | `DELETE /users/{id}/mfa/` (only if something was removed) | `mfa_reset_by_admin` | — |
@@ -1303,6 +1324,7 @@ records `auth.initial_password_required` with method and route. Each allowed end
   `oauth-providers-public`, `oauth-callback`. OAuth linking also checks the
   locked account at callback.
 - POST for `set-initial-password`, `change-password`, `reset-password`,
+  `reauth` (only to confirm password setup or change),
   `password-reset-request`, `password-reset-confirm`, `sessions-revoke-own`,
   `stop-impersonation`, `token_refresh`, `token-mfa`, `verify-email`,
   `passkey-authenticate-begin`, `passkey-authenticate-complete`,
@@ -1376,6 +1398,7 @@ the table specifies another identity. Password validation also enforces
 |---|---|---|---|
 | `POST /api/v1/auth/token/` | `AuthLoginThrottle` | `auth_login` | `40/hour` per network identity (`AUTH_LOGIN_THROTTLE_RATE`) |
 | `POST /api/v1/auth/token/mfa/` | `AuthMfaThrottle` | `auth_mfa` | `10/hour` (`AUTH_MFA_THROTTLE_RATE`), keyed on the account in the challenge token (per-IP if the token is unreadable) |
+| `POST /api/v1/auth/me/reauth/`, `POST /api/v1/auth/me/change-password/` | `ConfirmationThrottle`, `ReauthThrottle` | `auth_reauth` | `20/hour` (`AUTH_REAUTH_THROTTLE_RATE`) per account, separate counter at the same rate for `begin_passkey` |
 | `POST /api/v1/auth/passkeys/authenticate/{begin,complete}/` | `AuthPasskeyThrottle` | `auth_passkey` | `30/hour` (`AUTH_PASSKEY_THROTTLE_RATE`), per IP, both calls counted |
 | `POST /api/v1/auth/token/refresh/` | `AuthRefreshThrottle` | `auth_refresh` | `60/hour` (`AUTH_REFRESH_THROTTLE_RATE`) |
 | `POST /api/v1/auth/register/` | `AuthRegisterThrottle` | `auth_register` | `10/hour` (`AUTH_REGISTER_THROTTLE_RATE`) |
@@ -1515,7 +1538,8 @@ nothing extra since it is a plain column on the already-selected row.
 
 **Payload:** `{ username, email, first_name, last_name, role, password?, password2? }`
 
-Admin only. An `email` that another account already holds (any case) is a
+The acting admin must [confirm their identity](2026-12-sensitive-action-reauthentication.md).
+An `email` that another account already holds (any case) is a
 `400` on `email`; the same check applies to `PATCH /auth/users/{id}/` (§6.3). `password`/`password2` are **optional**. The admin console's "New
 account" action sends neither: `UserCreateSerializer.validate()` then generates
 a random 20-character password (`generate_temporary_password`) and stashes it
@@ -1537,6 +1561,9 @@ Both expire after 24 hours (§5.8).
 - PATCH: `UserSerializer` partial update. Requiring a change revokes sessions
   on the false-to-true transition. Clearing the flag here returns 400. The
   edit form omits this field. Role-change safety:
+  - Reconfirm the acting administrator before a change of email, username,
+    role, forced setup flag or reactivation. An unchanged field or a
+    deactivation alone does not trigger verification.
   - Admin cannot change own role away from admin.
   - Non-admin cannot change any role.
   - **Deactivation safety** (`validate_is_active`): an admin cannot set
@@ -1802,6 +1829,13 @@ it shows the username and confirms that no temporary password was created.
 The confirmation stays open if the list refresh fails. “Done” closes the wizard.
 
 **Endpoint:** `POST /api/v1/zev/zevs/create-with-owner/` (admin only)
+
+Creating a new login requires [admin confirmation](2026-12-sensitive-action-reauthentication.md)
+before saving the community or issuing the temporary password. Selecting an
+existing owner issues no credentials and does not trigger this check.
+An admin write key can select an existing owner, but creating a new owner
+returns 403 `reauth_unavailable` for a key. Audit the new account as
+`user.create` with its ID and the new community's `zev_id` in metadata.
 
 `owner.email` of a new person must not belong to an existing account (`400` on
 `owner.email`). To use an existing account as the owner, send its id as
@@ -2204,8 +2238,9 @@ An exchange rate limit shows the retry delay when available and a link back to s
 
 `AccountProfilePage` handles OAuth linking feedback once under React StrictMode,
 shows the result on the Security tab, and removes callback query parameters.
-Unverified mailbox refusals have a specific message; revoked authorization uses
-the generic OAuth error (`account-oauth-feedback.test.ts`, 3 cases).
+Unverified mailbox refusals have a specific message. Revoked authorization
+and invalid state show `reauth.expired`. A missing provider MFA claim has
+specific guidance (`account-oauth-feedback.test.ts`, 5 cases).
 
 Sign-in and the Security tab's `LinkedAccountsCard` offer Retry if the
 provider list fails to load (`account.providersLoadError`). The card shows
@@ -2472,6 +2507,7 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | GET / PATCH | `/me/` | IsAuthenticated | View/update own profile. During setup only a limited profile read is available (§5.6) |
 | POST | `/me/change-password/` | IsAuthenticated | Change password (requires old password) |
 | POST | `/me/set-initial-password/` | IsAuthenticated | Set a first password or replace a required initial password (§5.4) |
+| POST | `/me/reauth/` | IsAuthenticated | Verify one credential operation (§5.3a) |
 | POST | `/me/reset-password/` | IsAuthenticated, current eligible link JWT | Replace password without old value during the 15-minute recovery window; retire sessions/onboarding/magic links and keep caller signed in |
 | POST | `/me/email-change/` | IsAuthenticated | Ask for an email change; needs the current password; link goes to the new address (§5.6a) |
 | POST | `/confirm-email-change/` | AllowAny (token) | Apply an emailed email-change link (§5.6a) |
@@ -2821,6 +2857,7 @@ functions and count each parametrized case separately.
 | `test_csrf.py` | 2 | 22 | Anonymous bootstrap, JSON and origin policy, session creation and rotation, delayed responses, issuer guard, OAuth exchange binding, link and MFA state, authenticated cookie writes, bearer and API-key access |
 | `test_session_hardening.py` | 7 | 61 | Profile lockdown, session revocation, verified email changes, PostgreSQL lock-wait revalidation and source/credential retirement |
 | `test_browser_cookies.py` | 1 | 5 | Production cookie names, malformed and duplicate name rejection, refusal and retirement of legacy cookies, CSRF, impersonation, refresh and logout |
+| `test_reauth.py` | 1 | 27 | Session and action binding, existing factors, setup and provider boundaries, expiry across lock waits, admin and owner creation checks, denial, overlapping sends and notification |
 | `test_independent_password_recovery.py` | 1 | 18 | Operator/admin recovery and password disabling, provenance, stale writes, source containment and OAuth exchange-code retirement |
 | `test_security_notifications.py` | 5 | 29 | Administrator IPs omitted from tasks and notices. Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
@@ -2831,7 +2868,7 @@ functions and count each parametrized case separately.
 | `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
 | `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password meets the prospective account policy and cannot be reused after issuance, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
 | `test_api_keys.py` | 11 | 83 | Generation, hashing, auth, read-only keys, scope deny-list, audit, throttling, CRUD, admin management; an impersonation session cannot create a key |
-| `test_oauth.py` | 18 | 122 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration and redacted URL changes, callback guards, verified-email provisioning/linking and MFA claims. S256 PKCE for login and linking, RFC 7636 vector, swapped codes, provider rejection, private diagnostics, legacy state, key rotation and endpoint changes. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
+| `test_oauth.py` | 18 | 124 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration and redacted URL changes, callback guards, verified-email provisioning, explicit linking, legacy mailbox evidence and MFA claims. S256 PKCE for login and linking, RFC 7636 vector, swapped codes, provider rejection, private diagnostics, legacy state, key rotation and endpoint changes. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 68 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
 | `test_mfa.py` | 7 | 38 | TOTP enrolment/removal/recovery codes, unreadable TOTP secrets, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
 | `test_registration_concurrency.py` | — (3 functions) | 7 cases | PostgreSQL cancellation/verification/resend row-lock ordering; SMTP outside transactions; transitions during delivery; late cleanup preserves newer links |

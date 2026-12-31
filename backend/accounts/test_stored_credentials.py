@@ -22,6 +22,7 @@ from invoices.pdf import _build_access_qr
 from testing.factories import InvoiceFactory, ZevFactory
 from testing.helpers import authenticate, bind_oauth_exchange, make_user, zev_manager
 from testing.migrations import MigrationTestCase
+from testing.reauth import sensitive
 from zev import onboarding
 from zev.models import ParticipantOnboardingToken
 
@@ -99,13 +100,13 @@ class StoredCredentialTests(TestCase):
     def test_blank_edit_and_destination_change_preserve_a_write_only_secret(self):
         original = self.provider.client_secret_encrypted
         self.assertNotIn("super-secret", original)
-        result = self.client.patch(self.url, {"client_secret": "", "scope": "openid"})
+        result = sensitive(self.client, self.url, {"client_secret": "", "scope": "openid"}, method="patch")
         self.assertEqual(result.status_code, 200)
         self.assertTrue(result.data["has_client_secret"])
         self.assertNotIn(original, str(result.data))
         self.provider.refresh_from_db()
         self.assertEqual(self.provider.client_secret_encrypted, original)
-        result = self.client.patch(self.url, {"token_url": "https://new.example/token", "client_id": "changed"})
+        result = sensitive(self.client, self.url, {"token_url": "https://new.example/token", "client_id": "changed"}, method="patch")
         self.assertEqual(result.status_code, 200)
         self.provider.refresh_from_db()
         self.assertEqual(self.provider.client_secret, "super-secret")
@@ -120,7 +121,7 @@ class StoredCredentialTests(TestCase):
             result = self.client.get(self.url)
             self.assertTrue(result.data["has_client_secret"])
             self.assertNotIn(original, str(result.data))
-            result = self.client.patch(self.url, {"client_secret": "new-sensitive-value"})
+            result = sensitive(self.client, self.url, {"client_secret": "new-sensitive-value"}, method="patch")
             self.assertEqual(result.status_code, 503)
             self.assertEqual(result.data["code"], "credentials_unavailable")
             self.assertNotIn("CREDENTIAL_ENCRYPTION_KEYS", str(result.data))
@@ -132,7 +133,7 @@ class StoredCredentialTests(TestCase):
             self.assertEqual(self.provider.client_secret_encrypted, original)
 
         with override_settings(CREDENTIAL_ENCRYPTION_KEYS=[Fernet.generate_key().decode()]):
-            result = self.client.patch(self.url, {"client_secret": "new-sensitive-value"})
+            result = sensitive(self.client, self.url, {"client_secret": "new-sensitive-value"}, method="patch")
             self.assertEqual(result.status_code, 200)
             self.provider.refresh_from_db()
             self.assertEqual(self.provider.client_secret, "new-sensitive-value")

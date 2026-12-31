@@ -18,6 +18,7 @@ from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
 from testing.helpers import authenticate, delivered_token, make_user
+from testing.reauth import sensitive
 
 from . import password_reset
 from .admin import IndependentPasswordChangeForm
@@ -101,7 +102,7 @@ class PasswordPolicyTests(TestCase):
                     self.assertEqual(response.data["code"], "password_invalid")
                     self.assertEqual(response.data[field], [response.data["detail"]])
                     if field == "new_password":
-                        self.assertIn("old_password", response.data)
+                        self.assertNotIn("old_password", response.data)
 
     def test_system_check_reports_a_missing_or_damaged_snapshot(self):
         self.assertEqual(password_blocklist_available(None), [])
@@ -152,7 +153,7 @@ class PasswordPolicyTests(TestCase):
             if value == SHORT:
                 self.assertEqual(response.data["code"], "password_too_short")
                 self.assertEqual(response.data["password"], [response.data["detail"]])
-        response = self.post("users/", password=PASSPHRASE, password2=PASSPHRASE, **attrs)
+        response = sensitive(self.client, AUTH + "users/", {**attrs, "password": PASSPHRASE, "password2": PASSPHRASE})
         self.assertEqual(response.status_code, 201)
         self.assertNotIn("password", response.data)
         self.assertNotIn("generated_password", response.data)

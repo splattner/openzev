@@ -92,7 +92,7 @@ def _json(options) -> dict:
     return json.loads(options_to_json(options))
 
 
-def begin_registration(user: User) -> dict:
+def begin_registration(user: User, *, scope: str) -> dict:
     """Options for ``navigator.credentials.create()``.
 
     Existing credentials are excluded so the same authenticator cannot be
@@ -110,11 +110,11 @@ def begin_registration(user: User) -> dict:
         ),
         exclude_credentials=[_descriptor(c) for c in user.webauthn_credentials.all()],
     )
-    _cache_set(f"{_KEY_PREFIX}:reg:{user.pk}", bytes_to_base64url(options.challenge))
+    _cache_set(f"{_KEY_PREFIX}:reg:{user.pk}:{scope}", bytes_to_base64url(options.challenge))
     return _json(options)
 
 
-def complete_registration(user: User, credential: dict):
+def complete_registration(user: User, credential: dict, *, scope: str):
     """Verify an attestation and return the library's ``VerifiedRegistration``.
 
     Raises ``PasskeyCeremonyError`` when the challenge is missing or spent, or
@@ -123,7 +123,7 @@ def complete_registration(user: User, credential: dict):
     """
     from webauthn.helpers.exceptions import WebAuthnException
 
-    challenge = _cache_take(f"{_KEY_PREFIX}:reg:{user.pk}")
+    challenge = _cache_take(f"{_KEY_PREFIX}:reg:{user.pk}:{scope}")
     if challenge is None:
         raise PasskeyCeremonyError("expired_challenge")
     try:
@@ -138,7 +138,7 @@ def complete_registration(user: User, credential: dict):
         raise PasskeyCeremonyError("invalid_attestation") from None
 
 
-def begin_authentication(email: str = "") -> dict:
+def begin_authentication(email: str = "", *, scope: str = "login", credentials=None) -> dict:
     """Options for ``navigator.credentials.get()``.
 
     ``email`` only narrows ``allowCredentials`` as a hint; it is never
@@ -148,7 +148,9 @@ def begin_authentication(email: str = "") -> dict:
     """
     allow = []
     email = (email or "").strip()
-    if email:
+    if credentials is not None:
+        allow = [_descriptor(c) for c in credentials]
+    elif email:
         matches = list(User.objects.filter(email__iexact=email, is_active=True)[:2])
         if len(matches) == 1:
             allow = [_descriptor(c) for c in matches[0].webauthn_credentials.all()]
@@ -158,7 +160,7 @@ def begin_authentication(email: str = "") -> dict:
         allow_credentials=allow or None,
         user_verification=UserVerificationRequirement.REQUIRED,
     )
-    _cache_set(f"{_KEY_PREFIX}:auth:{bytes_to_base64url(options.challenge)}", "1")
+    _cache_set(f"{_KEY_PREFIX}:auth:{scope}:{bytes_to_base64url(options.challenge)}", "1")
     return _json(options)
 
 
@@ -170,15 +172,20 @@ def _challenge_of(credential: dict) -> str:
     try:
         client_data = json.loads(base64url_to_bytes(credential["response"]["clientDataJSON"]))
         challenge = client_data["challenge"]
-    except (KeyError, TypeError, ValueError, RecursionError):
+    except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         raise PasskeyCeremonyError("invalid_assertion") from None
     # Untrusted input that becomes part of a cache key: bound it.
-    if not isinstance(challenge, str) or not challenge.isascii() or not 0 < len(challenge) <= 128:
+    if (
+        not isinstance(challenge, str)
+        or not 0 < len(challenge) <= 128
+        or not challenge.isascii()
+        or ":" in challenge
+    ):
         raise PasskeyCeremonyError("invalid_assertion")
     return challenge
 
 
-def complete_authentication(credential: dict):
+def complete_authentication(credential: dict, *, scope: str = "login"):
     """Verify an assertion. Returns ``(stored_credential, verified)``.
 
     Does **not** update the stored counter or ``last_used_at`` — the view
@@ -190,7 +197,7 @@ def complete_authentication(credential: dict):
     from webauthn.helpers.exceptions import WebAuthnException
 
     challenge = _challenge_of(credential)
-    if _cache_take(f"{_KEY_PREFIX}:auth:{challenge}") is None:
+    if _cache_take(f"{_KEY_PREFIX}:auth:{scope}:{challenge}") is None:
         raise PasskeyCeremonyError("expired_challenge")
 
     try:

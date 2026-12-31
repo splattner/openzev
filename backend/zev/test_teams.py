@@ -18,6 +18,7 @@ from audit.models import AuditEvent
 from notifications.recipients import manager_accounts
 from tariffs.models import PriceFeedToken
 from testing.helpers import delivered_token, authenticate, create_managed_zev, invalidate_during_grant_lookup, make_user
+from testing.reauth import sensitive
 
 from . import access
 from .models import Participant, Party, Team, TeamAccessOffer, TeamMembership, ZevAccessGrant
@@ -97,7 +98,8 @@ class TeamTests(TestCase):
         self.assertEqual(client(self.owner).get(BASE).data, [])
         self.assertEqual(client(self.owner).get(self.detail).status_code, 404)
         self.assertEqual(self.lead_api.post(self.members, {"email": self.admin.email}).status_code, 400)
-        self.assertEqual(self.platform.patch(f"/api/v1/auth/users/{self.lead.pk}/", {"role": "admin"}).status_code, 400)
+        promotion = sensitive(self.platform, f"/api/v1/auth/users/{self.lead.pk}/", {"role": "admin"}, method="patch")
+        self.assertEqual(promotion.status_code, 400)
         self.assertEqual(self.platform.delete(f"/api/v1/auth/users/{self.lead.pk}/").status_code, 403)
         self.add(self.staff.email.upper())
         self.assertEqual(client(self.staff).post(self.members, {"email": self.owner.email}).status_code, 403)

@@ -555,7 +555,8 @@ are configured outside AppSettings and the health response.
 - **OAuth tab:**
     - Uses `fetchOAuthProviderConfigs` with query key `['oauth-provider-configs']`.
     - Displays configured providers in a table with enabled badges and compact Edit/Delete actions. Load states follow the catalogue (§10.2): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`adminSystemSettings.oauth.loadError`) with **Retry**, and an `EmptyState` titled `adminOAuth.emptyTitle` when none is configured (the **Add provider** button stays in the section header).
-    - Provider create/edit uses a shared modal form; delete uses `ConfirmDialog`.
+    - Provider create/edit uses a shared modal form and delete uses `ConfirmDialog`.
+      All three writes require [fresh admin confirmation](2026-12-sensitive-action-reauthentication.md).
     - Login and linking use [S256 PKCE](2026-10-account-creation-and-sign-in.md#57-oauth).
       Operators verify that the provider checks the verifier for challenged codes.
       The API rejects a `code_verifier` query parameter in a submitted token URL
@@ -564,10 +565,11 @@ are configured outside AppSettings and the health response.
       The backend also checks saved URLs before exchange. A PATCH omitting
       `redirect_url` keeps the registered callback.
     - `require_mfa_claim` and `trust_missing_email_verified` are admin-editable,
-      audited switches. New accounts need `email_verified is True`, unless
+      audited switches. The MFA claim applies to sign-in and linking. New accounts and
+      first local credential setup by email need `email_verified is True`, unless
       `trust_missing_email_verified` is set and the claim is absent (false,
-      null and non-boolean values are always refused); matching an existing
-      account by email always needs `True`. Token and userinfo endpoints must
+      null and non-boolean values are always refused). Existing accounts
+      require explicit linking even for a verified address match. Token and userinfo endpoints must
       be HTTPS outside DEBUG (an unchanged stored URL may be re-saved), resolve
       to public addresses unless `OAUTH_ALLOW_PRIVATE_HOSTS` is set (default
       `DEBUG`, applies to every provider), and are final URLs: redirects are

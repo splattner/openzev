@@ -21,6 +21,8 @@ be revoked independently.
 4. Pick an expiry. The default is one year.
 5. Tick **Read-only key** if the script only reads (see below).
 6. Choose **Create key**.
+7. Confirm your identity with an existing passkey or your password and any requested
+   second factor.
 
 The key is shown **once**:
 
@@ -130,6 +132,11 @@ Some endpoints refuse key authentication regardless of your role, returning
 | `auth/me/sessions/revoke/`, `auth/users/<id>/revoke-sessions/` | A key must not be able to sign its owner out |
 | `auth/users/` writes, `auth/users/<id>/impersonate/` | An admin's key must not be able to become somebody else |
 | `auth/me/api-keys/` | A key that can issue keys makes revoking a leaked one pointless |
+| `auth/me/reauth/` | Confirmation requires a signed-in person with an existing credential |
+
+An administrator's write key can use `zev/zevs/create-with-owner/` with an existing
+owner account. Creating a **new owner login** returns `403 reauth_unavailable`
+to a key. Sign in as an administrator and complete the wizard in the browser.
 
 The rule behind the list: a key may not touch credentials or sessions. That is
 what keeps a leaked key a revocable credential rather than a permanent account

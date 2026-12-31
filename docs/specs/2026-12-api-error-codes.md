@@ -158,6 +158,15 @@ translated guidance and retains the controls for retry.
 
 ## Client behavior
 
+The [credential confirmation contract](2026-12-sensitive-action-reauthentication.md)
+defines 403 `reauth_required` with `params.challenge`, `params.methods` and
+`params.user_id`, plus `reauth_expired`, `reauth_failed`, `reauth_unavailable`,
+`reauth_link_expired`, `reauth_setup_expired`, `reauth_mail_failed` and
+`last_login_method`. Only the challenge starts a confirmation dialog.
+Starting TOTP setup can require confirmation. Completing it after expiry
+returns 403 `reauth_expired`. The SPA uses `reauth_cancelled` locally on
+dismissal or navigation and leaves the original form intact on dismissal.
+
 `frontend/src/lib/api/errors.ts` translates known codes. Only positive safe integer
 delays qualify for a timed message. Show seconds below 60 and round up to whole minutes otherwise.
 `formatApiError` falls back to nonblank JSON `detail`, then `error`, then fields or

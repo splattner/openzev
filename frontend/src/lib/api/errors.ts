@@ -40,6 +40,15 @@ const PLAIN_CODES: Record<string, string> = {
   password_too_similar: 'account.passwordContext',
   password_invalid: 'account.passwordInvalid',
   csrf_failed: 'apiErrors.csrfFailed',
+  reauth_required: 'reauth.expired',
+  reauth_expired: 'reauth.expired',
+  reauth_failed: 'reauth.failed',
+  reauth_cancelled: 'reauth.cancelled',
+  reauth_mail_failed: 'reauth.mailFailed',
+  reauth_unavailable: 'reauth.setup',
+  reauth_link_expired: 'reauth.linkExpired',
+  reauth_setup_expired: 'reauth.setupExpired',
+  last_login_method: 'reauth.lastMethod',
   registration_unavailable: 'apiErrors.registrationUnavailable',
   credentials_unavailable: 'apiErrors.credentialsUnavailable',
   onboarding_delivery_failed: 'apiErrors.onboardingDeliveryFailed',
@@ -237,6 +246,13 @@ export function apiErrorPayload(error: unknown): Record<string, unknown> | null 
   }
   const data = error.response?.data
   return isRecord(data) ? data : null
+}
+
+/** Dismissing the confirmation leaves the original form open without reporting a failed write. */
+export function onAuthError(report: (error: unknown) => void) {
+  return (error: unknown) => {
+    if (apiErrorPayload(error)?.code !== 'reauth_cancelled') report(error)
+  }
 }
 
 /** The server no longer shows this to the caller, so a copy loaded earlier must not stay on screen. */

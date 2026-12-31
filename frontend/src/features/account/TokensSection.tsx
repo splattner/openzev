@@ -14,7 +14,7 @@ import { PushTokenPanel, type PushCapabilities } from '../supplementary/PushToke
 import { API_BASE_URL } from '../../lib/api/client'
 import { createApiKey } from '../../lib/api/auth'
 import { createAnalyticsToken, createPriceFeedToken, fetchMyCredentials, revokeCredential } from '../../lib/api/credentials'
-import { formatApiError } from '../../lib/api/errors'
+import { formatApiError, onAuthError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { rotateSupplementaryPushToken } from '../../lib/api/supplementary'
 import { fetchZevs } from '../../lib/api/zev'
@@ -440,7 +440,7 @@ function CreateApiKeyForm({ onCancel, onCreated }: { onCancel: () => void; onCre
     const create = useMutation({
         mutationFn: () => createApiKey({ name: name.trim(), read_only: readOnly, expires_at: expiryFromDays(expiryDays) }),
         onSuccess: onCreated,
-        onError: (error) => errors.showApiError(error, t('common.error'), ['name', 'expires_at']),
+        onError: onAuthError((error) => errors.showApiError(error, t('common.error'), ['name', 'expires_at'])),
     })
 
     return (

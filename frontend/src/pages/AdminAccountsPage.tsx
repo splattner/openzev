@@ -27,7 +27,7 @@ import {
 } from '../features/accounts/accountList'
 import { fetchZevs } from '../lib/api/zev'
 import { createUser, deleteUser, fetchUsers, resetUserMfa, revokeUserSessions, updateUser } from '../lib/api/auth'
-import { formatApiError } from '../lib/api/errors'
+import { formatApiError, onAuthError } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../components/Badge'
@@ -96,7 +96,7 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
             setCreatedNotice({ username: created.username, password: created.generated_password })
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.users() })
         },
-        onError: (error) => setCreateUserError(formatApiError(error, t('pages.accounts.feedback.createFailed'))),
+        onError: onAuthError((error) => setCreateUserError(formatApiError(error, t('pages.accounts.feedback.createFailed')))),
     })
 
     const updateUserMutation = useMutation({
@@ -109,7 +109,7 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
             pushToast(t('pages.accounts.feedback.updateSuccess'), 'success')
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.users() })
         },
-        onError: (error) => setEditUserError(formatApiError(error, t('pages.accounts.feedback.updateFailed'))),
+        onError: onAuthError((error) => setEditUserError(formatApiError(error, t('pages.accounts.feedback.updateFailed')))),
     })
 
     const activationMutation = useMutation({
@@ -118,7 +118,7 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
             pushToast(t('pages.accounts.feedback.updateSuccess'), 'success')
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.users() })
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.accounts.feedback.updateFailed')), 'error'),
+        onError: onAuthError((error) => pushToast(formatApiError(error, t('pages.accounts.feedback.updateFailed')), 'error')),
     })
 
     const deleteUserMutation = useMutation({
@@ -142,7 +142,7 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
             pushToast(t('pages.accounts.feedback.resetMfaSuccess'), 'success')
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.users() })
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.accounts.feedback.resetMfaFailed')), 'error'),
+        onError: onAuthError((error) => pushToast(formatApiError(error, t('pages.accounts.feedback.resetMfaFailed')), 'error')),
     })
 
     // Ends every session the account holds — for a suspected compromise. Audited server-side.

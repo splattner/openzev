@@ -13,6 +13,7 @@ from rest_framework.test import APIClient
 from accounts.models import UserRole
 from audit.models import AuditEvent
 from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.reauth import sensitive
 from testing.migrations import MigrationTestCase
 
 from .buildings import (
@@ -556,7 +557,7 @@ class CreationFlowTests(TestCase):
 
     def test_the_admin_wizard_creates_one_building_with_the_issuer_address_and_attaches_the_points(self):
         with mock.patch("zev.tasks.warm_building_geocode_cache_task.delay"):
-            response = self.client.post("/api/v1/zev/zevs/create-with-owner/", {
+            response = sensitive(self.client, "/api/v1/zev/zevs/create-with-owner/", {
                 "name": "Wizard", "start_date": "2026-03-01", "zev_type": "vzev", "billing_interval": "monthly",
                 "postal_code": "8000",
                 "owner": {
@@ -567,7 +568,7 @@ class CreationFlowTests(TestCase):
                     {"meter_id": "W-1", "meter_type": "consumption"},
                     {"meter_id": "W-2", "meter_type": "production"},
                 ],
-            }, format="json")
+            })
         self.assertEqual(response.status_code, 201, response.data)
         building = Building.objects.get(zev_id=response.data["zev"]["id"])
         self.assertEqual((building.name, building.address_line1, building.postal_code, building.city),

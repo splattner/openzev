@@ -22,6 +22,7 @@ from rest_framework.views import APIView
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view, inline_serializer
 from config.ui_notices import UiNotice, notice_data
+from accounts import reauth
 from accounts.emails import request_language
 from accounts.permissions import IsAdmin
 from accounts.throttling import ApiKeyRateThrottle, ImportThrottle, TransferArchiveThrottle
@@ -162,7 +163,18 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
 
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        result = serializer.save()
+        with transaction.atomic():
+            if serializer.validated_data["owner"].get("account") is None:
+                # Creating a new owner also returns a temporary password.
+                reauth.require_admin(request)
+            result = serializer.save()
+            if not result["owner"]["existing_account"]:
+                record_audit_event(
+                    request=request, action_category=AuditActionCategory.AUTH, action_type="user.create",
+                    target_type="accounts.User", target_id=str(result["owner"]["id"]),
+                    summary="Created an account for a new community owner.",
+                    metadata={"zev_id": result["zev"]["id"]},
+                )
         if result["owner"]["existing_account"]:
             self._record_audit_best_effort(
                 request,

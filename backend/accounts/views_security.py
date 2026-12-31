@@ -17,7 +17,7 @@ from audit.services import build_diff, record_audit_event
 
 from zev import onboarding as zev_onboarding
 
-from . import email_change, emails, magic_links, notifications, password_reset
+from . import email_change, emails, magic_links, notifications, password_reset, mfa, reauth
 from .initial_password import validate_replacement
 from .models import User
 from .permissions import IsAdmin
@@ -58,8 +58,9 @@ class EmailChangeRequestView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [AuthEmailChangeThrottle]
 
-    def post(self, request, *args, **kwargs):
-        user = request.user
+    @transaction.atomic
+    def _prepare(self, request):
+        user = lock_current_session(request)
         if email_change.is_managed(user):
             return Response(
                 {"detail": "Your email address is managed by your administrator.", "code": "managed_email"},
@@ -79,6 +80,8 @@ class EmailChangeRequestView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        if user.must_change_password or mfa.has_any_factor(user):
+            reauth.require(request, user)
         current_password = request.data.get("current_password")
         if not isinstance(current_password, str) or not user.check_password(current_password):
             _audit(
@@ -112,6 +115,14 @@ class EmailChangeRequestView(APIView):
             return generic
 
         token = email_change.issue_token(user, new_email)
+        return user, new_email, token, generic
+
+    def post(self, request, *args, **kwargs):
+        prepared = self._prepare(request)
+        if isinstance(prepared, Response):
+            return prepared
+        # Delivery can block. The signed link rechecks account state on use.
+        user, new_email, token, generic = prepared
         confirm_url = f"{settings.FRONTEND_URL.rstrip('/')}/confirm-email-change#token={token}"
         try:
             emails.send_email_change_confirmation(new_email, confirm_url, language=emails.request_language(request))

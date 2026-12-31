@@ -21,6 +21,7 @@ from accounts.api_keys import generate_key
 from accounts.authentication import CookieJWTAuthentication
 from accounts.jwt_utils import is_participant_link_session
 from accounts.models import ApiKey, EmailVerificationToken, OAuthProvider, SocialAccount, TotpDevice, User
+from testing.reauth import sensitive, verify
 from testing.passkeys import SoftAuthenticator, register_passkey, sign_in_with
 from testing.helpers import delivered_token, authenticate, create_managed_zev, make_user
 from testing.migrations import MigrationTestCase
@@ -623,8 +624,10 @@ class LoginProtectionTests(TestCase):
 
     def test_participant_api_key_is_retired_before_it_can_inherit_grants(self):
         client = APIClient()
+        self.account.set_password("pass1234")
+        self.account.save(update_fields=["password"])
         authenticate(client, self.account)
-        response = client.post("/api/v1/auth/me/api-keys/", {"name": "participant key"}, format="json")
+        response = sensitive(client, "/api/v1/auth/me/api-keys/", {"name": "participant key"})
         self.assertEqual(response.status_code, 201)
         key = response.data["key"]
         self.participant.user = None
@@ -765,7 +768,7 @@ class LoginProtectionTests(TestCase):
         client = self.sign_in_through_link()
         self.account.set_password("IndependentPassword42!")
         self.account.save(update_fields=["password"])
-        setup = client.post("/api/v1/auth/me/mfa/totp/")
+        setup = sensitive(client, "/api/v1/auth/me/mfa/totp/", password="IndependentPassword42!")
         self.assertEqual(setup.status_code, 200)
         confirmed = client.post("/api/v1/auth/me/mfa/totp/confirm/", {
             "code": pyotp.TOTP(setup.data["secret"]).now(),
@@ -782,16 +785,16 @@ class LoginProtectionTests(TestCase):
     def test_link_enrolled_passkeys_and_their_descendants_are_removed_on_invitation(self):
         client = self.sign_in_through_link()
         authenticator = SoftAuthenticator()
-        registered = register_passkey(client, authenticator)
+        registered = register_passkey(client, authenticator, first_setup=True)
         self.assertEqual(registered.status_code, 201)
         self.assertTrue(self.account.webauthn_credentials.get().from_participant_link)
         with self.assertRaises(ValidationError):
             ZevAccessGrant.objects.create(zev=self.zev, user=self.account, role="viewer")
         client = APIClient()
         self.assertEqual(sign_in_with(client, authenticator).status_code, 200)
-        self.assertEqual(client.post("/api/v1/auth/me/set-initial-password/", {
+        self.assertEqual(sensitive(client, "/api/v1/auth/me/set-initial-password/", {
             "new_password": "PasskeyDescendantPassword42!",
-        }, format="json").status_code, 200)
+        }, passkey=authenticator).status_code, 200)
         self.account.refresh_from_db()
         self.assertTrue(self.account.password_from_participant_link)
         self.invite()
@@ -801,11 +804,16 @@ class LoginProtectionTests(TestCase):
     @override_settings(WEBAUTHN_RP_ID="localhost", WEBAUTHN_ORIGIN="http://localhost:5173")
     def test_independent_passkeys_survive_promotion_alongside_link_enrolled_credentials(self):
         participant_client = self.sign_in_through_link()
-        self.assertEqual(register_passkey(participant_client, SoftAuthenticator()).status_code, 201)
+        self.account.set_password("pass1234")
+        self.account.save(update_fields=["password"])
         independent_client = APIClient()
         authenticate(independent_client, self.account)
         independent_key = SoftAuthenticator()
         self.assertEqual(register_passkey(independent_client, independent_key).status_code, 201)
+        participant_key = SoftAuthenticator()
+        self.assertEqual(register_passkey(participant_client, participant_key, passkey=independent_key).status_code, 201)
+        challenge = independent_client.post("/api/v1/auth/me/passkeys/register/begin/").data["params"]["challenge"]
+        self.assertEqual(verify(independent_client, challenge, passkey=participant_key).status_code, 400)
         ZevAccessGrant.objects.create(zev=self.zev, user=self.account, role="manager")
         self.assertEqual(self.account.webauthn_credentials.count(), 1)
         self.assertFalse(self.account.webauthn_credentials.get().from_participant_link)
@@ -829,7 +837,7 @@ class LoginProtectionTests(TestCase):
         self.assertEqual(client.post("/api/v1/auth/me/set-initial-password/", {
             "new_password": password,
         }, format="json").status_code, 200)
-        setup = client.post("/api/v1/auth/me/mfa/totp/")
+        setup = sensitive(client, "/api/v1/auth/me/mfa/totp/", password=password)
         codes = client.post("/api/v1/auth/me/mfa/totp/confirm/", {
             "code": pyotp.TOTP(setup.data["secret"]).now(),
         }, format="json").data["recovery_codes"]
@@ -849,7 +857,9 @@ class LoginProtectionTests(TestCase):
     def test_link_regenerated_codes_are_retired_but_independent_totp_survives(self):
         independent = APIClient()
         authenticate(independent, self.account)
-        setup = independent.post("/api/v1/auth/me/mfa/totp/")
+        self.account.set_password("pass1234")
+        self.account.save(update_fields=["password"])
+        setup = sensitive(independent, "/api/v1/auth/me/mfa/totp/")
         secret = setup.data["secret"]
         confirmed = independent.post("/api/v1/auth/me/mfa/totp/confirm/", {
             "code": pyotp.TOTP(secret).now(),
@@ -857,7 +867,8 @@ class LoginProtectionTests(TestCase):
         self.assertEqual(confirmed.status_code, 200)
         self.assertEqual(self.account.mfa_recovery_codes.filter(from_participant_link=False).count(), 10)
         participant = self.sign_in_through_link(confirmed.data["recovery_codes"][0])
-        self.assertEqual(participant.post("/api/v1/auth/me/mfa/recovery-codes/").status_code, 200)
+        refreshed = sensitive(participant, "/api/v1/auth/me/mfa/recovery-codes/", code=confirmed.data["recovery_codes"][1])
+        self.assertEqual(refreshed.status_code, 200)
         self.assertEqual(self.account.mfa_recovery_codes.filter(from_participant_link=True).count(), 10)
         self.account.set_password("IndependentPassword42!")
         self.account.save(update_fields=["password"])
@@ -867,23 +878,29 @@ class LoginProtectionTests(TestCase):
         self.account.refresh_from_db()
         owner = APIClient()
         authenticate(owner, self.account)
-        self.assertEqual(owner.post("/api/v1/auth/me/mfa/recovery-codes/").status_code, 200)
+        self.assertEqual(sensitive(
+            owner, "/api/v1/auth/me/mfa/recovery-codes/", password="IndependentPassword42!", code=pyotp.TOTP(secret).at(
+                timezone.now() + timedelta(seconds=30),
+            ),
+        ).status_code, 200)
         self.assertEqual(self.account.mfa_recovery_codes.filter(from_participant_link=False).count(), 10)
 
     @override_settings(MFA_ENCRYPTION_KEYS=[Fernet.generate_key().decode()])
-    def test_totp_origin_is_sticky_across_setup_and_confirmation_sessions(self):
+    def test_totp_confirmation_refuses_a_different_session(self):
+        self.account.set_password("pass1234")
+        self.account.save(update_fields=["password"])
         participant = self.sign_in_through_link()
         independent = APIClient()
         authenticate(independent, self.account)
         for setup_client, confirm_client in ((participant, independent), (independent, participant)):
             with self.subTest(participant_starts=setup_client is participant):
-                setup = setup_client.post("/api/v1/auth/me/mfa/totp/")
+                setup = sensitive(setup_client, "/api/v1/auth/me/mfa/totp/")
                 response = confirm_client.post("/api/v1/auth/me/mfa/totp/confirm/", {
                     "code": pyotp.TOTP(setup.data["secret"]).now(),
                 }, format="json")
-                self.assertEqual(response.status_code, 200)
-                self.assertTrue(TotpDevice.objects.get(user=self.account).from_participant_link)
-                self.assertEqual(self.account.mfa_recovery_codes.filter(from_participant_link=True).count(), 10)
+                self.assertEqual(response.status_code, 403)
+                self.assertIsNone(TotpDevice.objects.get(user=self.account).confirmed_at)
+                self.assertFalse(self.account.mfa_recovery_codes.exists())
                 TotpDevice.objects.filter(user=self.account).delete()
                 self.account.mfa_recovery_codes.all().delete()
 
@@ -1047,8 +1064,8 @@ class LoginProtectionTests(TestCase):
     def test_passwordless_admin_promotion_returns_api_and_form_errors(self):
         admin = make_user("privilege_admin", "admin")
         authenticate(self.client, admin)
-        response = self.client.patch(
-            f"/api/v1/auth/users/{self.account.pk}/", {"role": "admin"}, format="json",
+        response = sensitive(
+            self.client, f"/api/v1/auth/users/{self.account.pk}/", {"role": "admin"}, method="patch",
         )
         self.assertEqual(response.status_code, 400, response.content)
         self.assertIn("role", response.data)
@@ -1187,7 +1204,9 @@ class LoginProtectionTests(TestCase):
             token = issue(self.account)
             self.assertEqual(consume(token.token).pk, self.account.pk)
             authenticate(self.client, self.account)
-            response = self.client.post("/api/v1/auth/me/api-keys/", {"name": "portable"}, format="json")
+            self.account.set_password("pass1234")
+            self.account.save(update_fields=["password"])
+            response = sensitive(self.client, "/api/v1/auth/me/api-keys/", {"name": "portable"})
             self.assertEqual(response.status_code, 201, response.content)
             self.account.set_password("IndependentPassword42!")
             self.account.save(update_fields=["password"])

@@ -21,6 +21,8 @@ und lässt sich unabhängig widerrufen.
 4. Wählen Sie ein Ablaufdatum. Standard ist ein Jahr.
 5. Aktivieren Sie **Nur-Lese-Schlüssel**, wenn das Skript nur liest (siehe unten).
 6. Wählen Sie **Schlüssel erstellen**.
+7. Bestätigen Sie Ihre Identität mit einem vorhandenen Passkey oder Ihrem Passwort
+   und dem gegebenenfalls verlangten zweiten Faktor.
 
 Der Schlüssel wird **einmalig** angezeigt:
 
@@ -130,6 +132,12 @@ Einige Endpunkte verweigern die Schlüssel-Authentifizierung unabhängig von Ihr
 | `auth/me/sessions/revoke/`, `auth/users/<id>/revoke-sessions/` | Niemand soll Sie mit Ihrem Schlüssel abmelden können |
 | `auth/users/`-Schreibzugriffe, `auth/users/<id>/impersonate/` | Ein Admin-Schlüssel darf sich nicht als jemand anderes ausgeben |
 | `auth/me/api-keys/` | Ein Schlüssel, der neue Schlüssel ausstellen kann, macht den Widerruf sinnlos |
+| `auth/me/reauth/` | Nur eine angemeldete Person kann ihre Identität mit vorhandenen Zugangsdaten bestätigen |
+
+Mit einem Admin-Schlüssel mit Schreibzugriff können Sie `zev/zevs/create-with-owner/`
+für ein bestehendes Konto verwenden. Beim Erstellen eines **neuen Kontos** erhalten
+Sie mit dem Schlüssel `403 reauth_unavailable`. Melden Sie sich als Administrator
+an und schliessen Sie den Assistenten im Browser ab.
 
 Die Regel hinter der Liste: Ein Schlüssel darf Zugangsdaten oder Sitzungen nicht berühren. Dadurch
 bleibt ein geleakter Schlüssel ein widerrufbares Zugangsmerkmal statt einer dauerhaften

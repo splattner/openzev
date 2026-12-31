@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
 
-from . import mfa, notifications, passkeys
+from . import mfa, notifications, passkeys, reauth
 from .jwt_utils import is_participant_link_session
 from .sign_in import SignInMethod, complete_sign_in, sign_in_payload
 from .models import User, WebAuthnCredential
@@ -68,8 +68,14 @@ class PasskeyRegisterBeginView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
-        return Response(passkeys.begin_registration(request.user))
+        user = lock_current_session(request)
+        approval = reauth.require(request, user, purpose="register_passkey")
+        scope = approval.session
+        options = passkeys.begin_registration(user, scope=scope)
+        reauth.remember(f"register:{scope}", approval)
+        return Response(options)
 
 
 class PasskeyRegisterCompleteView(APIView):
@@ -91,7 +97,10 @@ class PasskeyRegisterCompleteView(APIView):
         name = str(request.data.get("name") or "").strip()[:100] or "Passkey"
 
         try:
-            verified = passkeys.complete_registration(user, credential)
+            scope = reauth.binding(user, request.auth)
+            if not reauth.current(f"register:{scope}", scope):
+                return Response(reauth.EXPIRED, status=400)
+            verified = passkeys.complete_registration(user, credential, scope=scope)
         except passkeys.PasskeyCeremonyError as exc:
             return Response({"detail": f"Passkey registration failed ({exc.reason})."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -145,12 +154,15 @@ class PasskeyDetailView(APIView):
     def _get(self, request, pk):
         return request.user.webauthn_credentials.filter(pk=pk).first()
 
+    @transaction.atomic
     def patch(self, request, pk, *args, **kwargs):
+        request.user = lock_current_session(request)
         stored = self._get(request, pk)
         if stored is None:
             return Response(status=status.HTTP_404_NOT_FOUND)
         serializer = WebAuthnCredentialSerializer(stored, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+        reauth.require(request, request.user)
         serializer.save()
         return Response(serializer.data)
 
@@ -167,6 +179,9 @@ class PasskeyDetailView(APIView):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        if not reauth.has_other_login(user, passkey=stored.pk):
+            return Response({"code": "last_login_method", "detail": "Add another sign-in method first."}, status=409)
+        reauth.require(request, user)
         name = stored.name
         stored.delete()
         mfa.drop_recovery_codes_if_unprotected(user)

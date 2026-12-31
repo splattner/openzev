@@ -7,9 +7,11 @@ docs/specs/2026-09-two-factor-authentication.md §7.3a.
 
 from datetime import timedelta
 
+import pyotp
 from cryptography.fernet import Fernet
 from django.test import TestCase
 from django.utils import timezone
+from testing.reauth import sensitive
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent, AuditEventStatus
@@ -26,12 +28,12 @@ API_KEYS = "/api/v1/auth/me/api-keys/"
 TOTP_KEY = Fernet.generate_key().decode()
 
 
-def _unsafe_write(client):
+def _unsafe_write(client, **credentials):
     """A representative unsafe, non-exempt, any-role-reachable request: creating
     an API key. ('/auth/me/' itself is deliberately exempt — see
     ExemptSelfServiceRoutesTests — so it cannot stand in for "some ordinary
     write" here.)"""
-    return client.post(API_KEYS, {"name": "probe"}, format="json")
+    return sensitive(client, API_KEYS, {"name": "probe"}, **credentials)
 
 
 def _set_policy(*, required=True, grace_days=1, changed_days_ago=None):
@@ -95,7 +97,8 @@ class MfaEnrolmentEnforcementTests(TestCase):
 
         client = APIClient()
         auth(client, user)
-        response = _unsafe_write(client)
+        with self.settings(MFA_ENCRYPTION_KEYS=[TOTP_KEY]):
+            response = _unsafe_write(client, code=pyotp.TOTP("JBSWY3DPEHPK3PXP").now())
         self.assertEqual(response.status_code, 201, response.content)
 
     def test_the_requirement_covers_every_account(self):
@@ -145,7 +148,7 @@ class ExemptSelfServiceRoutesTests(TestCase):
 
     def test_beginning_totp_enrolment_still_works(self):
         with self.settings(MFA_ENCRYPTION_KEYS=[TOTP_KEY]):
-            response = self.client.post(TOTP_DEVICE)
+            response = sensitive(self.client, TOTP_DEVICE)
         self.assertEqual(response.status_code, 200, response.content)
 
     def test_signing_out_other_devices_still_works(self):

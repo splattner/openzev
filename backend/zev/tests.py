@@ -52,6 +52,7 @@ from zev.models import (
 
 
 from testing.helpers import authenticate as auth, clear_vat_rates, make_user, create_managed_zev, zev_manager
+from testing.reauth import sensitive
 
 ZURICH = ZoneInfo("Europe/Zurich")
 
@@ -315,8 +316,8 @@ class ZevCreationWizardTests(TestCase):
 	@mock.patch("zev.tasks.warm_building_geocode_cache_task.delay")
 	def test_admin_can_create_zev_with_owner_and_metering_points(self, mock_geocode_delay):
 		auth(self.client, self.admin)
-		resp = self.client.post(
-			"/api/v1/zev/zevs/create-with-owner/",
+		resp = sensitive(
+			self.client, "/api/v1/zev/zevs/create-with-owner/",
 			{
 				"name": "Wizard ZEV",
 				"start_date": "2026-03-01",
@@ -345,7 +346,6 @@ class ZevCreationWizardTests(TestCase):
 					},
 				],
 			},
-			format="json",
 		)
 
 		self.assertEqual(resp.status_code, 201)
@@ -383,8 +383,8 @@ class ZevCreationWizardTests(TestCase):
 		address (nested under owner) travel through the same request without
 		being confused for one another — different meaning, different field."""
 		auth(self.client, self.admin)
-		resp = self.client.post(
-			"/api/v1/zev/zevs/create-with-owner/",
+		resp = sensitive(
+			self.client, "/api/v1/zev/zevs/create-with-owner/",
 			{
 				"name": "Postal Code Wizard ZEV",
 				"start_date": "2026-03-01",
@@ -401,7 +401,6 @@ class ZevCreationWizardTests(TestCase):
 					{"meter_id": "CH0000000000000000000000000000003", "meter_type": "consumption"},
 				],
 			},
-			format="json",
 		)
 
 		self.assertEqual(resp.status_code, 201, resp.data)
@@ -413,8 +412,8 @@ class ZevCreationWizardTests(TestCase):
 	@mock.patch("zev.tasks.warm_building_geocode_cache_task.delay")
 	def test_admin_wizard_persists_bank_iban_and_bank_name(self, mock_geocode_delay):
 		auth(self.client, self.admin)
-		resp = self.client.post(
-			"/api/v1/zev/zevs/create-with-owner/",
+		resp = sensitive(
+			self.client, "/api/v1/zev/zevs/create-with-owner/",
 			{
 				"name": "IBAN Wizard ZEV",
 				"start_date": "2026-03-01",
@@ -437,7 +436,6 @@ class ZevCreationWizardTests(TestCase):
 					},
 				],
 			},
-			format="json",
 		)
 
 		self.assertEqual(resp.status_code, 201, resp.data)

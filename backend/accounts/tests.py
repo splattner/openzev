@@ -29,6 +29,7 @@ from django.utils import timezone
 
 from .tasks import cleanup_expired_oauth_tokens
 from testing.helpers import clear_vat_rates, create_managed_zev, delivered_token
+from testing.reauth import sensitive
 
 
 class UserModelTests(TestCase):
@@ -610,7 +611,7 @@ class RegistrationTests(TestCase):
 		user = self.make_pending()
 		admin_client = APIClient()
 		authenticate(admin_client, make_user("reg_admin", UserRole.ADMIN))
-		admin_client.patch(f"/api/v1/auth/users/{user.pk}/", {"is_active": True}, format="json")
+		sensitive(admin_client, f"/api/v1/auth/users/{user.pk}/", {"is_active": True}, method="patch")
 		EmailVerificationToken.objects.create(user=user, token="late")
 		admin_client.patch(f"/api/v1/auth/users/{user.pk}/", {"is_active": False}, format="json")
 		resp = APIClient().post("/api/v1/auth/verify-email/", {"token": "late"}, format="json")
@@ -1169,8 +1170,8 @@ class OAuthProviderConfigTests(TestCase):
 	def test_admin_can_create_provider_with_internal_host_urls(self):
 		self._auth(self.client, self.admin)
 
-		resp = self.client.post(
-			"/api/v1/auth/oauth/providers/config/",
+		resp = sensitive(
+			self.client, "/api/v1/auth/oauth/providers/config/",
 			{
 				"name": "Keycloak Internal",
 				"display_name": "Keycloak",
@@ -1183,7 +1184,6 @@ class OAuthProviderConfigTests(TestCase):
 				"scope": "openid email profile",
 				"enabled": True,
 			},
-			format="json",
 		)
 
 		self.assertEqual(resp.status_code, 201)
@@ -1193,8 +1193,8 @@ class OAuthProviderConfigTests(TestCase):
 	def test_admin_can_create_provider_without_scheme(self):
 		self._auth(self.client, self.admin)
 
-		resp = self.client.post(
-			"/api/v1/auth/oauth/providers/config/",
+		resp = sensitive(
+			self.client, "/api/v1/auth/oauth/providers/config/",
 			{
 				"name": "GitHub",
 				"display_name": "GitHub",
@@ -1207,7 +1207,6 @@ class OAuthProviderConfigTests(TestCase):
 				"scope": "read:user user:email",
 				"enabled": True,
 			},
-			format="json",
 		)
 
 		self.assertEqual(resp.status_code, 201)
@@ -1217,8 +1216,8 @@ class OAuthProviderConfigTests(TestCase):
 	def test_non_admin_cannot_create_provider(self):
 		self._auth(self.client, self.owner)
 
-		resp = self.client.post(
-			"/api/v1/auth/oauth/providers/config/",
+		resp = sensitive(
+			self.client, "/api/v1/auth/oauth/providers/config/",
 			{
 				"name": "github",
 				"display_name": "GitHub",
@@ -1231,7 +1230,6 @@ class OAuthProviderConfigTests(TestCase):
 				"scope": "read:user user:email",
 				"enabled": True,
 			},
-			format="json",
 		)
 
 		self.assertEqual(resp.status_code, 403)
@@ -1240,8 +1238,8 @@ class OAuthProviderConfigTests(TestCase):
 	def test_admin_create_provider_without_redirect_url_uses_default(self):
 		self._auth(self.client, self.admin)
 
-		resp = self.client.post(
-			"/api/v1/auth/oauth/providers/config/",
+		resp = sensitive(
+			self.client, "/api/v1/auth/oauth/providers/config/",
 			{
 				"name": "GitHub",
 				"display_name": "GitHub",
@@ -1253,7 +1251,6 @@ class OAuthProviderConfigTests(TestCase):
 				"scope": "read:user user:email",
 				"enabled": True,
 			},
-			format="json",
 		)
 
 		self.assertEqual(resp.status_code, 201)
@@ -1315,7 +1312,7 @@ class OAuthProviderSecretWriteOnlyTests(TestCase):
 		self._auth(self.client, self.admin)
 
 	def test_create_response_never_contains_the_secret(self):
-		resp = self.client.post("/api/v1/auth/oauth/providers/config/", self._payload(), format="json")
+		resp = sensitive(self.client, "/api/v1/auth/oauth/providers/config/", self._payload())
 
 		self.assertEqual(resp.status_code, 201)
 		self.assertNotIn("client_secret", resp.data)
@@ -1366,10 +1363,10 @@ class OAuthProviderSecretWriteOnlyTests(TestCase):
 			enabled=True,
 		)
 
-		resp = self.client.patch(
-			f"/api/v1/auth/oauth/providers/config/{provider.pk}/",
+		resp = sensitive(
+			self.client, f"/api/v1/auth/oauth/providers/config/{provider.pk}/",
 			{"client_secret": "", "display_name": "GitHub Login"},
-			format="json",
+			method="patch",
 		)
 
 		self.assertEqual(resp.status_code, 200)
@@ -1390,10 +1387,10 @@ class OAuthProviderSecretWriteOnlyTests(TestCase):
 			enabled=True,
 		)
 
-		resp = self.client.patch(
-			f"/api/v1/auth/oauth/providers/config/{provider.pk}/",
+		resp = sensitive(
+			self.client, f"/api/v1/auth/oauth/providers/config/{provider.pk}/",
 			{"client_secret": "rotated-secret"},
-			format="json",
+			method="patch",
 		)
 
 		self.assertEqual(resp.status_code, 200)
@@ -1446,11 +1443,11 @@ class UserListCreateAdminOnlyTests(TestCase):
 		self.assertEqual(usernames, {"ul_admin", "ul_owner", "ul_participant"})
 
 	def test_admin_can_create_users(self):
-		response = self.admin_client.post(
+		response = sensitive(
+			self.admin_client,
 			"/api/v1/auth/users/",
 			{"username": "ul_created", "email": "created@example.com", "first_name": "New",
 			 "last_name": "User", "password": "Uniquely-Long-9164!", "password2": "Uniquely-Long-9164!", "role": "user"},
-			format="json",
 		)
 		self.assertEqual(response.status_code, 201, response.content)
 		self.assertTrue(User.objects.filter(username="ul_created").exists())

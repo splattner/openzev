@@ -21,9 +21,23 @@ logger = logging.getLogger(__name__)
 SELF = "self"
 ADMIN = "admin"
 
-# event → (subject, what happened, who to turn to). ``{detail}`` is the passkey's
-# name where there is one.
+# Event → (subject, what happened, who to turn to). Detail is a display name only.
 EVENTS: dict[str, tuple[str, str, str]] = {
+    "api_key_created": (
+        "An API key was created for your openZEV account",
+        "The API key “{detail}” can access your account. Revoke unrecognised keys under Tokens. Changing your password does not revoke them.",
+        SELF,
+    ),
+    "login_linked": (
+        "A sign-in method was added to your openZEV account",
+        "You can now sign in with “{detail}”. Unlink any provider you do not recognise under Security.",
+        SELF,
+    ),
+    "login_unlinked": (
+        "A sign-in method was removed from your openZEV account",
+        "The sign-in provider “{detail}” was unlinked from your account.",
+        SELF,
+    ),
     "passkey_added": (
         "A passkey was added to your openZEV account",
         'A passkey ("{detail}") was added to your account.',
@@ -76,6 +90,19 @@ EVENTS: dict[str, tuple[str, str, str]] = {
 }
 
 _EVENTS_IT = {
+    "api_key_created": (
+        "Creata una chiave API per il suo account openZEV",
+        "La chiave API «{detail}» consente di accedere al suo account. Revochi le chiavi che non riconosce "
+        "nella scheda Token. Cambiare la password non le revoca.",
+    ),
+    "login_linked": (
+        "Aggiunto un metodo di accesso al suo account openZEV",
+        "Ora può accedere con «{detail}». Nella scheda Sicurezza scolleghi i provider che non riconosce.",
+    ),
+    "login_unlinked": (
+        "Rimosso un metodo di accesso dal suo account openZEV",
+        "Il provider di accesso «{detail}» è stato scollegato dal suo account.",
+    ),
     "passkey_added": (
         "Aggiunta una passkey al suo account openZEV",
         "Al suo account è stata aggiunta la passkey «{detail}».",
@@ -157,7 +184,7 @@ def compose(user, event: str, *, detail: str = "", when: str | None = None, ip: 
     lines = [
         f"{greeting} {user.first_name}," if user.first_name else f"{greeting},",
         "",
-        what.format(detail=detail),
+        what.format(detail=" ".join(detail.split())),
         "",
         f"{time_label}: {moment}",
     ]

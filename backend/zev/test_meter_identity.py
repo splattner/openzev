@@ -19,6 +19,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from testing.helpers import authenticate as auth, create_managed_zev, make_user
+from testing.reauth import sensitive
 from zev.models import (
     AmbiguousMeterIdentity,
     MeteringPoint,
@@ -82,12 +83,12 @@ class MeterIdentityCreateTests(_TwoZeVs):
         _point(self.other_zev, "MI-WIZARD-PRIMARY", secondary="MI-WIZARD-SECONDARY")
         for ids in (("MI-WIZARD-PRIMARY",), ("MI-WIZARD-SECONDARY",), ("MI-WIZARD-NEW", "MI-WIZARD-NEW")):
             with self.subTest(ids=ids):
-                response = self.admin_client.post("/api/v1/zev/zevs/create-with-owner/", {
+                response = sensitive(self.admin_client, "/api/v1/zev/zevs/create-with-owner/", {
                     "name": "Rejected wizard ZEV", "start_date": "2026-01-01",
                     "zev_type": "zev", "billing_interval": "monthly",
                     "owner": {"first_name": "New", "last_name": "Owner", "email": "wizard@example.com"},
                     "metering_points": [{"meter_id": value, "meter_type": "consumption"} for value in ids],
-                }, format="json")
+                })
                 self.assertEqual(response.status_code, 400, response.content)
                 self.assertIn("meter_id", response.json()["metering_points"])
                 self.assertFalse(Zev.objects.filter(name="Rejected wizard ZEV").exists())

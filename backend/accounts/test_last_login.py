@@ -6,6 +6,7 @@ OAuth, onboarding and invoice-link sign-ins use their own test fixtures.
 
 from cryptography.fernet import Fernet
 from django.test import TestCase
+from testing.reauth import sensitive
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
@@ -50,7 +51,7 @@ class PasswordLoginStampsLastLoginTests(TestCase):
         client = APIClient()
         auth(client, user)
         with self.settings(MFA_ENCRYPTION_KEYS=[TOTP_KEY]):
-            secret = client.post(TOTP_DEVICE_URL).data["secret"]
+            secret = sensitive(client, TOTP_DEVICE_URL).data["secret"]
             with totp_step(secret, 0) as code:
                 client.post(TOTP_CONFIRM_URL, {"code": code})
         client.credentials()

@@ -167,7 +167,10 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 if endpoint != INITIAL:
                     self.choose_password()
                 self.user.refresh_from_db()
-                authenticate(self.client, self.user)
+                if endpoint == INITIAL:
+                    self.link_login()
+                else:
+                    authenticate(self.client, self.user)
                 _, token = get_participant_onboarding_link(self.participant)
                 onboarding.get_or_create_for_participant(second)
                 magic = magic_links.issue(self.user)
@@ -453,7 +456,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
             with self.subTest(pending=pending):
                 user = User.objects.create_user(username=f"initial-audit-{pending}", must_change_password=pending)
                 client = APIClient()
-                authenticate(client, user)
+                client.cookies["openzev_access"] = make_jwt_for_user(user, initial_setup=True)["access"]
                 self.assertEqual(client.post(INITIAL, {"new_password": PASSWORD}).status_code, 200)
                 event = AuditEvent.objects.get(action_type="password.set_initial", target_id=str(user.pk))
                 expected = {"must_change_password": {"before": True, "after": False}} if pending else {}
@@ -521,7 +524,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
 
     def test_passwordless_independent_account_can_still_set_initial_password(self):
         independent = User.objects.create_user(username="independent", may_create_zev=True, independent_login_required=True)
-        authenticate(self.client, independent)
+        self.client.cookies["openzev_access"] = make_jwt_for_user(independent, initial_setup=True)["access"]
         self.assertEqual(self.client.post(INITIAL, {"new_password": PASSWORD}).status_code, 200)
         self.client.credentials()
         self.assertTrue(self.client.get(ME).data["can_change_email"])

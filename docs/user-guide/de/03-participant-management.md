@@ -216,8 +216,8 @@ Minuten**, um ein bestehendes Passwort unter **Konto → Sicherheit → Passwort
 das aktuelle Gerät angemeldet und meldet andere Geräte ab.
 
 Hat ein Admin eine Passwortänderung erzwungen, löscht die Anmeldung über einen Teilnehmer-Link das
-alte Passwort. Wählen Sie **Passwort festlegen** unter **Konto → Sicherheit**. Die 15-Minuten-Frist
-gilt in diesem Fall nicht.
+alte Passwort. Wählen Sie **Passwort festlegen** unter **Konto → Sicherheit**. Richten Sie
+das erste Passwort oder den ersten Passkey innerhalb von 15 Minuten nach der Anmeldung ein.
 
 Beide Methoden widerrufen offene Einladungs- und Rechnungs-Anmeldelinks in allen Gemeinschaften des
 Kontos. Für externe Anmeldung oder Wiederherstellung ohne E-Mail siehe
